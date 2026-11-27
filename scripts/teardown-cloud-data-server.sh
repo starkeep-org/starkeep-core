@@ -632,9 +632,10 @@ fi
 # The platform CloudFront distribution and its URL-signing material: the
 # distribution itself, the S3-origin OAC, the shared-files and public-shares
 # cache policies, the RSA public key + key group, the signed-out-redirect and
-# shared-file-path viewer-request functions, and a custom domain the stack
-# owned. Deleting a distribution requires disable → wait-until-Deployed →
-# delete, which is slow (~5–15 min). A failure here does not abort the wider teardown: it is
+# shared-file-path and site-paths viewer-request functions, and a custom domain
+# the stack owned. Deleting a distribution requires disable →
+# wait-until-Deployed → delete, which is slow (~5–15 min). A failure here does
+# not abort the wider teardown: it is
 # recorded, the later steps still run, and the script fails at the end. Done
 # before the files bucket because the distribution's S3 origin references it.
 # Idempotent: anything already gone counts as deleted (e.g. an install that
@@ -678,6 +679,8 @@ CACHE_NAMES = [f"{prefix}-shared-files-cache", f"{prefix}-public-shares-cache"]
 REDIRECT_FN_NAME = f"{prefix}-signed-out-redirect"
 # MUST match the function name in cloud-data-server-program.ts.
 SHARED_PATH_FN_NAME = f"{prefix}-shared-file-path"
+# The viewer-request function on the /sites/* behavior.
+SITE_FN_NAME = f"{prefix}-site-paths"
 
 
 def cf(*args):
@@ -831,7 +834,7 @@ for cache_name in CACHE_NAMES:
 # function names are account-global and CreateFunction refuses a duplicate, so
 # an orphan here breaks the NEXT install of this same prefix. Deletable only
 # once the distribution above no longer references them.
-for fn_name in (REDIRECT_FN_NAME, SHARED_PATH_FN_NAME):
+for fn_name in (REDIRECT_FN_NAME, SHARED_PATH_FN_NAME, SITE_FN_NAME):
     for attempt in range(6):
         try:
             got = cf("describe-function", "--name", fn_name)
