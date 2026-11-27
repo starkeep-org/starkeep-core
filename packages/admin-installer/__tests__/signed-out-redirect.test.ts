@@ -239,7 +239,7 @@ describe("wiring", () => {
       resolve(PKG_DIR, "src", "builtin-programs", "cloud-data-server-program.ts"),
       "utf-8",
     );
-    // `shared/*` runs its own shard-inserting function, so count this
+    // `shared/*` and `/sites/*` run their own functions, so count this
     // function's ARN rather than every association.
     const associations = program.match(/signedOutRedirect\.arn/g) ?? [];
     expect(

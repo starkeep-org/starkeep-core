@@ -27,6 +27,7 @@ import { withoutAwsVariables } from "../aws-env";
 import { manifestDigest } from "../manifest-approval";
 import { installApp, manifestSurfaces, type AppSurface } from "../orchestrator";
 import { formatProbeReport, probeAnonymousSurface } from "../post-install-probe";
+import { probePublicSite } from "../public-site-probe";
 import { protocolRefusal } from "../protocol-check";
 import { platformEnvValues } from "../platform-env";
 import type { Operation, OperationContext } from "./context";
@@ -74,8 +75,10 @@ export interface InstallCloudAppInput {
 export interface InstallCloudAppResult {
   appId: string;
   surfaces: AppSurface[];
-  /** Where the web app answers, when the install added one. */
+  /** Where the web app answers, when the install added one with compute. */
   url?: string;
+  /** Where the public site answers, when the install added one. */
+  siteUrl?: string;
 }
 
 /** The protocol version the cloud data server reports, or null for one that reports none. */
@@ -432,6 +435,28 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
     });
     return { appId, surfaces };
   }
+  // The public site answers from S3 through CloudFront, so it needs no route
+  // probe, only a check that the address answers.
+  let siteUrl: string | undefined;
+  if (manifest.infraRequirements.publicSite) {
+    const probeSite = ctx.overrides?.probePublicSite ?? probePublicSite;
+    const site = await probeSite(base, appId);
+    siteUrl = site.url;
+    emit({
+      type: "progress",
+      message: site.ok
+        ? `Public site: ${site.url} answered ${site.status}.`
+        : `Warning: the public site ${site.url} answered ${site.status ?? "nothing"}. ${site.advice}`,
+    });
+  }
+  // A site-only app has no Lambda and no routes, so the route probe asks nothing.
+  if (!manifest.infraRequirements.compute.enabled) {
+    emit({
+      type: "progress",
+      message: `Install complete. ${appId}'s public site is at:\n  ${siteUrl}`,
+    });
+    return { appId, surfaces, siteUrl };
+  }
   // Ask the deployment what is actually anonymous, rather than trusting the
   // manifest. The two can disagree, and the August exposure is what that
   // disagreement looks like.
@@ -475,6 +500,8 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
   // No trailing slash: the app root is registered as `ANY /apps/<appId>`, and
   // only that spelling works on a deployment with no distribution.
   const url = `${base}/apps/${appId}`;
-  emit({ type: "progress", message: `Install complete. ${appId} is available at:\n  ${url}` });
-  return { appId, surfaces, url };
+  const lines = [`Install complete. ${appId} is available at:`, `  ${url}`];
+  if (siteUrl) lines.push("Its public site is at:", `  ${siteUrl}`);
+  emit({ type: "progress", message: lines.join("\n") });
+  return { appId, surfaces, url, ...(siteUrl ? { siteUrl } : {}) };
 };

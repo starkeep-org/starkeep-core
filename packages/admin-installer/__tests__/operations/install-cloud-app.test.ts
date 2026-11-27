@@ -49,11 +49,13 @@ function setup(
     probe?: ProbeReport;
     version?: string | null;
     deployed?: SourceCommit | null;
+    siteAnswers?: boolean;
   } = {},
 ) {
   const appDir = exampleApp({ bundle: APPROVED_BUNDLE, ...options.manifest });
   const installs: InstallInput[] = [];
   const commands: string[] = [];
+  const siteProbes: string[] = [];
   const t = testContext(starkeepDirWith(INSTALLED_CONFIG), {
     fetch: healthy(options.version === undefined ? PROTOCOL_VERSION : options.version),
     runCommand: async (spec) => {
@@ -67,9 +69,16 @@ function setup(
       return { appRoleArn: "arn:role", receipt: null };
     },
     probeAnonymousSurface: async () => options.probe ?? QUIET_PROBE,
+    probePublicSite: async (baseUrl, appId) => {
+      siteProbes.push(appId);
+      const url = `${baseUrl}/sites/${appId}/`;
+      return options.siteAnswers === false
+        ? { url, status: 404, ok: false, advice: "The deployment predates public sites." }
+        : { url, status: 200, ok: true, advice: null };
+    },
     deployedAppSource: async () => options.deployed ?? null,
   });
-  return { appDir, installs, commands, t };
+  return { appDir, installs, commands, siteProbes, t };
 }
 
 describe("installCloudAppOp", () => {
@@ -91,6 +100,72 @@ describe("installCloudAppOp", () => {
     expect(installs[0]!.surfaces).toEqual(["web"]);
     expect(installs[0]!.registryCredentials).toEqual(CREDS);
     expect(installs[0]!.webSourceDir).toBe(appDir);
+  });
+
+  describe("a public site", () => {
+    const site = { publicSite: { bundleDir: "site" } };
+    const compute = JSON.parse(
+      readFileSync(join(exampleApp(), "starkeep.manifest.json"), "utf8"),
+    ).infraRequirements;
+
+    it("names the site's address beside the app's", async () => {
+      const { appDir, siteProbes, t } = setup({
+        manifest: { infraRequirements: { ...compute, ...site } },
+      });
+      const result = await installCloudAppOp(
+        t.ctx,
+        { appId: "example-app", appDir, surfaces: ["web"] },
+        t.emit,
+      );
+      expect(siteProbes).toEqual(["example-app"]);
+      expect(result).toMatchObject({
+        url: "https://d123.cloudfront.net/apps/example-app",
+        siteUrl: "https://d123.cloudfront.net/sites/example-app/",
+      });
+      expect(t.progress()).toContain(
+        "Public site: https://d123.cloudfront.net/sites/example-app/ answered 200.",
+      );
+      expect(t.progress()).toContain(
+        "Its public site is at:\n  https://d123.cloudfront.net/sites/example-app/",
+      );
+    });
+
+    it("names only the site for an app with no compute", async () => {
+      const { appDir, installs, commands, t } = setup({
+        manifest: { targets: ["cloud"], infraRequirements: site },
+      });
+      const result = await installCloudAppOp(
+        t.ctx,
+        { appId: "example-app", appDir, surfaces: ["web"] },
+        t.emit,
+      );
+      expect(result).toEqual({
+        appId: "example-app",
+        surfaces: ["web"],
+        siteUrl: "https://d123.cloudfront.net/sites/example-app/",
+      });
+      expect(commands.at(-1)).toBe("pnpm run bundle");
+      expect(installs[0]!.zipBuffer?.toString()).toBe("zip bytes");
+      expect(t.progress()).not.toContain("/apps/example-app");
+    });
+
+    it("warns with the probe's advice when the site does not answer", async () => {
+      const { appDir, t } = setup({
+        manifest: { infraRequirements: { ...compute, ...site } },
+        siteAnswers: false,
+      });
+      await installCloudAppOp(t.ctx, { appId: "example-app", appDir, surfaces: ["web"] }, t.emit);
+      expect(t.progress()).toContain(
+        "Warning: the public site https://d123.cloudfront.net/sites/example-app/ answered 404. " +
+          "The deployment predates public sites.",
+      );
+    });
+
+    it("probes no site for an app without one", async () => {
+      const { appDir, siteProbes, t } = setup();
+      await installCloudAppOp(t.ctx, { appId: "example-app", appDir, surfaces: ["web"] }, t.emit);
+      expect(siteProbes).toEqual([]);
+    });
   });
 
   it("installs the data side alone with no bundle when asked for no surface", async () => {
