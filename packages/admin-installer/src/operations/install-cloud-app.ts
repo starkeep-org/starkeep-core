@@ -316,7 +316,7 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
       throw new OperationError(
         "INVALID_INPUT",
         surface === "web"
-          ? `${appId}'s manifest declares no compute, so it has no web app.`
+          ? `${appId}'s manifest declares no compute and no public site, so it has no web app.`
           : `${appId}'s manifest declares no mobile build (mobile.android).`,
       );
     }
