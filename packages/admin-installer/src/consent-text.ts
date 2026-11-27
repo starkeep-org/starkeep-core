@@ -16,6 +16,7 @@ export interface ConsentManifest {
     fileAccessAll?: boolean;
     publicSharing?: boolean;
     jobs?: ReadonlyArray<ConsentJob>;
+    publicSite?: { bundleDir: string };
   };
 }
 
@@ -92,6 +93,18 @@ export function publicSharingConsent(manifest: ConsentManifest): string | null {
 }
 
 /**
+ * What the install dialogs say about the app's public site, or null when it
+ * has none. The site's address is relative, because the dialog does not know
+ * which deployment's domain will serve it.
+ */
+export function publicSiteConsent(manifest: ConsentManifest): string | null {
+  if (!manifest.infraRequirements?.publicSite) return null;
+  const name = manifest.name ?? manifest.id ?? "This app";
+  const path = manifest.id ? `/sites/${manifest.id}/` : "/sites/<app id>/";
+  return `${name} publishes a website at ${path} that anyone on the internet can read without signing in.`;
+}
+
+/**
  * What the install dialogs say about the app's background jobs: one line per
  * job, with its name, its sentence and what it may do with the user's data,
  * then a note that each user turns each job on. Empty for an app without
@@ -158,13 +171,14 @@ function categoryNamesOf(types: readonly string[]): string[] {
 
 /**
  * Whether `next` asks for anything the consent dialog shows that `current`
- * does not — different file access, or public links — so updating an
- * installed app to it needs the user's approval again.
+ * does not — different file access, public links, or a public website — so
+ * updating an installed app to it needs the user's approval again.
  */
 export function consentDiffers(current: ConsentManifest, next: ConsentManifest): boolean {
   const grants = (m: ConsentManifest) => ({
     all: m.infraRequirements?.fileAccessAll === true,
     publicSharing: m.infraRequirements?.publicSharing === true,
+    publicSite: m.infraRequirements?.publicSite !== undefined,
     fileAccess: (m.infraRequirements?.fileAccess ?? [])
       .map((f) => ({
         types: [...f.types].sort(),
@@ -178,8 +192,8 @@ export function consentDiffers(current: ConsentManifest, next: ConsentManifest):
 
 /**
  * The consent words as lines of text, in the order Admin's dialog shows them:
- * the file access, public links, then the dependency install. The terminal
- * installs print these lines before they ask.
+ * the file access, public links, the public website, background jobs, then the
+ * dependency install. The terminal installs print these lines before they ask.
  */
 export function consentLines(
   manifest: ConsentManifest & { infraRequirements?: { fileAccess?: ReadonlyArray<ConsentGrant> } },
@@ -195,6 +209,8 @@ export function consentLines(
   }
   const publicLinks = publicSharingConsent(manifest);
   if (publicLinks) lines.push("", `Public links: ${publicLinks}`);
+  const publicSite = publicSiteConsent(manifest);
+  if (publicSite) lines.push("", `Public website: ${publicSite}`);
   const jobLines = jobsConsent(manifest);
   if (jobLines.length > 0) lines.push("", "Background jobs:", ...jobLines.map((l) => `  - ${l}`));
   const dependencies = dependencyConsent(install);

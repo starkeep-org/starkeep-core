@@ -23,6 +23,7 @@ import type { deleteAppDataCloud } from "../cloud-app-data";
 import type { createDsqlRegistry } from "../registry";
 import type { ensurePulumiPassphrase } from "../pulumi-passphrase";
 import type { probeAnonymousSurface } from "../post-install-probe";
+import type { probePublicSite } from "../public-site-probe";
 import type { installLocalApp } from "../local-app-install";
 import type { AppDataCountsDsql } from "../dsql-ddl";
 import type { RunCommand } from "./steps";
@@ -47,6 +48,7 @@ export interface OperationOverrides {
   createDsqlRegistry?: typeof createDsqlRegistry;
   ensurePulumiPassphrase?: typeof ensurePulumiPassphrase;
   probeAnonymousSurface?: typeof probeAnonymousSurface;
+  probePublicSite?: typeof probePublicSite;
   installLocalApp?: typeof installLocalApp;
   /**
    * The cloud data server's deployed record, read and written through
