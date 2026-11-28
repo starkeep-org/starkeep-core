@@ -15,7 +15,12 @@ describe("withBootstrapHint", () => {
     );
     const hinted = withBootstrapHint(err) as Error;
     expect(hinted.message).toMatch(/^This deployment's bootstrap predates/);
-    expect(hinted.message).toContain("Run `starkeep update --platform --bootstrap`");
+    expect(hinted.message).toContain(
+      "Run `starkeep update --platform --bootstrap` with the AWS account owner's credentials " +
+        "to update the stack, then deploy again.",
+    );
+    // A first install has no cloud data server for the update to redeploy.
+    expect(hinted.message).not.toContain("it updates the stack, then deploys again");
     expect(hinted.message).toContain(err.message);
   });
 

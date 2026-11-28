@@ -793,7 +793,7 @@ export function withBootstrapHint(err: unknown): unknown {
   const hinted = new Error(
     "This deployment's bootstrap predates this cloud data server: its permissions boundary " +
       "refused a call the install needs. Run `starkeep update --platform --bootstrap` with the " +
-      "AWS account owner's credentials: it updates the stack, then deploys again.\n\n" +
+      "AWS account owner's credentials to update the stack, then deploy again.\n\n" +
       message,
   );
   if (err instanceof Error) hinted.stack = `${hinted.message}\n${err.stack ?? ""}`;
