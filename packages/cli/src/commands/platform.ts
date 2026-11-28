@@ -276,6 +276,9 @@ export async function updateBootstrap(
       verbose: false,
       // The warning below names the update's own command instead.
       rerunHint: false,
+      // A new output such as CognitoDomain must reach the sign-in that the
+      // update's cloud step, or the next command, starts.
+      recordOutputs: true,
     });
   } catch (err) {
     // `update` has no --allow-replacement, so name the command that does.

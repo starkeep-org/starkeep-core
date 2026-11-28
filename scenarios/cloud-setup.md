@@ -510,6 +510,9 @@ Scenario: [CLOUD-SETUP-037] A cloud operator whose bootstrap stack predates the 
   When the cloud operator opens the sign-in step, or runs "starkeep login --admin"
   Then the cloud operator is told that the admin sign-in needs the CognitoDomain output, and that a bootstrap stack from before the managed sign-in page must be updated first with "starkeep update --platform --bootstrap"
   And no sign-in starts
+  When the cloud operator runs "starkeep update --platform --bootstrap" with the AWS account owner's credentials
+  Then the output says "Recorded the bootstrap stack's new outputs in config.json."
+  And the admin sign-in starts, in that update or in the next "starkeep login --admin"
   Given the stack has the sign-in domain but predates the device client
   When the cloud operator signs in and reaches the deploy step
   Then the deploy step says to update the bootstrap stack with a newly downloaded template and sign in again
@@ -517,7 +520,7 @@ Scenario: [CLOUD-SETUP-037] A cloud operator whose bootstrap stack predates the 
   And the step offers "Look up again"
 ```
 
-- **Coverage:** `packages/cli/__tests__/login.test.ts` › "asks for the stack outputs when the configuration names no sign-in page (ACCESS-210)" (unit, local); `apps/admin-web/__tests__/cognito-outputs.test.ts` › "says to update the stack when the pool has no device client" (unit). No test drives the sign-in step's message in the wizard.
+- **Coverage:** `packages/cli/__tests__/login.test.ts` › "asks for the stack outputs when the configuration names no sign-in page (ACCESS-210)" (unit, local); `packages/cli/__tests__/bootstrap-update.test.ts` › "saves an output that config.json lacks after applying, such as CognitoDomain" and "saves them when the stack already matches, as after an update by another command" (unit, CloudFormation is a stand-in); `packages/cli/__tests__/update-platform.test.ts` › "says nothing of a preview when --bootstrap applies the change" (unit); `apps/admin-web/__tests__/cognito-outputs.test.ts` › "says to update the stack when the pool has no device client" (unit). No test drives the sign-in step's message in the wizard, and no test signs in after the update.
 
 ```gherkin
 @local

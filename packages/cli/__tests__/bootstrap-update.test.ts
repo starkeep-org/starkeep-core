@@ -3,7 +3,7 @@
  * word as `scripts/update-bootstrap.sh` said it, with CloudFormation and STS
  * stood in for.
  */
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -44,7 +44,13 @@ const modify = (id: string, replacement = "False"): Change => ({
   },
 });
 
-function aws(options: { account?: string; changes?: Change[]; noChanges?: boolean }) {
+function aws(options: {
+  account?: string;
+  changes?: Change[];
+  noChanges?: boolean;
+  /** The stack's outputs, by output key. */
+  outputs?: Record<string, string>;
+}) {
   const sent: string[] = [];
   const clients: UpdateClients = {
     sts: {
@@ -58,7 +64,17 @@ function aws(options: { account?: string; changes?: Change[]; noChanges?: boolea
         sent.push(command.constructor.name);
         if (command instanceof DescribeStacksCommand)
           return {
-            Stacks: [{ StackName: "sk-bootstrap", StackStatus: "UPDATE_COMPLETE", Parameters: [] }],
+            Stacks: [
+              {
+                StackName: "sk-bootstrap",
+                StackStatus: "UPDATE_COMPLETE",
+                Parameters: [],
+                Outputs: Object.entries(options.outputs ?? {}).map(([OutputKey, OutputValue]) => ({
+                  OutputKey,
+                  OutputValue,
+                })),
+              },
+            ],
           };
         if (command instanceof DescribeChangeSetCommand)
           return options.noChanges
@@ -154,6 +170,77 @@ describe("cloud bootstrap-update", () => {
       "no-changes",
     );
     expect(t.out()).toContain("The stack already matches this template. Nothing to do.");
+  });
+
+  describe("for a caller that records the stack's outputs", () => {
+    const OUTPUTS = {
+      UserPoolId: "us-east-2_abc",
+      UserPoolClientId: "client-1",
+      DeviceUserPoolClientId: "device-1",
+      CognitoDomain: "sk-home.auth.us-east-2.amazoncognito.com",
+      IdentityPoolId: "us-east-2:pool",
+    };
+    const readBack = () =>
+      JSON.parse(readFileSync(join(dir, "config.json"), "utf8")) as Record<string, unknown>;
+
+    it("saves an output that config.json lacks after applying, such as CognitoDomain", async () => {
+      const { clients } = aws({ outputs: OUTPUTS });
+      const t = io();
+      expect(
+        await runBootstrapUpdate(
+          t.handle,
+          options({ apply: true, yes: true, recordOutputs: true }),
+          clients,
+        ),
+      ).toBe("applied");
+      expect(readBack()).toMatchObject({
+        ...CONFIG,
+        cognitoDomain: "sk-home.auth.us-east-2.amazoncognito.com",
+        userPoolClientId: "client-1",
+      });
+      expect(t.out()).toContain("Recorded the bootstrap stack's new outputs in config.json.");
+    });
+
+    it("saves them when the stack already matches, as after an update by another command", async () => {
+      const { clients } = aws({ noChanges: true, outputs: OUTPUTS });
+      expect(
+        await runBootstrapUpdate(
+          io().handle,
+          options({ apply: true, recordOutputs: true }),
+          clients,
+        ),
+      ).toBe("no-changes");
+      expect(readBack().cognitoDomain).toBe("sk-home.auth.us-east-2.amazoncognito.com");
+    });
+
+    it("says nothing and keeps config.json when it already holds the outputs", async () => {
+      writeConfig({
+        ...CONFIG,
+        userPoolClientId: "client-1",
+        deviceUserPoolClientId: "device-1",
+        cognitoDomain: OUTPUTS.CognitoDomain,
+        identityPoolId: "us-east-2:pool",
+      });
+      const { clients } = aws({ noChanges: true, outputs: OUTPUTS });
+      const t = io();
+      await runBootstrapUpdate(t.handle, options({ apply: true, recordOutputs: true }), clients);
+      expect(t.out()).not.toContain("Recorded");
+    });
+
+    it("leaves config.json alone after a preview", async () => {
+      const { clients } = aws({ outputs: OUTPUTS });
+      await runBootstrapUpdate(io().handle, options({ recordOutputs: true }), clients);
+      expect(readBack().cognitoDomain).toBeUndefined();
+    });
+  });
+
+  it("leaves config.json alone for a caller that does not ask, such as cloud bootstrap-update", async () => {
+    const { clients } = aws({ outputs: { CognitoDomain: "d" } });
+    await runBootstrapUpdate(io().handle, options({ apply: true, yes: true }), clients);
+    expect(
+      (JSON.parse(readFileSync(join(dir, "config.json"), "utf8")) as Record<string, unknown>)
+        .cognitoDomain,
+    ).toBeUndefined();
   });
 
   it("refuses credentials for another account than config.json names, before any change set", async () => {
