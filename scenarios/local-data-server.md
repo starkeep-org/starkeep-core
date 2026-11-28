@@ -435,8 +435,8 @@ Scenario: [LDS-128] A local operator whose platform checkout holds uncommitted c
   And the command exits with status 1
 ```
 
-- **Coverage:** `packages/cli/__tests__/update-continues.test.ts` › "refuses a checkout with uncommitted changes, and names the update of the apps alone (LDS-128)" (unit). git is a stand-in.
-- **Notes:** a developer's checkout often holds changes. "starkeep update --apps" and "starkeep update dice" update apps and leave the platform alone.
+- **Coverage:** `packages/cli/__tests__/update-continues.test.ts` › "refuses a checkout with uncommitted changes, and names the update of the apps alone (LDS-128)" and "keeps the place the person named in the update of the apps alone (LDS-128)" (unit). git is a stand-in.
+- **Notes:** a developer's checkout often holds changes. "starkeep update --apps" and "starkeep update dice" update apps and leave the platform alone. The suggested command keeps "--local" or "--cloud" when the person named one, so "starkeep update --all --local" suggests "starkeep update --apps --local".
 
 ```gherkin
 @local
