@@ -483,8 +483,9 @@ Scenario Outline: [LDS-132] A local operator who pulled the platform checkout by
   And the local operator pulled new commits into the platform checkout with git, and ran no "pnpm install" since
   When the local operator runs "<command>"
   Then the output shows no warning that the built packages may be stale
-  And the output says "<checkout> is up to date with origin/main." and "The checkout changed since its last install."
-  And the output says "Installing the new platform code, then continuing the update with it…"
+  And the output says "The checkout changed since its last install." and "Installing Starkeep's dependencies (pnpm install)…"
+  And the update starts only after the install finished
+  And the output says "<checkout> is up to date with origin/main."
   And the output says "Stopping drive…" and "Stopping data-server…", then that each started again
   And the data server and Drive run the new code
   And the next starkeep command shows no warning that the built packages may be stale
@@ -495,8 +496,25 @@ Scenario Outline: [LDS-132] A local operator who pulled the platform checkout by
     | starkeep update --all              |
 ```
 
-- **Coverage:** `packages/cli/__tests__/update-continues.test.ts` › "installs and continues in a new process, with the restart pending, though the pull brought nothing", "does the same in an update of everything" and "goes on in this process, with nothing to restart, when the install is current" (unit, git is a stand-in). `packages/cli/__tests__/wrapper-install-record.test.ts` › "leaves the warning to update --platform and update --all, which install themselves (LDS-132)" and "neither warns nor tells the CLI when the install matches the checkout" (unit, a stand-in checkout). The restart is LDS-129's, through the same marker. No test runs the whole update.
-- **Notes:** the wrapper compares the checkout's commit and lockfile with what the last install built (CLI-009). A changed lockfile alone counts too.
+- **Coverage:** `packages/cli/__tests__/wrapper-install-record.test.ts` › "installs before update --platform and update --all start, with the restart pending (LDS-132)" and "neither installs nor marks a restart when the install matches the checkout" (unit, a stand-in checkout and CLI). The restart is LDS-129's, through the same marker. No test runs the whole update.
+- **Notes:** the wrapper compares the checkout's commit and lockfile with what the last install built (CLI-009). A changed lockfile alone counts too. The wrapper installs before the CLI starts, so the update never runs on the old install's packages.
+
+```gherkin
+@local
+@intent:confirmed @coverage:partial
+Scenario: [LDS-133] A local operator whose platform checkout predates the install record gets the install and the restart from the next platform update
+  Given the data server and Drive run
+  And the platform checkout was last installed before Starkeep recorded its installs, or before the starkeep command existed
+  And the local operator pulled new commits into the platform checkout with git
+  When the local operator runs "pnpm starkeep update --all" in the checkout
+  Then the output says "The checkout has no record of its last install." and "Installing Starkeep's dependencies (pnpm install)…"
+  And the update starts only after the install finished
+  And the output says "Stopping drive…" and "Stopping data-server…", then that each started again
+  And the data server and Drive run the new code
+```
+
+- **Coverage:** `packages/cli/__tests__/wrapper-install-record.test.ts` › "does the same for a checkout with no record of its last install (LDS-133)" (unit, a stand-in checkout and CLI). No test installs a real checkout from before the record.
+- **Notes:** other commands on such a checkout show no warning, because the wrapper cannot tell whether the install is current. `starkeep doctor` reports the missing record.
 
 ### This machine's settings
 
