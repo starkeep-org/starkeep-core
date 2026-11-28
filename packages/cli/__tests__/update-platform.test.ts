@@ -374,6 +374,22 @@ describe("applyPlatform", () => {
     expect(state.runs).toEqual([]);
   });
 
+  it("names the update's own command for a pending bootstrap change when it is given one", async () => {
+    state.bootstrap = "previewed";
+    const t = io();
+    await applyPlatform(t.handle, {
+      scope: both,
+      yes: true,
+      force: false,
+      pulled: false,
+      bootstrap: false,
+      held: null,
+      applyCommand: "starkeep update --all --bootstrap",
+    });
+    expect(t.err()).toContain("Apply it with `starkeep update --all --bootstrap`.");
+    expect(t.err()).not.toContain("--platform --bootstrap");
+  });
+
   it("goes on to the cloud in an update of everything when the bootstrap stack has no change", async () => {
     await applyPlatform(io().handle, {
       scope: both,

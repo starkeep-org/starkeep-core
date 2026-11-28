@@ -54,8 +54,9 @@ import { startOne } from "./services";
 export const MOVED_FROM_ENV = "STARKEEP_UPDATE_MOVED_FROM";
 
 /**
- * The one command the update names for the bootstrap stack's change: it
- * applies the change, then redeploys the cloud data server and Drive.
+ * The one command named for the bootstrap stack's change outside an update
+ * that names its own: it applies the change, then redeploys the cloud data
+ * server and Drive.
  */
 const APPLY_BOOTSTRAP = "starkeep update --platform --bootstrap";
 
@@ -78,6 +79,11 @@ export interface PlatformOptions {
    * Null without `--to`.
    */
   held: string[] | null;
+  /**
+   * The command that applies a pending bootstrap change and finishes the
+   * rest of this update. Defaults to `starkeep update --platform --bootstrap`.
+   */
+  applyCommand?: string;
 }
 
 export interface PlatformOutcome {
@@ -185,7 +191,11 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
         "The bootstrap stack keeps the template it runs. Add --bootstrap to return it to this commit's template too.",
     });
   } else {
-    outcome.bootstrap = await updateBootstrap(io, { apply: options.bootstrap, yes: options.yes });
+    outcome.bootstrap = await updateBootstrap(io, {
+      apply: options.bootstrap,
+      yes: options.yes,
+      applyCommand: options.applyCommand ?? APPLY_BOOTSTRAP,
+    });
     if (outcome.bootstrap === "previewed") return outcome;
   }
   // `--bootstrap` reaches the cloud under `--local` too, but nothing else does.
@@ -240,7 +250,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
  */
 export async function updateBootstrap(
   io: Io,
-  options: { apply: boolean; yes: boolean },
+  options: { apply: boolean; yes: boolean; applyCommand?: string },
 ): Promise<string> {
   if (!readConfig()?.userPoolId) {
     if (options.apply) {
@@ -288,14 +298,14 @@ export async function updateBootstrap(
     }
     io.warn(
       `Skipped the bootstrap stack: ${reason}.\n` +
-        `Sign in to the deployment's AWS account in this terminal, then run \`${APPLY_BOOTSTRAP}\`.`,
+        `Sign in to the deployment's AWS account in this terminal, then run \`${options.applyCommand ?? APPLY_BOOTSTRAP}\`.`,
     );
     return "skipped";
   }
   if (result === "previewed") {
     // The stack's change may grant what the new cloud data server needs,
     // so the cloud redeploys wait for it too.
-    io.warn(`Apply it with \`${APPLY_BOOTSTRAP}\`.`);
+    io.warn(`Apply it with \`${options.applyCommand ?? APPLY_BOOTSTRAP}\`.`);
   }
   if (result === "declined") {
     throw new CliError(
