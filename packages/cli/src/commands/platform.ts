@@ -44,7 +44,6 @@ import type { Io } from "../io";
 import { displayName } from "../names";
 import { readCloudState, ReplacementRefused, runBootstrapUpdate, updateTarget } from "./cloud";
 import { startOne } from "./services";
-import type { RepoUpdate } from "../git";
 
 /**
  * The environment variable that carries the checkout's commit before a
@@ -118,12 +117,6 @@ function restartMarker(): string {
 export function markRestartPending(): void {
   mkdirSync(starkeepDir(), { recursive: true });
   writeFileSync(restartMarker(), `${new Date().toISOString()}\n`, { mode: 0o600 });
-}
-
-/** Whether the checkout the CLI runs from is one of `moved`. */
-export function platformMoved(moved: RepoUpdate[]): boolean {
-  const root = repoRoot();
-  return moved.some((m) => m.root === root);
 }
 
 /** Steps 3 to 5, on the code this process runs. */
