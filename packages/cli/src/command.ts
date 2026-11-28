@@ -19,6 +19,8 @@ export interface FlagSpec {
   short?: string;
   multiple?: boolean;
   description: string;
+  /** Left out of the help, for a flag only the CLI itself passes. */
+  hidden?: boolean;
 }
 
 export interface ParsedArgs {

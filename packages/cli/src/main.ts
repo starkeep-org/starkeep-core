@@ -21,10 +21,12 @@ function optionsFor(flags: Record<string, FlagSpec>): ParseArgsConfig["options"]
 }
 
 function flagHelp(flags: Record<string, FlagSpec>): string[] {
-  return Object.entries(flags).map(([name, spec]) => {
-    const left = `${spec.short ? `-${spec.short}, ` : "    "}--${name}${spec.type === "string" ? " <value>" : ""}`;
-    return `  ${left.padEnd(28)}${spec.description}`;
-  });
+  return Object.entries(flags)
+    .filter(([, spec]) => !spec.hidden)
+    .map(([name, spec]) => {
+      const left = `${spec.short ? `-${spec.short}, ` : "    "}--${name}${spec.type === "string" ? " <value>" : ""}`;
+      return `  ${left.padEnd(28)}${spec.description}`;
+    });
 }
 
 export function generalHelp(): string {

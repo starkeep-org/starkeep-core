@@ -227,7 +227,7 @@ Scenario: [CLI-032] A local operator's script that runs setup without a terminal
 
 ```gherkin
 @local
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario: [CLI-033] A local operator links the command without running the rest of setup
   Given "~/.local/bin" is on the local operator's PATH
   And "~/.local/bin/starkeep" does not exist
@@ -239,17 +239,20 @@ Scenario: [CLI-033] A local operator links the command without running the rest 
   And no service starts or stops
 ```
 
+- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "links the command without the rest of setup (CLI-033)" and "stops with status 3 at the link command's question without a terminal (CLI-033)" (integration, local). No test runs "starkeep status" through the link from another folder.
 - **Notes:** the link step follows the same rules as setup's: CLI-012 names the PATH line, CLI-013 keeps a file of the local operator's own, and CLI-014 asks before it repoints a link at another checkout. Without a terminal, "--yes" approves the link, and a run without it stops with status 3.
 
 ```gherkin
 @local
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario: [CLI-034] A local operator switches the command between checkouts by linking from the one they want
   Given "~/.local/bin/starkeep" links to the wrapper of one Starkeep checkout
   When the local operator runs "pnpm starkeep link --yes" in a second checkout
   Then the output says "Linked ~/.local/bin/starkeep → <second checkout>/scripts/starkeep.mjs."
   And "starkeep" in any folder then runs the second checkout's code
 ```
+
+- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "points a link at another checkout at this one with --yes (CLI-034)" (integration, local). The other checkout is a stand-in path, and no test runs "starkeep" through the link.
 
 ## Folders and paths
 

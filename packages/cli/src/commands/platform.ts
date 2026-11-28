@@ -1,22 +1,24 @@
 /**
  * `starkeep update --platform`: bring the platform up to this checkout's
- * upstream, here and in the cloud.
+ * upstream, or to the commit `--to` names, here and in the cloud.
  *
- * 1. Pull the checkout, under the same refusal rules as an app's repository,
- *    and record the pull for `--undo`.
+ * 1. Pull the checkout, or move it with `--to`, under the same refusal rules
+ *    as an app's repository.
  * 2. Install the new dependencies and rebuild, then rerun the update in a new
  *    process, so the new code runs the remaining steps. The running CLI's
  *    files changed under it.
  * 3. Restart the local services that were running. A pull whose restart
  *    never happened, because the continued process stopped first, leaves a
  *    marker, so the next update restarts them.
- * 4. Preview the bootstrap stack's update, and under `--platform` apply it
- *    after confirmation, with this terminal's AWS credentials. Without them,
- *    say so and go on. An update of everything only previews: a change to
- *    the stack's IAM waits for the owner, and so do the cloud redeploys.
+ * 4. Preview the bootstrap stack's update, and under `--bootstrap` apply it
+ *    after confirmation, with this terminal's AWS credentials. Without
+ *    `--bootstrap`, a pending change waits for the owner, and so do the cloud
+ *    redeploys, since the change may grant what they need. After `--to`
+ *    without `--bootstrap`, the stack keeps the template it runs.
  * 5. Redeploy the cloud data server when its deployed record differs from
  *    this checkout, and Drive when its manifest differs. The deploy refuses
- *    to remove commits the cloud runs, unless `--force`.
+ *    to remove commits the cloud runs, unless `--force`. After `--to`,
+ *    commits the branch held before the move, or its upstream holds, may go.
  *
  * The platform goes before the apps, because an app may need a newer
  * platform but a platform never needs a newer app.
@@ -25,7 +27,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { starkeepDir } from "@starkeep/app-client";
-import { assertNotBackward } from "@starkeep/admin-installer/operations/deploy-guard";
+import { assertNotBackward, withoutHeld } from "@starkeep/admin-installer/operations/deploy-guard";
 import { readConfig } from "@starkeep/operator/config";
 import { PLATFORM_RUN_OWNERS } from "@starkeep/operator/operation-runs";
 import {
@@ -44,6 +46,12 @@ import { readCloudState, ReplacementRefused, runBootstrapUpdate, updateTarget } 
 import { startOne } from "./services";
 import type { RepoUpdate } from "../git";
 
+/**
+ * The environment variable that carries the checkout's commit before a
+ * `--to` move to the process that continues the update.
+ */
+export const MOVED_FROM_ENV = "STARKEEP_UPDATE_MOVED_FROM";
+
 /** The services that run platform code, in start order. */
 const PLATFORM_DAEMONS = ["local-data-server", "drive"];
 
@@ -58,8 +66,14 @@ export interface PlatformOptions {
   force: boolean;
   /** The checkout moved in an earlier process of this update. */
   pulled: boolean;
-  /** Apply the bootstrap stack's update, as `--platform` does, or only preview it. */
-  applyBootstrap: boolean;
+  /** `--bootstrap`: apply the bootstrap stack's update after a question, or only preview it. */
+  bootstrap: boolean;
+  /**
+   * Under `--to`, the commits whose patches count as the checkout's own for
+   * the backward-deploy guard: the commit before the move and the upstream.
+   * Null without `--to`.
+   */
+  held: string[] | null;
 }
 
 export interface PlatformOutcome {
@@ -70,14 +84,18 @@ export interface PlatformOutcome {
 }
 
 /**
- * Rerun this update in a new process after the pull, through the wrapper,
- * which installs first. Returns the child's exit code.
+ * Rerun this update in a new process after the checkout moved, through the
+ * wrapper, which installs first. `movedFrom` is the commit before a `--to`
+ * move, or null after a pull. Returns the child's exit code.
  */
-export function continueAfterPull(io: Io, argv: string[], recordAt: string): number {
+export function continueAfterPull(io: Io, argv: string[], movedFrom: string | null): number {
   io.event({
     type: "progress",
     message: "Installing the new platform code, then continuing the update with it…",
   });
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  if (movedFrom) env[MOVED_FROM_ENV] = movedFrom;
+  else delete env[MOVED_FROM_ENV];
   const result = spawnSync(
     process.execPath,
     [
@@ -86,11 +104,7 @@ export function continueAfterPull(io: Io, argv: string[], recordAt: string): num
       ...argv,
       "--after-platform-pull",
     ],
-    {
-      cwd: io.cwd,
-      stdio: "inherit",
-      env: { ...process.env, STARKEEP_UPDATE_CONTINUES: recordAt },
-    },
+    { cwd: io.cwd, stdio: "inherit", env },
   );
   if (result.error) throw new CliError(`Could not continue the update: ${result.error.message}`);
   return result.status ?? 1;
@@ -148,49 +162,24 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     }
   }
 
-  if (!options.scope.cloud || !readConfig()?.userPoolId) return outcome;
-
-  // The bootstrap stack, in the owner lane.
-  try {
-    const result = await runBootstrapUpdate(io, {
-      target: updateTarget({}),
-      apply: options.applyBootstrap,
-      yes: options.yes,
-      allowReplacement: false,
-      verbose: false,
-    });
-    outcome.bootstrap = result;
-    if (result === "previewed") {
-      // The stack's change may grant what the new cloud data server needs,
-      // so the cloud redeploys wait for it too.
-      io.warn(
-        "The update leaves the bootstrap stack's change for the owner, and the cloud data server and\n" +
-          "Drive wait for it. Apply it with `starkeep update --platform`, or with\n" +
-          "`starkeep cloud bootstrap-update --apply`, then run the update again.",
-      );
-      return outcome;
-    }
-    if (result === "declined") {
-      throw new CliError(
-        "The bootstrap update was declined, so the update stopped before the cloud data server.",
-      );
-    }
-  } catch (err) {
-    // `update` has no --allow-replacement, so name the command that does.
-    if (err instanceof ReplacementRefused) {
-      throw new CliError(
-        `Error: the change set removes or replaces ${err.risky} resource(s). Nothing was applied.\n` +
-          "Review it with `starkeep cloud bootstrap-update`. If the change is intended, apply it with\n" +
-          "`starkeep cloud bootstrap-update --apply --allow-replacement`, then run the update again.",
-      );
-    }
-    const message = err instanceof Error ? err.message : String(err);
-    if (!/no working AWS credentials/.test(message)) throw err;
-    io.warn(
-      `Skipped the bootstrap stack: ${message.split(". Sign in")[0]}.\n` +
-        "Run `starkeep cloud bootstrap-update --apply` with the account's AWS credentials.",
-    );
+  if (!options.bootstrap && !options.scope.cloud) return outcome;
+  // Without a bootstrap stack, nothing here deploys the cloud.
+  if (!readConfig()?.userPoolId) {
+    if (options.bootstrap) await updateBootstrap(io, { apply: true, yes: options.yes });
+    return outcome;
   }
+  if (options.held !== null && !options.bootstrap) {
+    io.event({
+      type: "progress",
+      message:
+        "The bootstrap stack keeps the template it runs. Add --bootstrap to return it to this commit's template too.",
+    });
+  } else {
+    outcome.bootstrap = await updateBootstrap(io, { apply: options.bootstrap, yes: options.yes });
+    if (outcome.bootstrap === "previewed") return outcome;
+  }
+  // `--bootstrap` reaches the cloud under `--local` too, but nothing else does.
+  if (!options.scope.cloud) return outcome;
 
   if (!cloudInstalled()) return outcome;
   const state = await readCloudState(io, { signIn: true });
@@ -198,14 +187,17 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
   io.event({ type: "progress", message: `Cloud data server: ${platformLine(state.platform)}.` });
   if (platformNeedsDeploy(state.platform)) {
     // Refuse before the long redeploy is announced; the deploy checks again.
-    if (!options.force) refuseBackward(state.platform);
+    if (!options.force) refuseBackward(state.platform, options.held ?? []);
     io.event({
       type: "progress",
       message: "Redeploying the cloud data server. This takes 10 to 20 minutes.",
     });
     await runCloud(io, {
       name: "install-cloud-data-server",
-      input: options.force ? { allowBackward: true } : {},
+      input: {
+        ...(options.force ? { allowBackward: true } : {}),
+        ...(options.held ? { heldCommits: options.held } : {}),
+      },
       owner: PLATFORM_RUN_OWNERS.installCloudDataServer,
       lock: "platform",
       command: "starkeep update --platform",
@@ -230,16 +222,95 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
   return outcome;
 }
 
-/** The deploy guard's refusal, for a cloud data server that runs commits this checkout lacks. */
-function refuseBackward(platform: PlatformComparison): void {
+/**
+ * The bootstrap stack's step, in the owner lane. `apply` is `--bootstrap`:
+ * apply the change after a question, and stop when the terminal has no AWS
+ * credentials. Without it, only preview: a pending change waits for the
+ * owner, and so do the cloud redeploys, and missing credentials skip the step.
+ */
+export async function updateBootstrap(
+  io: Io,
+  options: { apply: boolean; yes: boolean },
+): Promise<string> {
+  if (!readConfig()?.userPoolId) {
+    if (options.apply) {
+      throw new CliError(
+        "This computer has no cloud deployment, so there is no bootstrap stack to update.",
+      );
+    }
+    return "skipped";
+  }
+  let result: string;
+  try {
+    result = await runBootstrapUpdate(io, {
+      target: updateTarget({}),
+      apply: options.apply,
+      yes: options.yes,
+      allowReplacement: false,
+      verbose: false,
+    });
+  } catch (err) {
+    // `update` has no --allow-replacement, so name the command that does.
+    if (err instanceof ReplacementRefused) {
+      throw new CliError(
+        `Error: the change set removes or replaces ${err.risky} resource(s). Nothing was applied.\n` +
+          "Review it with `starkeep cloud bootstrap-update`. If the change is intended, apply it with\n" +
+          "`starkeep cloud bootstrap-update --apply --allow-replacement`, then run the update again.",
+      );
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    if (!/no working AWS credentials/.test(message)) throw err;
+    const reason = message.split(". Sign in")[0];
+    if (options.apply) {
+      // The person asked for the bootstrap update by name, so the update stops.
+      throw new CliError(
+        `The bootstrap stack needs the account's AWS credentials: ${reason}.\n` +
+          "Sign in to the deployment's AWS account in this terminal, then run the update again.",
+      );
+    }
+    io.warn(
+      `Skipped the bootstrap stack: ${reason}.\n` +
+        "Run `starkeep cloud bootstrap-update --apply` with the account's AWS credentials.",
+    );
+    return "skipped";
+  }
+  if (result === "previewed") {
+    // The stack's change may grant what the new cloud data server needs,
+    // so the cloud redeploys wait for it too.
+    io.warn(
+      "The update leaves the bootstrap stack's change for the owner, and the cloud data server and\n" +
+        "Drive wait for it. Apply it with `starkeep update --platform --bootstrap`, or with\n" +
+        "`starkeep cloud bootstrap-update --apply`, then run the update again.",
+    );
+  }
+  if (result === "declined") {
+    throw new CliError(
+      "The bootstrap update was declined, so the update stopped before the cloud data server.",
+    );
+  }
+  return result;
+}
+
+/**
+ * The deploy guard's refusal, for a cloud data server that runs commits this
+ * checkout lacks, apart from the ones `held` carries.
+ */
+function refuseBackward(platform: PlatformComparison, held: string[]): void {
   if (platform.kind !== "ahead" && platform.kind !== "diverged") return;
+  const missing = withoutHeld(
+    repoRoot(),
+    platform.record.commit ?? "",
+    platform.checkoutLacks,
+    held,
+  );
+  if (missing.length === 0) return;
   try {
     assertNotBackward(
       {
         kind: "backward",
         recorded: platform.record.commit ?? "",
         dirty: platform.record.dirty,
-        missing: platform.checkoutLacks,
+        missing,
       },
       "The cloud data server",
       "`starkeep update --platform --force`",

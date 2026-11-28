@@ -63,6 +63,12 @@ export interface InstallCloudAppInput {
    * (`deploy-guard.ts`). The CLI's `--force` sets it.
    */
   allowBackward?: boolean;
+  /**
+   * Commits whose patches count as this checkout's own for the
+   * backward-deploy guard (`withoutHeld` in `deploy-guard.ts`).
+   * `starkeep update --to` passes the commit before the move and the upstream.
+   */
+  heldCommits?: string[];
 }
 
 export interface InstallCloudAppResult {
@@ -354,7 +360,7 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
     stackPrefix: config.stackPrefix,
     credentials,
   });
-  const comparison = compareWithDeployed(appDir, deployed);
+  const comparison = compareWithDeployed(appDir, deployed, { held: input.heldCommits });
   const note = comparisonNote(comparison, `${appId} in the cloud`);
   if (note) emit({ type: "progress", message: note });
   if (!input.allowBackward) {

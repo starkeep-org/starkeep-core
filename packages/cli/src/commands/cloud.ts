@@ -437,7 +437,9 @@ export const cloudStatusCommand: Command = {
       cloud.drive === false
     ) {
       io.print();
-      io.print("Run `starkeep update --platform` to redeploy the cloud data server and Drive.");
+      io.print(
+        "Run `starkeep update --platform --cloud` to redeploy the cloud data server and Drive.",
+      );
     }
   },
 };

@@ -425,7 +425,7 @@ Scenario: [LDS-127] A local operator who updates everything gets the platform fi
 
 ```gherkin
 @local
-@intent:confirmed @coverage:none
+@intent:confirmed @coverage:full
 Scenario: [LDS-128] A local operator whose platform checkout holds uncommitted changes updates nothing, and is told how to update only the apps
   Given the platform checkout holds uncommitted changes to tracked files
   When the local operator runs "starkeep update --all"
@@ -435,7 +435,7 @@ Scenario: [LDS-128] A local operator whose platform checkout holds uncommitted c
   And the command exits with status 1
 ```
 
-- **Coverage:** No test runs the update against a platform checkout with changes.
+- **Coverage:** `packages/cli/__tests__/update-continues.test.ts` › "refuses a checkout with uncommitted changes, and names the update of the apps alone (LDS-128)" (unit). git is a stand-in.
 - **Notes:** a developer's checkout often holds changes. "starkeep update --apps" and "starkeep update dice" update apps and leave the platform alone.
 
 ```gherkin

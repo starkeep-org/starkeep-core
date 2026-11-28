@@ -1675,13 +1675,15 @@ Scenario: [APP-LIFE-094] A local operator cannot upgrade an app that two folders
 
 ```gherkin
 @local
-@intent:confirmed
+@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-277] A local operator who runs update without naming what to update is shown the choices, and nothing changes
   When the local operator runs "starkeep update"
   Then the output says "Name what to update:" and lists app names, "--apps", "--platform", "--all", and "--bootstrap", each with what it updates
   And no repository moves, and no app or service restarts
   And the command exits with the bad-usage status
 ```
+
+- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "asks for usage, and changes nothing, when the update names nothing (APP-LIFE-277)" (integration, local).
 
 ```gherkin
 @local
@@ -1831,7 +1833,7 @@ Scenario: [APP-LIFE-241] A local operator whose app runs during an update finds 
 
 ```gherkin
 @local @cloud
-@intent:confirmed
+@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-242] A cloud operator returns an app to an older commit, here and in the cloud
   Given "dice" is installed on this computer and in the cloud
   And an update pulled the "dice" repository from an older commit to a newer one, and deployed the newer one in both places
@@ -1842,11 +1844,12 @@ Scenario: [APP-LIFE-242] A cloud operator returns an app to an older commit, her
   And a later "starkeep update dice" pulls the repository forward to its upstream again
 ```
 
+- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "returns an app to an older commit, asking again for its access, and a later update goes forward (APP-LIFE-242)" (integration, local); `packages/cli/__tests__/integration/cloud-commands.test.ts` › "returns an app to an older commit in the cloud without --force, naming the commits the guard may drop (APP-LIFE-242)" (integration, local, with a stand-in for the cloud run); `packages/admin-installer/__tests__/operations/deploy-guard.test.ts` › "compareWithDeployed passes a move back along the branch when the held commits carry the cloud's patches (APP-LIFE-242, CLOUD-SETUP-168)" and "still refuses commits from elsewhere after a move, whatever the branch held (APP-LIFE-262)" (unit); `packages/cli/__tests__/update-fetch.test.ts` › "--to moves back to an older commit, and the branch keeps its upstream (APP-LIFE-242)" (unit).
 - **Notes:** the update moves the branch with `git reset --keep`, so the branch keeps its upstream. The named commit may also sit between the current commit and the upstream, which updates only part of the way. An older manifest that asks for different access gets the same question as an upgrade (APP-LIFE-258), and uncommitted changes refuse the move as they refuse a pull (APP-LIFE-237). The backward-deploy guard compares the cloud's commits with the commit before the move and with the upstream, so dropping this branch's own commits needs no "--force". A cloud install that runs commits from elsewhere still needs "--force" (APP-LIFE-262). An update that stops partway, because git refused a later repository's pull, names "starkeep update <app> --to <old commit>" for each repository it already pulled.
 
 ```gherkin
 @local
-@intent:confirmed
+@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-243] A local operator who names a commit off the branch's line is refused, and nothing moves
   Given the "dice" repository's branch and its upstream both lack the commit <commit>
   When the local operator runs "starkeep update dice --to <commit>"
@@ -1855,17 +1858,20 @@ Scenario: [APP-LIFE-243] A local operator who names a commit off the branch's li
   And the command exits with status 1
 ```
 
+- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "refuses a commit off the branch's line, and moves nothing (APP-LIFE-243)" (integration, local); `packages/cli/__tests__/update-fetch.test.ts` › "--to refuses a commit on neither the branch nor its upstream, and moves nothing (APP-LIFE-243)" (unit).
 - **Notes:** a commit on another branch would move this branch to code that its upstream lacks, so the update refuses instead.
 
 ```gherkin
 @local
-@intent:confirmed
+@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-279] A local operator who names a commit for more than one repository is told --to takes one repository
   When the local operator runs "starkeep update --apps --to <commit>", "starkeep update --all --to <commit>", or names apps from two repositories with "--to"
   Then the output says "--to names a commit in one repository. Name --platform, or apps that share one repository."
   And no repository moves
   And the command exits with the bad-usage status
 ```
+
+- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "refuses --to across more than one repository, and moves nothing (APP-LIFE-279)" (integration, local).
 
 ```gherkin
 @local @cloud
@@ -1882,7 +1888,7 @@ Scenario: [APP-LIFE-256] A cloud operator whose app runs in both places updates 
 
 ```gherkin
 @local @cloud
-@intent:confirmed
+@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-278] A local operator whose local-only update leaves an app's cloud install behind is told how to update the cloud
   Given "dice" is installed on this computer and in the cloud, and its repository is behind its upstream
   And the local operator holds an open admin session on this computer
@@ -1892,6 +1898,7 @@ Scenario: [APP-LIFE-278] A local operator whose local-only update leaves an app'
   And without an admin session, the update neither warns nor opens a sign-in page
 ```
 
+- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "warns after a local-only update that the cloud runs older code, through an open session only (APP-LIFE-278)" (integration, local, with a stand-in for the cloud read).
 - **Intent:** a local operator can pass "--local" in the belief that the cloud already runs the new code. The warning catches that mistake. The warning reads the cloud only through a session that is already open, so a local-only update never signs in.
 
 ```gherkin
@@ -2028,7 +2035,7 @@ Scenario: [APP-LIFE-274] A cloud operator whose cloud update fails learns that t
   And the command exits with status 1, and this computer's install of "dice" is unchanged
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "keeps this computer on the old version when the cloud deploy fails, and says so (APP-LIFE-274)" and "names the undo when the failed cloud update follows a pull (APP-LIFE-274)" (integration, local, with a stand-in for the cloud run).
+- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "keeps this computer on the old version when the cloud deploy fails, and says so (APP-LIFE-274)" and "names the return when the failed cloud update follows a pull (APP-LIFE-274)" (integration, local, with a stand-in for the cloud run).
 - **Notes:** a run whose repository already matched its upstream pulls nothing, so its output leaves out the return line.
 
 ## Installing in the cloud
