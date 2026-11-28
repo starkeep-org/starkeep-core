@@ -18,7 +18,11 @@ const continued = vi.hoisted(() => ({
   calls: 0,
   movedFrom: undefined as string | null | undefined,
   head: "a".repeat(40),
-  applied: null as null | { held: string[] | null; pulled: boolean },
+  applied: null as null | { held: string[] | null; pulled: boolean; applyCommand?: string },
+  /** What the platform's bootstrap step reports. */
+  bootstrap: "skipped",
+  /** How often the update read the installed apps. */
+  registryReads: 0,
   changes: [] as string[],
   /** How many upstream commits the checkout lacks before the pull. */
   behind: 1,
@@ -56,7 +60,19 @@ vi.mock("../src/commands/platform", async (original) => ({
   },
   applyPlatform: async (_io: unknown, options: { held: string[] | null; pulled: boolean }) => {
     continued.applied = options;
-    return { restarted: [], bootstrap: "skipped", cloudDataServer: "skipped", drive: "skipped" };
+    return {
+      restarted: [],
+      bootstrap: continued.bootstrap,
+      cloudDataServer: "skipped",
+      drive: "skipped",
+    };
+  },
+}));
+vi.mock("@starkeep/operator/apps", async (original) => ({
+  ...(await original<typeof import("@starkeep/operator/apps")>()),
+  readRegistry: async () => {
+    continued.registryReads++;
+    return [];
   },
 }));
 
@@ -221,6 +237,57 @@ describe("an update that continues in a new process", () => {
         expect(continued.calls).toBe(0);
         expect(continued.applied).toEqual(expect.objectContaining({ pulled: false }));
         expect(existsSync(marker)).toBe(false);
+      } finally {
+        tearDown();
+      }
+    });
+  });
+
+  describe("a bootstrap stack change left pending (CLOUD-SETUP-170)", () => {
+    function setUp() {
+      continued.behind = 0;
+      continued.calls = 0;
+      continued.applied = null;
+      continued.registryReads = 0;
+      continued.bootstrap = "previewed";
+    }
+    function tearDown() {
+      continued.behind = 1;
+      continued.bootstrap = "skipped";
+    }
+
+    it("holds back the apps, and names the person's own update with --bootstrap", async () => {
+      setUp();
+      try {
+        const { code, err } = await run(["update", "--all", "--yes"]);
+        expect(code).toBe(0);
+        expect(continued.applied?.applyCommand).toBe("starkeep update --all --bootstrap");
+        expect(err).toContain("The update leaves the apps alone until then.");
+        expect(continued.registryReads).toBe(0);
+      } finally {
+        tearDown();
+      }
+    });
+
+    it("keeps the named apps and the place in the command it names", async () => {
+      setUp();
+      try {
+        await run(["update", "--platform", "dice", "--cloud", "--redeploy-apps"]);
+        expect(continued.applied?.applyCommand).toBe(
+          "starkeep update dice --platform --cloud --redeploy-apps --bootstrap",
+        );
+      } finally {
+        tearDown();
+      }
+    });
+
+    it("goes on to the apps when the bootstrap stack has no change", async () => {
+      setUp();
+      continued.bootstrap = "no-changes";
+      try {
+        const { err } = await run(["update", "--all", "--local"]);
+        expect(err).not.toContain("leaves the apps alone");
+        expect(continued.registryReads).toBe(1);
       } finally {
         tearDown();
       }

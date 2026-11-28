@@ -1188,18 +1188,20 @@ Scenario: [CLOUD-SETUP-169] A cloud operator whose bootstrap update would replac
 ```gherkin
 @local @cloud
 @intent:confirmed @coverage:partial
-Scenario: [CLOUD-SETUP-170] A cloud operator whose update leaves out --bootstrap sees a bootstrap stack change previewed and left alone, and the cloud redeploys wait for it
+Scenario: [CLOUD-SETUP-170] A cloud operator whose update leaves out --bootstrap sees a bootstrap stack change previewed and left alone, and the cloud redeploys and the apps wait for it
   Given the bootstrap stack differs from the checkout's template
   When the cloud operator runs "starkeep update --all --yes"
   Then the output says "Checking the bootstrap stack for changes (preview only)…" before it names the stack
   And the output shows the change set's table, and the bootstrap stack stays as it was
-  And the output says "Preview only: deleted the change set. Nothing was applied." and "Apply it with `starkeep update --platform --bootstrap`."
+  And the output says "Preview only: deleted the change set. Nothing was applied." and "Apply it with `starkeep update --all --bootstrap`."
   And the output names no other command for the bootstrap stack
+  And the output says "The update leaves the apps alone until then."
   And the cloud data server and Drive keep running what they ran
-  And the update goes on to the apps
+  And no app updates, in the cloud or on this computer, and the command exits with status 0
 ```
 
-- **Coverage:** `packages/cli/__tests__/update-platform.test.ts` › "only previews the bootstrap change in an update of everything, and leaves the cloud redeploys for the owner (CLOUD-SETUP-170)" and "goes on to the cloud in an update of everything when the bootstrap stack has no change" (unit). `packages/cli/__tests__/bootstrap-update.test.ts` › "leaves out the --apply hint for a caller that names its own command" (unit). The bootstrap step is a stand-in, and no test runs the whole command.
+- **Coverage:** `packages/cli/__tests__/update-platform.test.ts` › "only previews the bootstrap change in an update of everything, and leaves the cloud redeploys for the owner (CLOUD-SETUP-170)" and "goes on to the cloud in an update of everything when the bootstrap stack has no change" (unit). `packages/cli/__tests__/bootstrap-update.test.ts` › "leaves out the --apply hint for a caller that names its own command" (unit). `packages/cli/__tests__/update-continues.test.ts` › "holds back the apps, and names the person's own update with --bootstrap", "keeps the named apps and the place in the command it names" and "goes on to the apps when the bootstrap stack has no change" (unit). The bootstrap step is a stand-in, and no test runs the whole command.
+- **Notes:** the named command is the person's own update with "--bootstrap", so "starkeep update --platform" names "starkeep update --platform --bootstrap". An app's cloud redeploy may need what the change grants, such as the sign-in's callback address, and an app's local update waits for its cloud one. "--local" previews no bootstrap change, so the apps update here.
 - **Notes:** a change to the bootstrap stack can change IAM, so only an update that names "--bootstrap", after its question, applies one. "--yes" answers that question but never adds the bootstrap stack. "--all" leaves the bootstrap stack out for the same reason. The stack's change may grant what the new cloud data server needs, so the redeploys wait. A stack with no change lets the update go on to the cloud data server and Drive.
 
 ```gherkin

@@ -751,6 +751,20 @@ function whatOf(args: ParsedArgs): What {
   return what;
 }
 
+/**
+ * The command that applies a pending bootstrap change and then finishes this
+ * update: the person's own command with `--bootstrap`, so the apps it holds
+ * back come along.
+ */
+function applyCommandOf(args: ParsedArgs): string {
+  const skip = new Set(["yes", "json", "after-platform-pull", "bootstrap"]);
+  const kept = {
+    ...args,
+    flags: Object.fromEntries(Object.entries(args.flags).filter(([n]) => !skip.has(n))),
+  };
+  return ["starkeep", ...argvOf(kept), "--bootstrap"].join(" ");
+}
+
 /** The arguments that run this command again. */
 function argvOf(args: ParsedArgs): string[] {
   const flags = Object.entries(args.flags).flatMap(([name, value]) =>
@@ -827,6 +841,7 @@ async function updatePlatform(
     pulled: flag(args, "after-platform-pull"),
     bootstrap: what.bootstrap,
     held,
+    applyCommand: applyCommandOf(args),
   });
 }
 
@@ -1001,9 +1016,10 @@ export const updateCommand: Command = {
     "\n" +
     "--platform pulls this checkout, installs and rebuilds, restarts the data server and Drive,\n" +
     "and redeploys the cloud data server and Drive when they differ from the checkout. It previews\n" +
-    "the bootstrap stack's update, and a pending change holds back the cloud redeploys. --bootstrap\n" +
-    "applies that update with this terminal's AWS credentials after confirmation. --all never\n" +
-    "includes --bootstrap. A redeploy that would remove commits the cloud runs needs --force.\n" +
+    "the bootstrap stack's update, and a pending change holds back the cloud redeploys and the apps.\n" +
+    "--bootstrap applies that update with this terminal's AWS credentials after confirmation.\n" +
+    "--all never includes --bootstrap. A redeploy that would remove commits the cloud runs needs\n" +
+    "--force.\n" +
     "\n" +
     "An app's update never adds a target: it redeploys the surfaces the app already has. A cloud\n" +
     "install whose manifest and web code match the folder is skipped, unless --redeploy-apps asks\n" +
@@ -1032,6 +1048,14 @@ export const updateCommand: Command = {
     }
     if (!what.apps && what.names.length === 0) {
       io.event({ type: "result", ok: true, data: { platform, bootstrap } });
+      return;
+    }
+    // An app's cloud redeploy may need what the pending change grants, such
+    // as the sign-in's callback address, and its local update waits for the
+    // cloud (see the top of this file).
+    if (platform?.bootstrap === "previewed") {
+      io.warn("The update leaves the apps alone until then.");
+      io.event({ type: "result", ok: true, data: { platform, bootstrap, apps: "held" } });
       return;
     }
     const apps = await updateApps(io, args, what, scope, to);
