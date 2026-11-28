@@ -308,7 +308,10 @@ export async function updateBootstrap(
   if (result === "previewed") {
     // The stack's change may grant what the new cloud data server needs,
     // so the cloud redeploys wait for it too.
-    io.warn(`Apply it with \`${options.applyCommand ?? APPLY_BOOTSTRAP}\`.`);
+    io.warn(
+      "The cloud data server and Drive updates were not applied. " +
+        `Update the bootstrap first with \`${options.applyCommand ?? APPLY_BOOTSTRAP}\`.`,
+    );
   }
   if (result === "declined") {
     throw new CliError(

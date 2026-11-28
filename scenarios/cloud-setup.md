@@ -1196,7 +1196,7 @@ Scenario: [CLOUD-SETUP-170] A cloud operator whose update leaves out --bootstrap
   When the cloud operator runs "starkeep update --all --yes"
   Then the output says "Checking the bootstrap stack for changes (preview only)…" before it names the stack
   And the output shows the change set's table, and the bootstrap stack stays as it was
-  And the output says "Preview only: deleted the change set. Nothing was applied." and "Apply it with `starkeep update --all --bootstrap`."
+  And the output says "Preview only: deleted the change set. Nothing was applied." and "The cloud data server and Drive updates were not applied. Update the bootstrap first with `starkeep update --all --bootstrap`."
   And the output names no other command for the bootstrap stack
   And the output says "The update leaves the apps alone until then."
   And the cloud data server and Drive keep running what they ran

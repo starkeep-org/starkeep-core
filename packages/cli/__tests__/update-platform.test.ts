@@ -377,7 +377,10 @@ describe("applyPlatform", () => {
     expect(output).toContain("Checking the bootstrap stack for changes (preview only)…");
     // The update names one command, and the preview names no --apply of its own.
     expect(state.bootstrapRerunHint).toBe(false);
-    expect(t.err()).toContain("Apply it with `starkeep update --platform --bootstrap`.");
+    expect(t.err()).toContain(
+      "The cloud data server and Drive updates were not applied. " +
+        "Update the bootstrap first with `starkeep update --platform --bootstrap`.",
+    );
     expect(output).not.toContain("bootstrap-update");
     expect(output).not.toContain("wait for it");
     expect(state.runs).toEqual([]);
@@ -395,7 +398,10 @@ describe("applyPlatform", () => {
       held: null,
       applyCommand: "starkeep update --all --bootstrap",
     });
-    expect(t.err()).toContain("Apply it with `starkeep update --all --bootstrap`.");
+    expect(t.err()).toContain(
+      "The cloud data server and Drive updates were not applied. " +
+        "Update the bootstrap first with `starkeep update --all --bootstrap`.",
+    );
     expect(t.err()).not.toContain("--platform --bootstrap");
   });
 
