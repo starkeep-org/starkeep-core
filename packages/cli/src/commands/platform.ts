@@ -6,7 +6,9 @@
  *    as an app's repository.
  * 2. Install the new dependencies and rebuild, then rerun the update in a new
  *    process, so the new code runs the remaining steps. The running CLI's
- *    files changed under it.
+ *    files changed under it. A checkout that changed since its last install,
+ *    such as one pulled by hand, takes this step too, though the pull
+ *    brought nothing.
  * 3. Restart the local services that were running. A pull whose restart
  *    never happened, because the continued process stopped first, leaves a
  *    marker, so the next update restarts them.

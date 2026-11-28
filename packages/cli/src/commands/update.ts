@@ -764,6 +764,12 @@ function argvOf(args: ParsedArgs): string[] {
  * process when it moved; then apply the platform on this process's code.
  * Returns "continued" when the new process ran the rest of the update.
  */
+/**
+ * Set by `scripts/starkeep.mjs` when the checkout's commit or lockfile
+ * changed since the last install, such as after a `git pull` by hand.
+ */
+const INSTALL_STALE_ENV = "STARKEEP_INSTALL_STALE";
+
 async function updatePlatform(
   io: Io,
   args: ParsedArgs,
@@ -797,10 +803,16 @@ async function updatePlatform(
         err.code,
       );
     }
-    if (moved) {
+    // A checkout pulled by hand moved since its last install, as a pull here
+    // would have: install, rebuild and restart the same way.
+    const stale = !moved && process.env[INSTALL_STALE_ENV] === "1";
+    if (stale) {
+      io.event({ type: "progress", message: "The checkout changed since its last install." });
+    }
+    if (moved || stale) {
       markRestartPending();
       // The new process prints the rest, and the result.
-      const code = continueAfterPull(io, argvOf(args), to !== null ? moved.before : null);
+      const code = continueAfterPull(io, argvOf(args), to !== null && moved ? moved.before : null);
       // The new process already printed why it stopped, and its result.
       if (code !== 0) throw new ReportedFailure(code);
       return "continued";

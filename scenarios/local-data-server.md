@@ -475,6 +475,29 @@ Scenario: [LDS-129] A local operator whose platform update stopped before the re
 
 - **Coverage:** `packages/cli/__tests__/update-platform.test.ts` › "restarts the services after a pull whose continued process stopped before the restart" (unit). No test stops a continued update.
 
+```gherkin
+@local
+@intent:confirmed @coverage:partial
+Scenario Outline: [LDS-132] A local operator who pulled the platform checkout by hand gets the install and the restart from the next platform update
+  Given the data server and Drive run
+  And the local operator pulled new commits into the platform checkout with git, and ran no "pnpm install" since
+  When the local operator runs "<command>"
+  Then the output shows no warning that the built packages may be stale
+  And the output says "<checkout> is up to date with origin/main." and "The checkout changed since its last install."
+  And the output says "Installing the new platform code, then continuing the update with it…"
+  And the output says "Stopping drive…" and "Stopping data-server…", then that each started again
+  And the data server and Drive run the new code
+  And the next starkeep command shows no warning that the built packages may be stale
+
+  Examples:
+    | command                            |
+    | starkeep update --platform --local |
+    | starkeep update --all              |
+```
+
+- **Coverage:** `packages/cli/__tests__/update-continues.test.ts` › "installs and continues in a new process, with the restart pending, though the pull brought nothing", "does the same in an update of everything" and "goes on in this process, with nothing to restart, when the install is current" (unit, git is a stand-in). `packages/cli/__tests__/wrapper-install-record.test.ts` › "leaves the warning to update --platform and update --all, which install themselves (LDS-132)" and "neither warns nor tells the CLI when the install matches the checkout" (unit, a stand-in checkout). The restart is LDS-129's, through the same marker. No test runs the whole update.
+- **Notes:** the wrapper compares the checkout's commit and lockfile with what the last install built (CLI-009). A changed lockfile alone counts too.
+
 ### This machine's settings
 
 ```gherkin

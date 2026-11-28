@@ -13,7 +13,9 @@
  *    command when the install has never run, and under `--install-first`. The root `postinstall` builds the
  *    workspace.
  * 3. Warns when the checkout's commit or lockfile changed since the last
- *    install, because the built packages may then be stale.
+ *    install, because the built packages may then be stale. `update
+ *    --platform` and `update --all` get no warning: the wrapper tells them
+ *    through `STARKEEP_INSTALL_STALE`, and they install and restart.
  * 4. Runs the CLI under tsx, in the person's own folder.
  *
  * pnpm runs a root script from the checkout root and records the person's
@@ -40,6 +42,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const ROOT = dirname(dirname(realpathSync(fileURLToPath(import.meta.url))));
 const INSTALL_RECORD = join(ROOT, "node_modules", ".starkeep-install.json");
 const CLI_ENTRY = join(ROOT, "packages", "cli", "src", "bin.ts");
+/** Set for the CLI when the checkout changed since the last install. */
+const INSTALL_STALE_ENV = "STARKEEP_INSTALL_STALE";
 
 /** Commands that always run the install first, because they set the machine up. */
 const INSTALLING_COMMANDS = new Set(["setup"]);
@@ -148,17 +152,20 @@ function recordInstall() {
   );
 }
 
-function warnWhenStale() {
+/** Whether the checkout's commit or lockfile changed since the last install. */
+function installStale() {
   const record = readInstallRecord();
-  if (!record) return;
-  const commit = checkoutCommit();
-  const lockfile = lockfileHash();
-  if (record.commit !== commit || record.lockfile !== lockfile) {
-    process.stderr.write(
-      "Warning: the checkout changed since the last install, so the built packages may be stale.\n" +
-        `Run \`pnpm install\` in ${ROOT} to install and rebuild.\n`,
-    );
-  }
+  if (!record) return false;
+  return record.commit !== checkoutCommit() || record.lockfile !== lockfileHash();
+}
+
+/**
+ * Whether the command installs a stale checkout itself: `update --platform`
+ * and `update --all` install, rebuild and restart the services when the
+ * checkout changed since the last install, as after their own pull.
+ */
+function installsWhenStale(command, args) {
+  return command === "update" && (args.includes("--platform") || args.includes("--all"));
 }
 
 /** The tsx loader from the checkout's own install. */
@@ -188,6 +195,7 @@ function main() {
   checkPnpm();
 
   const wantsJson = args.includes("--json");
+  let stale = false;
   // The install's output goes to stderr, so `--json` output stays clean.
   if (
     installFirst ||
@@ -195,15 +203,26 @@ function main() {
     !installed()
   ) {
     install();
-  } else if (!wantsJson) {
-    warnWhenStale();
+  } else {
+    stale = installStale();
+    if (stale && !wantsJson && !installsWhenStale(command, args)) {
+      process.stderr.write(
+        "Warning: the checkout changed since the last install, so the built packages may be stale.\n" +
+          `Run \`pnpm install\` in ${ROOT} to install and rebuild.\n`,
+      );
+    }
   }
 
   const cwd = process.env.INIT_CWD ?? process.cwd();
+  const env = { ...process.env, STARKEEP_CWD: cwd, STARKEEP_CHECKOUT: ROOT };
+  // Tells `update --platform` that the checkout changed since the last
+  // install, such as after a `git pull` by hand.
+  if (stale) env[INSTALL_STALE_ENV] = "1";
+  else delete env[INSTALL_STALE_ENV];
   const result = spawnSync(process.execPath, ["--import", tsxLoader(), CLI_ENTRY, ...args], {
     cwd,
     stdio: "inherit",
-    env: { ...process.env, STARKEEP_CWD: cwd, STARKEEP_CHECKOUT: ROOT },
+    env,
   });
   if (result.error) fail(`Could not start the Starkeep CLI: ${result.error.message}`);
   process.exit(result.status ?? 1);
