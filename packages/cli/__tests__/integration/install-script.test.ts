@@ -67,8 +67,12 @@ function install(...args: string[]) {
 }
 
 function installWithPath(path: string, ...args: string[]) {
+  return installWithEnv({ PATH: path }, ...args);
+}
+
+function installWithEnv(env: NodeJS.ProcessEnv, ...args: string[]) {
   return spawnSync("/bin/sh", [SCRIPT, "--repo", pathToFileURL(source).href, ...args], {
-    env: { ...process.env, PATH: path, HOME: scratch },
+    env: { ...process.env, HOME: scratch, ...env },
     encoding: "utf8",
     timeout: 120_000,
   });
@@ -146,6 +150,49 @@ describe("install.sh", () => {
     );
     expect(readFileSync(join(other, "keep.txt"), "utf8")).toBe("mine");
     expect(existsSync(handoff)).toBe(false);
+  });
+
+  it("leaves the restart pending when setup stops after the pull brought new commits (CLI-039)", () => {
+    // A node that fails stands in for setup stopping, or for the wrapper's
+    // pnpm install failing: both happen after the script hands off.
+    const failingBin = join(scratch, "failing-bin");
+    mkdirSync(failingBin, { recursive: true });
+    writeFileSync(join(failingBin, "node"), "#!/bin/sh\nexit 1\n");
+    chmodSync(join(failingBin, "node"), 0o755);
+    const stopped = (env: NodeJS.ProcessEnv) =>
+      installWithEnv({ ...env, PATH: `${failingBin}:${process.env.PATH}` }, "--dir", dir);
+
+    // By default the marker lands in ~/.starkeep, as setup reads it.
+    const home = join(scratch, ".starkeep", "platform-restart-pending");
+    rmSync(home, { force: true });
+    commitTo(source, "Pending by default");
+    expect(stopped({ STARKEEP_DIR: undefined }).status).toBe(1);
+    expect(existsSync(home)).toBe(true);
+
+    const custom = join(scratch, "custom-dir");
+    commitTo(source, "Pending in STARKEEP_DIR");
+    expect(stopped({ STARKEEP_DIR: custom }).status).toBe(1);
+    expect(existsSync(join(custom, "platform-restart-pending"))).toBe(true);
+
+    // The next run brings no commits, and the marker is still there for setup.
+    const run = installWithEnv(
+      { STARKEEP_DIR: custom, PATH: `${fakeBin}:${process.env.PATH}` },
+      "--dir",
+      dir,
+    );
+    expect(run.status, run.stderr).toBe(0);
+    expect(existsSync(join(custom, "platform-restart-pending"))).toBe(true);
+  });
+
+  it("marks no restart when the pull brings no commits (CLI-036)", () => {
+    const custom = join(scratch, "quiet-dir");
+    const run = installWithEnv(
+      { STARKEEP_DIR: custom, PATH: `${fakeBin}:${process.env.PATH}` },
+      "--dir",
+      dir,
+    );
+    expect(run.status, run.stderr).toBe(0);
+    expect(existsSync(join(custom, "platform-restart-pending"))).toBe(false);
   });
 
   it("refuses a pull that local work blocks, and keeps the work (CLI-003)", () => {
