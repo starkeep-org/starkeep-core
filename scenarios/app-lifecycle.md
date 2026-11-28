@@ -1870,6 +1870,20 @@ Scenario: [APP-LIFE-256] A cloud operator whose app runs in both places updates 
 - **Notes:** a member's device that runs a newer version than the cloud can stall its uploads until the cloud catches up, so the cloud goes first.
 
 ```gherkin
+@local @cloud
+@intent:confirmed
+Scenario: [APP-LIFE-278] A local operator whose local-only update leaves an app's cloud install behind is told how to update the cloud
+  Given "dice" is installed on this computer and in the cloud, and its repository is behind its upstream
+  And the local operator holds an open admin session on this computer
+  When the local operator runs "starkeep update dice --local"
+  Then the output ends with "Updated dice."
+  And the output warns "dice runs older code in the cloud. Until the cloud catches up, this computer's uploads for dice can stall. Run `starkeep update dice --cloud`."
+  And without an admin session, the update neither warns nor opens a sign-in page
+```
+
+- **Intent:** a local operator can pass "--local" in the belief that the cloud already runs the new code. The warning catches that mistake. The warning reads the cloud only through a session that is already open, so a local-only update never signs in.
+
+```gherkin
 @cloud
 @intent:confirmed @coverage:full
 Scenario: [APP-LIFE-257] A cloud operator whose cloud install already runs the folder's code is spared a redeploy
