@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   started: [] as string[],
   bootstrap: "no-changes" as string | Error,
   bootstrapApply: null as boolean | null,
+  bootstrapRerunHint: undefined as boolean | undefined,
   cloud: null as unknown,
   /** A repository that stands in for the platform checkout, or null for the real one. */
   repoRoot: null as string | null,
@@ -38,8 +39,9 @@ vi.mock("../src/cloud", async (original) => ({
 }));
 vi.mock("../src/commands/cloud", async (original) => ({
   ...(await original<typeof import("../src/commands/cloud")>()),
-  runBootstrapUpdate: async (_io: unknown, options: { apply: boolean }) => {
+  runBootstrapUpdate: async (_io: unknown, options: { apply: boolean; rerunHint?: boolean }) => {
     state.bootstrapApply = options.apply;
+    state.bootstrapRerunHint = options.rerunHint;
     if (state.bootstrap instanceof Error) throw state.bootstrap;
     return state.bootstrap;
   },
@@ -94,6 +96,7 @@ beforeEach(() => {
   state.started = [];
   state.bootstrap = "no-changes";
   state.bootstrapApply = null;
+  state.bootstrapRerunHint = undefined;
   state.repoRoot = null;
   state.cloud = {
     platform: { kind: "behind", record: RECORD, cloudLacks: [{ commit: "def", subject: "s" }] },
@@ -212,8 +215,11 @@ describe("applyPlatform", () => {
       bootstrap: false,
       held: null,
     });
-    expect(t.err()).toContain("Skipped the bootstrap stack");
-    expect(t.err()).toContain("starkeep cloud bootstrap-update --apply");
+    expect(t.err()).toContain(
+      "Skipped the bootstrap stack: This terminal has no working AWS credentials (no profile).\n" +
+        "Sign in to the deployment's AWS account in this terminal, then run `starkeep update --platform --bootstrap`.",
+    );
+    expect(t.err()).not.toContain("bootstrap-update");
     expect(state.runs.map((r) => r.name)).toEqual(["install-cloud-data-server"]);
   });
 
@@ -303,6 +309,20 @@ describe("applyPlatform", () => {
     expect(state.runs).toEqual([]);
   });
 
+  it("says nothing of a preview when --bootstrap applies the change", async () => {
+    const t = io();
+    await applyPlatform(t.handle, {
+      scope: both,
+      yes: true,
+      force: false,
+      pulled: false,
+      bootstrap: true,
+      held: null,
+    });
+    expect(state.bootstrapApply).toBe(true);
+    expect(t.out() + t.err()).not.toContain("preview only");
+  });
+
   it("refuses a cloud data server that runs commits this checkout lacks before announcing the redeploy", async () => {
     state.cloud = {
       platform: {
@@ -344,10 +364,13 @@ describe("applyPlatform", () => {
     });
     expect(state.bootstrapApply).toBe(false);
     expect(outcome).toMatchObject({ bootstrap: "previewed", cloudDataServer: "skipped" });
-    expect(t.err()).toContain("Apply it with `starkeep update --platform --bootstrap`, or with");
-    expect(t.err()).toContain(
-      "`starkeep cloud bootstrap-update --apply`, then run the update again.",
-    );
+    const output = t.out() + t.err();
+    expect(output).toContain("Checking the bootstrap stack for changes (preview only)…");
+    // The update names one command, and the preview names no --apply of its own.
+    expect(state.bootstrapRerunHint).toBe(false);
+    expect(t.err()).toContain("Apply it with `starkeep update --platform --bootstrap`.");
+    expect(output).not.toContain("bootstrap-update");
+    expect(output).not.toContain("wait for it");
     expect(state.runs).toEqual([]);
   });
 

@@ -88,7 +88,7 @@ export function refusedSignInMessage(reason: string): string {
   return (
     `The managed login page refused this sign-in (${reason}). A bootstrap stack from before the ` +
     "browser sign-in lists no callback address for it. Update the stack with " +
-    "`scripts/update-bootstrap.sh --apply`, which needs the AWS account owner's credentials, then sign in again."
+    "`starkeep update --platform --bootstrap`, which needs the AWS account owner's credentials, then sign in again."
   );
 }
 

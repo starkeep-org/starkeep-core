@@ -163,6 +163,8 @@ export interface BootstrapUpdateOptions {
   yes: boolean;
   allowReplacement: boolean;
   verbose: boolean;
+  /** Whether a preview ends with "Rerun with --apply". `update` names its own command. */
+  rerunHint?: boolean;
 }
 
 /** Preview the bootstrap update, and apply it when asked and confirmed. */
@@ -215,7 +217,9 @@ export async function runBootstrapUpdate(
       type: "progress",
       message: "Preview only: deleted the change set. Nothing was applied.",
     });
-    io.event({ type: "progress", message: "Rerun with --apply to apply this update." });
+    if (options.rerunHint !== false) {
+      io.event({ type: "progress", message: "Rerun with --apply to apply this update." });
+    }
     return "previewed";
   }
   if (!(await io.confirm(`Apply this change set to ${stackName}?`, { yes: options.yes }))) {

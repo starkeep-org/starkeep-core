@@ -53,6 +53,12 @@ import { startOne } from "./services";
  */
 export const MOVED_FROM_ENV = "STARKEEP_UPDATE_MOVED_FROM";
 
+/**
+ * The one command the update names for the bootstrap stack's change: it
+ * applies the change, then redeploys the cloud data server and Drive.
+ */
+const APPLY_BOOTSTRAP = "starkeep update --platform --bootstrap";
+
 export interface PlatformScope {
   local: boolean;
   cloud: boolean;
@@ -244,6 +250,12 @@ export async function updateBootstrap(
     }
     return "skipped";
   }
+  if (!options.apply) {
+    io.event({
+      type: "progress",
+      message: "Checking the bootstrap stack for changes (preview only)…",
+    });
+  }
   let result: string;
   try {
     result = await runBootstrapUpdate(io, {
@@ -252,6 +264,8 @@ export async function updateBootstrap(
       yes: options.yes,
       allowReplacement: false,
       verbose: false,
+      // The warning below names the update's own command instead.
+      rerunHint: false,
     });
   } catch (err) {
     // `update` has no --allow-replacement, so name the command that does.
@@ -274,18 +288,14 @@ export async function updateBootstrap(
     }
     io.warn(
       `Skipped the bootstrap stack: ${reason}.\n` +
-        "Run `starkeep cloud bootstrap-update --apply` with the account's AWS credentials.",
+        `Sign in to the deployment's AWS account in this terminal, then run \`${APPLY_BOOTSTRAP}\`.`,
     );
     return "skipped";
   }
   if (result === "previewed") {
     // The stack's change may grant what the new cloud data server needs,
     // so the cloud redeploys wait for it too.
-    io.warn(
-      "The update leaves the bootstrap stack's change for the owner, and the cloud data server and\n" +
-        "Drive wait for it. Apply it with `starkeep update --platform --bootstrap`, or with\n" +
-        "`starkeep cloud bootstrap-update --apply`, then run the update again.",
-    );
+    io.warn(`Apply it with \`${APPLY_BOOTSTRAP}\`.`);
   }
   if (result === "declined") {
     throw new CliError(

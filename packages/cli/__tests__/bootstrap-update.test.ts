@@ -137,6 +137,16 @@ describe("cloud bootstrap-update", () => {
     expect(sent).not.toContain(ExecuteChangeSetCommand.name);
   });
 
+  it("leaves out the --apply hint for a caller that names its own command", async () => {
+    const { clients } = aws({});
+    const t = io();
+    expect(await runBootstrapUpdate(t.handle, { ...options(), rerunHint: false }, clients)).toBe(
+      "previewed",
+    );
+    expect(t.out()).toContain("Preview only: deleted the change set. Nothing was applied.");
+    expect(t.out()).not.toContain("Rerun with --apply");
+  });
+
   it("says there is nothing to do when the stack matches", async () => {
     const { clients } = aws({ noChanges: true });
     const t = io();
