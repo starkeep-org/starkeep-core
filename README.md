@@ -41,7 +41,15 @@ cd starkeep-core
 pnpm starkeep setup
 ```
 
-Either way, setup offers a `~/.local/bin/starkeep` link so that `starkeep` works from any folder. Then:
+Either way, setup offers a `~/.local/bin/starkeep` link so that `starkeep` works from any folder.
+
+Run the install line again to update. The line pulls the checkout, installs it, and restarts the data server and Drive when the pull brought new code. For a checkout in a folder you chose, name the folder:
+
+```sh
+curl -fsSL https://starkeep.app/install.sh | sh -s -- --dir ~/src/starkeep-core
+```
+
+After that, `starkeep update --platform` keeps the checkout current. Then:
 
 - [Run Starkeep on your computer](#run-starkeep-on-your-computer) walks through Admin, the local web app.
 - [Deploy Starkeep Cloud](#deploy-starkeep-to-your-aws-account)
