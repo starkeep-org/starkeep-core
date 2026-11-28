@@ -1864,6 +1864,23 @@ Scenario: [APP-LIFE-243] A local operator who names a commit off the branch's li
 ```gherkin
 @local
 @intent:confirmed @coverage:full
+Scenario: [APP-LIFE-280] A local operator whose move back would drop commits no remote holds is refused, unless they pass --drop-unpushed
+  Given the "dice" repository's branch holds commits after <commit> that no remote holds
+  When the local operator runs "starkeep update dice --to <commit>"
+  Then the output says "<repository> holds <count> commit(s) after <commit> that no remote holds:", lists each commit's short id and subject, and says "Push them first, or pass --drop-unpushed to move anyway."
+  And the local operator finds the repository at the commit it held before
+  And the command exits with status 1
+  When the local operator runs "starkeep update dice --to <commit> --drop-unpushed"
+  Then the repository moves to <commit>
+  And the output says "Dropped <count> commit(s) that no remote holds from <branch>. `git reflog` still lists them."
+```
+
+- **Coverage:** `packages/cli/__tests__/update-fetch.test.ts` › "--to refuses a move that drops commits no remote holds, and --drop-unpushed moves anyway (APP-LIFE-280)" (unit).
+- **Notes:** the same rule applies to "starkeep update --platform --to <commit>". A commit that a remote holds stays recoverable from that remote, so only commits no remote holds count.
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-279] A local operator who names a commit for more than one repository is told --to takes one repository
   When the local operator runs "starkeep update --apps --to <commit>", "starkeep update --all --to <commit>", or names apps from two repositories with "--to"
   Then the output says "--to names a commit in one repository. Name --platform, or apps that share one repository."

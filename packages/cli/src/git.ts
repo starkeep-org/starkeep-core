@@ -98,6 +98,27 @@ export function isAncestor(root: string, commit: string, of: string): boolean {
   return git(root, ["merge-base", "--is-ancestor", commit, of]).ok;
 }
 
+/**
+ * The commits after `from` up to `to` that no remote-tracking branch holds,
+ * newest first: the commits a move from `to` back to `from` would leave
+ * only in the reflog.
+ */
+export function unpushedBetween(
+  root: string,
+  from: string,
+  to: string,
+): { commit: string; subject: string }[] {
+  const r = git(root, ["log", "--format=%H%x09%s", `${from}..${to}`, "--not", "--remotes"]);
+  if (!r.ok) throw new Error(`git log failed in ${root}: ${r.err}`);
+  return r.out
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [commit = "", ...subject] = line.split("\t");
+      return { commit, subject: subject.join("\t") };
+    });
+}
+
 /** The checked-out branch's name, or `HEAD` when none is checked out. */
 export function branchName(root: string): string {
   const r = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
