@@ -811,10 +811,16 @@ async function updatePlatform(
 
 /**
  * After an update limited to this computer, warn about each app whose cloud
- * install now runs older code than the folder. The read uses an admin
+ * install now runs other code than the folder. The read uses an admin
  * session that is already open, so a local-only update never signs in.
+ * `movedTo` is the commit a `--to` move named: the cloud may then run newer
+ * code than the folder, and only the same `--to` brings it there.
  */
-async function warnCloudBehind(io: Io, outcome: Record<string, Outcome>): Promise<void> {
+async function warnCloudBehind(
+  io: Io,
+  outcome: Record<string, Outcome>,
+  movedTo: string | null,
+): Promise<void> {
   const updated = Object.keys(outcome).filter((id) => outcome[id]!.local === "updated");
   if (updated.length === 0 || !cloudInstalled()) return;
   let apps: CloudApp[] | null;
@@ -825,11 +831,12 @@ async function warnCloudBehind(io: Io, outcome: Record<string, Outcome>): Promis
   }
   for (const app of apps ?? []) {
     if (!updated.includes(app.appId)) continue;
-    if (app.behind === true || app.codeBehind === true) {
-      io.warn(
-        `${app.appId} runs older code in the cloud. Until the cloud catches up, this computer's uploads for ${app.appId} can stall. Run \`starkeep update ${app.appId} --cloud\`.`,
-      );
-    }
+    if (app.behind !== true && app.codeBehind !== true) continue;
+    io.warn(
+      movedTo !== null
+        ? `${app.appId} runs other code in the cloud than this folder now holds. To move the cloud there too, run \`starkeep update ${app.appId} --cloud --to ${movedTo.slice(0, 8)}\`.`
+        : `${app.appId} runs older code in the cloud. Until the cloud catches up, this computer's uploads for ${app.appId} can stall. Run \`starkeep update ${app.appId} --cloud\`.`,
+    );
   }
 }
 
@@ -911,7 +918,7 @@ async function updateApps(
       held: plan ? heldBy(plan.before, plan.upstream) : null,
     })),
   };
-  if (scope.local && !scope.cloud) await warnCloudBehind(io, outcome);
+  if (scope.local && !scope.cloud) await warnCloudBehind(io, outcome, plan?.commit ?? null);
   return { pulled, moved, apps: outcome };
 }
 
