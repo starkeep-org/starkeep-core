@@ -11,8 +11,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import {
   answering,
   git,
+  portOf,
   result,
   root,
+  served,
   standInRepo,
   starkeep,
   writeStandIn,
@@ -36,7 +38,26 @@ const cloud = vi.hoisted(() => ({
   timeline: [] as string[],
   /** Whether an admin session is open, so the cloud's apps can be read. */
   signedIn: true,
+  /** A stand-in for the platform checkout, so `--platform` pulls a throwaway repository. */
+  platformRoot: null as string | null,
 }));
+
+vi.mock("@starkeep/operator/repo-root", async (original) => {
+  const real = await original<typeof import("@starkeep/operator/repo-root")>();
+  return { ...real, repoRoot: () => cloud.platformRoot ?? real.repoRoot() };
+});
+
+vi.mock("../../src/commands/platform", async (original) => {
+  const real = await original<typeof import("../../src/commands/platform")>();
+  return {
+    ...real,
+    // The platform's own steps have their tests; here only their place in the order matters.
+    applyPlatform: async () => {
+      cloud.timeline.push("platform");
+      return { restarted: [], bootstrap: "skipped", cloudDataServer: "skipped", drive: "skipped" };
+    },
+  };
+});
 
 vi.mock("../../src/cloud", async (original) => {
   const real = await original<typeof import("../../src/cloud")>();
@@ -119,6 +140,7 @@ beforeEach(() => {
   cloud.fail = null;
   cloud.timeline = [];
   cloud.signedIn = true;
+  cloud.platformRoot = null;
 });
 
 describe("install with a cloud target", () => {
@@ -414,5 +436,93 @@ describe("update with a cloud install", () => {
     expect(run.out.indexOf("Updating dice in the cloud")).toBeLessThan(
       run.out.indexOf("Updated dice."),
     );
+  });
+});
+
+describe("update --redeploy-apps", () => {
+  let todo: StandInRepo;
+  let platform: StandInRepo;
+
+  beforeAll(() => {
+    todo = standInRepo(apps, "todo");
+    platform = standInRepo(join(root, "platform-checkout"), "platform");
+    expect(starkeep(["install", "todo", "--local", "--yes"]).code).toBe(0);
+  });
+
+  afterAll(() => {
+    starkeep(["stop", "dice", "todo"]);
+  });
+
+  /** The apps each cloud run deployed, in order. */
+  const deployed = () => cloud.runs.map((r) => r.input.appId);
+
+  it("refuses the flag without apps to redeploy", async () => {
+    const run = await quietly(["update", "--platform", "--redeploy-apps"]);
+    expect(run.code).toBe(2);
+    expect(run.err).toContain(
+      "--redeploy-apps redeploys apps, so name them, or pass --apps or --all with it.",
+    );
+  });
+
+  it("redeploys a cloud install that already runs the folder (APP-LIFE-282)", async () => {
+    // Bring the folder to its upstream, then let the cloud hold the same code.
+    expect((await quietly(["update", "dice", "--local", "--yes"])).code).toBe(0);
+    cloud.apps = [cloudRow("dice")];
+    const spared = await quietly(["update", "dice", "--cloud"]);
+    expect(spared.out).toContain("dice: the cloud already runs this folder.");
+    expect(cloud.runs).toHaveLength(0);
+
+    const run = await quietly(["update", "dice", "--cloud", "--redeploy-apps"]);
+    expect(run.code, run.err).toBe(0);
+    expect(run.out).toContain("Updating dice in the cloud (web)…");
+    expect(run.out).not.toContain("dice: the cloud already runs this folder.");
+    expect(deployed()).toEqual(["dice"]);
+    expect(cloud.runs[0]!.input.surfaces).toEqual(["web"]);
+  });
+
+  it("restarts a running app whose folder did not change (APP-LIFE-283)", async () => {
+    expect(starkeep(["start", "dice"]).code).toBe(0);
+    const spared = await quietly(["update", "dice", "--local"]);
+    expect(spared.out).toContain("dice is up to date.");
+    expect(spared.out).not.toContain("Stopping dice…");
+
+    const run = await quietly(["update", "dice", "--local", "--redeploy-apps"]);
+    expect(run.code, run.err).toBe(0);
+    const stopped = run.out.indexOf("Stopping dice…");
+    expect(stopped).toBeGreaterThanOrEqual(0);
+    expect(run.out.slice(stopped)).toMatch(/Started dice on http:\/\/localhost:\d+\./);
+    const port = portOf("dice");
+    expect(port).not.toBeNull();
+    expect(await served(port!)).not.toBeNull();
+    expect(cloud.runs).toHaveLength(0);
+  });
+
+  it("deploys each app once, after the platform, and restarts both here (APP-LIFE-284)", async () => {
+    cloud.platformRoot = platform.clone;
+    expect(starkeep(["start", "todo"]).code).toBe(0);
+    dice.publish({ version: "v8" });
+    cloud.apps = [cloudRow("dice"), cloudRow("todo")];
+    const run = await quietly(["update", "--all", "--redeploy-apps", "--yes"]);
+    expect(run.code, run.err).toBe(0);
+    expect(cloud.timeline[0]).toBe("platform");
+    expect([...deployed()].sort()).toEqual(["dice", "todo"]);
+    expect(dice.head()).toBe(git(dice.work, "rev-parse", "HEAD"));
+    for (const id of ["dice", "todo"]) {
+      const stopped = run.out.indexOf(`Stopping ${id}…`);
+      expect(stopped, id).toBeGreaterThanOrEqual(0);
+      expect(run.out.slice(stopped)).toMatch(
+        new RegExp(`Started ${id} on http://localhost:\\d+\\.`),
+      );
+      expect(portOf(id), id).not.toBeNull();
+    }
+    expect(await served(portOf("dice")!)).toContain("v8");
+  });
+
+  it("never installs an app in a place it lacks (APP-LIFE-285)", async () => {
+    cloud.apps = [];
+    const run = await quietly(["update", "todo", "--redeploy-apps"]);
+    expect(run.code, run.err).toBe(0);
+    expect(run.out).toMatch(/Started todo on http:\/\/localhost:\d+\./);
+    expect(cloud.runs).toHaveLength(0);
   });
 });

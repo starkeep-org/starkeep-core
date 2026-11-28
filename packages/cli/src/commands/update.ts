@@ -468,6 +468,8 @@ function installedSurfaces(app: CloudApp): AppSurface[] {
 interface ApplyOptions {
   yes: boolean;
   force: boolean;
+  /** `--redeploy-apps`: apply each app even when its installs already run the folder. */
+  redeploy: boolean;
   /** The manifests the person approved before the change, by app id. */
   approved: Map<string, AppManifest>;
   /** The commit each repository held before the update moved it, by root. */
@@ -499,7 +501,7 @@ async function applyToCloud(
   }
   // `codeBehind` is null when the folder has no fingerprint: redeploy then,
   // since nothing says the cloud runs the folder's code.
-  if (!moved && cloud.behind === false && cloud.codeBehind === false) {
+  if (!moved && !options.redeploy && cloud.behind === false && cloud.codeBehind === false) {
     io.event({ type: "progress", message: `${appId}: the cloud already runs this folder.` });
     return "up to date";
   }
@@ -734,6 +736,11 @@ function whatOf(args: ParsedArgs): What {
   if (what.apps && what.names.length > 0) {
     throw usageError("--apps and --all update every installed app, so name no apps with them.");
   }
+  if (flag(args, "redeploy-apps") && !what.apps && what.names.length === 0) {
+    throw usageError(
+      "--redeploy-apps redeploys apps, so name them, or pass --apps or --all with it.",
+    );
+  }
   if (flag(args, "drop-unpushed") && stringFlag(args, "to") === undefined) {
     throw usageError("--drop-unpushed goes with --to.");
   }
@@ -851,6 +858,7 @@ async function updateApps(
   to: string | null,
 ): Promise<{ pulled: RepoUpdate[]; moved: RepoUpdate | null; apps: Record<string, Outcome> }> {
   const yes = flag(args, "yes");
+  const redeploy = flag(args, "redeploy-apps");
   if (scope.local) await requireDataServer();
   const targets = await installedTargets(io, what.names, scope);
   if (targets.length === 0) {
@@ -898,7 +906,11 @@ async function updateApps(
   const toApply = targets.filter(
     (t) =>
       !(t.appId in kept.held) &&
-      (t.repo === null || movedFrom.has(t.repo) || upstreamOf(t.repo) === null || needsApply(t)),
+      (redeploy ||
+        t.repo === null ||
+        movedFrom.has(t.repo) ||
+        upstreamOf(t.repo) === null ||
+        needsApply(t)),
   );
   for (const t of targets) {
     if (toApply.includes(t) || t.appId in kept.held) continue;
@@ -914,6 +926,7 @@ async function updateApps(
     ...(await applyAll(io, toApply, {
       yes,
       force: flag(args, "force"),
+      redeploy,
       approved,
       movedFrom,
       movedTo: plan !== null,
@@ -928,7 +941,7 @@ export const updateCommand: Command = {
   name: "update",
   summary: "Get new code for the platform or installed apps, and apply it",
   usage:
-    "(<app>... | --apps | --platform | --all | --bootstrap)... [--local | --cloud] [--to <commit> [--drop-unpushed]] [--yes] [--force]",
+    "(<app>... | --apps | --platform | --all | --bootstrap)... [--local | --cloud] [--to <commit> [--drop-unpushed]] [--redeploy-apps] [--yes] [--force]",
   lane: "target",
   flags: {
     apps: { type: "boolean", description: "Update every installed app." },
@@ -963,6 +976,11 @@ export const updateCommand: Command = {
       type: "boolean",
       description: "Deploy to the cloud even when the cloud runs commits the checkout lacks.",
     },
+    "redeploy-apps": {
+      type: "boolean",
+      description:
+        "Redeploy each app's cloud surfaces and restart it here, even when nothing changed.",
+    },
   },
   details:
     "Name what to update: apps, --apps, --platform, --all (the platform and every app), or\n" +
@@ -976,8 +994,10 @@ export const updateCommand: Command = {
     "includes --bootstrap. A redeploy that would remove commits the cloud runs needs --force.\n" +
     "\n" +
     "An app's update never adds a target: it redeploys the surfaces the app already has. A cloud\n" +
-    "install whose manifest and web code match the folder is skipped. A repository with uncommitted\n" +
-    "changes to tracked files, or a branch that has diverged from its upstream, refuses the update.\n" +
+    "install whose manifest and web code match the folder is skipped, unless --redeploy-apps asks\n" +
+    "for a redeploy anyway, such as after a platform change that every cloud app must pick up. The\n" +
+    "flag also restarts each running app here. A repository with uncommitted changes to tracked\n" +
+    "files, or a branch that has diverged from its upstream, refuses the update.\n" +
     "Every question about new access comes before the first pull.\n" +
     "\n" +
     "--to <commit> moves one repository, the platform's or the named apps', to a commit on its\n" +

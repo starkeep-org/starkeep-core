@@ -305,7 +305,7 @@ The new user will be emailed a temporary password, and they choose a permanent p
 
 Upgrading Starkeep will not affect your data.
 
-From a terminal, `starkeep update` names what to update. `starkeep update --platform` pulls this checkout, restarts the data server and Drive, and redeploys the cloud data server and Drive when they differ from the checkout. `starkeep update --apps` pulls each app's repository and applies the new code, the cloud first. `starkeep update --all` does both. `--bootstrap` adds the bootstrap update, which the command previews and applies with your terminal's AWS credentials after you confirm. `--local` or `--cloud` limits the update to one place. A redeploy refuses when the cloud runs commits this checkout lacks, such as a feature branch, and names them; `--force` deploys anyway. `starkeep cloud status` shows what the cloud runs against this checkout.
+From a terminal, `starkeep update` names what to update. `starkeep update --platform` pulls this checkout, restarts the data server and Drive, and redeploys the cloud data server and Drive when they differ from the checkout. `starkeep update --apps` pulls each app's repository and applies the new code, the cloud first. `starkeep update --all` does both. `--bootstrap` adds the bootstrap update, which the command previews and applies with your terminal's AWS credentials after you confirm. `--local` or `--cloud` limits the update to one place. An app update skips an install that already runs the app's code. After a platform change that every cloud app must pick up, `--redeploy-apps` redeploys each app's cloud surfaces and restarts it on this computer anyway. A redeploy refuses when the cloud runs commits this checkout lacks, such as a feature branch, and names them; `--force` deploys anyway. `starkeep cloud status` shows what the cloud runs against this checkout.
 
 ### 1. Upgrade the local data server
 
@@ -345,6 +345,7 @@ starkeep update photos                           # pull the app's repository and
 starkeep update --all --bootstrap                # update the platform, the bootstrap stack and every app
 starkeep update --platform --local               # update this checkout and restart the data server and Drive
 starkeep update photos --to 1a2b3c4d             # return the app to an earlier commit, here and in the cloud
+starkeep update --all --redeploy-apps            # also redeploy and restart apps whose code did not change
 starkeep link                                    # point ~/.local/bin/starkeep at this checkout
 starkeep cloud status                            # what the cloud runs, against this checkout
 starkeep cloud bootstrap-update                  # preview the bootstrap stack's update; --apply applies it
