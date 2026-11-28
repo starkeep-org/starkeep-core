@@ -138,7 +138,7 @@ export class SourceColumnsMissingError extends Error {
     super(
       "This cloud's app registry has no source_commit column, because the cloud data server " +
         "runs older code than this checkout. Redeploy the cloud data server first " +
-        "(`starkeep update --platform`, or Redeploy in admin-web's cloud setup), then install again.",
+        "(`starkeep update --platform --cloud`, or Redeploy in admin-web's cloud setup), then install again.",
     );
     this.name = "SourceColumnsMissingError";
   }

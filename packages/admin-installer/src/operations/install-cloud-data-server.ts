@@ -45,6 +45,12 @@ export interface InstallCloudDataServerInput {
    * (`deploy-guard.ts`). The CLI's `--force` sets it.
    */
   allowBackward?: boolean;
+  /**
+   * Commits whose patches count as this checkout's own for the
+   * backward-deploy guard (`withoutHeld` in `deploy-guard.ts`).
+   * `starkeep update --to` passes the commit before the move and the upstream.
+   */
+  heldCommits?: string[];
 }
 
 export interface InstallCloudDataServerResult {
@@ -115,7 +121,7 @@ export const installCloudDataServerOp: Operation<
     managerRoleArn: arns.managerRoleArn,
   });
   const deployed = await records.read();
-  const comparison = compareWithDeployed(checkout, deployed);
+  const comparison = compareWithDeployed(checkout, deployed, { held: input.heldCommits });
   const note = comparisonNote(comparison, "The cloud data server");
   if (note) emit({ type: "progress", message: note });
   if (input.allowBackward) {

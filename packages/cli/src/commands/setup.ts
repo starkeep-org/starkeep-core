@@ -34,8 +34,11 @@ function wrapperPath(): string {
   return join(repoRoot(), "scripts", "starkeep.mjs");
 }
 
-/** Offer `~/.local/bin/starkeep`, so `starkeep …` works from any folder. */
-async function offerLink(io: Io, yes: boolean): Promise<void> {
+/**
+ * Offer `~/.local/bin/starkeep`, so `starkeep …` works from any folder.
+ * `flagHint` names the flags that answer the question without a terminal.
+ */
+async function offerLink(io: Io, yes: boolean, flagHint: string): Promise<void> {
   const binDir = join(homedir(), ".local", "bin");
   const link = join(binDir, "starkeep");
   const shown = "~/.local/bin/starkeep";
@@ -56,7 +59,7 @@ async function offerLink(io: Io, yes: boolean): Promise<void> {
     const question = current
       ? `${shown} points at ${current}. Point it at this checkout instead?`
       : `Link ${shown}, so \`starkeep\` works from any folder?`;
-    if (!(await io.confirm(question, { yes, flagHint: "--yes or --no-link" }))) return;
+    if (!(await io.confirm(question, { yes, flagHint }))) return;
     mkdirSync(binDir, { recursive: true });
     if (current !== null) spawnSync("rm", ["-f", link]);
     symlinkSync(target, link);
@@ -129,7 +132,7 @@ const CLOUD_SETUP_DEPS: CloudSetupDeps = {
 async function setupLocal(io: Io, yes: boolean, offer: boolean): Promise<string> {
   readConfigSeeded();
   io.event({ type: "progress", message: `Starkeep keeps its data in ${starkeepDir()}.` });
-  if (offer) await offerLink(io, yes);
+  if (offer) await offerLink(io, yes, "--yes or --no-link");
   let failed = 0;
   for (const id of PLATFORM_SERVICES) if (!(await startOne(io, id))) failed++;
   if (failed > 0)
@@ -231,6 +234,24 @@ export const setupCommand: Command = {
     io.print("  starkeep list      shows the apps you can install");
     io.print("  starkeep status    shows what runs");
     io.event({ type: "result", ok: true, data: { starkeepDir: starkeepDir(), adminUrl } });
+  },
+};
+
+export const linkCommand: Command = {
+  name: "link",
+  summary: "Link ~/.local/bin/starkeep to this checkout",
+  usage: "[--yes]",
+  lane: "none",
+  flags: {
+    yes: { type: "boolean", short: "y", description: "Link, or repoint the link, without asking." },
+  },
+  details:
+    "Creates ~/.local/bin/starkeep, so `starkeep` works from any folder, or points an existing link\n" +
+    "at this checkout, after a question. Run it in another checkout to switch the command there.\n" +
+    "A file at ~/.local/bin/starkeep that is not a link stays as it is. Nothing starts or stops.",
+  async run(io, args) {
+    await offerLink(io, flag(args, "yes"), "--yes");
+    io.event({ type: "result", ok: true, data: {} });
   },
 };
 

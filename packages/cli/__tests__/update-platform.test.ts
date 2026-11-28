@@ -106,7 +106,8 @@ describe("applyPlatform", () => {
       yes: true,
       force: false,
       pulled: true,
-      applyBootstrap: true,
+      bootstrap: true,
+      held: null,
     });
     expect(state.stopped).toEqual(["drive", "local-data-server"]);
     expect(state.started).toEqual(["local-data-server", "drive"]);
@@ -120,7 +121,8 @@ describe("applyPlatform", () => {
       yes: true,
       force: false,
       pulled: false,
-      applyBootstrap: true,
+      bootstrap: true,
+      held: null,
     });
     expect(state.stopped).toEqual([]);
   });
@@ -131,7 +133,8 @@ describe("applyPlatform", () => {
       yes: true,
       force: false,
       pulled: false,
-      applyBootstrap: true,
+      bootstrap: true,
+      held: null,
     });
     expect(state.runs).toEqual([{ name: "install-cloud-data-server", input: {} }]);
     expect(outcome).toMatchObject({ cloudDataServer: "redeployed", drive: "up to date" });
@@ -145,7 +148,8 @@ describe("applyPlatform", () => {
       yes: true,
       force: false,
       pulled: false,
-      applyBootstrap: true,
+      bootstrap: true,
+      held: null,
     });
     expect(state.runs).toEqual([]);
     expect(outcome).toMatchObject({ cloudDataServer: "up to date", drive: "up to date" });
@@ -160,7 +164,8 @@ describe("applyPlatform", () => {
       yes: true,
       force: false,
       pulled: false,
-      applyBootstrap: true,
+      bootstrap: true,
+      held: null,
     });
     expect(state.runs.map((r) => r.name)).toEqual(["install-drive"]);
     expect(t.out() + t.err()).toContain("Redeploying Drive…");
@@ -178,7 +183,8 @@ describe("applyPlatform", () => {
       yes: true,
       force: true,
       pulled: false,
-      applyBootstrap: true,
+      bootstrap: true,
+      held: null,
     });
     expect(state.runs).toEqual([
       { name: "install-cloud-data-server", input: { allowBackward: true } },
@@ -195,11 +201,34 @@ describe("applyPlatform", () => {
       yes: true,
       force: false,
       pulled: false,
-      applyBootstrap: true,
+      bootstrap: false,
+      held: null,
     });
     expect(t.err()).toContain("Skipped the bootstrap stack");
     expect(t.err()).toContain("starkeep cloud bootstrap-update --apply");
     expect(state.runs.map((r) => r.name)).toEqual(["install-cloud-data-server"]);
+  });
+
+  it("stops before the cloud data server when --bootstrap meets a terminal without AWS credentials (CLOUD-SETUP-171)", async () => {
+    state.bootstrap = new Error(
+      "This terminal has no working AWS credentials (no profile). Sign in to the AWS account with `aws sso login`.",
+    );
+    await expect(
+      applyPlatform(io().handle, {
+        scope: both,
+        yes: true,
+        force: false,
+        pulled: false,
+        bootstrap: true,
+        held: null,
+      }),
+    ).rejects.toMatchObject({
+      message:
+        "The bootstrap stack needs the account's AWS credentials: This terminal has no working AWS credentials (no profile).\n" +
+        "Sign in to the deployment's AWS account in this terminal, then run the update again.",
+      exitCode: 1,
+    });
+    expect(state.runs).toEqual([]);
   });
 
   it("stops before the cloud data server when the bootstrap update is declined", async () => {
@@ -210,7 +239,8 @@ describe("applyPlatform", () => {
         yes: false,
         force: false,
         pulled: false,
-        applyBootstrap: true,
+        bootstrap: true,
+        held: null,
       }),
     ).rejects.toMatchObject({
       message:
@@ -228,7 +258,8 @@ describe("applyPlatform", () => {
       yes: true,
       force: false,
       pulled: false,
-      applyBootstrap: true,
+      bootstrap: true,
+      held: null,
     });
     await expect(failure).rejects.toThrow(
       "Error: the change set removes or replaces 2 resource(s). Nothing was applied.\n" +
@@ -244,8 +275,23 @@ describe("applyPlatform", () => {
       yes: true,
       force: false,
       pulled: false,
-      applyBootstrap: true,
+      bootstrap: false,
+      held: null,
     });
+    expect(state.runs).toEqual([]);
+    expect(state.bootstrapApply).toBeNull();
+  });
+
+  it("applies the bootstrap stack under --local --bootstrap, and leaves the rest of the cloud alone", async () => {
+    await applyPlatform(io().handle, {
+      scope: { local: true, cloud: false },
+      yes: true,
+      force: false,
+      pulled: false,
+      bootstrap: true,
+      held: null,
+    });
+    expect(state.bootstrapApply).toBe(true);
     expect(state.runs).toEqual([]);
   });
 
@@ -266,7 +312,8 @@ describe("applyPlatform", () => {
         yes: true,
         force: false,
         pulled: false,
-        applyBootstrap: true,
+        bootstrap: true,
+        held: null,
       }),
     ).rejects.toThrow(
       "The cloud data server runs 1 commit(s) that this checkout lacks:\n  12345678 Feature work\n" +
@@ -284,11 +331,12 @@ describe("applyPlatform", () => {
       yes: true,
       force: false,
       pulled: false,
-      applyBootstrap: false,
+      bootstrap: false,
+      held: null,
     });
     expect(state.bootstrapApply).toBe(false);
     expect(outcome).toMatchObject({ bootstrap: "previewed", cloudDataServer: "skipped" });
-    expect(t.err()).toContain("Apply it with `starkeep update --platform`, or with");
+    expect(t.err()).toContain("Apply it with `starkeep update --platform --bootstrap`, or with");
     expect(t.err()).toContain(
       "`starkeep cloud bootstrap-update --apply`, then run the update again.",
     );
@@ -301,10 +349,88 @@ describe("applyPlatform", () => {
       yes: true,
       force: false,
       pulled: false,
-      applyBootstrap: false,
+      bootstrap: false,
+      held: null,
     });
     expect(state.bootstrapApply).toBe(false);
     expect(state.runs.map((r) => r.name)).toEqual(["install-cloud-data-server"]);
+  });
+
+  it("after --to, leaves the bootstrap stack on its template, says so, and redeploys with the held commits (CLOUD-SETUP-168)", async () => {
+    const t = io();
+    const outcome = await applyPlatform(t.handle, {
+      scope: both,
+      yes: true,
+      force: false,
+      pulled: true,
+      bootstrap: false,
+      held: ["n".repeat(40), "u".repeat(40)],
+    });
+    expect(state.bootstrapApply).toBeNull();
+    expect(t.out() + t.err()).toContain(
+      "The bootstrap stack keeps the template it runs. Add --bootstrap to return it to this commit's template too.",
+    );
+    expect(state.runs).toEqual([
+      {
+        name: "install-cloud-data-server",
+        input: { heldCommits: ["n".repeat(40), "u".repeat(40)] },
+      },
+    ]);
+    expect(outcome.cloudDataServer).toBe("redeployed");
+  });
+
+  it("after --to, applies the bootstrap stack's update too under --bootstrap", async () => {
+    await applyPlatform(io().handle, {
+      scope: both,
+      yes: true,
+      force: false,
+      pulled: true,
+      bootstrap: true,
+      held: ["n".repeat(40)],
+    });
+    expect(state.bootstrapApply).toBe(true);
+  });
+
+  it("after --to, redeploys without --force over commits the branch held, and still refuses others (CLOUD-SETUP-168, CLOUD-SETUP-164)", async () => {
+    // The checkout's own commits: HEAD is the commit before the move, and
+    // the cloud runs it.
+    const { execFileSync } = await import("node:child_process");
+    const { repoRoot } = await import("@starkeep/operator/repo-root");
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", repoRoot(), ...args], { encoding: "utf8" }).trim();
+    const head = git("rev-parse", "HEAD");
+    const older = git("rev-parse", "HEAD~3");
+    state.cloud = {
+      platform: {
+        kind: "ahead",
+        record: { ...RECORD, commit: head },
+        checkoutLacks: [{ commit: head, subject: git("log", "-1", "--format=%s", head) }],
+      },
+      drive: true,
+      apps: [],
+    };
+    await applyPlatform(io().handle, {
+      scope: both,
+      yes: true,
+      force: false,
+      pulled: true,
+      bootstrap: false,
+      held: [head],
+    });
+    expect(state.runs.map((r) => r.name)).toEqual(["install-cloud-data-server"]);
+
+    state.runs = [];
+    await expect(
+      applyPlatform(io().handle, {
+        scope: both,
+        yes: true,
+        force: false,
+        pulled: true,
+        bootstrap: false,
+        held: [older],
+      }),
+    ).rejects.toThrow("The cloud data server runs 1 commit(s) that this checkout lacks:");
+    expect(state.runs).toEqual([]);
   });
 
   it("restarts the services after a pull whose continued process stopped before the restart", async () => {
@@ -317,7 +443,8 @@ describe("applyPlatform", () => {
       yes: true,
       force: false,
       pulled: false,
-      applyBootstrap: true,
+      bootstrap: true,
+      held: null,
     });
     expect(state.started).toEqual(["local-data-server"]);
     state.started = [];
@@ -326,8 +453,34 @@ describe("applyPlatform", () => {
       yes: true,
       force: false,
       pulled: false,
-      applyBootstrap: true,
+      bootstrap: true,
+      held: null,
     });
     expect(state.started).toEqual([]);
+  });
+});
+
+describe("update --bootstrap", () => {
+  it("updates the bootstrap stack alone, and leaves the checkout and the cloud data server (CLOUD-SETUP-172)", async () => {
+    const { main } = await import("../src/main");
+    const { execFileSync } = await import("node:child_process");
+    const { repoRoot } = await import("@starkeep/operator/repo-root");
+    const head = () =>
+      execFileSync("git", ["-C", repoRoot(), "rev-parse", "HEAD"], { encoding: "utf8" });
+    const before = head();
+    state.bootstrap = "applied";
+    let out = "";
+    const code = await main(["update", "--bootstrap", "--yes", "--json"], {
+      cwd: dir,
+      interactive: false,
+      stdout: (t) => void (out += t),
+      stderr: () => {},
+    });
+    expect(code).toBe(0);
+    expect(state.bootstrapApply).toBe(true);
+    expect(state.runs).toEqual([]);
+    expect(state.stopped).toEqual([]);
+    expect(out).not.toContain("Fetching");
+    expect(head()).toBe(before);
   });
 });

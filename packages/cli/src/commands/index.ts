@@ -8,7 +8,7 @@ import {
   statusCommand,
   stopCommand,
 } from "./services";
-import { resetLocalCommand, setupCommand } from "./setup";
+import { linkCommand, resetLocalCommand, setupCommand } from "./setup";
 import { updateCommand } from "./update";
 import { loginCommand, logoutCommand } from "./account";
 import { cloudBootstrapUpdateCommand, cloudStatusCommand } from "./cloud";
@@ -19,6 +19,7 @@ import { USER_COMMANDS } from "./users";
 /** Every command, in the order `starkeep help` lists them. */
 export const COMMANDS: Command[] = [
   setupCommand,
+  linkCommand,
   startCommand,
   stopCommand,
   restartCommand,

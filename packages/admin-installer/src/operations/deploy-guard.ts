@@ -52,11 +52,14 @@ function hasCommit(dir: string, commit: string): boolean {
  * Compare a recorded deploy with the checkout that holds `dir`. A recorded
  * commit missing from the repository triggers one fetch of every remote,
  * since it usually sits on a branch this computer has not fetched yet.
+ *
+ * `held` names commits whose patches count as the checkout's own, as
+ * {@link withoutHeld} describes.
  */
 export function compareWithDeployed(
   dir: string,
   recorded: SourceCommit | null,
-  options: { fetch?: boolean } = {},
+  options: { fetch?: boolean; held?: string[] } = {},
 ): DeployComparison {
   if (!recorded?.commit) return { kind: "no-record" };
   try {
@@ -76,7 +79,7 @@ export function compareWithDeployed(
     }
     if (!hasCommit(dir, commit)) return { kind: "unknown-commit", recorded: commit };
   }
-  const missing = patchesMissing(dir, "HEAD", commit);
+  const missing = withoutHeld(dir, commit, patchesMissing(dir, "HEAD", commit), options.held);
   if (missing.length === 0) return { kind: "ok", recorded: commit, dirty: recorded.dirty };
   return { kind: "backward", recorded: commit, dirty: recorded.dirty, missing };
 }
@@ -94,6 +97,30 @@ function patchesMissing(
       const sha = l.slice(2).trim();
       return { commit: sha, subject: git(dir, ["log", "-1", "--format=%s", sha]) };
     });
+}
+
+/**
+ * The commits of `missing` whose patch no commit in `held` carries either.
+ * `starkeep update --to` moves a branch back along its own line and passes
+ * the commit before the move and the branch's upstream: removing commits the
+ * branch itself held is what the person asked for, while a cloud that runs
+ * commits from elsewhere, such as another computer's feature branch, still
+ * needs `--force`. `recorded` is the commit the cloud runs.
+ */
+export function withoutHeld(
+  dir: string,
+  recorded: string,
+  missing: { commit: string; subject: string }[],
+  held: string[] = [],
+): { commit: string; subject: string }[] {
+  let left = missing;
+  for (const ref of held) {
+    if (left.length === 0) break;
+    if (!hasCommit(dir, ref)) continue;
+    const lacks = new Set(patchesMissing(dir, ref, recorded).map((m) => m.commit));
+    left = left.filter((m) => lacks.has(m.commit));
+  }
+  return left;
 }
 
 /**

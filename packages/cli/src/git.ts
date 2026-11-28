@@ -6,13 +6,11 @@
  *   git itself refuses a pull that would overwrite one.
  * - `--ff-only` never makes a merge commit and never rewrites a local commit.
  *   A branch with commits on both sides has diverged, and the update refuses.
- * - The commit before each pull goes into `~/.starkeep/updates.json`, so
- *   `starkeep update --undo` can return to it with `git reset --keep`.
+ * - `--to <commit>` moves the branch with `git reset --keep`, which refuses
+ *   rather than discards a change, and only along the branch's own line, so
+ *   the branch keeps its upstream and a later pull goes forward again.
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { starkeepDir } from "@starkeep/app-client";
 
 function git(cwd: string, args: string[]): { ok: boolean; out: string; err: string } {
   const result = spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -84,34 +82,31 @@ export function resetKeep(root: string, commit: string): void {
   if (!r.ok) throw new Error(`git reset --keep ${commit} failed in ${root}: ${r.err}`);
 }
 
+/** The commit `rev` names, or null when the repository holds no such commit. */
+export function resolveCommit(root: string, rev: string): string | null {
+  const r = git(root, ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`]);
+  return r.ok && r.out ? r.out : null;
+}
+
+/** The commit the branch's upstream points at, or null when it has none. */
+export function upstreamCommit(root: string): string | null {
+  return resolveCommit(root, "@{u}");
+}
+
+/** Whether `commit` is `of` or one of its ancestors. */
+export function isAncestor(root: string, commit: string, of: string): boolean {
+  return git(root, ["merge-base", "--is-ancestor", commit, of]).ok;
+}
+
+/** The checked-out branch's name, or `HEAD` when none is checked out. */
+export function branchName(root: string): string {
+  const r = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  return r.ok && r.out ? r.out : "HEAD";
+}
+
+/** A repository that an update moved, by a pull or by `--to`. */
 export interface RepoUpdate {
   root: string;
   before: string;
   after: string;
-}
-
-export interface UpdateRecord {
-  at: string;
-  repos: RepoUpdate[];
-}
-
-function updatesFile(): string {
-  return join(starkeepDir(), "updates.json");
-}
-
-export function readUpdates(): UpdateRecord[] {
-  try {
-    const parsed = JSON.parse(readFileSync(updatesFile(), "utf8")) as { updates?: UpdateRecord[] };
-    return Array.isArray(parsed.updates) ? parsed.updates : [];
-  } catch {
-    return [];
-  }
-}
-
-export function writeUpdates(updates: UpdateRecord[]): void {
-  mkdirSync(starkeepDir(), { recursive: true });
-  const path = updatesFile();
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ updates }, null, 2) + "\n", { mode: 0o600 });
-  renameSync(tmp, path);
 }

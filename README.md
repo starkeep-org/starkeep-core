@@ -305,7 +305,7 @@ The new user will be emailed a temporary password, and they choose a permanent p
 
 Upgrading Starkeep will not affect your data.
 
-From a terminal, `starkeep update` does every step below: it pulls this checkout and each app's repository, restarts the data server and Drive, previews and applies the bootstrap update with your terminal's AWS credentials after you confirm, redeploys the cloud data server and Drive when they differ from the checkout, and then updates the apps, the cloud first. `starkeep update --platform` does the platform steps alone. A redeploy refuses when the cloud runs commits this checkout lacks, such as a feature branch, and names them; `--force` deploys anyway. `starkeep cloud status` shows what the cloud runs against this checkout.
+From a terminal, `starkeep update` names what to update. `starkeep update --platform` pulls this checkout, restarts the data server and Drive, and redeploys the cloud data server and Drive when they differ from the checkout. `starkeep update --apps` pulls each app's repository and applies the new code, the cloud first. `starkeep update --all` does both. `--bootstrap` adds the bootstrap update, which the command previews and applies with your terminal's AWS credentials after you confirm. `--local` or `--cloud` limits the update to one place. A redeploy refuses when the cloud runs commits this checkout lacks, such as a feature branch, and names them; `--force` deploys anyway. `starkeep cloud status` shows what the cloud runs against this checkout.
 
 ### 1. Upgrade the local data server
 
@@ -321,7 +321,7 @@ From a terminal, `starkeep update` does every step below: it pulls this checkout
 
 ### 3. Upgrade the apps
 
-1. Pull the latest code, or run `starkeep update`, which pulls each app's repository and applies the new code to the cloud and then to this computer.
+1. Pull the latest code, or run `starkeep update --apps`, which pulls each app's repository and applies the new code to the cloud and then to this computer.
 2. Restart each local app from Admin. If the app's manifest changed, you'll be shown a consent dialog before updating.
 3. To upgrade cloud apps from Admin, click **Redeploy <app name>** from the triple-dot menu to deploy the new code.
 
@@ -341,9 +341,11 @@ starkeep install photos --cloud                  # install in the cloud: the dat
 starkeep install photos --web                    # install only the cloud web app
 starkeep uninstall photos --local                # uninstall; the app's data stays
 starkeep uninstall photos --cloud --delete-data  # uninstall from the cloud and delete the data it kept
-starkeep update                                  # update the platform, then pull each app's repository and apply it, cloud first
-starkeep update --platform                       # update this checkout, the bootstrap stack, the cloud data server and Drive
-starkeep update --undo                           # return to the commits before the last update
+starkeep update photos                           # pull the app's repository and apply it, cloud first
+starkeep update --all --bootstrap                # update the platform, the bootstrap stack and every app
+starkeep update --platform --local               # update this checkout and restart the data server and Drive
+starkeep update photos --to 1a2b3c4d             # return the app to an earlier commit, here and in the cloud
+starkeep link                                    # point ~/.local/bin/starkeep at this checkout
 starkeep cloud status                            # what the cloud runs, against this checkout
 starkeep cloud bootstrap-update                  # preview the bootstrap stack's update; --apply applies it
 starkeep reset-local                             # list the local data reset-local --apply deletes
@@ -381,7 +383,7 @@ To join a cloud that already exists, run `starkeep setup --join <address>`.
 starkeep install photos --cloud
 ```
 
-The command builds the app's bundle from its folder on this computer and installs the app's data side and every surface the manifest offers. `--web` or `--mobile` installs one surface only. A cloud install needs no local install. The same command upgrades an installed app, and `starkeep update` upgrades every app.
+The command builds the app's bundle from its folder on this computer and installs the app's data side and every surface the manifest offers. `--web` or `--mobile` installs one surface only. A cloud install needs no local install. The same command upgrades an installed app from its folder as it is, and `starkeep update --apps` pulls and upgrades every app.
 
 The scripts in `packages/admin-installer/scripts` that these commands replaced stay for the end-to-end tests. Use the `starkeep` command instead.
 

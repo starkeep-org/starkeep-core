@@ -268,9 +268,9 @@ export async function cloudChecks(io: Io): Promise<CheckResult[]> {
       results.push(
         warn("Cloud data server", line, "check out the branch the cloud runs before you redeploy"),
       );
-    else results.push(warn("Cloud data server", line, "starkeep update --platform"));
+    else results.push(warn("Cloud data server", line, "starkeep update --platform --cloud"));
     if (state.drive === false)
-      results.push(warn("Drive", "behind this checkout", "starkeep update --platform"));
+      results.push(warn("Drive", "behind this checkout", "starkeep update --platform --cloud"));
   } catch (err) {
     results.push(
       warn(

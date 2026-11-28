@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   answering,
+  git,
   result,
   root,
   standInRepo,
@@ -270,7 +271,7 @@ describe("update with a cloud install", () => {
 
   it("spares a cloud install that already runs the folder (APP-LIFE-257)", async () => {
     cloud.apps = [cloudRow("dice")];
-    const run = await quietly(["update", "dice", "--cloud", "--no-fetch"]);
+    const run = await quietly(["update", "dice", "--cloud"]);
     expect(run.code, run.err).toBe(0);
     expect(run.out).toContain("dice: the cloud already runs this folder.");
     expect(cloud.runs).toHaveLength(0);
@@ -278,7 +279,7 @@ describe("update with a cloud install", () => {
 
   it("redeploys only the surfaces the app has in the cloud (APP-LIFE-259)", async () => {
     cloud.apps = [cloudRow("dice", { behind: true, mobileApp: false })];
-    const run = await quietly(["update", "dice", "--cloud", "--no-fetch"]);
+    const run = await quietly(["update", "dice", "--cloud"]);
     expect(run.code, run.err).toBe(0);
     expect(run.out).toContain("Updating dice in the cloud (web)…");
     expect(cloud.runs[0]!.input.surfaces).toEqual(["web"]);
@@ -296,12 +297,12 @@ describe("update with a cloud install", () => {
 
   it("updates only the cloud with --cloud, and only this computer with --local (APP-LIFE-261)", async () => {
     cloud.apps = [cloudRow("dice", { behind: true })];
-    const onlyCloud = await quietly(["update", "dice", "--cloud", "--no-fetch"]);
+    const onlyCloud = await quietly(["update", "dice", "--cloud"]);
     expect(onlyCloud.code, onlyCloud.err).toBe(0);
     expect(cloud.runs).toHaveLength(1);
     expect(onlyCloud.out).not.toContain("Updated dice.");
     cloud.runs = [];
-    const onlyLocal = await quietly(["update", "dice", "--local", "--no-fetch"]);
+    const onlyLocal = await quietly(["update", "dice", "--local"]);
     expect(onlyLocal.code, onlyLocal.err).toBe(0);
     expect(cloud.runs).toHaveLength(0);
   });
@@ -331,28 +332,71 @@ describe("update with a cloud install", () => {
   });
 
   it("keeps this computer on the old version when the cloud deploy fails, and says so (APP-LIFE-274)", async () => {
+    // The folder already holds its upstream, so the update pulls nothing.
+    git(dice.clone, "pull", "-q", "--ff-only");
     cloud.apps = [cloudRow("dice", { behind: true })];
     cloud.fail = "install-cloud-app";
-    const run = await quietly(["update", "dice", "--yes", "--no-fetch"]);
+    const run = await quietly(["update", "dice", "--yes"]);
     expect(run.code).toBe(1);
     expect(run.err).toContain("The cloud refused the deploy.");
     expect(run.err).toContain(
       "dice stays on the old version on this computer, because its cloud update failed.",
     );
-    expect(run.err).not.toContain("update --undo");
+    expect(run.err).not.toContain("--to");
     expect(run.out).not.toContain("Updated dice.");
   });
 
-  it("names the undo when the failed cloud update follows a pull (APP-LIFE-274)", async () => {
+  it("names the return when the failed cloud update follows a pull (APP-LIFE-274)", async () => {
+    const before = dice.head();
     dice.publish({ version: "v4" });
     cloud.apps = [cloudRow("dice")];
     cloud.fail = "install-cloud-app";
     const run = await quietly(["update", "dice", "--yes"]);
     expect(run.code).toBe(1);
     expect(run.err).toContain(
-      "The folder holds the pulled code. `starkeep update --undo` returns it.",
+      `The folder holds the pulled code. \`starkeep update dice --to ${before.slice(0, 8)}\` returns it.`,
     );
     expect(run.out).not.toContain("Updated dice.");
-    expect(starkeep(["update", "--undo"]).code).toBe(0);
+    const back = await quietly(["update", "dice", "--local", "--yes", "--to", before.slice(0, 8)]);
+    expect(back.code, back.err).toBe(0);
+    expect(dice.head()).toBe(before);
+  });
+
+  it("warns after a local-only update that the cloud runs older code, through an open session only (APP-LIFE-278)", async () => {
+    dice.publish({ version: "v5" });
+    cloud.apps = [cloudRow("dice", { behind: true })];
+    const run = await quietly(["update", "dice", "--local", "--yes"]);
+    expect(run.code, run.err).toBe(0);
+    expect(run.out.trim().endsWith("Updated dice.")).toBe(true);
+    expect(run.err).toContain(
+      "dice runs older code in the cloud. Until the cloud catches up, this computer's uploads for dice can stall. Run `starkeep update dice --cloud`.",
+    );
+    expect(cloud.runs).toHaveLength(0);
+
+    dice.publish({ version: "v6" });
+    cloud.signedIn = false;
+    const quiet = await quietly(["update", "dice", "--local", "--yes"]);
+    expect(quiet.code, quiet.err).toBe(0);
+    expect(quiet.err).not.toContain("runs older code in the cloud");
+  });
+
+  it("returns an app to an older commit in the cloud without --force, naming the commits the guard may drop (APP-LIFE-242)", async () => {
+    const newer = dice.head();
+    dice.publish({ version: "v7" });
+    expect((await quietly(["update", "dice", "--local", "--yes"])).code).toBe(0);
+    cloud.apps = [cloudRow("dice")];
+    const upstream = dice.head();
+    const run = await quietly(["update", "dice", "--to", newer, "--yes"]);
+    expect(run.code, run.err).toBe(0);
+    expect(run.out).toContain(
+      `Moved ${dice.clone}: ${upstream.slice(0, 8)} → ${newer.slice(0, 8)}.`,
+    );
+    expect(dice.head()).toBe(newer);
+    expect(cloud.runs.map((r) => r.name)).toEqual(["install-cloud-app"]);
+    expect(cloud.runs[0]!.input.allowBackward).toBeUndefined();
+    expect(cloud.runs[0]!.input.heldCommits).toEqual([upstream]);
+    expect(run.out.indexOf("Updating dice in the cloud")).toBeLessThan(
+      run.out.indexOf("Updated dice."),
+    );
   });
 });

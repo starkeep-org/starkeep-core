@@ -114,6 +114,29 @@ describe("compareWithDeployed", () => {
     ).toThrow("None of them change dice's folder. They change other parts of this repository.");
   });
 
+  it("passes a move back along the branch when the held commits carry the cloud's patches (APP-LIFE-242, CLOUD-SETUP-168)", () => {
+    const { dir, git, commit } = repo();
+    const older = commit("a.txt", "a");
+    const newer = commit("a.txt", "b");
+    git("reset", "-q", "--keep", older);
+    expect(compareWithDeployed(dir, at(newer)).kind).toBe("backward");
+    expect(compareWithDeployed(dir, at(newer), { held: [newer] }).kind).toBe("ok");
+  });
+
+  it("still refuses commits from elsewhere after a move, whatever the branch held (APP-LIFE-262)", () => {
+    const { dir, git, commit } = repo();
+    const older = commit("a.txt", "a");
+    const newer = commit("a.txt", "b");
+    git("checkout", "-q", "-b", "feature");
+    const feature = commit("feature.txt", "new table");
+    git("checkout", "-q", "main");
+    git("reset", "-q", "--keep", older);
+    expect(compareWithDeployed(dir, at(feature), { held: [newer] })).toMatchObject({
+      kind: "backward",
+      missing: [{ commit: feature, subject: "edit feature.txt" }],
+    });
+  });
+
   it("passes a checkout whose branch holds the deployed patch rebased", () => {
     const { dir, git, commit } = repo();
     git("checkout", "-q", "-b", "feature");

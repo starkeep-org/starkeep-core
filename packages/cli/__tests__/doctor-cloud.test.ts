@@ -76,7 +76,7 @@ describe("the doctor's cloud checks", () => {
     });
     expect(results.find((r) => r.name === "Cloud data server")).toMatchObject({
       level: "warn",
-      fix: "starkeep update --platform",
+      fix: "starkeep update --platform --cloud",
     });
   });
 

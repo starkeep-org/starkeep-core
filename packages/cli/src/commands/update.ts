@@ -1,11 +1,18 @@
 /**
- * `starkeep update`: get new code for installed apps, then apply it, to the
- * cloud first and then to this computer.
+ * `starkeep update`: get new code for the platform or installed apps, then
+ * apply it, to the cloud first and then to this computer.
  *
- * Getting new code runs `git pull --ff-only` on each app's repository, under
- * the rules in `git.ts`. Every consent question comes before the first pull:
- * the command reads each app's next manifest from the fetched upstream, so a
- * "no" leaves the folder, the grants and the running app as they were.
+ * The person names what to update: apps by name, `--apps` for every
+ * installed app, `--platform` (`platform.ts`), `--all` for both, and
+ * `--bootstrap` for the bootstrap stack. `--local` or `--cloud` limits the
+ * update to one place; without either it covers both.
+ *
+ * Getting new code runs `git pull --ff-only` on each repository, under the
+ * rules in `git.ts`. `--to <commit>` moves one repository to the named commit
+ * instead, with `git reset --keep`. Every consent question comes before the
+ * first change: the command reads each app's next manifest from the fetched
+ * upstream or the named commit, so a "no" leaves the folder, the grants and
+ * the running app as they were.
  *
  * Applying it to the cloud redeploys the surfaces the app has there, unless
  * the deployed manifest and web code already match the folder. Applying it
@@ -15,10 +22,6 @@
  * The cloud goes first because a device that runs a newer version than the
  * cloud can stall its uploads until the cloud catches up
  * (findings-app-table-version-skew-2026-11-13).
- *
- * With no app names, the update starts with the platform (`platform.ts`):
- * the checkout the CLI runs from, the bootstrap stack, the cloud data server
- * and Drive. `--platform` updates only the platform.
  */
 import { realpathSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -37,7 +40,7 @@ import type { CloudApp } from "@starkeep/operator/cloud-registry";
 import { manifestDigest } from "@starkeep/admin-installer/manifest-approval";
 import type { AppSurface } from "@starkeep/admin-installer/operations";
 import { cloudInstalled, readCloudApps, runCloud } from "../cloud";
-import { flag, type Command, type ParsedArgs } from "../command";
+import { flag, stringFlag, type Command, type ParsedArgs } from "../command";
 import { CliError, ReportedFailure, usageError } from "../errors";
 import { requireTerminal, type Io } from "../io";
 import {
@@ -49,16 +52,18 @@ import {
 } from "../app-steps";
 import {
   aheadBehind,
+  branchName,
   fetchUpstream,
   fileAt,
   headCommit,
+  isAncestor,
   pullFastForward,
-  readUpdates,
   repoRootOf,
   resetKeep,
+  resolveCommit,
   trackedChanges,
+  upstreamCommit,
   upstreamOf,
-  writeUpdates,
   type RepoUpdate,
 } from "../git";
 import { startOne } from "./services";
@@ -67,9 +72,12 @@ import {
   applyPlatform,
   continueAfterPull,
   markRestartPending,
+  MOVED_FROM_ENV,
+  updateBootstrap,
   type PlatformOutcome,
 } from "./platform";
 import { PLATFORM_SERVICES, serviceId } from "../names";
+import { readsThisScheme } from "../update-scheme";
 
 type AppManifest = Extract<FolderManifest, { kind: "valid" }>["manifest"];
 
@@ -155,6 +163,23 @@ async function installedTargets(io: Io, names: string[], scope: Scope): Promise<
 }
 
 /**
+ * The command that updates what `root` holds, such as `starkeep update dice`,
+ * for the line that says how to return to the commit before a pull.
+ */
+export type ReturnCommand = (root: string) => string;
+
+/** The command that updates the apps `targets` names in each repository. */
+export function appsCommand(targets: Target[]): ReturnCommand {
+  return (root) =>
+    `starkeep update ${targets
+      .filter((t) => t.repo === root)
+      .map((t) => t.appId)
+      .join(" ")}`;
+}
+
+const platformCommand: ReturnCommand = () => "starkeep update --platform";
+
+/**
  * Fetch and check every repository before any pull, so one refusal leaves
  * every repository as it was. Returns the repositories that are behind.
  */
@@ -171,6 +196,12 @@ export function checkRepos(io: Io, targets: Target[]): string[] {
   return checkRoots(io, repos);
 }
 
+function uncommitted(root: string, changes: string[]): CliError {
+  return new CliError(
+    `${root} has uncommitted changes to tracked files:\n  ${changes.slice(0, 10).join("\n  ")}\nCommit or stash them, then run the update again.`,
+  );
+}
+
 /** Fetch and check each repository root. Returns the ones that are behind. */
 function checkRoots(io: Io, repos: string[]): string[] {
   const behind: string[] = [];
@@ -184,11 +215,7 @@ function checkRoots(io: Io, repos: string[]): string[] {
       continue;
     }
     const changes = trackedChanges(root);
-    if (changes.length > 0) {
-      throw new CliError(
-        `${root} has uncommitted changes to tracked files:\n  ${changes.slice(0, 10).join("\n  ")}\nCommit or stash them, then run the update again.`,
-      );
-    }
+    if (changes.length > 0) throw uncommitted(root, changes);
     io.event({ type: "progress", message: `Fetching ${root}…` });
     fetchUpstream(root);
     const counts = aheadBehind(root);
@@ -204,48 +231,120 @@ function checkRoots(io: Io, repos: string[]): string[] {
   return behind;
 }
 
-/** Pull each repository, and record the ones that moved for `--undo`. */
-export function pullRepos(io: Io, roots: string[]): RepoUpdate[] {
+const returnLine = (command: ReturnCommand, m: RepoUpdate) =>
+  `${command(m.root)} --to ${m.before.slice(0, 8)}`;
+
+/** Pull each repository, and say how to return each one that moved. */
+export function pullRepos(io: Io, roots: string[], command: ReturnCommand): RepoUpdate[] {
   const moved: RepoUpdate[] = [];
   try {
     for (const root of roots) {
       const before = headCommit(root);
       pullFastForward(root);
       const after = headCommit(root);
-      moved.push({ root, before, after });
+      const m = { root, before, after };
+      moved.push(m);
       io.event({
         type: "progress",
         message: `Pulled ${root}: ${before.slice(0, 8)} → ${after.slice(0, 8)}.`,
       });
+      io.event({ type: "progress", message: `To return, run \`${returnLine(command, m)}\`.` });
     }
   } catch (err) {
     // git can still refuse a pull that the checks passed, such as one that
-    // would overwrite an untracked file. The repositories pulled before it
-    // stay recorded, so `--undo` can return them.
+    // would overwrite an untracked file.
     if (moved.length === 0) throw err;
-    recordPull(moved);
     throw new CliError(
-      `${(err as Error).message}\nThe repositories pulled before it are recorded. Run \`starkeep update --undo\` to return them, or fix the error and run the update again.`,
+      [
+        (err as Error).message,
+        "To return the repositories pulled before it, run:",
+        ...moved.map((m) => `  ${returnLine(command, m)}`),
+        "Or fix the error and run the update again.",
+      ].join("\n"),
     );
-  }
-  if (moved.length > 0) {
-    recordPull(moved);
-    io.event({
-      type: "progress",
-      message: "Run `starkeep update --undo` to return to the commits before this pull.",
-    });
   }
   return moved;
 }
 
 /** Check, then pull, every repository the targets live in. */
 export function fetchAll(io: Io, targets: Target[]): RepoUpdate[] {
-  return pullRepos(io, checkRepos(io, targets));
+  return pullRepos(io, checkRepos(io, targets), appsCommand(targets));
 }
 
-/** Check, then pull, each repository root. */
-export function fetchRepos(io: Io, roots: string[]): RepoUpdate[] {
-  return pullRepos(io, checkRoots(io, roots));
+/** A `--to` move, checked before anything changes. */
+export interface MovePlan {
+  root: string;
+  /** The commit the repository holds now. */
+  before: string;
+  /** The commit `--to` names. */
+  commit: string;
+  /** The commit the fetched upstream points at, or null without an upstream. */
+  upstream: string | null;
+}
+
+/**
+ * Check a `--to` move under the rules a pull follows: uncommitted changes
+ * refuse it, and the commit must be on the branch's own line, an ancestor of
+ * its current commit or of its upstream, so the branch keeps its upstream and
+ * a later update pulls forward again. A platform move also refuses a commit
+ * whose CLI reads the options under an older scheme (`update-scheme.ts`),
+ * because the update continues on that commit's CLI.
+ */
+export function planMove(
+  io: Io,
+  root: string,
+  rev: string,
+  options: { platform: boolean },
+): MovePlan {
+  const changes = trackedChanges(root);
+  if (changes.length > 0) throw uncommitted(root, changes);
+  const hasUpstream = upstreamOf(root) !== null;
+  if (hasUpstream) {
+    io.event({ type: "progress", message: `Fetching ${root}…` });
+    fetchUpstream(root);
+  }
+  const before = headCommit(root);
+  const upstream = hasUpstream ? upstreamCommit(root) : null;
+  const commit = resolveCommit(root, rev);
+  const onLine =
+    commit !== null &&
+    (isAncestor(root, commit, before) || (upstream !== null && isAncestor(root, commit, upstream)));
+  if (!onLine) {
+    throw new CliError(
+      `${rev} is not on ${branchName(root)}${hasUpstream ? " or its upstream" : ""}. Check out the branch that holds it, then run the update again.`,
+    );
+  }
+  if (options.platform && !readsThisScheme(root, commit)) {
+    throw new CliError(
+      `${rev} predates \`starkeep update --to\`, so the update cannot continue on its code. Return by hand with \`git reset --keep ${rev}\`, then run \`pnpm install\`.`,
+    );
+  }
+  return { root, before, commit, upstream };
+}
+
+/** Make a planned move. Returns it, or null when the repository already holds the commit. */
+export function moveRepo(io: Io, plan: MovePlan): RepoUpdate | null {
+  if (plan.before === plan.commit) {
+    io.event({
+      type: "progress",
+      message: `${plan.root} is already at ${plan.commit.slice(0, 8)}.`,
+    });
+    return null;
+  }
+  resetKeep(plan.root, plan.commit);
+  io.event({
+    type: "progress",
+    message: `Moved ${plan.root}: ${plan.before.slice(0, 8)} → ${plan.commit.slice(0, 8)}.`,
+  });
+  return { root: plan.root, before: plan.before, after: plan.commit };
+}
+
+/**
+ * The commits whose patches the backward-deploy guard counts as this
+ * checkout's own after a move: the commit before it and the upstream.
+ */
+function heldBy(before: string | null, upstream: string | null): string[] {
+  return [...new Set([before, upstream].filter((c): c is string => c !== null))];
 }
 
 /**
@@ -343,18 +442,33 @@ function installedSurfaces(app: CloudApp): AppSurface[] {
   ];
 }
 
+/** How the update applies the apps it got new code for. */
+interface ApplyOptions {
+  yes: boolean;
+  force: boolean;
+  /** The manifests the person approved before the change, by app id. */
+  approved: Map<string, AppManifest>;
+  /** The commit each repository held before the update moved it, by root. */
+  movedFrom: Map<string, string>;
+  /** Whether the update moved the repositories with `--to`, rather than pulled them. */
+  movedTo: boolean;
+  /** Under `--to`, the commits the backward-deploy guard counts as the folder's own. */
+  held: string[] | null;
+}
+
 /**
- * Apply one app's current folder to the cloud. `moved` says the pull changed
- * the folder after the cloud was compared with it, so the comparison is stale.
+ * Apply one app's current folder to the cloud. `moved` says the update
+ * changed the folder after the cloud was compared with it, so the comparison
+ * is stale.
  */
 async function applyToCloud(
   io: Io,
   target: Target & { cloud: CloudApp },
-  yes: boolean,
-  approved: AppManifest | undefined,
+  options: ApplyOptions,
   moved: boolean,
-  force: boolean,
 ): Promise<"updated" | "declined" | "skipped" | "up to date"> {
+  const { yes, force, held } = options;
+  const approved = options.approved.get(target.appId);
   const { appId, cloud } = target;
   const folder = readFolderManifest(target.dir);
   if (folder.kind !== "valid" || folder.manifest.id !== appId) {
@@ -392,6 +506,7 @@ async function applyToCloud(
       surfaces,
       manifestDigest: manifestDigest(folder.manifest),
       ...(force ? { allowBackward: true } : {}),
+      ...(held ? { heldCommits: held } : {}),
     },
     owner: `${appId} (${surfaces.length > 0 ? surfaces.join(", ") : "data side only"})`,
     lock: `app-${appId}`,
@@ -462,14 +577,19 @@ type Outcome = { cloud?: string; local?: string };
 
 /**
  * A failed cloud update, with what it means for this computer: the install
- * here stays on the old version, though a pull may have moved the folder.
+ * here stays on the old version, though the update may have moved the folder.
  */
-function stayedLocally(err: unknown, appId: string, moved: boolean): CliError {
+function stayedLocally(err: unknown, target: Target, options: ApplyOptions): CliError {
   const message = err instanceof Error ? err.message : String(err);
+  const before = target.repo !== null ? options.movedFrom.get(target.repo) : undefined;
   const lines = [
     message,
-    `${appId} stays on the old version on this computer, because its cloud update failed.`,
-    ...(moved ? ["The folder holds the pulled code. `starkeep update --undo` returns it."] : []),
+    `${target.appId} stays on the old version on this computer, because its cloud update failed.`,
+    ...(before
+      ? [
+          `The folder holds the ${options.movedTo ? "code the update moved it to" : "pulled code"}. \`starkeep update ${target.appId} --to ${before.slice(0, 8)}\` returns it.`,
+        ]
+      : []),
   ];
   return err instanceof CliError
     ? new CliError(lines.join("\n"), err.exitCode, err.code, err.logPath)
@@ -479,10 +599,7 @@ function stayedLocally(err: unknown, appId: string, moved: boolean): CliError {
 async function applyAll(
   io: Io,
   targets: Target[],
-  yes: boolean,
-  approved: Map<string, AppManifest> = new Map(),
-  movedRoots: Set<string> = new Set(),
-  force = false,
+  options: ApplyOptions,
 ): Promise<Record<string, Outcome>> {
   const outcome: Record<string, Outcome> = {};
   for (const t of targets) {
@@ -494,20 +611,24 @@ async function applyAll(
     }
     try {
       const result: Outcome = {};
-      const ok = approved.get(t.appId);
-      const moved = t.repo !== null && movedRoots.has(t.repo);
+      const moved = t.repo !== null && options.movedFrom.has(t.repo);
       if (t.cloud) {
         try {
-          result.cloud = await applyToCloud(io, { ...t, cloud: t.cloud }, yes, ok, moved, force);
+          result.cloud = await applyToCloud(io, { ...t, cloud: t.cloud }, options, moved);
         } catch (err) {
           if (!t.local) throw err;
-          throw stayedLocally(err, t.appId, moved);
+          throw stayedLocally(err, t, options);
         }
       }
       // A cloud update the person declined leaves this computer alone too, so
       // the device never runs ahead of the cloud.
       if (t.local && result.cloud !== "declined") {
-        result.local = await applyLocally(io, { ...t, local: t.local }, yes, ok);
+        result.local = await applyLocally(
+          io,
+          { ...t, local: t.local },
+          options.yes,
+          options.approved.get(t.appId),
+        );
       }
       outcome[t.appId] = result;
     } finally {
@@ -547,51 +668,6 @@ function withoutDeclined(
   return { roots: roots.filter((r) => !blocked.has(r)), held };
 }
 
-async function undo(io: Io, yes: boolean): Promise<void> {
-  const updates = readUpdates();
-  const last = updates.at(-1);
-  if (!last) throw new CliError("No recorded update to undo.");
-  for (const repo of last.repos) {
-    if (headCommit(repo.root) !== repo.after) {
-      throw new CliError(
-        `${repo.root} moved since the update (it is no longer at ${repo.after.slice(0, 8)}). Undo it by hand with \`git reset --keep ${repo.before}\`.`,
-      );
-    }
-  }
-  await requireDataServer();
-  const before = new Map(last.repos.map((r) => [r.root, r.before]));
-  const targets = (await installedTargets(io, [], { local: true, cloud: true })).filter(
-    (t) => t.repo !== null && before.has(t.repo),
-  );
-  // An older version can ask for access too, so the questions come before the reset.
-  const { approved, declined } = await askConsents(
-    io,
-    consentQuestions(targets, (t) => before.get(t.repo!) ?? null),
-    yes,
-  );
-  if (declined.size > 0) {
-    io.print(`Not undone: ${[...declined].join(", ")} kept the current version.`);
-    io.event({ type: "result", ok: true, data: { undone: null, declined: [...declined] } });
-    return;
-  }
-  for (const repo of last.repos) {
-    resetKeep(repo.root, repo.before);
-    io.event({ type: "progress", message: `Returned ${repo.root} to ${repo.before.slice(0, 8)}.` });
-  }
-  writeUpdates(updates.slice(0, -1));
-  if (last.repos.some((r) => r.root === repoRoot())) {
-    io.event({
-      type: "progress",
-      message:
-        "The platform checkout went back too. Run `pnpm install` in it to rebuild. The bootstrap stack and\n" +
-        "the cloud data server keep running the newer platform; `starkeep update --platform --no-fetch --force`\n" +
-        "redeploys the older one.",
-    });
-  }
-  const outcome = await applyAll(io, targets, yes, approved, new Set(before.keys()));
-  io.event({ type: "result", ok: true, data: { undone: last, apps: outcome } });
-}
-
 /** Whether the folder holds something a target's installs do not run yet. */
 function needsApply(t: Target): boolean {
   if (t.cloud && (t.cloud.behind !== false || t.cloud.codeBehind !== false)) return true;
@@ -600,152 +676,47 @@ function needsApply(t: Target): boolean {
   return folder.kind !== "valid" || !sameManifest(t.local.manifest, folder.manifest);
 }
 
-export const updateCommand: Command = {
-  name: "update",
-  summary: "Pull new code for installed apps and apply it",
-  usage: "[<app>... | --platform] [--local | --cloud] [--no-fetch] [--yes] [--force] | --undo",
-  lane: "target",
-  flags: {
-    local: { type: "boolean", description: "Update only the installs on this computer." },
-    cloud: { type: "boolean", description: "Update only the cloud installs." },
-    "no-fetch": {
-      type: "boolean",
-      description: "Apply the folders as they are, without git pull.",
-    },
-    platform: {
-      type: "boolean",
-      description:
-        "Update only the platform: this checkout, the bootstrap stack, the cloud data server and Drive.",
-    },
-    "after-platform-pull": {
-      type: "boolean",
-      description:
-        "(Internal) The platform checkout was pulled by the process that started this one.",
-    },
-    yes: { type: "boolean", short: "y", description: "Approve changed access without asking." },
-    force: {
-      type: "boolean",
-      description: "Deploy to the cloud even when the cloud runs commits the checkout lacks.",
-    },
-    undo: {
-      type: "boolean",
-      description: "Return the repositories the last update pulled, and apply them.",
-    },
-  },
-  details:
-    "With no apps, updates the platform first: pulls this checkout, installs and rebuilds,\n" +
-    "restarts the data server and Drive, applies the bootstrap stack's update with this terminal's\n" +
-    "AWS credentials after confirmation, and redeploys the cloud data server and Drive when they\n" +
-    "differ from the checkout. A redeploy that would remove commits the cloud runs needs --force.\n" +
-    "Then updates every app installed here or in the cloud, the cloud first. An update\n" +
-    "never adds a target: it redeploys the surfaces an app already has. A cloud install whose\n" +
-    "manifest and web code match the folder is skipped. A repository with uncommitted\n" +
-    "changes to tracked files, or a branch that has diverged from its upstream, refuses the update.\n" +
-    "Every question about new access comes before the first pull.\n" +
-    "Each pull records the commit before it, which `starkeep update --undo` returns to.",
-  async run(io, args) {
-    const only = { local: flag(args, "local"), cloud: flag(args, "cloud") };
-    const scope: Scope = only.local || only.cloud ? only : { local: true, cloud: true };
-    const yes = flag(args, "yes");
-    const force = flag(args, "force");
-    if (flag(args, "undo")) {
-      if (args.positionals.length > 0) throw usageError("--undo takes no app names.");
-      await undo(io, yes);
-      return;
-    }
-    const platformOnly = flag(args, "platform");
-    if (platformOnly && args.positionals.length > 0) {
-      throw usageError("--platform takes no app names. Update apps with `starkeep update <app>`.");
-    }
-    const noFetch = flag(args, "no-fetch");
-    let platform: PlatformOutcome | undefined;
-    if (platformOnly || args.positionals.length === 0) {
-      const afterPull = flag(args, "after-platform-pull");
-      if (!afterPull && !noFetch) {
-        let moved: RepoUpdate[];
-        try {
-          moved = fetchRepos(io, [repoRoot()]);
-        } catch (err) {
-          if (platformOnly || !(err instanceof CliError)) throw err;
-          throw new CliError(
-            `${err.message}\nTo update only the apps, name them: \`starkeep update <app>...\`.`,
-            err.exitCode,
-            err.code,
-          );
-        }
-        if (moved.length > 0) {
-          markRestartPending();
-          // fetchRepos recorded the pull. The continued process joins that record.
-          const at = readUpdates().at(-1)!.at;
-          // The new process prints the rest, and the result.
-          const code = continueAfterPull(io, argvOf(args), at);
-          // The new process already printed why it stopped, and its result.
-          if (code !== 0) throw new ReportedFailure(code);
-          return;
-        }
-      }
-      platform = await applyPlatform(io, {
-        scope,
-        yes,
-        force,
-        pulled: afterPull,
-        applyBootstrap: platformOnly,
-      });
-      if (platformOnly) {
-        io.event({ type: "result", ok: true, data: { platform } });
-        return;
-      }
-    }
-    if (scope.local) await requireDataServer();
-    const targets = await installedTargets(io, args.positionals, scope);
-    if (targets.length === 0) {
-      io.print("No apps installed from a folder, here or in the cloud.");
-      io.event({ type: "result", ok: true, data: { platform, apps: {} } });
-      return;
-    }
-    const behind = new Set(noFetch ? [] : checkRepos(io, targets));
-    // Every question comes before the first pull, so a "no" leaves the
-    // folder, the grant and the running app as they were.
-    const { approved, declined } = await askConsents(
-      io,
-      consentQuestions(targets, (t) => (t.repo !== null && behind.has(t.repo) ? "@{u}" : null)),
-      yes,
-    );
-    const kept = withoutDeclined(io, [...behind], targets, declined);
-    const moved = pullRepos(io, kept.roots);
-    const movedRoots = new Set(moved.map((m) => m.root));
-    const toApply = targets.filter(
-      (t) =>
-        !(t.appId in kept.held) &&
-        (noFetch ||
-          t.repo === null ||
-          movedRoots.has(t.repo) ||
-          upstreamOf(t.repo) === null ||
-          needsApply(t)),
-    );
-    for (const t of targets) {
-      if (!toApply.includes(t) && !(t.appId in kept.held))
-        io.event({ type: "progress", message: `${t.appId} is up to date.` });
-    }
-    const outcome = {
-      ...kept.held,
-      ...(await applyAll(io, toApply, yes, approved, movedRoots, force)),
-    };
-    io.event({ type: "result", ok: true, data: { platform, pulled: moved, apps: outcome } });
-  },
-};
+/** What an update covers, from the "what" options. */
+interface What {
+  names: string[];
+  /** `--apps` or `--all`: every installed app. */
+  apps: boolean;
+  /** `--platform` or `--all`. */
+  platform: boolean;
+  bootstrap: boolean;
+}
 
-/**
- * Record a pull for `--undo`. A pull in the process that continues a
- * platform update joins the platform's record, so one undo returns both.
- */
-function recordPull(moved: RepoUpdate[]): void {
-  const updates = readUpdates();
-  const continues = process.env.STARKEEP_UPDATE_CONTINUES;
-  const last = updates.at(-1);
-  if (continues && last?.at === continues) last.repos.push(...moved);
-  else updates.push({ at: new Date().toISOString(), repos: moved });
-  writeUpdates(updates);
+const CHOICES = [
+  "Name what to update:",
+  "  <app>...     the named apps, from their repositories",
+  "  --apps       every installed app",
+  "  --platform   this checkout, the data server and Drive, and the cloud data server and Drive",
+  "  --all        the platform and every app",
+  "  --bootstrap  the bootstrap stack, with this terminal's AWS credentials",
+].join("\n");
+
+const TO_ONE_REPOSITORY =
+  "--to names a commit in one repository. Name --platform, or apps that share one repository.";
+
+function whatOf(args: ParsedArgs): What {
+  const all = flag(args, "all");
+  const what: What = {
+    names: args.positionals,
+    apps: all || flag(args, "apps"),
+    platform: all || flag(args, "platform"),
+    bootstrap: flag(args, "bootstrap"),
+  };
+  if (!what.apps && !what.platform && !what.bootstrap && what.names.length === 0) {
+    throw usageError(CHOICES);
+  }
+  if (what.apps && what.names.length > 0) {
+    throw usageError("--apps and --all update every installed app, so name no apps with them.");
+  }
+  if (stringFlag(args, "to") !== undefined) {
+    const repositories = (what.platform ? 1 : 0) + (what.apps ? 2 : what.names.length > 0 ? 1 : 0);
+    if (repositories !== 1) throw usageError(TO_ONE_REPOSITORY);
+  }
+  return what;
 }
 
 /** The arguments that run this command again. */
@@ -755,3 +726,238 @@ function argvOf(args: ParsedArgs): string[] {
   );
   return ["update", ...args.positionals, ...flags];
 }
+
+/**
+ * The platform's part: pull or move the checkout, and continue in a new
+ * process when it moved; then apply the platform on this process's code.
+ * Returns "continued" when the new process ran the rest of the update.
+ */
+async function updatePlatform(
+  io: Io,
+  args: ParsedArgs,
+  what: What,
+  scope: Scope,
+  to: string | null,
+): Promise<PlatformOutcome | "continued"> {
+  const root = repoRoot();
+  let held: string[] | null = null;
+  if (!flag(args, "after-platform-pull")) {
+    let moved: RepoUpdate | null;
+    try {
+      if (to !== null) {
+        const plan = planMove(io, root, to, { platform: true });
+        moved = moveRepo(io, plan);
+        held = heldBy(plan.before, plan.upstream);
+      } else {
+        moved = pullRepos(io, checkRoots(io, [root]), platformCommand)[0] ?? null;
+      }
+    } catch (err) {
+      const apps = what.apps ? "--apps" : what.names.join(" ");
+      if (!apps || !(err instanceof CliError)) throw err;
+      throw new CliError(
+        `${err.message}\nTo update only the apps, run \`starkeep update ${apps}\`.`,
+        err.exitCode,
+        err.code,
+      );
+    }
+    if (moved) {
+      markRestartPending();
+      // The new process prints the rest, and the result.
+      const code = continueAfterPull(io, argvOf(args), to !== null ? moved.before : null);
+      // The new process already printed why it stopped, and its result.
+      if (code !== 0) throw new ReportedFailure(code);
+      return "continued";
+    }
+  } else if (to !== null) {
+    held = heldBy(process.env[MOVED_FROM_ENV] ?? null, upstreamCommit(root));
+  }
+  return applyPlatform(io, {
+    scope,
+    yes: flag(args, "yes"),
+    force: flag(args, "force"),
+    pulled: flag(args, "after-platform-pull"),
+    bootstrap: what.bootstrap,
+    held,
+  });
+}
+
+/**
+ * After an update limited to this computer, warn about each app whose cloud
+ * install now runs older code than the folder. The read uses an admin
+ * session that is already open, so a local-only update never signs in.
+ */
+async function warnCloudBehind(io: Io, outcome: Record<string, Outcome>): Promise<void> {
+  const updated = Object.keys(outcome).filter((id) => outcome[id]!.local === "updated");
+  if (updated.length === 0 || !cloudInstalled()) return;
+  let apps: CloudApp[] | null;
+  try {
+    apps = await readCloudApps(io, { signIn: false, markUsed: false });
+  } catch {
+    return;
+  }
+  for (const app of apps ?? []) {
+    if (!updated.includes(app.appId)) continue;
+    if (app.behind === true || app.codeBehind === true) {
+      io.warn(
+        `${app.appId} runs older code in the cloud. Until the cloud catches up, this computer's uploads for ${app.appId} can stall. Run \`starkeep update ${app.appId} --cloud\`.`,
+      );
+    }
+  }
+}
+
+/** The apps' part: get new code for each app's repository and apply it. */
+async function updateApps(
+  io: Io,
+  args: ParsedArgs,
+  what: What,
+  scope: Scope,
+  to: string | null,
+): Promise<{ pulled: RepoUpdate[]; moved: RepoUpdate | null; apps: Record<string, Outcome> }> {
+  const yes = flag(args, "yes");
+  if (scope.local) await requireDataServer();
+  const targets = await installedTargets(io, what.names, scope);
+  if (targets.length === 0) {
+    io.print("No apps installed from a folder, here or in the cloud.");
+    return { pulled: [], moved: null, apps: {} };
+  }
+  let plan: MovePlan | null = null;
+  let behind = new Set<string>();
+  if (to !== null) {
+    const outside = targets.find((t) => t.repo === null);
+    if (outside) {
+      throw new CliError(
+        `${outside.appId}: ${outside.dir} is not in a git repository, so --to has no commit to move to.`,
+      );
+    }
+    const roots = new Set(targets.map((t) => t.repo!));
+    if (roots.size !== 1) throw usageError(TO_ONE_REPOSITORY);
+    plan = planMove(io, [...roots][0]!, to, { platform: false });
+  } else {
+    behind = new Set(checkRepos(io, targets));
+  }
+  // Every question comes before the first change, so a "no" leaves the
+  // folder, the grant and the running app as they were.
+  const { approved, declined } = await askConsents(
+    io,
+    consentQuestions(targets, (t) =>
+      plan !== null ? plan.commit : t.repo !== null && behind.has(t.repo) ? "@{u}" : null,
+    ),
+    yes,
+  );
+  const kept = withoutDeclined(io, plan ? [plan.root] : [...behind], targets, declined);
+  let pulled: RepoUpdate[] = [];
+  let moved: RepoUpdate | null = null;
+  if (plan) {
+    if (kept.roots.length > 0) moved = moveRepo(io, plan);
+  } else {
+    pulled = pullRepos(io, kept.roots, appsCommand(targets));
+  }
+  const movedFrom = new Map(
+    [...pulled, ...(moved ? [moved] : [])].map((m) => [m.root, m.before] as const),
+  );
+  const toApply = targets.filter(
+    (t) =>
+      !(t.appId in kept.held) &&
+      (t.repo === null || movedFrom.has(t.repo) || upstreamOf(t.repo) === null || needsApply(t)),
+  );
+  for (const t of targets) {
+    if (toApply.includes(t) || t.appId in kept.held) continue;
+    io.event({
+      type: "progress",
+      message: t.local
+        ? `${t.appId} is up to date.`
+        : `${t.appId}: the cloud already runs this folder.`,
+    });
+  }
+  const outcome = {
+    ...kept.held,
+    ...(await applyAll(io, toApply, {
+      yes,
+      force: flag(args, "force"),
+      approved,
+      movedFrom,
+      movedTo: plan !== null,
+      held: plan ? heldBy(plan.before, plan.upstream) : null,
+    })),
+  };
+  if (scope.local && !scope.cloud) await warnCloudBehind(io, outcome);
+  return { pulled, moved, apps: outcome };
+}
+
+export const updateCommand: Command = {
+  name: "update",
+  summary: "Get new code for the platform or installed apps, and apply it",
+  usage:
+    "(<app>... | --apps | --platform | --all | --bootstrap)... [--local | --cloud] [--to <commit>] [--yes] [--force]",
+  lane: "target",
+  flags: {
+    apps: { type: "boolean", description: "Update every installed app." },
+    platform: {
+      type: "boolean",
+      description:
+        "Update the platform: this checkout, the data server and Drive, and the cloud data server and Drive.",
+    },
+    all: { type: "boolean", description: "Update the platform and every installed app." },
+    bootstrap: {
+      type: "boolean",
+      description: "Update the bootstrap stack, with this terminal's AWS credentials.",
+    },
+    local: { type: "boolean", description: "Update only this computer." },
+    cloud: { type: "boolean", description: "Update only the cloud." },
+    to: {
+      type: "string",
+      description: "Move the repository to this commit instead of to its upstream.",
+    },
+    "after-platform-pull": {
+      type: "boolean",
+      hidden: true,
+      description:
+        "(Internal) The platform checkout was pulled by the process that started this one.",
+    },
+    yes: { type: "boolean", short: "y", description: "Approve changed access without asking." },
+    force: {
+      type: "boolean",
+      description: "Deploy to the cloud even when the cloud runs commits the checkout lacks.",
+    },
+  },
+  details:
+    "Name what to update: apps, --apps, --platform, --all (the platform and every app), or\n" +
+    "--bootstrap. The update pulls each repository with `git pull --ff-only`, then applies the new\n" +
+    "code in the cloud first, then on this computer. --local or --cloud limits it to one place.\n" +
+    "\n" +
+    "--platform pulls this checkout, installs and rebuilds, restarts the data server and Drive,\n" +
+    "and redeploys the cloud data server and Drive when they differ from the checkout. It previews\n" +
+    "the bootstrap stack's update, and a pending change holds back the cloud redeploys. --bootstrap\n" +
+    "applies that update with this terminal's AWS credentials after confirmation. --all never\n" +
+    "includes --bootstrap. A redeploy that would remove commits the cloud runs needs --force.\n" +
+    "\n" +
+    "An app's update never adds a target: it redeploys the surfaces the app already has. A cloud\n" +
+    "install whose manifest and web code match the folder is skipped. A repository with uncommitted\n" +
+    "changes to tracked files, or a branch that has diverged from its upstream, refuses the update.\n" +
+    "Every question about new access comes before the first pull.\n" +
+    "\n" +
+    "--to <commit> moves one repository, the platform's or the named apps', to a commit on its\n" +
+    "branch or its upstream, such as the commit before a pull, and applies it as an update does.\n" +
+    "`starkeep install <app> --local` applies a folder as it is, without a pull.",
+  async run(io, args) {
+    const what = whatOf(args);
+    const to = stringFlag(args, "to") ?? null;
+    const only = { local: flag(args, "local"), cloud: flag(args, "cloud") };
+    const scope: Scope = only.local || only.cloud ? only : { local: true, cloud: true };
+    let platform: PlatformOutcome | undefined;
+    let bootstrap: string | undefined;
+    if (what.platform) {
+      const done = await updatePlatform(io, args, what, scope, to);
+      if (done === "continued") return;
+      platform = done;
+    } else if (what.bootstrap) {
+      bootstrap = await updateBootstrap(io, { apply: true, yes: flag(args, "yes") });
+    }
+    if (!what.apps && what.names.length === 0) {
+      io.event({ type: "result", ok: true, data: { platform, bootstrap } });
+      return;
+    }
+    const apps = await updateApps(io, args, what, scope, to);
+    io.event({ type: "result", ok: true, data: { platform, bootstrap, ...apps } });
+  },
+};

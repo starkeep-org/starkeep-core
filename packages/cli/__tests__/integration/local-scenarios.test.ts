@@ -126,8 +126,37 @@ describe("the ~/.local/bin link", () => {
     expect(readFileSync(link, "utf8")).toBe("mine\n");
   });
 
-  it("stops with status 3 at the link question without a terminal, and names the flags", () => {
+  it("links the command without the rest of setup (CLI-033)", async () => {
+    rmSync(link, { force: true });
+    const run = await answering(["link"], ["y"]);
+    expect(run.code, run.err).toBe(0);
+    expect(run.err).toContain(
+      "Link ~/.local/bin/starkeep, so `starkeep` works from any folder? [y/N]",
+    );
+    expect(run.out).toContain(`Linked ~/.local/bin/starkeep → ${wrapper}.`);
+    expect(readlinkSync(link)).toBe(wrapper);
+    expect(run.out).not.toMatch(/Start(ed|ing)|Stopp(ed|ing)/);
+  });
+
+  it("points a link at another checkout at this one with --yes (CLI-034)", async () => {
     rmSync(link);
+    symlinkSync("/elsewhere/scripts/starkeep.mjs", link);
+    const run = await answering(["link", "--yes"], []);
+    expect(run.code, run.err).toBe(0);
+    expect(run.out).toContain(`Linked ~/.local/bin/starkeep → ${wrapper}.`);
+    expect(readlinkSync(link)).toBe(wrapper);
+  });
+
+  it("stops with status 3 at the link command's question without a terminal (CLI-033)", () => {
+    rmSync(link);
+    const run = starkeep(["link"]);
+    expect(run.code).toBe(3);
+    expect(run.err).toContain("No terminal is attached to answer. Pass --yes to approve.");
+    expect(existsSync(link)).toBe(false);
+  });
+
+  it("stops with status 3 at the link question without a terminal, and names the flags", () => {
+    rmSync(link, { force: true });
     const run = starkeep(["setup", "--local", "--no-install"]);
     expect(run.code).toBe(3);
     expect(run.err).toContain(
@@ -496,7 +525,7 @@ describe("update", () => {
       `Pulled ${dice.clone}: ${before.slice(0, 8)} → ${dice.head().slice(0, 8)}.`,
     );
     expect(run.out).toContain(
-      "Run `starkeep update --undo` to return to the commits before this pull.",
+      `To return, run \`starkeep update dice --to ${before.slice(0, 8)}\`.`,
     );
     expect(run.out.indexOf("Stopping dice…")).toBeLessThan(run.out.search(/Started dice on/));
     expect(run.out.trim().endsWith("Updated dice.")).toBe(true);
@@ -534,16 +563,66 @@ describe("update", () => {
     expect(starkeep(["info", "dice"]).out).toContain("mp4");
   });
 
-  it("undoes the last update, asking again for the old version's access (APP-LIFE-242)", async () => {
-    const records = JSON.parse(readFileSync(join(dataDir, "updates.json"), "utf8")) as {
-      updates: Array<{ repos: Array<{ before: string }> }>;
-    };
-    const target = records.updates.at(-1)!.repos[0]!.before;
-    const run = await answering(["update", "--undo"], ["y"]);
+  it("asks for usage, and changes nothing, when the update names nothing (APP-LIFE-277)", () => {
+    const head = dice.head();
+    const run = starkeep(["update"]);
+    expect(run.code).toBe(2);
+    expect(run.err).toContain("Name what to update:");
+    for (const choice of ["<app>...", "--apps", "--platform", "--all", "--bootstrap"])
+      expect(run.err).toContain(`  ${choice}`);
+    expect(run.out).not.toContain("Stopping");
+    expect(dice.head()).toBe(head);
+  });
+
+  it("returns an app to an older commit, asking again for its access, and a later update goes forward (APP-LIFE-242)", async () => {
+    const newer = dice.head();
+    const older = git(dice.clone, "rev-parse", "HEAD~1");
+    const run = await answering(["update", "dice", "--to", older.slice(0, 8)], ["y"]);
     expect(run.code, run.err).toBe(0);
-    expect(run.out).toContain(`Returned ${dice.clone} to ${target.slice(0, 8)}.`);
-    expect(dice.head()).toBe(target);
+    expect(run.out).toContain("dice's new version asks for different access:");
+    expect(run.out).toContain(`Moved ${dice.clone}: ${newer.slice(0, 8)} → ${older.slice(0, 8)}.`);
+    expect(dice.head()).toBe(older);
+    expect(git(dice.clone, "rev-parse", "--abbrev-ref", "@{u}")).toBe("origin/main");
     expect(await served(portOf("dice")!)).toBe("v2");
+
+    const forward = starkeep(["update", "dice", "--yes"]);
+    expect(forward.code, forward.err).toBe(0);
+    expect(dice.head()).toBe(newer);
+    expect(await served(portOf("dice")!)).toBe("v3");
+  });
+
+  it("refuses a commit off the branch's line, and moves nothing (APP-LIFE-243)", () => {
+    git(dice.clone, "checkout", "-q", "-b", "side");
+    writeFileSync(join(dice.clone, "side.txt"), "side\n");
+    git(dice.clone, "add", "side.txt");
+    git(dice.clone, "commit", "-q", "-m", "side");
+    const side = git(dice.clone, "rev-parse", "HEAD");
+    git(dice.clone, "checkout", "-q", "main");
+    git(dice.clone, "branch", "-q", "-D", "side");
+    const head = dice.head();
+    const run = starkeep(["update", "dice", "--to", side]);
+    expect(run.code).toBe(1);
+    expect(run.err).toContain(
+      `${side} is not on main or its upstream. Check out the branch that holds it, then run the update again.`,
+    );
+    expect(dice.head()).toBe(head);
+  });
+
+  it("refuses --to across more than one repository, and moves nothing (APP-LIFE-279)", () => {
+    const heads = [dice.head(), notes.head()];
+    const older = git(dice.clone, "rev-parse", "HEAD~1");
+    for (const args of [
+      ["--apps", "--to", older],
+      ["--all", "--to", older],
+      ["dice", "notes", "--to", older],
+    ]) {
+      const run = starkeep(["update", ...args]);
+      expect(run.code, args.join(" ")).toBe(2);
+      expect(run.err).toContain(
+        "--to names a commit in one repository. Name --platform, or apps that share one repository.",
+      );
+    }
+    expect([dice.head(), notes.head()]).toEqual(heads);
   });
 
   it("keeps a repository with uncommitted changes, and moves no repository (APP-LIFE-237)", () => {
@@ -552,9 +631,7 @@ describe("update", () => {
     const diceHead = dice.head();
     const notesHead = notes.head();
     try {
-      // The apps are named: with no names, the update starts with the
-      // platform checkout, which here is this worktree.
-      const run = starkeep(["update", "dice", "notes"]);
+      const run = starkeep(["update", "--apps"]);
       expect(run.code).toBe(1);
       expect(run.err).toContain(`${dice.clone} has uncommitted changes to tracked files:`);
       expect(run.err).toContain("Commit or stash them, then run the update again.");

@@ -1146,7 +1146,7 @@ Scenario: [CLOUD-SETUP-162] A cloud operator whose terminal holds no AWS credent
 
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:full
 Scenario: [CLOUD-SETUP-171] A cloud operator who asks for the bootstrap update without AWS credentials stops before the cloud data server
   Given the cloud operator's terminal holds no AWS credentials
   When the cloud operator runs "starkeep update --platform --bootstrap"
@@ -1155,6 +1155,7 @@ Scenario: [CLOUD-SETUP-171] A cloud operator who asks for the bootstrap update w
   And the command exits with status 1
 ```
 
+- **Coverage:** `packages/cli/__tests__/update-platform.test.ts` › "applyPlatform stops before the cloud data server when --bootstrap meets a terminal without AWS credentials (CLOUD-SETUP-171)" (unit). The bootstrap step is a stand-in.
 - **Notes:** the cloud operator asked for the bootstrap update by name, so the update stops instead of going on without it.
 
 ```gherkin
@@ -1201,7 +1202,7 @@ Scenario: [CLOUD-SETUP-170] A cloud operator whose update leaves out --bootstrap
 
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:full
 Scenario: [CLOUD-SETUP-172] A cloud operator updates the bootstrap stack alone
   Given the bootstrap stack differs from this checkout's template
   When the cloud operator runs "starkeep update --bootstrap"
@@ -1210,6 +1211,7 @@ Scenario: [CLOUD-SETUP-172] A cloud operator updates the bootstrap stack alone
   And the checkout, the cloud data server and Drive stay as they were
 ```
 
+- **Coverage:** `packages/cli/__tests__/update-platform.test.ts` › "update --bootstrap updates the bootstrap stack alone, and leaves the checkout and the cloud data server (CLOUD-SETUP-172)" (unit). The bootstrap step is a stand-in.
 - **Notes:** the bootstrap stack exists only in the cloud, so "--bootstrap" updates it without "--cloud".
 
 ```gherkin
@@ -1266,7 +1268,7 @@ Scenario: [CLOUD-SETUP-167] A cloud operator finds each cloud data server deploy
 
 ```gherkin
 @local @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario: [CLOUD-SETUP-168] A cloud operator returns the platform to an older commit, here and in the cloud
   Given the last "starkeep update --platform" pulled the platform checkout from an older commit and redeployed the cloud data server and Drive
   When the cloud operator runs "starkeep update --platform --to <older commit>"
@@ -1277,11 +1279,12 @@ Scenario: [CLOUD-SETUP-168] A cloud operator returns the platform to an older co
   And the output says the bootstrap stack keeps the newer template, and names "--bootstrap" to return it too
 ```
 
+- **Coverage:** `packages/cli/__tests__/update-platform.test.ts` › "applyPlatform after --to, leaves the bootstrap stack on its template, says so, and redeploys with the held commits (CLOUD-SETUP-168)", "after --to, applies the bootstrap stack's update too under --bootstrap" and "after --to, redeploys without --force over commits the branch held, and still refuses others (CLOUD-SETUP-168, CLOUD-SETUP-164)" (unit); `packages/cli/__tests__/update-continues.test.ts` › "hands the commit before a --to move to the new process (CLOUD-SETUP-168)" and "counts that commit and the upstream as the checkout's own in the new process" (unit); `packages/admin-installer/__tests__/operations/deploy-guard.test.ts` › "compareWithDeployed passes a move back along the branch when the held commits carry the cloud's patches (APP-LIFE-242, CLOUD-SETUP-168)" (unit). The cloud runs and git are stand-ins, and no test moves the platform checkout and continues in a new process.
 - **Notes:** the backward-deploy guard compares the cloud's commits with the checkout's commit before the move and with its upstream. A cloud data server that runs commits from elsewhere still needs "--force" (CLOUD-SETUP-164). With "--bootstrap", the update previews the older template's change set and asks before it applies it (CLOUD-SETUP-159).
 
 ```gherkin
 @local
-@intent:confirmed
+@intent:confirmed @coverage:full
 Scenario: [CLOUD-SETUP-173] A cloud operator cannot return the platform with --to to a commit that predates --to, and nothing moves
   Given the named commit is older than the platform commit that introduced "--to"
   When the cloud operator runs "starkeep update --platform --to <commit>"
@@ -1290,6 +1293,7 @@ Scenario: [CLOUD-SETUP-173] A cloud operator cannot return the platform with --t
   And the command exits with status 1
 ```
 
+- **Coverage:** `packages/cli/__tests__/update-fetch.test.ts` › "--to refuses a platform commit whose CLI predates --to, and moves nothing (CLOUD-SETUP-173)" (unit).
 - **Notes:** after the checkout moves, the update continues on the checkout's own CLI. A CLI from before "--to" reads the options under the old scheme, where a plain platform update also applied the bootstrap stack.
 
 ## Updating the bootstrap stack

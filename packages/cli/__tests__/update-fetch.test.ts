@@ -1,12 +1,12 @@
 /**
  * The fetch step of `starkeep update` against real git repositories: an
  * upstream, a clone that tracks it, and the refusals that keep a person's own
- * work safe.
+ * work safe, and the `--to` move.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const scratch = mkdtempSync(join(tmpdir(), "cli-update-"));
@@ -14,14 +14,14 @@ process.env.STARKEEP_DIR = join(scratch, "dot-starkeep");
 
 type Target = import("../src/commands/update").Target;
 let fetchAll: typeof import("../src/commands/update").fetchAll;
+let planMove: typeof import("../src/commands/update").planMove;
+let moveRepo: typeof import("../src/commands/update").moveRepo;
 let createIo: typeof import("../src/io").createIo;
-let readUpdates: typeof import("../src/git").readUpdates;
-let main: typeof import("../src/main").main;
+let UPDATE_SCHEME_PATH: string;
 beforeAll(async () => {
-  ({ main } = await import("../src/main"));
-  ({ fetchAll } = await import("../src/commands/update"));
+  ({ fetchAll, planMove, moveRepo } = await import("../src/commands/update"));
   ({ createIo } = await import("../src/io"));
-  ({ readUpdates } = await import("../src/git"));
+  ({ UPDATE_SCHEME_PATH } = await import("../src/update-scheme"));
 });
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -139,7 +139,7 @@ describe("fetchAll", () => {
     expect(git(a.clone, "rev-parse", "HEAD")).toBe(aBefore);
   });
 
-  it("records a pull that went through when a later pull fails, so --undo can return it", () => {
+  it("names the return for a pull that went through when a later pull fails", () => {
     const a = repoPair();
     const b = repoPair();
     pushUpstream(a.work, "two\n");
@@ -151,45 +151,96 @@ describe("fetchAll", () => {
     writeFileSync(join(b.clone, "new.txt"), "mine\n");
     const aBefore = git(a.clone, "rev-parse", "HEAD");
 
-    expect(() => fetchAll(quietIo().io, [target(a.clone), target(b.clone)])).toThrow(
-      /starkeep update --undo/,
+    expect(() =>
+      fetchAll(quietIo().io, [target(a.clone), { ...target(b.clone), appId: "dice" }]),
+    ).toThrow(
+      `To return the repositories pulled before it, run:\n  starkeep update notes --to ${aBefore.slice(0, 8)}\nOr fix the error and run the update again.`,
     );
-    const aAfter = git(a.clone, "rev-parse", "HEAD");
-    expect(aAfter).not.toBe(aBefore);
-    expect(readUpdates().at(-1)?.repos).toEqual([
-      { root: a.clone, before: aBefore, after: aAfter },
-    ]);
+    expect(git(a.clone, "rev-parse", "HEAD")).not.toBe(aBefore);
     expect(readFileSync(join(b.clone, "new.txt"), "utf8")).toBe("mine\n");
   });
 });
 
-describe("update --undo", () => {
-  async function undo() {
-    let err = "";
-    const code = await main(["update", "--undo"], {
-      cwd: scratch,
-      interactive: false,
-      stdout: () => {},
-      stderr: (t) => (err += t),
-    });
-    return { code, err };
+describe("--to", () => {
+  /** A clone two commits behind its upstream, with one commit before that. */
+  function behindByTwo() {
+    const pair = repoPair();
+    const first = git(pair.clone, "rev-parse", "HEAD");
+    pushUpstream(pair.work, "two\n");
+    git(pair.clone, "pull", "-q", "--ff-only");
+    const second = git(pair.clone, "rev-parse", "HEAD");
+    pushUpstream(pair.work, "three\n");
+    pushUpstream(pair.work, "four\n");
+    return { ...pair, first, second };
   }
 
-  it("refuses a repository that moved since the update, and leaves it as it is", async () => {
-    const { clone, work } = repoPair();
-    pushUpstream(work, "two\n");
-    const [pulled] = fetchAll(quietIo().io, [target(clone)]);
-    writeFileSync(join(clone, "later.txt"), "later\n");
-    git(clone, "add", "later.txt");
-    git(clone, "commit", "-q", "-m", "later");
-    const head = git(clone, "rev-parse", "HEAD");
+  it("moves back to an older commit, and the branch keeps its upstream (APP-LIFE-242)", () => {
+    const { clone, first, second } = behindByTwo();
+    const { io, lines } = quietIo();
+    const moved = moveRepo(io, planMove(io, clone, first.slice(0, 8), { platform: false }));
+    expect(moved).toEqual({ root: clone, before: second, after: first });
+    expect(lines.join("")).toContain(
+      `Moved ${clone}: ${second.slice(0, 8)} → ${first.slice(0, 8)}.`,
+    );
+    expect(git(clone, "rev-parse", "HEAD")).toBe(first);
+    expect(git(clone, "rev-parse", "--abbrev-ref", "@{u}")).toBe("origin/main");
+    expect(readFileSync(join(clone, "app.txt"), "utf8")).toBe("one\n");
+  });
 
-    const { code, err } = await undo();
-    expect(code).toBe(1);
-    expect(err).toContain(
-      `${clone} moved since the update (it is no longer at ${pulled!.after.slice(0, 8)}). Undo it by hand with \`git reset --keep ${pulled!.before}\`.`,
+  it("moves forward part of the way, to a commit between the branch and its upstream", () => {
+    const { clone } = behindByTwo();
+    git(clone, "fetch", "-q");
+    const between = git(clone, "rev-parse", "origin/main~1");
+    const { io } = quietIo();
+    moveRepo(io, planMove(io, clone, between, { platform: false }));
+    expect(git(clone, "rev-parse", "HEAD")).toBe(between);
+    expect(readFileSync(join(clone, "app.txt"), "utf8")).toBe("three\n");
+  });
+
+  it("refuses a commit on neither the branch nor its upstream, and moves nothing (APP-LIFE-243)", () => {
+    const { clone } = behindByTwo();
+    git(clone, "checkout", "-q", "-b", "side");
+    writeFileSync(join(clone, "side.txt"), "side\n");
+    git(clone, "add", "side.txt");
+    git(clone, "commit", "-q", "-m", "side");
+    const side = git(clone, "rev-parse", "HEAD");
+    git(clone, "checkout", "-q", "main");
+    const head = git(clone, "rev-parse", "HEAD");
+    expect(() => planMove(quietIo().io, clone, side, { platform: false })).toThrow(
+      `${side} is not on main or its upstream. Check out the branch that holds it, then run the update again.`,
+    );
+    expect(() => planMove(quietIo().io, clone, "no-such-commit", { platform: false })).toThrow(
+      "no-such-commit is not on main or its upstream.",
     );
     expect(git(clone, "rev-parse", "HEAD")).toBe(head);
-    expect(readUpdates().at(-1)?.repos).toEqual([pulled]);
+  });
+
+  it("refuses a repository with uncommitted changes, as a pull does (APP-LIFE-237)", () => {
+    const { clone, first } = behindByTwo();
+    writeFileSync(join(clone, "app.txt"), "my edit\n");
+    expect(() => planMove(quietIo().io, clone, first, { platform: false })).toThrow(
+      /uncommitted changes to tracked files/,
+    );
+    expect(readFileSync(join(clone, "app.txt"), "utf8")).toBe("my edit\n");
+  });
+
+  it("refuses a platform commit whose CLI predates --to, and moves nothing (CLOUD-SETUP-173)", () => {
+    const { clone, work, first } = behindByTwo();
+    // A later commit adds the scheme file, as the commit that introduced --to did.
+    mkdirSync(join(work, dirname(UPDATE_SCHEME_PATH)), { recursive: true });
+    writeFileSync(join(work, UPDATE_SCHEME_PATH), "export const UPDATE_SCHEME = 2;\n");
+    git(work, "add", ".");
+    git(work, "commit", "-q", "-m", "scheme");
+    git(work, "push", "-q", "origin", "main");
+    const head = git(clone, "rev-parse", "HEAD");
+    const short = first.slice(0, 8);
+    expect(() => planMove(quietIo().io, clone, short, { platform: true })).toThrow(
+      `${short} predates \`starkeep update --to\`, so the update cannot continue on its code. Return by hand with \`git reset --keep ${short}\`, then run \`pnpm install\`.`,
+    );
+    expect(git(clone, "rev-parse", "HEAD")).toBe(head);
+    // An app's repository has no such limit, and a commit with the file passes.
+    expect(planMove(quietIo().io, clone, short, { platform: false }).commit).toBe(first);
+    const withScheme = git(clone, "rev-parse", "origin/main");
+    expect(planMove(quietIo().io, clone, withScheme, { platform: true }).commit).toBe(withScheme);
   });
 });
