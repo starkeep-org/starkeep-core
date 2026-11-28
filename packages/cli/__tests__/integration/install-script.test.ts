@@ -43,6 +43,19 @@ execFileSync("git", ["-C", source, "commit", "-q", "--allow-empty", "-m", "Upstr
   },
 });
 
+/** Commit in `repo`, as the upstream gaining work, or with `all`, everything in it. */
+function commitTo(repo: string, message: string, all = false): void {
+  const env = {
+    ...process.env,
+    GIT_AUTHOR_NAME: "T",
+    GIT_AUTHOR_EMAIL: "t@example.com",
+    GIT_COMMITTER_NAME: "T",
+    GIT_COMMITTER_EMAIL: "t@example.com",
+  };
+  if (all) execFileSync("git", ["-C", repo, "add", "-A"], { env });
+  execFileSync("git", ["-C", repo, "commit", "-q", "--allow-empty", "-m", message], { env });
+}
+
 mkdirSync(fakeBin);
 writeFileSync(join(fakeBin, "node"), `#!/bin/sh\nprintf '%s\\n' "$PWD" "$@" > "${handoff}"\n`);
 chmodSync(join(fakeBin, "node"), 0o755);
@@ -82,6 +95,57 @@ describe("install.sh", () => {
         encoding: "utf8",
       }).trim(),
     ).toBe("true");
+  });
+
+  it("tells setup nothing changed when the pull brings no commits (CLI-036)", () => {
+    const run = install("--dir", dir);
+    expect(run.status, run.stderr).toBe(0);
+    const [, ...args] = readFileSync(handoff, "utf8").trim().split("\n");
+    expect(args).toEqual(["scripts/starkeep.mjs", "setup"]);
+  });
+
+  it("tells setup to restart the services when the pull brings new commits (CLI-002)", () => {
+    commitTo(source, "Newer");
+    const run = install("--dir", dir, "--yes");
+    expect(run.status, run.stderr).toBe(0);
+    const [, ...args] = readFileSync(handoff, "utf8").trim().split("\n");
+    expect(args).toEqual(["scripts/starkeep.mjs", "setup", "--yes", "--after-platform-pull"]);
+  });
+
+  it("updates a checkout cloned by hand that --dir names (CLI-035)", () => {
+    const byHand = join(scratch, "src", "starkeep-core");
+    execFileSync("git", ["clone", "-q", pathToFileURL(source).href, byHand]);
+    commitTo(source, "Newest");
+    const run = install("--dir", byHand);
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toContain(`Updating the Starkeep checkout in ${byHand}…`);
+    expect(
+      execFileSync("git", ["-C", byHand, "log", "-1", "--format=%s"], { encoding: "utf8" }).trim(),
+    ).toBe("Newest");
+    const [cwd, ...args] = readFileSync(handoff, "utf8").trim().split("\n");
+    expect(resolve(cwd!)).toBe(resolve(byHand));
+    expect(args).toEqual(["scripts/starkeep.mjs", "setup", "--after-platform-pull"]);
+  });
+
+  it("refuses a git repository that is not a Starkeep checkout, and leaves it alone (CLI-038)", () => {
+    const other = join(scratch, "src", "other");
+    mkdirSync(other, { recursive: true });
+    execFileSync("git", ["init", "-q", "-b", "main", other]);
+    writeFileSync(join(other, "keep.txt"), "mine");
+    commitTo(other, "Theirs", true);
+    const before = execFileSync("git", ["-C", other, "rev-parse", "HEAD"], { encoding: "utf8" });
+    rmSync(handoff, { force: true });
+    const run = install("--dir", other);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain(
+      `${other} is a git repository but not a Starkeep checkout. Pick a Starkeep checkout or an empty folder with --dir.`,
+    );
+    expect(run.stdout).not.toContain("Updating the Starkeep checkout");
+    expect(execFileSync("git", ["-C", other, "rev-parse", "HEAD"], { encoding: "utf8" })).toBe(
+      before,
+    );
+    expect(readFileSync(join(other, "keep.txt"), "utf8")).toBe("mine");
+    expect(existsSync(handoff)).toBe(false);
   });
 
   it("refuses a pull that local work blocks, and keeps the work (CLI-003)", () => {

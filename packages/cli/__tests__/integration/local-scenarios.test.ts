@@ -7,7 +7,7 @@
  * would. Commands that need a person's answers run in this process with typed
  * answers; the rest run through the wrapper with no terminal.
  */
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -74,6 +74,69 @@ describe("setup", () => {
     expect(run.out).toContain("Starkeep runs on this computer.");
     for (const line of ["starkeep admin", "starkeep list", "starkeep status"])
       expect(run.out).toContain(line);
+  });
+});
+
+describe("setup again after the install line", () => {
+  /**
+   * The process serving a platform service: the one listening on its port. The
+   * pid file names pnpm's launcher, which need not be the process that serves.
+   */
+  async function pidOf(id: string): Promise<string | undefined> {
+    const port = (await adminCard(id)).port;
+    if (port === undefined) return undefined;
+    const lsof = spawnSync("lsof", ["-t", `-iTCP:${port}`, "-sTCP:LISTEN"], { encoding: "utf8" });
+    return lsof.stdout.trim() || undefined;
+  }
+
+  it("keeps the running services when the pull brought no commits (CLI-036)", async () => {
+    const before = [await pidOf("local-data-server"), await pidOf("drive")];
+    const run = starkeep(["setup", "--local", "--yes", "--no-link", "--no-install"]);
+    expect(run.code, run.err).toBe(0);
+    expect(run.out).toMatch(/data-server was already running on http:\/\/localhost:\d+\./);
+    expect(run.out).toMatch(/drive was already running on http:\/\/localhost:\d+\./);
+    expect(run.out).not.toContain("Stopping");
+    expect([await pidOf("local-data-server"), await pidOf("drive")]).toEqual(before);
+  });
+
+  it("restarts the running services after the pull brought new code, and names admin-web (CLI-002, CLI-035, CLI-037)", async () => {
+    const before = [await pidOf("local-data-server"), await pidOf("drive")];
+    // admin-web stands in as a live process under its pid file.
+    const adminWeb = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+      stdio: "ignore",
+    });
+    holders.push(adminWeb);
+    mkdirSync(join(dataDir, "pids"), { recursive: true });
+    writeFileSync(join(dataDir, "pids", "admin-web.pid"), String(adminWeb.pid));
+    try {
+      const run = starkeep([
+        "setup",
+        "--local",
+        "--yes",
+        "--no-link",
+        "--no-install",
+        "--after-platform-pull",
+      ]);
+      expect(run.code, run.err).toBe(0);
+      const stopping = run.out.indexOf("Stopping data-server…");
+      expect(run.out.indexOf("Stopping drive…")).toBeGreaterThanOrEqual(0);
+      expect(stopping).toBeGreaterThanOrEqual(0);
+      expect(run.out.slice(stopping)).toMatch(/Started data-server on http:\/\/localhost:\d+\./);
+      expect(run.out.slice(stopping)).toMatch(/Started drive on http:\/\/localhost:\d+\./);
+      expect(run.out).not.toContain("was already running");
+      expect(run.out).toContain(
+        "admin-web keeps the old code until it restarts. Stop it and run `starkeep admin`.",
+      );
+      expect(run.out).toContain("Starkeep runs on this computer.");
+      const after = [await pidOf("local-data-server"), await pidOf("drive")];
+      expect(after[0]).toBeDefined();
+      expect(after[1]).toBeDefined();
+      expect(after[0]).not.toBe(before[0]);
+      expect(after[1]).not.toBe(before[1]);
+    } finally {
+      adminWeb.kill();
+      rmSync(join(dataDir, "pids", "admin-web.pid"), { force: true });
+    }
   });
 });
 

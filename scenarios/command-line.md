@@ -12,7 +12,7 @@ This file covers the `starkeep` command itself: getting it onto a computer, the 
 
 ```gherkin
 @local
-@intent:confirmed @coverage:partial
+@intent:confirmed @coverage:full
 Scenario: [CLI-001] A local operator installs Starkeep on a computer with one line
   Given the computer has git and Node 24 or later
   And the computer holds no Starkeep checkout
@@ -22,21 +22,26 @@ Scenario: [CLI-001] A local operator installs Starkeep on a computer with one li
   And the local operator finds the data server and Drive running
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/install-script.test.ts` › "clones the checkout and hands every other argument to setup" (integration, local). A stand-in node stands in for setup.
+- **Coverage:** `e2e/tests/install-script.spec.ts` › "installs Starkeep on a computer with one line (CLI-001)" (tier-2 end-to-end, local, with real setup and a clone from a copy of the checkout). `packages/cli/__tests__/integration/install-script.test.ts` › "clones the checkout and hands every other argument to setup" (integration, local) checks the hand-off to setup. starkeep-website's `scripts/check-install-redirect.sh` checks that `https://starkeep.app/install.sh` serves the script.
 - **Notes:** the script's source is `scripts/install.sh`. The script runs `starkeep setup` with the person's terminal attached, so setup can still ask its questions under `curl … | sh`.
 
 ```gherkin
 @local
-@intent:confirmed @coverage:partial
+@intent:confirmed @coverage:full
 Scenario: [CLI-002] A local operator who runs the install line again updates the checkout and repeats the setup
   Given the computer holds the checkout that the install line cloned
+  And the data server and Drive run
+  And the checkout's branch has newer commits upstream
   When the local operator runs the install line again
   Then the output says "Updating the Starkeep checkout in <home>/.starkeep/platform…"
   And the checkout holds the newest code from its branch
+  And the output says "Stopping data-server…", then "Started data-server on http://localhost:<port>."
+  And the output says the same for drive
   And the output ends with "Starkeep runs on this computer."
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/install-script.test.ts` › "pulls on a second run instead of cloning again" (integration, local). A stand-in node stands in for setup.
+- **Coverage:** `e2e/tests/install-script.spec.ts` › "updates the checkout and restarts the services on the new code (CLI-002)" (tier-2 end-to-end, local), which also checks that each service runs as a new process. `packages/cli/__tests__/integration/install-script.test.ts` › "tells setup to restart the services when the pull brings new commits (CLI-002)" and `packages/cli/__tests__/integration/local-scenarios.test.ts` › "restarts the running services after the pull brought new code, and names admin-web (CLI-002, CLI-035, CLI-037)" (integration, local).
+- **Notes:** the restart prints the same lines as `starkeep update --platform` (LDS-122).
 
 ```gherkin
 @local
@@ -78,6 +83,60 @@ Scenario Outline: [CLI-005] A local operator whose computer lacks a tool the ins
 ```
 
 - **Coverage:** `packages/cli/__tests__/integration/install-script.test.ts` › "names the missing tool and clones nothing (CLI-005)" (integration, local).
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
+Scenario: [CLI-035] A local operator who cloned Starkeep by hand updates the checkout with the install line
+  Given the computer holds a starkeep-core checkout in "~/src/starkeep-core" that the local operator cloned by hand
+  And the data server and Drive run from that checkout's older code
+  When the local operator runs "curl -fsSL https://starkeep.app/install.sh | sh -s -- --dir ~/src/starkeep-core"
+  Then the output says "Updating the Starkeep checkout in <home>/src/starkeep-core…"
+  And the checkout holds the newest code from its branch
+  And the data server and Drive run the new code
+  And the command offers to point "~/.local/bin/starkeep" at "~/src/starkeep-core"
+  And the output ends with "Starkeep runs on this computer."
+```
+
+- **Coverage:** `e2e/tests/install-script.spec.ts` › "updates a checkout cloned by hand that --dir names (CLI-035)" (tier-2 end-to-end, local, with `--yes` answering the link question). `packages/cli/__tests__/integration/install-script.test.ts` › "updates a checkout cloned by hand that --dir names (CLI-035)" (integration, local).
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
+Scenario: [CLI-036] A local operator who reruns the install line with no new commits keeps the running services
+  Given the data server and Drive run the newest code of the checkout's branch
+  When the local operator runs the install line again
+  Then the output says "data-server was already running on http://localhost:<port>."
+  And the output says the same for drive
+  And neither service restarted
+```
+
+- **Coverage:** `e2e/tests/install-script.spec.ts` › "keeps the running services when the line runs again with no new commits (CLI-036)" (tier-2 end-to-end, local). `packages/cli/__tests__/integration/install-script.test.ts` › "tells setup nothing changed when the pull brings no commits (CLI-036)" and `packages/cli/__tests__/integration/local-scenarios.test.ts` › "keeps the running services when the pull brought no commits (CLI-036)" (integration, local).
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
+Scenario: [CLI-037] A local operator who names admin-web's running checkout is told to restart admin-web
+  Given admin-web runs from the checkout
+  And the checkout's branch has newer commits upstream
+  When the local operator runs the install line with that checkout
+  Then the output says "admin-web keeps the old code until it restarts. Stop it and run `starkeep admin`."
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "restarts the running services after the pull brought new code, and names admin-web (CLI-002, CLI-035, CLI-037)" (integration, local). A live process under admin-web's pid file stands in for admin-web.
+- **Notes:** the message matches the one `starkeep update --platform` prints, because admin-web may run under the person's own watcher.
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
+Scenario: [CLI-038] A local operator who names a git repository other than Starkeep is told so
+  Given "~/src/other" is a git repository without Starkeep's command
+  When the local operator runs the install line with "--dir ~/src/other"
+  Then the output says "<home>/src/other is a git repository but not a Starkeep checkout. Pick a Starkeep checkout or an empty folder with --dir."
+  And the repository stays as it was
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/install-script.test.ts` › "refuses a git repository that is not a Starkeep checkout, and leaves it alone (CLI-038)" (integration, local).
 
 ```gherkin
 @local

@@ -6,9 +6,11 @@
 #
 # The script clones starkeep-core into ~/.starkeep/platform (or --dir), or
 # pulls there when a checkout already exists, so a second run repairs or
-# updates the first. Then it runs `starkeep setup` in the checkout with every
-# other argument passed through. Setup checks Node and pnpm, installs the
-# workspace and starts the local services.
+# updates the first. --dir may also name a checkout cloned by hand. Then it
+# runs `starkeep setup` in the checkout with every other argument passed
+# through. Setup checks Node and pnpm, installs the workspace and starts the
+# local services. When the pull brought new commits, setup restarts the data
+# server and Drive that run, so they run the new code.
 #
 # Under `curl | sh`, standard input is the download, so setup reads its
 # answers from the terminal (/dev/tty). Without a terminal, setup needs --yes.
@@ -56,10 +58,17 @@ command -v git >/dev/null 2>&1 ||
 command -v node >/dev/null 2>&1 ||
   fail "Starkeep needs Node 24 or later. Install it (for example with nvm: nvm install 24), then run this again."
 
+# Set when the pull below brings new commits, so setup restarts the running
+# data server and Drive on the new code.
+PULLED=""
 if [ -d "$DIR/.git" ]; then
+  [ -f "$DIR/scripts/starkeep.mjs" ] ||
+    fail "$DIR is a git repository but not a Starkeep checkout. Pick a Starkeep checkout or an empty folder with --dir."
   printf 'Updating the Starkeep checkout in %s…\n' "$DIR"
+  BEFORE=$(git -C "$DIR" rev-parse HEAD)
   git -C "$DIR" pull --ff-only ||
     fail "Could not update $DIR with git pull --ff-only. Commit or stash your changes there, then run this again."
+  [ "$(git -C "$DIR" rev-parse HEAD)" = "$BEFORE" ] || PULLED="--after-platform-pull"
 elif [ -e "$DIR" ] && [ -n "$(ls -A "$DIR" 2>/dev/null)" ]; then
   fail "$DIR exists and is not a Starkeep checkout. Move it away, or pick another folder with --dir."
 else
@@ -69,6 +78,7 @@ else
 fi
 
 cd "$DIR"
+[ -z "$PULLED" ] || set -- "$@" "$PULLED"
 if (exec </dev/tty) 2>/dev/null; then
   exec node scripts/starkeep.mjs setup "$@" </dev/tty
 else

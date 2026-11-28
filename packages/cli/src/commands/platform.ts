@@ -119,6 +119,41 @@ export function markRestartPending(): void {
   writeFileSync(restartMarker(), `${new Date().toISOString()}\n`, { mode: 0o600 });
 }
 
+/** Whether a platform move left the local services on older code. */
+export function restartPending(): boolean {
+  return existsSync(restartMarker());
+}
+
+/**
+ * Restart the data server and Drive that run, so they run this checkout's
+ * code, and clear the restart marker. Returns the services it restarted.
+ * admin-web may run under the person's own watcher, so it stays running, and
+ * the output says so.
+ */
+export async function restartPlatformServices(io: Io): Promise<string[]> {
+  const running: string[] = [];
+  for (const id of PLATFORM_DAEMONS) if ((await serviceStatus(id)).running) running.push(id);
+  for (const id of [...running].reverse()) {
+    io.event({ type: "progress", message: `Stopping ${displayName(id)}…` });
+    await stopById(id);
+  }
+  for (const id of running) {
+    if (!(await startOne(io, id))) {
+      throw new CliError(
+        `${displayName(id)} did not start on the new code. Run \`starkeep logs ${id}\`.`,
+      );
+    }
+  }
+  rmSync(restartMarker(), { force: true });
+  if ((await serviceStatus("admin-web")).running) {
+    io.event({
+      type: "progress",
+      message: "admin-web keeps the old code until it restarts. Stop it and run `starkeep admin`.",
+    });
+  }
+  return running;
+}
+
 /** Steps 3 to 5, on the code this process runs. */
 export async function applyPlatform(io: Io, options: PlatformOptions): Promise<PlatformOutcome> {
   const outcome: PlatformOutcome = {
@@ -128,31 +163,8 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     drive: "skipped",
   };
 
-  if (options.scope.local && (options.pulled || existsSync(restartMarker()))) {
-    const running: string[] = [];
-    for (const id of PLATFORM_DAEMONS) if ((await serviceStatus(id)).running) running.push(id);
-    for (const id of [...running].reverse()) {
-      io.event({ type: "progress", message: `Stopping ${displayName(id)}…` });
-      await stopById(id);
-    }
-    for (const id of running) {
-      if (!(await startOne(io, id))) {
-        throw new CliError(
-          `${displayName(id)} did not start on the new code. Run \`starkeep logs ${id}\`.`,
-        );
-      }
-      outcome.restarted.push(id);
-    }
-    rmSync(restartMarker(), { force: true });
-    // admin-web may run under the person's own watcher, so the update leaves
-    // it alone and says so.
-    if ((await serviceStatus("admin-web")).running) {
-      io.event({
-        type: "progress",
-        message:
-          "admin-web keeps the old code until it restarts. Stop it and run `starkeep admin`.",
-      });
-    }
+  if (options.scope.local && (options.pulled || restartPending())) {
+    outcome.restarted = await restartPlatformServices(io);
   }
 
   if (!options.bootstrap && !options.scope.cloud) return outcome;

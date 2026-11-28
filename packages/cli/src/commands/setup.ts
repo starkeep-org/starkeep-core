@@ -23,6 +23,7 @@ import { CliError, usageError } from "../errors";
 import type { Io } from "../io";
 import { PLATFORM_SERVICES } from "../names";
 import { startOne } from "./services";
+import { restartPending, restartPlatformServices } from "./platform";
 import { loginAdmin, loginSync } from "./account";
 import { approveCloudInstall, installInCloud } from "./apps";
 import { readCloudApps, runCloud } from "../cloud";
@@ -129,12 +130,18 @@ const CLOUD_SETUP_DEPS: CloudSetupDeps = {
 };
 
 /** Setup on this computer: the config, the link, and the data server and Drive. */
-async function setupLocal(io: Io, yes: boolean, offer: boolean): Promise<string> {
+async function setupLocal(io: Io, yes: boolean, offer: boolean, pulled: boolean): Promise<string> {
   readConfigSeeded();
   io.event({ type: "progress", message: `Starkeep keeps its data in ${starkeepDir()}.` });
   if (offer) await offerLink(io, yes, "--yes or --no-link");
+  // After the install line pulled new code, the services that run keep the old
+  // code until they restart.
+  const restarted = pulled || restartPending() ? await restartPlatformServices(io) : [];
   let failed = 0;
-  for (const id of PLATFORM_SERVICES) if (!(await startOne(io, id))) failed++;
+  for (const id of PLATFORM_SERVICES) {
+    if (restarted.includes(id)) continue;
+    if (!(await startOne(io, id))) failed++;
+  }
   if (failed > 0)
     throw new CliError("Setup could not start every service. See the messages above.");
   return `http://localhost:${daemonPort("STARKEEP_ADMIN_PORT", 3000)}`;
@@ -174,6 +181,11 @@ export const setupCommand: Command = {
       type: "boolean",
       description: "Print the sign-in addresses without opening a browser.",
     },
+    "after-platform-pull": {
+      type: "boolean",
+      hidden: true,
+      description: "(Internal) The install line pulled new code, so the running services restart.",
+    },
   },
   details:
     "Installs the workspace (the wrapper runs pnpm install first), starts the data server and Drive,\n" +
@@ -190,7 +202,14 @@ export const setupCommand: Command = {
     const noBrowser = flag(args, "no-browser");
     const local = flag(args, "local") || (!cloud && join === undefined);
     let adminUrl: string | undefined;
-    if (local) adminUrl = await setupLocal(io, yes, !flag(args, "no-link"));
+    if (local) {
+      adminUrl = await setupLocal(
+        io,
+        yes,
+        !flag(args, "no-link"),
+        flag(args, "after-platform-pull"),
+      );
+    }
     if (cloud) {
       const apps = (stringFlag(args, "apps") ?? "")
         .split(",")
