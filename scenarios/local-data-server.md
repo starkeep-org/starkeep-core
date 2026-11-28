@@ -303,6 +303,31 @@ Scenario: [LDS-124] A local operator who restarts with no names restarts the dat
 ```gherkin
 @local
 @intent:confirmed @coverage:full
+Scenario: [LDS-130] A local operator restarts from the terminal the services that admin-web started
+  Given the local operator started the data server and Drive with admin-web's Start buttons
+  When the local operator runs "starkeep restart data-server drive"
+  Then the output says "Stopped data-server." and then "Started data-server on http://localhost:<port>."
+  And the output says the same for drive
+  And admin-web's Data Server and Drive cards show both running
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "restarts from the terminal the data server and Drive that admin-web started (LDS-130)" (integration, local). The test presses the buttons and reads the cards through admin-web's own route handlers, and checks that each service runs as a new process.
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
+Scenario: [LDS-131] A local operator sees in the terminal the apps that admin-web started, with their addresses
+  Given the local operator started "dice" with admin-web's Start button
+  When the local operator runs "starkeep status"
+  Then the output lists "dice" as running at "http://localhost:<port>"
+  And the port is the one admin-web's Open link uses
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "lists an app admin-web started, at the port admin-web's Open link uses (LDS-131)" (integration, local). admin-web's Open link takes its port from the status route the test reads.
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
 Scenario: [LDS-110] A local operator whose service does not start sees why, how many failed, and a failing exit status
   Given another program holds Drive's port
   When the local operator runs "starkeep start"
