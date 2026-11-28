@@ -11,6 +11,7 @@
  */
 import {
   applyChangeSet,
+  bootstrapOutputs,
   bootstrapStackName,
   callerIdentity,
   deleteChangeSet,
@@ -23,7 +24,7 @@ import {
 } from "@starkeep/operator/bootstrap";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { readConfig, regionFromUserPoolId } from "@starkeep/operator/config";
+import { patchConfig, readConfig, regionFromUserPoolId } from "@starkeep/operator/config";
 import {
   comparePlatform,
   driveCurrent,
@@ -165,6 +166,43 @@ export interface BootstrapUpdateOptions {
   verbose: boolean;
   /** Whether a preview ends with "Rerun with --apply". `update` names its own command. */
   rerunHint?: boolean;
+  /**
+   * Save the stack's outputs in `config.json` once the stack matches the
+   * template, so a new output such as CognitoDomain reaches the sign-in.
+   * Only `update` asks: its target is always `config.json`'s own stack.
+   */
+  recordOutputs?: boolean;
+}
+
+/**
+ * Save the bootstrap stack's outputs that `config.json` lacks or holds
+ * differently, as setup's Stack outputs step does.
+ */
+async function recordBootstrapOutputs(
+  io: Io,
+  target: BootstrapUpdateTarget,
+  clients: UpdateClients,
+): Promise<void> {
+  const stack = await describeBootstrapStack(target.stackPrefix, target.region, clients);
+  if (!stack) {
+    throw new CliError(`No stack named ${bootstrapStackName(target.stackPrefix)} exists.`);
+  }
+  let outputs: Record<string, string | undefined>;
+  try {
+    outputs = { ...bootstrapOutputs(stack) };
+  } catch (err) {
+    throw new CliError(err instanceof Error ? err.message : String(err));
+  }
+  const config = readConfig() ?? {};
+  const changed = Object.fromEntries(
+    Object.entries(outputs).filter(([key, value]) => value !== undefined && config[key] !== value),
+  );
+  if (Object.keys(changed).length === 0) return;
+  patchConfig(changed);
+  io.event({
+    type: "progress",
+    message: "Recorded the bootstrap stack's new outputs in config.json.",
+  });
 }
 
 /** Preview the bootstrap update, and apply it when asked and confirmed. */
@@ -194,6 +232,7 @@ export async function runBootstrapUpdate(
       type: "progress",
       message: "The stack already matches this template. Nothing to do.",
     });
+    if (options.recordOutputs) await recordBootstrapOutputs(io, target, clients);
     return "no-changes";
   }
   io.print();
@@ -234,6 +273,7 @@ export async function runBootstrapUpdate(
     throw new CliError(err instanceof Error ? err.message : String(err));
   }
   io.event({ type: "progress", message: "The stack reached UPDATE_COMPLETE." });
+  if (options.recordOutputs) await recordBootstrapOutputs(io, target, clients);
   return "applied";
 }
 

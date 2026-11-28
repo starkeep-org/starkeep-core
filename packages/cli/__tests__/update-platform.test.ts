@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   bootstrap: "no-changes" as string | Error,
   bootstrapApply: null as boolean | null,
   bootstrapRerunHint: undefined as boolean | undefined,
+  bootstrapRecordOutputs: undefined as boolean | undefined,
   cloud: null as unknown,
   /** A repository that stands in for the platform checkout, or null for the real one. */
   repoRoot: null as string | null,
@@ -39,9 +40,13 @@ vi.mock("../src/cloud", async (original) => ({
 }));
 vi.mock("../src/commands/cloud", async (original) => ({
   ...(await original<typeof import("../src/commands/cloud")>()),
-  runBootstrapUpdate: async (_io: unknown, options: { apply: boolean; rerunHint?: boolean }) => {
+  runBootstrapUpdate: async (
+    _io: unknown,
+    options: { apply: boolean; rerunHint?: boolean; recordOutputs?: boolean },
+  ) => {
     state.bootstrapApply = options.apply;
     state.bootstrapRerunHint = options.rerunHint;
+    state.bootstrapRecordOutputs = options.recordOutputs;
     if (state.bootstrap instanceof Error) throw state.bootstrap;
     return state.bootstrap;
   },
@@ -97,6 +102,7 @@ beforeEach(() => {
   state.bootstrap = "no-changes";
   state.bootstrapApply = null;
   state.bootstrapRerunHint = undefined;
+  state.bootstrapRecordOutputs = undefined;
   state.repoRoot = null;
   state.cloud = {
     platform: { kind: "behind", record: RECORD, cloudLacks: [{ commit: "def", subject: "s" }] },
@@ -321,6 +327,9 @@ describe("applyPlatform", () => {
     });
     expect(state.bootstrapApply).toBe(true);
     expect(t.out() + t.err()).not.toContain("preview only");
+    // The sign-in after the apply needs a new output such as CognitoDomain
+    // (CLOUD-SETUP-037).
+    expect(state.bootstrapRecordOutputs).toBe(true);
   });
 
   it("refuses a cloud data server that runs commits this checkout lacks before announcing the redeploy", async () => {
