@@ -774,16 +774,13 @@ function argvOf(args: ParsedArgs): string[] {
 }
 
 /**
- * Set by `scripts/starkeep.mjs` when the checkout's commit or lockfile
- * changed since the last install, such as after a `git pull` by hand.
- */
-const INSTALL_STALE_ENV = "STARKEEP_INSTALL_STALE";
-
-/**
  * The platform's part: pull or move the checkout, and continue in a new
- * process when it moved or its install is stale; then apply the platform on
- * this process's code. Returns "continued" when the new process ran the rest
- * of the update.
+ * process when it moved; then apply the platform on this process's code.
+ * Returns "continued" when the new process ran the rest of the update.
+ *
+ * A checkout pulled by hand needs nothing here: `scripts/starkeep.mjs`
+ * installed it before this process started and left the restart-pending
+ * marker, which `applyPlatform` acts on.
  */
 async function updatePlatform(
   io: Io,
@@ -818,13 +815,7 @@ async function updatePlatform(
         err.code,
       );
     }
-    // A checkout pulled by hand moved since its last install, as a pull here
-    // would have: install, rebuild and restart the same way.
-    const stale = !moved && process.env[INSTALL_STALE_ENV] === "1";
-    if (stale) {
-      io.event({ type: "progress", message: "The checkout changed since its last install." });
-    }
-    if (moved || stale) {
+    if (moved) {
       markRestartPending();
       // The new process prints the rest, and the result.
       const code = continueAfterPull(io, argvOf(args), to !== null && moved ? moved.before : null);

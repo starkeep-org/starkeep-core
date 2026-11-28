@@ -4,14 +4,13 @@
  * its own result. The first process then adds nothing, so `--json` output
  * still ends with exactly one result.
  */
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const dataDir = mkdtempSync(join(tmpdir(), "cli-update-continues-"));
 process.env.STARKEEP_DIR = dataDir;
-const marker = join(dataDir, "platform-restart-pending");
 
 const continued = vi.hoisted(() => ({
   code: 1,
@@ -188,65 +187,6 @@ describe("an update that continues in a new process", () => {
     } finally {
       continued.changes = [];
     }
-  });
-
-  describe("a checkout that changed since its last install, such as one pulled by hand (LDS-132)", () => {
-    function setUp() {
-      continued.behind = 0;
-      continued.calls = 0;
-      continued.code = 0;
-      continued.applied = null;
-      continued.head = "a".repeat(40);
-      rmSync(marker, { force: true });
-    }
-    function tearDown() {
-      continued.behind = 1;
-      delete process.env.STARKEEP_INSTALL_STALE;
-      rmSync(marker, { force: true });
-    }
-
-    it("installs and continues in a new process, with the restart pending, though the pull brought nothing", async () => {
-      setUp();
-      process.env.STARKEEP_INSTALL_STALE = "1";
-      try {
-        const { code, out } = await run(["update", "--platform", "--local"]);
-        expect(code).toBe(0);
-        expect(out).toContain("is up to date with origin/main.");
-        expect(out).toContain("The checkout changed since its last install.");
-        expect(continued.calls).toBe(1);
-        expect(continued.movedFrom).toBeNull();
-        expect(continued.applied).toBeNull();
-        expect(existsSync(marker)).toBe(true);
-      } finally {
-        tearDown();
-      }
-    });
-
-    it("does the same in an update of everything", async () => {
-      setUp();
-      process.env.STARKEEP_INSTALL_STALE = "1";
-      try {
-        const { code } = await run(["update", "--all", "--local"]);
-        expect(code).toBe(0);
-        expect(continued.calls).toBe(1);
-      } finally {
-        tearDown();
-      }
-    });
-
-    it("goes on in this process, with nothing to restart, when the install is current", async () => {
-      setUp();
-      try {
-        const { code, out } = await run(["update", "--platform", "--local"]);
-        expect(code).toBe(0);
-        expect(out).not.toContain("changed since its last install");
-        expect(continued.calls).toBe(0);
-        expect(continued.applied).toEqual(expect.objectContaining({ pulled: false }));
-        expect(existsSync(marker)).toBe(false);
-      } finally {
-        tearDown();
-      }
-    });
   });
 
   describe("a bootstrap stack change left pending (CLOUD-SETUP-170)", () => {
