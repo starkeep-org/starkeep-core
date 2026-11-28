@@ -269,6 +269,32 @@ describe("an update that continues in a new process", () => {
       }
     });
 
+    it("exits 0 with the apps reported held under --json", async () => {
+      setUp();
+      try {
+        const { code, out } = await run(["update", "--all", "--yes", "--json"]);
+        expect(code).toBe(0);
+        const results = out
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => JSON.parse(l) as { type: string; ok?: boolean; data?: unknown })
+          .filter((e) => e.type === "result");
+        expect(results).toEqual([
+          {
+            type: "result",
+            ok: true,
+            data: expect.objectContaining({
+              apps: "held",
+              platform: expect.objectContaining({ bootstrap: "previewed" }),
+            }),
+          },
+        ]);
+        expect(continued.registryReads).toBe(0);
+      } finally {
+        tearDown();
+      }
+    });
+
     it("keeps the named apps and the place in the command it names", async () => {
       setUp();
       try {
