@@ -41,7 +41,7 @@ import { manifestDigest } from "@starkeep/admin-installer/manifest-approval";
 import type { AppSurface } from "@starkeep/admin-installer/operations";
 import { cloudInstalled, readCloudApps, runCloud } from "../cloud";
 import { flag, stringFlag, type Command, type ParsedArgs } from "../command";
-import { CliError, ReportedFailure, usageError } from "../errors";
+import { CliError, EXIT_FAILED, ReportedFailure, usageError } from "../errors";
 import { requireTerminal, type Io } from "../io";
 import {
   installCommandFor,
@@ -1017,7 +1017,8 @@ export const updateCommand: Command = {
     "\n" +
     "--platform pulls this checkout, installs and rebuilds, restarts the data server and Drive,\n" +
     "and redeploys the cloud data server and Drive when they differ from the checkout. It previews\n" +
-    "the bootstrap stack's update, and a pending change holds back the cloud redeploys and the apps.\n" +
+    "the bootstrap stack's update. A pending change holds back the cloud redeploys and the apps,\n" +
+    "and the update exits 1.\n" +
     "--bootstrap applies that update with this terminal's AWS credentials after confirmation.\n" +
     "--all never includes --bootstrap. A redeploy that would remove commits the cloud runs needs\n" +
     "--force.\n" +
@@ -1047,16 +1048,25 @@ export const updateCommand: Command = {
     } else if (what.bootstrap) {
       bootstrap = await updateBootstrap(io, { apply: true, yes: flag(args, "yes") });
     }
-    if (!what.apps && what.names.length === 0) {
-      io.event({ type: "result", ok: true, data: { platform, bootstrap } });
-      return;
-    }
-    // An app's cloud redeploy may need what the pending change grants, such
-    // as the sign-in's callback address, and its local update waits for the
-    // cloud (see the top of this file).
+    const appsAsked = what.apps || what.names.length > 0;
+    // A pending bootstrap change holds back the cloud data server and Drive.
+    // An app's cloud redeploy may need what the change grants, such as the
+    // sign-in's callback address, and its local update waits for the cloud
+    // (see the top of this file). The update then did not do all it was
+    // asked, so it fails.
     if (platform?.bootstrap === "previewed") {
-      io.warn("The update leaves the apps alone until then.");
-      io.event({ type: "result", ok: true, data: { platform, bootstrap, apps: "held" } });
+      throw new CliError(
+        "The cloud data server and Drive updates were not applied. " +
+          `Update the bootstrap first with \`${applyCommandOf(args)}\`.` +
+          (appsAsked ? "\nThe update leaves the apps alone until then." : ""),
+        EXIT_FAILED,
+        "BOOTSTRAP_PENDING",
+        undefined,
+        { platform, ...(appsAsked ? { apps: "held" } : {}) },
+      );
+    }
+    if (!appsAsked) {
+      io.event({ type: "result", ok: true, data: { platform, bootstrap } });
       return;
     }
     const apps = await updateApps(io, args, what, scope, to);

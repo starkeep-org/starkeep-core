@@ -262,36 +262,45 @@ describe("an update that continues in a new process", () => {
       continued.bootstrap = "skipped";
     }
 
-    it("holds back the apps, and names the person's own update with --bootstrap", async () => {
+    const pending = (command: string) =>
+      "The cloud data server and Drive updates were not applied. " +
+      `Update the bootstrap first with \`${command}\`.`;
+
+    it("holds back the apps, names the person's own update with --bootstrap, and exits 1", async () => {
       setUp();
       try {
         const { code, err } = await run(["update", "--all", "--yes"]);
-        expect(code).toBe(0);
-        expect(continued.applied?.applyCommand).toBe("starkeep update --all --bootstrap");
-        expect(err).toContain("The update leaves the apps alone until then.");
+        expect(code).toBe(1);
+        expect(err).toContain(
+          `${pending("starkeep update --all --bootstrap")}\nThe update leaves the apps alone until then.`,
+        );
         expect(continued.registryReads).toBe(0);
       } finally {
         tearDown();
       }
     });
 
-    it("exits 0 with the apps reported held under --json", async () => {
+    it("exits 1 with the apps reported held under --json", async () => {
       setUp();
       try {
         const { code, out } = await run(["update", "--all", "--yes", "--json"]);
-        expect(code).toBe(0);
+        expect(code).toBe(1);
         const results = out
           .split("\n")
           .filter(Boolean)
-          .map((l) => JSON.parse(l) as { type: string; ok?: boolean; data?: unknown })
+          .map((l) => JSON.parse(l) as { type: string })
           .filter((e) => e.type === "result");
         expect(results).toEqual([
           {
             type: "result",
-            ok: true,
+            ok: false,
             data: expect.objectContaining({
               apps: "held",
               platform: expect.objectContaining({ bootstrap: "previewed" }),
+            }),
+            error: expect.objectContaining({
+              code: "BOOTSTRAP_PENDING",
+              message: expect.stringContaining(pending("starkeep update --all --bootstrap")),
             }),
           },
         ]);
@@ -301,12 +310,24 @@ describe("an update that continues in a new process", () => {
       }
     });
 
+    it("exits 1 from an update of the platform alone, and mentions no apps", async () => {
+      setUp();
+      try {
+        const { code, err } = await run(["update", "--platform", "--yes"]);
+        expect(code).toBe(1);
+        expect(err).toContain(pending("starkeep update --platform --bootstrap"));
+        expect(err).not.toContain("apps alone");
+      } finally {
+        tearDown();
+      }
+    });
+
     it("keeps the named apps and the place in the command it names", async () => {
       setUp();
       try {
-        await run(["update", "--platform", "dice", "--cloud", "--redeploy-apps"]);
-        expect(continued.applied?.applyCommand).toBe(
-          "starkeep update dice --platform --cloud --redeploy-apps --bootstrap",
+        const { err } = await run(["update", "--platform", "dice", "--cloud", "--redeploy-apps"]);
+        expect(err).toContain(
+          pending("starkeep update dice --platform --cloud --redeploy-apps --bootstrap"),
         );
       } finally {
         tearDown();

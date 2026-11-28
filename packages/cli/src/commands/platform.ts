@@ -305,14 +305,9 @@ export async function updateBootstrap(
     );
     return "skipped";
   }
-  if (result === "previewed") {
-    // The stack's change may grant what the new cloud data server needs,
-    // so the cloud redeploys wait for it too.
-    io.warn(
-      "The cloud data server and Drive updates were not applied. " +
-        `Update the bootstrap first with \`${options.applyCommand ?? APPLY_BOOTSTRAP}\`.`,
-    );
-  }
+  // A pending change: the stack's change may grant what the new cloud data
+  // server needs, so the cloud redeploys wait for it too. The update reports
+  // that as its failure, once, with what else it held back.
   if (result === "declined") {
     throw new CliError(
       "The bootstrap update was declined, so the update stopped before the cloud data server.",
