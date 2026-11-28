@@ -62,6 +62,7 @@ import {
   resetKeep,
   resolveCommit,
   trackedChanges,
+  unpushedBetween,
   upstreamCommit,
   upstreamOf,
   type RepoUpdate,
@@ -280,6 +281,8 @@ export interface MovePlan {
   commit: string;
   /** The commit the fetched upstream points at, or null without an upstream. */
   upstream: string | null;
+  /** The commits the move takes off the branch that no remote holds. */
+  dropped: { commit: string; subject: string }[];
 }
 
 /**
@@ -288,13 +291,15 @@ export interface MovePlan {
  * its current commit or of its upstream, so the branch keeps its upstream and
  * a later update pulls forward again. A platform move also refuses a commit
  * whose CLI reads the options under an older scheme (`update-scheme.ts`),
- * because the update continues on that commit's CLI.
+ * because the update continues on that commit's CLI. A move that would take
+ * commits no remote holds off the branch needs `dropUnpushed`, since only
+ * the reflog would keep them.
  */
 export function planMove(
   io: Io,
   root: string,
   rev: string,
-  options: { platform: boolean },
+  options: { platform: boolean; dropUnpushed: boolean },
 ): MovePlan {
   const changes = trackedChanges(root);
   if (changes.length > 0) throw uncommitted(root, changes);
@@ -319,7 +324,19 @@ export function planMove(
       `${rev} predates \`starkeep update --to\`, so the update cannot continue on its code. Return by hand with \`git reset --keep ${rev}\`, then run \`pnpm install\`.`,
     );
   }
-  return { root, before, commit, upstream };
+  const dropped = unpushedBetween(root, commit, before);
+  if (dropped.length > 0 && !options.dropUnpushed) {
+    const shown = dropped.slice(0, 10);
+    throw new CliError(
+      [
+        `${root} holds ${dropped.length} commit(s) after ${rev} that no remote holds:`,
+        ...shown.map((c) => `  ${c.commit.slice(0, 8)} ${c.subject}`),
+        ...(dropped.length > shown.length ? [`  …and ${dropped.length - shown.length} more`] : []),
+        "Push them first, or pass --drop-unpushed to move anyway.",
+      ].join("\n"),
+    );
+  }
+  return { root, before, commit, upstream, dropped };
 }
 
 /** Make a planned move. Returns it, or null when the repository already holds the commit. */
@@ -336,6 +353,11 @@ export function moveRepo(io: Io, plan: MovePlan): RepoUpdate | null {
     type: "progress",
     message: `Moved ${plan.root}: ${plan.before.slice(0, 8)} → ${plan.commit.slice(0, 8)}.`,
   });
+  if (plan.dropped.length > 0) {
+    io.warn(
+      `Dropped ${plan.dropped.length} commit(s) that no remote holds from ${branchName(plan.root)}. \`git reflog\` still lists them.`,
+    );
+  }
   return { root: plan.root, before: plan.before, after: plan.commit };
 }
 
@@ -712,6 +734,9 @@ function whatOf(args: ParsedArgs): What {
   if (what.apps && what.names.length > 0) {
     throw usageError("--apps and --all update every installed app, so name no apps with them.");
   }
+  if (flag(args, "drop-unpushed") && stringFlag(args, "to") === undefined) {
+    throw usageError("--drop-unpushed goes with --to.");
+  }
   if (stringFlag(args, "to") !== undefined) {
     const repositories = (what.platform ? 1 : 0) + (what.apps ? 2 : what.names.length > 0 ? 1 : 0);
     if (repositories !== 1) throw usageError(TO_ONE_REPOSITORY);
@@ -745,7 +770,10 @@ async function updatePlatform(
     let moved: RepoUpdate | null;
     try {
       if (to !== null) {
-        const plan = planMove(io, root, to, { platform: true });
+        const plan = planMove(io, root, to, {
+          platform: true,
+          dropUnpushed: flag(args, "drop-unpushed"),
+        });
         moved = moveRepo(io, plan);
         held = heldBy(plan.before, plan.upstream);
       } else {
@@ -831,7 +859,10 @@ async function updateApps(
     }
     const roots = new Set(targets.map((t) => t.repo!));
     if (roots.size !== 1) throw usageError(TO_ONE_REPOSITORY);
-    plan = planMove(io, [...roots][0]!, to, { platform: false });
+    plan = planMove(io, [...roots][0]!, to, {
+      platform: false,
+      dropUnpushed: flag(args, "drop-unpushed"),
+    });
   } else {
     behind = new Set(checkRepos(io, targets));
   }
@@ -888,7 +919,7 @@ export const updateCommand: Command = {
   name: "update",
   summary: "Get new code for the platform or installed apps, and apply it",
   usage:
-    "(<app>... | --apps | --platform | --all | --bootstrap)... [--local | --cloud] [--to <commit>] [--yes] [--force]",
+    "(<app>... | --apps | --platform | --all | --bootstrap)... [--local | --cloud] [--to <commit> [--drop-unpushed]] [--yes] [--force]",
   lane: "target",
   flags: {
     apps: { type: "boolean", description: "Update every installed app." },
@@ -907,6 +938,10 @@ export const updateCommand: Command = {
     to: {
       type: "string",
       description: "Move the repository to this commit instead of to its upstream.",
+    },
+    "drop-unpushed": {
+      type: "boolean",
+      description: "With --to, move even when the move drops commits no remote holds.",
     },
     "after-platform-pull": {
       type: "boolean",
@@ -938,6 +973,7 @@ export const updateCommand: Command = {
     "\n" +
     "--to <commit> moves one repository, the platform's or the named apps', to a commit on its\n" +
     "branch or its upstream, such as the commit before a pull, and applies it as an update does.\n" +
+    "A move that would drop commits no remote holds needs --drop-unpushed.\n" +
     "`starkeep install <app> --local` applies a folder as it is, without a pull.",
   async run(io, args) {
     const what = whatOf(args);

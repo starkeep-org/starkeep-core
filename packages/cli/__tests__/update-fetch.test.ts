@@ -177,7 +177,10 @@ describe("--to", () => {
   it("moves back to an older commit, and the branch keeps its upstream (APP-LIFE-242)", () => {
     const { clone, first, second } = behindByTwo();
     const { io, lines } = quietIo();
-    const moved = moveRepo(io, planMove(io, clone, first.slice(0, 8), { platform: false }));
+    const moved = moveRepo(
+      io,
+      planMove(io, clone, first.slice(0, 8), { platform: false, dropUnpushed: false }),
+    );
     expect(moved).toEqual({ root: clone, before: second, after: first });
     expect(lines.join("")).toContain(
       `Moved ${clone}: ${second.slice(0, 8)} → ${first.slice(0, 8)}.`,
@@ -192,7 +195,7 @@ describe("--to", () => {
     git(clone, "fetch", "-q");
     const between = git(clone, "rev-parse", "origin/main~1");
     const { io } = quietIo();
-    moveRepo(io, planMove(io, clone, between, { platform: false }));
+    moveRepo(io, planMove(io, clone, between, { platform: false, dropUnpushed: false }));
     expect(git(clone, "rev-parse", "HEAD")).toBe(between);
     expect(readFileSync(join(clone, "app.txt"), "utf8")).toBe("three\n");
   });
@@ -206,21 +209,23 @@ describe("--to", () => {
     const side = git(clone, "rev-parse", "HEAD");
     git(clone, "checkout", "-q", "main");
     const head = git(clone, "rev-parse", "HEAD");
-    expect(() => planMove(quietIo().io, clone, side, { platform: false })).toThrow(
+    expect(() =>
+      planMove(quietIo().io, clone, side, { platform: false, dropUnpushed: false }),
+    ).toThrow(
       `${side} is not on main or its upstream. Check out the branch that holds it, then run the update again.`,
     );
-    expect(() => planMove(quietIo().io, clone, "no-such-commit", { platform: false })).toThrow(
-      "no-such-commit is not on main or its upstream.",
-    );
+    expect(() =>
+      planMove(quietIo().io, clone, "no-such-commit", { platform: false, dropUnpushed: false }),
+    ).toThrow("no-such-commit is not on main or its upstream.");
     expect(git(clone, "rev-parse", "HEAD")).toBe(head);
   });
 
   it("refuses a repository with uncommitted changes, as a pull does (APP-LIFE-237)", () => {
     const { clone, first } = behindByTwo();
     writeFileSync(join(clone, "app.txt"), "my edit\n");
-    expect(() => planMove(quietIo().io, clone, first, { platform: false })).toThrow(
-      /uncommitted changes to tracked files/,
-    );
+    expect(() =>
+      planMove(quietIo().io, clone, first, { platform: false, dropUnpushed: false }),
+    ).toThrow(/uncommitted changes to tracked files/);
     expect(readFileSync(join(clone, "app.txt"), "utf8")).toBe("my edit\n");
   });
 
@@ -234,13 +239,47 @@ describe("--to", () => {
     git(work, "push", "-q", "origin", "main");
     const head = git(clone, "rev-parse", "HEAD");
     const short = first.slice(0, 8);
-    expect(() => planMove(quietIo().io, clone, short, { platform: true })).toThrow(
+    expect(() =>
+      planMove(quietIo().io, clone, short, { platform: true, dropUnpushed: false }),
+    ).toThrow(
       `${short} predates \`starkeep update --to\`, so the update cannot continue on its code. Return by hand with \`git reset --keep ${short}\`, then run \`pnpm install\`.`,
     );
     expect(git(clone, "rev-parse", "HEAD")).toBe(head);
     // An app's repository has no such limit, and a commit with the file passes.
-    expect(planMove(quietIo().io, clone, short, { platform: false }).commit).toBe(first);
+    expect(
+      planMove(quietIo().io, clone, short, { platform: false, dropUnpushed: false }).commit,
+    ).toBe(first);
     const withScheme = git(clone, "rev-parse", "origin/main");
-    expect(planMove(quietIo().io, clone, withScheme, { platform: true }).commit).toBe(withScheme);
+    expect(
+      planMove(quietIo().io, clone, withScheme, { platform: true, dropUnpushed: false }).commit,
+    ).toBe(withScheme);
+  });
+
+  it("refuses a move that drops commits no remote holds, and --drop-unpushed moves anyway (APP-LIFE-280)", () => {
+    const { clone, first, second } = behindByTwo();
+    writeFileSync(join(clone, "local.txt"), "mine\n");
+    git(clone, "add", "local.txt");
+    git(clone, "commit", "-q", "-m", "my local work");
+    const local = git(clone, "rev-parse", "HEAD");
+    const short = second.slice(0, 8);
+    expect(() =>
+      planMove(quietIo().io, clone, short, { platform: false, dropUnpushed: false }),
+    ).toThrow(
+      `${clone} holds 1 commit(s) after ${short} that no remote holds:\n  ${local.slice(0, 8)} my local work\nPush them first, or pass --drop-unpushed to move anyway.`,
+    );
+    expect(git(clone, "rev-parse", "HEAD")).toBe(local);
+
+    let err = "";
+    const io = createIo({
+      json: false,
+      cwd: scratch,
+      stdout: () => {},
+      stderr: (t) => void (err += t),
+    });
+    moveRepo(io, planMove(io, clone, first, { platform: false, dropUnpushed: true }));
+    expect(git(clone, "rev-parse", "HEAD")).toBe(first);
+    expect(err).toContain(
+      "Dropped 1 commit(s) that no remote holds from main. `git reflog` still lists them.",
+    );
   });
 });

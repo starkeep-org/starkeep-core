@@ -34,6 +34,7 @@ vi.mock("../src/git", async (original) => {
     upstreamCommit: () => "u".repeat(40),
     resolveCommit: (_root: string, rev: string) => rev.padEnd(40, "0"),
     isAncestor: () => true,
+    unpushedBetween: () => [],
     // The named commit's CLI reads the options under this scheme.
     fileAt: () => "export const UPDATE_SCHEME = 2;\n",
     resetKeep: (_root: string, commit: string) => {
