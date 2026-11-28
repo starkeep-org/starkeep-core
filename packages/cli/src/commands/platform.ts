@@ -41,7 +41,7 @@ import { stopById } from "@starkeep/operator/daemons";
 import { cloudInstalled, runCloud } from "../cloud";
 import { CliError } from "../errors";
 import type { Io } from "../io";
-import { displayName } from "../names";
+import { displayName, PLATFORM_SERVICES } from "../names";
 import { readCloudState, ReplacementRefused, runBootstrapUpdate, updateTarget } from "./cloud";
 import { startOne } from "./services";
 
@@ -50,9 +50,6 @@ import { startOne } from "./services";
  * `--to` move to the process that continues the update.
  */
 export const MOVED_FROM_ENV = "STARKEEP_UPDATE_MOVED_FROM";
-
-/** The services that run platform code, in start order. */
-const PLATFORM_DAEMONS = ["local-data-server", "drive"];
 
 export interface PlatformScope {
   local: boolean;
@@ -132,7 +129,7 @@ export function restartPending(): boolean {
  */
 export async function restartPlatformServices(io: Io): Promise<string[]> {
   const running: string[] = [];
-  for (const id of PLATFORM_DAEMONS) if ((await serviceStatus(id)).running) running.push(id);
+  for (const id of PLATFORM_SERVICES) if ((await serviceStatus(id)).running) running.push(id);
   for (const id of [...running].reverse()) {
     io.event({ type: "progress", message: `Stopping ${displayName(id)}…` });
     await stopById(id);
