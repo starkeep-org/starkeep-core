@@ -377,32 +377,11 @@ describe("applyPlatform", () => {
     expect(output).toContain("Checking the bootstrap stack for changes (preview only)…");
     // The update names one command, and the preview names no --apply of its own.
     expect(state.bootstrapRerunHint).toBe(false);
-    expect(t.err()).toContain(
-      "The cloud data server and Drive updates were not applied. " +
-        "Update the bootstrap first with `starkeep update --platform --bootstrap`.",
-    );
+    // The update reports what it left undone, once, as its failure.
+    expect(output).not.toContain("were not applied");
     expect(output).not.toContain("bootstrap-update");
     expect(output).not.toContain("wait for it");
     expect(state.runs).toEqual([]);
-  });
-
-  it("names the update's own command for a pending bootstrap change when it is given one", async () => {
-    state.bootstrap = "previewed";
-    const t = io();
-    await applyPlatform(t.handle, {
-      scope: both,
-      yes: true,
-      force: false,
-      pulled: false,
-      bootstrap: false,
-      held: null,
-      applyCommand: "starkeep update --all --bootstrap",
-    });
-    expect(t.err()).toContain(
-      "The cloud data server and Drive updates were not applied. " +
-        "Update the bootstrap first with `starkeep update --all --bootstrap`.",
-    );
-    expect(t.err()).not.toContain("--platform --bootstrap");
   });
 
   it("goes on to the cloud in an update of everything when the bootstrap stack has no change", async () => {
