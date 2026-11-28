@@ -61,6 +61,8 @@ await runForTerminal(
     ...(appDir !== undefined ? { appDir } : {}),
     ...(surfaces.length > 0 ? { surfaces } : {}),
     ...(manifestDigest !== undefined ? { manifestDigest } : {}),
+    // Only the e2e harness passes this, for its throwaway test stack.
+    ...(flags.includes("--allow-backward") ? { allowBackward: true } : {}),
   },
   { environmentOnly: flags.includes("--non-interactive") },
 );

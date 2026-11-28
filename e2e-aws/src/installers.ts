@@ -69,6 +69,20 @@ export class CliFailure extends Error {
   }
 }
 
+/** The installer CLIs that refuse a deploy that drops commits the cloud runs. */
+const GUARDED = new Set(["cli-install-cloud-data-server", "cli-install-app"]);
+
+/**
+ * `--allow-backward` for a guarded installer. The backward-deploy guard keeps
+ * a live deployment from losing commits. The test stack under
+ * STARKEEP_AWS_STACK_PREFIX is throwaway by contract, and a branch that ran
+ * here and then landed by rebase leaves it on commits `main` holds only in
+ * reworked form, which would block every later run.
+ */
+export function guardArgs(script: string): string[] {
+  return GUARDED.has(script) ? ["--allow-backward"] : [];
+}
+
 /**
  * Run one installer CLI and resolve with everything it printed, which also
  * streams to this process as it arrives. A non-zero exit rejects with a
@@ -86,7 +100,13 @@ export async function runInstallCli(
   paths: RunPaths,
   session: AdminSession,
 ): Promise<string> {
-  const pnpmArgs = ["tsx", `scripts/${script}.ts`, ...args, "--non-interactive"];
+  const pnpmArgs = [
+    "tsx",
+    `scripts/${script}.ts`,
+    ...args,
+    ...guardArgs(script),
+    "--non-interactive",
+  ];
   const label = `${script} ${args.join(" ")}`.trim();
   console.log(`\n[e2e-aws] pnpm ${pnpmArgs.join(" ")}`);
 
