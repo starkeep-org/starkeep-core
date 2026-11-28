@@ -1671,7 +1671,17 @@ Scenario: [APP-LIFE-094] A local operator cannot upgrade an app that two folders
 
 ### Updating from the terminal
 
-`starkeep update` gets new code for installed apps with `git pull --ff-only` and applies it. The rules keep the local operator's own work in an app's repository safe.
+`starkeep update` gets new code with `git pull --ff-only` and applies it. The local operator names what to update: one or more apps, `--apps` for every installed app, `--platform` for the platform (LDS-122), or `--all` for both. The update applies the new code on this computer. `--cloud` adds the cloud, and `--local --cloud` updates both, the cloud first. The rules keep the local operator's own work in an app's repository safe.
+
+```gherkin
+@local
+@intent:confirmed
+Scenario: [APP-LIFE-277] A local operator who runs update without naming what to update is shown the choices, and nothing changes
+  When the local operator runs "starkeep update"
+  Then the output says "Name what to update:" and lists app names, "--apps", "--platform", "--all", and "--bootstrap", each with what it updates
+  And no repository moves, and no app or service restarts
+  And the command exits with the bad-usage status
+```
 
 ```gherkin
 @local
@@ -1686,7 +1696,7 @@ Scenario: [APP-LIFE-235] A local operator who updates from the terminal pulls ea
 ```
 
 - **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "pulls, applies, and restarts a running app on the new code (APP-LIFE-235, APP-LIFE-241)" (integration, local).
-- **Notes:** with no app names, the update starts with the platform (LDS-127), then updates every installed app the same way.
+- **Notes:** "--apps" updates every installed app the same way. "--all" starts with the platform, then updates every installed app (LDS-127).
 
 ```gherkin
 @local
@@ -1706,7 +1716,7 @@ Scenario: [APP-LIFE-236] A local operator whose apps are current is told each is
 @intent:confirmed @coverage:full
 Scenario: [APP-LIFE-237] A local operator whose app repository holds uncommitted changes keeps them, and no repository changes
   Given "dice" and "notes" are installed from two repositories, and the "notes" repository holds uncommitted changes to tracked files
-  When the local operator runs "starkeep update"
+  When the local operator runs "starkeep update --apps"
   Then the output says "<notes repository> has uncommitted changes to tracked files:", lists the files, and says "Commit or stash them, then run the update again."
   And the local operator finds both repositories at the commits they held before
   And the command exits with status 1
@@ -1739,7 +1749,7 @@ Scenario: [APP-LIFE-239] A local operator whose app folder is outside git update
 ```
 
 - **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "updates an app outside git from its folder as it is (APP-LIFE-239)" (integration, local).
-- **Notes:** "--no-fetch" applies every folder as it is, without a pull.
+- **Notes:** "starkeep install dice --local" applies a folder as it is, without a pull, whether or not the folder is in git.
 
 ```gherkin
 @local
@@ -1758,7 +1768,7 @@ Scenario: [APP-LIFE-269] A local operator whose app repository has no upstream u
 @intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-270] A local operator whose installed app's folder lost its manifest or holds another app is told the update skipped it
   Given "dice" is installed, and its folder now holds no manifest, or holds the manifest of the app "notes"
-  When the local operator runs "starkeep update"
+  When the local operator runs "starkeep update --apps"
   Then the output warns "dice: <folder> no longer holds a manifest. Skipped." or 'dice: <folder> now holds the app "notes". Skipped.'
   And "dice" keeps running the manifest the local operator approved
   And the other apps update as usual
@@ -1782,7 +1792,7 @@ Scenario: [APP-LIFE-271] A local operator who names a built-in service in an upd
 @intent:confirmed @coverage:full
 Scenario: [APP-LIFE-272] A local operator who declines one app's new access keeps every app that shares its repository on the old version
   Given "dice" and "notes" are installed from one repository, and its upstream gives "dice" a manifest that asks for different access
-  When the local operator runs "starkeep update" and answers no for "dice"
+  When the local operator runs "starkeep update --apps" and answers no for "dice"
   Then the output says "Not updated: dice." and "Not updated: notes, which shares a repository with an app you declined."
   And the repository stays at the commit it held before
 ```
@@ -1831,7 +1841,7 @@ Scenario: [APP-LIFE-242] A local operator who undoes the last update returns eac
 ```
 
 - **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "undoes the last update, asking again for the old version's access (APP-LIFE-242)" (integration, local). No test runs a second undo.
-- **Notes:** an update that stops partway, because git refused a later repository's pull, still records the repositories it pulled, and its error names `starkeep update --undo`.
+- **Notes:** an update that stops partway, because git refused a later repository's pull, still records the repositories it pulled, and its error names `starkeep update --undo`. The undo applies the old code on this computer. "starkeep update --undo --cloud --force" also returns the cloud's installs, and "--force" is needed because the cloud then runs commits the checkout no longer holds (APP-LIFE-262).
 
 ```gherkin
 @local
@@ -1851,7 +1861,7 @@ Scenario: [APP-LIFE-243] A local operator whose repository moved since the updat
 @intent:confirmed @coverage:full
 Scenario: [APP-LIFE-256] A cloud operator whose app runs in both places updates the cloud first, then this computer
   Given "dice" is installed on this computer and in the cloud, and its repository is behind its upstream
-  When the cloud operator runs "starkeep update dice"
+  When the cloud operator runs "starkeep update dice --local --cloud"
   Then the output says "Updating dice in the cloud (<surfaces>)…" and shows the cloud deploy
   And only after the cloud deploy ends does the output show this computer's update, ending with "Updated dice."
 ```
@@ -1860,11 +1870,25 @@ Scenario: [APP-LIFE-256] A cloud operator whose app runs in both places updates 
 - **Notes:** a member's device that runs a newer version than the cloud can stall its uploads until the cloud catches up, so the cloud goes first.
 
 ```gherkin
+@local @cloud
+@intent:unclear
+Scenario: [APP-LIFE-278] A local operator whose update leaves an app's cloud install behind is told how to update the cloud
+  Given "dice" is installed on this computer and in the cloud, and its repository is behind its upstream
+  And the local operator holds an open admin session on this computer
+  When the local operator runs "starkeep update dice"
+  Then the output ends with "Updated dice."
+  And the output warns "dice runs older code in the cloud. Until the cloud catches up, this computer's uploads for dice can stall. Run `starkeep update dice --cloud`."
+  And without an admin session, the update neither warns nor opens a sign-in page
+```
+
+- **Intent:** the default target is this computer, so a plain update can leave a device ahead of the cloud, which APP-LIFE-256's cloud-first order exists to prevent. The warning reads the cloud only through a session that is already open, so a local update never signs in.
+
+```gherkin
 @cloud
 @intent:confirmed @coverage:full
 Scenario: [APP-LIFE-257] A cloud operator whose cloud install already runs the folder's code is spared a redeploy
-  Given the cloud's install of "dice" holds the folder's manifest and web code
-  When the cloud operator runs "starkeep update dice --no-fetch"
+  Given the "dice" repository matches its upstream, and the cloud's install of "dice" holds the folder's manifest and web code
+  When the cloud operator runs "starkeep update dice --cloud"
   Then the output says "dice: the cloud already runs this folder."
   And no cloud deploy starts
 ```
@@ -1877,7 +1901,7 @@ Scenario: [APP-LIFE-257] A cloud operator whose cloud install already runs the f
 Scenario: [APP-LIFE-258] A cloud operator who declines an update's new access leaves the folder and both places on the old version
   Given "dice" is installed on this computer and in the cloud
   And the upstream of its repository holds a "dice" manifest that asks for different access
-  When the cloud operator runs "starkeep update dice" in a terminal
+  When the cloud operator runs "starkeep update dice --local --cloud" in a terminal
   Then before any pull, the output says "dice's new version asks for different access here and in the cloud:" with the new consent words
   And the command asks "Approve dice's new access and update? [y/N]"
   When the cloud operator answers anything other than yes
@@ -1892,7 +1916,7 @@ Scenario: [APP-LIFE-258] A cloud operator who declines an update's new access le
 @intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-259] A cloud operator's update redeploys only the surfaces an app already has in the cloud
   Given "dice" has a web app in the cloud and no mobile app, and its manifest offers both
-  When the cloud operator runs "starkeep update dice"
+  When the cloud operator runs "starkeep update dice --cloud"
   Then the output says "Updating dice in the cloud (web)…"
   And the dashboard's Dice Mobile tile still reads Not registered
 ```
@@ -1918,7 +1942,7 @@ Scenario: [APP-LIFE-261] A cloud operator updates only the cloud, or only this c
   Given "dice" is installed on this computer and in the cloud, and its folder holds new code
   When the cloud operator runs "starkeep update dice --cloud"
   Then the cloud runs the new code, and this computer's install stays as it was
-  And "starkeep update dice --local" updates this computer and leaves the cloud alone
+  And "starkeep update dice" updates this computer and leaves the cloud alone, as "starkeep update dice --local" does
 ```
 
 - **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "updates only the cloud with --cloud, and only this computer with --local (APP-LIFE-261)" (integration, local, with a stand-in for the cloud run). The test checks which runs start, and no test checks the code the cloud then runs.
@@ -1929,7 +1953,7 @@ Scenario: [APP-LIFE-261] A cloud operator updates only the cloud, or only this c
 Scenario: [APP-LIFE-262] A cloud operator cannot deploy an app folder that lacks commits the cloud install runs, and nothing deploys
   Given "dice" was last installed in the cloud from a feature branch
   And the "dice" folder on this computer is on a branch that lacks the feature branch's commits
-  When the cloud operator runs "starkeep install dice --cloud" or "starkeep update dice"
+  When the cloud operator runs "starkeep install dice --cloud" or "starkeep update dice --cloud"
   Then the install stops before it builds anything, with "dice in the cloud runs <count> commit(s) that this checkout lacks:" and each commit's short id and subject
   And each listed commit that changes "dice"'s folder ends with "(changes dice)", and a line says how many of them do
   And the message names "starkeep install dice --cloud --force"
@@ -1950,7 +1974,7 @@ Scenario: [APP-LIFE-263] A cloud operator who passes --force deploys the folder 
 ```
 
 - **Coverage:** `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts` › "the backward-deploy guard deploys anyway with allowBackward, and says so" (unit).
-- **Notes:** "starkeep update --force" passes the same flag to each cloud app it redeploys.
+- **Notes:** "starkeep update --cloud --force" passes the same flag to each cloud app it redeploys.
 
 ```gherkin
 @local @cloud
@@ -1986,7 +2010,7 @@ Scenario: [APP-LIFE-276] A cloud operator whose repository holds several apps le
 @intent:confirmed @coverage:full
 Scenario: [APP-LIFE-274] A cloud operator whose cloud update fails learns that this computer stays on the old version
   Given "dice" is installed on this computer and in the cloud, and its repository is behind its upstream
-  When the cloud operator runs "starkeep update dice --yes"
+  When the cloud operator runs "starkeep update dice --local --cloud --yes"
   And the cloud deploy of "dice" fails
   Then the output shows the cloud's refusal and says "dice stays on the old version on this computer, because its cloud update failed."
   And the output says "The folder holds the pulled code. `starkeep update --undo` returns it."
@@ -1994,7 +2018,7 @@ Scenario: [APP-LIFE-274] A cloud operator whose cloud update fails learns that t
 ```
 
 - **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "keeps this computer on the old version when the cloud deploy fails, and says so (APP-LIFE-274)" and "names the undo when the failed cloud update follows a pull (APP-LIFE-274)" (integration, local, with a stand-in for the cloud run).
-- **Notes:** a run with "--no-fetch" pulls nothing, so its output leaves out the undo line.
+- **Notes:** a run whose repository already matched its upstream pulls nothing, so its output leaves out the undo line.
 
 ## Installing in the cloud
 
