@@ -214,7 +214,9 @@ describe("starkeep login --admin", () => {
       expect(refused.err).toContain(
         "The managed login page refused this sign-in (redirect_mismatch).",
       );
-      expect(refused.err).toContain("scripts/update-bootstrap.sh --apply");
+      expect(refused.err).toContain(
+        "Update the stack with `starkeep update --platform --bootstrap`, which needs the AWS account owner's credentials, then sign in again.",
+      );
       expect(refused.out + refused.err).not.toContain("Sign in on this page");
     } finally {
       authorizeAnswer = "login";

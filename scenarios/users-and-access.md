@@ -1177,7 +1177,7 @@ Scenario: [ACCESS-209] A cloud operator whose sign-in in admin-web fails sees wh
 Scenario: [ACCESS-210] A cloud operator who signs in from the terminal before the stack outputs are recorded is told to finish that step
   Given this computer's configuration holds no CognitoDomain stack output
   When the cloud operator runs "starkeep login --admin"
-  Then the terminal says "The admin sign-in needs the CognitoDomain output, which admin-web's Stack outputs step saves. A bootstrap stack from before the managed sign-in page has no such output: update it first with `scripts/update-bootstrap.sh --apply`."
+  Then the terminal says "The admin sign-in needs the CognitoDomain output, which admin-web's Stack outputs step saves. A bootstrap stack from before the managed sign-in page has no such output: update it first with `starkeep update --platform --bootstrap`."
   And no browser opens
 ```
 
@@ -1189,7 +1189,7 @@ Scenario: [ACCESS-210] A cloud operator who signs in from the terminal before th
 Scenario: [ACCESS-227] A cloud operator whose bootstrap stack predates the browser sign-in is told to update the stack before anyone waits on the page
   Given the deployment's bootstrap stack was created before the browser sign-in, so its sign-in clients list no callback address
   When the cloud operator runs "starkeep login --admin", or signs in from admin-web
-  Then the cloud operator is told "The managed login page refused this sign-in (redirect_mismatch). A bootstrap stack from before the browser sign-in lists no callback address for it. Update the stack with `scripts/update-bootstrap.sh --apply`, which needs the AWS account owner's credentials, then sign in again."
+  Then the cloud operator is told "The managed login page refused this sign-in (redirect_mismatch). A bootstrap stack from before the browser sign-in lists no callback address for it. Update the stack with `starkeep update --platform --bootstrap`, which needs the AWS account owner's credentials, then sign in again."
   And no sign-in page waits in the browser
   And after the stack update the same sign-in works
 ```

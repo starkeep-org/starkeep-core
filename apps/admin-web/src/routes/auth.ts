@@ -87,7 +87,7 @@ async function signInTarget(
   if (client === "admin") {
     const clientId = typeof config.userPoolClientId === "string" ? config.userPoolClientId : null;
     if (!clientId || !configDomain) {
-      return "Finish the cloud setup's Stack outputs step first: the admin sign-in needs the user pool client and the CognitoDomain output. A bootstrap stack from before the managed sign-in page has no CognitoDomain output: update it first with `scripts/update-bootstrap.sh --apply`.";
+      return "Finish the cloud setup's Stack outputs step first: the admin sign-in needs the user pool client and the CognitoDomain output. A bootstrap stack from before the managed sign-in page has no CognitoDomain output: update it first with `starkeep update --platform --bootstrap`.";
     }
     return { domain: configDomain, clientId };
   }

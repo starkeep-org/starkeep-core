@@ -508,7 +508,7 @@ Scenario: [CLOUD-SETUP-036] A cloud operator who entered only the four stack out
 Scenario: [CLOUD-SETUP-037] A cloud operator whose bootstrap stack predates the device client or the sign-in domain is told to update the stack
   Given the bootstrap stack predates the managed sign-in domain, so the stack has no CognitoDomain output
   When the cloud operator opens the sign-in step, or runs "starkeep login --admin"
-  Then the cloud operator is told that the admin sign-in needs the CognitoDomain output, and that a bootstrap stack from before the managed sign-in page must be updated first with "scripts/update-bootstrap.sh --apply"
+  Then the cloud operator is told that the admin sign-in needs the CognitoDomain output, and that a bootstrap stack from before the managed sign-in page must be updated first with "starkeep update --platform --bootstrap"
   And no sign-in starts
   Given the stack has the sign-in domain but predates the device client
   When the cloud operator signs in and reaches the deploy step
@@ -1034,14 +1034,14 @@ Scenario: [CLOUD-SETUP-063] A cloud operator sees an install finish through AWS'
 ```gherkin
 @cloud
 @intent:confirmed @coverage:partial
-Scenario: [CLOUD-SETUP-064] A cloud operator whose bootstrap stack is out of date is told to run update-bootstrap.sh when an install is refused
+Scenario: [CLOUD-SETUP-064] A cloud operator whose bootstrap stack is out of date is told the update that applies it when an install is refused
   Given the bootstrap stack predates a permission that the current cloud data server needs
   When the cloud operator installs the cloud data server
   Then the install fails with a message that starts "This deployment's bootstrap predates"
-  And the message names "scripts/update-bootstrap.sh" and keeps AWS's own refusal text
+  And the message names "starkeep update --platform --bootstrap" and keeps AWS's own refusal text
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/bootstrap-hint.test.ts` › "withBootstrapHint names update-bootstrap.sh when the boundary refused a call" and "withBootstrapHint leaves any other failure alone" (unit). No test runs an install against an outdated stack.
+- **Coverage:** `packages/admin-installer/__tests__/bootstrap-hint.test.ts` › "withBootstrapHint names the update that applies the bootstrap stack when the boundary refused a call" and "withBootstrapHint leaves any other failure alone" (unit). No test runs an install against an outdated stack.
 
 ## Uninstalling the cloud data server
 
@@ -1138,7 +1138,7 @@ Scenario: [CLOUD-SETUP-162] A cloud operator whose terminal holds no AWS credent
   Given the cloud operator's terminal holds no AWS credentials
   When the cloud operator runs "starkeep update --platform"
   Then the output says "Skipped the bootstrap stack:" with the reason
-  And the output says to run "starkeep cloud bootstrap-update --apply" with the account's AWS credentials
+  And the output says to sign in to the deployment's AWS account in this terminal, then run "starkeep update --platform --bootstrap"
   And the update goes on to the cloud data server
 ```
 
@@ -1191,13 +1191,15 @@ Scenario: [CLOUD-SETUP-169] A cloud operator whose bootstrap update would replac
 Scenario: [CLOUD-SETUP-170] A cloud operator whose update leaves out --bootstrap sees a bootstrap stack change previewed and left alone, and the cloud redeploys wait for it
   Given the bootstrap stack differs from the checkout's template
   When the cloud operator runs "starkeep update --all --yes"
-  Then the output shows the change set's table, and the bootstrap stack stays as it was
-  And the output warns that the cloud data server and Drive wait for the change, and names "starkeep update --platform --bootstrap" and "starkeep cloud bootstrap-update --apply"
+  Then the output says "Checking the bootstrap stack for changes (preview only)…" before it names the stack
+  And the output shows the change set's table, and the bootstrap stack stays as it was
+  And the output says "Preview only: deleted the change set. Nothing was applied." and "Apply it with `starkeep update --platform --bootstrap`."
+  And the output names no other command for the bootstrap stack
   And the cloud data server and Drive keep running what they ran
   And the update goes on to the apps
 ```
 
-- **Coverage:** `packages/cli/__tests__/update-platform.test.ts` › "only previews the bootstrap change in an update of everything, and leaves the cloud redeploys for the owner (CLOUD-SETUP-170)" and "goes on to the cloud in an update of everything when the bootstrap stack has no change" (unit). The bootstrap step is a stand-in, and no test runs the whole command.
+- **Coverage:** `packages/cli/__tests__/update-platform.test.ts` › "only previews the bootstrap change in an update of everything, and leaves the cloud redeploys for the owner (CLOUD-SETUP-170)" and "goes on to the cloud in an update of everything when the bootstrap stack has no change" (unit). `packages/cli/__tests__/bootstrap-update.test.ts` › "leaves out the --apply hint for a caller that names its own command" (unit). The bootstrap step is a stand-in, and no test runs the whole command.
 - **Notes:** a change to the bootstrap stack can change IAM, so only an update that names "--bootstrap", after its question, applies one. "--yes" answers that question but never adds the bootstrap stack. "--all" leaves the bootstrap stack out for the same reason. The stack's change may grant what the new cloud data server needs, so the redeploys wait. A stack with no change lets the update go on to the cloud data server and Drive.
 
 ```gherkin

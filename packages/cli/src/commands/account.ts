@@ -82,7 +82,7 @@ export async function loginAdmin(io: Io, noBrowser: boolean): Promise<AdminSessi
     throw new CliError(
       "The admin sign-in needs the CognitoDomain output, which admin-web's Stack outputs step saves. " +
         "A bootstrap stack from before the managed sign-in page has no such output: update it first with " +
-        "`scripts/update-bootstrap.sh --apply`.",
+        "`starkeep update --platform --bootstrap`.",
     );
   }
   const before = adminSessionStatus();
