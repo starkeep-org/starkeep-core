@@ -782,8 +782,10 @@ async function updatePlatform(
     } catch (err) {
       const apps = what.apps ? "--apps" : what.names.join(" ");
       if (!apps || !(err instanceof CliError)) throw err;
+      // Keep a place the person named, so the suggestion never widens the update.
+      const where = scope.local && scope.cloud ? "" : scope.local ? " --local" : " --cloud";
       throw new CliError(
-        `${err.message}\nTo update only the apps, run \`starkeep update ${apps}\`.`,
+        `${err.message}\nTo update only the apps, run \`starkeep update ${apps}${where}\`.`,
         err.exitCode,
         err.code,
       );

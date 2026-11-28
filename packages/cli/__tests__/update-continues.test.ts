@@ -149,4 +149,18 @@ describe("an update that continues in a new process", () => {
       continued.changes = [];
     }
   });
+
+  it("keeps the place the person named in the update of the apps alone (LDS-128)", async () => {
+    continued.changes = [" M packages/cli/src/main.ts"];
+    try {
+      const local = await run(["update", "--all", "--local"]);
+      expect(local.code).toBe(1);
+      expect(local.err).toContain("To update only the apps, run `starkeep update --apps --local`.");
+      const cloud = await run(["update", "--platform", "dice", "--cloud"]);
+      expect(cloud.code).toBe(1);
+      expect(cloud.err).toContain("To update only the apps, run `starkeep update dice --cloud`.");
+    } finally {
+      continued.changes = [];
+    }
+  });
 });
