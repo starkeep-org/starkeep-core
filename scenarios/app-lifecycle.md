@@ -1946,6 +1946,59 @@ Scenario: [APP-LIFE-257] A cloud operator whose cloud install already runs the f
 - **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "spares a cloud install that already runs the folder (APP-LIFE-257)" (integration, local, with a stand-in for the cloud run).
 
 ```gherkin
+@cloud
+@intent:confirmed @coverage:full
+Scenario: [APP-LIFE-282] A cloud operator redeploys a cloud app that already runs the folder's code
+  Given the "dice" repository matches its upstream, and the cloud's install of "dice" holds the folder's manifest and web code
+  When the cloud operator runs "starkeep update dice --cloud --redeploy-apps"
+  Then the output says "Updating dice in the cloud (web)…"
+  And the output never says "dice: the cloud already runs this folder."
+  And dice's pages load in the cloud afterwards
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "redeploys a cloud install that already runs the folder (APP-LIFE-282)" (integration, local, with a stand-in for the cloud run). The cloud run's own tests and tier 3 cover the pages loading after a cloud app deploy.
+- **Notes:** a platform change can require every cloud app to redeploy, such as the move of each web app's `/_immutable/` and `/_static/` files to the app assets bucket. The flag is the way to redeploy apps whose code did not change.
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
+Scenario: [APP-LIFE-283] A local operator restarts a running app that already runs the folder's code
+  Given "dice" runs on this computer, and its folder matches its upstream
+  When the local operator runs "starkeep update dice --local --redeploy-apps"
+  Then the output says dice stopped and started again
+  And "dice" runs on this computer afterwards
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "restarts a running app whose folder did not change (APP-LIFE-283)" (integration, local).
+
+```gherkin
+@local @cloud
+@intent:confirmed @coverage:full
+Scenario: [APP-LIFE-284] A cloud operator who updates everything with --redeploy-apps deploys each app once, after the platform
+  Given "dice" and "notes" run in the cloud and on this computer
+  And the upstream of dice's repository holds a newer commit, and notes' folder matches its upstream
+  When the cloud operator runs "starkeep update --all --redeploy-apps"
+  Then the cloud data server and Drive update before any app
+  And dice deploys to the cloud once, on the newer commit
+  And notes deploys to the cloud once, on the code it already ran
+  And both apps restart on this computer
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "deploys each app once, after the platform, and restarts both here (APP-LIFE-284)" (integration, local, with stand-ins for the cloud run and the platform's steps). The test's second app is "todo".
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
+Scenario: [APP-LIFE-285] A local operator who redeploys apps never adds a place an app lacks
+  Given "dice" is installed on this computer only
+  When the local operator runs "starkeep update dice --redeploy-apps"
+  Then dice restarts on this computer if it ran
+  And nothing installs dice in the cloud
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "never installs an app in a place it lacks (APP-LIFE-285)" (integration, local). The test's app is "todo".
+
+```gherkin
 @local @cloud
 @intent:confirmed @coverage:full
 Scenario: [APP-LIFE-258] A cloud operator who declines an update's new access leaves the folder and both places on the old version
