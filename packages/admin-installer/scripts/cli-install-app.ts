@@ -10,9 +10,12 @@
  * Usage:
  *   pnpm --filter @starkeep/admin-installer cli:install-app <appId>
  *     [--non-interactive] [--web] [--mobile] [--app-dir <folder>] [--manifest-digest <hex>]
+ *     [--allow-backward]
  *
  * `--web` adds the cloud web app, and `--mobile` the mobile app. With neither,
- * the install adds every surface the manifest offers.
+ * the install adds every surface the manifest offers. `--allow-backward`
+ * deploys even when the cloud runs commits the app's folder lacks. Only the
+ * e2e harness passes it, because its test stack is throwaway.
  */
 
 // TEMP (iam-permission-tests POC): record every AWS SDK call this process makes
