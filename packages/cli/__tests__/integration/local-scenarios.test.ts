@@ -498,6 +498,76 @@ describe("start, stop and status", () => {
   });
 });
 
+/** admin-web's route modules, which its Start and Stop buttons and its cards call. */
+const ADMIN_ROUTES = join(CHECKOUT, "apps", "admin-web", "src", "routes");
+
+/** Press a start or stop button in admin-web, through its own route handler. */
+async function adminButton(action: "start" | "stop", id: string) {
+  const { POST } = (await import(join(ADMIN_ROUTES, "exec-daemon.ts"))) as {
+    POST: (req: Request) => Promise<Response>;
+  };
+  const res = await POST(
+    new Request("http://localhost/api/exec-daemon", {
+      method: "POST",
+      body: JSON.stringify({ action, id }),
+    }),
+  );
+  return { status: res.status, body: (await res.json()) as { port?: number } };
+}
+
+/** What one of admin-web's service cards shows, through its status route. */
+async function adminCard(id: string) {
+  const { GET } = (await import(join(ADMIN_ROUTES, "exec-daemon-status.ts"))) as {
+    GET: (req: Request) => Promise<Response>;
+  };
+  const res = await GET(new Request(`http://localhost/api/exec-daemon-status?id=${id}`));
+  return (await res.json()) as { running: boolean; pid?: number; port?: number };
+}
+
+describe("services admin-web started", () => {
+  it("restarts from the terminal the data server and Drive that admin-web started (LDS-130)", async () => {
+    starkeep(["stop"]);
+    for (const id of ["local-data-server", "drive"]) {
+      expect((await adminButton("start", id)).status, id).toBe(200);
+    }
+    const before = {
+      dataServer: (await adminCard("local-data-server")).pid,
+      drive: (await adminCard("drive")).pid,
+    };
+    expect(before.dataServer).toBeDefined();
+    expect(before.drive).toBeDefined();
+
+    const run = starkeep(["restart", "data-server", "drive"]);
+    expect(run.code, run.err).toBe(0);
+    for (const name of ["data-server", "drive"]) {
+      const stopped = run.out.indexOf(`Stopped ${name}.`);
+      expect(stopped, name).toBeGreaterThanOrEqual(0);
+      expect(run.out.slice(stopped)).toMatch(
+        new RegExp(`Started ${name} on http://localhost:\\d+\\.`),
+      );
+    }
+    const dataServer = await adminCard("local-data-server");
+    const drive = await adminCard("drive");
+    expect(dataServer.running).toBe(true);
+    expect(drive.running).toBe(true);
+    expect(dataServer.pid).not.toBe(before.dataServer);
+    expect(drive.pid).not.toBe(before.drive);
+  });
+
+  it("lists an app admin-web started, at the port admin-web's Open link uses (LDS-131)", async () => {
+    starkeep(["stop", "dice"]);
+    const started = await adminButton("start", "dice");
+    expect(started.status).toBe(200);
+    const run = starkeep(["status"]);
+    expect(run.code, run.err).toBe(0);
+    const card = await adminCard("dice");
+    expect(card.running).toBe(true);
+    expect(card.port).toBeDefined();
+    expect(run.out).toMatch(new RegExp(`dice +running {2}http://localhost:${card.port}\\b`));
+    expect(portOf("dice")).toBe(card.port);
+  });
+});
+
 describe("update", () => {
   beforeAll(() => {
     expect(starkeep(["start", "dice"]).code).toBe(0);
