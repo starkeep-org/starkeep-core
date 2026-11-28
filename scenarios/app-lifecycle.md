@@ -1671,7 +1671,7 @@ Scenario: [APP-LIFE-094] A local operator cannot upgrade an app that two folders
 
 ### Updating from the terminal
 
-`starkeep update` gets new code with `git pull --ff-only` and applies it. The local operator names what to update: one or more apps, `--apps` for every installed app, `--platform` for the platform (LDS-122), or `--all` for both. The update applies the new code on this computer. `--cloud` adds the cloud, and `--local --cloud` updates both, the cloud first. The rules keep the local operator's own work in an app's repository safe.
+`starkeep update` gets new code with `git pull --ff-only` and applies it. The local operator names what to update: one or more apps, `--apps` for every installed app, `--platform` for the platform (LDS-122), or `--all` for both. The update applies the new code in the cloud first, then on this computer. `--local` or `--cloud` limits the update to one place. The rules keep the local operator's own work in an app's repository safe.
 
 ```gherkin
 @local
@@ -1861,27 +1861,13 @@ Scenario: [APP-LIFE-243] A local operator whose repository moved since the updat
 @intent:confirmed @coverage:full
 Scenario: [APP-LIFE-256] A cloud operator whose app runs in both places updates the cloud first, then this computer
   Given "dice" is installed on this computer and in the cloud, and its repository is behind its upstream
-  When the cloud operator runs "starkeep update dice --local --cloud"
+  When the cloud operator runs "starkeep update dice"
   Then the output says "Updating dice in the cloud (<surfaces>)…" and shows the cloud deploy
   And only after the cloud deploy ends does the output show this computer's update, ending with "Updated dice."
 ```
 
 - **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "updates the cloud first, then this computer (APP-LIFE-256)" (integration, local, with a stand-in for the cloud run).
 - **Notes:** a member's device that runs a newer version than the cloud can stall its uploads until the cloud catches up, so the cloud goes first.
-
-```gherkin
-@local @cloud
-@intent:unclear
-Scenario: [APP-LIFE-278] A local operator whose update leaves an app's cloud install behind is told how to update the cloud
-  Given "dice" is installed on this computer and in the cloud, and its repository is behind its upstream
-  And the local operator holds an open admin session on this computer
-  When the local operator runs "starkeep update dice"
-  Then the output ends with "Updated dice."
-  And the output warns "dice runs older code in the cloud. Until the cloud catches up, this computer's uploads for dice can stall. Run `starkeep update dice --cloud`."
-  And without an admin session, the update neither warns nor opens a sign-in page
-```
-
-- **Intent:** the default target is this computer, so a plain update can leave a device ahead of the cloud, which APP-LIFE-256's cloud-first order exists to prevent. The warning reads the cloud only through a session that is already open, so a local update never signs in.
 
 ```gherkin
 @cloud
@@ -1901,7 +1887,7 @@ Scenario: [APP-LIFE-257] A cloud operator whose cloud install already runs the f
 Scenario: [APP-LIFE-258] A cloud operator who declines an update's new access leaves the folder and both places on the old version
   Given "dice" is installed on this computer and in the cloud
   And the upstream of its repository holds a "dice" manifest that asks for different access
-  When the cloud operator runs "starkeep update dice --local --cloud" in a terminal
+  When the cloud operator runs "starkeep update dice" in a terminal
   Then before any pull, the output says "dice's new version asks for different access here and in the cloud:" with the new consent words
   And the command asks "Approve dice's new access and update? [y/N]"
   When the cloud operator answers anything other than yes
@@ -1942,7 +1928,7 @@ Scenario: [APP-LIFE-261] A cloud operator updates only the cloud, or only this c
   Given "dice" is installed on this computer and in the cloud, and its folder holds new code
   When the cloud operator runs "starkeep update dice --cloud"
   Then the cloud runs the new code, and this computer's install stays as it was
-  And "starkeep update dice" updates this computer and leaves the cloud alone, as "starkeep update dice --local" does
+  And "starkeep update dice --local" updates this computer and leaves the cloud alone
 ```
 
 - **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "updates only the cloud with --cloud, and only this computer with --local (APP-LIFE-261)" (integration, local, with a stand-in for the cloud run). The test checks which runs start, and no test checks the code the cloud then runs.
@@ -2010,7 +1996,7 @@ Scenario: [APP-LIFE-276] A cloud operator whose repository holds several apps le
 @intent:confirmed @coverage:full
 Scenario: [APP-LIFE-274] A cloud operator whose cloud update fails learns that this computer stays on the old version
   Given "dice" is installed on this computer and in the cloud, and its repository is behind its upstream
-  When the cloud operator runs "starkeep update dice --local --cloud --yes"
+  When the cloud operator runs "starkeep update dice --yes"
   And the cloud deploy of "dice" fails
   Then the output shows the cloud's refusal and says "dice stays on the old version on this computer, because its cloud update failed."
   And the output says "The folder holds the pulled code. `starkeep update --undo` returns it."
