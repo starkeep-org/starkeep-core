@@ -1671,7 +1671,7 @@ Scenario: [APP-LIFE-094] A local operator cannot upgrade an app that two folders
 
 ### Updating from the terminal
 
-`starkeep update` gets new code with `git pull --ff-only` and applies it. The local operator names what to update: one or more apps, `--apps` for every installed app, `--platform` for the platform (LDS-122), or `--all` for both. The update applies the new code in the cloud first, then on this computer. `--local` or `--cloud` limits the update to one place. The rules keep the local operator's own work in an app's repository safe.
+`starkeep update` gets new code with `git pull --ff-only` and applies it. The local operator names what to update: one or more apps, `--apps` for every installed app, `--platform` for the platform (LDS-122), or `--all` for both. The update applies the new code in the cloud first, then on this computer. `--local` or `--cloud` limits the update to one place. `--to <commit>` moves the repository to the named commit instead of to its upstream, which also returns an app or the platform to an older version. The rules keep the local operator's own work in an app's repository safe.
 
 ```gherkin
 @local
@@ -1690,7 +1690,7 @@ Scenario: [APP-LIFE-235] A local operator who updates from the terminal pulls ea
   Given "dice" is installed on this computer from a git repository whose branch is behind its upstream
   When the local operator runs "starkeep update dice"
   Then the output says "Fetching <repository>…" and then "Pulled <repository>: <old commit> → <new commit>."
-  And the output says "Run `starkeep update --undo` to return to the commits before this pull."
+  And the output says "To return, run `starkeep update dice --to <old commit>`."
   And the output ends with "Updated dice."
   And "dice" then runs the new code on this computer
 ```
@@ -1815,7 +1815,7 @@ Scenario: [APP-LIFE-240] A local operator is asked before an update pulls differ
 ```
 
 - **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "asks before it pulls new access, and a no leaves the folder, the grant and the app (APP-LIFE-240)" (integration, local).
-- **Notes:** "--yes" approves the new access without asking. A run with no terminal and no "--yes" stops with status 3 before any pull (CLI-024). The command reads the new manifest from the fetched upstream, so the question comes before any change. `starkeep update --undo` asks the same question when the older version asks for different access.
+- **Notes:** "--yes" approves the new access without asking. A run with no terminal and no "--yes" stops with status 3 before any pull (CLI-024). The command reads the new manifest from the fetched upstream, so the question comes before any change. `starkeep update dice --to <older commit>` asks the same question when the older version asks for different access.
 
 ```gherkin
 @local
@@ -1830,31 +1830,42 @@ Scenario: [APP-LIFE-241] A local operator whose app runs during an update finds 
 - **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "pulls, applies, and restarts a running app on the new code (APP-LIFE-235, APP-LIFE-241)" (integration, local).
 
 ```gherkin
-@local
-@intent:confirmed @coverage:partial
-Scenario: [APP-LIFE-242] A local operator who undoes the last update returns each pulled repository to its commit before the pull
-  Given the last "starkeep update" pulled the "dice" repository from one commit to a newer one
-  When the local operator runs "starkeep update --undo"
-  Then the output says "Returned <repository> to <old commit>."
-  And "dice" then runs the code of the old commit on this computer
-  And a second "starkeep update --undo" undoes the update before that one, or says "No recorded update to undo."
+@local @cloud
+@intent:confirmed
+Scenario: [APP-LIFE-242] A cloud operator returns an app to an older commit, here and in the cloud
+  Given "dice" is installed on this computer and in the cloud
+  And an update pulled the "dice" repository from an older commit to a newer one, and deployed the newer one in both places
+  When the cloud operator runs "starkeep update dice --to <older commit>"
+  Then the output says "Moved <repository>: <newer commit> → <older commit>."
+  And "dice" then runs the older commit's code in the cloud and on this computer
+  And the cloud deploy goes through without "--force"
+  And a later "starkeep update dice" pulls the repository forward to its upstream again
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "undoes the last update, asking again for the old version's access (APP-LIFE-242)" (integration, local). No test runs a second undo.
-- **Notes:** an update that stops partway, because git refused a later repository's pull, still records the repositories it pulled, and its error names `starkeep update --undo`. The undo applies the old code on this computer. "starkeep update --undo --cloud --force" also returns the cloud's installs, and "--force" is needed because the cloud then runs commits the checkout no longer holds (APP-LIFE-262).
+- **Notes:** the update moves the branch with `git reset --keep`, so the branch keeps its upstream. The named commit may also sit between the current commit and the upstream, which updates only part of the way. An older manifest that asks for different access gets the same question as an upgrade (APP-LIFE-258), and uncommitted changes refuse the move as they refuse a pull (APP-LIFE-237). The backward-deploy guard compares the cloud's commits with the commit before the move and with the upstream, so dropping this branch's own commits needs no "--force". A cloud install that runs commits from elsewhere still needs "--force" (APP-LIFE-262). An update that stops partway, because git refused a later repository's pull, names "starkeep update <app> --to <old commit>" for each repository it already pulled.
 
 ```gherkin
 @local
-@intent:confirmed @coverage:full
-Scenario: [APP-LIFE-243] A local operator whose repository moved since the update is told how to undo by hand
-  Given the last "starkeep update" pulled the "dice" repository
-  And the local operator committed in that repository afterward
-  When the local operator runs "starkeep update --undo"
-  Then the output says "<repository> moved since the update (it is no longer at <new commit>). Undo it by hand with `git reset --keep <old commit>`."
-  And the local operator finds the repository and the new commit unchanged
+@intent:confirmed
+Scenario: [APP-LIFE-243] A local operator who names a commit off the branch's line is refused, and nothing moves
+  Given the "dice" repository's branch and its upstream both lack the commit <commit>
+  When the local operator runs "starkeep update dice --to <commit>"
+  Then the output says "<commit> is not on <branch> or its upstream. Check out the branch that holds it, then run the update again."
+  And the local operator finds the repository at the commit it held before
+  And the command exits with status 1
 ```
 
-- **Coverage:** `packages/cli/__tests__/update-fetch.test.ts` › "refuses a repository that moved since the update, and leaves it as it is" (unit, local).
+- **Notes:** a commit on another branch would move this branch to code that its upstream lacks, so the update refuses instead.
+
+```gherkin
+@local
+@intent:confirmed
+Scenario: [APP-LIFE-279] A local operator who names a commit for more than one repository is told --to takes one repository
+  When the local operator runs "starkeep update --apps --to <commit>", "starkeep update --all --to <commit>", or names apps from two repositories with "--to"
+  Then the output says "--to names a commit in one repository. Name --platform, or apps that share one repository."
+  And no repository moves
+  And the command exits with the bad-usage status
+```
 
 ```gherkin
 @local @cloud
@@ -2013,12 +2024,12 @@ Scenario: [APP-LIFE-274] A cloud operator whose cloud update fails learns that t
   When the cloud operator runs "starkeep update dice --yes"
   And the cloud deploy of "dice" fails
   Then the output shows the cloud's refusal and says "dice stays on the old version on this computer, because its cloud update failed."
-  And the output says "The folder holds the pulled code. `starkeep update --undo` returns it."
+  And the output says "The folder holds the pulled code. `starkeep update dice --to <old commit>` returns it."
   And the command exits with status 1, and this computer's install of "dice" is unchanged
 ```
 
 - **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "keeps this computer on the old version when the cloud deploy fails, and says so (APP-LIFE-274)" and "names the undo when the failed cloud update follows a pull (APP-LIFE-274)" (integration, local, with a stand-in for the cloud run).
-- **Notes:** a run whose repository already matched its upstream pulls nothing, so its output leaves out the undo line.
+- **Notes:** a run whose repository already matched its upstream pulls nothing, so its output leaves out the return line.
 
 ## Installing in the cloud
 
