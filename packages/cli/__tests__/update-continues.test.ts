@@ -68,6 +68,12 @@ vi.mock("../src/commands/platform", async (original) => ({
     };
   },
 }));
+// An app update on this computer first checks that the data server answers.
+// No data server runs here, so the check is stood in for.
+vi.mock("../src/app-steps", async (original) => ({
+  ...(await original<typeof import("../src/app-steps")>()),
+  requireDataServer: async () => {},
+}));
 vi.mock("@starkeep/operator/apps", async (original) => ({
   ...(await original<typeof import("@starkeep/operator/apps")>()),
   readRegistry: async () => {
@@ -311,7 +317,8 @@ describe("an update that continues in a new process", () => {
       setUp();
       continued.bootstrap = "no-changes";
       try {
-        const { err } = await run(["update", "--all", "--local"]);
+        const { code, err } = await run(["update", "--all", "--local"]);
+        expect(code, err).toBe(0);
         expect(err).not.toContain("leaves the apps alone");
         expect(continued.registryReads).toBe(1);
       } finally {
