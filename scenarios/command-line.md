@@ -197,7 +197,7 @@ Scenario: [CLI-008] A local operator without pnpm is told to install it
 
 ```gherkin
 @local
-@intent:confirmed @coverage:none
+@intent:confirmed @coverage:partial
 Scenario: [CLI-009] A local operator whose checkout moved since the last install is warned that the build may be stale
   Given the local operator pulled new commits into the checkout after its last install
   When the local operator runs a starkeep command other than setup
@@ -208,8 +208,8 @@ Scenario: [CLI-009] A local operator whose checkout moved since the last install
   Then the next starkeep command shows no warning
 ```
 
-- **Coverage:** No test controls the install record the warning compares with.
-- **Notes:** `setup` always runs the install first, so it never shows the warning. A run with `--json` skips the warning, so the output stays parseable.
+- **Coverage:** `packages/cli/__tests__/wrapper-install-record.test.ts` › "warns before other commands, and tells the CLI (CLI-009)" (unit, a stand-in checkout and CLI). No test runs "pnpm install" to clear the warning.
+- **Notes:** `setup` always runs the install first, so it never shows the warning. `starkeep update --platform` and `starkeep update --all` install, rebuild and restart the services instead of warning (LDS-132). A run with `--json` skips the warning, so the output stays parseable.
 
 ## Setting up this computer
 
