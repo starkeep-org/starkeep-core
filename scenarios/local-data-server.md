@@ -399,7 +399,7 @@ Scenario: [LDS-115] A local operator opens admin-web from the terminal
 @intent:confirmed @coverage:partial
 Scenario: [LDS-122] A local operator whose platform update pulled new code finds the data server and Drive running again on it
   Given the data server and Drive run, and the platform checkout's upstream holds new commits
-  When the local operator runs "starkeep update --platform"
+  When the local operator runs "starkeep update --platform --local"
   Then the output says "Stopping drive…" and "Stopping data-server…", then that each started again
   And the local operator finds the data server and Drive running the new code
   And the cloud's data server and Drive stay as they were, and no sign-in page opens
@@ -407,7 +407,7 @@ Scenario: [LDS-122] A local operator whose platform update pulled new code finds
 ```
 
 - **Coverage:** `packages/cli/__tests__/update-platform.test.ts` › "applyPlatform restarts the data server and Drive that were running, once the checkout moved", "restarts nothing when the checkout did not move", and "leaves the cloud alone under --local" (unit). The services are stand-ins, so no test checks the output or the code the services run.
-- **Notes:** admin-web may run under the local operator's own watcher, so the update leaves it running and says "admin-web keeps the old code until it restarts." "starkeep update --platform --local" does the same, and "--cloud" adds the cloud (CLOUD-SETUP-159).
+- **Notes:** admin-web may run under the local operator's own watcher, so the update leaves it running and says "admin-web keeps the old code until it restarts." "starkeep update --platform" does the same and also updates the cloud data server and Drive (CLOUD-SETUP-159).
 
 ```gherkin
 @local
