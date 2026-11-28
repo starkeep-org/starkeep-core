@@ -1087,7 +1087,7 @@ Scenario: [CLOUD-SETUP-067] A cloud operator whose Drive uninstall fails is warn
 
 ## Updating the platform from the terminal
 
-`starkeep update --platform` brings this checkout, the bootstrap stack, the cloud data server, and Drive up to the checkout's upstream. `starkeep update` with no app names does the same before it updates the apps. Every cloud data server install records the commit it ran, and the next deploy compares the cloud's commits with the checkout's before it changes anything.
+`starkeep update --platform` brings this checkout up to its upstream and restarts the data server and Drive on this computer (LDS-122). `--cloud` adds the cloud data server and Drive. `--bootstrap` adds the bootstrap stack, which the update applies with the terminal's AWS credentials after a question. `--all` covers the platform and every app, and never includes the bootstrap stack. Every cloud data server install records the commit it ran, and the next deploy compares the cloud's commits with the checkout's before it changes anything.
 
 ```gherkin
 @local @cloud
@@ -1095,7 +1095,7 @@ Scenario: [CLOUD-SETUP-067] A cloud operator whose Drive uninstall fails is warn
 Scenario: [CLOUD-SETUP-159] A cloud operator updates the platform in one command, the bootstrap stack and then the cloud data server
   Given this computer deployed the cloud, and the checkout's upstream holds new platform commits
   And the cloud operator's terminal holds AWS credentials for the deployment's account
-  When the cloud operator runs "starkeep update --platform"
+  When the cloud operator runs "starkeep update --platform --cloud --bootstrap"
   Then the output says "Pulled <checkout>: <old commit> → <new commit>."
   And the command installs the new dependencies and continues on the new code
   And the command previews the bootstrap stack's update and asks "Apply this change set to <prefix>-bootstrap? [y/N]"
@@ -1110,7 +1110,7 @@ Scenario: [CLOUD-SETUP-159] A cloud operator updates the platform in one command
 @intent:confirmed @coverage:full
 Scenario: [CLOUD-SETUP-160] A cloud operator whose cloud data server and Drive already run the checkout's code is spared a redeploy
   Given the cloud data server and Drive were last deployed from this checkout's code
-  When the cloud operator runs "starkeep update --platform"
+  When the cloud operator runs "starkeep update --platform --cloud"
   Then the output says "Cloud data server: current, <commit> (<branch>)."
   And the command redeploys neither the cloud data server nor Drive
 ```
@@ -1124,7 +1124,7 @@ Scenario: [CLOUD-SETUP-160] A cloud operator whose cloud data server and Drive a
 Scenario: [CLOUD-SETUP-161] A cloud operator whose Drive alone differs from the checkout redeploys Drive alone
   Given the cloud data server runs this checkout's code
   And the checkout's Drive manifest differs from the one the cloud's Drive was installed with
-  When the cloud operator runs "starkeep update --platform"
+  When the cloud operator runs "starkeep update --platform --cloud"
   Then the output says "Redeploying Drive…"
   And the output shows no redeploy of the cloud data server
 ```
@@ -1136,7 +1136,7 @@ Scenario: [CLOUD-SETUP-161] A cloud operator whose Drive alone differs from the 
 @intent:confirmed @coverage:full
 Scenario: [CLOUD-SETUP-162] A cloud operator whose terminal holds no AWS credentials updates the platform without the bootstrap step and is told the command to run
   Given the cloud operator's terminal holds no AWS credentials
-  When the cloud operator runs "starkeep update --platform"
+  When the cloud operator runs "starkeep update --platform --cloud"
   Then the output says "Skipped the bootstrap stack:" with the reason
   And the output says to run "starkeep cloud bootstrap-update --apply" with the account's AWS credentials
   And the update goes on to the cloud data server
@@ -1146,10 +1146,23 @@ Scenario: [CLOUD-SETUP-162] A cloud operator whose terminal holds no AWS credent
 
 ```gherkin
 @cloud
+@intent:confirmed
+Scenario: [CLOUD-SETUP-171] A cloud operator who asks for the bootstrap update without AWS credentials stops before the cloud data server
+  Given the cloud operator's terminal holds no AWS credentials
+  When the cloud operator runs "starkeep update --platform --cloud --bootstrap"
+  Then the output says the bootstrap stack needs the account's AWS credentials, with the reason
+  And the cloud operator finds the cloud data server and Drive as they were
+  And the command exits with status 1
+```
+
+- **Notes:** the cloud operator asked for the bootstrap update by name, so the update stops instead of going on without it.
+
+```gherkin
+@cloud
 @intent:confirmed @coverage:full
 Scenario: [CLOUD-SETUP-163] A cloud operator who declines the bootstrap update stops the platform update before the cloud data server
   Given the bootstrap stack differs from the checkout's template
-  When the cloud operator runs "starkeep update --platform" and answers no to "Apply this change set to <prefix>-bootstrap?"
+  When the cloud operator runs "starkeep update --platform --cloud --bootstrap" and answers no to "Apply this change set to <prefix>-bootstrap?"
   Then the output says "The bootstrap update was declined, so the update stopped before the cloud data server."
   And the cloud operator finds the cloud data server and Drive as they were
   And the command exits with status 1
@@ -1162,7 +1175,7 @@ Scenario: [CLOUD-SETUP-163] A cloud operator who declines the bootstrap update s
 @intent:confirmed @coverage:full
 Scenario: [CLOUD-SETUP-169] A cloud operator whose bootstrap update would replace a resource stops the platform update and is told the command that applies it
   Given the checkout's template replaces or removes a resource of the live bootstrap stack
-  When the cloud operator runs "starkeep update --platform"
+  When the cloud operator runs "starkeep update --platform --cloud --bootstrap"
   Then the output says "Error: the change set removes or replaces <count> resource(s). Nothing was applied."
   And the output names "starkeep cloud bootstrap-update --apply --allow-replacement", then running the update again
   And the cloud operator finds the bootstrap stack, the cloud data server and Drive as they were
@@ -1174,17 +1187,30 @@ Scenario: [CLOUD-SETUP-169] A cloud operator whose bootstrap update would replac
 ```gherkin
 @local @cloud
 @intent:confirmed @coverage:partial
-Scenario: [CLOUD-SETUP-170] A cloud operator's update of everything previews a bootstrap stack change and leaves it, and the cloud redeploys, for the owner
+Scenario: [CLOUD-SETUP-170] A cloud operator whose update leaves out --bootstrap sees a bootstrap stack change previewed and left alone, and the cloud redeploys wait for it
   Given the bootstrap stack differs from the checkout's template
-  When the cloud operator runs "starkeep update --yes" with no app names
+  When the cloud operator runs "starkeep update --all --cloud --yes"
   Then the output shows the change set's table, and the bootstrap stack stays as it was
-  And the output warns that the cloud data server and Drive wait for the change, and names "starkeep update --platform" and "starkeep cloud bootstrap-update --apply"
+  And the output warns that the cloud data server and Drive wait for the change, and names "starkeep update --platform --cloud --bootstrap" and "starkeep cloud bootstrap-update --apply"
   And the cloud data server and Drive keep running what they ran
   And the update goes on to the apps
 ```
 
 - **Coverage:** `packages/cli/__tests__/update-platform.test.ts` › "only previews the bootstrap change in an update of everything, and leaves the cloud redeploys for the owner (CLOUD-SETUP-170)" and "goes on to the cloud in an update of everything when the bootstrap stack has no change" (unit). The bootstrap step is a stand-in, and no test runs the whole command.
-- **Notes:** a change to the bootstrap stack can change IAM, so only `starkeep update --platform`, after its question, applies one. The stack's change may grant what the new cloud data server needs, so the redeploys wait. A stack with no change lets the update go on to the cloud data server and Drive.
+- **Notes:** a change to the bootstrap stack can change IAM, so only an update that names "--bootstrap", after its question, applies one. "--yes" answers that question but never adds the bootstrap stack. "--all" leaves the bootstrap stack out for the same reason. The stack's change may grant what the new cloud data server needs, so the redeploys wait. A stack with no change lets the update go on to the cloud data server and Drive.
+
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [CLOUD-SETUP-172] A cloud operator updates the bootstrap stack alone
+  Given the bootstrap stack differs from this checkout's template
+  When the cloud operator runs "starkeep update --bootstrap"
+  Then the command previews the bootstrap stack's update and asks "Apply this change set to <prefix>-bootstrap? [y/N]"
+  And after a yes, the bootstrap stack matches the checkout's template
+  And the checkout, the cloud data server and Drive stay as they were
+```
+
+- **Notes:** the bootstrap stack exists only in the cloud, so "--bootstrap" updates it without "--cloud".
 
 ```gherkin
 @cloud
@@ -1192,7 +1218,7 @@ Scenario: [CLOUD-SETUP-170] A cloud operator's update of everything previews a b
 Scenario: [CLOUD-SETUP-164] A cloud operator cannot redeploy a cloud data server that runs commits the checkout lacks, and nothing changes
   Given the cloud data server was last deployed from a feature branch
   And this checkout is on a branch that lacks the feature branch's commits
-  When the cloud operator redeploys the cloud data server, with "starkeep update --platform" or from admin-web's cloud setup
+  When the cloud operator redeploys the cloud data server, with "starkeep update --platform --cloud" or from admin-web's cloud setup
   Then the deploy stops with "The cloud data server runs <count> commit(s) that this checkout lacks:" and lists each commit's short id and subject
   And the message says "Deploying this checkout would remove them." and names "--force"
   And the cloud operator finds the cloud unchanged, still running the feature branch's code
@@ -1206,7 +1232,7 @@ Scenario: [CLOUD-SETUP-164] A cloud operator cannot redeploy a cloud data server
 @intent:confirmed @coverage:partial
 Scenario: [CLOUD-SETUP-165] A cloud operator who passes --force redeploys anyway and is warned that the cloud's commits go
   Given the cloud data server runs commits this checkout lacks
-  When the cloud operator runs "starkeep update --platform --force"
+  When the cloud operator runs "starkeep update --platform --cloud --force"
   Then the output says "Warning: the cloud runs changes this checkout lacks, and this deploy removes them (forced)."
   And "starkeep cloud status" then shows the cloud data server as current
 ```
@@ -1240,16 +1266,17 @@ Scenario: [CLOUD-SETUP-167] A cloud operator finds each cloud data server deploy
 
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:none
-Scenario: [CLOUD-SETUP-168] A cloud operator who undoes a platform update is told the cloud keeps the newer platform
-  Given the last "starkeep update" pulled the platform checkout and redeployed the cloud data server
+@intent:unclear @coverage:none
+Scenario: [CLOUD-SETUP-168] A cloud operator who undoes a platform update is told how to return the cloud too
+  Given the last "starkeep update --platform --cloud" pulled the platform checkout and redeployed the cloud data server
   When the cloud operator runs "starkeep update --undo"
   Then the output says the platform checkout went back too and to run "pnpm install" in it
   And the output says the bootstrap stack and the cloud data server keep running the newer platform
-  And the output names "starkeep update --platform --no-fetch --force" to redeploy the older one
+  And the output names "starkeep update --undo --cloud --force" to redeploy the older cloud data server and Drive
 ```
 
 - **Coverage:** No test undoes a platform update.
+- **Intent:** "--no-fetch" used to redeploy the checkout as it is. With "--no-fetch" gone, "--cloud" on the undo itself returns the cloud, and "--force" is needed because the cloud then runs commits the checkout no longer holds. The bootstrap stack keeps the newer template either way.
 
 ## Updating the bootstrap stack
 

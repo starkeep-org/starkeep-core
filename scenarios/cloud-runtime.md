@@ -127,7 +127,7 @@ Scenario: [CLOUD-RUN-072] A cloud operator whose terminal holds no AWS credentia
 Scenario: [CLOUD-RUN-073] A cloud operator is told what to do about a cloud that is behind, or one that runs commits this checkout lacks
   Given the cloud operator is signed in as the admin
   When the cloud data server is behind this checkout and the cloud operator runs "starkeep cloud status"
-  Then the output ends with "Run `starkeep update --platform` to redeploy the cloud data server and Drive."
+  Then the output ends with "Run `starkeep update --platform --cloud` to redeploy the cloud data server and Drive."
   When the cloud data server instead runs commits this checkout lacks
   Then the output ends with "The cloud runs commits this checkout lacks. Check out the branch the cloud runs before you redeploy."
 ```

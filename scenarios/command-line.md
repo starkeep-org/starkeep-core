@@ -225,6 +225,32 @@ Scenario: [CLI-032] A local operator's script that runs setup without a terminal
 
 - **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "stops with status 3 at the link question without a terminal, and names the flags" (integration, local).
 
+```gherkin
+@local
+@intent:confirmed
+Scenario: [CLI-033] A local operator links the command without running the rest of setup
+  Given "~/.local/bin" is on the local operator's PATH
+  And "~/.local/bin/starkeep" does not exist
+  When the local operator runs "pnpm starkeep link" in a checkout, in a terminal
+  Then the command asks "Link ~/.local/bin/starkeep, so `starkeep` works from any folder? [y/N]"
+  When the local operator answers yes
+  Then the output says "Linked ~/.local/bin/starkeep → <checkout>/scripts/starkeep.mjs."
+  And "starkeep status" then works from any folder
+  And no service starts or stops
+```
+
+- **Notes:** the link step follows the same rules as setup's: CLI-012 names the PATH line, CLI-013 keeps a file of the local operator's own, and CLI-014 asks before it repoints a link at another checkout. Without a terminal, "--yes" approves the link, and a run without it stops with status 3.
+
+```gherkin
+@local
+@intent:confirmed
+Scenario: [CLI-034] A local operator switches the command between checkouts by linking from the one they want
+  Given "~/.local/bin/starkeep" links to the wrapper of one Starkeep checkout
+  When the local operator runs "pnpm starkeep link --yes" in a second checkout
+  Then the output says "Linked ~/.local/bin/starkeep → <second checkout>/scripts/starkeep.mjs."
+  And "starkeep" in any folder then runs the second checkout's code
+```
+
 ## Folders and paths
 
 ```gherkin
@@ -426,7 +452,7 @@ Scenario: [CLI-029] A cloud operator sees the cloud's drift among the doctor's c
   And the bootstrap stack differs from this checkout's template, and the cloud data server is behind this checkout
   When the cloud operator runs "starkeep doctor"
   Then the bootstrap stack's line says "warn" with the fix "starkeep cloud bootstrap-update"
-  And the cloud data server's line says "warn" with the fix "starkeep update --platform"
+  And the cloud data server's line says "warn" with the fix "starkeep update --platform --cloud"
   And the admin session's idle time is unchanged
   And without an admin session, the admin session's line says "not signed in, so the cloud data server and Drive checks are skipped" with the fix "starkeep login --admin"
   And without an admin session, the AWS credentials and bootstrap stack lines still appear, and no browser opens

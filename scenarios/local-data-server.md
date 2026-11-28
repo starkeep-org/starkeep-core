@@ -399,21 +399,22 @@ Scenario: [LDS-115] A local operator opens admin-web from the terminal
 @intent:confirmed @coverage:partial
 Scenario: [LDS-122] A local operator whose platform update pulled new code finds the data server and Drive running again on it
   Given the data server and Drive run, and the platform checkout's upstream holds new commits
-  When the local operator runs "starkeep update --platform --local"
+  When the local operator runs "starkeep update --platform"
   Then the output says "Stopping drive…" and "Stopping data-server…", then that each started again
   And the local operator finds the data server and Drive running the new code
+  And the cloud's data server and Drive stay as they were, and no sign-in page opens
   And a platform update that pulled nothing restarts neither
 ```
 
 - **Coverage:** `packages/cli/__tests__/update-platform.test.ts` › "applyPlatform restarts the data server and Drive that were running, once the checkout moved", "restarts nothing when the checkout did not move", and "leaves the cloud alone under --local" (unit). The services are stand-ins, so no test checks the output or the code the services run.
-- **Notes:** admin-web may run under the local operator's own watcher, so the update leaves it running and says "admin-web keeps the old code until it restarts."
+- **Notes:** admin-web may run under the local operator's own watcher, so the update leaves it running and says "admin-web keeps the old code until it restarts." "starkeep update --platform --local" does the same, and "--cloud" adds the cloud (CLOUD-SETUP-159).
 
 ```gherkin
 @local
 @intent:confirmed @coverage:none
 Scenario: [LDS-127] A local operator who updates everything gets the platform first, then every app
   Given the platform checkout's upstream and "dice"'s repository both hold new commits
-  When the local operator runs "starkeep update"
+  When the local operator runs "starkeep update --all"
   Then the output says "Pulled <checkout>: <old commit> → <new commit>." and "Installing the new platform code, then continuing the update with it…"
   And the data server and Drive restart on the new code
   And the output then pulls "dice"'s repository and ends with "Updated dice."
@@ -427,15 +428,15 @@ Scenario: [LDS-127] A local operator who updates everything gets the platform fi
 @intent:confirmed @coverage:none
 Scenario: [LDS-128] A local operator whose platform checkout holds uncommitted changes updates nothing, and is told how to update only the apps
   Given the platform checkout holds uncommitted changes to tracked files
-  When the local operator runs "starkeep update"
+  When the local operator runs "starkeep update --all"
   Then the output says "<checkout> has uncommitted changes to tracked files:", lists the files, and says "Commit or stash them, then run the update again."
-  And the output says "To update only the apps, name them: `starkeep update <app>...`."
+  And the output says "To update only the apps, run `starkeep update --apps`."
   And no repository moves, and no app updates
   And the command exits with status 1
 ```
 
 - **Coverage:** No test runs the update against a platform checkout with changes.
-- **Notes:** a developer's checkout often holds changes. "starkeep update dice" updates the app and leaves the platform alone.
+- **Notes:** a developer's checkout often holds changes. "starkeep update --apps" and "starkeep update dice" update apps and leave the platform alone.
 
 ```gherkin
 @local
