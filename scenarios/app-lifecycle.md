@@ -1919,6 +1919,21 @@ Scenario: [APP-LIFE-278] A local operator whose local-only update leaves an app'
 - **Intent:** a local operator can pass "--local" in the belief that the cloud already runs the new code. The warning catches that mistake. The warning reads the cloud only through a session that is already open, so a local-only update never signs in.
 
 ```gherkin
+@local @cloud
+@intent:confirmed @coverage:full
+Scenario: [APP-LIFE-281] A local operator whose local-only return leaves an app's cloud install on other code is told how to return the cloud too
+  Given "dice" is installed on this computer and in the cloud, and both run the newest commit
+  And the local operator holds an open admin session on this computer
+  When the local operator runs "starkeep update dice --local --to <older commit>"
+  Then the folder holds the older commit
+  And the output warns "dice runs other code in the cloud than this folder now holds. To move the cloud there too, run `starkeep update dice --cloud --to <older commit>`."
+  And the cloud keeps running what it ran
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "warns after a local-only return that the cloud runs other code, and names the cloud's own return (APP-LIFE-281)" (integration, local, with a stand-in for the cloud read).
+- **Notes:** after a return, the cloud may run newer code than this computer, which re-sends rows without stopping uploads (findings-app-table-version-skew-2026-11-13). The warning of APP-LIFE-278 would name the wrong risk, and its `starkeep update dice --cloud` would pull the folder forward again.
+
+```gherkin
 @cloud
 @intent:confirmed @coverage:full
 Scenario: [APP-LIFE-257] A cloud operator whose cloud install already runs the folder's code is spared a redeploy

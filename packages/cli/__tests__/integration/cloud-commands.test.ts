@@ -380,6 +380,22 @@ describe("update with a cloud install", () => {
     expect(quiet.err).not.toContain("runs older code in the cloud");
   });
 
+  it("warns after a local-only return that the cloud runs other code, and names the cloud's own return (APP-LIFE-281)", async () => {
+    const older = dice.head();
+    dice.publish({ version: "v8" });
+    expect((await quietly(["update", "dice", "--local", "--yes"])).code).toBe(0);
+    cloud.apps = [cloudRow("dice", { behind: true })];
+    const short = older.slice(0, 8);
+    const run = await quietly(["update", "dice", "--local", "--yes", "--to", short]);
+    expect(run.code, run.err).toBe(0);
+    expect(dice.head()).toBe(older);
+    expect(run.err).toContain(
+      `dice runs other code in the cloud than this folder now holds. To move the cloud there too, run \`starkeep update dice --cloud --to ${short}\`.`,
+    );
+    expect(run.err).not.toContain("runs older code in the cloud");
+    expect(cloud.runs).toHaveLength(0);
+  });
+
   it("returns an app to an older commit in the cloud without --force, naming the commits the guard may drop (APP-LIFE-242)", async () => {
     const newer = dice.head();
     dice.publish({ version: "v7" });
