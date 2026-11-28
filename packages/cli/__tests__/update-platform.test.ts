@@ -19,7 +19,14 @@ const state = vi.hoisted(() => ({
   bootstrap: "no-changes" as string | Error,
   bootstrapApply: null as boolean | null,
   cloud: null as unknown,
+  /** A repository that stands in for the platform checkout, or null for the real one. */
+  repoRoot: null as string | null,
 }));
+
+vi.mock("@starkeep/operator/repo-root", async (original) => {
+  const real = await original<typeof import("@starkeep/operator/repo-root")>();
+  return { ...real, repoRoot: () => state.repoRoot ?? real.repoRoot() };
+});
 
 vi.mock("../src/cloud", async (original) => ({
   ...(await original<typeof import("../src/cloud")>()),
@@ -87,6 +94,7 @@ beforeEach(() => {
   state.started = [];
   state.bootstrap = "no-changes";
   state.bootstrapApply = null;
+  state.repoRoot = null;
   state.cloud = {
     platform: { kind: "behind", record: RECORD, cloudLacks: [{ commit: "def", subject: "s" }] },
     drive: true,
@@ -392,12 +400,22 @@ describe("applyPlatform", () => {
   });
 
   it("after --to, redeploys without --force over commits the branch held, and still refuses others (CLOUD-SETUP-168, CLOUD-SETUP-164)", async () => {
-    // The checkout's own commits: HEAD is the commit before the move, and
-    // the cloud runs it.
+    // A repository of its own stands in for the checkout, so the test needs
+    // no history from the checkout it runs in. HEAD is the commit before the
+    // move, and the cloud runs it.
     const { execFileSync } = await import("node:child_process");
-    const { repoRoot } = await import("@starkeep/operator/repo-root");
+    const repo = mkdtempSync(join(tmpdir(), "cli-update-platform-repo-"));
     const git = (...args: string[]) =>
-      execFileSync("git", ["-C", repoRoot(), ...args], { encoding: "utf8" }).trim();
+      execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "Test");
+    for (const n of [1, 2, 3, 4]) {
+      writeFileSync(join(repo, "platform.txt"), `${n}\n`);
+      git("add", "platform.txt");
+      git("commit", "-q", "-m", `commit ${n}`);
+    }
+    state.repoRoot = repo;
     const head = git("rev-parse", "HEAD");
     const older = git("rev-parse", "HEAD~3");
     state.cloud = {
