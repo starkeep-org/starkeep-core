@@ -10,7 +10,9 @@
 # runs `starkeep setup` in the checkout with every other argument passed
 # through. Setup checks Node and pnpm, installs the workspace and starts the
 # local services. When the pull brought new commits, setup restarts the data
-# server and Drive that run, so they run the new code.
+# server and Drive that run, so they run the new code. A run that stops before
+# the restart leaves it pending, so the next run or `starkeep update
+# --platform --local` restarts them.
 #
 # Under `curl | sh`, standard input is the download, so setup reads its
 # answers from the terminal (/dev/tty). Without a terminal, setup needs --yes.
@@ -68,7 +70,14 @@ if [ -d "$DIR/.git" ]; then
   BEFORE=$(git -C "$DIR" rev-parse HEAD)
   git -C "$DIR" pull --ff-only ||
     fail "Could not update $DIR with git pull --ff-only. Commit or stash your changes there, then run this again."
-  [ "$(git -C "$DIR" rev-parse HEAD)" = "$BEFORE" ] || PULLED="--after-platform-pull"
+  if [ "$(git -C "$DIR" rev-parse HEAD)" != "$BEFORE" ]; then
+    PULLED="--after-platform-pull"
+    # The marker `starkeep update --platform` leaves, so a run that stops
+    # before setup restarts the services gets the restart on the next run.
+    MARKER_DIR="${STARKEEP_DIR:-$HOME/.starkeep}"
+    mkdir -p "$MARKER_DIR"
+    (umask 077 && date -u +%Y-%m-%dT%H:%M:%SZ >"$MARKER_DIR/platform-restart-pending")
+  fi
 elif [ -e "$DIR" ] && [ -n "$(ls -A "$DIR" 2>/dev/null)" ]; then
   fail "$DIR exists and is not a Starkeep checkout. Move it away, or pick another folder with --dir."
 else

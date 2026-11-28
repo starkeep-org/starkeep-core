@@ -138,6 +138,26 @@ describe("setup again after the install line", () => {
       rmSync(join(dataDir, "pids", "admin-web.pid"), { force: true });
     }
   });
+
+  it("restarts the running services that a stopped install line left pending (CLI-039)", async () => {
+    const before = [await pidOf("local-data-server"), await pidOf("drive")];
+    const marker = join(dataDir, "platform-restart-pending");
+    writeFileSync(marker, "2026-11-28T00:00:00Z\n");
+    const run = starkeep(["setup", "--local", "--yes", "--no-link", "--no-install"]);
+    expect(run.code, run.err).toBe(0);
+    const stopping = run.out.indexOf("Stopping data-server…");
+    expect(stopping).toBeGreaterThanOrEqual(0);
+    expect(run.out.indexOf("Stopping drive…")).toBeGreaterThanOrEqual(0);
+    expect(run.out.slice(stopping)).toMatch(/Started data-server on http:\/\/localhost:\d+\./);
+    expect(run.out.slice(stopping)).toMatch(/Started drive on http:\/\/localhost:\d+\./);
+    expect(run.out).toContain("Starkeep runs on this computer.");
+    expect(existsSync(marker)).toBe(false);
+    const after = [await pidOf("local-data-server"), await pidOf("drive")];
+    expect(after[0]).toBeDefined();
+    expect(after[1]).toBeDefined();
+    expect(after[0]).not.toBe(before[0]);
+    expect(after[1]).not.toBe(before[1]);
+  });
 });
 
 describe("the ~/.local/bin link", () => {

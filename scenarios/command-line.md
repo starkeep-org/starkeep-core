@@ -140,6 +140,27 @@ Scenario: [CLI-038] A local operator who names a git repository other than Stark
 
 ```gherkin
 @local
+@intent:confirmed @coverage:full
+Scenario Outline: [CLI-039] A local operator whose install line stopped after the pull gets the restart on the next run
+  Given the data server and Drive run
+  And the checkout's branch has newer commits upstream
+  And the local operator ran the install line, which pulled the newer commits and then stopped because <interruption>
+  When the local operator fixes the cause and runs the install line again
+  Then the output says "Stopping data-server…", then "Started data-server on http://localhost:<port>."
+  And the output says the same for drive
+  And the output ends with "Starkeep runs on this computer."
+
+  Examples:
+    | interruption                                    |
+    | pnpm install failed                             |
+    | setup stopped before it restarted the services  |
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/install-script.test.ts` › "leaves the restart pending when setup stops after the pull brought new commits (CLI-039)" (integration, local). A stand-in node that fails stands in for both interruptions, since the script hands off to node before `pnpm install` runs. `packages/cli/__tests__/integration/local-scenarios.test.ts` › "restarts the running services that a stopped install line left pending (CLI-039)" (integration, local) checks the next setup.
+- **Notes:** the install line marks the restart pending in `$STARKEEP_DIR` (by default `~/.starkeep`) as soon as the pull brings commits, the way `starkeep update --platform` does. A `STARKEEP_DIR` set only in the checkout's `.env` is not seen by the script.
+
+```gherkin
+@local
 @intent:confirmed @coverage:none
 Scenario: [CLI-006] A local operator runs the command from a checkout before any install, and the command installs its dependencies first
   Given the local operator cloned starkeep-core and never ran "pnpm install"
