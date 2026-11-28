@@ -774,16 +774,17 @@ function argvOf(args: ParsedArgs): string[] {
 }
 
 /**
- * The platform's part: pull or move the checkout, and continue in a new
- * process when it moved; then apply the platform on this process's code.
- * Returns "continued" when the new process ran the rest of the update.
- */
-/**
  * Set by `scripts/starkeep.mjs` when the checkout's commit or lockfile
  * changed since the last install, such as after a `git pull` by hand.
  */
 const INSTALL_STALE_ENV = "STARKEEP_INSTALL_STALE";
 
+/**
+ * The platform's part: pull or move the checkout, and continue in a new
+ * process when it moved or its install is stale; then apply the platform on
+ * this process's code. Returns "continued" when the new process ran the rest
+ * of the update.
+ */
 async function updatePlatform(
   io: Io,
   args: ParsedArgs,
