@@ -713,7 +713,8 @@ export function buildTempInstallCloudDataServerPolicy(
         // (Part A/B of the CloudFront plan). The CDS Pulumi program creates a
         // distribution, an S3-origin Origin Access Control, a shared-files
         // cache policy, an RSA public key + key group, and the
-        // signed-out-redirect viewer-request function; it also *reads* the
+        // signed-out-redirect and shared-file-path viewer-request functions;
+        // it also *reads* the
         // AWS-managed cache/origin-request policies by name (CachingOptimized,
         // CachingDisabled, AllViewerExceptHostHeader) via getCachePolicy /
         // getOriginRequestPolicy, which issue List*/Get* calls. CloudFront is
@@ -749,8 +750,8 @@ export function buildTempInstallCloudDataServerPolicy(
           // URL-signing public key + key group.
           "cloudfront:*PublicKey",
           "cloudfront:*KeyGroup",
-          // The signed-out-redirect viewer-request function on the default
-          // behavior: Create, Describe (the ETag that update and delete both
+          // The viewer-request functions (signed-out-redirect on the default
+          // behavior, shared-file-path on shared/*): Create, Describe (the ETag that update and delete both
           // require), Update, Publish (the resource sets publish: true),
           // Delete, and Test, which runs a function and changes nothing.
           "cloudfront:*Function",
