@@ -38,6 +38,9 @@ beforeAll(async () => {
   process.env.STACK_PREFIX = "teststack";
   process.env.AWS_REGION = "us-east-1";
   process.env.CLOUDFRONT_SIGNING_PARAM = CF_SIGNING_PARAM;
+  // No config cache, so every signing reads SSM and a test can tell from the
+  // mock's calls whether a refusal came before the read.
+  process.env.HMAC_CACHE_TTL_MS = "0";
   vi.spyOn(console, "warn").mockImplementation(() => {});
   const mod = await import("../src/api-handler.js");
   signSharedCloudFrontUrl = mod.signSharedCloudFrontUrl;
