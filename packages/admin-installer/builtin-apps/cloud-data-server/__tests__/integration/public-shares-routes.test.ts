@@ -370,7 +370,7 @@ describe("a visitor of a public share", () => {
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ category: "image", width: 2560, height: 1920 });
     expect(items[0]!.sizes.map((s) => s.longEdge)).toEqual([2560]);
-    expect(items[0]!.sizes[0]!.url).toContain(`shared/${A}/image/bb/${STAND_IN_HASH}?`);
+    expect(items[0]!.sizes[0]!.url).toContain(`shared/${A}/image/${STAND_IN_HASH}?`);
 
     // No original key, hash or record id anywhere in the answer.
     for (const secret of [ORIGINAL_HASH, original, standIn, "beach"]) {
@@ -666,7 +666,7 @@ describe("a record share", () => {
     const file = await visitFile(created.linkToken);
     expect(file.status, file.raw).toBe(302);
     const location = new URL(file.headers["Location"]!);
-    expect(location.pathname).toBe(`/${ORIGINAL_KEY}`);
+    expect(location.pathname).toBe(`/shared/${A}/image/${ORIGINAL_HASH}`);
     expect(location.searchParams.get("response-content-type")).toBe("image/jpeg");
     expect(location.searchParams.get("response-content-disposition")).toMatch(
       /^inline; filename="Beach\.jpg"/,
@@ -727,7 +727,7 @@ describe("a record share", () => {
     const file = await visitFile(created.linkToken);
     expect(file.status, file.raw).toBe(302);
     const location = new URL(file.headers["Location"]!);
-    expect(location.pathname).toBe(`/${PDF_KEY}`);
+    expect(location.pathname).toBe(`/shared/${A}/document/${PDF_HASH}`);
     expect(location.searchParams.get("response-content-type")).toBe("application/pdf");
     expect(location.searchParams.get("response-content-disposition")).toMatch(
       /^inline; filename="Trip notes\.pdf"/,

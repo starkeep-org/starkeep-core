@@ -7,9 +7,11 @@ import {
   contentHashFromDataRecordObjectKey,
   LOCAL_USER_SEGMENT,
   rebindObjectKey,
+  shardlessUrlPathFromDataRecordObjectKey,
   sharedObjectPrefix,
   userIdFromObjectKey,
 } from "../src/storage/object-keys.js";
+import { CATEGORY_IDS } from "../src/types/core-types.js";
 
 const USER = "6c1e0a7e-1111-4222-8333-944455556666";
 const hash = "abcd1234".padEnd(64, "0");
@@ -42,6 +44,33 @@ describe("contentHashFromDataRecordObjectKey", () => {
     expect(
       contentHashFromDataRecordObjectKey(appSyncableObjectKey("photos", USER, "covers/a.json")),
     ).toBeNull();
+  });
+});
+
+describe("shardlessUrlPathFromDataRecordObjectKey", () => {
+  it("drops the shard from a key built by dataRecordObjectKey, for every category", () => {
+    for (const category of CATEGORY_IDS) {
+      const key = dataRecordObjectKey(USER, `${category}/x`, hash);
+      expect(shardlessUrlPathFromDataRecordObjectKey(key)).toBe(
+        `shared/${USER}/${category}/${hash}`,
+      );
+    }
+  });
+
+  // The path this returns is what a CloudFront signature covers. A key it
+  // accepted wrongly would be signed as a URL the edge rewrites to some other
+  // object, so it accepts only the shape dataRecordObjectKey builds.
+  it.each([
+    ["a shard that disagrees with the hash", `shared/${USER}/image/zz/${hash}`],
+    ["a category that isn't one of ours", `shared/${USER}/IMAGE/ab/${hash}`],
+    ["an unknown category", `shared/${USER}/secrets/ab/${hash}`],
+    ["an app-syncable key", appSyncableObjectKey("photos", USER, `ab/${hash}`)],
+    ["a key that is already shard-less", `shared/${USER}/image/${hash}`],
+    ["a hash that isn't 64 hex chars", `shared/${USER}/image/ab/abc123`],
+    ["a traversal segment", `shared/${USER}/../ab/${hash}`],
+    ["empty", ""],
+  ])("returns null for %s", (_label, key) => {
+    expect(shardlessUrlPathFromDataRecordObjectKey(key)).toBeNull();
   });
 });
 

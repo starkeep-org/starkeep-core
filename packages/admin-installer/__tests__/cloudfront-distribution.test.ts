@@ -27,6 +27,7 @@ import { join } from "node:path";
 import * as pulumi from "@pulumi/pulumi";
 import { buildCloudDataServerProgram } from "../src/builtin-programs/cloud-data-server-program";
 import type { CloudDataServerProgramContext } from "../src/builtin-programs/cloud-data-server-program";
+import { SHARED_FILE_PATH_FUNCTION_CODE } from "../src/builtin-programs/shared-file-path-function";
 
 interface CreatedResource {
   type: string;
@@ -272,6 +273,34 @@ describe("shared/* — Part B signed shared bytes", () => {
     // Headers/cookies in the cache key would fragment it the same way.
     expect(params.headersConfig.headerBehavior).toBe("none");
     expect(params.cookiesConfig.cookieBehavior).toBe("none");
+  });
+
+  it("runs the shard-inserting function on viewer request, and nothing else", () => {
+    // CloudFront checks the signature against the viewer's URI before a
+    // viewer-request function runs, so the rewrite cannot widen what a
+    // signature reaches. Any other stage would need a new argument (STA-118).
+    const behavior = behaviorFor("shared/*") as CacheBehavior & {
+      functionAssociations?: Array<{ eventType: string; functionArn: string }>;
+    };
+    const fn = created.find(
+      (r) => r.type.endsWith("cloudfront/function:Function") && r.name === "shared-file-path",
+    );
+    expect(fn?.inputs.code).toBe(SHARED_FILE_PATH_FUNCTION_CODE);
+    expect(behavior.functionAssociations).toEqual([
+      { eventType: "viewer-request", functionArn: "arn:fake:shared-file-path" },
+    ]);
+  });
+
+  it("is the only behavior that runs the shard-inserting function", () => {
+    const others = [defaultBehavior, ...orderedBehaviors].filter(
+      (b) => b.pathPattern !== "shared/*",
+    ) as Array<CacheBehavior & { functionAssociations?: Array<{ functionArn: string }> }>;
+    for (const b of others) {
+      expect(
+        (b.functionAssociations ?? []).map((a) => a.functionArn),
+        b.pathPattern ?? "default",
+      ).not.toContain("arn:fake:shared-file-path");
+    }
   });
 
   it("is the ONLY path that routes to the S3 files origin", () => {

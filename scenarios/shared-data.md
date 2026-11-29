@@ -1390,6 +1390,24 @@ Scenario: [SHARED-100] An app's page cannot load a tampered cloud file URL or re
 
 - **Coverage:** `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) Part B: shared bytes via CloudFront signed URL — edge hit, tamper rejected, apps/\* isolated" (tier-3, cloud).
 
+```gherkin
+@cloud
+@intent:confirmed @coverage:partial
+Scenario Outline: [SHARED-211] A viewer with an ad blocker sees every photo in the cloud, whatever its stored name
+  Given a member's cloud holds a photo whose stored name starts with "ad"
+  And a viewer's browser runs an ad blocker with the common filter lists
+  When the viewer opens the photo <where>
+  Then the viewer sees the photo
+
+  Examples:
+    | where                                   |
+    | in Photos in the cloud, signed in       |
+    | through a public link the member shared |
+```
+
+- **Coverage:** `cloudfront-signing.test.ts` › "signSharedCloudFrontUrl — no shard in the URL signs a path with no shard segment for all 256 shards" (unit) and `public-share-signing.test.ts` (unit) check that no file URL carries the stored name's two-character folder. `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) Part B: shared bytes via CloudFront signed URL — edge hit, tamper rejected, apps/\* isolated" (tier-3, cloud) loads such a URL's bytes. No test runs a browser with an ad blocker.
+- **Notes:** a stored name groups files into folders by its first two characters, and ad blockers block a folder named `ad`, so about one photo in 256 failed to load before STA-118.
+
 ### Range serving
 
 ```gherkin

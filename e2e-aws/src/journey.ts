@@ -47,6 +47,7 @@ import { cloudDataServerBundleSha256Base64, createDsqlRegistry } from "@starkeep
 import { LambdaClient, GetFunctionConfigurationCommand } from "@aws-sdk/client-lambda";
 import { S3Client, GetObjectTaggingCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
+import { getSignedUrl as getCloudFrontSignedUrl } from "@aws-sdk/cloudfront-signer";
 import {
   compareHLC,
   deserializeHLC,
@@ -2091,15 +2092,51 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         const { url } = (await urlRes.json()) as { url: string };
         const signed = new URL(url);
         expect(signed.host).toBe(new URL(base).host); // distribution domain, not S3
-        expect(signed.pathname.startsWith("/shared/")).toBe(true);
+        // STA-118: the URL leaves out the key's shard, so an ad blocker never
+        // sees a segment like `/ad/`. The shared-file-path function inserts it.
+        const shardless = signed.pathname.match(/^\/shared\/([^/]+)\/([a-z0-9]+)\/([0-9a-f]{64})$/);
+        expect(shardless, `not a shard-less shared path: ${signed.pathname}`).toBeTruthy();
         const signature = signed.searchParams.get("Signature");
         expect(signature).toBeTruthy();
         expect(signed.searchParams.get("Key-Pair-Id")).toBeTruthy();
 
-        // Bytes round-trip through the edge and match what was uploaded.
+        // Bytes round-trip through the edge and match what was uploaded, so the
+        // function mapped the URL to the right key.
         const first = await fetchWhenReady(url);
         expect(first.status).toBe(200);
         expect(Buffer.from(await first.arrayBuffer()).equals(sharedFileBytes)).toBe(true);
+
+        // A URL signed for the full key, as every URL was before STA-118,
+        // still loads: the function passes the five-segment form through.
+        // Signed here with the deployment's own key, as the data server does.
+        const [, userSegment, category, hash] = shardless!;
+        const fullKeyPath = `/shared/${userSegment}/${category}/${hash!.slice(0, 2)}/${hash}`;
+        const signing = JSON.parse(
+          (
+            await new SSMClient({ region: REGION }).send(
+              new GetParameterCommand({
+                Name: `/${STACK_PREFIX}/app-creds/_cloudfront-signing`,
+                WithDecryption: true,
+              }),
+            )
+          ).Parameter!.Value!,
+        ) as { keyPairId: string; privateKey: string };
+        const fullKeyUrl = getCloudFrontSignedUrl({
+          url: `${signed.origin}${fullKeyPath}`,
+          keyPairId: signing.keyPairId,
+          privateKey: signing.privateKey,
+          dateLessThan: new Date(Date.now() + 300_000).toISOString(),
+        });
+        const old = await fetchWhenReady(fullKeyUrl);
+        expect(old.status).toBe(200);
+        expect(Buffer.from(await old.arrayBuffer()).equals(sharedFileBytes)).toBe(true);
+
+        // A signature covers the exact path the viewer asks for, not the key
+        // the function maps it to. The shard-less URL's signature on the
+        // full-key path is refused.
+        const crossed = new URL(url);
+        crossed.pathname = fullKeyPath;
+        expect((await fetch(crossed.toString())).status).toBe(403);
 
         // Edge hit — specifically on a FRESHLY SIGNED url, not a re-fetch of the
         // same one. This is the property that makes Part B deliver anything: the
