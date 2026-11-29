@@ -10,6 +10,8 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inject } from "vitest";
+import { PORT_BANDS } from "./global-setup";
 
 export const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const WRAPPER = join(CHECKOUT, "scripts", "starkeep.mjs");
@@ -20,10 +22,16 @@ export const dataDir = join(root, "dot-starkeep");
 mkdirSync(dataDir);
 
 /**
- * A port in a band of its own per run, so parallel suites rarely collide. The
+ * A band of 50 ports for this suite. Suites that run at the same time hold
+ * different pool ids, so they never share a band. The run's random offset
+ * keeps runs in other checkouts on this machine apart, though not always. The
  * bands end below 32768, where Linux starts handing out ephemeral ports.
  */
-const base = 21_000 + Math.floor(Math.random() * 230) * 50;
+const poolId = Number(process.env.VITEST_POOL_ID);
+if (!Number.isInteger(poolId)) {
+  throw new Error("The CLI integration harness needs VITEST_POOL_ID; run it under Vitest.");
+}
+const base = 21_000 + ((inject("portBandOffset") + poolId) % PORT_BANDS) * 50;
 process.env.STARKEEP_DIR = dataDir;
 process.env.STARKEEP_PORT = String(base);
 process.env.STARKEEP_DRIVE_PORT = String(base + 1);
