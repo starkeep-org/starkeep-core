@@ -25,6 +25,7 @@
 import { createHmac } from "node:crypto";
 import * as aws from "@pulumi/aws";
 import { appAssetsBucketName } from "../static-assets";
+import { SHARED_FILE_PATH_FUNCTION_CODE } from "./shared-file-path-function";
 import * as pulumi from "@pulumi/pulumi";
 import * as tls from "@pulumi/tls";
 import {
@@ -1413,6 +1414,21 @@ export function buildCloudDataServerProgram(
 }`,
     });
 
+    // Viewer-request shard insertion for shared file URLs. Signed URLs leave
+    // out the key's shard so ad blockers never see a `/ad/` segment (STA-118).
+    // The security argument lives beside the source in
+    // shared-file-path-function.ts. The `shared/*` behavior is the only one
+    // that runs this function. Teardown deletes it by name, so the name must
+    // stay in step with SHARED_PATH_FN_NAME in
+    // scripts/teardown-cloud-data-server.sh.
+    const sharedFilePath = new aws.cloudfront.Function("shared-file-path", {
+      name: `${ctx.stackPrefix}-shared-file-path`,
+      runtime: "cloudfront-js-2.0",
+      comment: "Inserts the key's shard into a shard-less shared file URL.",
+      publish: true,
+      code: SHARED_FILE_PATH_FUNCTION_CODE,
+    });
+
     // API Gateway execute-api origin domain (apiEndpoint minus the scheme).
     const gatewayOriginDomain = api.apiEndpoint.apply((ep) => ep.replace(/^https?:\/\//, ""));
     const gatewayOriginId = "api-gateway";
@@ -1667,9 +1683,10 @@ export function buildCloudDataServerProgram(
         {
           // Part B: content-addressed shared file bytes. Served from S3,
           // require CloudFront-signed requests from the key group, path-keyed
-          // caching. `shared/*` matches the confirmed key layout
-          // shared/<category>/<shard>/<hash> and never collides with the
-          // gateway routes (which live under /apps/*).
+          // caching. Viewers ask for shared/<userId>/<category>/<hash>, and
+          // the shared-file-path function inserts the shard of the key
+          // shared/<userId>/<category>/<shard>/<hash>. `shared/*` never
+          // collides with the gateway routes (which live under /apps/*).
           pathPattern: "shared/*",
           targetOriginId: filesOriginId,
           viewerProtocolPolicy: "redirect-to-https",
@@ -1678,6 +1695,7 @@ export function buildCloudDataServerProgram(
           cachePolicyId: sharedFilesCachePolicy.id,
           trustedKeyGroups: [keyGroup.id],
           compress: true,
+          functionAssociations: [{ eventType: "viewer-request", functionArn: sharedFilePath.arn }],
         },
         {
           // Public-share items pages. Anonymous by design: no trusted key

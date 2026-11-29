@@ -32,7 +32,7 @@
 //
 // See `~/projects/starkeep/plan-multi-user-roles-2026-10-16.md`, step 4.5.
 
-import { typeCategory } from "../types/core-types.js";
+import { isCategoryId, typeCategory } from "../types/core-types.js";
 
 /**
  * The user segment of a library that no cloud has bound to a user yet. The
@@ -82,6 +82,31 @@ export function contentHashFromDataRecordObjectKey(key: string): string | null {
   if (!/^[a-f0-9]{64}$/.test(hash)) return null;
   if (shard !== hash.slice(0, 2)) return null;
   return hash;
+}
+
+/**
+ * The URL path that names a data record blob without its shard:
+ * `shared/<userId>/<category>/<hash>`, or null for any key that
+ * {@link contentHashFromDataRecordObjectKey} rejects or whose category is not
+ * one of ours.
+ *
+ * Browsers fetch shared bytes from CloudFront at this path, and a CloudFront
+ * Function on the `shared/*` behavior inserts `<hash[0:2]>/` back before the
+ * request reaches S3. The URL then never carries a two-character segment.
+ * Ad blockers block the segment `/ad/`, so a URL with the shard failed for one
+ * hash in 256 (STA-118). The shard derives from the hash, so the mapping needs
+ * no lookup and adds nothing the signed path does not already name.
+ *
+ * The function's pattern must accept every path this returns. Both sides keep
+ * that promise through `SHARED_FILE_PATH_FUNCTION_CODE` in admin-installer and
+ * its tests.
+ */
+export function shardlessUrlPathFromDataRecordObjectKey(key: string): string | null {
+  const hash = contentHashFromDataRecordObjectKey(key);
+  if (hash === null) return null;
+  const [, userId, category] = key.split("/") as [string, string, string];
+  if (!isCategoryId(category)) return null;
+  return `shared/${userId}/${category}/${hash}`;
 }
 
 /**

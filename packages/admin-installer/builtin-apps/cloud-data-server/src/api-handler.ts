@@ -49,6 +49,7 @@ import {
   appSyncableObjectKey,
   categoryFromSharedObjectKey,
   contentHashFromDataRecordObjectKey,
+  shardlessUrlPathFromDataRecordObjectKey,
   dataRecordObjectKey,
   userIdFromObjectKey,
   USER_SEGMENT_PATTERN,
@@ -1845,12 +1846,34 @@ export async function signSharedCloudFrontUrl(
   if (!category || !canReadCategory(grants, category)) {
     return { ok: false, status: 403, message: "Forbidden" };
   }
+  return signSharedKeyUrl(key, expiresInSec);
+}
+
+/**
+ * Signs the shard-less URL of a key every caller above has already approved.
+ * The URL leaves out the key's two-character shard, and the `shared-file-path`
+ * CloudFront Function puts it back before the request reaches S3 (STA-118:
+ * ad blockers block a `/ad/` segment). CloudFront checks the signature against
+ * the URL the viewer sends, so the signature covers exactly this path, and
+ * this path names exactly this key.
+ *
+ * A key that is not content-addressed has no shard-less URL and is refused
+ * before the signing config is read. The path holds only URL-safe characters
+ * (the user segment pattern, a category id, a hex hash, slashes), so it goes
+ * into the URL as it is.
+ */
+async function signSharedKeyUrl(
+  key: string,
+  expiresInSec: number,
+  response?: PublicFileResponse,
+): Promise<{ ok: true; url: string } | { ok: false; status: number; message: string }> {
+  const path = shardlessUrlPathFromDataRecordObjectKey(key);
+  if (path === null) {
+    return { ok: false, status: 400, message: "Not a content-addressed shared key" };
+  }
   const cfg = await loadCloudFrontSigningConfig();
-  // Content-addressed keys contain only URL-safe chars (lowercase category ids,
-  // hex shards/hashes, slashes), and parseObjectKey has rejected anything else,
-  // so the key is safe to place directly in the URL path.
   const url = getCloudFrontSignedUrl({
-    url: `https://${cfg.domain}/${key}`,
+    url: `https://${cfg.domain}/${path}${responseQuery(response)}`,
     keyPairId: cfg.keyPairId,
     privateKey: cfg.privateKey,
     dateLessThan: new Date(Date.now() + Math.max(1, expiresInSec) * 1000).toISOString(),
@@ -1882,14 +1905,7 @@ export async function signPublicShareCloudFrontUrl(
   if (!key.startsWith("shared/") || userIdFromObjectKey(key) !== display.ownerUserId) {
     return { ok: false, status: 403, message: "Forbidden (another user's key)" };
   }
-  const cfg = await loadCloudFrontSigningConfig();
-  const url = getCloudFrontSignedUrl({
-    url: `https://${cfg.domain}/${key}${responseQuery(response)}`,
-    keyPairId: cfg.keyPairId,
-    privateKey: cfg.privateKey,
-    dateLessThan: new Date(Date.now() + Math.max(1, expiresInSec) * 1000).toISOString(),
-  });
-  return { ok: true, url };
+  return signSharedKeyUrl(key, expiresInSec, response);
 }
 
 /**
@@ -1924,14 +1940,7 @@ export async function signPublicFileCloudFrontUrl(
   if (!key.startsWith("shared/") || userIdFromObjectKey(key) !== grant.ownerUserId) {
     return { ok: false, status: 403, message: "Forbidden (another user's key)" };
   }
-  const cfg = await loadCloudFrontSigningConfig();
-  const url = getCloudFrontSignedUrl({
-    url: `https://${cfg.domain}/${key}${responseQuery(response)}`,
-    keyPairId: cfg.keyPairId,
-    privateKey: cfg.privateKey,
-    dateLessThan: new Date(Date.now() + Math.max(1, expiresInSec) * 1000).toISOString(),
-  });
-  return { ok: true, url };
+  return signSharedKeyUrl(key, expiresInSec, response);
 }
 
 // ---------------------------------------------------------------------------

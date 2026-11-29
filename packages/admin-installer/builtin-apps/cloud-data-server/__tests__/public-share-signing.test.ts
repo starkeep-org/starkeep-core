@@ -63,9 +63,9 @@ beforeEach(() => {
 });
 
 const OWNER = "owner-1";
-const ORIGINAL = `shared/${OWNER}/image/ab/${"a".repeat(64)}`;
-const STAND_IN = `shared/${OWNER}/image/cd/${"c".repeat(64)}`;
-const ELSEWHERE = `shared/${OWNER}/image/ef/${"e".repeat(64)}`;
+const ORIGINAL = `shared/${OWNER}/image/aa/${"a".repeat(64)}`;
+const STAND_IN = `shared/${OWNER}/image/cc/${"c".repeat(64)}`;
+const ELSEWHERE = `shared/${OWNER}/image/ee/${"e".repeat(64)}`;
 
 function page(): PublicDisplaySet {
   const display = new PublicDisplaySet(OWNER);
@@ -79,7 +79,11 @@ describe("signPublicShareCloudFrontUrl", () => {
     const result = await sign(page(), STAND_IN, 3600);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.url.startsWith(`https://dtestcdn.cloudfront.net/${STAND_IN}?`)).toBe(true);
+      expect(
+        result.url.startsWith(
+          `https://dtestcdn.cloudfront.net/shared/${OWNER}/image/${"c".repeat(64)}?`,
+        ),
+      ).toBe(true);
       expect(result.url).toContain("Signature=");
     }
   });
@@ -105,7 +109,7 @@ describe("signPublicShareCloudFrontUrl", () => {
   });
 
   it("refuses another user's key, even one admitted by mistake", async () => {
-    const other = `shared/owner-2/image/cd/${"c".repeat(64)}`;
+    const other = `shared/owner-2/image/cc/${"c".repeat(64)}`;
     const display = page();
     display.admit({ objectStorageKey: other, parentId: "rec-x" });
     expect(await sign(display, other, 3600)).toMatchObject({ ok: false, status: 403 });
@@ -133,7 +137,7 @@ describe("signPublicShareCloudFrontUrl", () => {
 });
 
 describe("signPublicFileCloudFrontUrl", () => {
-  const PDF = `shared/${OWNER}/document/ab/${"f".repeat(64)}`;
+  const PDF = `shared/${OWNER}/document/ff/${"f".repeat(64)}`;
   const RESPONSE = {
     contentType: "application/pdf",
     disposition: 'inline; filename="Notes.pdf"',
@@ -152,7 +156,11 @@ describe("signPublicFileCloudFrontUrl", () => {
     const result = await signFile(grant, PDF, 3600, RESPONSE);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.url.startsWith(`https://dtestcdn.cloudfront.net/${PDF}?`)).toBe(true);
+      expect(
+        result.url.startsWith(
+          `https://dtestcdn.cloudfront.net/shared/${OWNER}/document/${"f".repeat(64)}?`,
+        ),
+      ).toBe(true);
       const params = new URL(result.url).searchParams;
       expect(params.get("response-content-type")).toBe(RESPONSE.contentType);
       expect(params.get("response-content-disposition")).toBe(RESPONSE.disposition);
@@ -189,7 +197,7 @@ describe("signPublicFileCloudFrontUrl", () => {
   });
 
   it("refuses another user's key", async () => {
-    const other = `shared/owner-2/document/ab/${"f".repeat(64)}`;
+    const other = `shared/owner-2/document/ff/${"f".repeat(64)}`;
     const grant = PublicFileGrant.forRecord(recordShare("original"), {
       ...pdf,
       objectStorageKey: other,

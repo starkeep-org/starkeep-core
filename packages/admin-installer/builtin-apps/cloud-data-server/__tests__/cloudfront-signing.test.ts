@@ -77,17 +77,22 @@ function grants(
   };
 }
 
+/** A 64-hex content hash that starts with `prefix`. */
+const hashFrom = (prefix: string) => prefix.padEnd(64, "0");
+const AB_HASH = hashFrom("abc123def456");
+
 describe("signSharedCloudFrontUrl — happy path", () => {
-  it("signs a well-formed shared key the caller can read", async () => {
+  it("signs the shard-less URL of a well-formed shared key the caller can read", async () => {
     const res = await signSharedCloudFrontUrl(
       as("photos"),
-      "shared/u1/image/ab/abc123def456",
+      `shared/u1/image/ab/${AB_HASH}`,
       grants({ readableCategories: ["image"] }),
       3600,
     );
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    expect(res.url).toContain(`https://${CF_DOMAIN}/shared/u1/image/ab/abc123def456`);
+    const url = new URL(res.url);
+    expect(`${url.origin}${url.pathname}`).toBe(`https://${CF_DOMAIN}/shared/u1/image/${AB_HASH}`);
     expect(res.url).toContain("Signature=");
     expect(res.url).toContain(`Key-Pair-Id=${CF_KEY_PAIR_ID}`);
     expect(res.url).toContain("Expires=");
@@ -96,11 +101,43 @@ describe("signSharedCloudFrontUrl — happy path", () => {
   it("lets an allAccess (Drive) caller sign any category", async () => {
     const res = await signSharedCloudFrontUrl(
       as("starkeep-drive"),
-      "shared/u1/audio/cd/aabbccdd",
+      `shared/u1/audio/cd/${hashFrom("cd")}`,
       grants({ allAccess: true }),
       3600,
     );
     expect(res.ok).toBe(true);
+  });
+});
+
+// STA-118. Ad blockers block a path segment like `/ad/`, and the key's shard
+// is a two-character segment. Checking every shard value proves no signed URL
+// carries one, whatever the hash.
+describe("signSharedCloudFrontUrl — no shard in the URL", () => {
+  it("signs a path with no shard segment for all 256 shards", async () => {
+    for (let i = 0; i < 256; i++) {
+      const shard = i.toString(16).padStart(2, "0");
+      const res = await signSharedCloudFrontUrl(
+        as("photos"),
+        `shared/u1/image/${shard}/${hashFrom(shard)}`,
+        grants({ readableCategories: ["image"] }),
+        3600,
+      );
+      if (!res.ok) throw new Error(`shard ${shard}: ${res.message}`);
+      // ["", "shared", user, category, hash]. The fixture's user segment is
+      // short, and a real one is a Cognito UUID, so only the rest is checked.
+      const segments = new URL(res.url).pathname.split("/");
+      expect(segments).toHaveLength(5);
+      expect(segments.slice(3).every((s) => s.length !== 2)).toBe(true);
+    }
+  });
+
+  it.each([
+    ["a hash that is not 64 hex characters", "shared/u1/image/ab/abc123"],
+    ["a shard that disagrees with the hash", `shared/u1/image/zz/${AB_HASH}`],
+  ])("400s %s without reading the signing config", async (_label, key) => {
+    const res = await signSharedCloudFrontUrl(as("photos"), key, grants({ allAccess: true }), 3600);
+    expect(res).toMatchObject({ ok: false, status: 400 });
+    expect(ssmMock.calls()).toHaveLength(0);
   });
 });
 

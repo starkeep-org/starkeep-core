@@ -160,7 +160,7 @@ describe("teardown-cloud-data-server.sh", () => {
     expect(after.buckets).not.toContain(`sktest-files-123456789012-${REGION}`);
   });
 
-  it("reports a failed lookup of the redirect function rather than skipping it", () => {
+  it("reports a failed lookup of the viewer-request functions rather than skipping them", () => {
     const account = mergeAccounts(live, target);
     account.errors.push({
       match: "cloudfront describe-function",
@@ -172,6 +172,16 @@ describe("teardown-cloud-data-server.sh", () => {
     expect(output).toContain(
       "function lookup (sktest-signed-out-redirect): An error occurred (AccessDenied)",
     );
+    expect(output).toContain(
+      "function lookup (sktest-shared-file-path): An error occurred (AccessDenied)",
+    );
+  });
+
+  it("looks up both viewer-request functions, whose names are account-global", () => {
+    const { status, output } = run(["--force"], mergeAccounts(live, target));
+    expect(status, output).toBe(0);
+    expect(output).toContain("Function: sktest-signed-out-redirect not found, skipping.");
+    expect(output).toContain("Function: sktest-shared-file-path not found, skipping.");
   });
 
   it("keeps a protected cluster without --force, and that is not a failure", () => {
