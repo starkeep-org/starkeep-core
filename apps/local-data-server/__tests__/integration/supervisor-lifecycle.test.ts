@@ -16,7 +16,7 @@
  * observe them through a status endpoint that reports the same thing either way.
  */
 
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { createHLCClock, type CloudTokenSource } from "@starkeep/protocol-primitives";
@@ -228,9 +228,15 @@ describe("stop() during a drain", () => {
         cloudUrl: `http://127.0.0.1:${port}`,
       });
       supervisor.start();
-      // Long enough for a tick to fire and a request to be outstanding.
-      await new Promise((r) => setTimeout(r, 60));
-      expect(inFlight, "a round should be in flight for this to mean anything").toBeGreaterThan(0);
+      // Wait for a request to be on the wire. A slow runner can take longer
+      // than any fixed delay to send the first one.
+      await vi.waitFor(
+        () =>
+          expect(inFlight, "a round should be in flight for this to mean anything").toBeGreaterThan(
+            0,
+          ),
+        { timeout: 10_000, interval: 2 },
+      );
 
       await supervisor.stop();
 
