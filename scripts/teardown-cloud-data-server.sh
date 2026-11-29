@@ -633,9 +633,8 @@ fi
 # distribution itself, the S3-origin OAC, the shared-files and public-shares
 # cache policies, the RSA public key + key group, the signed-out-redirect and
 # shared-file-path viewer-request functions, and a custom domain the stack
-# owned. Deleting a
-# distribution requires disable → wait-until-Deployed → delete, which is slow
-# (~5–15 min). A failure here does not abort the wider teardown: it is
+# owned. Deleting a distribution requires disable → wait-until-Deployed →
+# delete, which is slow (~5–15 min). A failure here does not abort the wider teardown: it is
 # recorded, the later steps still run, and the script fails at the end. Done
 # before the files bucket because the distribution's S3 origin references it.
 # Idempotent: anything already gone counts as deleted (e.g. an install that
