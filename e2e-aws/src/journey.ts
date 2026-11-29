@@ -1099,7 +1099,11 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
             const sync = await drive.fetch("/sync/now", { method: "POST" });
             expect(sync.status).toBe(200);
 
-            const listRes = await cloudDrive.fetch("/data/records");
+            // Filtered by id: a stack kept up across runs holds more records
+            // than one unfiltered page returns.
+            const listRes = await cloudDrive.fetch(
+              `/data/records?where=${encodeURIComponent(JSON.stringify({ id: syncedRecordId }))}`,
+            );
             expect(listRes.status).toBe(200);
             const { records } = (await listRes.json()) as {
               records: Array<{ id: string; originAppId?: string; origin_app_id?: string }>;
@@ -2485,8 +2489,11 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         const appGone = await cloudApp(appUnderTest).fetch("/health");
         expect([401, 403, 404]).toContain(appGone.status);
 
-        // Shared records survive under Drive.
-        const listRes = await cloudApp(drive).fetch("/data/records");
+        // Shared records survive under Drive. The lookup filters by id, since a
+        // stack kept up across runs holds more records than one page returns.
+        const listRes = await cloudApp(drive).fetch(
+          `/data/records?where=${encodeURIComponent(JSON.stringify({ id: syncedRecordId }))}`,
+        );
         expect(listRes.status).toBe(200);
         const { records } = (await listRes.json()) as { records: Array<{ id: string }> };
         expect(records.some((r) => r.id === syncedRecordId)).toBe(true);
