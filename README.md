@@ -14,9 +14,7 @@ Starkeep gives you superpowers for building, deploying, and running your persona
   - Scheduled jobs via EventBridge
   - Data routes built on a simple expressive query language
   - Custom domains
-  - Enterprise grade security and backups. Cloud is network secure by construction.
-  - Much more coming soon!
-
+  - Enterprise grade security. Cloud is network secure by construction.
 - Easy enough for anyone to set up and run, with limitless potential for developers.
 
 [![Join us on Discord](https://img.shields.io/badge/Join%20us-Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/7fKjYaCxVy)
@@ -213,4 +211,5 @@ Starkeep's cloud-side security posture has been assessed in a written threat mod
 
 - [`docs/system-design.md`](docs/system-design.md) — the major parts, how data is classified (shared vs app-specific), and how it moves and syncs.
 - [`docs/data-roles-and-permissions.md`](docs/data-roles-and-permissions.md) — identities, trust boundaries, and why the admin app never appears on the data path.
+- [`packages/cli/README.md`](packages/cli/README.md) — every `starkeep` command.
 - App READMEs: [`apps/admin-web`](apps/admin-web/README.md), [`apps/local-data-server`](apps/local-data-server/README.md).
