@@ -14,6 +14,7 @@ import { loginCommand, logoutCommand } from "./account";
 import { cloudBootstrapUpdateCommand, cloudStatusCommand } from "./cloud";
 import { cloudCostCommand } from "./costs";
 import { doctorCommand } from "./doctor";
+import { FOLDER_COMMANDS } from "./folders";
 import { USER_COMMANDS } from "./users";
 
 /** Every command, in the order `starkeep help` lists them. */
@@ -32,6 +33,7 @@ export const COMMANDS: Command[] = [
   uninstallCommand,
   updateCommand,
   sourceCommand,
+  ...FOLDER_COMMANDS,
   loginCommand,
   logoutCommand,
   cloudStatusCommand,
