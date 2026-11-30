@@ -242,7 +242,7 @@ describe("starkeep login --admin", () => {
     const status = session.adminSessionStatus();
     writeConfig({
       cognitoDomain: "fake-pool.auth.us-east-1.amazoncognito.com",
-      cloudUrl: "https://cloud.example.com",
+      apiGatewayUrl: "https://cloud.example.com",
     });
     const shown = await run(["status"]);
     expect(shown.out).toContain(`ADMIN     signed in as ${ADMIN} until ${status.expiresAt}`);
@@ -299,6 +299,7 @@ describe("starkeep login --admin", () => {
 
 describe("starkeep login --sync", () => {
   it("says to join a cloud first, and opens no browser (ACCESS-213)", async () => {
+    writeConfig({});
     const r = await run(["login", "--sync", "--no-browser"]);
     expect(r.code).toBe(1);
     expect(r.err).toContain(
