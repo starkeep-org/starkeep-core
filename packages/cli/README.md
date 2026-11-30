@@ -4,9 +4,9 @@ The `starkeep` command sets up Starkeep, deploys and joins clouds, installs and 
 
 ## Run the command
 
-Run `pnpm starkeep <command>` at the root of `starkeep-core`. `starkeep setup` offers a `~/.local/bin/starkeep` link, and with the link in place, `starkeep <command>` works from any folder. A relative folder path resolves against the folder you run the command in.
+Run `pnpm starkeep <command>` at the root of `starkeep-core`. `starkeep setup` offers a `~/.local/bin/starkeep` link, and with the link in place, `starkeep <command>` works from any folder.
 
-`starkeep help` lists every command. `starkeep help <command>` describes one command, its options and the credentials it uses. Each command's help is the authoritative reference, and this file gives an overview.
+`starkeep help` lists every command. `starkeep help <command>` describes one command, its options and the credentials it uses.
 
 `scripts/starkeep.mjs` starts the command. The wrapper checks for Node 24 and pnpm, runs `pnpm install` on a fresh checkout or before `setup`, and warns when the checkout changed since the last install.
 
@@ -27,24 +27,18 @@ Run `pnpm starkeep <command>` at the root of `starkeep-core`. `starkeep setup` o
 
 Each command uses one of three kinds of credentials, and `starkeep help <command>` names which one:
 
-- A command that acts on this computer only needs no cloud credentials.
-- A cloud command signs in as the Starkeep admin. The command shares the admin sign-in with Admin, and opens the sign-in page in your browser when no sign-in is open. The admin sign-in ends after twelve hours without use.
-- Only the bootstrap stack uses your terminal's AWS credentials: `setup --cloud`, `update --bootstrap` and `cloud bootstrap-update`.
+- **Local commands** use no cloud credentials. Examples include `start`, `logs`, `reset-local` and any `--local` target.
+- **Cloud commands** use the Starkeep admin sign-in. Examples include `user add`, `cloud status` and any `--cloud`, `--web` or `--mobile` target. The bootstrap stack sets the admin role's permissions, and the sign-in grants nothing beyond them. A cloud run receives the admin's credentials and none of your terminal's AWS credentials. Admin and the command share the sign-in, and the sign-in ends after twelve hours without use. When no sign-in is open, the command opens the sign-in page in your browser.
+- **Bootstrap commands** use your terminal's AWS credentials. The bootstrap commands are `setup --cloud`, `update --bootstrap` and `cloud bootstrap-update`. The bootstrap stack creates the roles and permission limits for every other Starkeep identity, so only the bootstrap stack needs account-level access. `setup --cloud` switches to the admin sign-in once the bootstrap stack exists. Sign in as an IAM user or SSO role rather than the account's root user.
 
 ### Cloud runs
 
 Cloud work runs in the background. Closing the terminal leaves the work running. Running the same command again, or opening Admin, follows the run. `~/.starkeep/installs/` holds the full log of each cloud run.
 
-### Output and exit codes
+### Output
 
-Every command accepts `--json`, which prints one JSON event per line and a final result. `--verbose` prints the output of the steps that a command runs.
-
-| Code | Meaning                                                                            |
-| ---- | ---------------------------------------------------------------------------------- |
-| 0    | The command succeeded.                                                             |
-| 1    | The command failed, or left requested work undone.                                 |
-| 2    | The command line was wrong.                                                        |
-| 3    | The command needed an answer, and had no terminal to ask. Pass `--yes` to approve. |
+- `--json` prints one JSON event per line and a final result. Every command accepts `--json`.
+- `--verbose` prints the output of the steps that a command runs.
 
 ## Commands
 
@@ -60,9 +54,11 @@ starkeep setup --join <address>      # join a cloud that already exists
 
 With no flags, `setup` installs the workspace, starts the data server and Drive, and offers the `~/.local/bin/starkeep` link.
 
-`--cloud` deploys a new cloud. The command creates the bootstrap stack with your terminal's AWS credentials, signs the first admin in, deploys the cloud data server and Drive, and signs this computer in to sync. Each phase checks first whether it is done, so a second run resumes after a failure. `--prefix` sets the stack prefix (`starkeep` by default), `--domain` attaches a custom domain, and `--apps photos,example-app` installs apps in the cloud at the end.
-
-`--join <address>` records an existing cloud's address and signs this computer in to sync.
+- `--cloud` deploys a new cloud. The command creates the bootstrap stack, signs the first admin in, deploys the cloud data server and Drive, and signs this computer in to sync. Each phase checks first whether it is done, so a second run resumes after a failure.
+- `--prefix <prefix>` sets the stack prefix, which is `starkeep` by default.
+- `--domain <domain>` attaches a custom domain to the cloud.
+- `--apps <ids>` installs the listed apps in the cloud at the end, such as `--apps photos,example-app`.
+- `--join <address>` records an existing cloud's address and signs this computer in to sync.
 
 #### `link`
 
@@ -70,7 +66,7 @@ With no flags, `setup` installs the workspace, starts the data server and Drive,
 
 #### `doctor`
 
-`starkeep doctor` checks Node, pnpm, git, the checkout's install, the services' ports and `config.json`, and says how to fix each problem. On a computer with a cloud, the command also checks the admin sign-in, your terminal's AWS credentials, the bootstrap stack's drift and the cloud data server's version. A failed check makes the command exit 1, and a warning does not. The command never signs in or changes anything.
+`starkeep doctor` checks Node, pnpm, git, the checkout's install, the services' ports and `config.json`, and says how to fix each problem. On a computer with a cloud, the command also checks the admin sign-in, your terminal's AWS credentials, the bootstrap stack's drift and the cloud data server's version. The command never signs in or changes anything.
 
 ### Services
 
@@ -111,9 +107,11 @@ starkeep install photos --cloud
 starkeep install ./my-app --local       # installing by path also adds the folder to discovery
 ```
 
-The install shows the access that the app's manifest asks for, and asks you to approve it. `--yes` approves without asking, and a run without a terminal needs `--yes`. `--start` starts each app after it installs.
+The install shows the access that the app's manifest asks for, and asks you to approve it. A cloud install builds the app's bundle from the folder on this computer, and needs no local install. Installing an installed app again applies its folder as it is, without a pull.
 
-A cloud install builds the app's bundle from the folder on this computer, and needs no local install. A cloud install refuses a folder that lacks commits the cloud already runs, and `--force` deploys anyway. Installing an installed app again applies its folder as it is, without a pull.
+- `--yes` approves the access without asking. A run without a terminal needs `--yes`.
+- `--start` starts each app after it installs.
+- `--force` deploys to the cloud even when the folder lacks commits the cloud already runs. Without `--force`, the install refuses such a folder.
 
 #### `uninstall`
 
@@ -122,7 +120,10 @@ starkeep uninstall photos --local
 starkeep uninstall photos --cloud --delete-data
 ```
 
-Uninstalling keeps the app's data, and a reinstall gets the data back. `--cloud` removes the app from the cloud entirely, and `--web` or `--mobile` removes one surface. `--delete-data` also deletes the app's data, after you type the app's id back, or with `--yes`. In the cloud, `--delete-data` needs `--cloud`, because the data side stays while any surface does.
+Uninstalling keeps the app's data, and a reinstall gets the data back. `--cloud` removes the app from the cloud entirely, and `--web` or `--mobile` removes one surface.
+
+- `--delete-data` also deletes the app's data, after you type the app's id back. In the cloud, `--delete-data` needs `--cloud`, because the data side stays while any surface does.
+- `--yes` skips typing the app's id back. A run without a terminal needs `--yes`.
 
 ### Update
 
@@ -136,15 +137,17 @@ starkeep update --bootstrap            # apply a pending bootstrap stack update
 starkeep update photos --to 1a2b3c4d   # move an app to an earlier commit
 ```
 
-The update pulls each repository with `git pull --ff-only`, then applies the new code in the cloud first, then on this computer. `--local` or `--cloud` limits the update to one place. Every question about new access comes before the first pull.
+The update pulls each repository with `git pull --ff-only`, then applies the new code in the cloud first, then on this computer. An app's update redeploys only the surfaces the app already has, and skips a cloud install whose code matches the folder. Every question about new access comes before the first pull. The command refuses a repository with uncommitted changes to tracked files, or a branch that has diverged from its upstream.
 
-- `--platform` pulls this checkout, installs and rebuilds it, restarts the data server and Drive, and redeploys the cloud data server and Drive when they differ from the checkout. The command also previews the bootstrap stack's update. A pending bootstrap change holds back the cloud redeploys and the apps, and the command exits 1.
-- `--apps` updates every installed app, and `--all` updates the platform and every app. `--all` never includes `--bootstrap`.
-- `--bootstrap` applies the bootstrap stack's update with your terminal's AWS credentials, after you confirm.
-- An app's update redeploys only the surfaces the app already has. The command skips a cloud install whose code matches the folder. `--redeploy-apps` redeploys each app's cloud surfaces and restarts each running local app anyway, such as after a platform change that every cloud app needs.
-- `--to <commit>` moves the platform's or the named apps' repository to a commit on its branch or upstream, and applies the commit. A move that drops commits no remote holds needs `--drop-unpushed`.
-
-The command refuses a repository with uncommitted changes to tracked files, or a branch that has diverged from its upstream. A redeploy that would remove commits the cloud runs, such as a feature branch, needs `--force`.
+- `--platform` pulls this checkout, installs and rebuilds it, restarts the data server and Drive, and redeploys the cloud data server and Drive when they differ from the checkout. The command also previews the bootstrap stack's update. A pending bootstrap change holds back the cloud redeploys and the apps.
+- `--apps` updates every installed app.
+- `--all` updates the platform and every installed app. `--all` never includes `--bootstrap`.
+- `--bootstrap` applies the bootstrap stack's update, after you confirm.
+- `--local` or `--cloud` limits the update to one place.
+- `--redeploy-apps` redeploys each app's cloud surfaces and restarts each running local app, even when nothing changed. Use the option after a platform change that every cloud app needs.
+- `--to <commit>` moves the platform's or the named apps' repository to a commit on its branch or upstream, and applies the commit.
+- `--drop-unpushed` lets `--to` drop commits that no remote holds.
+- `--force` deploys even when the redeploy would remove commits the cloud runs, such as a feature branch's commits.
 
 #### `cloud status`
 
@@ -152,7 +155,11 @@ The command refuses a repository with uncommitted changes to tracked files, or a
 
 #### `cloud bootstrap-update`
 
-`starkeep cloud bootstrap-update` previews the bootstrap stack's update as a CloudFormation change set, and deletes the change set afterward. `--apply` applies the change set after you confirm. The update keeps every stack parameter's value, so the update never replaces the first admin. A change set that removes or replaces a resource needs `--allow-replacement`. `--verbose` prints each changed property and the template diff. `scripts/update-bootstrap.sh` runs this command.
+`starkeep cloud bootstrap-update` previews the bootstrap stack's update as a CloudFormation change set, and deletes the change set afterward. The update keeps every stack parameter's value, so the update never replaces the first admin.
+
+- `--apply` applies the change set after you confirm.
+- `--allow-replacement` allows a change set that removes or replaces a resource.
+- `--verbose` prints each changed property and the template diff.
 
 ### Sign-in
 
@@ -186,7 +193,9 @@ Each `user` command signs in as the Starkeep admin.
 
 ### Local data
 
-`starkeep reset-local` lists the local data that a reset deletes: the files, the database and the watched folders. `--apply` deletes the data. The reset keeps the configuration, the credentials and the cloud. The command stops the data server first, and starts the data server again afterward when it was running.
+`starkeep reset-local` lists the local data that a reset deletes: the files, the database and the watched folders. The reset keeps the configuration, the credentials and the cloud.
+
+- `--apply` deletes the listed data. The command stops the data server first, and starts the data server again afterward when it was running.
 
 ## Develop the command
 
