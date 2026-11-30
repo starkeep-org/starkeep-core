@@ -15,6 +15,10 @@ pnpm --filter admin-web build
 pnpm --filter admin-web start          # --port <n> to move it
 ```
 
+## Reach Admin from another address
+
+Admin listens on `127.0.0.1` and refuses any request addressed to a name other than `localhost`, `127.0.0.1` or `[::1]`. To reach Admin under another address, add the address's IP address or hostname to `STARKEEP_ADMIN_DEV_ORIGINS` in `.env.local` at the root of `starkeep-core`, as a comma-separated list. **Caution:** setting this key makes Admin listen on all network interfaces instead of only `127.0.0.1`.
+
 ## How it is put together
 
 Two halves, joined by `src/server.ts`.
