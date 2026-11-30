@@ -2,7 +2,7 @@
 
 This file covers the `starkeep` command itself: getting it onto a computer, the first setup on a computer, and the conventions every command shares, such as help, `--json` output, and exit codes. Each command's effect belongs to the file that owns the behavior:
 
-- [local-data-server.md](local-data-server.md): starting, stopping, and inspecting the data server and Drive, `starkeep logs`, `starkeep admin`, and `starkeep reset-local`.
+- [local-data-server.md](local-data-server.md): starting, stopping, and inspecting the data server and Drive, `starkeep folder`, `starkeep logs`, `starkeep admin`, and `starkeep reset-local`.
 - [app-lifecycle.md](app-lifecycle.md): `starkeep source`, `list`, `info`, `install`, `uninstall`, `update`, and starting and stopping apps.
 - [cloud-setup.md](cloud-setup.md): `starkeep setup --cloud`, `starkeep update --platform`, and `starkeep cloud bootstrap-update`.
 - [cloud-runtime.md](cloud-runtime.md): `starkeep cloud status` and `starkeep cloud cost`.

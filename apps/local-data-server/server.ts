@@ -4492,6 +4492,8 @@ async function main() {
         await watchManager.startWatch(watchConfig);
         const status = watchManager.getStatus(watchId);
         if (status?.state === "error") {
+          // A refused folder leaves no row behind, here or after a restart.
+          await watchManager.stopWatch(watchId);
           await saveWatchConfigs(existing);
           res.writeHead(500);
           json(res, { error: status.error ?? "Failed to watch directory" });
