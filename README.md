@@ -33,36 +33,23 @@ You need the following on your computer:
 - pnpm 10.20 or later, as a `pnpm` command on your `PATH`.
 - git.
 
-The cloud setup also needs an AWS account and AWS credentials in your terminal, such as from `aws sso login` or an `AWS_PROFILE`. You can create an AWS account for free.
+The cloud setup also needs an AWS account and the AWS CLI.
 
 ## Install Starkeep on your computer
 
-Run the install line:
+Clone Starkeep and run setup:
 
 ```sh
-curl -fsSL https://starkeep.app/install.sh | sh
-```
-
-The line clones Starkeep into `~/.starkeep/platform`, installs it, and starts the local data server and Starkeep Drive. Setup also offers a `~/.local/bin/starkeep` link, so `starkeep` works from any folder.
-
-To read the script first, run `curl -fsSL https://starkeep.app/install.sh | less`. The script's source is `scripts/install.sh` in this repository.
-
-To keep the checkout in a folder you choose, clone it and run setup yourself:
-
-```sh
-git clone https://github.com/starkeep-org/starkeep-core.git
-cd starkeep-core
+git clone https://github.com/starkeep-org/starkeep-core.git ~/starkeep-core
+cd ~/starkeep-core
 pnpm starkeep setup
 ```
 
-Check the result:
+Setup installs Starkeep and starts the local data server and Starkeep Drive. When setup offers to link `starkeep`, answer yes, so the `starkeep` command works from any folder.
 
-```sh
-starkeep status    # the data server and Drive show as running
-starkeep doctor    # checks Node, pnpm, git, ports and config, and says how to fix each problem
-```
+If something looks wrong, run `starkeep doctor`. The command checks your setup and says how to fix each problem.
 
-The data server stores and indexes your files and the data that Starkeep apps save. Every Starkeep app on this computer reads and writes through the data server. On first start, the data server creates `~/.starkeep/` for its database, file storage and configuration. To keep that state elsewhere, set `STARKEEP_DIR` to an absolute path in `.env.local` at the root of the checkout. The file `.env.example` lists the supported settings.
+Starkeep keeps its data in `~/.starkeep/`. To use another folder, set `STARKEEP_DIR` to an absolute path in `.env.local` at the root of the checkout before you run setup.
 
 ## Open Starkeep Admin
 
@@ -74,7 +61,7 @@ The command starts Admin and opens `http://localhost:3000` in your browser. Use 
 
 Admin listens on `127.0.0.1` only. [`apps/admin-web/README.md`](apps/admin-web/README.md) explains how to reach Admin from another address.
 
-## (Optional) Add a folder of files
+## Add a folder of files (optional)
 
 The data server can watch folders on your computer. Each file in a watched folder becomes a record that Starkeep apps can see, and the data server picks up new and changed files as they appear. Starkeep links to the files instead of copying them, so your files stay where they are.
 
@@ -84,32 +71,26 @@ The data server can watch folders on your computer. Each file in a watched folde
 
 ## Deploy Starkeep to your AWS account
 
-The cloud keeps a copy of your data in your own AWS account and syncs it across your computers and phones. The cloud also runs web apps that you can reach from anywhere. Only the accounts you create can sign in to your deployment. The Starkeep organization has no access.
+The cloud keeps a copy of your data in your own AWS account, syncs it across your computers and phones, and runs web apps that you can reach from anywhere.
 
-Deploy from one computer only. A second deployment creates a separate cloud that does not share your data. To add a second computer, follow [Sync another computer with your cloud](#sync-another-computer-with-your-cloud).
+Deploy from one computer only. To add another computer, follow [Sync another computer with your cloud](#sync-another-computer-with-your-cloud-optional).
 
-```sh
-starkeep setup --cloud --region us-east-2 --name "Home" --admin-email you@example.com
-```
+1. Sign in to AWS in your terminal, such as with `aws login` or `aws sso login`.
+2. Run the setup command with your own deployment name, admin email and AWS Region:
 
-- `--name` sets the deployment name, up to 32 characters. Sign-in pages and invitation emails show the name.
-- `--admin-email` creates your Starkeep admin account. Nobody else sees this address, including the Starkeep organization.
-- `--region` picks the AWS region.
+   ```sh
+   starkeep setup --cloud --region us-east-2 --name "Home" --admin-email you@example.com
+   ```
 
-The command runs four phases:
+   The deployment name can have up to 32 characters. Sign-in pages and invitation emails show the name.
 
-1. The command shows the AWS account and region from your terminal's credentials, and creates the bootstrap stack after you confirm. The stack holds the sign-in service and the permission limits for the rest of the deployment.
-2. Cognito emails your admin address a temporary password. The command opens the sign-in page in your browser. Sign in with the temporary password and choose a permanent password of at least eight characters.
-3. The command deploys the cloud data server and cloud Drive. This phase takes 10 to 20 minutes.
-4. The command signs this computer in to sync. The browser opens again, and the sign-in page usually remembers you.
+3. Confirm the AWS account and Region when the command asks.
+4. When the sign-in page opens, sign in with the temporary password that AWS emails to your admin address, and choose a permanent password.
+5. Wait for the deploy to finish, which takes 10 to 20 minutes. When the sign-in page opens again, sign in with the same account.
 
-The cloud work runs in the background, so closing the terminal does not stop the deploy. Each phase checks first whether it is already done. After a failure, fix the cause and run the same command again. `starkeep setup --help` lists the other options, such as `--domain` for a custom domain.
+If the command fails, fix the problem that the command names, and run the same command again.
 
-Run `starkeep status` to confirm the result. The `CLOUD` line shows your cloud address, and the `SYNC` line shows the account this computer syncs as. From now on, the data server syncs this computer with your cloud in the background.
-
-The admin sign-in ends after twelve hours without use. Run `starkeep login --admin` to sign in again.
-
-## Sync another computer with your cloud
+## Sync another computer with your cloud (optional)
 
 A second computer syncs your data but does not administer the cloud. Manage users, cloud apps and costs from the computer that deployed the cloud.
 
@@ -130,13 +111,13 @@ starkeep user add sam@example.com --data
 - `--data` gives the person a library that syncs with the cloud.
 - `--admin` lets the person manage users, cloud apps and settings.
 
-Cognito emails the new person a temporary password. Send the person your cloud address, and the person joins as described in [Sync another computer with your cloud](#sync-another-computer-with-your-cloud). `starkeep help user` lists the other account commands, such as `user disable` and `user reset-password`.
+Cognito emails the new person a temporary password. Send the person your cloud address, and the person joins as described in [Sync another computer with your cloud](#sync-another-computer-with-your-cloud-optional). `starkeep help user` lists the other account commands, such as `user disable` and `user reset-password`.
 
 ## Create your first Starkeep app
 
-A Starkeep app is a folder with a `starkeep.manifest.json`. An AI coding agent can write one for you. Give the agent this prompt, with your checkout's path in place of `~/.starkeep/platform` if you chose another folder:
+A Starkeep app is a folder with a `starkeep.manifest.json`. An AI coding agent can write one for you. Give the agent this prompt, with your checkout's path in place of `~/starkeep-core` if you cloned it elsewhere:
 
-> Create a Starkeep todo list web app in `~/starkeep-todo`. Follow `docs/authoring-an-app.md` in my Starkeep checkout at `~/.starkeep/platform`. Use `example-app` in that checkout as the exemplar for the app's structure, manifest and data access, but not for its UI. Give the app its own simple UI. Make sure the app installs, typechecks and builds, then tell me the command to install it.
+> Create a Starkeep todo list web app in `~/starkeep-todo`. Follow `docs/authoring-an-app.md` in my Starkeep checkout at `~/starkeep-core`. Use `example-app` in that checkout as the exemplar for the app's structure, manifest and data access, but not for its UI. Give the app its own simple UI. Make sure the app installs, typechecks and builds, then tell me the command to install it.
 
 Install and start the app on this computer:
 
@@ -147,10 +128,6 @@ starkeep install ~/starkeep-todo --local --start
 The install shows the access that the app's manifest asks for, and asks you to approve it. Open the app from its card in Admin. Once you have a cloud, `starkeep install ~/starkeep-todo --cloud` puts the app on the web.
 
 [`docs/authoring-an-app.md`](docs/authoring-an-app.md) explains every part of an app.
-
-## Try Starkeep Photos
-
-Starkeep Photos is the flagship Starkeep app, with a web app and an Android app. [The `starkeep-apps` README](https://github.com/starkeep-org/starkeep-apps#install-photos) explains how to install Photos.
 
 ## Upgrade Starkeep
 
@@ -165,6 +142,10 @@ The command pulls the Starkeep checkout and each app's repository, then applies 
 Rarely, an upgrade also needs a bootstrap stack update. `starkeep update --all` previews the update and stops with a message when one is pending. Run `starkeep update --bootstrap` to apply it with your terminal's AWS credentials.
 
 [`packages/cli/README.md`](packages/cli/README.md#update) describes the other update options.
+
+## Try Starkeep Photos
+
+Starkeep Photos is the flagship Starkeep app, with a web app and an Android app. [The `starkeep-apps` README](https://github.com/starkeep-org/starkeep-apps#install-photos) explains how to install Photos.
 
 ## Remove Starkeep
 
