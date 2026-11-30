@@ -961,7 +961,7 @@ export const updateCommand: Command = {
   summary: "Get new code for the platform or installed apps, and apply it",
   usage:
     "(<app>... | --apps | --platform | --all | --bootstrap)... [--local | --cloud] [--to <commit> [--drop-unpushed]] [--redeploy-apps] [--yes] [--force]",
-  lane: "target",
+  lane: "update",
   flags: {
     apps: { type: "boolean", description: "Update every installed app." },
     platform: {
@@ -1003,13 +1003,15 @@ export const updateCommand: Command = {
   },
   details:
     "Name what to update: apps, --apps, --platform, --all (the platform and every app), or\n" +
-    "--bootstrap. The update pulls each repository with `git pull --ff-only`, then applies the new\n" +
-    "code in the cloud first, then on this computer. --local or --cloud limits it to one place.\n" +
+    "--bootstrap. The update pulls each repository with `git pull --ff-only`. The platform goes\n" +
+    "first, on this computer and then in the cloud. The apps follow, each in the cloud first, then\n" +
+    "on this computer. --local or --cloud limits the update to one place.\n" +
     "\n" +
     "--platform pulls this checkout, installs and rebuilds, restarts the data server and Drive,\n" +
-    "and redeploys the cloud data server and Drive when they differ from the checkout. It previews\n" +
-    "the bootstrap stack's update. A pending change holds back the cloud redeploys and the apps,\n" +
-    "and the update exits 1.\n" +
+    "and redeploys the cloud data server and Drive when they differ from the checkout. Before the\n" +
+    "redeploys, it previews the bootstrap stack's update with this terminal's AWS credentials. A\n" +
+    "pending change holds back the cloud redeploys and the apps, and the update exits 1. Without\n" +
+    "AWS credentials, the update warns, skips the preview and continues.\n" +
     "--bootstrap applies that update with this terminal's AWS credentials after confirmation.\n" +
     "--all never includes --bootstrap. A redeploy that would remove commits the cloud runs needs\n" +
     "--force.\n" +
@@ -1019,7 +1021,7 @@ export const updateCommand: Command = {
     "for a redeploy anyway, such as after a platform change that every cloud app must pick up. The\n" +
     "flag also restarts each running app here. A repository with uncommitted changes to tracked\n" +
     "files, or a branch that has diverged from its upstream, refuses the update.\n" +
-    "Every question about new access comes before the first pull.\n" +
+    "Every question about an app's new access comes before any app's repository changes.\n" +
     "\n" +
     "--to <commit> moves one repository, the platform's or the named apps', to a commit on its\n" +
     "branch or its upstream, such as the commit before a pull, and applies it as an update does.\n" +

@@ -18,7 +18,7 @@ import { repoRoot } from "@starkeep/operator/repo-root";
 import { serviceStatus } from "@starkeep/operator/service-control";
 import { adminSessionStatus } from "@starkeep/operator/admin-session";
 import { localDataServerUrlFromEnv } from "@starkeep/operator/urls";
-import { flag, type Command } from "../command";
+import { flag, type Command, type ParsedArgs } from "../command";
 import { CliError, usageError } from "../errors";
 import type { Io } from "../io";
 import { PLATFORM_SERVICES } from "../names";
@@ -38,8 +38,10 @@ function wrapperPath(): string {
 /**
  * Offer `~/.local/bin/starkeep`, so `starkeep …` works from any folder.
  * `flagHint` names the flags that answer the question without a terminal.
+ * When the link's folder is not on PATH, what to do about it goes to
+ * `closing`, the lines the command prints last.
  */
-async function offerLink(io: Io, yes: boolean, flagHint: string): Promise<void> {
+async function offerLink(io: Io, yes: boolean, flagHint: string, closing: string[]): Promise<void> {
   const binDir = join(homedir(), ".local", "bin");
   const link = join(binDir, "starkeep");
   const shown = "~/.local/bin/starkeep";
@@ -68,8 +70,11 @@ async function offerLink(io: Io, yes: boolean, flagHint: string): Promise<void> 
   }
   const onPath = (process.env.PATH ?? "").split(delimiter).includes(binDir);
   if (!onPath) {
-    io.print("~/.local/bin is not on your PATH. Add this line to your shell profile:");
-    io.print(`  export PATH="$HOME/.local/bin:$PATH"`);
+    closing.push(
+      "~/.local/bin is not on your PATH. Add this line to your shell profile:",
+      `  export PATH="$HOME/.local/bin:$PATH"`,
+      `Then open a new terminal. Until then, run \`pnpm starkeep <command>\` in ${repoRoot()}.`,
+    );
   }
 }
 
@@ -130,10 +135,16 @@ const CLOUD_SETUP_DEPS: CloudSetupDeps = {
 };
 
 /** Setup on this computer: the config, the link, and the data server and Drive. */
-async function setupLocal(io: Io, yes: boolean, offer: boolean, pulled: boolean): Promise<string> {
+async function setupLocal(
+  io: Io,
+  yes: boolean,
+  offer: boolean,
+  pulled: boolean,
+  closing: string[],
+): Promise<string> {
   readConfigSeeded();
   io.event({ type: "progress", message: `Starkeep keeps its data in ${starkeepDir()}.` });
-  if (offer) await offerLink(io, yes, "--yes or --no-link");
+  if (offer) await offerLink(io, yes, "--yes or --no-link", closing);
   // After the install line pulled new code, the services that run keep the old
   // code until they restart.
   const restarted = pulled || restartPending() ? await restartPlatformServices(io) : [];
@@ -145,6 +156,69 @@ async function setupLocal(io: Io, yes: boolean, offer: boolean, pulled: boolean)
   if (failed > 0)
     throw new CliError("Setup could not start every service. See the messages above.");
   return `http://localhost:${daemonPort("STARKEEP_ADMIN_PORT", 3000)}`;
+}
+
+/** Every kind of setup the flags name. `closing` gathers the lines that end the run. */
+async function runSetup(io: Io, args: ParsedArgs, closing: string[]): Promise<void> {
+  const cloud = flag(args, "cloud");
+  const join = stringFlag(args, "join");
+  if (cloud && join !== undefined) throw usageError("Choose --cloud or --join, not both.");
+  const yes = flag(args, "yes");
+  const noBrowser = flag(args, "no-browser");
+  const local = flag(args, "local") || (!cloud && join === undefined);
+  let adminUrl: string | undefined;
+  if (local) {
+    adminUrl = await setupLocal(
+      io,
+      yes,
+      !flag(args, "no-link"),
+      flag(args, "after-platform-pull"),
+      closing,
+    );
+  }
+  if (cloud) {
+    const apps = (stringFlag(args, "apps") ?? "")
+      .split(",")
+      .map((a) => a.trim())
+      .filter(Boolean);
+    const result = await setupCloud(
+      io,
+      {
+        ...(stringFlag(args, "region") ? { region: stringFlag(args, "region")! } : {}),
+        ...(stringFlag(args, "prefix") ? { prefix: stringFlag(args, "prefix")! } : {}),
+        ...(stringFlag(args, "name") ? { name: stringFlag(args, "name")! } : {}),
+        ...(stringFlag(args, "admin-email")
+          ? { adminEmail: stringFlag(args, "admin-email")! }
+          : {}),
+        ...(stringFlag(args, "domain") !== undefined
+          ? { domain: stringFlag(args, "domain")! }
+          : {}),
+        apps,
+        yes,
+        noBrowser,
+      },
+      CLOUD_SETUP_DEPS,
+    );
+    io.print();
+    io.print("The cloud is set up, and this computer syncs with it.");
+    io.print("  starkeep install <app> --cloud   installs an app in the cloud");
+    io.print("  starkeep status                  shows what runs");
+    io.event({ type: "result", ok: true, data: result });
+    return;
+  }
+  if (join !== undefined) {
+    const result = await setupJoin(io, join, CLOUD_SETUP_DEPS, { noBrowser });
+    io.print();
+    io.print(`This computer syncs with ${result.cloudUrl}.`);
+    io.event({ type: "result", ok: true, data: result });
+    return;
+  }
+  io.print();
+  io.print("Starkeep runs on this computer.");
+  io.print(`  starkeep admin     opens admin-web at ${adminUrl}`);
+  io.print("  starkeep list      shows the apps you can install");
+  io.print("  starkeep status    shows what runs");
+  io.event({ type: "result", ok: true, data: { starkeepDir: starkeepDir(), adminUrl } });
 }
 
 export const setupCommand: Command = {
@@ -195,64 +269,14 @@ export const setupCommand: Command = {
     "checks whether it is done first, so running the command again resumes after a failure.\n\n" +
     "--join records an existing cloud's address and signs this computer in to sync.",
   async run(io, args) {
-    const cloud = flag(args, "cloud");
-    const join = stringFlag(args, "join");
-    if (cloud && join !== undefined) throw usageError("Choose --cloud or --join, not both.");
-    const yes = flag(args, "yes");
-    const noBrowser = flag(args, "no-browser");
-    const local = flag(args, "local") || (!cloud && join === undefined);
-    let adminUrl: string | undefined;
-    if (local) {
-      adminUrl = await setupLocal(
-        io,
-        yes,
-        !flag(args, "no-link"),
-        flag(args, "after-platform-pull"),
-      );
+    const closing: string[] = [];
+    try {
+      await runSetup(io, args, closing);
+    } finally {
+      // Last, after a failed run too, so the cloud's output never buries them.
+      if (closing.length > 0) io.print();
+      for (const line of closing) io.print(line);
     }
-    if (cloud) {
-      const apps = (stringFlag(args, "apps") ?? "")
-        .split(",")
-        .map((a) => a.trim())
-        .filter(Boolean);
-      const result = await setupCloud(
-        io,
-        {
-          ...(stringFlag(args, "region") ? { region: stringFlag(args, "region")! } : {}),
-          ...(stringFlag(args, "prefix") ? { prefix: stringFlag(args, "prefix")! } : {}),
-          ...(stringFlag(args, "name") ? { name: stringFlag(args, "name")! } : {}),
-          ...(stringFlag(args, "admin-email")
-            ? { adminEmail: stringFlag(args, "admin-email")! }
-            : {}),
-          ...(stringFlag(args, "domain") !== undefined
-            ? { domain: stringFlag(args, "domain")! }
-            : {}),
-          apps,
-          yes,
-          noBrowser,
-        },
-        CLOUD_SETUP_DEPS,
-      );
-      io.print();
-      io.print("The cloud is set up, and this computer syncs with it.");
-      io.print("  starkeep install <app> --cloud   installs an app in the cloud");
-      io.print("  starkeep status                  shows what runs");
-      io.event({ type: "result", ok: true, data: result });
-      return;
-    }
-    if (join !== undefined) {
-      const result = await setupJoin(io, join, CLOUD_SETUP_DEPS, { noBrowser });
-      io.print();
-      io.print(`This computer syncs with ${result.cloudUrl}.`);
-      io.event({ type: "result", ok: true, data: result });
-      return;
-    }
-    io.print();
-    io.print("Starkeep runs on this computer.");
-    io.print(`  starkeep admin     opens admin-web at ${adminUrl}`);
-    io.print("  starkeep list      shows the apps you can install");
-    io.print("  starkeep status    shows what runs");
-    io.event({ type: "result", ok: true, data: { starkeepDir: starkeepDir(), adminUrl } });
   },
 };
 
@@ -269,7 +293,9 @@ export const linkCommand: Command = {
     "at this checkout, after a question. Run it in another checkout to switch the command there.\n" +
     "A file at ~/.local/bin/starkeep that is not a link stays as it is. Nothing starts or stops.",
   async run(io, args) {
-    await offerLink(io, flag(args, "yes"), "--yes");
+    const closing: string[] = [];
+    await offerLink(io, flag(args, "yes"), "--yes", closing);
+    for (const line of closing) io.print(line);
     io.event({ type: "result", ok: true, data: {} });
   },
 };

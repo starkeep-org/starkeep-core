@@ -1102,16 +1102,15 @@ Scenario: [ACCESS-203] A cloud operator keeps the computer's admin session out o
 ```gherkin
 @local
 @intent:confirmed @coverage:partial
-Scenario: [ACCESS-204] A cloud operator on a computer with no browser signs in through a forwarded port
-  Given the cloud operator reaches the computer over SSH
+Scenario: [ACCESS-204] A cloud operator signs in from the terminal in a browser of their choice
   When the cloud operator runs "starkeep login --admin --no-browser"
   Then the terminal prints the sign-in page's address and opens no browser
-  When the cloud operator forwards the computer's port 47615 to a machine with a browser, opens the address there, and signs in
+  When the cloud operator opens the address in a browser on the same computer and signs in
   Then the terminal says "Signed in as the admin (<email>). admin-web uses the same sign-in."
 ```
 
-- **Coverage:** `packages/cli/__tests__/login.test.ts` › "signs in on the page, asking for the password, and keeps the session admin-web shares (ACCESS-204)" (unit, local, fake pool). No test forwards a port.
-- **Notes:** the sign-in page returns to a fixed loopback address, so the browser must reach port 47615 of the computer that ran the command.
+- **Coverage:** `packages/cli/__tests__/login.test.ts` › "signs in on the page, asking for the password, and keeps the session admin-web shares (ACCESS-204)" (unit, local, fake pool). The test plays the browser, so no test opens the address in a real one.
+- **Notes:** the sign-in page returns to a fixed loopback address, so the browser must run on the computer that ran the command. Sign-in over SSH, through a forwarded port, is not supported.
 
 ```gherkin
 @local

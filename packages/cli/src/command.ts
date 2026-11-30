@@ -10,9 +10,9 @@ import type { Io } from "./io";
  * `admin` uses the signed-in Starkeep admin's session. `owner` uses the
  * terminal's AWS credentials, which only the bootstrap stack needs. `target`
  * depends on the target flags: none for `--local`, the admin for the cloud.
- * `setup` names both lanes its cloud phases use.
+ * `setup` and `update` name both lanes their cloud steps use.
  */
-export type Lane = "none" | "check" | "admin" | "owner" | "target" | "setup";
+export type Lane = "none" | "check" | "admin" | "owner" | "target" | "setup" | "update";
 
 export interface FlagSpec {
   type: "boolean" | "string";
@@ -39,6 +39,8 @@ export interface Command {
   flags: Record<string, FlagSpec>;
   /** More help, printed by `starkeep help <command>`. */
   details?: string;
+  /** True for a command that refuses `--json`, so its help leaves the flag out. */
+  textOnly?: boolean;
   run(io: Io, args: ParsedArgs): Promise<void>;
 }
 
@@ -65,6 +67,10 @@ export const LANE_TEXT: Record<Lane, string> = {
   setup:
     "--local needs no cloud credentials. --cloud creates the bootstrap stack with this terminal's\n" +
     "AWS credentials, and does everything else as the Starkeep admin.",
+  update:
+    "Updating this computer needs no cloud credentials. Updating the cloud data server, Drive and\n" +
+    "apps in the cloud signs in as the Starkeep admin. Checking and updating the bootstrap stack\n" +
+    "uses this terminal's AWS credentials.",
 };
 
 export function flag(args: ParsedArgs, name: string): boolean {

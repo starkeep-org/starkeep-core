@@ -1,6 +1,6 @@
 # The `starkeep` command
 
-The `starkeep` command sets up Starkeep, deploys and joins clouds, installs and updates apps, starts and stops services, and manages the cloud's users. The command does everything that Starkeep Admin does, and works over SSH and in scripts.
+The `starkeep` command sets up Starkeep, deploys and joins clouds, installs and updates apps, starts and stops services, and manages the cloud's users. The command works in a terminal and in scripts.
 
 ## Run the command
 
@@ -8,7 +8,7 @@ Run `pnpm starkeep <command>` at the root of `starkeep-core`. `starkeep setup` o
 
 `starkeep help` lists every command. `starkeep help <command>` describes one command, its options and the credentials it uses.
 
-`scripts/starkeep.mjs` starts the command. The wrapper checks for Node 24 and pnpm, runs `pnpm install` on a fresh checkout or before `setup`, and warns when the checkout changed since the last install.
+`scripts/starkeep.mjs` starts the command. The wrapper checks for Node 24 and pnpm, and runs `pnpm install` on a fresh checkout and before `setup`. When the checkout changed since the last install, the wrapper also runs `pnpm install` before `update --platform` and `update --all`, and warns before any other command.
 
 ## Conventions
 
@@ -25,11 +25,14 @@ Run `pnpm starkeep <command>` at the root of `starkeep-core`. `starkeep setup` o
 
 ### Credentials
 
-Each command uses one of three kinds of credentials, and `starkeep help <command>` names which one:
+The part of Starkeep that a command acts on decides the credentials, whichever command does the work. A command that acts on several parts, such as `setup --cloud` or `update --all`, uses each part's own credentials. `starkeep help <command>` names the credentials a command uses.
 
-- **Local commands** use no cloud credentials. Examples include `start`, `logs`, `reset-local` and any `--local` target.
-- **Cloud commands** use the Starkeep admin sign-in. Examples include `user add`, `cloud status` and any `--cloud`, `--web` or `--mobile` target. The bootstrap stack sets the admin role's permissions, and the sign-in grants nothing beyond them. A cloud run receives the admin's credentials and none of your terminal's AWS credentials. Admin and the command share the sign-in, and the sign-in ends after twelve hours without use. When no sign-in is open, the command opens the sign-in page in your browser.
-- **Bootstrap commands** use your terminal's AWS credentials. The bootstrap commands are `setup --cloud`, `update --bootstrap` and `cloud bootstrap-update`. The bootstrap stack creates the roles and permission limits for every other Starkeep identity, so only the bootstrap stack needs account-level access. `setup --cloud` switches to the admin sign-in once the bootstrap stack exists. Sign in as an IAM user or SSO role rather than the account's root user.
+- **This computer** needs no cloud credentials. Services, local apps, watched folders and local data belong to this computer.
+- **The bootstrap stack** uses your terminal's AWS credentials, whenever a command creates, checks or updates the stack. The bootstrap stack creates the roles and permission limits for every other Starkeep identity, so only the bootstrap stack needs account-level access. Sign in to AWS as an IAM user or SSO role rather than the account's root user.
+- **The cloud data server, cloud Drive, cloud apps, users and costs** use the Starkeep admin sign-in exclusively. The bootstrap stack sets the admin role's permissions, and the sign-in grants nothing beyond them. A cloud run never receives your terminal's AWS credentials. Admin and the command share the sign-in, and the sign-in ends after twelve hours without use. When no sign-in is open, the command opens the sign-in page in your browser.
+- **Sync** uses the computer's own sync sign-in, as a data user. The sync sign-in grants no cloud operator rights.
+
+Without a terminal, a command that needs the admin sign-in and finds none open stops with exit status 3. Run `starkeep login --admin` before a script.
 
 ### Cloud runs
 
@@ -37,7 +40,7 @@ Cloud work runs in the background. Closing the terminal leaves the work running.
 
 ### Output
 
-- `--json` prints one JSON event per line and a final result. Every command accepts `--json`.
+- `--json` prints one JSON event per line and a final result. Every command except `logs` accepts `--json`.
 - `--verbose` prints the output of the steps that a command runs.
 
 ## Commands
@@ -59,10 +62,13 @@ With no flags, `setup` installs the workspace, starts the data server and Drive,
 - `--domain <domain>` attaches a custom domain to the cloud.
 - `--apps <ids>` installs the listed apps in the cloud at the end, such as `--apps photos,example-app`.
 - `--join <address>` records an existing cloud's address and signs this computer in to sync.
+- `--yes` answers yes to every question. A run without a terminal needs `--yes`, or `--no-link` for setup on this computer only.
+- `--no-link` skips the `~/.local/bin/starkeep` question.
+- `--no-browser` prints each sign-in page's address instead of opening the page. A person still signs in, in a browser on this computer.
 
 #### `link`
 
-`starkeep link` creates `~/.local/bin/starkeep`, or points an existing link at this checkout after a question. Run the command in another checkout to switch `starkeep` to that checkout. The command leaves a file that is not a link as it is.
+`starkeep link` creates `~/.local/bin/starkeep`, or points an existing link at this checkout after a question. Run the command in another checkout to switch `starkeep` to that checkout. The command leaves a file that is not a link as it is. `--yes` links without asking.
 
 #### `doctor`
 
@@ -160,6 +166,7 @@ The update pulls each repository with `git pull --ff-only`. The platform goes fi
 - `--local` or `--cloud` limits the update to one place.
 - `--redeploy-apps` redeploys each app's cloud surfaces and restarts each running local app, even when nothing changed. Use the option after a platform change that every cloud app needs.
 - `--to <commit>` moves the platform's or the named apps' repository to a commit on its branch or upstream, and applies the commit.
+- `--yes` approves new access and the bootstrap stack's update without asking. A run without a terminal needs `--yes` when the update has a question.
 - `--drop-unpushed` lets `--to` drop commits that no remote holds.
 - `--force` deploys even when the redeploy would remove commits the cloud runs, such as a feature branch's commits.
 
@@ -172,6 +179,7 @@ The update pulls each repository with `git pull --ff-only`. The platform goes fi
 `starkeep cloud bootstrap-update` previews the bootstrap stack's update as a CloudFormation change set, and deletes the change set afterward. The update keeps every stack parameter's value, so the update never replaces the first admin.
 
 - `--apply` applies the change set after you confirm.
+- `--yes` applies the change set without asking. A run without a terminal needs `--yes` to apply.
 - `--allow-replacement` allows a change set that removes or replaces a resource.
 - `--verbose` prints each changed property and the template diff.
 

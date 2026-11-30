@@ -247,11 +247,14 @@ Scenario: [CLI-011] A local operator who lets setup link the command can run sta
 Scenario: [CLI-012] A local operator whose PATH lacks ~/.local/bin is told the line to add
   Given "~/.local/bin" is not on the local operator's PATH
   When the local operator runs "starkeep setup" and lets it link the command
-  Then the output says "~/.local/bin is not on your PATH. Add this line to your shell profile:"
-  And the output shows the line 'export PATH="$HOME/.local/bin:$PATH"'
+  Then the output's last lines say "~/.local/bin is not on your PATH. Add this line to your shell profile:"
+  And they show the line 'export PATH="$HOME/.local/bin:$PATH"'
+  And they say "Then open a new terminal. Until then, run `pnpm starkeep <command>` in <checkout>."
+  And a setup that fails after it linked the command ends with the same lines, before the reason it failed
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "asks before it links, and names the PATH line when ~/.local/bin is missing from PATH (CLI-011, CLI-012)" (integration, local).
+- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "asks before it links, and names the PATH line when ~/.local/bin is missing from PATH (CLI-011, CLI-012)" and "ends with the PATH lines when setup fails after it linked (CLI-012)" (integration, local).
+- **Notes:** the lines follow the closing lines that CLI-001, CLI-002 and CLI-010 name. A setup that also deploys or joins a cloud prints them after the cloud's output.
 
 ```gherkin
 @local
@@ -356,7 +359,7 @@ Scenario: [CLI-016] A local operator who names a folder by a relative path gets 
 Scenario: [CLI-017] A local operator sees every command with one line about each, and what the exit codes mean
   When the local operator runs "starkeep help"
   Then the output lists each command with a one-line summary
-  And the output says "Every command accepts --json and --help. Run `starkeep help <command>` for one command's help."
+  And the output says "Every command accepts --help, and every command except logs accepts --json." and "Run `starkeep help <command>` for one command's help."
   And the output says "Exit codes: 0 success, 1 failure, 2 bad usage, 3 needs input a run without a terminal cannot give."
   And the command exits with status 0
 ```
@@ -374,7 +377,19 @@ Scenario: [CLI-018] A local operator sees one command's usage, flags, and which 
 ```
 
 - **Coverage:** `packages/cli/__tests__/main.test.ts` › "prints one command's usage, lane and flags, the same for --help (CLI-018)" (unit, local).
-- **Notes:** `starkeep start --help` prints the same text.
+- **Notes:** `starkeep start --help` prints the same text. `starkeep help logs` leaves "--json" out, because `logs` refuses it (CLI-030).
+
+```gherkin
+@local @cloud
+@intent:confirmed @coverage:full
+Scenario: [CLI-040] A cloud operator learns from the help in what order an update runs and whose credentials each part uses
+  When the cloud operator runs "starkeep help update"
+  Then the output says that the platform goes first, on this computer and then in the cloud, and that the apps follow, each in the cloud first
+  And the output says that every question about an app's new access comes before any app's repository changes
+  And the output says that the bootstrap stack's check needs this terminal's AWS credentials, and that the update warns and continues without them
+```
+
+- **Coverage:** `packages/cli/__tests__/main.test.ts` › "says in what order an update runs, and whose credentials each part uses (CLI-040)" (unit, local).
 
 ```gherkin
 @local
