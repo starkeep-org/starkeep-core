@@ -1,29 +1,45 @@
 # Overview
 
-Starkeep is a modern self-hosting system that allows you to keep your own data, easily build and run your own apps, and do it all on your own hardware and your own serverless cloud infra.
+Starkeep gives you superpowers for building, deploying, and running your personal apps.
 
-- Fully serverless cloud architecture provides ultra-low running costs. Most users pay only for storage in their own cloud account. 1TB of photos and videos can cost less than $2 / month.
-- Create and run mobile apps, desktop apps, and web apps.
-- Local-first philosophy. Storage, sync, and apps generally work offline by default.
-- Common data storage and content-addressed indexing layer makes building apps easy and eliminates unnecessary data silos.
-- Common, built-in sync layer that syncs both user data files and app specific data.
-- Multi-user support within a deployment, with separate admin and data roles.
-- Enterprise-grade security and built-in file versioning.
+- All your cloud infra in one place: your own AWS account.
+- Pure severless infra scaffolding (S3, Lambda, Aurora DSQL) minimizes running costs. Typically you pay only for actual S3 storage.
+- Deploy your apps locally, in the cloud, or both with bidirectional sync.
+- Starkeep provides many common app features out of the box so you can focus on what really matters: 
+  - Common data layer (files + database) so all your apps can operate on your common files like media and documents
+  - Built-in, model-checked sync engine that syncs both common and app-specific data
+  - Multi-user account management with secure auth via Cognito
+  - Share your data (like photos, videos) over secure, revocable links
+  - OAuth for MCP and other external conections
+  - Scheduled jobs via EventBridge
+  - Data routes built on a simple expressive query language
+  - Custom domains
+  - Enterprise grade security and backups. Cloud is network secure by construction.
+  - Much more coming soon!
+
 - Easy enough for anyone to set up and run, with limitless potential for developers.
 
 [![Join us on Discord](https://img.shields.io/badge/Join%20us-Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/7fKjYaCxVy)
 
 # Why Starkeep
 
-Many commercial apps take your data, lightly repackage it, provide your own data back to you using a frontend they control, and then charge you for it. Big Tech's Photos apps are obvious examples, along with many others. The model leaves users helpless and potentially locked out from their own data, whenever the app decides to lock down APIs, increase pricing, or otherwise cripple their product. Not to mention that the "privacy" policies of these apps usually permit all sorts of things being done with your data, especially in the consumer space. AI has dramatically increased the urgency of these problems.
+Building apps has never been easier, but there still some big challenges that Starkeep aims to solve:
 
-Starkeep's goal is to disrupt _all_ of these products with a universal solution anyone, even non-technical people, can easily host themselves, with minimal running cost to users and minimal boilerplate for building apps. This is possible because all of these apps have more or less the same shape, and more or less do the same things. They can all handle data in the same way. They really only need different frontends.
+1. It's a pain to implement common features again and again for every app - things like file handling, cloud sync, user accounts and auth, local vs cloud deployment, cross-app interoperability, etc.
+2. Managing and organizing your apps can quickly get out of hand, especially if you're deploying using various cloud services.
+3. Keeping costs under control is challenging if you're building or running data intensive apps like a Photos app or a media server.
 
-The breadth and ambition of Starkeep is what makes this different from traditional self-hosting. The traditional server-based containerized approach to self-hosted apps means users have to deal with a variety of different feature sets and paradigms, and there's little or no interoperability among apps. Meanwhile, in order to build apps for traditional self-hosting, developers have to reinvent basic systems like storage, sync, user management, etc that really only need to be solved once.
+Starkeep is a foundation for your apps that solves all these problems, so you can focus on the interesting parts of your apps.
+
+# What can I build on Starkeep?
+
+Anything you can think of:
+
+- Desktop apps, mobile apps, and web apps that run in the cloud and/or locally.
+- Anything from simple static web apps to complex, data-heavy apps like Photos and media servers. S3's low cost and support Deep Archive policies make data heavy apps extremely cheap to run, as little as $2 / TB / month.
+- Some ideas to inspire you: Photos apps (see our flagship Starkeep Photos), activity tracker apps, organizer apps, archiving apps
 
 # Get Started
-
-You set up Starkeep with the `starkeep` command. Starkeep Admin, a local web page, then starts, stops and opens your apps.
 
 ## Before you begin
 
@@ -49,19 +65,21 @@ Setup installs Starkeep and starts the local data server and Starkeep Drive. Whe
 
 If something looks wrong, run `starkeep doctor`. The command checks your setup and says how to fix each problem.
 
-Starkeep keeps its data in `~/.starkeep/`. To use another folder, set `STARKEEP_DIR` to an absolute path in `.env.local` at the root of the checkout before you run setup.
+By default Starkeep keeps local data in `~/.starkeep/`. To use another folder, set `STARKEEP_DIR` to an absolute path in `.env.local` at the root of the checkout before you run setup.
 
 ## Open Starkeep Admin
+
+Use Admin to start, stop and open your apps from a simple web GUI. You can use manage your deployment using Admin, but the CLI is easier for most people and agents.
 
 ```sh
 starkeep admin
 ```
 
-The command starts Admin and opens `http://localhost:3000` in your browser. Use Admin to start, stop and open Drive and your apps. Click **Open Drive ↗** on the **Starkeep Drive** card to see every file Starkeep keeps.
+The command starts Admin and opens `http://localhost:3000` in your browser. Click **Open Drive ↗** on the **Starkeep Drive** card to see every file Starkeep keeps.
 
 Admin listens on `127.0.0.1` only. [`apps/admin-web/README.md`](apps/admin-web/README.md) explains how to reach Admin from another address.
 
-## Add a folder of files (optional)
+## (Optional) Add a folder of files
 
 The data server can watch folders on your computer. Each file in a watched folder becomes a record that Starkeep apps can see, and the data server picks up new and changed files as they appear. Starkeep links to the files instead of copying them, so your files stay where they are.
 
@@ -72,8 +90,6 @@ The data server can watch folders on your computer. Each file in a watched folde
 ## Deploy Starkeep to your AWS account
 
 The cloud keeps a copy of your data in your own AWS account, syncs it across your computers and phones, and runs web apps that you can reach from anywhere.
-
-Deploy from one computer only. To add another computer, follow [Sync another computer with your cloud](#sync-another-computer-with-your-cloud-optional).
 
 1. Sign in to AWS in your terminal, such as with `aws login` or `aws sso login`.
 2. Run the setup command with your own deployment name, admin email and AWS Region:
@@ -88,9 +104,11 @@ Deploy from one computer only. To add another computer, follow [Sync another com
 4. When the sign-in page opens, sign in with the temporary password that AWS emails to your admin address, and choose a permanent password.
 5. Wait for the deploy to finish, which takes 10 to 20 minutes. When the sign-in page opens again, sign in with the same account.
 
-If the command fails, fix the problem that the command names, and run the same command again.
+If the command fails, fix the problem that the command names, and run the same command again. The cloud setup command is idempotent and will not create duplicate resources or cause data loss.
 
-## Sync another computer with your cloud (optional)
+You can also go to Cloud Setup in the GUI to deploy your cloud, but using the CLI is easier.
+
+## (Optional) Sync another computer with your cloud
 
 A second computer syncs your data but does not administer the cloud. Manage users, cloud apps and costs from the computer that deployed the cloud.
 
@@ -100,7 +118,7 @@ A second computer syncs your data but does not administer the cloud. Manage user
 
 A person whose account an admin just created signs in with the temporary password from their invitation email, and the page asks them to choose a permanent password.
 
-## Add users to your deployment (optional)
+## (Optional) Add users to your deployment
 
 One deployment holds several people, and each person gets a separate library. Nobody can see another person's data.
 
@@ -111,7 +129,7 @@ starkeep user add sam@example.com --data
 - `--data` gives the person a library that syncs with the cloud.
 - `--admin` lets the person manage users, cloud apps and settings.
 
-Cognito emails the new person a temporary password. Send the person your cloud address, and the person joins as described in [Sync another computer with your cloud](#sync-another-computer-with-your-cloud-optional). `starkeep help user` lists the other account commands, such as `user disable` and `user reset-password`.
+Cognito will email the new person a temporary password. Send the person your cloud address, and the person joins as described in [Sync another computer with your cloud](#sync-another-computer-with-your-cloud-optional). `starkeep help user` lists the other account commands, such as `user disable` and `user reset-password`.
 
 ## Create your first Starkeep app
 
