@@ -108,7 +108,11 @@ export function installCommandFor(app: ResolvedApp): CommandResolution {
   return resolveInstallCommand(app.appDir, app.folder.raw as CommandSource);
 }
 
-/** Run the approved dependency install, with its output in a log file. */
+/**
+ * Run the approved dependency install, with its output in a log file. A
+ * command off the approved list never runs: the consent words leave it to the
+ * person, and starting the app refuses while a dependency is missing.
+ */
 export async function runDependencyInstall(
   io: Io,
   appId: string,
@@ -116,7 +120,10 @@ export async function runDependencyInstall(
 ): Promise<void> {
   if (install.kind === "skip") return;
   if (install.kind === "refused") {
-    throw new CliError(`${appId}'s dependency install was refused: ${install.reason}`);
+    io.warn(
+      `Install did not run \`${install.display}\`: ${install.reason} Run it yourself in ${install.cwd} before you start ${appId}.`,
+    );
+    return;
   }
   const log = openOperationLog(`install-deps-${appId}`);
   io.event({

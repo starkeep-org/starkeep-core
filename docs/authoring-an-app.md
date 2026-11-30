@@ -1799,8 +1799,9 @@ starkeep status                             # the app's state and its address
    `bun install --frozen-lockfile`. An app that a pnpm workspace lists
    installs at the workspace root. A pnpm install inside a workspace that does
    not list the app gains `--ignore-workspace`. A folder with no `package.json`
-   installs nothing. Install refuses an app inside an npm, Yarn or Bun project
-   with no lockfile of its own, and names the project's folder.
+   installs nothing. An app inside an npm, Yarn or Bun project with no lockfile
+   of its own installs nothing; the output names the project's install for you
+   to run.
 4. **Register.** The command registers the app with the local data server and
    writes the app's HMAC credential. The install pins the app's folder and the
    manifest you approved: `starkeep start` runs that folder with that manifest,
@@ -1846,11 +1847,11 @@ Install runs only these command shapes, matched by the program's bare name on
 | `bun`   | `install`, with `--frozen-lockfile`, `--production`                 | `run <script>` |
 
 A script name holds only letters, digits, `:`, `_` and `-`. When the manifest
-names any other install command, `starkeep install --local` stops and says why.
-Admin installs the app without running the command, shows the command and its
-folder, and leaves you to run it before **Start**. Starting the app still
-refuses an app whose declared dependencies do not resolve, and names the
-missing packages. A cloud install warns and goes on without the install command.
+names any other install command, Install does not run it: the output names the
+command and its folder, and you run it yourself before you start the app.
+Starting the app still refuses an app whose declared dependencies do not
+resolve, and names the missing packages. A cloud install also warns and goes on
+without the install command.
 Any other bundle command stops the cloud install before it deploys anything.
 
 ### Install in your cloud
