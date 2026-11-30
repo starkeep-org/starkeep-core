@@ -350,7 +350,7 @@ export async function setupJoin(
   // A computer that deployed or joined a cloud keeps it: its library is
   // bound to that cloud's account. Joining the same address again resumes.
   const config = readConfig() ?? {};
-  const current = [config.apiGatewayUrl, config.publicBaseUrl, config.cloudUrl]
+  const current = [config.apiGatewayUrl, config.publicBaseUrl]
     .filter((v): v is string => typeof v === "string" && v.length > 0)
     .map((v) => v.replace(/\/+$/, ""));
   const belongs =
