@@ -6,7 +6,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { readRegistry } from "@starkeep/operator/apps";
 import { daemonPort } from "@starkeep/operator/commands";
-import { readConfig } from "@starkeep/operator/config";
+import { cloudAddress, readConfig } from "@starkeep/operator/config";
 import { PIDS_DIR, spawnDaemon, stopById } from "@starkeep/operator/daemons";
 import { repoRoot } from "@starkeep/operator/repo-root";
 import { serviceStatus, startService } from "@starkeep/operator/service-control";
@@ -190,9 +190,7 @@ export const statusCommand: Command = {
     }
     const admin = await serviceStatus("admin-web");
     const sync = await syncStatus();
-    const config = readConfig();
-    const cloudUrl =
-      sync?.cloudUrl ?? (typeof config?.cloudUrl === "string" ? config.cloudUrl : null);
+    const cloudUrl = cloudAddress(readConfig());
 
     if (io.json) {
       io.event({

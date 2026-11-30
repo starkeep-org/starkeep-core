@@ -22,7 +22,6 @@ export interface StarkeepConfig {
   identityPoolId?: string;
   deviceUserPoolClientId?: string;
   cognitoDomain?: string;
-  cloudUrl?: string;
   appParentDirs?: string[];
 }
 
@@ -39,6 +38,20 @@ export function readConfig(): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * The address phones and other computers sign in with, or null without a
+ * cloud: the custom domain or CloudFront address on the computer that deployed
+ * the cloud, and the address a joined computer joined by. This computer's own
+ * sync may use another one, the API gateway's (`apiGatewayUrl`). The dashboard's
+ * Cloud address line follows the same rule.
+ */
+export function cloudAddress(config: Record<string, unknown> | null): string | null {
+  for (const address of [config?.publicBaseUrl, config?.apiGatewayUrl]) {
+    if (typeof address === "string" && address.length > 0) return address;
+  }
+  return null;
 }
 
 /**

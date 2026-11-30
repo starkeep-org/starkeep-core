@@ -350,8 +350,8 @@ Scenario: [LDS-111] A local operator sees what runs on the computer, at which ad
   And the output shows the joined cloud's address after "CLOUD", and "SYNC      signed in as <email>"
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "shows the services, a marked app that is stopped, the cloud and sync (LDS-111)" (integration, local). The test computer is signed out and joined to no cloud.
-- **Notes:** a computer that does not sync shows "SYNC signed out".
+- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "shows the services, a marked app that is stopped, the cloud and sync (LDS-111)" (integration, local), on a computer that is signed out and joined to no cloud. `packages/cli/__tests__/status.test.ts` › "shows a joined computer the address it joined by, and its sync sign-in (LDS-111)" (unit, local, with a stand-in data server).
+- **Notes:** a computer that does not sync shows "SYNC signed out". On the computer that deployed the cloud, CLOUD-SETUP-174 in [cloud-setup.md](cloud-setup.md) owns the address.
 
 ```gherkin
 @local @cloud

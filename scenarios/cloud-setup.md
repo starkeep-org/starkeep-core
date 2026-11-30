@@ -55,6 +55,19 @@ Scenario: [CLOUD-SETUP-003] A cloud operator sees and copies the cloud address t
 
 ```gherkin
 @local
+@intent:confirmed @coverage:full
+Scenario: [CLOUD-SETUP-174] A cloud operator sees in the terminal the cloud address that phones and other computers sign in with
+  Given the cloud operator deployed the cloud from this computer
+  When the cloud operator runs "starkeep status"
+  Then the output shows "CLOUD" followed by the cloud's CloudFront address, or its custom domain once one is attached
+  And the output shows the same address while the data server is stopped
+```
+
+- **Coverage:** `packages/cli/__tests__/status.test.ts` › "shows the address other devices sign in with, not the gateway's (CLOUD-SETUP-174)", "shows the custom domain once one is attached (CLOUD-SETUP-174)" and "shows the address while the data server is stopped (CLOUD-SETUP-174)" (unit, local, with a stand-in data server).
+- **Notes:** the address is the one admin-web's Cloud address line shows (CLOUD-SETUP-003). A computer that joined a cloud shows the address it joined by (LDS-111).
+
+```gherkin
+@local
 @intent:confirmed @coverage:none
 Scenario: [CLOUD-SETUP-004] A local operator on a computer that joined a cloud sees only that computer's link and no cloud sections
   Given the local operator joined this computer to an existing cloud by its address
