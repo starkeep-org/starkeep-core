@@ -3,14 +3,14 @@
 Starkeep gives you superpowers for building, deploying, and running your personal apps.
 
 - All your cloud infra in one place: your own AWS account.
-- Pure severless infra scaffolding (S3, Lambda, Aurora DSQL) minimizes running costs. Typically you pay only for actual S3 storage.
+- Pure serverless infra scaffolding (S3, Lambda, Aurora DSQL) minimizes running costs. Typically you pay only for actual S3 storage.
 - Deploy your apps locally, in the cloud, or both with bidirectional sync.
 - Starkeep provides many common app features out of the box so you can focus on what really matters: 
   - Common data layer (files + database) so all your apps can operate on your common files like media and documents
   - Built-in, model-checked sync engine that syncs both common and app-specific data
   - Multi-user account management with secure auth via Cognito
   - Share your data (like photos, videos) over secure, revocable links
-  - OAuth for MCP and other external conections
+  - OAuth for MCP and other external connections
   - Scheduled jobs via EventBridge
   - Data routes built on a simple expressive query language
   - Custom domains
@@ -23,7 +23,7 @@ Starkeep gives you superpowers for building, deploying, and running your persona
 
 # Why Starkeep
 
-Building apps has never been easier, but there still some big challenges that Starkeep aims to solve:
+Building apps has never been easier, but there are still some big challenges that Starkeep aims to solve:
 
 1. It's a pain to implement common features again and again for every app - things like file handling, cloud sync, user accounts and auth, local vs cloud deployment, cross-app interoperability, etc.
 2. Managing and organizing your apps can quickly get out of hand, especially if you're deploying using various cloud services.
@@ -36,7 +36,7 @@ Starkeep is a foundation for your apps that solves all these problems, so you ca
 Anything you can think of:
 
 - Desktop apps, mobile apps, and web apps that run in the cloud and/or locally.
-- Anything from simple static web apps to complex, data-heavy apps like Photos and media servers. S3's low cost and support Deep Archive policies make data heavy apps extremely cheap to run, as little as $2 / TB / month.
+- Anything from simple static web apps to complex, data-heavy apps like Photos and media servers. S3's low cost and support for Deep Archive policies make data heavy apps extremely cheap to run, as little as $2 / TB / month.
 - Some ideas to inspire you: Photos apps (see our flagship Starkeep Photos), activity tracker apps, organizer apps, archiving apps
 
 # Get Started
@@ -69,7 +69,7 @@ By default Starkeep keeps local data in `~/.starkeep/`. To use another folder, s
 
 ## Open Starkeep Admin
 
-Use Admin to start, stop and open your apps from a simple web GUI. You can use manage your deployment using Admin, but the CLI is easier for most people and agents.
+Use Admin to start, stop and open your apps from a simple web GUI. You can manage your deployment using Admin, but the CLI is easier for most people and agents.
 
 ```sh
 starkeep admin
@@ -129,7 +129,7 @@ starkeep user add sam@example.com --data
 - `--data` gives the person a library that syncs with the cloud.
 - `--admin` lets the person manage users, cloud apps and settings.
 
-Cognito will email the new person a temporary password. Send the person your cloud address, and the person joins as described in [Sync another computer with your cloud](#sync-another-computer-with-your-cloud-optional). `starkeep help user` lists the other account commands, such as `user disable` and `user reset-password`.
+Cognito will email the new person a temporary password. Send the person your cloud address, and the person joins as described in [Sync another computer with your cloud](#optional-sync-another-computer-with-your-cloud). `starkeep help user` lists the other account commands, such as `user disable` and `user reset-password`.
 
 ## Create your first Starkeep app
 
