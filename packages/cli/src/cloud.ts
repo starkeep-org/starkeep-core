@@ -58,7 +58,7 @@ export async function adminCredentialsOrSignIn(io: Io): Promise<AdminCredentials
         ? `${reason}. Signing in as the admin first.`
         : "Signing in as the admin first.",
     });
-    await loginAdmin(io, false);
+    await loginAdmin(io);
     return adminCredentials();
   }
 }

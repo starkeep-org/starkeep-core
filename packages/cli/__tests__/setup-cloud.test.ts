@@ -42,7 +42,6 @@ const OPTIONS = {
   adminEmail: "me@example.com",
   apps: [] as string[],
   yes: true,
-  noBrowser: true,
 };
 
 interface World {

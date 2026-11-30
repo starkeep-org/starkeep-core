@@ -8,13 +8,28 @@ import { createServer, type Server } from "node:http";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   createFakePool,
   FAKE_DEVICE_CLIENT_ID,
   FAKE_POOL_ID,
   type FakePool,
 } from "@starkeep/testkit";
+
+/** The addresses the CLI opened. No test opens a real browser. */
+const opened = vi.hoisted((): string[] => []);
+vi.mock("node:child_process", async (original) => {
+  const actual = await original<typeof import("node:child_process")>();
+  return {
+    ...actual,
+    spawnSync: ((command: string, args: string[], ...rest: never[]) => {
+      if (command !== "open" && command !== "xdg-open")
+        return actual.spawnSync(command, args, ...rest);
+      opened.push(args[0]!);
+      return { status: 0 };
+    }) as typeof actual.spawnSync,
+  };
+});
 
 const dir = mkdtempSync(join(tmpdir(), "cli-login-"));
 process.env.STARKEEP_DIR = dir;
@@ -165,9 +180,11 @@ function writeConfig(extra: Record<string, unknown>): void {
 }
 
 describe("starkeep login --admin", () => {
-  it("signs in on the page, asking for the password, and keeps the session admin-web shares (ACCESS-204)", async () => {
-    const run = await runWithBrowser(["login", "--admin", "--no-browser"], ADMIN);
+  it("signs in on the page, asking for the password, and keeps the session admin-web shares (ACCESS-195)", async () => {
+    opened.length = 0;
+    const run = await runWithBrowser(["login", "--admin"], ADMIN);
     expect(run.code, run.err).toBe(0);
+    expect(opened).toEqual([/https:\/\/\S+\/oauth2\/authorize\S*/.exec(run.out + run.err)![0]]);
     expect(run.out).toContain(
       `Signed in as the admin (${ADMIN}). admin-web uses the same sign-in.`,
     );
@@ -177,7 +194,7 @@ describe("starkeep login --admin", () => {
   });
 
   it("says whose session a sign-in with another admin account replaces", async () => {
-    const run = await runWithBrowser(["login", "--admin", "--no-browser"], OTHER_ADMIN);
+    const run = await runWithBrowser(["login", "--admin"], OTHER_ADMIN);
     expect(run.code, run.err).toBe(0);
     expect(run.out).toContain(`Signed in as the admin (${OTHER_ADMIN}).`);
     expect(run.out).toContain(`This replaces ${ADMIN}'s admin session on this computer.`);
@@ -186,7 +203,7 @@ describe("starkeep login --admin", () => {
 
   it("refuses an account without admin rights, and opens no session (ACCESS-200)", async () => {
     await run(["logout", "--admin"]);
-    const signIn = await runWithBrowser(["login", "--admin", "--no-browser"], MEMBER);
+    const signIn = await runWithBrowser(["login", "--admin"], MEMBER);
     expect(signIn.code).toBe(1);
     expect(signIn.err).toContain(
       "This account has no admin rights on this cloud. Ask an admin to make you one.",
@@ -197,7 +214,7 @@ describe("starkeep login --admin", () => {
   it("says the time ran out when no sign-in arrives (ACCESS-205)", async () => {
     process.env.STARKEEP_SIGN_IN_TIMEOUT_MS = "300";
     try {
-      const timedOut = await run(["login", "--admin", "--no-browser"]);
+      const timedOut = await run(["login", "--admin"]);
       expect(timedOut.code).toBe(1);
       expect(timedOut.err).toContain("No sign-in arrived before the time ran out.");
       expect(session.adminSessionStatus().signedIn).toBe(false);
@@ -209,7 +226,7 @@ describe("starkeep login --admin", () => {
   it("names the old bootstrap stack when the page refuses the sign-in, before anyone waits", async () => {
     authorizeAnswer = "redirect_mismatch";
     try {
-      const refused = await run(["login", "--admin", "--no-browser"]);
+      const refused = await run(["login", "--admin"]);
       expect(refused.code).toBe(1);
       expect(refused.err).toContain(
         "The managed login page refused this sign-in (redirect_mismatch).",
@@ -237,7 +254,7 @@ describe("starkeep login --admin", () => {
   });
 
   it("shows the admin session and when it ends in the status (ACCESS-197)", async () => {
-    const signedIn = await runWithBrowser(["login", "--admin", "--no-browser"], ADMIN);
+    const signedIn = await runWithBrowser(["login", "--admin"], ADMIN);
     expect(signedIn.code, signedIn.err).toBe(0);
     const status = session.adminSessionStatus();
     writeConfig({
@@ -264,7 +281,7 @@ describe("starkeep login --admin", () => {
   });
 
   it("says the session ended here when the pool cannot confirm the revocation", async () => {
-    const signedIn = await runWithBrowser(["login", "--admin", "--no-browser"], ADMIN);
+    const signedIn = await runWithBrowser(["login", "--admin"], ADMIN);
     expect(signedIn.code, signedIn.err).toBe(0);
     const reachable = process.env.STARKEEP_COGNITO_ENDPOINT;
     // Nothing listens on port 1, so the revocation cannot reach the pool.
@@ -300,7 +317,9 @@ describe("starkeep login --admin", () => {
 describe("starkeep login --sync", () => {
   it("says to join a cloud first, and opens no browser (ACCESS-213)", async () => {
     writeConfig({});
-    const r = await run(["login", "--sync", "--no-browser"]);
+    opened.length = 0;
+    const r = await run(["login", "--sync"]);
+    expect(opened).toEqual([]);
     expect(r.code).toBe(1);
     expect(r.err).toContain(
       "This computer has joined no cloud. Join one with `starkeep setup --join <address>` or in admin-web.",
@@ -314,7 +333,7 @@ describe("starkeep login --sync", () => {
       apiGatewayUrl: cloudBase,
     });
     sync = null;
-    const r = await run(["login", "--sync", "--no-browser"]);
+    const r = await run(["login", "--sync"]);
     expect(r.code).toBe(1);
     expect(r.err).toContain(
       "The local data server is not answering. Run `starkeep start data-server` first.",
@@ -325,7 +344,7 @@ describe("starkeep login --sync", () => {
   it("signs the computer in through the data server (ACCESS-211)", async () => {
     sync = { state: "signed-out", email: null };
     syncCalls.length = 0;
-    const pending = runWithBrowser(["login", "--sync", "--no-browser"], MEMBER);
+    const pending = runWithBrowser(["login", "--sync"], MEMBER);
     // The stand-in data server reports the session once the sign-in lands.
     const r = await pending.then(async (x) => x);
     expect(syncCalls).toContain("/auth/login");
@@ -339,7 +358,7 @@ describe("starkeep login --sync", () => {
       email: MEMBER,
       message: "The library belongs to owner@example.com.",
     };
-    const r = await runWithBrowser(["login", "--sync", "--no-browser"], MEMBER);
+    const r = await runWithBrowser(["login", "--sync"], MEMBER);
     expect(r.code).toBe(1);
     expect(r.err).toContain(
       `Signed in as ${MEMBER}, but this computer's library belongs to another account, so it does not sync. The library belongs to owner@example.com.`,

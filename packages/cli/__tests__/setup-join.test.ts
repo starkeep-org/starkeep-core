@@ -68,9 +68,9 @@ afterEach(() => {
 
 describe("setup --join", () => {
   it("records the address, waits for the restart, then signs in to sync (LDS-119)", async () => {
-    await expect(
-      setupJoin(io(), "https://d123.cloudfront.net/", deps, { noBrowser: true }),
-    ).resolves.toEqual({ cloudUrl: "https://d123.cloudfront.net" });
+    await expect(setupJoin(io(), "https://d123.cloudfront.net/", deps)).resolves.toEqual({
+      cloudUrl: "https://d123.cloudfront.net",
+    });
     expect(world.calls).toEqual([
       "start-services",
       'patch {"apiGatewayUrl":"https://d123.cloudfront.net"}',
@@ -82,9 +82,7 @@ describe("setup --join", () => {
   });
 
   it("refuses an address that is not https with status 2, and joins nothing (LDS-120)", async () => {
-    await expect(
-      setupJoin(io(), "http://d123.cloudfront.net", deps, { noBrowser: true }),
-    ).rejects.toMatchObject({
+    await expect(setupJoin(io(), "http://d123.cloudfront.net", deps)).rejects.toMatchObject({
       message: "--join takes the cloud's https address, such as https://d123.cloudfront.net.",
       exitCode: 2,
     });
@@ -96,7 +94,7 @@ describe("setup --join", () => {
     vi.useFakeTimers();
     try {
       const joined = expect(
-        setupJoin(io(), "https://d123.cloudfront.net", deps, { noBrowser: true }),
+        setupJoin(io(), "https://d123.cloudfront.net", deps),
       ).rejects.toMatchObject({
         message:
           "The data server did not come back after the restart. Run `starkeep logs data-server`.",
@@ -112,18 +110,14 @@ describe("setup --join", () => {
 
   it("says how to start a data server that does not answer", async () => {
     world.answers = false;
-    await expect(
-      setupJoin(io(), "https://d123.cloudfront.net", deps, { noBrowser: true }),
-    ).rejects.toThrow(
+    await expect(setupJoin(io(), "https://d123.cloudfront.net", deps)).rejects.toThrow(
       "The local data server is not answering. Run `starkeep start data-server` first.",
     );
   });
 
   it("refuses another cloud on a computer that already has one, and changes nothing (LDS-123)", async () => {
     writeFileSync(configPath, JSON.stringify({ apiGatewayUrl: "https://d123.cloudfront.net" }));
-    await expect(
-      setupJoin(io(), "https://d456.cloudfront.net", deps, { noBrowser: true }),
-    ).rejects.toMatchObject({
+    await expect(setupJoin(io(), "https://d456.cloudfront.net", deps)).rejects.toMatchObject({
       message:
         "This computer already belongs to https://d123.cloudfront.net. Moving a computer to another cloud is not supported.",
       exitCode: 1,
@@ -133,9 +127,7 @@ describe("setup --join", () => {
 
   it("refuses a join on a computer whose own cloud deploy has started", async () => {
     writeFileSync(configPath, JSON.stringify({ userPoolId: "us-east-2_abc" }));
-    await expect(
-      setupJoin(io(), "https://d456.cloudfront.net", deps, { noBrowser: true }),
-    ).rejects.toThrow(
+    await expect(setupJoin(io(), "https://d456.cloudfront.net", deps)).rejects.toThrow(
       "This computer already belongs to the cloud whose sign-in pool is us-east-2_abc.",
     );
     expect(world.calls).toEqual([]);
@@ -143,7 +135,7 @@ describe("setup --join", () => {
 
   it("resumes a join of the same cloud", async () => {
     writeFileSync(configPath, JSON.stringify({ apiGatewayUrl: "https://d123.cloudfront.net" }));
-    await setupJoin(io(), "https://d123.cloudfront.net", deps, { noBrowser: true });
+    await setupJoin(io(), "https://d123.cloudfront.net", deps);
     expect(world.calls).toContain("login-sync");
   });
 });
