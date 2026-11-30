@@ -62,8 +62,9 @@ describe("the command table", () => {
     const { code, out } = await run(["help"]);
     expect(code).toBe(0);
     expect(out).toContain(
-      "Every command accepts --json and --help. Run `starkeep help <command>` for one command's help.",
+      "Every command accepts --help, and every command except logs accepts --json.",
     );
+    expect(out).toContain("Run `starkeep help <command>` for one command's help.");
     expect(out).toContain(
       "Exit codes: 0 success, 1 failure, 2 bad usage, 3 needs input a run without a terminal cannot give.",
     );
@@ -76,6 +77,30 @@ describe("the command table", () => {
     expect(help.out).toContain("Credentials: This computer only. Needs no cloud credentials.");
     for (const f of ["--json", "--verbose", "--help"]) expect(help.out).toContain(f);
     expect((await run(["start", "--help"])).out).toBe(help.out);
+  });
+
+  it("offers --json in every command's help except the one that refuses it (CLI-018)", async () => {
+    for (const c of COMMANDS) {
+      const { out } = await run(["help", ...c.name.split(" ")]);
+      if (c.name === "logs") expect(out).not.toContain("--json");
+      else expect(out, c.name).toContain("--json");
+    }
+  });
+
+  it("says in what order an update runs, and whose credentials each part uses (CLI-040)", async () => {
+    const text = (await run(["help", "update"])).out.replace(/\s+/g, " ");
+    expect(text).toContain(
+      "The platform goes first, on this computer and then in the cloud. The apps follow, each in the cloud first, then on this computer.",
+    );
+    expect(text).toContain(
+      "Every question about an app's new access comes before any app's repository changes.",
+    );
+    expect(text).toContain(
+      "Without AWS credentials, the update warns, skips the preview and continues.",
+    );
+    expect(text).toContain(
+      "Credentials: Updating this computer needs no cloud credentials. Updating the cloud data server, Drive and apps in the cloud signs in as the Starkeep admin. Checking and updating the bootstrap stack uses this terminal's AWS credentials.",
+    );
   });
 
   it("prints a command's credential lane in its help", async () => {

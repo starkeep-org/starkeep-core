@@ -37,12 +37,15 @@ export function generalHelp(): string {
     "Commands:",
     ...COMMANDS.map((c) => `  ${c.name.padEnd(width)}${c.summary}`),
     "",
-    "Every command accepts --json and --help. Run `starkeep help <command>` for one command's help.",
+    "Every command accepts --help, and every command except logs accepts --json.",
+    "Run `starkeep help <command>` for one command's help.",
     "Exit codes: 0 success, 1 failure, 2 bad usage, 3 needs input a run without a terminal cannot give.",
   ].join("\n");
 }
 
 export function commandHelp(command: Command): string {
+  const { json, ...others } = GLOBAL_FLAGS;
+  const shared = command.textOnly ? others : { json: json!, ...others };
   return [
     `Usage: starkeep ${command.name}${command.usage ? ` ${command.usage}` : ""}`,
     "",
@@ -52,7 +55,7 @@ export function commandHelp(command: Command): string {
     `Credentials: ${LANE_TEXT[command.lane]}`,
     "",
     "Options:",
-    ...flagHelp({ ...command.flags, ...GLOBAL_FLAGS }),
+    ...flagHelp({ ...command.flags, ...shared }),
   ].join("\n");
 }
 

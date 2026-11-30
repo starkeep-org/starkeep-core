@@ -164,6 +164,11 @@ describe("the ~/.local/bin link", () => {
   const home = join(root, "home");
   const link = join(home, ".local", "bin", "starkeep");
   const wrapper = join(CHECKOUT, "scripts", "starkeep.mjs");
+  const PATH_LINES = [
+    "~/.local/bin is not on your PATH. Add this line to your shell profile:",
+    '  export PATH="$HOME/.local/bin:$PATH"',
+    `Then open a new terminal. Until then, run \`pnpm starkeep <command>\` in ${CHECKOUT}.`,
+  ];
   let realHome: string | undefined;
   beforeAll(() => {
     mkdirSync(home, { recursive: true });
@@ -182,10 +187,25 @@ describe("the ~/.local/bin link", () => {
     );
     expect(run.out).toContain(`Linked ~/.local/bin/starkeep → ${wrapper}.`);
     expect(readlinkSync(link)).toBe(wrapper);
-    expect(run.out).toContain(
-      "~/.local/bin is not on your PATH. Add this line to your shell profile:",
+    // The last lines, after the next steps, so nothing buries them.
+    expect(run.out.trimEnd().split("\n").slice(-3)).toEqual(PATH_LINES);
+    expect(run.out.indexOf(PATH_LINES[0]!)).toBeGreaterThan(
+      run.out.indexOf("Starkeep runs on this computer."),
     );
-    expect(run.out).toContain('export PATH="$HOME/.local/bin:$PATH"');
+  });
+
+  it("ends with the PATH lines when setup fails after it linked (CLI-012)", async () => {
+    starkeep(["stop", "drive"]);
+    const blocker = await holdPort(Number(process.env.STARKEEP_DRIVE_PORT));
+    try {
+      const run = await answering(["setup", "--local"], []);
+      expect(run.code).toBe(1);
+      expect(run.err).toContain("Setup could not start every service.");
+      expect(run.out.trimEnd().split("\n").slice(-3)).toEqual(PATH_LINES);
+    } finally {
+      await new Promise((r) => blocker.close(r));
+    }
+    expect(starkeep(["start", "drive"]).code).toBe(0);
   });
 
   it("asks before moving a link that points at another checkout, and a no keeps it (CLI-014)", async () => {

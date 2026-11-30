@@ -1671,7 +1671,7 @@ Scenario: [APP-LIFE-094] A local operator cannot upgrade an app that two folders
 
 ### Updating from the terminal
 
-`starkeep update` gets new code with `git pull --ff-only` and applies it. The local operator names what to update: one or more apps, `--apps` for every installed app, `--platform` for the platform (LDS-122), or `--all` for both. The update applies the new code in the cloud first, then on this computer. `--local` or `--cloud` limits the update to one place. `--to <commit>` moves the repository to the named commit instead of to its upstream, which also returns an app or the platform to an older version. The rules keep the local operator's own work in an app's repository safe.
+`starkeep update` gets new code with `git pull --ff-only` and applies it. The local operator names what to update: one or more apps, `--apps` for every installed app, `--platform` for the platform (LDS-122), or `--all` for both. The update applies an app's new code in the cloud first, then on this computer. `--local` or `--cloud` limits the update to one place. `--to <commit>` moves the repository to the named commit instead of to its upstream, which also returns an app or the platform to an older version. The rules keep the local operator's own work in an app's repository safe.
 
 ```gherkin
 @local

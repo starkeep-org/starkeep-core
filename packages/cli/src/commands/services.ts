@@ -229,6 +229,7 @@ export const logsCommand: Command = {
   summary: "Print a service's or app's log",
   usage: "<name> [-f]",
   lane: "none",
+  textOnly: true,
   flags: {
     follow: { type: "boolean", short: "f", description: "Keep printing new lines." },
     lines: {
