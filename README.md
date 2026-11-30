@@ -83,9 +83,11 @@ Admin listens on `127.0.0.1` only. [`apps/admin-web/README.md`](apps/admin-web/R
 
 The data server can watch folders on your computer. Each file in a watched folder becomes a record that Starkeep apps can see, and the data server picks up new and changed files as they appear. Starkeep links to the files instead of copying them, so your files stay where they are.
 
-1. In Admin, click **Add Local Folder** on the **Data Server** card.
-2. Enter the folder's path and click **Add folder**.
-3. Open Drive to see the folder's files.
+```sh
+starkeep folder add ~/Pictures
+```
+
+Open Drive to see the folder's files. `starkeep folder list` shows the watched folders, and `starkeep folder remove <dir>` stops watching a folder and keeps the folder's files in Starkeep.
 
 ## Deploy Starkeep to your AWS account
 
@@ -155,9 +157,9 @@ Upgrading Starkeep does not affect your data.
 starkeep update --all
 ```
 
-The command pulls the Starkeep checkout and each app's repository, then applies the new code, in the cloud first and then on this computer. An app whose manifest asks for new access asks you to approve the access before the first pull. `--local` or `--cloud` limits the update to one place.
+The command updates Starkeep first. The command pulls the checkout, restarts the data server and Drive on this computer, then redeploys the cloud data server and Drive when they differ from the checkout. The command then pulls each app's repository and applies the new code, in the cloud first and then on this computer. When an app's manifest asks for new access, the command asks you to approve the access before any app's repository changes. `--local` or `--cloud` limits the update to one place.
 
-Rarely, an upgrade also needs a bootstrap stack update. `starkeep update --all` previews the update and stops with a message when one is pending. Run `starkeep update --bootstrap` to apply it with your terminal's AWS credentials.
+Rarely, an upgrade also needs a bootstrap stack update. With AWS credentials in your terminal, `starkeep update --all` checks for one, and stops before the cloud redeploys and the apps when one is pending. Run `starkeep update --all --bootstrap` to apply the bootstrap update and finish the upgrade. Without AWS credentials, the command prints a warning, skips the check and continues, so sign in to AWS first.
 
 [`packages/cli/README.md`](packages/cli/README.md#update) describes the other update options.
 

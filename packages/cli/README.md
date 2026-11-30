@@ -81,6 +81,20 @@ The service names are `data-server`, `drive`, and the id of any installed app.
 | `starkeep logs <name>`         | Prints a service's log. `-f` keeps printing new lines, and `-n <count>` sets how many lines print first (50 by default).              |
 | `starkeep admin`               | Starts Admin and opens it in the browser. `--no-open` skips the browser.                                                              |
 
+### Watched folders
+
+```sh
+starkeep folder add ~/Pictures
+starkeep folder list
+starkeep folder remove ~/Pictures
+```
+
+`folder` manages the folders that the data server watches. Every file in a watched folder and its subfolders joins the library, and the files stay where they are.
+
+- `folder add` waits up to ten seconds for the folder's files to join the library. A large folder keeps adding files after the command returns.
+- `folder list` shows each folder's state, and counts the files in the library and the files in the folder. The list also names files that may be lost and files left out on purpose.
+- `folder remove` stops watching a folder. The folder's files stay in the library and on disk.
+
 ### Apps
 
 #### `source`
@@ -137,12 +151,12 @@ starkeep update --bootstrap            # apply a pending bootstrap stack update
 starkeep update photos --to 1a2b3c4d   # move an app to an earlier commit
 ```
 
-The update pulls each repository with `git pull --ff-only`, then applies the new code in the cloud first, then on this computer. An app's update redeploys only the surfaces the app already has, and skips a cloud install whose code matches the folder. Every question about new access comes before the first pull. The command refuses a repository with uncommitted changes to tracked files, or a branch that has diverged from its upstream.
+The update pulls each repository with `git pull --ff-only`. The platform goes first: the update restarts the data server and Drive on this computer, then redeploys the cloud. The apps follow, each in the cloud first, then on this computer. An app's update redeploys only the surfaces the app already has, and skips a cloud install whose code matches the folder. Every question about an app's new access comes after the platform's update, and before any app's repository changes. The command refuses a repository with uncommitted changes to tracked files, or a branch that has diverged from its upstream.
 
-- `--platform` pulls this checkout, installs and rebuilds it, restarts the data server and Drive, and redeploys the cloud data server and Drive when they differ from the checkout. The command also previews the bootstrap stack's update. A pending bootstrap change holds back the cloud redeploys and the apps.
+- `--platform` pulls this checkout, installs and rebuilds it, restarts the data server and Drive, and redeploys the cloud data server and Drive when they differ from the checkout. With AWS credentials in your terminal, the command previews the bootstrap stack's update before the cloud redeploys. A pending bootstrap change holds back the cloud redeploys and the apps. Run the same command with `--bootstrap` to apply the change and finish the update. Without AWS credentials, the command prints a warning, skips the preview and continues.
 - `--apps` updates every installed app.
 - `--all` updates the platform and every installed app. `--all` never includes `--bootstrap`.
-- `--bootstrap` applies the bootstrap stack's update, after you confirm.
+- `--bootstrap` applies the bootstrap stack's update, after you confirm. On its own, the option updates only the bootstrap stack.
 - `--local` or `--cloud` limits the update to one place.
 - `--redeploy-apps` redeploys each app's cloud surfaces and restarts each running local app, even when nothing changed. Use the option after a platform change that every cloud app needs.
 - `--to <commit>` moves the platform's or the named apps' repository to a commit on its branch or upstream, and applies the commit.
