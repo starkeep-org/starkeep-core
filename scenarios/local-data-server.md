@@ -1,6 +1,6 @@
 # Local data server
 
-This file specifies the local data server that runs on a member's computer. The local operator drives most scenarios from admin-web's local sections, from the computer's terminal, or in a folder the data server watches. Members appear where they act inside an app or on another device, or where they see the result in an app. The app developer appears where an app reads the data server's events stream or writes a file through it. The scope covers starting and stopping the data server from the Data Server card and from the `starkeep` command, start failures, the This Machine section's offline, join, and layout states, the library cutover script, watched folders and the Local folders dialog, the `data-server-ctl` command, local storage on disk, running several instances on one computer, the loopback-only listener, the events stream, and clearing local data, from admin-web, the reset script, or `starkeep reset-local`.
+This file specifies the local data server that runs on a member's computer. The local operator drives most scenarios from admin-web's local sections, from the computer's terminal, or in a folder the data server watches. Members appear where they act inside an app or on another device, or where they see the result in an app. The app developer appears where an app reads the data server's events stream or writes a file through it. The scope covers starting and stopping the data server from the Data Server card and from the `starkeep` command, start failures, the This Machine section's offline, join, and layout states, the library cutover script, watched folders, the Local folders dialog and the `starkeep folder` commands, the `data-server-ctl` command, local storage on disk, running several instances on one computer, the loopback-only listener, the events stream, and clearing local data, from admin-web, the reset script, or `starkeep reset-local`.
 
 Related files:
 
@@ -1210,6 +1210,122 @@ Scenario: [LDS-073] A local operator sees files kept in the cloud explained rath
   Then the folder's row says "2 files left the folder and are kept in the cloud. They stay in the library and open on demand."
   And the row names neither file as lost
 ```
+
+### The `starkeep folder` commands
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
+Scenario: [LDS-134] A local operator who adds a folder from the terminal finds its files in the library
+  Given the data server runs and the local operator watches no folder
+  And a folder on the computer holds three files
+  When the local operator runs "starkeep folder add" with the folder's path
+  Then the output says "Adding <folder path>…" and then "Watching <folder path>: 3/3 files."
+  And the three files appear as items in the library
+  And the Local folders dialog lists the folder with the state "watching" and "3/3"
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/folder-scenarios.test.ts` › "adds a folder, and its files join the library (LDS-134)" (integration, local). The test reads the library's records, and the watch list the dialog shows.
+- **Notes:** the path may start with `~` or be relative to the folder the command runs in. The output and the dialog show the full path, as LDS-036 states for the dialog.
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
+Scenario Outline: [LDS-135] A local operator who adds a folder that cannot be watched from the terminal is told why
+  Given the data server runs
+  When the local operator runs "starkeep folder add" with a path where <situation>
+  Then the output says "<message>" and the command exits with status 1
+  And "starkeep folder list" shows the same folders as before
+
+  Examples:
+    | situation                                    | message                                                                                                      |
+    | nothing exists                               | Could not add <path>: Directory does not exist                                                               |
+    | a file sits                                  | Could not add <path>: Path is not a directory                                                                |
+    | an already watched folder sits               | Could not add <path>: A watch for this directory already exists.                                             |
+    | a folder the local operator cannot read sits | "Could not add <path>:" with the system's error, such as "EACCES: permission denied, scandir '<path>'" |
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/folder-scenarios.test.ts` › "refuses a path with no folder, a file, and a watched folder (LDS-135)" and "refuses a folder it cannot read, and keeps the list as it was (LDS-135)" (integration, local).
+- **Notes:** the reasons are the ones the Local folders dialog shows (LDS-037).
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
+Scenario: [LDS-136] A local operator whose folder takes long to add gets the terminal back and can follow the progress
+  Given the data server runs
+  When the local operator runs "starkeep folder add" with the path of a folder whose files take longer than ten seconds to add
+  Then the output says "Starkeep is still adding the files in <folder path>. `starkeep folder list` shows the progress."
+  And the command exits with status 0
+  And the rest of the folder's files appear in the library without another command
+```
+
+- **Coverage:** `packages/cli/__tests__/folders.test.ts` › "returns while the data server still adds a large folder (LDS-136)" (unit, local, with a stand-in data server) checks the message and the status. `packages/cli/__tests__/integration/folder-scenarios.test.ts` › "keeps adding a folder's files after the command returns (LDS-136)" (integration, local) checks the rest, with a shorter wait.
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
+Scenario: [LDS-137] A local operator lists the watched folders from the terminal, with their state and counts
+  Given the local operator watches two folders whose files are all in the library
+  When the local operator runs "starkeep folder list"
+  Then the output lists each folder's full path, its state, and its synced and total counts, such as "12/12"
+  And with no folder watched the output says "No folders are watched yet. Add one with `starkeep folder add <dir>`."
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/folder-scenarios.test.ts` › "lists the folders with their state and counts (LDS-137)" and "says no folder is watched (LDS-137)" (integration, local).
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
+Scenario: [LDS-138] A local operator sees in the terminal the files a watched folder does not hold as it promises
+  Given a watched folder has two files that may be lost, one file left out on purpose, and one file kept in the cloud
+  When the local operator runs "starkeep folder list"
+  Then the folder's entry says "2 files may be lost" with what to do about them, and names each by its full path
+  And the entry says "1 file left out on purpose" and names it by its full path
+  And the entry says "1 file left the folder and is kept in the cloud."
+```
+
+- **Coverage:** `packages/cli/__tests__/folders.test.ts` › "names the files a folder does not hold as it promises (LDS-138)" (unit, local, with a stand-in data server).
+- **Notes:** the Local folders dialog explains the same files (LDS-071, LDS-072, LDS-073) and offers Add back.
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
+Scenario: [LDS-139] A local operator who removes a folder from the terminal keeps its files in the library
+  Given the local operator watches a folder whose files are in the library
+  When the local operator runs "starkeep folder remove" with the folder's path
+  Then the output says "Stopped watching <folder path>. Its files stay in the library and on disk."
+  And "starkeep folder list" no longer lists the folder
+  And the folder's files stay in the library
+  And a file the local operator adds to the folder afterwards does not appear in the library
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/folder-scenarios.test.ts` › "removes a folder and keeps its files in the library (LDS-139)" and "removes a folder that no longer exists on disk (LDS-139)" (integration, local).
+- **Notes:** a folder that no longer exists on disk can be removed too. Removing the folder's files from the library as well belongs to the Local folders dialog (LDS-101).
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
+Scenario: [LDS-140] A local operator who removes a folder that is not watched from the terminal is told so
+  Given the data server runs
+  When the local operator runs "starkeep folder remove" with the path of a folder the local operator does not watch
+  Then the output says "<path> is not a watched folder." and the command exits with status 1
+  And "starkeep folder list" shows the same folders as before
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/folder-scenarios.test.ts` › "refuses to remove a folder that is not watched, such as one inside a watched folder (LDS-140)" (integration, local).
+- **Notes:** a folder inside a watched folder is not a watched folder itself.
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
+Scenario: [LDS-141] A local operator who runs a folder command while the data server is stopped is told how to start it
+  Given the data server is stopped
+  When the local operator runs "starkeep folder add <dir>", "starkeep folder list" or "starkeep folder remove <dir>"
+  Then the output says "The local data server at <address> is not answering. Run `starkeep start data-server`, then try again."
+  And the command exits with status 1
+```
+
+- **Coverage:** `packages/cli/__tests__/folders.test.ts` › "says how to start a data server that is stopped (LDS-141)" (unit, local).
 
 ### The command line
 
