@@ -41,6 +41,16 @@ let dice: StandInRepo;
 let notes: StandInRepo;
 const solo = join(root, "solo");
 const holders: ChildProcess[] = [];
+const handmade = join(root, "handmade");
+
+/** An app whose manifest names an install command off the approved list. */
+function writeHandmade(): void {
+  writeStandIn(handmade, "handmade", { packageJson: { dependencies: { "left-pad": "1.0.0" } } });
+  const path = join(handmade, "starkeep.manifest.json");
+  const manifest = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+  manifest.installDependencies = { command: "make", args: ["install"] };
+  writeFileSync(path, JSON.stringify(manifest, null, 2));
+}
 
 beforeAll(() => {
   dice = standInRepo(apps, "dice");
@@ -390,6 +400,47 @@ describe("install", () => {
       local: string;
     }>;
     expect(list.find((a) => a.appId === "failing")?.local).toBe("not installed");
+  });
+
+  it("installs an app whose dependency install is refused, and leaves the command to the person (APP-LIFE-286)", () => {
+    writeHandmade();
+    const reason = "make is not an approved package manager.";
+    const run = starkeep(["install", handmade, "--local", "--yes"]);
+    expect(run.code, run.err).toBe(0);
+    expect(run.out).toContain(
+      `Install will not run make install: ${reason} Run it yourself in ${handmade}.`,
+    );
+    expect(run.err).toContain(
+      `Install did not run \`make install\`: ${reason} Run it yourself in ${handmade} before you start handmade.`,
+    );
+    const list = result(starkeep(["list", "--json"]).out).data!.apps as Array<{
+      appId: string;
+      local: string;
+    }>;
+    expect(list.find((a) => a.appId === "handmade")?.local).toBe("installed");
+
+    const refused = starkeep(["start", "handmade"]);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain("1 dependency is not installed (left-pad)");
+    expect(refused.err).toContain(`Run \`make install\` in ${handmade}.`);
+
+    const dep = join(handmade, "node_modules", "left-pad");
+    mkdirSync(dep, { recursive: true });
+    writeFileSync(join(dep, "package.json"), '{"name":"left-pad","version":"1.0.0"}');
+    const started = starkeep(["start", "handmade"]);
+    expect(started.code, started.err).toBe(0);
+    expect(portOf("handmade")).not.toBeNull();
+  });
+
+  it("updates a running app whose dependency install is refused (APP-LIFE-287)", () => {
+    const run = starkeep(["update", "handmade", "--local"]);
+    expect(run.code, run.err).toBe(0);
+    expect(run.err).toContain(
+      `Install did not run \`make install\`: make is not an approved package manager. Run it yourself in ${handmade}`,
+    );
+    expect(portOf("handmade")).not.toBeNull();
+    expect(starkeep(["uninstall", "handmade", "--local", "--delete-data", "--yes"]).code).toBe(0);
+    expect(starkeep(["source", "remove", handmade]).code).toBe(0);
   });
 
   it("shows a step's own output only with --verbose (CLI-025)", () => {

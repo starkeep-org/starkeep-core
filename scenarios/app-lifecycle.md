@@ -893,6 +893,36 @@ Scenario: [APP-LIFE-222] A local operator whose dependency install fails finds t
 
 ```gherkin
 @local
+@intent:confirmed @coverage:full
+Scenario: [APP-LIFE-286] A local operator installs an app whose dependency install is refused, and runs that command by hand
+  Given the app "handmade" names the install command "make install", which is off the approved list
+  When the local operator runs "starkeep install <folder> --local" and approves
+  Then the consent words say "Install will not run make install: make is not an approved package manager. Run it yourself in <folder>."
+  And the output warns "Install did not run `make install`: make is not an approved package manager. Run it yourself in <folder> before you start handmade."
+  And the app is installed, and the command exits with status 0
+  When the local operator runs "starkeep start handmade" while one of the app's dependencies is missing
+  Then the output names the missing dependency and says to run `make install` in the app's folder, and the command exits with status 1
+  When the local operator installs the dependency and runs "starkeep start handmade" again
+  Then the app runs
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "installs an app whose dependency install is refused, and leaves the command to the person (APP-LIFE-286)" (integration, local).
+- **Notes:** Admin's dialog installs such an app the same way (APP-LIFE-035). With "--start", the install still succeeds, and the start fails while a dependency is missing.
+
+```gherkin
+@local
+@intent:confirmed @coverage:full
+Scenario: [APP-LIFE-287] A local operator updates a running app whose dependency install is refused, and finds it running again
+  Given the app "handmade" runs, its dependencies are installed, and it names the install command "make install"
+  When the local operator runs "starkeep update handmade --local"
+  Then the output warns that Install did not run `make install`, with the reason and the folder
+  And the app runs again, and the command exits with status 0
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "updates a running app whose dependency install is refused (APP-LIFE-287)" (integration, local).
+
+```gherkin
+@local
 @intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-223] A local operator who starts a second operation on an app while one runs is told to wait for it
   Given the local operator's "starkeep install dice --local" is still running in one terminal
