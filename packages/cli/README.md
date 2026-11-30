@@ -62,9 +62,8 @@ With no flags, `setup` installs the workspace, starts the data server and Drive,
 - `--domain <domain>` attaches a custom domain to the cloud.
 - `--apps <ids>` installs the listed apps in the cloud at the end, such as `--apps photos,example-app`.
 - `--join <address>` records an existing cloud's address and signs this computer in to sync.
-- `--yes` answers yes to every question. A run without a terminal needs `--yes`, or `--no-link` for setup on this computer only.
+- `--yes` answers yes to every question. A run without a terminal needs `--yes`, or `--no-link` for setup on this computer only. A cloud setup or a join still needs a person to sign in, in the browser.
 - `--no-link` skips the `~/.local/bin/starkeep` question.
-- `--no-browser` prints each sign-in page's address instead of opening the page. A person still signs in, in a browser on this computer.
 
 #### `link`
 
@@ -192,7 +191,7 @@ The update pulls each repository with `git pull --ff-only`. The platform goes fi
 | `starkeep logout --admin` | Ends the admin sign-in, for both Admin and the command.         |
 | `starkeep logout --sync`  | Signs this computer out of sync.                                |
 
-`login` opens the sign-in page in your browser. `--no-browser` prints the address instead. At an account's first sign-in, the page asks for a new password.
+`login` opens the sign-in page in your browser. At an account's first sign-in, the page asks for a new password.
 
 ### Users
 

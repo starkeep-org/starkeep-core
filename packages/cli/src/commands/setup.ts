@@ -164,7 +164,6 @@ async function runSetup(io: Io, args: ParsedArgs, closing: string[]): Promise<vo
   const join = stringFlag(args, "join");
   if (cloud && join !== undefined) throw usageError("Choose --cloud or --join, not both.");
   const yes = flag(args, "yes");
-  const noBrowser = flag(args, "no-browser");
   const local = flag(args, "local") || (!cloud && join === undefined);
   let adminUrl: string | undefined;
   if (local) {
@@ -195,7 +194,6 @@ async function runSetup(io: Io, args: ParsedArgs, closing: string[]): Promise<vo
           : {}),
         apps,
         yes,
-        noBrowser,
       },
       CLOUD_SETUP_DEPS,
     );
@@ -207,7 +205,7 @@ async function runSetup(io: Io, args: ParsedArgs, closing: string[]): Promise<vo
     return;
   }
   if (join !== undefined) {
-    const result = await setupJoin(io, join, CLOUD_SETUP_DEPS, { noBrowser });
+    const result = await setupJoin(io, join, CLOUD_SETUP_DEPS);
     io.print();
     io.print(`This computer syncs with ${result.cloudUrl}.`);
     io.event({ type: "result", ok: true, data: result });
@@ -251,10 +249,6 @@ export const setupCommand: Command = {
     apps: { type: "string", description: "Install these apps in the cloud too, comma-separated." },
     yes: { type: "boolean", short: "y", description: "Answer yes to every question." },
     "no-link": { type: "boolean", description: "Do not offer the ~/.local/bin/starkeep link." },
-    "no-browser": {
-      type: "boolean",
-      description: "Print the sign-in addresses without opening a browser.",
-    },
     "after-platform-pull": {
       type: "boolean",
       hidden: true,

@@ -992,7 +992,7 @@ Scenario: [ACCESS-195] A cloud operator who signs in from the terminal is signed
   And admin-web's cloud sections then open without a sign-in
 ```
 
-- **Coverage:** `packages/cli/__tests__/login.test.ts` › "signs in on the page, asking for the password, and keeps the session admin-web shares (ACCESS-204)" (unit, local, fake pool). The test plays the browser, so no test checks the page's closing text in a real browser.
+- **Coverage:** `packages/cli/__tests__/login.test.ts` › "signs in on the page, asking for the password, and keeps the session admin-web shares (ACCESS-195)" (unit, local, fake pool). The test plays the browser, so no test checks the page's closing text in a real browser.
 - **Notes:** the terminal never reads a password. The sign-in page asks for a new password at an account's first sign-in.
 
 ```gherkin
@@ -1045,7 +1045,7 @@ Scenario: [ACCESS-199] A cloud operator who signs out in the terminal is signed 
   And the next admin sign-in, in the terminal or in admin-web, asks for the password on the sign-in page, even though the page remembers the account
 ```
 
-- **Coverage:** `packages/cli/__tests__/login.test.ts` › "signs out at the pool and on disk" and "signs in on the page, asking for the password, and keeps the session admin-web shares (ACCESS-204)"; `apps/admin-web/__tests__/auth-routes.test.ts` › "sends the browser to the managed login page for the admin client, with PKCE" (unit, local, fake pool). No test checks that the real managed login page honors the password prompt.
+- **Coverage:** `packages/cli/__tests__/login.test.ts` › "signs out at the pool and on disk" and "signs in on the page, asking for the password, and keeps the session admin-web shares (ACCESS-195)"; `apps/admin-web/__tests__/auth-routes.test.ts` › "sends the browser to the managed login page for the admin client, with PKCE" (unit, local, fake pool). No test checks that the real managed login page honors the password prompt.
 - **Notes:** when no admin session is open, the output says "No admin session was open here." When the pool cannot be reached, the session still ends on this computer, and the output says "Signed out as the admin on this computer. The pool did not confirm that it revoked the sign-in." The sync sign-in keeps the page's remembered account.
 
 ```gherkin
@@ -1098,19 +1098,6 @@ Scenario: [ACCESS-203] A cloud operator keeps the computer's admin session out o
 - **Coverage:** `packages/operator/__tests__/admin-session.test.ts` › "is written by a sign-in, readable by its owner only" (unit, local).
 
 ### Sign-in problems
-
-```gherkin
-@local
-@intent:confirmed @coverage:partial
-Scenario: [ACCESS-204] A cloud operator signs in from the terminal in a browser of their choice
-  When the cloud operator runs "starkeep login --admin --no-browser"
-  Then the terminal prints the sign-in page's address and opens no browser
-  When the cloud operator opens the address in a browser on the same computer and signs in
-  Then the terminal says "Signed in as the admin (<email>). admin-web uses the same sign-in."
-```
-
-- **Coverage:** `packages/cli/__tests__/login.test.ts` › "signs in on the page, asking for the password, and keeps the session admin-web shares (ACCESS-204)" (unit, local, fake pool). The test plays the browser, so no test opens the address in a real one.
-- **Notes:** the sign-in page returns to a fixed loopback address, so the browser must run on the computer that ran the command. Sign-in over SSH, through a forwarded port, is not supported.
 
 ```gherkin
 @local

@@ -53,7 +53,6 @@ export interface CloudSetupOptions {
   domain?: string;
   apps: string[];
   yes: boolean;
-  noBrowser: boolean;
 }
 
 /** What the phases call, so a test can stand in for AWS, the browser and the services. */
@@ -61,8 +60,8 @@ export interface CloudSetupDeps {
   owner: OwnerClients;
   /** Whether an admin session is open, so phase 4 can be skipped. */
   adminSignedIn(): boolean;
-  loginAdmin(io: Io, noBrowser: boolean): Promise<unknown>;
-  loginSync(io: Io, noBrowser: boolean): Promise<unknown>;
+  loginAdmin(io: Io): Promise<unknown>;
+  loginSync(io: Io): Promise<unknown>;
   runCloud(io: Io, run: import("../cloud").CloudRun): Promise<unknown>;
   /** The apps the cloud registry lists, or null when it cannot be read. */
   cloudAppIds(io: Io): Promise<string[] | null>;
@@ -237,7 +236,7 @@ export async function setupCloud(
       message:
         "Sign in as the admin. The first time, use the temporary password Cognito emailed; the page then asks for a new one.",
     });
-    await deps.loginAdmin(io, options.noBrowser);
+    await deps.loginAdmin(io);
     done.push("admin-signed-in");
   }
 
@@ -306,7 +305,7 @@ export async function setupCloud(
       type: "progress",
       message: "Sign this computer in to sync, with the same account.",
     });
-    await deps.loginSync(io, options.noBrowser);
+    await deps.loginSync(io);
     done.push("sync-signed-in");
   }
 
@@ -339,7 +338,6 @@ export async function setupJoin(
   io: Io,
   address: string,
   deps: Pick<CloudSetupDeps, "loginSync" | "startLocalServices">,
-  options: { noBrowser: boolean },
 ): Promise<{ cloudUrl: string }> {
   const url = address.trim().replace(/\/+$/, "");
   if (!/^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/\S*)?$/.test(url)) {
@@ -386,6 +384,6 @@ export async function setupJoin(
       "The data server did not come back after the restart. Run `starkeep logs data-server`.",
     );
   }
-  await deps.loginSync(io, options.noBrowser);
+  await deps.loginSync(io);
   return { cloudUrl: url };
 }

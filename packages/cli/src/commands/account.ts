@@ -46,7 +46,6 @@ function openInBrowser(url: string): boolean {
 async function browserSignIn(
   io: Io,
   target: { domain: string; clientId: string; askPassword?: boolean },
-  noBrowser: boolean,
 ): Promise<{ code: string; codeVerifier: string; redirectUri: string }> {
   const start = startAuthorization({ ...target, redirectUri: cliRedirectUri() });
   const refusal = await authorizationRefusal(start.url);
@@ -64,7 +63,7 @@ async function browserSignIn(
     reason: "sign-in",
     detail: `Sign in on this page; it returns here when you finish:\n  ${start.url}`,
   });
-  if (!noBrowser && !openInBrowser(start.url)) {
+  if (!openInBrowser(start.url)) {
     io.warn("Could not open a browser. Open the address above yourself.");
   }
   try {
@@ -76,7 +75,7 @@ async function browserSignIn(
 }
 
 /** Sign in as the admin in the browser. Emits progress, not the result. */
-export async function loginAdmin(io: Io, noBrowser: boolean): Promise<AdminSessionStatus> {
+export async function loginAdmin(io: Io): Promise<AdminSessionStatus> {
   const pool = adminPool();
   if (!pool || !pool.cognitoDomain) {
     throw new CliError(
@@ -86,11 +85,11 @@ export async function loginAdmin(io: Io, noBrowser: boolean): Promise<AdminSessi
     );
   }
   const before = adminSessionStatus();
-  const { code, codeVerifier, redirectUri } = await browserSignIn(
-    io,
-    { domain: pool.cognitoDomain, clientId: pool.clientId, askPassword: true },
-    noBrowser,
-  );
+  const { code, codeVerifier, redirectUri } = await browserSignIn(io, {
+    domain: pool.cognitoDomain,
+    clientId: pool.clientId,
+    askPassword: true,
+  });
   let status;
   try {
     const tokens = await redeemAuthorizationCode({
@@ -121,7 +120,7 @@ export async function loginAdmin(io: Io, noBrowser: boolean): Promise<AdminSessi
 }
 
 /** Sign this computer in to sync. Emits progress, not the result. */
-export async function loginSync(io: Io, noBrowser: boolean): Promise<{ email: string | null }> {
+export async function loginSync(io: Io): Promise<{ email: string | null }> {
   const config = readConfig() ?? {};
   const cloudUrl = typeof config.apiGatewayUrl === "string" ? config.apiGatewayUrl : null;
   if (!cloudUrl)
@@ -140,7 +139,7 @@ export async function loginSync(io: Io, noBrowser: boolean): Promise<{ email: st
     auth.cognitoDomain ?? (typeof config.cognitoDomain === "string" ? config.cognitoDomain : null);
   if (!domain)
     throw new CliError("This cloud names no sign-in page yet. Redeploy the cloud data server.");
-  const signIn = await browserSignIn(io, { domain, clientId: auth.deviceClientId }, noBrowser);
+  const signIn = await browserSignIn(io, { domain, clientId: auth.deviceClientId });
   // The local data server redeems the code and keeps the sync session.
   let res: Response;
   try {
@@ -183,7 +182,7 @@ async function syncState(): Promise<{ state: string; email: string | null; messa
 export const loginCommand: Command = {
   name: "login",
   summary: "Sign in as the admin, or sign this computer in to sync",
-  usage: "--admin | --sync [--no-browser]",
+  usage: "--admin | --sync",
   lane: "none",
   flags: {
     admin: {
@@ -191,17 +190,12 @@ export const loginCommand: Command = {
       description: "Sign in as the Starkeep admin, for admin-web and the CLI.",
     },
     sync: { type: "boolean", description: "Sign this computer in to sync, as a data user." },
-    "no-browser": { type: "boolean", description: "Print the sign-in address without opening it." },
   },
   details:
     "Opens the managed login page in the browser. The page asks for a new password at an account's\n" +
     "first sign-in. The admin session ends after 12 hours without use.",
   async run(io, args) {
-    const noBrowser = flag(args, "no-browser");
-    const data =
-      which(args, "sign in to") === "admin"
-        ? await loginAdmin(io, noBrowser)
-        : await loginSync(io, noBrowser);
+    const data = which(args, "sign in to") === "admin" ? await loginAdmin(io) : await loginSync(io);
     io.event({ type: "result", ok: true, data });
   },
 };
