@@ -16,9 +16,9 @@ trust boundaries, see [`data-roles-and-permissions.md`](data-roles-and-permissio
 
 ## What an app is
 
-An app is **any directory that contains a `starkeep.manifest.json`, is
-configured in admin-web's app discovery or lives inside a folder that is, and
-depends on the published `@starkeep/*` packages.** There is no privileged build wiring against
+An app is **any directory that contains a `starkeep.manifest.json` and
+depends on the published `@starkeep/*` packages.** `starkeep install` installs
+it from its folder (see "Installing it"). There is no privileged build wiring against
 `starkeep-core` — first-party apps like Photos install through the exact same
 path a third-party app would.
 
@@ -52,7 +52,7 @@ app to know which surface it runs on:
 - **Cloud** — `createWebAppHandler` from `@starkeep/app-client/web`, given
   `app.fetch` through `honoUpstream` from `@starkeep/app-client/hono`. See §7.
 - **Local** — `@hono/node-server`'s `serve({ fetch: app.fetch, port })`, started
-  by admin-web from the manifest's `localRun`. See §2. Mount `serveStatic` from
+  by Starkeep from the manifest's `localRun`. See §2. Mount `serveStatic` from
   `@starkeep/app-client/hono` ahead of your routes, and the local server answers
   your build output with the same responder the cloud adapter uses. See §7.
 
@@ -205,19 +205,19 @@ example and `@starkeep/admin-manifest`'s `appManifestSchema` for the full schema
   Each entry is a `key` (lowercase identifier, ≤64 chars) and a `description`
   shown to anyone browsing what your app declares. Max 64 keys per app. Any key
   not declared here is rejected at write time. See §9.
-- `localRun` — how admin-web spawns the app's server process (`command`,
-  `args`, optional `portFlag`). Without it, the app can't be started from the
-  admin UI. With `portFlag`, admin-web appends the app's port. Each installed
+- `localRun` — how `starkeep start` and Admin start the app's server process
+  (`command`, `args`, optional `portFlag`). Without it, neither can start the
+  app. With `portFlag`, Starkeep appends the app's port. Each installed
   app keeps one port, and so one browser origin, so the app's `localStorage`
   and IndexedDB survive restarts. The app gets a new port, and with it empty
   browser storage, only when it is reinstalled or when the operator moves it
   off a port that another program holds.
   Name the command that serves the built app, never a development server: an
-  operator starting the app from the Dashboard is running the product, and a
+  operator starting the app is running the product, and a
   compile-on-demand server there costs seconds on every navigation and ships a
   development build of React.
 - `installDependencies` and `bundle` (optional) — the commands the installer
-  runs in the app's folder: the dependency install at **Install**, and the
+  runs in the app's folder: the dependency install at install time, and the
   cloud bundle build (§7). Each is `{ command, args, cwd }`, with `cwd`
   relative to the manifest and inside the app's folder. Omit them to let the
   installer infer the commands from your lockfile. A command must match the
@@ -297,7 +297,7 @@ app.all("/api/local-data/*", (c) => {
 ```
 
 `@starkeep/app-client` loads the HMAC secret from
-`$STARKEEP_DATA_DIR/app-creds/<appId>.json` (written by admin-web at install
+`$STARKEEP_DATA_DIR/app-creds/<appId>.json` (written at install
 time, mode 0600) and adds `X-Starkeep-App-Id` + signature headers. Same-origin,
 so no CORS. The data-server URL (default `127.0.0.1:9820`) is resolved
 server-side.
@@ -344,7 +344,7 @@ before any route runs:
   admin-web opens your app.
 
 `serveLocal` from `@starkeep/app-client/local` makes both checks on every
-route. It also reads the port admin-web passes on `--port`, binds `127.0.0.1`
+route. It also reads the port Starkeep passes on `--port`, binds `127.0.0.1`
 and serves your static files ahead of your routes, as the cloud adapter does.
 `serveLocal` reads only `--port`, so set the manifest's `localRun.portFlag` to
 `"--port"`. This server is what `localRun` starts:
@@ -1771,36 +1771,69 @@ The checklist before a cloud install:
 
 ## Installing it
 
-The install path is identical for first-party and third-party apps.
+The install path is identical for first-party and third-party apps. The
+`starkeep` command installs, starts and updates apps on a computer and in the
+cloud. [`packages/cli/README.md`](../packages/cli/README.md) describes every
+command. Admin's Dashboard does the same work from its cards, as "Install from
+Admin" below describes.
 
 ### Install locally
 
-1. Add the app's folder, or a folder that holds it, in **Discover apps** on
-   the Dashboard. A new install registers core's `example-app/` by default. A folder
-   that holds `starkeep.manifest.json` is one app. In any other folder, each
-   direct subfolder that holds a manifest is an app; the scan skips
-   `node_modules` and dot-folders and goes no deeper. Discover apps shows what
-   each folder contributed and why any folder was skipped.
-2. Click **Install** on the app's card. Admin reads and validates the manifest
-   and prompts you to approve the requested grants. The dialog names the
-   command that installs the app's dependencies, which runs the app's own
-   install scripts.
-3. Install runs that command in the app's folder and shows its output. The
-   command is the manifest's `installDependencies`, or the frozen install your
-   lockfile implies: `pnpm install --frozen-lockfile`, `npm ci`,
+```sh
+starkeep install ~/my-app --local --start   # install from the folder, then start the app
+starkeep status                             # the app's state and its address
+```
+
+1. **Name the folder.** `starkeep install` takes the app's folder and adds the
+   folder to app discovery, unless discovery already finds the app there. Later
+   commands take the app's id, such as `starkeep start my-app`.
+2. **Approve.** The command reads and validates the manifest, then prints the
+   access the app asks for and the command that installs the app's
+   dependencies. The dependency install runs the app's own install scripts. The
+   command asks "Approve and install?". `--yes` approves without asking, and a
+   run with no terminal needs `--yes`.
+3. **Install the dependencies.** The dependency install is the manifest's
+   `installDependencies`, or the frozen install your lockfile implies:
+   `pnpm install --frozen-lockfile`, `npm ci`,
    `yarn install --immutable` (`--frozen-lockfile` for a Yarn 1 lockfile) or
    `bun install --frozen-lockfile`. An app that a pnpm workspace lists
    installs at the workspace root. A pnpm install inside a workspace that does
-   not list the app gains `--ignore-workspace`. An app inside an npm, Yarn or
-   Bun project with no lockfile of its own installs nothing; the dialog names
-   the project's install for you to run. A folder with no `package.json`
-   installs nothing. Then Admin POSTs to
-   `local-data-server` to register the app and provision its per-app HMAC
-   credential. Install pins
-   the app's folder and the manifest you approved: **Start** runs that folder
-   with that manifest whatever the scan finds later. When the local or cloud
-   install is behind the folder, **Start** opens an update dialog first.
-4. For a cloud target, see "Install in your cloud" below.
+   not list the app gains `--ignore-workspace`. A folder with no `package.json`
+   installs nothing. Install refuses an app inside an npm, Yarn or Bun project
+   with no lockfile of its own, and names the project's folder.
+4. **Register.** The command registers the app with the local data server and
+   writes the app's HMAC credential. The install pins the app's folder and the
+   manifest you approved: `starkeep start` runs that folder with that manifest,
+   whatever discovery finds later.
+5. **Start.** `--start` starts the app. Without `--start`, the command asks in a
+   terminal.
+   `starkeep stop`, `starkeep restart` and `starkeep logs` take the app's id.
+
+After a change to the app:
+
+- **Code:** run `starkeep restart my-app`.
+- **Manifest:** run `starkeep install my-app --local` again. The command applies
+  the folder as it is, asks for approval again, and restarts a running app.
+  `starkeep list` marks an installed app whose folder holds another manifest
+  with "(folder changed)".
+- **A git repository with new upstream commits:** run `starkeep update my-app`.
+  The update pulls, asks about new access only, and applies the code in the
+  cloud first and then on this computer.
+
+`starkeep uninstall my-app --local` keeps the app's data, and `--delete-data`
+deletes the data too.
+
+### App discovery
+
+Discovery lets a command name an app by its id, and fills Admin's cards.
+`starkeep source add <dir>` adds a folder, `starkeep source list` shows what each
+folder contributed and why any folder was skipped, and `starkeep list` lists the
+apps. A folder that holds `starkeep.manifest.json` is one app. In any other
+folder, each direct subfolder that holds a manifest is an app; the scan skips
+`node_modules` and dot-folders and goes no deeper. A new install registers core's
+`example-app/` by default.
+
+### Approved commands
 
 Install runs only these command shapes, matched by the program's bare name on
 `PATH` and never through a shell:
@@ -1813,43 +1846,45 @@ Install runs only these command shapes, matched by the program's bare name on
 | `bun`   | `install`, with `--frozen-lockfile`, `--production`                 | `run <script>` |
 
 A script name holds only letters, digits, `:`, `_` and `-`. When the manifest
-names any other install command, Install does not run it: the dialog shows the
-command and its folder, and you run it yourself before **Start**. **Start**
-still refuses an app whose declared dependencies do not resolve, and names the
-missing packages. Any other bundle command stops the cloud install before it
-deploys anything.
+names any other install command, `starkeep install --local` stops and says why.
+Admin installs the app without running the command, shows the command and its
+folder, and leaves you to run it before **Start**. Starting the app still
+refuses an app whose declared dependencies do not resolve, and names the
+missing packages. A cloud install warns and goes on without the install command.
+Any other bundle command stops the cloud install before it deploys anything.
 
 ### Install in your cloud
 
-An app whose manifest lists `cloud` in `targets` installs in the cloud from
-the same Dashboard. The cloud install does not need a local install first.
+An app whose manifest lists `cloud` in `targets` installs in the cloud. The
+cloud install builds from the folder on this computer, and does not need a local
+install first.
 
-1. **Prepare the cloud.** Deploy Starkeep Cloud and sign in to admin-web as
-   its admin, as the root [`README.md`](../README.md) describes in "Deploy Starkeep to your AWS account".
-   The **Cloud** section lists one card per surface the manifest offers: a web
-   card for an app with compute, and a mobile card for an app with a `mobile`
-   block. Both cards come from the same Discover apps folder as the local card.
-2. **Approve.** Click **Install <name> in cloud** on the web card, or
-   **Register <name> Mobile** on the mobile card. The consent dialog from
-   the local install opens first and lists the app's file access and public
-   links, unless an earlier approval covers the install. Two records count as an
-   earlier approval: an active local install, whose pinned manifest the cloud
-   deploys, and the manifest the last cloud install recorded in the app
-   registry. A redeploy or a second surface asks again only when the folder's
-   manifest asks for file access or public links that the recorded manifest
-   did not.
+```sh
+starkeep install my-app --cloud    # the data side and every surface the manifest offers
+starkeep install my-app --web      # the cloud web app only
+starkeep install my-app --mobile   # the mobile app's registration only
+```
+
+1. **Prepare the cloud.** Deploy Starkeep Cloud, as the root
+   [`README.md`](../README.md) describes in "Deploy Starkeep to your AWS account".
+   The install uses the Starkeep admin sign-in, and opens the sign-in page when
+   no sign-in is open. `--web` needs an app with compute, and `--mobile` needs a
+   manifest with a `mobile` block.
+2. **Approve.** The command prints the access from the local install and asks
+   "Approve and install?" on every install. `--yes` approves without asking.
 3. **Watch the install.** The installer installs the app's dependencies the
    same way a local install does, runs the manifest's `bundle` command with
    `STARKEEP_APP_BASE_PATH` and `STARKEEP_BUNDLE_OUT` set (§7), creates the
    app's signing credential and its tables, uploads the `/_immutable/` and
    `/_static/` files that `staticAssetPaths` declares to the app assets
    bucket, and deploys the handlers. The
-   install takes a few minutes, and a failed install usually succeeds on
-   **Retry**.
-4. **Read the end of the log.** The installer lists the routes it created
+   install takes a few minutes. After a failed install, run the same command
+   again. `--verbose` prints each step's output, and `~/.starkeep/installs/`
+   keeps the full log.
+4. **Read the end of the output.** The installer lists the routes it created
    without an authorizer, then requests the live app without credentials:
    - `EXPOSED` marks a data path that answered. The install fails, and the
-     log names the command that takes the app down.
+     output names the command that takes the app down.
    - `declared public but refused` marks a path in `publicPaths` that the
      gateway refused, most often a sign-in page nobody can reach.
    - `sign-in page does not answer` marks a `/sign-in` that returned an error
@@ -1858,15 +1893,43 @@ the same Dashboard. The cloud install does not need a local install first.
      trailing slash only, which is expected for every path but the app root.
    - A cold-start line warns when the first request used half or more of the
      handler's timeout.
-5. **Open the app.** When the card reads **Installed**, click
-   **Open <name> ↗** and sign in on the managed login page with your Starkeep
-   account.
+5. **Open the app.** The output ends with the web app's address. Open the
+   address and sign in on the managed login page with your Starkeep account.
 6. **Sync.** Your cloud app shares one set of tables with each of your
    machines. A machine's rows reach the cloud once that machine is signed in to
-   sync, which the root README describes in "Deploy Starkeep to your AWS account", step 5.
-7. **Update.** **Redeploy <name>** in the web card's menu rebuilds and
-   redeploys from the folder. When either install is behind the folder,
-   Redeploy opens the same update dialog. The dialog updates the cloud first.
+   sync. `starkeep setup --cloud` and `starkeep setup --join` sign a machine in,
+   and `starkeep login --sync` signs it in again.
+7. **Update.** Run the install command again to rebuild and redeploy from the
+   folder as it is. `starkeep update my-app` pulls the app's repository first.
+   `starkeep list` marks a cloud install that differs from the folder with
+   "(behind)". An install refuses a folder that lacks commits the cloud already
+   runs, and `--force` deploys anyway.
+8. **Uninstall.** `starkeep uninstall my-app --cloud` removes the app from the
+   cloud and keeps its data, and `--delete-data` deletes the data too. `--web` or
+   `--mobile` removes one surface.
+
+### Install from Admin
+
+1. Add the app's folder, or a folder that holds it, in **Discover apps** on
+   the Dashboard.
+2. To install locally, click **Install** on the app's card and approve the
+   access. **Start** runs the installed app, and opens an update dialog first
+   when the local or cloud install is behind the folder.
+3. To install in the cloud, sign in to Admin as the cloud's admin. The **Cloud**
+   section lists one card per surface the manifest offers: a web card for an app
+   with compute, and a mobile card for an app with a `mobile` block. Click
+   **Install <name> in cloud** or **Register <name> Mobile**.
+4. Admin skips the consent dialog for a cloud install that an earlier approval
+   covers. Two records count as an earlier approval: an active local install,
+   whose pinned manifest the cloud deploys, and the manifest the last cloud
+   install recorded in the app registry. A redeploy or a second surface asks
+   again only when the folder's manifest asks for file access or public links
+   that the recorded manifest did not.
+5. A failed cloud install usually succeeds on **Retry**. When the card reads
+   **Installed**, click **Open <name> ↗**.
+6. **Redeploy <name>** in the web card's menu rebuilds and redeploys from the
+   folder. When either install is behind the folder, Redeploy opens the update
+   dialog, which updates the cloud first.
 
 See [`starkeep-apps/README.md`](../../starkeep-apps/README.md) for the install steps
 from the app-author's side, and the root [`README.md`](../README.md) for the
