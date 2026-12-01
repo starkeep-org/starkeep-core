@@ -63,6 +63,27 @@ describe("temp/runtime policies are subsumed by their boundaries", () => {
     ).toEqual([]);
   });
 
+  it("temp-install-infra and temp-uninstall-infra with the own-address store ⊆ install-infra boundary", () => {
+    const store = "arn:aws:cloudfront::111122223333:key-value-store/abc";
+    for (const policy of [
+      buildTempInstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION, store),
+      buildTempUninstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION, store),
+    ]) {
+      expect(uncovered(policy, installInfraBoundaryStatements(STACK_PREFIX))).toEqual([]);
+      const statement = (
+        JSON.parse(policy) as { Statement: Array<{ Sid: string; Resource: unknown }> }
+      ).Statement.find((st) => st.Sid.endsWith("OwnAddress"));
+      // The temp policy names the deployment's one store, never every store.
+      expect(statement?.Resource).toBe(store);
+    }
+  });
+
+  it("temp-install-infra without the store grants nothing on it", () => {
+    expect(buildTempInstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION)).not.toContain(
+      "cloudfront-keyvaluestore",
+    );
+  });
+
   it("temp-install-cloud-data-server ⊆ foundational boundary", () => {
     expect(
       uncovered(

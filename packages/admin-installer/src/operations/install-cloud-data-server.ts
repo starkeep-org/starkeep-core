@@ -223,6 +223,7 @@ export const installCloudDataServerOp: Operation<
     apiGatewayUrl: outputs.apiGatewayUrl,
     publicBaseUrl: outputs.publicBaseUrl,
     cloudfrontDomain: outputs.cloudfrontDomain,
+    ownAddressStoreArn: outputs.ownAddressStoreArn,
     apiGatewayId: outputs.apiGatewayId,
     apiGatewayExecutionArn: outputs.apiGatewayExecutionArn,
     authorizerId: outputs.authorizerId,
@@ -271,6 +272,14 @@ export const installCloudDataServerOp: Operation<
     );
   } else if (domain) {
     lines.push(`  customDomain   : ${domain.name} attached.`);
+  }
+  if (domain?.mode === "external" && domain.status !== "pending-validation") {
+    // Apps get their own addresses through the wildcard name (CLOUD-SETUP-176).
+    lines.push(
+      domain.wildcard
+        ? `    Point a CNAME from *.${domain.name} at ${outputs.cloudfrontDomain} too, so apps can have their own addresses.`
+        : `    The certificate for *.${domain.name} awaits validation; apps stay on the shared address until an install attaches it.`,
+    );
   }
   if (outputs.keptCertificate) {
     lines.push(

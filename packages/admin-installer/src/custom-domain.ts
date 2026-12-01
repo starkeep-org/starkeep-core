@@ -62,6 +62,14 @@ export interface CustomDomainStatus {
   hostedZoneId?: string;
   /** The distribution's own name, which the domain's CNAME points at. */
   aliasTarget: string;
+  /**
+   * Whether the attached certificate names `*.<name>` too, so the
+   * distribution answers on the wildcard name and apps can have their own
+   * addresses (STA-95). Route53 mode always does. In external mode an
+   * earlier certificate names the domain alone and stays attached until its
+   * replacement issues.
+   */
+  wildcard?: boolean;
 }
 
 /**
@@ -153,6 +161,15 @@ export async function domainPointsAt(name: string, aliasTarget: string): Promise
   }
 }
 
+/**
+ * The domain whose one-label subdomains are apps' own addresses, or undefined
+ * while the deployment can serve none: no active custom domain, or a
+ * certificate that does not cover the wildcard name yet (STA-95).
+ */
+export function ownAddressDomain(status: CustomDomainStatus | undefined): string | undefined {
+  return status?.status === "active" && status.wildcard ? status.name : undefined;
+}
+
 /** What one install does with the custom domain, decided before `pulumi up`. */
 export interface CustomDomainPlan {
   /**
@@ -204,7 +221,7 @@ export function certificateOnDistribution(
 export function planCustomDomain(opts: {
   name?: string;
   zone: { id: string; name: string } | null;
-  certificate?: { certificateArn: string; issued: boolean; validationRecord?: ValidationRecord };
+  certificate?: ExternalCertificate;
   pointsAtDistribution: boolean;
   /** The certificate on the distribution before this run, from certificateOnDistribution. */
   held?: KeptCertificate;
@@ -237,6 +254,7 @@ export function planCustomDomain(opts: {
         mode: "external",
         certificateArn: held.certificateArn,
         canonical: false,
+        wildcard: false,
         detached: true,
       },
       canonical: false,
@@ -250,22 +268,40 @@ export function planCustomDomain(opts: {
     return {
       program: { name, mode: "route53", hostedZoneId: zone.id },
       canonical: true,
-      status: { name, mode: "route53", status: "active", hostedZoneId: zone.id },
+      status: { name, mode: "route53", status: "active", hostedZoneId: zone.id, wildcard: true },
     };
   }
   if (!certificate) throw new Error(`No certificate for external-mode domain ${name}.`);
+  // The certificate with the wildcard name once ACM issues it, and until then
+  // an issued one without it, so a domain already live stays live while its
+  // replacement validates.
+  const attach = certificate.issued
+    ? { arn: certificate.certificateArn, wildcard: true }
+    : certificate.fallbackArn
+      ? { arn: certificate.fallbackArn, wildcard: false }
+      : undefined;
   const external = {
     name,
     mode: "external" as const,
     validationRecord: certificate.validationRecord,
-    certificateArn: certificate.certificateArn,
+    certificateArn: attach?.arn ?? certificate.certificateArn,
   };
-  if (!certificate.issued) return keep({ ...external, status: "pending-validation" });
+  if (!attach) return keep({ ...external, status: "pending-validation" });
   const canonical = opts.pointsAtDistribution;
   return {
-    program: { name, mode: "external", certificateArn: certificate.certificateArn, canonical },
+    program: {
+      name,
+      mode: "external",
+      certificateArn: attach.arn,
+      canonical,
+      wildcard: attach.wildcard,
+    },
     canonical,
-    status: { ...external, status: canonical ? "active" : "awaiting-dns" },
+    status: {
+      ...external,
+      status: canonical ? "active" : "awaiting-dns",
+      wildcard: attach.wildcard,
+    },
   };
 }
 
@@ -515,7 +551,10 @@ export async function findForeignRecords(opts: {
   });
   const owned = new Set(opts.ownedAliasTargets.map(normalizeRecordName));
   const atName: ResourceRecordSet[] = [];
-  let start: { name?: string; type?: string; identifier?: string } = { name: `${opts.name}.` };
+  // Route53 lists a wildcard name in its escaped form.
+  let start: { name?: string; type?: string; identifier?: string } = {
+    name: `${opts.name.replace(/^\*\./, "\\052.")}.`,
+  };
   for (;;) {
     const page = await route53.send(
       new ListResourceRecordSetsCommand({
@@ -579,6 +618,21 @@ export interface TaggedCertificate {
   status: string;
   /** Requested by the installer for an external-DNS domain, not by Pulumi. */
   external: boolean;
+  /** Whether the certificate also names `*.<domain>`. */
+  wildcard: boolean;
+}
+
+/** The external-mode certificate an install attaches, from ensureExternalCertificate. */
+export interface ExternalCertificate {
+  /** The certificate that names the domain and `*.<domain>`. */
+  certificateArn: string;
+  issued: boolean;
+  validationRecord?: ValidationRecord;
+  /**
+   * An issued certificate for the domain alone, from before own addresses,
+   * which stays attached until `certificateArn` issues.
+   */
+  fallbackArn?: string;
 }
 
 /**
@@ -607,11 +661,15 @@ async function findTaggedCertificates(
       );
       const held = new Map((listed.Tags ?? []).map((t) => [t.Key, t.Value]));
       if (Object.entries(tags).every(([k, v]) => held.get(k) === v)) {
+        const domain = summary.DomainName.toLowerCase();
         found.push({
           arn: summary.CertificateArn,
-          domain: summary.DomainName.toLowerCase(),
+          domain,
           status: summary.Status ?? "",
           external: held.get(TAG_MODE) === "external",
+          wildcard: (summary.SubjectAlternativeNameSummaries ?? []).some(
+            (n) => n.toLowerCase() === `*.${domain}`,
+          ),
         });
       }
     }
@@ -660,13 +718,19 @@ const DEAD_STATUSES = new Set<string>([
 ]);
 
 /**
- * Find or request the external-mode certificate for `domain`, and report
- * whether ACM has issued it.
+ * Find or request the external-mode certificate for `domain` and `*.<domain>`,
+ * and report whether ACM has issued it.
  *
  * A certificate that can no longer issue (validation timed out after 72 hours,
  * say) is deleted and requested again, so a rerun recovers by itself. ACM fills
  * in the validation record a few seconds after a request, so the function waits
  * for the record before it returns.
+ *
+ * A certificate issued before own addresses names the domain alone. While the
+ * wildcard certificate waits on validation, the function keeps that one and
+ * returns it as `fallbackArn`, so the install keeps the domain attached. ACM
+ * gives both names the same validation record, which the operator already
+ * added, so the replacement usually issues within minutes.
  */
 export async function ensureExternalCertificate(opts: {
   stackPrefix: string;
@@ -674,10 +738,15 @@ export async function ensureExternalCertificate(opts: {
   /** This install's listing, from listDeploymentCertificates. */
   certificates: readonly TaggedCertificate[];
   creds: AwsCredentials;
-}): Promise<{ certificateArn: string; issued: boolean; validationRecord?: ValidationRecord }> {
+}): Promise<ExternalCertificate> {
   const acm = acmClient(opts.creds);
   const tags = externalTags(opts.stackPrefix);
-  const mine = opts.certificates.filter((c) => c.external && c.domain === opts.domain);
+  const forDomain = opts.certificates.filter((c) => c.external && c.domain === opts.domain);
+  // A live certificate without the wildcard name is never this run's choice.
+  // An issued one stays attached as the fallback, and the run's cleanup
+  // deletes it, or a pending one, once nothing holds it.
+  const mine = forDomain.filter((c) => c.wildcard || DEAD_STATUSES.has(c.status));
+  const fallback = forDomain.find((c) => !c.wildcard && c.status === CertificateStatus.ISSUED);
 
   // An issued certificate first: it is the one most likely attached, and the
   // one this run keeps among duplicates.
@@ -713,6 +782,7 @@ export async function ensureExternalCertificate(opts: {
     const requested = await acm.send(
       new RequestCertificateCommand({
         DomainName: opts.domain,
+        SubjectAlternativeNames: [`*.${opts.domain}`],
         ValidationMethod: "DNS",
         // No IdempotencyToken: a fixed token hands back, for an hour, the
         // certificate the loop above may just have deleted. ACM applies the
@@ -732,7 +802,12 @@ export async function ensureExternalCertificate(opts: {
       return { certificateArn: arn, issued: true, validationRecord: toValidationRecord(record) };
     }
     if (record?.Name && record.Value) {
-      return { certificateArn: arn, issued: false, validationRecord: toValidationRecord(record) };
+      return {
+        certificateArn: arn,
+        issued: false,
+        validationRecord: toValidationRecord(record),
+        ...(fallback ? { fallbackArn: fallback.arn } : {}),
+      };
     }
     if (attempt >= 15) {
       throw new Error(`ACM gave certificate ${arn} no validation record after 30 seconds.`);
