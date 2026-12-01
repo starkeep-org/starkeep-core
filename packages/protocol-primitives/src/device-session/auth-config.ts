@@ -12,14 +12,19 @@
 export const AUTH_CONFIG_ROUTE = "/auth/config";
 
 /**
- * The platform's sign-in pages for cloud apps, on the shared origin outside
- * every app's `/apps/<appId>` path. `start` sends the browser to the managed
- * login page, `callback` receives it back and sets the app's session cookies,
- * `sign-out` clears them and ends the managed login session, and Cognito
- * returns the browser to `signed-out` afterwards.
+ * The platform's sign-in pages for cloud apps, outside every app's
+ * `/apps/<appId>` path. `start` sends the browser to the managed login page,
+ * `callback` receives it back and sets the app's session cookies, `sign-out`
+ * clears them and ends the managed login session, and Cognito returns the
+ * browser to `signed-out` afterwards.
+ *
+ * An app on its own address (STA-95) finishes on `complete`: the managed
+ * login page returns to `callback` on the cloud's main address, which hands
+ * the session to `complete` on the app's address under a single-use code.
  */
 export const AUTH_START_ROUTE = "/auth/start";
 export const AUTH_CALLBACK_ROUTE = "/auth/callback";
+export const AUTH_COMPLETE_ROUTE = "/auth/complete";
 export const AUTH_SIGN_OUT_ROUTE = "/auth/sign-out";
 export const AUTH_SIGNED_OUT_ROUTE = "/auth/signed-out";
 
