@@ -6,7 +6,7 @@ import { describe, it, expect } from "vitest";
 import { publicSiteConsent } from "../src/consent-text";
 
 describe("publicSiteConsent", () => {
-  // SITES-007
+  // SITES-007, SITES-023
   it("names the site's address and that anyone may read it without signing in", () => {
     expect(
       publicSiteConsent({
@@ -15,7 +15,7 @@ describe("publicSiteConsent", () => {
         infraRequirements: { publicSite: { bundleDir: "site" } },
       }),
     ).toBe(
-      "Blog publishes a website at /sites/blog/ that anyone on the internet can read without signing in.",
+      "When installed in the cloud, Blog publishes a website at /sites/blog/ that anyone on the internet can read without signing in.",
     );
   });
 
@@ -28,7 +28,7 @@ describe("publicSiteConsent", () => {
         infraRequirements: { publicSite: { bundleDir: "site", sandbox } },
       });
     expect(words(false)).toBe(
-      "Blog publishes a website at /sites/blog/ that anyone on the internet can read without signing in. " +
+      "When installed in the cloud, Blog publishes a website at /sites/blog/ that anyone on the internet can read without signing in. " +
         "The website turns off its sandbox, so its scripts can act as you in your other cloud apps when you open it while signed in.",
     );
     expect(words(true)).not.toContain("sandbox");

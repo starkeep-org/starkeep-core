@@ -135,7 +135,7 @@ describe("cli:install-app-local", () => {
     const result = await runCli(appDir, ["--yes"]);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain(
-      "Public website: Example App publishes a website at /sites/example-app/ that anyone on " +
+      "Public website: When installed in the cloud, Example App publishes a website at /sites/example-app/ that anyone on " +
         "the internet can read without signing in.",
     );
     // The local install registers the app with the computer's data server

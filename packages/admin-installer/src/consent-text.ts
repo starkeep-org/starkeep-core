@@ -95,14 +95,16 @@ export function publicSharingConsent(manifest: ConsentManifest): string | null {
 /**
  * What the install dialogs say about the app's public site, or null when it
  * has none. The site's address is relative, because the dialog does not know
- * which deployment's domain will serve it.
+ * which deployment's domain will serve it. Local and cloud installs show the
+ * same words, because a cloud install skips the dialog for a manifest the
+ * person approved locally.
  */
 export function publicSiteConsent(manifest: ConsentManifest): string | null {
   if (!manifest.infraRequirements?.publicSite) return null;
   const name = manifest.name ?? manifest.id ?? "This app";
   const path = manifest.id ? `/sites/${manifest.id}/` : "/sites/<app id>/";
   const lines = [
-    `${name} publishes a website at ${path} that anyone on the internet can read without signing in.`,
+    `When installed in the cloud, ${name} publishes a website at ${path} that anyone on the internet can read without signing in.`,
   ];
   if (manifest.infraRequirements.publicSite.sandbox === false) {
     lines.push(
