@@ -1652,7 +1652,7 @@ Scenario: [CLOUD-SETUP-091] A cloud operator setting up a domain hosted elsewher
   Given the deployment's AWS account holds no Route53 zone for "photos.example.org"
   When the cloud operator enters "photos.example.org" and clicks "Set up"
   Then the dialog says the domain's DNS lives outside this AWS account
-  And the dialog lists four steps: the first update requests a certificate and changes no DNS records, the section shows the records to add, "Check now" confirms both, and "Finish" runs a second update that attaches the domain
+  And the dialog lists four steps: the first update requests a certificate and changes no DNS records, the section shows the records to add, "Check now" confirms that the certificate is issued and that the domain points at the cloud, and "Finish" runs a second update that attaches the domain
   And the dialog says the cloud's cloudfront.net address keeps working throughout
   And nothing is saved until the cloud operator approves
 ```
