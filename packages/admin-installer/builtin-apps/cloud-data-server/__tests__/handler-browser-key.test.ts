@@ -1,0 +1,429 @@
+/**
+ * The broker's browser branch (STA-95): an app's server registers a browser's
+ * key for the signed-in member, and the browser then signs its exchanges with
+ * it beside the app's session cookie.
+ *
+ * Same harness convention as `handler-mobile-key.test.ts`: the database is a
+ * fake client that keeps `platform.browser_keys` in memory and throws on
+ * anything else, so "gate passed" is observable as a 500 and "gate refused"
+ * as a 401 or 403.
+ */
+import { createHash, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { mockClient } from "aws-sdk-client-mock";
+import { SSMClient, GetParameterCommand, ParameterNotFound } from "@aws-sdk/client-ssm";
+import { STSClient, AssumeRoleCommand } from "@aws-sdk/client-sts";
+import { signRequest } from "@starkeep/app-client";
+import { BROWSER_KEY_IDLE_LIFETIME_MS, mobileSignedMessage } from "@starkeep/protocol-primitives";
+import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
+import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
+
+const ssmMock = mockClient(SSMClient);
+const stsMock = mockClient(STSClient);
+const context: LambdaContext = {
+  invokedFunctionArn: "arn:aws:lambda:us-east-1:123456789012:function:teststack-cds",
+};
+const ORIGIN_SECRET = "o".repeat(40);
+const EXCHANGE_BODY = "{}";
+
+type HandlerModule = typeof import("../src/api-handler.js");
+let handler: HandlerModule["handler"];
+let setDbFactory: HandlerModule["__setDatabaseClientFactoryForTests"];
+
+/** `platform.browser_keys`, by key id. */
+let keys: Map<string, Record<string, unknown>>;
+
+beforeAll(async () => {
+  process.env.STACK_PREFIX = "teststack";
+  process.env.AURORA_ENDPOINT = "fake.test";
+  process.env.S3_BUCKET = "fake-bucket";
+  process.env.HMAC_CACHE_TTL_MS = "0";
+  process.env.STARKEEP_ORIGIN_SECRET = ORIGIN_SECRET;
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  await installUserTokenFixture();
+  const mod = await import("../src/api-handler.js");
+  handler = mod.handler;
+  setDbFactory = mod.__setDatabaseClientFactoryForTests;
+});
+
+/** Just enough of DSQL for the statements `browser-keys.ts` sends. */
+function browserKeysQuery(
+  text: string,
+  values: unknown[] = [],
+): { rows: Record<string, unknown>[] } {
+  if (!text.includes('"platform"."browser_keys"')) {
+    throw new Error("past the gate: the database was reached");
+  }
+  if (text.startsWith("insert")) {
+    const cols = /\(([^)]*)\) values/
+      .exec(text)![1]!
+      .split(", ")
+      .map((c) => c.replace(/"/g, ""));
+    const row = Object.fromEntries(cols.map((c, i) => [c, values[i]]));
+    if (!keys.has(String(row.key_id))) keys.set(String(row.key_id), row);
+    return { rows: [] };
+  }
+  if (text.startsWith("select")) {
+    const row = keys.get(String(values[0]));
+    return { rows: row ? [{ ...row }] : [] };
+  }
+  if (text.startsWith("update")) {
+    const row = keys.get(String(values[1]));
+    if (row) row.last_used_at_ms = values[0];
+    return { rows: [] };
+  }
+  if (text.startsWith("delete") && text.includes('"user_id" = $1')) {
+    for (const [id, row] of keys) {
+      if (
+        row.user_id === values[0] &&
+        row.app_id === values[1] &&
+        Number(row.last_used_at_ms) <= Number(values[2])
+      ) {
+        keys.delete(id);
+      }
+    }
+    return { rows: [] };
+  }
+  if (text.startsWith("delete")) {
+    keys.delete(String(values[0]));
+    return { rows: [] };
+  }
+  throw new Error(`unexpected statement: ${text}`);
+}
+
+beforeEach(() => {
+  keys = new Map();
+  setDbFactory({
+    createClient: async () => ({
+      async query(text: string, values?: unknown[]) {
+        return browserKeysQuery(text, values);
+      },
+      async end() {},
+    }),
+  });
+  ssmMock.reset();
+  stsMock.reset();
+  stsMock.on(AssumeRoleCommand).resolves({
+    Credentials: {
+      AccessKeyId: "AKIAFAKE",
+      SecretAccessKey: "fake-secret",
+      SessionToken: "fake-token",
+      Expiration: new Date(Date.now() + 900_000),
+    },
+  });
+  ssmMock.on(GetParameterCommand).callsFake(async (input: { Name: string }) => {
+    const app = /^\/teststack\/app-creds\/([a-z0-9-]+)$/.exec(input.Name)?.[1];
+    if (app) return { Parameter: { Value: JSON.stringify({ hmacSecret: `${app}-secret` }) } };
+    throw new ParameterNotFound({ message: "not found", $metadata: {} });
+  });
+});
+
+function memberToken(over: Record<string, unknown> = {}): Promise<string> {
+  return mintTestUserToken({ "cognito:groups": ["starkeep-users"], ...over });
+}
+
+function newKey(): { privateKey: KeyObject; spki: string; keyId: string } {
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const der = publicKey.export({ type: "spki", format: "der" });
+  return {
+    privateKey,
+    spki: der.toString("base64"),
+    keyId: createHash("sha256").update(der).digest("hex"),
+  };
+}
+
+function errorOf(res: { body: string }): string {
+  return (JSON.parse(res.body) as { error: string }).error;
+}
+
+/** The app's server registers `spki` for the member behind `token`. */
+async function register(appId: string, token: string, spki: string) {
+  const body = JSON.stringify({ publicKey: spki });
+  const headers = signRequest({
+    appId,
+    hmacSecret: `${appId}-secret`,
+    method: "POST",
+    path: "/browser/keys",
+    body,
+  });
+  const event: APIGatewayEvent = {
+    rawPath: `/apps/${appId}/browser/keys`,
+    requestContext: { http: { method: "POST" } },
+    headers: { ...headers, "X-Starkeep-User-Token": token },
+    body,
+  };
+  return handler(event, context);
+}
+
+interface ExchangeOpts {
+  appId?: string;
+  channel?: string;
+  /** The channel the signature names, when it differs from `channel`. */
+  signedChannel?: string;
+  cookie?: string;
+  hostMode?: "own" | "shared";
+  ts?: number;
+  origin?: string | null;
+  site?: string;
+  body?: string;
+  subPath?: string;
+}
+
+/** A browser's signed exchange, as it arrives through CloudFront. */
+function exchange(key: ReturnType<typeof newKey>, token: string, opts: ExchangeOpts = {}) {
+  const appId = opts.appId ?? "photos";
+  const subPath = opts.subPath ?? "/sync/exchange";
+  const ts = opts.ts ?? Date.now();
+  const body = opts.body ?? EXCHANGE_BODY;
+  const channelApp = opts.signedChannel ?? opts.channel ?? appId;
+  const message = mobileSignedMessage(channelApp, "POST", subPath, ts, Buffer.from(body));
+  const mode = opts.hostMode ?? "shared";
+  const headers: Record<string, string> = {
+    "x-starkeep-browser-key-id": key.keyId,
+    "x-starkeep-key-sig": sign("sha256", message, {
+      key: key.privateKey,
+      dsaEncoding: "ieee-p1363",
+    }).toString("base64"),
+    "x-starkeep-app-ts": String(ts),
+    "x-starkeep-host-mode": mode,
+    "sec-fetch-site": opts.site ?? "same-origin",
+    "sec-fetch-mode": "cors",
+  };
+  if (opts.origin !== null) headers["x-starkeep-origin"] = opts.origin ?? ORIGIN_SECRET;
+  if (opts.channel) headers["x-starkeep-sync-channel"] = opts.channel;
+  const event: APIGatewayEvent = {
+    rawPath: `/apps/${appId}${subPath}`,
+    requestContext: { http: { method: "POST" } },
+    headers,
+    cookies: [opts.cookie ?? `${mode === "own" ? "__Host-" : ""}sk_token=${token}`],
+    body,
+  };
+  return handler(event, context);
+}
+
+async function registered(appId = "photos") {
+  const token = await memberToken();
+  const key = newKey();
+  const res = await register(appId, token, key.spki);
+  expect(res.statusCode).toBe(200);
+  return { token, key };
+}
+
+describe("registering a browser key", () => {
+  it("stores the key for the member and the app whose server signed", async () => {
+    const token = await memberToken();
+    const key = newKey();
+    const res = await register("photos", token, key.spki);
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ keyId: key.keyId });
+    expect(keys.get(key.keyId)).toMatchObject({ user_id: "test-user", app_id: "photos" });
+  });
+
+  it("registers the same key again for the same member and app", async () => {
+    const token = await memberToken();
+    const key = newKey();
+    await register("photos", token, key.spki);
+    expect((await register("photos", token, key.spki)).statusCode).toBe(200);
+  });
+
+  it("refuses a key that another member or another app holds", async () => {
+    const key = newKey();
+    await register("photos", await memberToken(), key.spki);
+    const otherMember = await register("photos", await memberToken({ sub: "user-b" }), key.spki);
+    expect(otherMember.statusCode).toBe(409);
+    const otherApp = await register("memo", await memberToken(), key.spki);
+    expect(otherApp.statusCode).toBe(409);
+    expect(keys.get(key.keyId)).toMatchObject({ user_id: "test-user", app_id: "photos" });
+  });
+
+  it("refuses a key that is not an ECDSA P-256 public key", async () => {
+    const { publicKey } = generateKeyPairSync("ed25519");
+    const ed = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+    for (const spki of [ed, "not-a-key", ""]) {
+      expect((await register("photos", await memberToken(), spki)).statusCode).toBe(400);
+    }
+    expect(keys.size).toBe(0);
+  });
+
+  it("refuses a request without the app's signature", async () => {
+    const event: APIGatewayEvent = {
+      rawPath: "/apps/photos/browser/keys",
+      requestContext: { http: { method: "POST" } },
+      headers: { "X-Starkeep-User-Token": await memberToken() },
+      body: JSON.stringify({ publicKey: newKey().spki }),
+    };
+    expect((await handler(event, context)).statusCode).toBe(401);
+    expect(keys.size).toBe(0);
+  });
+
+  it("refuses a member outside starkeep-users", async () => {
+    const res = await register(
+      "photos",
+      await memberToken({ "cognito:groups": [] }),
+      newKey().spki,
+    );
+    expect(res.statusCode).toBe(403);
+  });
+
+  it("registers no key for Drive", async () => {
+    expect((await register("starkeep-drive", await memberToken(), newKey().spki)).statusCode).toBe(
+      404,
+    );
+  });
+
+  it("sweeps the member's expired keys for the app", async () => {
+    const token = await memberToken();
+    const stale = newKey();
+    await register("photos", token, stale.spki);
+    keys.get(stale.keyId)!.last_used_at_ms = Date.now() - BROWSER_KEY_IDLE_LIFETIME_MS - 1;
+    await register("photos", token, newKey().spki);
+    expect(keys.has(stale.keyId)).toBe(false);
+  });
+});
+
+describe("a browser's signed exchange", () => {
+  it("passes the gate on the app's own channel", async () => {
+    const { token, key } = await registered();
+    const res = await exchange(key, token);
+    // Past the gate: the exchange reached the database.
+    expect(res.statusCode).toBe(500);
+  });
+
+  it("passes the gate on Drive's channel when the header names it", async () => {
+    const { token, key } = await registered();
+    expect((await exchange(key, token, { channel: "starkeep-drive" })).statusCode).toBe(500);
+  });
+
+  it("reads __Host-sk_token on an own address, and ignores the plain name there", async () => {
+    const { token, key } = await registered();
+    expect((await exchange(key, token, { hostMode: "own" })).statusCode).toBe(500);
+    const planted = await exchange(key, token, { hostMode: "own", cookie: `sk_token=${token}` });
+    expect(planted.statusCode).toBe(401);
+  });
+
+  it("refuses a request that skipped CloudFront or carries a wrong origin secret", async () => {
+    const { token, key } = await registered();
+    for (const origin of [null, "wrong".repeat(10)]) {
+      const res = await exchange(key, token, { origin });
+      expect(res.statusCode).toBe(403);
+    }
+  });
+
+  it("refuses a request from another site's page", async () => {
+    const { token, key } = await registered();
+    for (const site of ["same-site", "cross-site"]) {
+      expect((await exchange(key, token, { site })).statusCode, site).toBe(403);
+    }
+  });
+
+  it("refuses without a live session cookie", async () => {
+    const { key } = await registered();
+    expect((await exchange(key, "", { cookie: "other=1" })).statusCode).toBe(401);
+    const expired = await memberToken({ exp: Math.floor(Date.now() / 1000) - 60 });
+    expect((await exchange(key, expired)).statusCode).toBe(401);
+  });
+
+  it("refuses another member's session with this key", async () => {
+    const { key } = await registered();
+    const res = await exchange(key, await memberToken({ sub: "user-b" }));
+    expect(res.statusCode).toBe(401);
+    expect(errorOf(res)).toBe("Unknown key for this session");
+  });
+
+  it("refuses the key under another app's mount", async () => {
+    const { token, key } = await registered("photos");
+    expect((await exchange(key, token, { appId: "memo" })).statusCode).toBe(401);
+  });
+
+  it("refuses a signature over another channel, so a request cannot move channels", async () => {
+    const { token, key } = await registered();
+    const moved = await exchange(key, token, {
+      channel: "starkeep-drive",
+      signedChannel: "photos",
+    });
+    expect(moved.statusCode).toBe(401);
+    expect(errorOf(moved)).toMatch(/signature/);
+  });
+
+  it("refuses a channel header that names any app but Drive", async () => {
+    const { token, key } = await registered();
+    expect((await exchange(key, token, { channel: "memo" })).statusCode).toBe(400);
+  });
+
+  it("refuses a stale timestamp and a body the key did not sign", async () => {
+    const { token, key } = await registered();
+    expect((await exchange(key, token, { ts: Date.now() - 10 * 60_000 })).statusCode).toBe(401);
+    const res = await handler(
+      {
+        rawPath: "/apps/photos/sync/exchange",
+        requestContext: { http: { method: "POST" } },
+        headers: {
+          "x-starkeep-browser-key-id": key.keyId,
+          "x-starkeep-key-sig": sign(
+            "sha256",
+            mobileSignedMessage("photos", "POST", "/sync/exchange", Date.now(), Buffer.from("{}")),
+            { key: key.privateKey, dsaEncoding: "ieee-p1363" },
+          ).toString("base64"),
+          "x-starkeep-app-ts": String(Date.now()),
+          "x-starkeep-host-mode": "shared",
+          "x-starkeep-origin": ORIGIN_SECRET,
+        },
+        cookies: [`sk_token=${token}`],
+        body: '{"other":1}',
+      },
+      context,
+    );
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("refuses a DER signature, the mobile branch's encoding", async () => {
+    const { token, key } = await registered();
+    const ts = Date.now();
+    const message = mobileSignedMessage("photos", "POST", "/sync/exchange", ts, Buffer.from("{}"));
+    const res = await handler(
+      {
+        rawPath: "/apps/photos/sync/exchange",
+        requestContext: { http: { method: "POST" } },
+        headers: {
+          "x-starkeep-browser-key-id": key.keyId,
+          "x-starkeep-key-sig": sign("sha256", message, key.privateKey).toString("base64"),
+          "x-starkeep-app-ts": String(ts),
+          "x-starkeep-host-mode": "shared",
+          "x-starkeep-origin": ORIGIN_SECRET,
+        },
+        cookies: [`sk_token=${token}`],
+        body: "{}",
+      },
+      context,
+    );
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("signs nothing but the sync exchange", async () => {
+    const { token, key } = await registered();
+    const res = await exchange(key, token, { subPath: "/data/rows" });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it("refuses an unknown key and a key that went idle too long", async () => {
+    const { token, key } = await registered();
+    expect((await exchange(newKey(), token)).statusCode).toBe(401);
+    keys.get(key.keyId)!.last_used_at_ms = Date.now() - BROWSER_KEY_IDLE_LIFETIME_MS - 1;
+    expect((await exchange(key, token)).statusCode).toBe(401);
+    expect(keys.has(key.keyId)).toBe(false);
+  });
+
+  it("renews a key's idle clock at most once an hour", async () => {
+    const { token, key } = await registered();
+    const earlier = Date.now() - 2 * 60 * 60 * 1000;
+    keys.get(key.keyId)!.last_used_at_ms = earlier;
+    await exchange(key, token);
+    expect(Number(keys.get(key.keyId)!.last_used_at_ms)).toBeGreaterThan(earlier);
+    const recent = Date.now() - 60_000;
+    keys.get(key.keyId)!.last_used_at_ms = recent;
+    await exchange(key, token);
+    expect(keys.get(key.keyId)!.last_used_at_ms).toBe(recent);
+  });
+});

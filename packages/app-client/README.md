@@ -331,9 +331,10 @@ signInPath, basePath })`, one function of `Request -> Response | undefined`.
 - **`@starkeep/app-client/auth`** — `createSessionRoutes({ appId })`, mounted
   at `app/api/session/[[...action]]/route.ts`. It serves `refresh`, `sign-out`
   (which answers with the platform's `/auth/sign-out` address for the page to
-  visit next), a `GET` probe, and `GET token` for the one case a cookie cannot
-  serve (a call made directly against the gateway, where a bearer token is
-  required). Also exports `verifyIdToken`, `requireSession`, `signInAddress`,
+  visit next), `browser-key` (which registers a browser's offline-copy key for
+  the signed-in member, through `registerBrowserKey` from the root entry), a
+  `GET` probe, and `GET token` for the one case a cookie cannot serve (a call
+  made directly against the gateway, where a bearer token is required). Also exports `verifyIdToken`, `requireSession`, `signInAddress`,
   `signOutAddress` and the cookie helpers.
 - **`@starkeep/app-client/session-cookies`** — the cookie helpers alone, with
   no imports, so the broker can set an app's cookies at `/auth/callback`.
