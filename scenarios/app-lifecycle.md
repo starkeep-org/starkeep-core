@@ -2897,11 +2897,11 @@ Scenario Outline: [APP-LIFE-291] A cloud operator who installs from the terminal
 ```gherkin
 @cloud
 @intent:confirmed
-Scenario: [APP-LIFE-292] A cloud operator moves an installed app to its own address, and members' links follow
-  Given "dice" is installed in the cloud on the shared address, and a member bookmarked a "dice" page
+Scenario: [APP-LIFE-292] A cloud operator moves an installed app to its own address, and links to the app's pages follow
+  Given "dice" is installed in the cloud on the shared address, and the cloud operator holds a bookmark of a "dice" page
   When the cloud operator turns on "Own address" on the app's page in the dashboard, or runs "starkeep update dice --cloud --own-address"
-  Then the member's bookmark opens the same page on "dice"'s own address
-  And the member signs in to "dice" once more there
+  Then the bookmark opens the same page on "dice"'s own address
+  And "dice" asks for a sign-in once more there
 ```
 
 - **Notes:** Moving an app back with "--shared-address" works the same way in the other direction. Settings that an app keeps in the browser itself, outside its offline copy, stay on the old address.
