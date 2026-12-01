@@ -75,8 +75,9 @@ describe("PUT", () => {
   it("refuses a domain whose grants would overflow the role's policy quota", async () => {
     // A change of domain names both, and two names this long cannot fit
     // beside the longest stack prefix, which the policies name throughout.
+    // 220 characters: one fits, beside the wildcard name's grant (STA-95).
     const long = (c: string) =>
-      `${c.repeat(63)}.${c.repeat(63)}.${c.repeat(63)}.${c.repeat(57)}.com`;
+      `${c.repeat(63)}.${c.repeat(63)}.${c.repeat(63)}.${c.repeat(24)}.com`;
     writeAdminConfig(dataDir, {
       stackPrefix: "x".repeat(MAX_STACK_PREFIX_LENGTH),
       userPoolId: "us-east-2_x",
@@ -184,7 +185,11 @@ describe("POST /check", () => {
 
     const res = await route.CHECK(jsonRequest("/api/custom-domain/check", {}));
 
-    expect(await res.json()).toEqual({ certificateStatus: "ISSUED", pointsAtDistribution: false });
+    expect(await res.json()).toEqual({
+      certificateStatus: "ISSUED",
+      pointsAtDistribution: false,
+      wildcardPointsAtDistribution: false,
+    });
     const call = acm.commandCalls(DescribeCertificateCommand)[0]!;
     expect(call.args[0].input).toEqual({ CertificateArn: status.certificateArn });
     expect(await call.thisValue.config.region()).toBe("us-east-1");
@@ -202,6 +207,23 @@ describe("POST /check", () => {
     expect(((await res.json()) as { pointsAtDistribution: boolean }).pointsAtDistribution).toBe(
       true,
     );
+  });
+
+  it("checks the wildcard name through a name under the domain that no app owns", async () => {
+    writeAdminConfig(dataDir, {
+      stackPrefix: "sk",
+      customDomainStatus: { ...status, status: "active" },
+    });
+    acm.on(DescribeCertificateCommand).resolves({ Certificate: { Status: "ISSUED" } });
+    dnsMock.resolveCname.mockImplementation(async (name: string) =>
+      name === "starkeep-wildcard-check.photos.example.com" ? ["d1.cloudfront.net."] : [],
+    );
+
+    const res = await route.CHECK(jsonRequest("/api/custom-domain/check", {}));
+    expect(await res.json()).toMatchObject({
+      pointsAtDistribution: false,
+      wildcardPointsAtDistribution: true,
+    });
   });
 
   it("accepts a flattened record whose addresses are CloudFront edges", async () => {
