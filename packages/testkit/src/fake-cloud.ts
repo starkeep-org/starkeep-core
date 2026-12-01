@@ -10,7 +10,9 @@
  * contract tests, not here.
  *
  * Channel split mirrors production:
- *   - `/apps/starkeep-drive/*` — shared records only (syncSharedRecords=true).
+ *   - `/apps/starkeep-drive/*` — shared records only (syncSharedRecords=true),
+ *     and `POST /apps/<app>/sync/exchange` with `X-Starkeep-Sync-Channel:
+ *     starkeep-drive`, as a browser's offline copy sends it.
  *   - `/apps/<other>/*`        — that app's app-specific rows only.
  *
  * App-specific rows only apply if the app is "cloud-installed" first via
@@ -503,8 +505,16 @@ export async function startFakeCloud(): Promise<FakeCloud> {
       sendJson(res, 404, { error: `no route: ${req.method} ${pathname}` });
       return;
     }
-    const appId = decodeURIComponent(appMatch[1]!);
+    const pathAppId = decodeURIComponent(appMatch[1]!);
     const rest = appMatch[2]!;
+    // A browser on an app's own address exchanges Drive's channel under the
+    // app's path, naming the channel in a header, as the real data server
+    // reads it (STA-95). Browser-key signatures are not checked here.
+    const channelHeader = req.headers["x-starkeep-sync-channel"];
+    const appId =
+      rest === "/sync/exchange" && channelHeader === "starkeep-drive"
+        ? "starkeep-drive"
+        : pathAppId;
 
     if (rest === "/health") {
       sendJson(res, 200, { status: "ok" });

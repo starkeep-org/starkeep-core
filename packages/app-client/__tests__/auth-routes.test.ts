@@ -263,7 +263,7 @@ describe("cross-origin with a custom domain", () => {
       ctx(),
     );
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ signedIn: true, email: "a@example.com" });
+    expect(await res.json()).toEqual({ signedIn: true, email: "a@example.com", userId: "user-1" });
   });
 });
 
@@ -307,7 +307,7 @@ describe("GET probe", () => {
       req({ method: "GET", cookie: `${TOKEN_COOKIE}=${idToken}` }),
       ctx(),
     );
-    expect(await res.json()).toEqual({ signedIn: true, email: "a@example.com" });
+    expect(await res.json()).toEqual({ signedIn: true, email: "a@example.com", userId: "user-1" });
   });
 
   it("reports a signed-out caller without erroring", async () => {
