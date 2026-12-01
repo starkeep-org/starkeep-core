@@ -584,6 +584,7 @@ describe("device sign-in wiring", () => {
     for (const routeKey of [
       "GET /auth/start",
       "GET /auth/callback",
+      "GET /auth/complete",
       "GET /auth/sign-out",
       "GET /auth/signed-out",
       "POST /apps/{appId}/mobile/keys",
