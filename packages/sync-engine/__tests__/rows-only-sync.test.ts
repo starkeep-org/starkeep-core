@@ -229,3 +229,39 @@ describe("a rows-only sync", () => {
     });
   });
 });
+
+describe("a round whose file scan fails", () => {
+  // `models/bytes-finding-scan-*.cfg` in `specs/exchange-round`. The rows still
+  // apply and the rows watermark still moves, so the files must stay owed.
+  async function failFileScanOnce(f: Awaited<ReturnType<typeof setup>>): Promise<void> {
+    const real = f.phone.db.querySince.bind(f.phone.db);
+    f.phone.db.querySince = async () => {
+      throw new Error("file scan failed");
+    };
+    // Pull-only, so the file scan is the only reader of `querySince`.
+    await f.engine.exchange({ push: false });
+    f.phone.db.querySince = real;
+  }
+
+  it("leaves a new node's files owed", async () => {
+    const f = await setup();
+    const owed = await seedFile(f.cloud);
+    await failFileScanOnce(f);
+    expect(await f.phone.db.get(owed.id)).not.toBeNull();
+    await f.engine.sync();
+    expect(await f.phone.storage.has(owed.key)).toBe(true);
+  });
+
+  it("leaves a repair's files owed", async () => {
+    const f = await setup();
+    const lost = await seedFile(f.cloud);
+    await f.engine.sync();
+    await f.phone.storage.delete(lost.key);
+    await f.syncState.setInboundFloors({
+      cloud: { wallTime: 0, counter: 0, nodeId: "cloud" },
+    });
+    await failFileScanOnce(f);
+    await f.engine.sync();
+    expect(await f.phone.storage.has(lost.key)).toBe(true);
+  });
+});
