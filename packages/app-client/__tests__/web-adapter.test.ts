@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  contentTypeFor,
   createWebAppHandler,
   pathCoveredBy,
   stripBasePath,
@@ -215,6 +216,21 @@ describe("static assets", () => {
     expect(res.headers["content-type"]).toBe("image/png");
     expect(res.isBase64Encoded).toBe(true);
     expect(Buffer.from(res.body!, "base64")).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  });
+
+  it.each([
+    ["page.htm", "text/html; charset=utf-8"],
+    ["notes.md", "text/markdown; charset=utf-8"],
+    ["feed.rss", "application/rss+xml; charset=utf-8"],
+    ["feed.atom", "application/atom+xml; charset=utf-8"],
+    ["paper.pdf", "application/pdf"],
+    ["clip.mp4", "video/mp4"],
+    ["clip.webm", "video/webm"],
+    ["clip.vtt", "text/vtt; charset=utf-8"],
+    ["song.mp3", "audio/mpeg"],
+    ["NOTICES", "application/octet-stream"],
+  ])("types %s as %s", (name, type) => {
+    expect(contentTypeFor(name)).toBe(type);
   });
 
   it("serves WebAssembly as application/wasm, which streaming compilation requires", async () => {
