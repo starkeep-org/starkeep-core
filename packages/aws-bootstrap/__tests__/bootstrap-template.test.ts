@@ -114,6 +114,16 @@ describe("bootstrap template structure", () => {
       IgnorePublicAcls: true,
       RestrictPublicBuckets: true,
     });
+    // A public site's upload that fails midway leaves a part nothing lists.
+    expect(bucket.LifecycleConfiguration).toEqual({
+      Rules: [
+        {
+          Id: "abort-incomplete-multipart",
+          Status: "Enabled",
+          AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
+        },
+      ],
+    });
     const policy = resources.AppAssetsBucketPolicy!;
     expect(policy.Type).toBe("AWS::S3::BucketPolicy");
     const statements = (policy.Properties.PolicyDocument as { Statement: unknown[] }).Statement;
