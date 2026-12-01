@@ -31,6 +31,10 @@ import {
 import { roleChain } from "../session";
 import { assertNotBackward, comparisonNote, compareWithDeployed } from "./deploy-guard";
 import type { OperationContext } from "./context";
+import { withOwnAddressStore } from "../own-address-access";
+import { syncAllAddresses, type AddressMove, type OwnAddressStore } from "../own-address-sync";
+import { createDsqlRegistry } from "../registry";
+import { addressDeployment } from "./install-cloud-app";
 
 export interface InstallCloudDataServerInput {
   /**
@@ -85,6 +89,54 @@ function platformRecordStore(
 const SIGN_IN_REMEDY =
   "Run `starkeep setup --cloud`, or the Stack outputs step of admin-web's cloud setup. If the field stays missing, update the bootstrap stack first.";
 
+/**
+ * Bring every installed web app's address in line with the deployment that
+ * just installed (`own-address-sync.ts`). A first install has no apps yet.
+ */
+async function syncAppAddresses(
+  ctx: OperationContext,
+  config: InstallerFileConfig,
+  opts: {
+    credentials: Parameters<typeof createDsqlRegistry>[0]["credentials"];
+    region: string;
+    managerRoleArn: string;
+    installInfraRoleArn: string;
+  },
+): Promise<AddressMove[]> {
+  const storeArn = config.ownAddressStoreArn;
+  if (!storeArn || !config.auroraEndpoint) return [];
+  const registry = (ctx.overrides?.createDsqlRegistry ?? createDsqlRegistry)({
+    hostname: config.auroraEndpoint,
+    region: opts.region,
+    stackPrefix: config.stackPrefix,
+    credentials: opts.credentials,
+  });
+  try {
+    const apps = (await registry.listInstalledApps()).filter((a) => a.webApp);
+    if (apps.length === 0) return [];
+    const sync = (store: OwnAddressStore) =>
+      syncAllAddresses({
+        apps,
+        store,
+        deployment: addressDeployment(ctx, config),
+        record: (appId, ownAddress) => registry.recordOwnAddress(appId, ownAddress),
+      });
+    if (ctx.overrides?.ownAddressStore) return await sync(ctx.overrides.ownAddressStore);
+    return await withOwnAddressStore(
+      {
+        stackPrefix: config.stackPrefix,
+        managerRoleArn: opts.managerRoleArn,
+        installInfraRoleArn: opts.installInfraRoleArn,
+        storeArn,
+        holder: "platform",
+      },
+      sync,
+    );
+  } finally {
+    await registry.close();
+  }
+}
+
 export const installCloudDataServerOp: Operation<
   InstallCloudDataServerInput,
   InstallCloudDataServerResult
@@ -100,7 +152,7 @@ export const installCloudDataServerOp: Operation<
     );
   }
   const region = regionOf(config);
-  await ctx.adminLane(region);
+  const credentials = await ctx.adminLane(region);
   const accountId = await resolveAccountId(ctx, config, region);
   const arns = deriveInstallerArns(config, accountId, region);
 
@@ -250,6 +302,25 @@ export const installCloudDataServerOp: Operation<
     });
   }
 
+  // Every app follows its choice and the new deployment: a domain setup or
+  // removal, or a certificate that now covers the wildcard name, moves the
+  // apps that follow the default (APP-LIFE-294, APP-LIFE-295).
+  let moves: AddressMove[];
+  try {
+    moves = await syncAppAddresses(ctx, updated, {
+      credentials,
+      region,
+      managerRoleArn: arns.managerRoleArn,
+      installInfraRoleArn: arns.installInfraRoleArn,
+    });
+  } catch (err) {
+    throw new OperationError(
+      "INSTALL_FAILED",
+      "The cloud data server is installed, but the apps' addresses did not follow it: " +
+        `${err instanceof Error ? err.message : String(err)}\nRun the install again.`,
+    );
+  }
+
   const lines = [
     `Install complete. Updated ${installerConfigPath(dir)}:`,
     `  apiGatewayUrl  : ${outputs.apiGatewayUrl}`,
@@ -289,6 +360,13 @@ export const installCloudDataServerOp: Operation<
   }
   lines.push(`  s3Bucket       : ${outputs.bucketName}`);
   lines.push(`  auroraEndpoint : ${outputs.auroraHostname}`);
+  if (moves.length > 0) {
+    lines.push("  Apps that moved, where members sign in once more:");
+    for (const move of moves) {
+      const base = move.to ? `https://${move.to}` : outputs.publicBaseUrl;
+      lines.push(`    ${move.appId} -> ${base}/apps/${move.appId}`);
+    }
+  }
   emit({ type: "progress", message: lines.join("\n") });
 
   return {

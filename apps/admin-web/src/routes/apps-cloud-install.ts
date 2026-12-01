@@ -36,6 +36,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ appId: 
      * holds this manifest. A reattach, which starts no deploy, may omit it.
      */
     approvedManifest?: unknown;
+    /** The web app's address the person chose (STA-95); omitted, the recorded choice or the default. */
+    address?: unknown;
   };
 
   // A reconnect only follows a run, so it needs no sign-in. Anything that may
@@ -138,6 +140,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ appId: 
       : {}),
   };
 
+  if (body.address !== undefined && body.address !== "own" && body.address !== "shared") {
+    return Response.json({ error: "address must be own or shared" }, { status: 400 });
+  }
+  const address = body.address as "own" | "shared" | undefined;
+
   const surfaces = [
     ...(body.surfaces?.includes("web") ? (["web"] as const) : []),
     ...(body.surfaces?.includes("mobile") ? (["mobile"] as const) : []),
@@ -162,6 +169,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ appId: 
       appDir: source.appDir,
       ...(surfaces.length > 0 ? { surfaces } : {}),
       ...(digest !== undefined ? { manifestDigest: digest } : {}),
+      ...(address ? { address } : {}),
     }),
     cwd: REPO_ROOT,
     env: spawnEnv,

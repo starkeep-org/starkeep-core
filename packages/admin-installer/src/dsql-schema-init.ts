@@ -556,6 +556,11 @@ async function applySharedSchema(opts: SchemaInitOptions): Promise<void> {
       // compare them with the folder's checkout.
       .addColumn("source_commit", "text")
       .addColumn("source_dirty", "boolean")
+      // The cloud operator's address choice for the web app, `own` or
+      // `shared`, null for the deployment's default; and the own address the
+      // app answers on now, null on the shared address (own-address-sync.ts).
+      .addColumn("address_choice", "text")
+      .addColumn("own_address", "text")
       .execute();
     await sql
       .raw(`GRANT INSERT, UPDATE, DELETE, SELECT ON shared.app_registry TO "${installer}"`)
@@ -589,6 +594,12 @@ async function applySharedSchema(opts: SchemaInitOptions): Promise<void> {
     await sql
       .raw(`ALTER TABLE shared.app_registry ADD COLUMN IF NOT EXISTS source_dirty boolean`)
       .execute(db);
+    // TEMPORARY, as above: adds the address columns (STA-95).
+    for (const column of ["address_choice", "own_address"]) {
+      await sql
+        .raw(`ALTER TABLE shared.app_registry ADD COLUMN IF NOT EXISTS ${column} text`)
+        .execute(db);
+    }
     const registry = db as unknown as Kysely<Record<string, Record<string, unknown>>>;
     await registry
       .updateTable("shared.app_registry")

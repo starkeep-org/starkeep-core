@@ -43,6 +43,7 @@ export const RUN_SLOTS = {
   "install-drive": "drive",
   "install-cloud-app": "app",
   "uninstall-cloud-app": "app",
+  "set-cloud-app-address": "app",
   "delete-app-data": "app",
 } as const;
 

@@ -5,7 +5,7 @@
  * script runs on decides what that script reaches. These tests run the
  * deployed function sources (edge-functions.ts) against a fake KeyValueStore.
  * The deployment's domain is `cloud.example.com`; "dice" has its own address
- * and "photos" stays on the shared one.
+ * and "photos" is installed on the shared one.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -18,6 +18,7 @@ import {
   mainAddressOnlyFunctionCode,
   ownAddressKey,
   ownAddressOf,
+  SHARED_ADDRESS_VALUE,
   sitePathsFunctionCode,
 } from "../src/builtin-programs/edge-functions";
 import { cfRequest, loadFunction, outcome, type CfResponse } from "./helpers/cf-function";
@@ -25,7 +26,10 @@ import { cfRequest, loadFunction, outcome, type CfResponse } from "./helpers/cf-
 const DOMAIN = "cloud.example.com";
 const DICE = "dice.cloud.example.com";
 const CF_NAME = "d111.cloudfront.net";
-const STORE = { [ownAddressKey("dice")]: ownAddressOf("dice", DOMAIN) };
+const STORE = {
+  [ownAddressKey("dice")]: ownAddressOf("dice", DOMAIN),
+  [ownAddressKey("photos")]: SHARED_ADDRESS_VALUE,
+};
 const opts = { ownAddressDomain: DOMAIN };
 
 const kvsIds: string[] = [];
@@ -219,6 +223,33 @@ describe("on an app's own address (CLOUD-RUN-078)", () => {
     }
   });
 
+  it("forwards a navigation to a shared-address app's pages on its name to the main address (APP-LIFE-292)", async () => {
+    const r = cfRequest("/apps/photos/album/7", {
+      host: "photos.cloud.example.com",
+      query: { sort: "new" },
+      ...navigate,
+    });
+    const res = (await router({ request: r })) as CfResponse;
+    expect(res.statusCode).toBe(301);
+    expect(res.headers?.location?.value).toBe(
+      "https://cloud.example.com/apps/photos/album/7?sort=new",
+    );
+  });
+
+  it("answers 404 on a shared-address app's name for anything but a navigation to its pages", async () => {
+    const host = "photos.cloud.example.com";
+    for (const [uri, fetchHeaders] of [
+      ["/apps/photos/data/rows", { dest: "empty", mode: "cors", site: "same-origin" }],
+      ["/apps/dice/", navigate],
+      ["/apps/photosx/", navigate],
+      ["/", navigate],
+      ["/auth/start", navigate],
+    ] as const) {
+      const res = await router({ request: cfRequest(uri, { host, ...fetchHeaders }) });
+      expect(outcome(res), uri).toBe(404);
+    }
+  });
+
   it("matches the host without regard to case", async () => {
     const r = cfRequest("/apps/dice/", {
       host: "Dice.Cloud.Example.com",
@@ -297,6 +328,11 @@ describe("the build-file behaviors (CLOUD-RUN-079)", () => {
 
   it("answer 404 on a name that no app owns", async () => {
     const r = cfRequest("/apps/chess/_immutable/app.js", { host: "chess.cloud.example.com" });
+    expect(outcome(await assets({ request: r }))).toBe(404);
+  });
+
+  it("answer 404 for a file on a shared-address app's name, which no page there loads", async () => {
+    const r = cfRequest("/apps/photos/_immutable/app.js", { host: "photos.cloud.example.com" });
     expect(outcome(await assets({ request: r }))).toBe(404);
   });
 

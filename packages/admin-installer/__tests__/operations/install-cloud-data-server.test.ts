@@ -302,3 +302,73 @@ describe("installCloudDataServerOp's deployed record and backward-deploy guard",
     expect(t.progress()).toContain("Warning: could not record the deployed commit: AccessDenied");
   });
 });
+
+describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295)", () => {
+  const STORE = "arn:aws:cloudfront::999999999999:key-value-store/abc";
+  const DOMAIN = {
+    name: "cloud.example.com",
+    mode: "route53",
+    status: "active",
+    hostedZoneId: "Z1",
+    aliasTarget: "dnew.cloudfront.net",
+    wildcard: true,
+  };
+  const app = (appId: string, over: Record<string, unknown> = {}) => ({
+    appId,
+    webApp: true,
+    addressChoice: null,
+    ownAddress: null,
+    ...over,
+  });
+
+  function run(apps: ReturnType<typeof app>[], customDomain?: typeof DOMAIN) {
+    const entries = new Map<string, string>();
+    const recorded: Record<string, string | null> = {};
+    const outputs = {
+      ...OUTPUTS,
+      ownAddressStoreArn: STORE,
+      ...(customDomain ? { customDomain } : {}),
+    };
+    const t = testContext(starkeepDirWith({ ...BOOTSTRAPPED, accountId: "999999999999" }), {
+      ...stubs([]),
+      installCloudDataServer: async () => outputs,
+      ownAddressStore: {
+        get: async (k: string) => entries.get(k),
+        put: async (k: string, v: string) => void entries.set(k, v),
+        delete: async (k: string) => void entries.delete(k),
+      },
+      createDsqlRegistry: () => ({
+        listInstalledApps: async () => apps,
+        recordOwnAddress: async (appId: string, host: string | null) =>
+          void (recorded[appId] = host),
+        close: async () => {},
+      }),
+    } as never);
+    return { t, entries, recorded, done: installCloudDataServerOp(t.ctx, {}, t.emit) };
+  }
+
+  it("moves apps that follow the default onto own addresses once the domain is active, and names them", async () => {
+    const { t, entries, recorded, done } = run(
+      [app("dice"), app("chess", { addressChoice: "shared" }), app("drive", { webApp: false })],
+      DOMAIN,
+    );
+    await done;
+    expect(Object.fromEntries(entries)).toEqual({
+      "app:dice": "dice.cloud.example.com",
+      "app:chess": "shared",
+    });
+    expect(recorded).toEqual({ dice: "dice.cloud.example.com" });
+    expect(t.progress()).toContain("dice -> https://dice.cloud.example.com/apps/dice");
+  });
+
+  it("moves own-address apps back to the shared address without a domain", async () => {
+    const { t, entries, recorded, done } = run([
+      app("dice", { ownAddress: "dice.cloud.example.com" }),
+      app("notes", { addressChoice: "own", ownAddress: "notes.cloud.example.com" }),
+    ]);
+    await done;
+    expect(Object.fromEntries(entries)).toEqual({ "app:dice": "shared", "app:notes": "shared" });
+    expect(recorded).toEqual({ dice: null, notes: null });
+    expect(t.progress()).toContain("notes -> https://dnew.cloudfront.net/apps/notes");
+  });
+});

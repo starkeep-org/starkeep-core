@@ -49,6 +49,31 @@ const TARGET_FLAGS = {
   mobile: { type: "boolean", description: "The mobile app only." },
 } as const;
 
+/** The address flags a cloud install or update takes (STA-95, APP-LIFE-291). */
+export const ADDRESS_FLAGS = {
+  "own-address": {
+    type: "boolean",
+    description: "Put the cloud web app on its own address, <app>.<domain>.",
+  },
+  "shared-address": {
+    type: "boolean",
+    description: "Put the cloud web app on the cloud's shared address.",
+  },
+} as const;
+
+/** The address the flags ask for, or undefined to keep the recorded choice or the default. */
+export function addressOf(args: ParsedArgs, cloud: boolean): "own" | "shared" | undefined {
+  const own = flag(args, "own-address");
+  const shared = flag(args, "shared-address");
+  if (own && shared) throw usageError("Use --own-address or --shared-address, not both.");
+  if ((own || shared) && !cloud) {
+    throw usageError(
+      `--${own ? "own" : "shared"}-address applies to a cloud web app; add --cloud.`,
+    );
+  }
+  return own ? "own" : shared ? "shared" : undefined;
+}
+
 export interface Targets {
   local: boolean;
   /**
@@ -508,10 +533,12 @@ export const infoCommand: Command = {
 export const installCommand: Command = {
   name: "install",
   summary: "Install apps on this computer or in the cloud",
-  usage: "<app>... (--local | --cloud | --web | --mobile)... [--yes] [--start]",
+  usage:
+    "<app>... (--local | --cloud | --web | --mobile)... [--own-address | --shared-address] [--yes] [--start]",
   lane: "target",
   flags: {
     ...TARGET_FLAGS,
+    ...ADDRESS_FLAGS,
     yes: { type: "boolean", short: "y", description: "Approve the consent text without asking." },
     start: { type: "boolean", description: "Start each app after it installs." },
     force: {
@@ -525,9 +552,12 @@ export const installCommand: Command = {
     "installs in the cloud, then on this computer. A cloud install builds the bundle from the\n" +
     "folder here and needs no local install. Only cloud targets sign in as the admin.\n" +
     "A cloud install refuses a folder that lacks commits the cloud already runs; --force deploys anyway.\n" +
+    "A cloud web app gets its own address by default on a cloud with a custom domain, and the shared\n" +
+    "address otherwise; --own-address or --shared-address chooses, and a reinstall keeps the choice.\n" +
     "A run without a terminal needs --yes.",
   async run(io, args) {
     const targets = targetsOf(args, "install");
+    addressOf(args, targets.cloud !== null);
     if (args.positionals.length === 0) throw usageError("Name at least one app to install.");
     if (targets.cloud) requireCloud();
     if (!flag(args, "yes")) requireTerminal(io, "Approve and install?", "--yes to approve");
@@ -588,7 +618,7 @@ async function installOne(
   at.appId = app.appId;
   if (!targets.local) {
     if (await approveCloudInstall(io, app, flag(args, "yes"))) {
-      await installInCloud(io, app, targets.cloud!, { force: flag(args, "force") });
+      await installInCloud(io, app, targets.cloud!, cloudOptions(args));
       installed.push(app.appId);
     } else {
       declined.push(app.appId);
@@ -620,7 +650,7 @@ async function installOne(
     await runDependencyInstall(io, app.appId, install);
     // The cloud goes first, so this computer never runs a version the cloud
     // lacks, and a failed cloud step leaves this computer as it was.
-    if (targets.cloud) await installInCloud(io, app, targets.cloud, { force: flag(args, "force") });
+    if (targets.cloud) await installInCloud(io, app, targets.cloud, cloudOptions(args));
     io.event({ type: "progress", message: `Installing ${name} on this computer…` });
     const secretPath = await registerLocally(app);
     // A running app keeps the old manifest's behavior until it restarts.
@@ -644,6 +674,11 @@ async function installOne(
       );
     }
   });
+}
+
+function cloudOptions(args: ParsedArgs): { force: boolean; address?: "own" | "shared" } {
+  const address = addressOf(args, true);
+  return { force: flag(args, "force"), ...(address ? { address } : {}) };
 }
 
 /** Show the consent words once for a cloud-only install, and ask. */
@@ -680,7 +715,7 @@ export async function installInCloud(
   io: Io,
   app: ResolvedApp,
   cloud: "all" | AppSurface[],
-  options: { force?: boolean } = {},
+  options: { force?: boolean; address?: "own" | "shared" } = {},
 ): Promise<void> {
   await runCloud(io, {
     name: "install-cloud-app",
@@ -690,6 +725,7 @@ export async function installInCloud(
       ...(cloud === "all" ? {} : { surfaces: cloud }),
       manifestDigest: manifestDigest(app.folder.manifest),
       ...(options.force ? { allowBackward: true } : {}),
+      ...(options.address ? { address: options.address } : {}),
     },
     owner: surfaceOwner(app.appId, cloud),
     lock: `app-${app.appId}`,

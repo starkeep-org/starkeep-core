@@ -41,6 +41,7 @@ vi.mock("../src/routes/apps-install", () => spy("apps-install", ["POST"]));
 vi.mock("../src/routes/apps-uninstall", () => spy("apps-uninstall", ["POST"]));
 vi.mock("../src/routes/apps-cloud-list", () => spy("apps-cloud-list", ["POST"]));
 vi.mock("../src/routes/apps-cloud-install", () => spy("apps-cloud-install", ["POST"]));
+vi.mock("../src/routes/apps-cloud-address", () => spy("apps-cloud-address", ["POST"]));
 vi.mock("../src/routes/apps-install-status", () => spy("apps-install-status", ["GET"]));
 vi.mock("../src/routes/apps-data", () => spy("apps-data", ["GET", "POST"]));
 vi.mock("../src/routes/apps-dependencies", () => spy("apps-dependencies", ["GET", "POST"]));
@@ -109,6 +110,7 @@ const ROUTES: Array<[string, string, string, string]> = [
   ["POST", "/api/public-shares/revoke", "public-shares", "revoke"],
   ["POST", "/api/public-shares/drive-capability", "public-shares", "driveCapability"],
   ["POST", "/api/apps/photos/cloud-install", "apps-cloud-install", "POST"],
+  ["POST", "/api/apps/photos/cloud-address", "apps-cloud-address", "POST"],
   ["GET", "/api/apps/photos/install-status", "apps-install-status", "GET"],
   ["GET", "/api/apps/photos/data", "apps-data", "GET"],
   ["POST", "/api/apps/photos/delete-data", "apps-data", "POST"],
