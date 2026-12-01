@@ -46,6 +46,7 @@ import {
   AUTH_SIGN_OUT_ROUTE,
   AUTH_SIGNED_OUT_ROUTE,
   MOBILE_KEYS_ROUTE,
+  BROWSER_KEYS_ROUTE,
   CONNECT_ROUTE,
   CONNECT_APPROVE_ROUTE,
   CONNECT_AUTHORIZE_APPROVE_ROUTE,
@@ -1189,6 +1190,15 @@ export function buildCloudDataServerProgram(
     new aws.apigatewayv2.Route("route-mobile-keys", {
       apiId: api.id,
       routeKey: `POST /apps/{appId}${MOBILE_KEYS_ROUTE}`,
+      target: pulumi.interpolate`integrations/${integration.id}`,
+    });
+
+    // An app's server registers a browser's offline-copy key here, for its
+    // signed-in member (STA-95). The handler checks the app's signature and
+    // the member's token.
+    new aws.apigatewayv2.Route("route-browser-keys", {
+      apiId: api.id,
+      routeKey: `POST /apps/{appId}${BROWSER_KEYS_ROUTE}`,
       target: pulumi.interpolate`integrations/${integration.id}`,
     });
 
