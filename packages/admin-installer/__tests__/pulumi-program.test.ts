@@ -187,6 +187,7 @@ describe("route prefix rewriting", () => {
       "_starkeep",
       "jobs",
       "vault",
+      "browser",
     ]) {
       await expect(
         run(manifestWithHandlers([{ name: "h", routes: [`GET /${reserved}/x`] }])),
