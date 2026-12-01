@@ -67,7 +67,7 @@ Scenario: [SITES-020] A visitor opens a file whose name has no extension
 ```
 
 - **Coverage:** `e2e/tests/public-sites.spec.ts` "a visitor sees the contents of a file whose name has no extension", tier-2 end-to-end; `e2e-aws/src/journey.ts` "a visitor reads probe's public site signed out, served from S3", tier-3 AWS, cloud, checks the type; `packages/admin-installer/__tests__/static-assets.test.ts` "serves a file whose name has no extension as itself" and "types a site file by its name, and by its contents when the name has no extension", unit.
-- **Notes:** Flutter's web build loads `assets/NOTICES` for its licenses page.
+- **Notes:** Flutter's web build loads `assets/NOTICES` for its licenses page. An edge that already holds a file keeps its old content type when a platform update changes the type and the file's bytes stay the same, because the file's validator does not change.
 
 ```gherkin
 @cloud
