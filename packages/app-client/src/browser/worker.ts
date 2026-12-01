@@ -1,0 +1,186 @@
+/**
+ * The dedicated worker that holds the browser node (STA-95).
+ *
+ * Only a dedicated worker can hold the origin-private file system's
+ * synchronous access handles, so the replica lives here. The leader tab starts
+ * the worker; other tabs reach it through the leader (`client.ts`).
+ *
+ * The pool's directory is named for the app and the member, so another
+ * member's copy on the same browser never opens beside this one (option 6A),
+ * and a sign-out deletes this member's copy alone.
+ */
+import {
+  createWasmSqliteDriver,
+  loadSqliteWasm,
+  openSahPool,
+} from "@starkeep/storage-sqlite/browser";
+import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
+import { answerFromReplica, writes, type OfflineAnswer, type OfflineRequest } from "./handler.js";
+import { deleteKey, exchangeHeaders, loadOrCreateKey, registerKey, saveKeyId } from "./key.js";
+import { createBrowserNode, DRIVE_CHANNEL, type BrowserNode } from "./node.js";
+import { readFact, writeFact } from "./sql.js";
+
+/** What the page sends the worker. */
+export type WorkerCommand =
+  | {
+      type: "open";
+      appId: string;
+      userId: string;
+      declaration: AppSyncableDeclaration;
+      /** The page's origin, where both channels exchange. */
+      cloudOrigin: string;
+      /** The app's session routes, such as `/apps/dice/api/session`. */
+      sessionBase: string;
+      /** Test seam: keep the replica in memory, as a refused pool would force. */
+      memory?: boolean;
+    }
+  | { type: "request"; id: number; request: OfflineRequest }
+  | { type: "sync"; id: number }
+  | { type: "wipe"; id: number; discardPending: boolean };
+
+/** What the worker answers. */
+export type WorkerEvent =
+  | { type: "opened"; storage: "persistent" | "memory" }
+  | { type: "failed"; error: string }
+  | { type: "answer"; id: number; answer: OfflineAnswer | null }
+  | { type: "synced"; id: number; outcome: SyncOutcome }
+  | { type: "wiped"; id: number; wiped: boolean; pending: number }
+  | { type: "pending"; pending: number };
+
+/** How a round ended. */
+export type SyncOutcome = "complete" | "partial" | "offline" | "signed-out" | "failed";
+
+const PENDING_KEY = "pending_writes";
+
+interface Open {
+  node: BrowserNode;
+  appId: string;
+  userId: string;
+  remove: (() => Promise<void>) | null;
+}
+
+let open: Open | null = null;
+let syncing: Promise<SyncOutcome> | null = null;
+
+function post(event: WorkerEvent): void {
+  (self as unknown as Worker).postMessage(event);
+}
+
+function pending(node: BrowserNode): number {
+  return Number(readFact(node.adapter.getRawDatabase(), PENDING_KEY) ?? "0");
+}
+
+function setPending(node: BrowserNode, value: number): void {
+  writeFact(node.adapter.getRawDatabase(), PENDING_KEY, String(value));
+  post({ type: "pending", pending: value });
+}
+
+async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<void> {
+  const directory = `/starkeep/${cmd.appId}/${cmd.userId}`;
+  let driver;
+  let remove: Open["remove"] = null;
+  let storage: "persistent" | "memory" = "persistent";
+  if (cmd.memory) {
+    driver = createWasmSqliteDriver(await loadSqliteWasm());
+    storage = "memory";
+  } else {
+    const pool = await openSahPool(directory);
+    driver = pool.driver;
+    remove = () => pool.remove();
+  }
+  const path = storage === "memory" ? ":memory:" : "/replica.sqlite3";
+  const key = await loadOrCreateKey(cmd.appId, cmd.userId);
+  if (!key.keyId) {
+    const keyId = await registerKey(cmd.sessionBase, key);
+    if (keyId === null) throw new Error("signed-out");
+    await saveKeyId(cmd.appId, cmd.userId, key, keyId);
+  }
+  const node = await createBrowserNode({
+    driver,
+    path,
+    appId: cmd.appId,
+    declaration: cmd.declaration,
+    userId: cmd.userId,
+    cloudOrigin: cmd.cloudOrigin,
+    sign: (channel, signedPath, body) =>
+      exchangeHeaders({ key, channel, appId: cmd.appId, path: signedPath, body }),
+  });
+  open = { node, appId: cmd.appId, userId: cmd.userId, remove };
+  post({ type: "opened", storage });
+  post({ type: "pending", pending: pending(node) });
+}
+
+function outcomeOf(err: unknown): SyncOutcome {
+  const message = err instanceof Error ? err.message : String(err);
+  if (/ (401|403) /.test(message)) return "signed-out";
+  if (err instanceof TypeError || /Failed to fetch|NetworkError|Load failed/i.test(message)) {
+    return "offline";
+  }
+  return "failed";
+}
+
+/** One round on both channels: the app's rows, then Drive's records. */
+async function syncOnce(): Promise<SyncOutcome> {
+  if (!open) return "failed";
+  const { node } = open;
+  if (syncing) return syncing;
+  const before = pending(node);
+  syncing = (async () => {
+    try {
+      const app = await node.appEngine!.sync();
+      const drive = await node.driveEngine!.sync();
+      // Writes made during the round stay counted.
+      if (app.complete && drive.complete) setPending(node, Math.max(0, pending(node) - before));
+      return app.complete && drive.complete ? "complete" : "partial";
+    } catch (err) {
+      return outcomeOf(err);
+    } finally {
+      syncing = null;
+    }
+  })();
+  return syncing;
+}
+
+async function wipe(discardPending: boolean): Promise<{ wiped: boolean; pending: number }> {
+  if (!open) return { wiped: true, pending: 0 };
+  const outcome = await syncOnce();
+  const left = outcome === "complete" ? 0 : pending(open.node);
+  if (left > 0 && !discardPending) return { wiped: false, pending: left };
+  const { node, appId, userId, remove } = open;
+  open = null;
+  await node.close();
+  if (remove) await remove();
+  await deleteKey(appId, userId);
+  return { wiped: true, pending: left };
+}
+
+self.onmessage = async (event: MessageEvent<WorkerCommand>) => {
+  const cmd = event.data;
+  try {
+    switch (cmd.type) {
+      case "open":
+        await openNode(cmd);
+        return;
+      case "request": {
+        if (!open) return post({ type: "answer", id: cmd.id, answer: null });
+        const answer = await answerFromReplica(open.node.view, cmd.request);
+        if (answer && writes(cmd.request) && answer.status < 300) {
+          setPending(open.node, pending(open.node) + 1);
+        }
+        return post({ type: "answer", id: cmd.id, answer });
+      }
+      case "sync":
+        return post({ type: "synced", id: cmd.id, outcome: await syncOnce() });
+      case "wipe":
+        return post({ type: "wiped", id: cmd.id, ...(await wipe(cmd.discardPending)) });
+    }
+  } catch (err) {
+    if (cmd.type === "open") {
+      return post({ type: "failed", error: err instanceof Error ? err.message : String(err) });
+    }
+    if (cmd.type === "request") return post({ type: "answer", id: cmd.id, answer: null });
+    throw err;
+  }
+};
+
+export { DRIVE_CHANNEL };
