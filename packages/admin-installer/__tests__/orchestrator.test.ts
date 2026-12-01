@@ -24,8 +24,12 @@ const ledger: LedgerEntry[] = [];
 // leaves this untouched, so tests can still read the order a run took.
 const history: LedgerEntry[] = [];
 
-function forgetSteps(appId: string) {
-  for (let i = ledger.length - 1; i >= 0; i--) if (ledger[i]!.appId === appId) ledger.splice(i, 1);
+function forgetSteps(appId: string, operation?: string) {
+  for (let i = ledger.length - 1; i >= 0; i--) {
+    const entry = ledger[i]!;
+    if (entry.appId !== appId) continue;
+    if (operation === undefined || entry.operation === operation) ledger.splice(i, 1);
+  }
 }
 
 const fakeRegistry = {
@@ -46,7 +50,7 @@ const fakeRegistry = {
   // Like the DSQL registry, deleting the entry forgets the app's steps.
   deleteAppRegistryEntry: vi.fn(async (appId: string) => forgetSteps(appId)),
   removeSurfaces: vi.fn(async () => {}),
-  clearSteps: vi.fn(async (appId: string) => forgetSteps(appId)),
+  clearSteps: vi.fn(async (appId: string, operation?: string) => forgetSteps(appId, operation)),
   listInstalledApps: vi.fn(async () => []),
   // The manifest the last install recorded; null means never installed.
   storedManifest: vi.fn(async (): Promise<AppManifest | null> => null),
@@ -914,6 +918,22 @@ describe("install", () => {
       vi.mocked(createAppExecRole).mockClear();
       await install(siteManifest({ compute: true, site: true }));
       expect(createAppExecRole).toHaveBeenCalledTimes(1);
+    });
+
+    // SITES-037: removing the mobile app must not forget that the app has a Lambda.
+    it("removes the Lambda after the mobile app was uninstalled on its own", async () => {
+      await install(siteManifest({ compute: true, site: true }));
+      await uninstallApp({
+        appId: "photos",
+        manifest: siteManifest({ compute: true, site: true }),
+        config: { ...config, mobileSignIn },
+        registryCredentials,
+        surfaces: ["mobile"],
+      });
+      expect(uninstallComputeStack).not.toHaveBeenCalled();
+      await install(siteManifest({ compute: false, site: true }), ["web"]);
+      expect(uninstallComputeStack).toHaveBeenCalledTimes(1);
+      expect(deleteAppExecRoleWithPolicies).toHaveBeenCalledTimes(1);
     });
 
     it("finishes the removal on a rerun after a failure", async () => {

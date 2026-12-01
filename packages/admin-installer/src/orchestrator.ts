@@ -886,10 +886,13 @@ async function removeSurfacesInner(
   await runStep(registry, appId, "uninstall", "remove_surfaces", done, () =>
     registry.removeSurfaces(appId, surfaces),
   );
-  // Both ledgers now describe surfaces that are gone: the install ledger
-  // would skip re-creating the exec role, and the uninstall ledger would skip
-  // tearing down a compute stack installed again later.
-  await registry.clearSteps(appId);
+  // The uninstall ledger would skip tearing down a compute stack installed
+  // again later, and once the web app is gone the install ledger would skip
+  // re-creating the exec role. While the web app stays, the install ledger
+  // stays too: an install reads it to learn that the app has a Lambda to
+  // remove when the manifest drops compute.
+  if (surfaces.includes("web")) await registry.clearSteps(appId);
+  else await registry.clearSteps(appId, "uninstall");
 }
 
 /** Runs one recorded step of the operation it belongs to. */

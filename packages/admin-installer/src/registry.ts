@@ -106,11 +106,11 @@ export interface Registry {
    */
   removeSurfaces(appId: string, surfaces: readonly AppSurface[]): Promise<void>;
   /**
-   * Forget both step ledgers for the app, so the next install or uninstall
-   * runs every step. A surface removal calls it: the install ledger otherwise
-   * says the removed surface's one-shot steps are done.
+   * Forget the app's step ledgers, or one operation's alone, so the next
+   * install or uninstall runs every step. Removing the web app clears both: the
+   * install ledger otherwise says its one-shot steps are done.
    */
-  clearSteps(appId: string): Promise<void>;
+  clearSteps(appId: string, operation?: "install" | "uninstall"): Promise<void>;
   deleteAppRegistryEntry(appId: string): Promise<void>;
   listInstalledApps(): Promise<InstalledApp[]>;
   /**
@@ -382,9 +382,11 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
       });
     },
 
-    async clearSteps(appId) {
+    async clearSteps(appId, operation) {
       await withRetry(async (k) => {
-        await k.deleteFrom("shared.app_install_steps").where("app_id", "=", appId).execute();
+        let steps = k.deleteFrom("shared.app_install_steps").where("app_id", "=", appId);
+        if (operation) steps = steps.where("operation", "=", operation);
+        await steps.execute();
       });
     },
 
