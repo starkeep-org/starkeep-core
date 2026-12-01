@@ -851,6 +851,22 @@ const CONTEXTS: Record<string, ContextBuilder> = {
           contextVariables: { "s3:prefix": `apps/${id}/` },
           why: "uploadStaticAssets lists apps/<appId>/ to find stale files.",
         },
+        {
+          action: "s3:PutObject",
+          resource: `${assetsBucketArn}/sites/${id}/index.html`,
+          why: "uploadStaticAssets writes the app's public site.",
+        },
+        {
+          action: "s3:DeleteObject",
+          resource: `${assetsBucketArn}/sites/${id}/old.html`,
+          why: "uploadStaticAssets prunes pages the site no longer holds.",
+        },
+        {
+          action: "s3:ListBucket",
+          resource: assetsBucketArn,
+          contextVariables: { "s3:prefix": `sites/${id}/` },
+          why: "uploadStaticAssets lists sites/<appId>/ to find stale pages.",
+        },
 
         // Lambda admin on the per-app function.
         {

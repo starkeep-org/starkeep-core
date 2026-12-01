@@ -2,7 +2,7 @@
  * The cloud install's check that an app's public site answers at its address.
  *
  * The site needs two deployment updates that an app install cannot make: the
- * bootstrap stack's bucket policy lets CloudFront read `_site/`, and the cloud
+ * bootstrap stack's bucket policy lets CloudFront read `sites/`, and the cloud
  * data server's distribution routes `/sites/*` to the bucket. Each missing
  * update answers in its own way, so the probe can name the fix.
  */
@@ -50,7 +50,7 @@ export async function probePublicSite(
     advice:
       status === 404 || status === 403
         ? // 404 from the gateway: the distribution has no /sites/* behavior.
-          // 403 from S3: the bucket policy does not let CloudFront read _site/.
+          // 403 from S3: the bucket policy does not let CloudFront read sites/.
           `The deployment predates public sites. ${UPDATE_ADVICE}`
         : `Check the deployment's CloudFront distribution. ${UPDATE_ADVICE}`,
   };

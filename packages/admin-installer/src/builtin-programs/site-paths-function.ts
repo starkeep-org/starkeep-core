@@ -2,10 +2,9 @@
  * The viewer-request CloudFront function on the `/sites/*` behavior, which
  * serves each app's public site from the app assets bucket.
  *
- * CloudFront's request path becomes the S3 key, so the function rewrites
- * `/sites/<appId>/<path>` to `/apps/<appId>/_site/<path>`, where the installer
- * put the site's files. The installer's grants and the uninstall's delete
- * already cover `apps/<appId>/`, so a site needs no S3 prefix of its own.
+ * CloudFront's request path becomes the S3 key, and the installer puts a site's
+ * files under `sites/<appId>/`, so the path needs no mapping of its own. No
+ * other behavior can reach that prefix (`static-assets.ts` says why it matters).
  *
  * Three address rules:
  *
@@ -35,7 +34,6 @@ export const SITE_PATHS_FUNCTION_CODE = `function handler(event) {
       headers: { "cache-control": { value: "public, max-age=60" } },
     };
   }
-  var appId = m[1];
   var rest = m[2];
 
   if (!rest) {
@@ -48,9 +46,7 @@ export const SITE_PATHS_FUNCTION_CODE = `function handler(event) {
       },
     };
   }
-  if (rest.charAt(rest.length - 1) === "/") rest = rest + "index.html";
-
-  request.uri = "/apps/" + appId + "/_site" + rest;
+  if (rest.charAt(rest.length - 1) === "/") request.uri = uri + "index.html";
   return request;
 }
 

@@ -27,17 +27,17 @@ function run(uri: string, querystring: QueryString = {}) {
 describe("site-paths function", () => {
   // SITES-001
   it("serves a site's home page from its folder in the app assets bucket", () => {
-    expect(run("/sites/blog/")).toMatchObject({ uri: "/apps/blog/_site/index.html" });
+    expect(run("/sites/blog/")).toMatchObject({ uri: "/sites/blog/index.html" });
   });
 
   // SITES-002
   it("serves a subfolder's index.html for a path that ends in a slash", () => {
-    expect(run("/sites/blog/about/")).toMatchObject({ uri: "/apps/blog/_site/about/index.html" });
+    expect(run("/sites/blog/about/")).toMatchObject({ uri: "/sites/blog/about/index.html" });
   });
 
   it("serves a file by its name", () => {
-    expect(run("/sites/blog/img/cat.png")).toMatchObject({ uri: "/apps/blog/_site/img/cat.png" });
-    expect(run("/sites/blog/about.html")).toMatchObject({ uri: "/apps/blog/_site/about.html" });
+    expect(run("/sites/blog/img/cat.png")).toMatchObject({ uri: "/sites/blog/img/cat.png" });
+    expect(run("/sites/blog/about.html")).toMatchObject({ uri: "/sites/blog/about.html" });
   });
 
   // SITES-003
@@ -53,9 +53,9 @@ describe("site-paths function", () => {
     // folder's bare name. The function cannot tell which; the bucket holds
     // the answer.
     expect(run("/sites/blog/assets/NOTICES")).toMatchObject({
-      uri: "/apps/blog/_site/assets/NOTICES",
+      uri: "/sites/blog/assets/NOTICES",
     });
-    expect(run("/sites/blog/about")).toMatchObject({ uri: "/apps/blog/_site/about" });
+    expect(run("/sites/blog/about")).toMatchObject({ uri: "/sites/blog/about" });
   });
 
   it("keeps the query string across the redirect", () => {
@@ -74,10 +74,10 @@ describe("site-paths function", () => {
 
   it("never reaches outside the site's folder", () => {
     // CloudFront normalizes dot segments before the function runs. A key
-    // that still holds one is a literal S3 key under _site/, never a path
+    // that still holds one is a literal S3 key under sites/<appId>/, never a path
     // into another prefix.
     expect(run("/sites/blog/..%2F..%2Fx.js")).toMatchObject({
-      uri: "/apps/blog/_site/..%2F..%2Fx.js",
+      uri: "/sites/blog/..%2F..%2Fx.js",
     });
   });
 });

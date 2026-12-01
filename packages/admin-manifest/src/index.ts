@@ -14,7 +14,6 @@ export {
   handlerUsesAppAssetsBucket,
   publicSiteSchema,
   publicSitePath,
-  PUBLIC_SITE_ASSET_PREFIX,
   appSpecificSyncableSchema,
   syncableTableSchema,
   syncableTableColumnSchema,

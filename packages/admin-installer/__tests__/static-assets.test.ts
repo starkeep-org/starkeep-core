@@ -22,6 +22,7 @@ const uploads = new Map<string, StoredObject>();
 const calls: string[] = [];
 let missingBucket = false;
 let refuseDeletes = false;
+let denySites = false;
 
 function s3Error(name: string): Error {
   const err = new Error(name);
@@ -53,6 +54,7 @@ vi.mock("@aws-sdk/client-s3", () => {
         const input = cmd.input as Record<string, any>;
         calls.push(cmd.constructor.name);
         if (missingBucket) throw s3Error("NoSuchBucket");
+        if (denySites && String(input.Key).startsWith("sites/")) throw s3Error("AccessDenied");
         if (cmd instanceof GetObjectCommand) {
           const obj = objects.get(input.Key);
           // What S3 may answer under install-infra's prefix-conditioned
@@ -125,11 +127,13 @@ vi.mock("@aws-sdk/client-s3", () => {
 
 import {
   collectStaticAssets,
+  deleteBuildFiles,
   deletePublicSiteFiles,
   deleteStaticAssets,
   folderRedirectPage,
   MAX_LAMBDA_SERVED_FILE_BYTES,
   MissingAppAssetsBucketError,
+  PublicSitesNotAllowedError,
   StaticAssetsError,
   uploadStaticAssets,
 } from "../src/static-assets";
@@ -183,6 +187,7 @@ beforeEach(() => {
   calls.length = 0;
   missingBucket = false;
   refuseDeletes = false;
+  denySites = false;
   vi.stubGlobal("setTimeout", (fn: () => void) => {
     fn();
     return 0 as unknown as NodeJS.Timeout;
@@ -203,12 +208,16 @@ describe("collectStaticAssets", () => {
     );
     expect(assets.map((a) => [a.key, a.contentType, a.cacheControl])).toEqual([
       [
-        "_immutable/app.3f2a.js",
+        "apps/dice/_immutable/app.3f2a.js",
         "application/javascript; charset=utf-8",
         "public, max-age=31536000, immutable",
       ],
-      ["_static/canvaskit.wasm", "application/wasm", "public, max-age=0, must-revalidate"],
-      ["_static/fonts/a.woff2", "font/woff2", "public, max-age=0, must-revalidate"],
+      [
+        "apps/dice/_static/canvaskit.wasm",
+        "application/wasm",
+        "public, max-age=0, must-revalidate",
+      ],
+      ["apps/dice/_static/fonts/a.woff2", "font/woff2", "public, max-age=0, must-revalidate"],
     ]);
   });
 
@@ -227,7 +236,10 @@ describe("collectStaticAssets", () => {
         "assets/_static/private.json": "{}",
       }),
     );
-    expect(assets.map((a) => a.key)).toEqual(["_immutable/app.js", "_static/fonts/a.woff2"]);
+    expect(assets.map((a) => a.key)).toEqual([
+      "apps/dice/_immutable/app.js",
+      "apps/dice/_static/fonts/a.woff2",
+    ]);
   });
 
   it("returns nothing for an app with no bundleAssetsDir", () => {
@@ -317,7 +329,7 @@ describe("collectStaticAssets", () => {
       manifest(),
       zip({ "assets/_static/canvaskit.wasm": big, "assets/app.js.map": big }),
     );
-    expect(assets.map((a) => a.key)).toEqual(["_static/canvaskit.wasm"]);
+    expect(assets.map((a) => a.key)).toEqual(["apps/dice/_static/canvaskit.wasm"]);
   });
 });
 
@@ -335,7 +347,7 @@ describe("collectStaticAssets: public site", () => {
     return result.manifest;
   }
 
-  it("copies every file in the site's folder under _site/, revalidated on each load", () => {
+  it("copies every file in the site's folder under sites/<appId>/, revalidated on each load", () => {
     const assets = collectStaticAssets(
       siteManifest(),
       zip({
@@ -347,10 +359,14 @@ describe("collectStaticAssets: public site", () => {
     );
     expect(assets.map((a) => [a.key, a.contentType, a.cacheControl])).toEqual([
       // The page at the folder's bare name, which moves the browser to about/.
-      ["_site/about", "text/html; charset=utf-8", "public, max-age=0, must-revalidate"],
-      ["_site/about/index.html", "text/html; charset=utf-8", "public, max-age=0, must-revalidate"],
-      ["_site/img/cat.png", "image/png", "public, max-age=0, must-revalidate"],
-      ["_site/index.html", "text/html; charset=utf-8", "public, max-age=0, must-revalidate"],
+      ["sites/blog/about", "text/html; charset=utf-8", "public, max-age=0, must-revalidate"],
+      [
+        "sites/blog/about/index.html",
+        "text/html; charset=utf-8",
+        "public, max-age=0, must-revalidate",
+      ],
+      ["sites/blog/img/cat.png", "image/png", "public, max-age=0, must-revalidate"],
+      ["sites/blog/index.html", "text/html; charset=utf-8", "public, max-age=0, must-revalidate"],
     ]);
   });
 
@@ -367,10 +383,10 @@ describe("collectStaticAssets: public site", () => {
     // A folder with an index.html gets a page; one without (img/) does not,
     // because its slashed spelling would answer 404 anyway.
     expect(assets.map((a) => a.key)).toEqual([
-      "_site/docs/v1.2",
-      "_site/docs/v1.2/index.html",
-      "_site/img/cat.png",
-      "_site/index.html",
+      "sites/blog/docs/v1.2",
+      "sites/blog/docs/v1.2/index.html",
+      "sites/blog/img/cat.png",
+      "sites/blog/index.html",
     ]);
     const page = new TextDecoder().decode(assets[0]!.body);
     expect(page).toBe(folderRedirectPage("v1.2"));
@@ -390,7 +406,7 @@ describe("collectStaticAssets: public site", () => {
       siteManifest(),
       zip({ "site/index.html": "<html>", "site/about": "file", "site/about/index.html": "<html>" }),
     );
-    const about = assets.find((a) => a.key === "_site/about")!;
+    const about = assets.find((a) => a.key === "sites/blog/about")!;
     expect(new TextDecoder().decode(about.body)).toBe("file");
   });
 
@@ -400,7 +416,10 @@ describe("collectStaticAssets: public site", () => {
       siteManifest(),
       zip({ "site/index.html": "<html>", "site/assets/NOTICES": "licenses" }),
     );
-    expect(assets.map((a) => a.key)).toEqual(["_site/assets/NOTICES", "_site/index.html"]);
+    expect(assets.map((a) => a.key)).toEqual([
+      "sites/blog/assets/NOTICES",
+      "sites/blog/index.html",
+    ]);
     // A browser shows text and downloads bytes.
     expect(assets[0]!.contentType).toBe("text/plain; charset=utf-8");
   });
@@ -411,7 +430,7 @@ describe("collectStaticAssets: public site", () => {
       collectStaticAssets(
         siteManifest(),
         zip({ "site/index.html": "<html>", [`site/${name}`]: body }),
-      ).find((a) => a.key === `_site/${name}`)!.contentType;
+      ).find((a) => a.key === `sites/blog/${name}`)!.contentType;
     expect(type("LICENSE", "© 2026\r\n\tAll rights")).toBe("text/plain; charset=utf-8");
     // A dot in a folder's name, or at the front of the file's, is no extension.
     expect(type("v1.2/NOTICES", "text")).toBe("text/plain; charset=utf-8");
@@ -436,7 +455,7 @@ describe("collectStaticAssets: public site", () => {
         "site/index.html": "<html>",
       }),
     );
-    expect(assets.map((a) => a.key)).toEqual(["_site/index.html"]);
+    expect(assets.map((a) => a.key)).toEqual(["sites/dice/index.html"]);
   });
 
   it("serves a large site file from S3, with no Lambda size limit", () => {
@@ -445,7 +464,7 @@ describe("collectStaticAssets: public site", () => {
       siteManifest(),
       zip({ "site/index.html": "<html>", "site/video.mp4": big }),
     );
-    expect(assets.map((a) => a.key)).toEqual(["_site/index.html", "_site/video.mp4"]);
+    expect(assets.map((a) => a.key)).toEqual(["sites/blog/index.html", "sites/blog/video.mp4"]);
   });
 
   it("collects a site beside a handler's build output", () => {
@@ -458,7 +477,10 @@ describe("collectStaticAssets: public site", () => {
         "site/index.html": "<html>",
       }),
     );
-    expect(assets.map((a) => a.key)).toEqual(["_immutable/app.js", "_site/index.html"]);
+    expect(assets.map((a) => a.key)).toEqual([
+      "apps/dice/_immutable/app.js",
+      "sites/dice/index.html",
+    ]);
   });
 
   // SITES-028
@@ -472,12 +494,12 @@ describe("collectStaticAssets: public site", () => {
       collectStaticAssets(siteManifest({ publicSite: { bundleDir: "site", sandbox } }), files)
         .filter((a) => a.unsandboxed)
         .map((a) => a.key);
-    // `_site/about` is the page the installer writes at the folder's bare name.
+    // `sites/blog/about` is the page the installer writes at the folder's bare name.
     expect(marked(false)).toEqual([
-      "_site/about",
-      "_site/about/index.html",
-      "_site/app.js",
-      "_site/index.html",
+      "sites/blog/about",
+      "sites/blog/about/index.html",
+      "sites/blog/app.js",
+      "sites/blog/index.html",
     ]);
     expect(marked(true)).toEqual([]);
     expect(marked()).toEqual([]);
@@ -508,8 +530,9 @@ describe("collectStaticAssets: public site", () => {
 });
 
 describe("uploadStaticAssets", () => {
-  const asset = (key: string, body = key) => ({
-    key,
+  /** A build file of dice, named under its prefix, or a file of its site, named in full. */
+  const asset = (name: string, body = name) => ({
+    key: name.startsWith("sites/") ? name : `apps/dice/${name}`,
     body: strToU8(body),
     contentType: "text/plain",
     cacheControl: "public, max-age=0, must-revalidate",
@@ -545,15 +568,15 @@ describe("uploadStaticAssets", () => {
   // SITES-028, SITES-029. The two kinds of upload give the same bytes two
   // ETags on S3, which only S3 can show: the tier-3 journey reads them there.
   it("marks an unsandboxed file, and stores it by another kind of upload than a sandboxed one", async () => {
-    const key = "apps/dice/_site/index.html";
-    const page = asset("_site/index.html");
+    const key = "sites/dice/index.html";
+    const page = asset("sites/dice/index.html");
     const upload = (a: typeof page & { unsandboxed?: true }) =>
       uploadStaticAssets("dice", BUCKET, [a], "us-east-1", creds);
 
     await upload({ ...page, unsandboxed: true });
     const off = objects.get(key)!;
     expect(off).toMatchObject({
-      body: "_site/index.html",
+      body: "sites/dice/index.html",
       contentType: "text/plain",
       cacheControl: "public, max-age=0, must-revalidate",
       metadata: { "starkeep-site-sandbox": "off" },
@@ -573,14 +596,14 @@ describe("uploadStaticAssets", () => {
     await uploadStaticAssets(
       "dice",
       BUCKET,
-      [asset("_immutable/v1.js"), asset("_site/index.html"), asset("_site/old.html")],
+      [asset("_immutable/v1.js"), asset("sites/dice/index.html"), asset("sites/dice/old.html")],
       "us-east-1",
       creds,
     );
     await uploadStaticAssets(
       "dice",
       BUCKET,
-      [asset("_immutable/v2.js"), asset("_site/index.html")],
+      [asset("_immutable/v2.js"), asset("sites/dice/index.html")],
       "us-east-1",
       creds,
     );
@@ -588,7 +611,7 @@ describe("uploadStaticAssets", () => {
       "apps/dice/.deployments.json",
       "apps/dice/_immutable/v1.js",
       "apps/dice/_immutable/v2.js",
-      "apps/dice/_site/index.html",
+      "sites/dice/index.html",
     ]);
   });
 
@@ -645,6 +668,42 @@ describe("uploadStaticAssets", () => {
     expect(keys()).toContain("apps/other/_static/x.js");
   });
 
+  it("keeps the site's files out of the deployment record", async () => {
+    // A redeploy that changes only the site is a rerun of the build, so the
+    // previous build's files stay.
+    await uploadStaticAssets("dice", BUCKET, [asset("_immutable/v1.js")], "us-east-1", creds);
+    for (const body of ["one", "two"]) {
+      await uploadStaticAssets(
+        "dice",
+        BUCKET,
+        [asset("_immutable/v2.js"), asset("sites/dice/index.html", body)],
+        "us-east-1",
+        creds,
+      );
+    }
+    expect(JSON.parse(objects.get("apps/dice/.deployments.json")!.body)).toMatchObject({
+      current: ["_immutable/v2.js"],
+      previous: ["_immutable/v1.js"],
+    });
+    expect(keys()).toContain("apps/dice/_immutable/v1.js");
+    expect(objects.get("sites/dice/index.html")!.body).toBe("two");
+  });
+
+  // SITES-036
+  it.each([undefined, true as const])(
+    "names the bootstrap update when the boundary denies the site (unsandboxed: %s)",
+    async (unsandboxed) => {
+      denySites = true;
+      const page = { ...asset("sites/dice/index.html"), ...(unsandboxed ? { unsandboxed } : {}) };
+      await expect(uploadStaticAssets("dice", BUCKET, [page], "us-east-1", creds)).rejects.toThrow(
+        PublicSitesNotAllowedError,
+      );
+      expect(new PublicSitesNotAllowedError("dice").message).toMatch(
+        /update the bootstrap stack.*then reinstall the cloud data server/,
+      );
+    },
+  );
+
   it("names the bootstrap update when the bucket is missing", async () => {
     missingBucket = true;
     await expect(
@@ -666,11 +725,11 @@ describe("uploadStaticAssets", () => {
 describe("deletePublicSiteFiles", () => {
   it("removes the app's site, and neither its build files nor another app's site", async () => {
     for (const key of [
-      "apps/dice/_site/index.html",
-      "apps/dice/_site/about/index.html",
+      "sites/dice/index.html",
+      "sites/dice/about/index.html",
       "apps/dice/_immutable/a.js",
       "apps/dice/.deployments.json",
-      "apps/dicey/_site/index.html",
+      "sites/dicey/index.html",
     ]) {
       objects.set(key, { body: key });
     }
@@ -678,7 +737,7 @@ describe("deletePublicSiteFiles", () => {
     expect([...objects.keys()].sort()).toEqual([
       "apps/dice/.deployments.json",
       "apps/dice/_immutable/a.js",
-      "apps/dicey/_site/index.html",
+      "sites/dicey/index.html",
     ]);
   });
 
@@ -691,12 +750,25 @@ describe("deletePublicSiteFiles", () => {
 });
 
 describe("deleteStaticAssets", () => {
-  it("removes everything under the app's prefix and nothing else", async () => {
+  it("removes the app's build files and site, and nothing else", async () => {
     objects.set("apps/dice/_static/a.js", { body: "a" });
+    objects.set("sites/dice/index.html", { body: "a" });
+    objects.set("sites/other/index.html", { body: "x" });
     objects.set("apps/dice/.deployments.json", { body: "{}" });
     objects.set("apps/other/_static/x.js", { body: "x" });
     await deleteStaticAssets("dice", BUCKET, "us-east-1", creds);
-    expect([...objects.keys()]).toEqual(["apps/other/_static/x.js"]);
+    expect([...objects.keys()].sort()).toEqual([
+      "apps/other/_static/x.js",
+      "sites/other/index.html",
+    ]);
+  });
+
+  // SITES-021
+  it("deleteBuildFiles removes the build files alone", async () => {
+    objects.set("apps/dice/_static/a.js", { body: "a" });
+    objects.set("sites/dice/index.html", { body: "a" });
+    await deleteBuildFiles("dice", BUCKET, "us-east-1", creds);
+    expect([...objects.keys()]).toEqual(["sites/dice/index.html"]);
   });
 
   it("treats a missing bucket as nothing to delete", async () => {

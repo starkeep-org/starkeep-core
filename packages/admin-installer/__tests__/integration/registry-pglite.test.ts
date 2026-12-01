@@ -100,6 +100,7 @@ const photos: AppManifest = {
   id: "photos",
   name: "Photos",
   version: "0.1.0",
+  infraRequirements: { compute: { enabled: true, handlers: [] } },
   mobile: {
     android: {
       package: "app.starkeep.photos",
@@ -225,6 +226,23 @@ describe("the registry's surfaces", () => {
       webApp: true,
       mobileApp: false,
     });
+  });
+
+  it("reinstalling with a manifest that offers no web app removes the web app", async () => {
+    const webLess = (publicSite?: { bundleDir: string }): AppManifest => ({
+      ...photos,
+      infraRequirements: {
+        ...photos.infraRequirements,
+        compute: { ...photos.infraRequirements.compute, enabled: false },
+        publicSite,
+      },
+    });
+    await registry.registerApp(photos, "photos", ["web", "mobile"]);
+    // A site alone still counts as a web app.
+    await registry.registerApp(webLess({ bundleDir: "site" }), "photos", ["mobile"]);
+    await expectSurfaces("photos", true, true);
+    await registry.registerApp(webLess(), "photos", ["mobile"]);
+    await expectSurfaces("photos", false, true);
   });
 
   it("refuses the mobile app for a manifest with no mobile build, and writes nothing", async () => {

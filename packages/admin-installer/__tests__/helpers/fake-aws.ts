@@ -165,7 +165,7 @@ export function deployment(prefix: string): Account {
     buckets: ["pulumi-state", "artifacts", "app-assets", "files", "billing"].map(
       (b) => `${prefix}-${b}-${ACCOUNT_ID}-${REGION}`,
     ),
-    objects: ["apps/photos/_immutable/app.js", "apps/blog/_site/index.html"].map((key) => ({
+    objects: ["apps/photos/_immutable/app.js", "sites/blog/index.html"].map((key) => ({
       bucket: `${prefix}-app-assets-${ACCOUNT_ID}-${REGION}`,
       key,
     })),

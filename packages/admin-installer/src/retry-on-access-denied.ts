@@ -44,7 +44,7 @@ interface RetryOpts {
   maxDelayMs?: number;
 }
 
-function isAccessDeniedError(err: unknown): boolean {
+export function isAccessDeniedError(err: unknown): boolean {
   const e = err as { name?: string; message?: string; hint?: string };
   const name = e?.name;
   const message = e?.message ?? "";

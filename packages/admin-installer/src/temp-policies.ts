@@ -127,19 +127,22 @@ export function buildTempInstallInfraPolicy(
       },
       {
         // uploadStaticAssets writes this app's /_immutable/ and /_static/
-        // files and its deployment record, then deletes the files neither of
-        // the last two deployments named.
+        // files, its public site and its deployment record, then deletes the
+        // files neither of the last two deployments named.
         Sid: "TempInstallInfraAppAssets",
         Effect: "Allow",
         Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
-        Resource: `arn:aws:s3:::${stackPrefix}-app-assets-*/apps/${appId}/*`,
+        Resource: [
+          `arn:aws:s3:::${stackPrefix}-app-assets-*/apps/${appId}/*`,
+          `arn:aws:s3:::${stackPrefix}-app-assets-*/sites/${appId}/*`,
+        ],
       },
       {
         Sid: "TempInstallInfraAppAssetsList",
         Effect: "Allow",
         Action: "s3:ListBucket",
         Resource: `arn:aws:s3:::${stackPrefix}-app-assets-*`,
-        Condition: { StringLike: { "s3:prefix": `apps/${appId}/*` } },
+        Condition: { StringLike: { "s3:prefix": [`apps/${appId}/*`, `sites/${appId}/*`] } },
       },
       {
         Sid: "TempInstallInfraLambda",
@@ -317,18 +320,22 @@ export function buildTempUninstallInfraPolicy(
         ],
       },
       {
-        // deleteStaticAssets removes everything under apps/<appId>/.
+        // deleteStaticAssets removes everything under apps/<appId>/ and
+        // sites/<appId>/.
         Sid: "TempUninstallInfraAppAssets",
         Effect: "Allow",
         Action: "s3:DeleteObject",
-        Resource: `arn:aws:s3:::${stackPrefix}-app-assets-*/apps/${appId}/*`,
+        Resource: [
+          `arn:aws:s3:::${stackPrefix}-app-assets-*/apps/${appId}/*`,
+          `arn:aws:s3:::${stackPrefix}-app-assets-*/sites/${appId}/*`,
+        ],
       },
       {
         Sid: "TempUninstallInfraAppAssetsList",
         Effect: "Allow",
         Action: "s3:ListBucket",
         Resource: `arn:aws:s3:::${stackPrefix}-app-assets-*`,
-        Condition: { StringLike: { "s3:prefix": `apps/${appId}/*` } },
+        Condition: { StringLike: { "s3:prefix": [`apps/${appId}/*`, `sites/${appId}/*`] } },
       },
       {
         Sid: "TempUninstallInfraLambda",

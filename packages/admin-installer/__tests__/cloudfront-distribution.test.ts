@@ -259,7 +259,7 @@ describe("/sites/* — public sites", () => {
   // a site file inside any folder named `_static`, and answers it with no
   // sandbox header. The sandbox holds only if no behavior but /sites/* can
   // reach a site's object.
-  it.fails.each(["_static/x.html", "docs/_immutable/x.html"])(
+  it.each(["_static/x.html", "docs/_immutable/x.html"])(
     "reaches a site's %s only through /sites/*",
     (file) => {
       const path = `/${siteObjectKey(file)}`;
