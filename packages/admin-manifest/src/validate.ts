@@ -300,6 +300,22 @@ export function validateManifest(raw: unknown): ValidationResult {
     );
   }
 
+  // The installer gives every file under the site's folder to the site, so a
+  // handler whose folder holds, or sits in, the site's folder would lose files
+  // to it.
+  const siteDir = manifest.infraRequirements.publicSite?.bundleDir;
+  for (const handler of siteDir ? manifest.infraRequirements.compute.handlers : []) {
+    const dir = handler.bundleAssetsDir;
+    if (dir === undefined) continue;
+    if (`${dir}/`.startsWith(`${siteDir}/`) || `${siteDir}/`.startsWith(`${dir}/`)) {
+      errors.push(
+        `infraRequirements.publicSite.bundleDir "${siteDir}" overlaps ` +
+          `infraRequirements.compute.handlers["${handler.name}"].bundleAssetsDir "${dir}" — ` +
+          "a public site needs a folder of its own in dist.zip",
+      );
+    }
+  }
+
   // Label keys are the app's published schema, so a duplicate is a manifest
   // authoring mistake rather than something to silently dedup: the registry's
   // primary key is (app_id, key), so a second row would be dropped and the
