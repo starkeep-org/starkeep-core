@@ -352,7 +352,10 @@ async function fetchEventually(
       expect(signing.hosts).toEqual([FIRST, config.cloudfrontDomain]);
     });
 
-    it("installs the probe app in the cloud", async () => {
+    it("installs Drive and the probe app in the cloud", async () => {
+      // Drive first: the broker reads the app registry and the OAuth metadata
+      // as Drive, so a stack no journey run kept warm needs it too.
+      await runInstallCli("cli-install-drive", [], paths, session);
       await runInstallCli("cli-install-app", [probeApp.appId], paths, session);
     });
 
