@@ -20,9 +20,8 @@
  * DELETE on the table. The switch starts off.
  */
 
+import { DRIVE_APP_ID } from "../lib/app-types";
 import { compiler, openInstallerPool } from "../lib/installer-dsql";
-
-const DRIVE_APP_ID = "starkeep-drive";
 
 export async function list(req: Request) {
   const opened = await openInstallerPool(req);

@@ -14,6 +14,7 @@ import { ChevronDownIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { DRIVE_APP_ID } from "@/lib/app-types";
 import { operatorSession } from "@/lib/operator-session";
 import { NotSignedInError, throwIfNotSignedIn } from "@/lib/admin-session-client";
 import { AdminSignInButton } from "./AdminSignInButton";
@@ -55,12 +56,21 @@ export async function postAsOperator(
 
 /**
  * What a link shows: one record or a label's records, and whether a visitor
- * gets an original. A label's link always serves stand-ins, and a file's link
- * always serves its original, because a file has no stand-in.
+ * gets an original. A file's link always serves its original, because a file
+ * has no stand-in. Any app's link but Drive's also plays a video's original
+ * while the video has no playable copy. That changes as copies arrive, so the
+ * text states the rule and not what a visitor gets today.
  */
-export function sharesText(share: Pick<PublicShareView, "source" | "serves">): string {
-  if (share.source.kind === "label") return `Label ${share.source.key}, stand-ins`;
-  return share.serves === "original" ? "One file, original" : "One file, stand-in";
+export function sharesText(share: Pick<PublicShareView, "appId" | "source" | "serves">): string {
+  const playsVideos = share.appId !== DRIVE_APP_ID;
+  if (share.source.kind === "label") {
+    const label = `Label ${share.source.key}, stand-ins`;
+    return playsVideos ? `${label}, and videos that have no playable copy` : label;
+  }
+  if (share.serves === "original") return "One file, original";
+  return playsVideos
+    ? "One file, stand-in, or the video itself while it has no playable copy"
+    : "One file, stand-in";
 }
 
 /** "Expires 12 Nov 2026", "Expired", or "Never expires". */
