@@ -36,6 +36,8 @@ import { ACTION_OCCASIONAL } from "@/lib/action-colors";
 interface Check {
   certificateStatus?: string;
   pointsAtDistribution: boolean;
+  /** Whether `*.<domain>` points at the cloud; absent from an older server. */
+  wildcardPointsAtDistribution?: boolean;
 }
 
 /**
@@ -286,6 +288,16 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
     (pointed
       ? `${domain} points at the cloud.`
       : `${domain} does not point at the cloud yet. DNS changes can take a while to spread.`);
+  // Apps' own addresses resolve through the wildcard name (STA-95). Finish
+  // does not wait for it: every app answers on the shared address meanwhile.
+  const wildcardReport =
+    check &&
+    (check.wildcardPointsAtDistribution
+      ? ` *.${domain} points at the cloud.`
+      : ` *.${domain} does not point at the cloud yet. Apps get their own addresses once it does.`);
+  const wildcardRecord = status && (
+    <RecordLine name={`*.${domain}`} type="CNAME" value={status.aliasTarget} />
+  );
 
   let body: React.ReactNode;
   if (!domain && status) {
@@ -370,12 +382,15 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
     body = (
       <>
         <p className="text-sm">
-          Add these two records at your DNS provider for <span className="font-mono">{domain}</span>
-          , then press "Check now". The first proves you own the domain, and the certificate usually
-          issues within minutes of it appearing. The second points the domain at the cloud.
+          Add these records at your DNS provider for <span className="font-mono">{domain}</span>,
+          then press "Check now". The first proves you own the domain, and the certificate usually
+          issues within minutes of it appearing. The second points the domain at the cloud. The
+          third points every name under the domain at the cloud, which gives each app its own
+          address.
         </p>
         {record && <RecordLine name={record.name} type={record.type} value={record.value} />}
         <RecordLine name={domain} type="CNAME" value={status.aliasTarget} />
+        {wildcardRecord}
         {check && (
           <div className="text-sm" role="status">
             <p>
@@ -383,7 +398,10 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
                 ? "The certificate is issued."
                 : `The certificate is not issued yet (${check.certificateStatus ?? "unknown"}).`}
             </p>
-            <p>{cnameReport}</p>
+            <p>
+              {cnameReport}
+              {wildcardReport}
+            </p>
             {issued && pointed && <p>Press "Finish" to attach the domain.</p>}
           </div>
         )}
@@ -410,12 +428,14 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
         <p className="text-sm">
           The cloud is ready to answer on <span className="font-mono">{domain}</span>, but the
           domain does not point at the cloud yet, so links keep the cloud's cloudfront.net address.
-          Add this record at your DNS provider, then press "Check now".
+          Add these records at your DNS provider, then press "Check now".
         </p>
         <RecordLine name={domain} type="CNAME" value={status.aliasTarget} />
+        {wildcardRecord}
         {check && (
           <p className="text-sm" role="status">
             {cnameReport}
+            {wildcardReport}
             {pointed && ' Press "Finish" to make it the cloud\'s address.'}
           </p>
         )}
@@ -445,13 +465,15 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
         {status?.mode === "external" && (
           <>
             <p className="text-sm text-muted-foreground">
-              Point the domain at the cloud with this record at your DNS provider. A reinstall of
-              the cloud changes the value.
+              Point the domain and every name under it at the cloud with these records at your DNS
+              provider. A reinstall of the cloud changes the value.
             </p>
             <RecordLine name={domain} type="CNAME" value={status.aliasTarget} />
+            {wildcardRecord}
             {check && (
               <p className="text-sm" role="status">
                 {cnameReport}
+                {wildcardReport}
               </p>
             )}
           </>
@@ -496,8 +518,8 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
             <div className="flex flex-col gap-2 text-sm text-muted-foreground">
               <p>
                 The domain's DNS lives in the Route53 zone {confirmSetUp.zone} in this AWS account.
-                The cloud update requests a certificate for {confirmSetUp.domain} and adds two
-                records to that zone:
+                The cloud update requests a certificate for {confirmSetUp.domain} and its wildcard
+                name, and adds three records to that zone:
               </p>
               <ul className="flex flex-col gap-1">
                 <li>
@@ -508,16 +530,23 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
                 </li>
                 <li>
                   <span className="font-mono break-all text-foreground">
+                    A *.{confirmSetUp.domain}
+                  </span>{" "}
+                  points every name under the domain at the cloud, which gives each app its own
+                  address.
+                </li>
+                <li>
+                  <span className="font-mono break-all text-foreground">
                     CNAME _&lt;code&gt;.{confirmSetUp.domain}
                   </span>{" "}
                   proves ownership to the certificate authority.
                 </li>
               </ul>
               <p>
-                The update changes no other record, and stops if {confirmSetUp.domain} already has
-                an A, AAAA or CNAME record. Removing the domain later deletes the A record. The
-                CNAME record stays until another domain replaces the certificate or the cloud is
-                removed.
+                The update changes no other record, and stops if {confirmSetUp.domain} or its
+                wildcard name already has an A, AAAA or CNAME record. Removing the domain later
+                deletes both A records. The CNAME record stays until another domain replaces the
+                certificate or the cloud is removed.
               </p>
             </div>
           ) : (
@@ -532,9 +561,10 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
                   {confirmSetUp?.domain}. The update changes no DNS records.
                 </li>
                 <li>
-                  This section then shows two records to add at your DNS provider. One proves you
-                  own the domain, and the other points the domain at the cloud. The first record
-                  exists only once the certificate is requested.
+                  This section then shows the records to add at your DNS provider. One proves you
+                  own the domain, one points the domain at the cloud, and one points every name
+                  under the domain at the cloud, which gives each app its own address. The first
+                  record exists only once the certificate is requested.
                 </li>
                 <li>
                   "Check now" confirms that the certificate is issued and the domain resolves.
@@ -591,22 +621,24 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
                 <ul className="flex flex-col gap-1 font-mono break-all text-foreground">
                   {status.validationRecord && <li>CNAME {status.validationRecord.name}</li>}
                   <li>CNAME {domain}</li>
+                  <li>CNAME *.{domain}</li>
                 </ul>
               </>
             ) : status?.mode === "route53" ? (
               <p>
-                The cloud update deletes the A record at {domain} from the domain's Route53 zone in
-                this AWS account. The CNAME record at _&lt;code&gt;.{domain} stays, so the
-                certificate keeps renewing. The update changes no other record.
+                The cloud update deletes the A records at {domain} and *.{domain} from the domain's
+                Route53 zone in this AWS account. The CNAME record at _&lt;code&gt;.{domain} stays,
+                so the certificate keeps renewing. The update changes no other record.
               </p>
             ) : (
               <>
                 <p>
-                  The cloud update changes no DNS records. Afterwards, delete this record at your
+                  The cloud update changes no DNS records. Afterwards, delete these records at your
                   DNS provider:
                 </p>
                 <ul className="flex flex-col gap-1 font-mono break-all text-foreground">
                   <li>CNAME {domain}</li>
+                  <li>CNAME *.{domain}</li>
                 </ul>
                 {status?.validationRecord && (
                   <p>
