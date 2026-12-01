@@ -6,6 +6,11 @@
 #   - CloudWatch log groups
 #   - IAM app role (inline policies removed first)
 #
+# It also empties the app assets bucket, which holds the apps' build files and
+# their public sites. The distribution serves a public site from the bucket
+# alone, so a site whose files stayed would stay online, and a cloud data
+# server installed again later would serve it once more.
+#
 # Excluded: cloud-data-server, admin, local-data-sync. The first is torn down
 # by teardown-cloud-data-server.sh (which calls this script first); admin
 # backs the Cognito Identity Pool's authenticated-role attachment; and
@@ -21,7 +26,8 @@
 # TTY) missing either errors out.
 #
 # --dry-run prints the apps, Lambdas and log groups the teardown would delete,
-# then exits without deleting anything.
+# and whether it would empty the app assets bucket, then exits without deleting
+# anything.
 #
 # A failed AWS call does not stop the teardown. The script lists each failure
 # at the end and exits 1. A resource that is already gone is not a failure.
@@ -268,7 +274,24 @@ else
   echo "  None."
 fi
 
-if [[ -z "$APP_IDS" && -z "$ORPHAN_LAMBDAS" && -z "$ORPHAN_LOG_GROUPS" ]]; then
+# The bootstrap stack's bucket, named as appAssetsBucketName in
+# packages/admin-installer/src/static-assets.ts names it. Its files can outlive
+# every app's role, so the script looks for them whether or not it found an app.
+APP_ASSETS_BUCKET="${STACK_PREFIX}-app-assets-${ACCOUNT_ID}-${REGION}"
+step "Looking for build files and public sites in $APP_ASSETS_BUCKET"
+APP_ASSETS_FOUND=false
+if exists s3api head-bucket --bucket "$APP_ASSETS_BUCKET"; then
+  FIRST_ASSET=$(aws_call s3api list-objects-v2 --bucket "$APP_ASSETS_BUCKET" --max-items 1 \
+    --query 'Contents[].Key' --output text) || true
+  if [[ -n "$FIRST_ASSET" && "$FIRST_ASSET" != "None" ]]; then
+    APP_ASSETS_FOUND=true
+    echo "  Found files."
+  else
+    echo "  None."
+  fi
+fi
+
+if [[ -z "$APP_IDS" && -z "$ORPHAN_LAMBDAS" && -z "$ORPHAN_LOG_GROUPS" && "$APP_ASSETS_FOUND" == "false" ]]; then
   echo ""
   echo "Nothing to do."
   finish_teardown "App teardown"
@@ -284,6 +307,7 @@ echo "  Stack prefix    : $STACK_PREFIX  (region: $REGION, account: $ACCOUNT_ID)
 echo "  Apps            : $(echo "${APP_IDS:-<none>}" | tr '\n' ' ')"
 echo "  Orphan lambdas  : $(echo "${ORPHAN_LAMBDAS:-<none>}" | tr '\n' ' ')"
 echo "  Orphan logs     : $(echo "${ORPHAN_LOG_GROUPS:-<none>}" | tr '\n' ' ')"
+[[ "$APP_ASSETS_FOUND" == "true" ]] && echo "  Public files    : every file in $APP_ASSETS_BUCKET, including every public site"
 echo "  Resources       : Lambda functions, CloudWatch log groups, IAM app roles"
 echo ""
 
@@ -329,6 +353,11 @@ if [[ -n "$ORPHAN_LOG_GROUPS" ]]; then
   for lg in $ORPHAN_LOG_GROUPS; do
     delete_log_group "$lg"
   done
+fi
+
+if [[ "$APP_ASSETS_FOUND" == "true" ]]; then
+  step "Emptying S3 bucket: $APP_ASSETS_BUCKET"
+  empty_versioned_bucket "$APP_ASSETS_BUCKET" || record_failure "could not empty $APP_ASSETS_BUCKET"
 fi
 
 for APP_ID in $APP_IDS; do

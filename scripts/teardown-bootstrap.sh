@@ -395,68 +395,6 @@ echo ">>> Running teardown-cloud-data-server.sh (phases 1–2: apps, then cloud-
 step() { echo ""; echo "==> $*"; }
 skip() { echo "  Not found, skipping."; }
 
-# Empties a versioned S3 bucket by deleting all versions and delete markers.
-empty_versioned_bucket() {
-  local bucket="$1"
-  python3 << PYEOF
-import json, os, subprocess, sys, tempfile
-
-bucket = "$bucket"
-
-# The throttling retry of aws_probe in teardown-common.sh, for calls made here.
-# The wait runs the external sleep, as aws_probe does, so tests can skip it.
-THROTTLED = ("Throttl", "TooManyRequests", "RequestLimitExceeded", "Rate exceeded", "SlowDown")
-
-def run_aws(args):
-    for delay in (5, 10, 20, None):
-        r = subprocess.run(["aws", *args], capture_output=True, text=True)
-        if r.returncode == 0 or delay is None or not any(t in r.stderr for t in THROTTLED):
-            return r
-        print(f"  aws {args[0]} {args[1]} was throttled; retrying in {delay}s.", file=sys.stderr)
-        subprocess.run(["sleep", str(delay)])
-
-def aws_json(*args):
-    r = run_aws(list(args))
-    if r.returncode != 0:
-        raise RuntimeError(r.stderr.strip())
-    return json.loads(r.stdout) if r.stdout.strip() else {}
-
-def delete_batch(objs):
-    """Batch-delete up to 1000 objects in one call.
-
-    The payload is written to a temp file and passed as --delete file://...,
-    not as an inline JSON argument. Inline JSON is what produced the
-    'MalformedXML' errors (shell/CLI mangling of the argument); file:// hands
-    the bytes to the CLI verbatim. S3's delete-objects also caps each call at
-    1000 keys, so callers must chunk to that limit."""
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-        json.dump({"Objects": objs, "Quiet": True}, f)
-        path = f.name
-    try:
-        r = run_aws(["s3api", "delete-objects", "--bucket", bucket,
-                     "--delete", "file://" + path])
-        if r.returncode != 0:
-            raise RuntimeError(r.stderr.strip())
-    finally:
-        os.unlink(path)
-
-deleted = 0
-while True:
-    data = aws_json("s3api", "list-object-versions", "--bucket", bucket,
-                    "--max-items", "1000", "--output", "json")
-    objs = [{"Key": o["Key"], "VersionId": o["VersionId"]}
-            for o in data.get("Versions", []) + data.get("DeleteMarkers", [])]
-    if not objs:
-        break
-    for i in range(0, len(objs), 1000):
-        delete_batch(objs[i:i + 1000])
-    deleted += len(objs)
-    print(f"  Deleted {deleted} versions/markers so far...", flush=True)
-
-print("  Bucket empty." if deleted == 0 else f"  Emptied {deleted} total versions/markers.")
-PYEOF
-}
-
 delete_role() {
   local role_name="$1"
   step "Cleaning up IAM role: $role_name"
@@ -571,8 +509,6 @@ if exists s3api head-bucket --bucket "$ARTIFACTS_BUCKET"; then
   empty_versioned_bucket "$ARTIFACTS_BUCKET" || record_failure "could not empty $ARTIFACTS_BUCKET"
 fi
 
-# Unversioned, which the helper handles: S3 lists each object once, with the
-# version id "null".
 step "Emptying S3 bucket: $APP_ASSETS_BUCKET"
 if exists s3api head-bucket --bucket "$APP_ASSETS_BUCKET"; then
   empty_versioned_bucket "$APP_ASSETS_BUCKET" || record_failure "could not empty $APP_ASSETS_BUCKET"

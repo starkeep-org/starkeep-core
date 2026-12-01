@@ -65,6 +65,8 @@ export interface Account {
   distributions: { Id: string; Comment: string; DomainName: string }[];
   certificates: { CertificateArn: string; DomainName: string; Tags: Record<string, string> }[];
   buckets: string[];
+  /** Objects in an unversioned bucket. A bucket with none lists as empty. */
+  objects: { bucket: string; key: string }[];
   ssmParameters: string[];
   curReports: string[];
   /**
@@ -89,6 +91,7 @@ export function emptyAccount(): Account {
     distributions: [],
     certificates: [],
     buckets: [],
+    objects: [],
     ssmParameters: [],
     curReports: [],
     errors: [],
@@ -162,6 +165,10 @@ export function deployment(prefix: string): Account {
     buckets: ["pulumi-state", "artifacts", "app-assets", "files", "billing"].map(
       (b) => `${prefix}-${b}-${ACCOUNT_ID}-${REGION}`,
     ),
+    objects: ["apps/photos/_immutable/app.js", "apps/blog/_site/index.html"].map((key) => ({
+      bucket: `${prefix}-app-assets-${ACCOUNT_ID}-${REGION}`,
+      key,
+    })),
     ssmParameters: [
       `/${prefix}/pulumi/passphrase`,
       `/${prefix}/app-creds/photos`,
@@ -415,8 +422,21 @@ switch (service + " " + op) {
   case "s3api head-bucket":
     if (!st.buckets.includes(opt("--bucket"))) fail("404", "Not Found");
     out({});
-  case "s3api list-object-versions": out({});
-  case "s3api list-objects-v2": out({});
+  case "s3api list-object-versions": {
+    const held = st.objects.filter((o) => o.bucket === opt("--bucket"));
+    out(held.length ? { Versions: held.map((o) => ({ Key: o.key, VersionId: "null" })) } : {});
+  }
+  case "s3api list-objects-v2": {
+    const held = st.objects.filter((o) => o.bucket === opt("--bucket"));
+    out(held.length ? { Contents: held.map((o) => ({ Key: o.key })) } : {});
+  }
+  case "s3api delete-objects": {
+    const payload = JSON.parse(fs.readFileSync(opt("--delete").replace("file://", ""), "utf8"));
+    const keys = new Set(payload.Objects.map((o) => o.Key));
+    st.objects = st.objects.filter((o) => o.bucket !== opt("--bucket") || !keys.has(o.key));
+    fs.writeFileSync(statePath, JSON.stringify(st));
+    out({});
+  }
   case "s3api delete-bucket-policy": out({});
   case "s3api delete-bucket": remove(st.buckets, (b) => b === opt("--bucket"), "Bucket");
 
