@@ -1956,7 +1956,6 @@ Scenario: [APP-LIFE-278] A local operator whose local-only update leaves an app'
 ```
 
 - **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "warns after a local-only update that the cloud runs older code, through an open session only (APP-LIFE-278)" (integration, local, with a stand-in for the cloud read).
-- **Intent:** a local operator can pass "--local" in the belief that the cloud already runs the new code. The warning catches that mistake. The warning reads the cloud only through a session that is already open, so a local-only update never signs in.
 
 ```gherkin
 @local @cloud
@@ -2917,7 +2916,6 @@ Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address
   And the browser then lands on the same page at the new address, where the app shows the changes
 ```
 
-- **Intent:** a host change must not drop a member's unsynced work. The 30-day window and the moving page are the author's proposal; after 30 days the old address forwards at once, and changes still waiting there are lost.
 
 ```gherkin
 @cloud
@@ -2940,7 +2938,6 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
   And "notes" keeps an own address, and "chess" keeps the shared address
 ```
 
-- **Intent:** the author's best judgment is that an app follows the default until the cloud operator chooses for it. Removing the domain takes every address under it away, so changes waiting in copies on those addresses are lost (APP-LIFE-293 cannot apply).
 
 ## Uninstalling apps
 
