@@ -206,6 +206,26 @@ describe("app build output — served from the app assets bucket", () => {
   });
 });
 
+/** A CloudFront path pattern, whose `*` matches any characters, slashes included. */
+function cloudFrontPattern(pattern: string): RegExp {
+  const body = pattern
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*/g, ".*")
+    .replace(/\?/g, ".");
+  return new RegExp(`^${body}$`);
+}
+
+/** The bucket key the /sites/* function reads for a file of the blog app's site. */
+function siteObjectKey(file: string): string {
+  const handler = new Function(`${SITE_PATHS_FUNCTION_CODE}; return handler;`)() as (
+    e: unknown,
+  ) => {
+    uri: string;
+  };
+  const request = { uri: `/sites/blog/${file}`, querystring: {} };
+  return handler({ request }).uri.slice(1);
+}
+
 describe("/sites/* — public sites", () => {
   // SITES-006
   it("serves public sites from the app assets bucket, so no visit reaches Lambda", () => {
@@ -234,6 +254,22 @@ describe("/sites/* — public sites", () => {
       { eventType: "viewer-response", functionArn: "arn:fake:site-headers" },
     ]);
   });
+
+  // SITES-022. CloudFront's `*` matches slashes, so `/apps/*/_static/*` covers
+  // a site file inside any folder named `_static`, and answers it with no
+  // sandbox header. The sandbox holds only if no behavior but /sites/* can
+  // reach a site's object.
+  it.fails.each(["_static/x.html", "docs/_immutable/x.html"])(
+    "reaches a site's %s only through /sites/*",
+    (file) => {
+      const path = `/${siteObjectKey(file)}`;
+      const matching = orderedBehaviors
+        .filter((b) => b.targetOriginId === "app-assets-s3" && b.pathPattern !== "/sites/*")
+        .map((b) => b.pathPattern)
+        .filter((pattern) => cloudFrontPattern(pattern).test(path));
+      expect(matching).toEqual([]);
+    },
+  );
 });
 
 describe("/public-shares/* — anonymous public-share items pages", () => {
