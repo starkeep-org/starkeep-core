@@ -586,11 +586,19 @@ ${installInfraBoundaryPolicyYaml}
 
   # App assets bucket: web apps' /_immutable/ and /_static/ build output and
   # public sites, which CloudFront serves without Lambda. install-infra writes it. Public by
-  # design, never user data, rebuilt from each bundle, so unversioned.
+  # design, never user data, rebuilt from each bundle, so unversioned. The
+  # lifecycle rule removes the part of a site upload that failed midway; no
+  # upload ever resumes one.
   AppAssetsBucket:
     Type: AWS::S3::Bucket
     Properties:
       BucketName: !Sub '\${StackPrefix}-app-assets-\${AWS::AccountId}-\${AWS::Region}'
+      LifecycleConfiguration:
+        Rules:
+          - Id: abort-incomplete-multipart
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         BlockPublicPolicy: true
