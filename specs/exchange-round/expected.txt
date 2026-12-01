@@ -41,3 +41,12 @@ witness-converged             WitnessAllConverged         quick
 witness-halt                  WitnessHalt                 quick
 witness-device-fail           WitnessDeviceFail           quick
 witness-converged-after-failures WitnessConvergedAfterFailures quick
+bytes-full-rounds pass quick
+bytes-rows-only pass quick
+bytes-finding-scan-seed NoFileForgotten quick
+bytes-finding-scan-floor NoFileForgotten quick
+bytes-mutant-noseed NoFileForgotten quick
+bytes-mutant-nofloor NoFileForgotten quick
+bytes-witness-owed WitnessOwedAfterRowsOnly quick
+bytes-witness-all WitnessRowsOnlyThenAll quick
+bytes-witness-repaired WitnessRepaired quick

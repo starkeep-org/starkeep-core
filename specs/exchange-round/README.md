@@ -58,6 +58,10 @@ The requester's inbound loop carries on past a row that will not apply, and held
 
 The model has to let a label fail to find this, and that is why the code did not reach it. Only a record can fail on a device (its `put` or metadata write throws); a label cannot. The only rows that share an HLC are a label batch and a record with its labels, as a delete or restore writes them, and records sort first among rows sharing an HLC. So the row before a failed record always has a lower HLC. `rows-fail-record-batch` checks exactly that shape, with the old rule, and passes. The safety rested on an ordering detail that nothing stated, and a second record stamped with an existing HLC, or a label write that can fail, would have exposed it. Fix E stops the watermark below the failed row's whole HLC, so the order no longer matters; the replay in `exchange-round-findings.test.ts`, which stamps two records with one HLC, is now an ordinary test.
 
+### 5. A failed file scan forgets the files of the round
+
+`BytesWatermark.tla` found this one, in the requester's download pass. When the scan for owed files would not read, the pass saved nothing and the round carried on. The rows watermark then passed the round's rows, and a finished repair retired its floor. A device with no bytes watermark yet took its next start from the raised rows watermark (`models/bytes-finding-scan-seed.cfg`, depth 9), and a repairing device started above the repaired rows (`models/bytes-finding-scan-floor.cfg`, depth 6). Either way no later round looked for those files. The pass now saves where a later round must start before it gives up, as a rows-only round does. `rows-only-sync.test.ts` replays both.
+
 ### Does anything heal these?
 
 Not automatically. `verify()` compares per-bucket row counts across records and labels, and on the right device it repairs findings 1 and 2: on the writer for a label the cloud lacks, and on the reader for a label a second device lacks. However, it runs only when someone presses the button in the admin UI (`sync-supervisor.ts` says "on request only", with no timer), and no app calls it. Finding 3 is invisible to it, because both sides hold the same number of rows. In findings 1 and 2, `sync()` returns `complete: true` and logs nothing.
@@ -118,6 +122,15 @@ Fixes A, B and E are implemented, and the tests for findings 1, 3 and 4 are ordi
 | witness-halt                     | the cloud halts an author                                           | reached          | 350             | 6     |
 | witness-device-fail              | a row fails on a device                                             | reached          | 3,824           | 9     |
 | witness-converged-after-failures | as witness-converged, after a halt and a device failure             | reached          | 9,706           | 16    |
+| bytes-full-rounds                | `BytesWatermark`: full rounds, upgrade, 1 crash, 1 repair           | pass             | 47,691          | 37    |
+| bytes-rows-only                  | the code today: and rows-only rounds, 2 crashes, a failed scan      | pass             | 886,930         | 39    |
+| bytes-finding-scan-seed          | a failed scan saves nothing; no bytes watermark yet                 | NoFileForgotten  | 179             | 9     |
+| bytes-finding-scan-floor         | a failed scan saves nothing; during a repair                        | NoFileForgotten  | 267             | 6     |
+| bytes-mutant-noseed              | a rows-only round does not save a missing bytes watermark           | NoFileForgotten  | 197             | 9     |
+| bytes-mutant-nofloor             | a rows-only round does not lower to the repair floor                | NoFileForgotten  | 8,352           | 16    |
+| bytes-witness-owed               | every row held, a file owed, after a rows-only round                | reached          | 2,181           | 15    |
+| bytes-witness-all                | every file held after rounds ending rows-only                       | reached          | 5,721           | 25    |
+| bytes-witness-repaired           | a repair finished with files still owed                             | reached          | 19,040          | 20    |
 
 The mutants show the model catches the rules the code's comments call load-bearing. The witnesses show the interesting states are reachable, so a clean run is not a vacuous one.
 
@@ -126,6 +139,8 @@ The mutants show the model catches the rules the code's comments call load-beari
 - **DeviceNoGap.** A device's rows watermark never claims a version it lacks. The cloud ships author `a`'s rows only above that watermark, so a claimed-but-missing version is never offered again. A version that a newer, unclaimed version of the same key supersedes is exempt.
 - **CloudNoLoss.** The cloud lacks a version only while something will still bring it: a shipment in flight, or a device that holds an equal or newer version and does not believe the cloud has it.
 - **CloudCoverageHonestAtRest.** With nothing in flight, the cloud's coverage claims no version it lacks, apart from superseded ones. This is not a loss in itself. It is the window both findings come through, and it fails first whenever either loss is possible, so the finding and mutant models leave it out to show the loss itself.
+
+- **NoFileForgotten** (`BytesWatermark.tla`). A row held without its file sits above where a later full round starts looking. The rows watermark has passed the row, so nothing else remembers the file.
 
 Liveness is not checked. `witness-converged` shows that convergence is reachable, not that it is guaranteed.
 
@@ -151,7 +166,7 @@ Liveness is not checked. `witness-converged` shows that convergence is reachable
 
 - App-syncable tables. A third stream would behave like the label stream; the responder merges it into the same per-author order. Its rows can fail on a device, which labels cannot, but each app write takes its own HLC.
 - Byte budgets. Rows cost 0 bytes in both cuts.
-- Repair floors, digests, the uploader and the bytes watermark.
+- Outbound repair floors, digests, the uploader and the responder's bytes watermark. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
 - `coverageComplete = false`; `refusedAuthors`. What the requester does with `haltedAuthors` (it reports the round incomplete) does not affect safety, so it is left out.
 - The cloud authoring rows itself (`keepLiveOnTombstone`, stand-in slots).
 - Deletion. A tombstone is just another LWW version here.

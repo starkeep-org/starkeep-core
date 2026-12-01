@@ -5,6 +5,8 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 jar=${TLA2TOOLS:-$here/tla2tools.jar}
 cfg=$1
+module=ExchangeRound
+case "$(basename "$cfg")" in bytes-*) module=BytesWatermark;; esac
 mode=${2:-check}
 seconds=${3:-600}
 meta=$(mktemp -d)
@@ -13,7 +15,7 @@ flags=""
 [ "$mode" = simulate ] && flags="-simulate -depth 100"
 cd "$here"
 java -XX:+UseParallelGC -cp "$jar" tlc2.TLC $flags -workers "${WORKERS:-auto}" \
-  -deadlock -metadir "$meta" -config "$cfg" ExchangeRound.tla &
+  -deadlock -metadir "$meta" -config "$cfg" "$module.tla" &
 pid=$!
 ( sleep "$seconds"; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &
 watchdog=$!

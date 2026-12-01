@@ -490,8 +490,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   }
 
   /**
-   * A rows-only round's stand-in for {@link downloadOwedFiles}: fetch nothing,
-   * and record where a later round must start.
+   * Fetch nothing, and record where a later round must start. A rows-only
+   * round does this in place of {@link downloadOwedFiles}, and so does a round
+   * whose file scan will not read.
    *
    * Saving nothing would lose files in two cases, because the round goes on to
    * move what {@link owedFilesFrom} reads. A node with no bytes watermark would
@@ -525,7 +526,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const stored = await loadByteWatermarks();
     const from = await owedFilesFrom(stored, initial);
     const scan = await scanFileRows(localFileRows, from, maxItems);
-    if (!scan.readable) return { ...EMPTY_FILE_PASS, failed: true };
+    if (!scan.readable) return { ...(await leaveFilesOwed(initial)), failed: true };
 
     interface Classified {
       readonly row: FileRow;
