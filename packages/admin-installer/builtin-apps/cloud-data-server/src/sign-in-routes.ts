@@ -7,6 +7,8 @@
  * login page instead, and set the app's session cookies when the browser comes
  * back. App code receives tokens, as `HttpOnly` cookies, and never a password.
  *
+ * On the shared address:
+ *
  * - `GET /auth/start?app=<appId>&return=<path>` makes a PKCE verifier and a
  *   `state`, keeps both in a short-lived cookie at `/auth`, and redirects to
  *   the managed login page.
@@ -19,18 +21,42 @@
  * - `GET /auth/signed-out` is where Cognito returns the browser after that,
  *   and sends it back to the app.
  *
- * The routes live on the shared origin, outside every app's `/apps/<appId>`
- * path, so no app's routes shadow them. Every app shares the origin, so a
- * malicious app's script can already act inside another app's path with that
- * app's cookies ("Cloud apps share one origin" in the plan's risks); these
- * routes add no reach beyond that.
+ * On an app's own address (STA-95), Cognito still returns to the main host's
+ * callback, because the cloud-apps client registers only the main hosts:
+ * registering every own address would cap a deployment near 49 such apps and
+ * give every app install a Cognito permission.
+ *
+ * - `/auth/start` seals the verifier, the app, its host, the return path and
+ *   a nonce into `state` (`sign-in-seal.ts`), and keeps the nonce in a
+ *   `__Host-sk_sign_in` cookie on the app's host.
+ * - `/auth/callback` on the main host opens `state`, exchanges the code, keeps
+ *   the session for 60 seconds under a single-use code
+ *   (`sign-in-handoffs.ts`), and sends the browser to the app's host.
+ * - `GET /auth/complete?code=<code>` on the app's host takes the session,
+ *   checks it against the nonce cookie, and sets `__Host-sk_session` and
+ *   `__Host-sk_token`. The nonce is what stops a handoff code that another
+ *   person's sign-in produced from signing this browser in.
+ * - `/auth/sign-out` on the app's host clears the app's cookies and sends the
+ *   browser through the main host's `/auth/sign-out` with a sealed return.
+ *   Cognito drops `state` on a logout that names `logout_uri` and matches the
+ *   address exactly, so the main host keeps the sealed return in its
+ *   `sk_sign_out` cookie, and `/auth/signed-out` opens it and returns the
+ *   browser to the app's host.
+ *
+ * The shared-address routes live on the shared origin, outside every app's
+ * `/apps/<appId>` path, so no app's routes shadow them. Every app there shares
+ * the origin, so a malicious app's script can already act inside another
+ * app's path with that app's cookies ("Cloud apps share one origin" in the
+ * plan's risks); these routes add no reach beyond that.
  *
  * Every failure answers a page that says what went wrong, never a 500: on the
  * sign-in path a 500 reads as an outage when a refusal is what happened.
  */
 import { createHash, randomBytes } from "node:crypto";
 import {
+  OWN_HOST_COOKIE_PREFIX,
   SESSION_MAX_AGE_S,
+  appMountPath,
   clearCookies,
   cookiePath,
   parseCookieHeader,
@@ -40,15 +66,41 @@ import {
 } from "@starkeep/app-client/session-cookies";
 import {
   AUTH_CALLBACK_ROUTE,
+  AUTH_COMPLETE_ROUTE,
   AUTH_SIGNED_OUT_ROUTE,
   AUTH_SIGN_OUT_ROUTE,
   AUTH_START_ROUTE,
   escapeMarkup,
 } from "@starkeep/protocol-primitives";
+import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
+import { secretsEqual, type DelegationSigningKey } from "./delegation-tokens.js";
+import {
+  HANDOFF_TTL_MS,
+  deleteExpiredHandoffs,
+  handoffIdOf,
+  insertHandoff,
+  newHandoffCode,
+  takeHandoff,
+} from "./sign-in-handoffs.js";
+import { openValue, sealValue, signInSealKey } from "./sign-in-seal.js";
 import { userPoolConfig, verifyUserToken } from "./verify-user-token.js";
 
 /** The sign-in attempt in flight, from `/auth/start` to `/auth/callback`. */
 const PENDING_COOKIE = "sk_sign_in";
+/**
+ * On an app's own address, the nonce of the sign-in in flight, from
+ * `/auth/start` to `/auth/complete`. A `__Host-` cookie, so no sibling host
+ * can plant one.
+ */
+const OWN_PENDING_COOKIE = `${OWN_HOST_COOKIE_PREFIX}sk_sign_in`;
+/** Marks a `state` or a sign-out return the broker sealed for an own address. */
+const SEALED_PREFIX = "o1.";
+const STATE_PURPOSE = "sign-in-state";
+const SIGN_OUT_PURPOSE = "sign-out-return";
+const handoffPurpose = (id: string) => `sign-in-handoff:${id}`;
+/** At most one sweep of expired handoffs per minute per container. */
+const CLEANUP_INTERVAL_MS = 60_000;
+let lastCleanupMs = 0;
 /** The app a sign-out returns to, from `/auth/sign-out` to `/auth/signed-out`. */
 const SIGN_OUT_COOKIE = "sk_sign_out";
 const AUTH_COOKIE_PATH = "/auth";
@@ -60,17 +112,41 @@ const APP_ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
 /** Apps with no browser surface, which therefore have no session to start. */
 const NO_SESSION_APPS: ReadonlySet<string> = new Set(["starkeep-drive", "cloud-data-server"]);
 
+/** An app's own address: the app and its host, `<appId>.<domain>`. */
+export interface OwnAddress {
+  appId: string;
+  host: string;
+}
+
 export interface SignInRouteDeps {
   /**
-   * The browser-facing base the request arrived on: the custom domain or the
-   * CloudFront domain. The callback and the logout return go to this base, so
-   * a sign-in finishes on the host whose cookies it set.
+   * The browser-facing base the request arrived on, when that is a main
+   * address: the custom domain or the CloudFront domain. The callback and the
+   * logout return go to this base, so a shared-address sign-in finishes on
+   * the host whose cookies it set.
    */
   publicBaseUrl(): Promise<string>;
+  /**
+   * The canonical main base, where a sign-in on an own address returns from
+   * the managed login page. Always one of the cloud-apps client's callbacks.
+   */
+  mainBaseUrl(): Promise<string>;
+  /**
+   * The own address the request arrived on, null on a main address, and
+   * `"unknown"` when the edge marked the host as an own address that the
+   * broker cannot confirm, as before the signing config names the domain.
+   */
+  ownAddress(): Promise<OwnAddress | null | "unknown">;
   /** Whether `appId` names an installed app. */
   isInstalled(appId: string): Promise<boolean>;
+  /** The key the sealed values derive from. Null turns own-address sign-in off. */
+  signingKey(): Promise<DelegationSigningKey | null>;
+  /** The platform database, which holds the handoffs. */
+  db(): Promise<DatabaseClient>;
   /** Cognito's token endpoint is reached through this. */
   fetch?: typeof globalThis.fetch;
+  /** Test seam. */
+  now?: () => number;
 }
 
 export interface SignInRequest {
@@ -98,6 +174,7 @@ interface PendingSignIn {
 const SIGN_IN_ROUTES: ReadonlySet<string> = new Set([
   AUTH_START_ROUTE,
   AUTH_CALLBACK_ROUTE,
+  AUTH_COMPLETE_ROUTE,
   AUTH_SIGN_OUT_ROUTE,
   AUTH_SIGNED_OUT_ROUTE,
 ]);
@@ -119,7 +196,9 @@ function redirect(location: string, cookies: string[] = []): SignInResponse {
   return {
     statusCode: 302,
     // Per-browser answers that depend on cookies: never a shared cache entry.
-    headers: { Location: location, "Cache-Control": "no-store" },
+    // No referrer, so a handoff code in this address or the last one never
+    // reaches the next page.
+    headers: { Location: location, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
     cookies,
     body: "",
   };
@@ -194,6 +273,12 @@ function readPending(cookieHeader: string | undefined): PendingSignIn | null {
 }
 
 const clearPending = () => setCookie(PENDING_COOKIE, "", { path: AUTH_COOKIE_PATH, maxAge: 0 });
+const clearOwnPending = () => setCookie(OWN_PENDING_COOKIE, "", { path: "/", maxAge: 0 });
+
+const EXPIRED = "This sign-in has expired or was started elsewhere. Start it again.";
+const MISMATCHED = "This sign-in does not match the one this browser started.";
+const NOT_SET_UP = "Sign-in is not set up on this cloud yet.";
+const OTHER_APP = "This sign-in link names an app that this address does not serve.";
 
 interface SignInSettings {
   domain: string;
@@ -202,18 +287,61 @@ interface SignInSettings {
   signedOutUrl: string;
 }
 
-/** What every route needs from the deployment, or why sign-in is off. */
-async function settings(deps: SignInRouteDeps): Promise<SignInSettings | null> {
+/** What every route needs from the deployment for `base`, or null when sign-in is off. */
+function settingsFor(base: string): SignInSettings | null {
   const domain = process.env.STARKEEP_COGNITO_DOMAIN;
   const pool = userPoolConfig();
   if (!domain || !pool) return null;
-  const base = (await deps.publicBaseUrl()).replace(/\/+$/, "");
+  const trimmed = base.replace(/\/+$/, "");
   return {
     domain,
     clientId: pool.userPoolClientId,
-    callbackUrl: `${base}${AUTH_CALLBACK_ROUTE}`,
-    signedOutUrl: `${base}${AUTH_SIGNED_OUT_ROUTE}`,
+    callbackUrl: `${trimmed}${AUTH_CALLBACK_ROUTE}`,
+    signedOutUrl: `${trimmed}${AUTH_SIGNED_OUT_ROUTE}`,
   };
+}
+
+/** The settings for the main address the request arrived on. */
+async function settings(deps: SignInRouteDeps): Promise<SignInSettings | null> {
+  return settingsFor(await deps.publicBaseUrl());
+}
+
+function nowMs(deps: SignInRouteDeps): number {
+  return (deps.now ?? Date.now)();
+}
+
+async function sealKeyOf(deps: SignInRouteDeps): Promise<Buffer | null> {
+  const key = await deps.signingKey();
+  return key ? signInSealKey(key) : null;
+}
+
+/** The named string fields of an opened value, or null when any is missing. */
+function stringFields<K extends string>(
+  value: Record<string, unknown> | null,
+  keys: readonly K[],
+): Record<K, string> | null {
+  if (!value) return null;
+  const out = {} as Record<K, string>;
+  for (const k of keys) {
+    const v = value[k];
+    if (typeof v !== "string") return null;
+    out[k] = v;
+  }
+  return out;
+}
+
+function authorizeUrl(cfg: SignInSettings, state: string, verifier: string): string {
+  const authorize = new URL(`https://${cfg.domain}/oauth2/authorize`);
+  authorize.search = new URLSearchParams({
+    response_type: "code",
+    client_id: cfg.clientId,
+    redirect_uri: cfg.callbackUrl,
+    scope: "openid email",
+    state,
+    code_challenge: pkceChallenge(verifier),
+    code_challenge_method: "S256",
+  }).toString();
+  return authorize.toString();
 }
 
 async function start(req: SignInRequest, deps: SignInRouteDeps): Promise<SignInResponse> {
@@ -225,33 +353,64 @@ async function start(req: SignInRequest, deps: SignInRouteDeps): Promise<SignInR
   if (!isReturnPathFor(appId, returnPath)) {
     return page(400, "This sign-in link returns somewhere outside the app.");
   }
+  const own = await deps.ownAddress();
+  if (own === "unknown") return page(503, NOT_SET_UP);
+  if (own && own.appId !== appId) return page(400, OTHER_APP);
   if (!(await deps.isInstalled(appId))) {
     return page(404, `No app called ${appId} is installed on this cloud.`);
   }
-  const cfg = await settings(deps);
-  if (!cfg) return page(503, "Sign-in is not set up on this cloud yet.");
+  if (own) return startOnOwnAddress(appId, returnPath, own, deps);
 
+  const cfg = await settings(deps);
+  if (!cfg) return page(503, NOT_SET_UP);
   const pending: PendingSignIn = {
     state: base64Url(randomBytes(16)),
     verifier: base64Url(randomBytes(32)),
     app: appId,
     return: returnPath,
   };
-  const authorize = new URL(`https://${cfg.domain}/oauth2/authorize`);
-  authorize.search = new URLSearchParams({
-    response_type: "code",
-    client_id: cfg.clientId,
-    redirect_uri: cfg.callbackUrl,
-    scope: "openid email",
-    state: pending.state,
-    code_challenge: pkceChallenge(pending.verifier),
-    code_challenge_method: "S256",
-  }).toString();
-  return redirect(authorize.toString(), [
+  return redirect(authorizeUrl(cfg, pending.state, pending.verifier), [
     setCookie(PENDING_COOKIE, base64Url(Buffer.from(JSON.stringify(pending))), {
       path: AUTH_COOKIE_PATH,
       maxAge: PENDING_MAX_AGE_S,
     }),
+  ]);
+}
+
+/**
+ * Start a sign-in on an app's own address. The managed login page returns to
+ * the main host, which holds no cookie of this sign-in, so the verifier and
+ * the rest ride sealed in `state`. The nonce stays behind in a cookie on the
+ * app's host, for `/auth/complete` to match.
+ */
+async function startOnOwnAddress(
+  appId: string,
+  returnPath: string,
+  own: OwnAddress,
+  deps: SignInRouteDeps,
+): Promise<SignInResponse> {
+  const cfg = settingsFor(await deps.mainBaseUrl());
+  const key = await sealKeyOf(deps);
+  if (!cfg || !key) return page(503, NOT_SET_UP);
+  const verifier = base64Url(randomBytes(32));
+  const nonce = base64Url(randomBytes(16));
+  const state =
+    SEALED_PREFIX +
+    sealValue(
+      key,
+      STATE_PURPOSE,
+      {
+        app: appId,
+        host: own.host,
+        return: returnPath,
+        verifier,
+        nonce,
+        callback: cfg.callbackUrl,
+      },
+      nowMs(deps) + PENDING_MAX_AGE_S * 1000,
+    );
+  return redirect(authorizeUrl(cfg, state, verifier), [
+    setCookie(OWN_PENDING_COOKIE, nonce, { path: "/", maxAge: PENDING_MAX_AGE_S }),
   ]);
 }
 
@@ -261,16 +420,71 @@ interface TokenAnswer {
   expires_in?: unknown;
 }
 
-async function callback(req: SignInRequest, deps: SignInRouteDeps): Promise<SignInResponse> {
-  const pending = readPending(req.cookieHeader);
-  if (!pending) {
-    return page(400, "This sign-in has expired or was started elsewhere. Start it again.");
+interface Exchanged {
+  idToken: string;
+  refreshToken: string;
+  expiresIn: number;
+}
+
+/**
+ * Exchange the managed login page's code with the verifier, and check the ID
+ * token as every data-plane call checks it. A page on any failure;
+ * `failCookies` go with the refusals that end the attempt.
+ */
+async function exchangeCode(
+  cfg: Pick<SignInSettings, "domain" | "clientId" | "callbackUrl">,
+  code: string,
+  verifier: string,
+  deps: SignInRouteDeps,
+  backTo: string,
+  failCookies: string[],
+): Promise<Exchanged | SignInResponse> {
+  const pool = userPoolConfig();
+  if (!pool) return page(503, NOT_SET_UP);
+  const doFetch = deps.fetch ?? globalThis.fetch;
+  let answer: TokenAnswer;
+  try {
+    const res = await doFetch(`https://${cfg.domain}/oauth2/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: cfg.clientId,
+        code,
+        redirect_uri: cfg.callbackUrl,
+        code_verifier: verifier,
+      }).toString(),
+    });
+    answer = (await res.json().catch(() => ({}))) as TokenAnswer;
+    if (!res.ok) {
+      console.warn(`[sign-in] the token exchange answered ${res.status}`);
+      return page(400, "Sign-in could not be completed. Start it again.", backTo, failCookies);
+    }
+  } catch (err) {
+    console.error("[sign-in] the token exchange failed:", err);
+    return page(502, "The sign-in service did not answer. Try again.", backTo);
   }
+  const idToken = typeof answer.id_token === "string" ? answer.id_token : null;
+  const refreshToken = typeof answer.refresh_token === "string" ? answer.refresh_token : null;
+  const expiresIn = typeof answer.expires_in === "number" ? answer.expires_in : 3600;
+  // Checked as every data-plane call checks it: the cloud-apps client, this
+  // pool, an ID token, not expired.
+  if (!idToken || !refreshToken || !(await verifyUserToken(idToken, pool))) {
+    return page(400, "Sign-in returned an unusable session. Start it again.", backTo, failCookies);
+  }
+  return { idToken, refreshToken, expiresIn };
+}
+
+async function callback(req: SignInRequest, deps: SignInRouteDeps): Promise<SignInResponse> {
+  const state = req.query.state;
+  if (state?.startsWith(SEALED_PREFIX)) {
+    return callbackForOwnAddress(state.slice(SEALED_PREFIX.length), req, deps);
+  }
+  const pending = readPending(req.cookieHeader);
+  if (!pending) return page(400, EXPIRED);
   const backTo = `${cookiePath(pending.app)}/`;
-  if (!req.query.state || req.query.state !== pending.state) {
-    return page(400, "This sign-in does not match the one this browser started.", backTo, [
-      clearPending(),
-    ]);
+  if (!state || state !== pending.state) {
+    return page(400, MISMATCHED, backTo, [clearPending()]);
   }
   if (req.query.error) {
     return page(
@@ -288,54 +502,162 @@ async function callback(req: SignInRequest, deps: SignInRouteDeps): Promise<Sign
     return page(400, "This sign-in names no app.", undefined, [clearPending()]);
   }
   const cfg = await settings(deps);
-  const pool = userPoolConfig();
-  if (!cfg || !pool) return page(503, "Sign-in is not set up on this cloud yet.");
-
-  const doFetch = deps.fetch ?? globalThis.fetch;
-  let answer: TokenAnswer;
-  try {
-    const res = await doFetch(`https://${cfg.domain}/oauth2/token`, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "authorization_code",
-        client_id: cfg.clientId,
-        code,
-        redirect_uri: cfg.callbackUrl,
-        code_verifier: pending.verifier,
-      }).toString(),
-    });
-    answer = (await res.json().catch(() => ({}))) as TokenAnswer;
-    if (!res.ok) {
-      console.warn(`[sign-in] the token exchange answered ${res.status}`);
-      return page(400, "Sign-in could not be completed. Start it again.", backTo, [clearPending()]);
-    }
-  } catch (err) {
-    console.error("[sign-in] the token exchange failed:", err);
-    return page(502, "The sign-in service did not answer. Try again.", backTo);
-  }
-  const idToken = typeof answer.id_token === "string" ? answer.id_token : null;
-  const refreshToken = typeof answer.refresh_token === "string" ? answer.refresh_token : null;
-  const expiresIn = typeof answer.expires_in === "number" ? answer.expires_in : 3600;
-  // Checked as every data-plane call checks it: the cloud-apps client, this
-  // pool, an ID token, not expired.
-  if (!idToken || !refreshToken || !(await verifyUserToken(idToken, pool))) {
-    return page(400, "Sign-in returned an unusable session. Start it again.", backTo, [
-      clearPending(),
-    ]);
-  }
+  if (!cfg) return page(503, NOT_SET_UP);
+  const tokens = await exchangeCode(cfg, code, pending.verifier, deps, backTo, [clearPending()]);
+  if ("statusCode" in tokens) return tokens;
   return redirect(pending.return, [
     clearPending(),
-    sessionCookie(pending.app, refreshToken, SESSION_MAX_AGE_S),
-    tokenCookie(pending.app, idToken, expiresIn),
+    sessionCookie(pending.app, tokens.refreshToken, SESSION_MAX_AGE_S),
+    tokenCookie(pending.app, tokens.idToken, tokens.expiresIn),
+  ]);
+}
+
+const STATE_FIELDS = ["app", "host", "return", "verifier", "nonce", "callback"] as const;
+
+/**
+ * The main host's half of a sign-in on an own address: open `state`, exchange
+ * the code, and hand the session to the app's host under a single-use code.
+ * The sealed `state` names the host, so the browser goes nowhere the broker
+ * did not choose at `/auth/start`.
+ */
+async function callbackForOwnAddress(
+  sealed: string,
+  req: SignInRequest,
+  deps: SignInRouteDeps,
+): Promise<SignInResponse> {
+  const key = await sealKeyOf(deps);
+  const pending = key
+    ? stringFields(openValue(key, STATE_PURPOSE, sealed, nowMs(deps)), STATE_FIELDS)
+    : null;
+  if (!key || !pending) return page(400, EXPIRED);
+  const backTo = `https://${pending.host}${appMountPath(pending.app)}/`;
+  if (req.query.error) {
+    return page(
+      400,
+      `Sign-in did not finish: ${req.query.error_description ?? req.query.error}`,
+      backTo,
+    );
+  }
+  const code = req.query.code;
+  if (!code) return page(400, "Sign-in returned no code.", backTo);
+  const pool = userPoolConfig();
+  const domain = process.env.STARKEEP_COGNITO_DOMAIN;
+  if (!pool || !domain) return page(503, NOT_SET_UP);
+  const tokens = await exchangeCode(
+    { domain, clientId: pool.userPoolClientId, callbackUrl: pending.callback },
+    code,
+    pending.verifier,
+    deps,
+    backTo,
+    [],
+  );
+  if ("statusCode" in tokens) return tokens;
+
+  const db = await deps.db();
+  const now = nowMs(deps);
+  await sweepExpiredHandoffs(db, now);
+  const handoff = newHandoffCode();
+  const expiresAt = now + HANDOFF_TTL_MS;
+  await insertHandoff(db, {
+    id: handoff.id,
+    payload_ciphertext: sealValue(
+      key,
+      handoffPurpose(handoff.id),
+      {
+        app: pending.app,
+        host: pending.host,
+        return: pending.return,
+        nonce: pending.nonce,
+        idToken: tokens.idToken,
+        refreshToken: tokens.refreshToken,
+        idTokenExpiresAt: now + tokens.expiresIn * 1000,
+      },
+      expiresAt,
+    ),
+    created_at_ms: now,
+    expires_at_ms: expiresAt,
+  });
+  const complete = `https://${pending.host}${AUTH_COMPLETE_ROUTE}?${new URLSearchParams({ code: handoff.code })}`;
+  return redirect(complete);
+}
+
+/** Delete expired handoffs, at most once a minute per container. A failure only waits. */
+async function sweepExpiredHandoffs(db: DatabaseClient, now: number): Promise<void> {
+  if (now - lastCleanupMs < CLEANUP_INTERVAL_MS) return;
+  lastCleanupMs = now;
+  try {
+    await deleteExpiredHandoffs(db, now);
+  } catch (err) {
+    console.warn("[sign-in] deleting expired handoffs failed:", err);
+  }
+}
+
+/** Test seam. */
+export function __resetHandoffSweepForTests(): void {
+  lastCleanupMs = 0;
+}
+
+const HANDOFF_FIELDS = ["app", "host", "return", "nonce", "idToken", "refreshToken"] as const;
+
+/**
+ * The app host's half: take the handoff the code names, check it against this
+ * browser's nonce, and set the app's cookies on this host. The take deletes
+ * the row before any check, so a code works once whatever the outcome.
+ */
+async function complete(req: SignInRequest, deps: SignInRouteDeps): Promise<SignInResponse> {
+  const own = await deps.ownAddress();
+  if (own === "unknown") return page(503, NOT_SET_UP);
+  if (!own) return page(400, "This sign-in link names no app.");
+  const backTo = `${appMountPath(own.appId)}/`;
+  const code = req.query.code;
+  if (!code) return page(400, EXPIRED, backTo, [clearOwnPending()]);
+  const key = await sealKeyOf(deps);
+  if (!key) return page(503, NOT_SET_UP);
+
+  const id = handoffIdOf(code);
+  const row = await takeHandoff(await deps.db(), id);
+  const now = nowMs(deps);
+  const opened =
+    row && row.expires_at_ms > now
+      ? openValue(key, handoffPurpose(id), row.payload_ciphertext, now)
+      : null;
+  const session = stringFields(opened, HANDOFF_FIELDS);
+  const tokenExpiresAt = opened?.idTokenExpiresAt;
+  if (!session || typeof tokenExpiresAt !== "number") {
+    return page(400, EXPIRED, backTo, [clearOwnPending()]);
+  }
+  if (session.app !== own.appId || session.host !== own.host) {
+    return page(400, MISMATCHED, backTo, [clearOwnPending()]);
+  }
+  const nonce = parseCookieHeader(req.cookieHeader)[OWN_PENDING_COOKIE];
+  if (!nonce) return page(400, EXPIRED, backTo, [clearOwnPending()]);
+  if (!secretsEqual(nonce, session.nonce)) {
+    return page(400, MISMATCHED, backTo, [clearOwnPending()]);
+  }
+  return redirect(session.return, [
+    clearOwnPending(),
+    sessionCookie(own.appId, session.refreshToken, SESSION_MAX_AGE_S, "own"),
+    tokenCookie(
+      own.appId,
+      session.idToken,
+      Math.max(0, Math.floor((tokenExpiresAt - now) / 1000)),
+      "own",
+    ),
   ]);
 }
 
 async function signOut(req: SignInRequest, deps: SignInRouteDeps): Promise<SignInResponse> {
+  const own = await deps.ownAddress();
+  if (own === "unknown") return page(503, NOT_SET_UP);
+  const sealedReturn = req.query.return;
+  if (!own && sealedReturn !== undefined) return signOutReturningToOwnAddress(sealedReturn, deps);
+
   const appId = req.query.app ?? "";
   if (!APP_ID_PATTERN.test(appId) || NO_SESSION_APPS.has(appId)) {
     return page(400, "This sign-out link names no app.");
   }
+  if (own) return signOutOnOwnAddress(appId, own, deps);
+
   const cookies = [
     ...clearCookies(appId),
     setCookie(SIGN_OUT_COOKIE, appId, { path: AUTH_COOKIE_PATH, maxAge: PENDING_MAX_AGE_S }),
@@ -343,21 +665,93 @@ async function signOut(req: SignInRequest, deps: SignInRouteDeps): Promise<SignI
   const cfg = await settings(deps);
   // With no sign-in page to end, clearing the app's cookies is the whole job.
   if (!cfg) return redirect(`${cookiePath(appId)}/`, clearCookies(appId));
+  return redirect(logoutUrl(cfg), cookies);
+}
+
+function logoutUrl(cfg: SignInSettings): string {
   const logout = new URL(`https://${cfg.domain}/logout`);
   logout.search = new URLSearchParams({
     client_id: cfg.clientId,
     logout_uri: cfg.signedOutUrl,
   }).toString();
-  return redirect(logout.toString(), cookies);
+  return logout.toString();
 }
 
-function signedOut(req: SignInRequest): SignInResponse {
-  const appId = parseCookieHeader(req.cookieHeader)[SIGN_OUT_COOKIE] ?? "";
+/**
+ * Sign out on an app's own address: clear the app's cookies here, then pass
+ * through the main host's `/auth/sign-out`, because the managed login page's
+ * logout returns only to a registered main-host address.
+ */
+async function signOutOnOwnAddress(
+  appId: string,
+  own: OwnAddress,
+  deps: SignInRouteDeps,
+): Promise<SignInResponse> {
+  if (appId !== own.appId) return page(400, "This sign-out link names no app.");
+  const cleared = [...clearCookies(appId, "own"), clearOwnPending()];
+  const main = await deps.mainBaseUrl();
+  const key = await sealKeyOf(deps);
+  // With no sign-in page to end, clearing the app's cookies is the whole job.
+  if (!settingsFor(main) || !key) return redirect(`${appMountPath(appId)}/`, cleared);
+  const sealed =
+    SEALED_PREFIX +
+    sealValue(
+      key,
+      SIGN_OUT_PURPOSE,
+      { app: appId, host: own.host },
+      nowMs(deps) + PENDING_MAX_AGE_S * 1000,
+    );
+  const hop = `${main.replace(/\/+$/, "")}${AUTH_SIGN_OUT_ROUTE}?${new URLSearchParams({ return: sealed })}`;
+  return redirect(hop, cleared);
+}
+
+const SIGN_OUT_FIELDS = ["app", "host"] as const;
+
+function openSignOutReturn(
+  key: Buffer,
+  sealed: string,
+  now: number,
+): { app: string; host: string } | null {
+  if (!sealed.startsWith(SEALED_PREFIX)) return null;
+  return stringFields(
+    openValue(key, SIGN_OUT_PURPOSE, sealed.slice(SEALED_PREFIX.length), now),
+    SIGN_OUT_FIELDS,
+  );
+}
+
+/**
+ * The main host's half of a sign-out on an own address. Cognito drops every
+ * parameter but the registered `logout_uri` on the way back, so the sealed
+ * return waits in the main host's `sk_sign_out` cookie, as an app id does on
+ * the shared address.
+ */
+async function signOutReturningToOwnAddress(
+  sealed: string,
+  deps: SignInRouteDeps,
+): Promise<SignInResponse> {
+  const key = await sealKeyOf(deps);
+  const back = key ? openSignOutReturn(key, sealed, nowMs(deps)) : null;
+  if (!back) return page(400, "This sign-out link names no app.");
+  const cfg = await settings(deps);
+  if (!cfg) return redirect(`https://${back.host}${appMountPath(back.app)}/`);
+  return redirect(logoutUrl(cfg), [
+    setCookie(SIGN_OUT_COOKIE, sealed, { path: AUTH_COOKIE_PATH, maxAge: PENDING_MAX_AGE_S }),
+  ]);
+}
+
+async function signedOut(req: SignInRequest, deps: SignInRouteDeps): Promise<SignInResponse> {
+  const remembered = parseCookieHeader(req.cookieHeader)[SIGN_OUT_COOKIE] ?? "";
   const clear = setCookie(SIGN_OUT_COOKIE, "", { path: AUTH_COOKIE_PATH, maxAge: 0 });
-  if (!APP_ID_PATTERN.test(appId) || NO_SESSION_APPS.has(appId)) {
+  if (remembered.startsWith(SEALED_PREFIX)) {
+    const key = await sealKeyOf(deps);
+    const back = key ? openSignOutReturn(key, remembered, nowMs(deps)) : null;
+    if (!back) return page(200, "You are signed out.", undefined, [clear]);
+    return redirect(`https://${back.host}${appMountPath(back.app)}/`, [clear]);
+  }
+  if (!APP_ID_PATTERN.test(remembered) || NO_SESSION_APPS.has(remembered)) {
     return page(200, "You are signed out.", undefined, [clear]);
   }
-  return redirect(`${cookiePath(appId)}/`, [clear]);
+  return redirect(`${cookiePath(remembered)}/`, [clear]);
 }
 
 /** Answer one of the sign-in routes. Call only when {@link isSignInRoute} holds. */
@@ -371,10 +765,12 @@ export async function handleSignInRoute(
         return await start(req, deps);
       case AUTH_CALLBACK_ROUTE:
         return await callback(req, deps);
+      case AUTH_COMPLETE_ROUTE:
+        return await complete(req, deps);
       case AUTH_SIGN_OUT_ROUTE:
         return await signOut(req, deps);
       default:
-        return signedOut(req);
+        return await signedOut(req, deps);
     }
   } catch (err) {
     console.error("[sign-in] unexpected failure:", err);
