@@ -419,7 +419,7 @@ Scenario: [DRIVE-031] A member opens a file of a type no app recognizes on the m
   And opening "notes.xyz" from its name downloads the file's own bytes under that name
 ```
 
-- **Notes:** Implementation gap: Drive syncs image and markdown files, but a file of a type no app recognizes does not reach the cloud. The maintainer tracks this as a known limitation to fix. SHARED-004 in [shared-data.md](shared-data.md) owns the type itself.
+- **Notes:** Implementation gap: Drive syncs image and markdown files, but a file of a type no app recognizes does not reach the cloud. The developer-operator tracks this as a known limitation to fix. SHARED-004 in [shared-data.md](shared-data.md) owns the type itself.
 
 ## Opening a file
 

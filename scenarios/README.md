@@ -63,10 +63,10 @@ Scenario: [SYNC-014] An edit made offline appears on the other device after reco
 
 - **Coverage:** optional, and present only with a coverage tag. The line names the covering test file and test name, the tier, and the environment the test exercises. Tiers are unit (`test`), integration (`test:integration`), tier-2 end-to-end (`test:e2e` and the apps' Playwright suites), and tier-3 AWS (`test:aws`).
 - **Suboptimal:** present only with the `@suboptimal` tag. The line states what to revisit.
-- **Manual review:** present only with the `@manual-review` tag. The line states what the maintainer wants to review.
+- **Manual review:** present only with the `@manual-review` tag. The line states what the developer-operator wants to review.
 - **Notes:** optional free-form comments. A note may cite an STA issue that tracks implementation work.
 
-Annotation lines cite only paths inside the repositories. Private notes outside the repositories appear as "maintainer design notes".
+Annotation lines cite only paths inside the repositories. Private notes outside the repositories appear as "developer-operator design notes".
 
 ## Tags
 
@@ -78,8 +78,8 @@ Annotation lines cite only paths inside the repositories. Private notes outside 
 | `@coverage:full`              | A passing test drives the scenario's path at a fitting tier and asserts every `Then` clause                        |
 | `@coverage:partial`           | Tests cover only some `Then` clauses, only some environments, or only isolated parts of a multi-step flow          |
 | `@coverage:none`              | No passing test exercises the behavior                                                                             |
-| `@suboptimal`                 | The maintainer accepts the behavior for now and wants to revisit it                                                |
-| `@manual-review`              | The maintainer wants to review the behavior by hand later, beyond its intent decision                              |
+| `@suboptimal`                 | The developer-operator accepts the behavior for now and wants to revisit it                                        |
+| `@manual-review`              | The developer-operator wants to review the behavior by hand later, beyond its intent decision                      |
 
 Every scenario carries exactly one intent tag, `@intent:confirmed` or `@intent:unclear`. A scenario goes without one only briefly, while its author first writes it.
 
@@ -87,7 +87,7 @@ The coverage tags are optional. A scenario carries at most one.
 
 No tag marks a scenario as wrong. A wrong scenario gets corrected, not tagged.
 
-The maintainer can add `@suboptimal`, `@manual-review`, or a **Notes:** line to any scenario at any time.
+The developer-operator can add `@suboptimal`, `@manual-review`, or a **Notes:** line to any scenario at any time.
 
 ## Point of view
 
