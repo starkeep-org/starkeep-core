@@ -31,9 +31,10 @@
 //
 // ## Rules on an own address
 //
-// The address serves the app's `/apps/<appId>/*`, the platform's `/auth/*`,
-// and `POST /apps/starkeep-drive/sync/exchange`, which a browser replica
-// syncs through (PR 8). Everything else answers 404, so a link to
+// The address serves the app's `/apps/<appId>/*` and the platform's
+// `/auth/*`. A browser copy syncs Drive's channel under the app's own mount,
+// where its session cookie lives, so Drive's path needs no rule here.
+// Everything else answers 404, so a link to
 // `dice.<domain>/apps/photos/` never runs Photos' script in Dice's origin.
 // Its build files behave the same way through the asset function.
 //
@@ -227,7 +228,6 @@ async function handler(event) {
   var m = uri.match(/^\\/apps\\/([^/]+)(\\/.*)?$/);
   if (own) {
     if (uri === "/auth" || uri.indexOf("/auth/") === 0) return request;
-    if (uri === "/apps/starkeep-drive/sync/exchange" && request.method === "POST") return request;
     if (!m || m[1] !== own) return notFound();
   }
   if (!m) return request;

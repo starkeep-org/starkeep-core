@@ -119,7 +119,7 @@ describe("on an app's own address (CLOUD-RUN-078)", () => {
       ["/apps/dice/sign-in", "GET"],
       ["/auth/start", "GET"],
       ["/auth/callback", "GET"],
-      ["/apps/starkeep-drive/sync/exchange", "POST"],
+      ["/apps/dice/sync/exchange", "POST"],
     ] as const) {
       const r = cfRequest(path, { host: DICE, method, cookies: { "__Host-sk_token": "t" } });
       expect(outcome(await router({ request: r })), path).toBe("origin");
@@ -144,9 +144,11 @@ describe("on an app's own address (CLOUD-RUN-078)", () => {
     }
   });
 
-  it("answers 404 for a GET to Drive's exchange, which only a POST uses", async () => {
-    const r = cfRequest("/apps/starkeep-drive/sync/exchange", { host: DICE });
-    expect(outcome(await router({ request: r }))).toBe(404);
+  it("answers 404 for Drive's exchange, which a browser copy reaches under its own app's mount", async () => {
+    for (const method of ["POST", "GET"]) {
+      const r = cfRequest("/apps/starkeep-drive/sync/exchange", { host: DICE, method });
+      expect(outcome(await router({ request: r })), method).toBe(404);
+    }
   });
 
   it("answers 404 on a name that no app owns, and on deeper names", async () => {
