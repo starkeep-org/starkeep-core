@@ -125,7 +125,7 @@ A browser treats a public site's pages as a website of their own, although they 
 
 ```gherkin
 @cloud
-@intent:confirmed @coverage:partial
+@intent:confirmed @coverage:full
 Scenario: [SITES-022] A public site's script cannot act as a member who opens the site
   Given a cloud operator installed an app whose public site runs a script
   And a member is signed in to the deployment's cloud apps in a browser
@@ -135,7 +135,7 @@ Scenario: [SITES-022] A public site's script cannot act as a member who opens th
   And a background request the site's script sends to a cloud app does not carry the member's sign-in
 ```
 
-- **Coverage:** `e2e/tests/public-sites.spec.ts` "a site's script cannot act as the member who opens the site" and "a site's background request carries no sign-in", tier-2 end-to-end, drive a browser through the attack; `packages/admin-installer/__tests__/site-headers-function.test.ts`, unit; `e2e-aws/src/journey.ts` "a visitor reads probe's public site signed out, served from S3", tier-3 AWS, cloud, checks that the deployment sends the header. No passing test covers a site file inside a folder named "\_static" or "\_immutable". `packages/admin-installer/__tests__/cloudfront-distribution.test.ts` "reaches a site's %s only through /sites/\*" states that case and is marked `it.fails`.
+- **Coverage:** `e2e/tests/public-sites.spec.ts` "a site's script cannot act as the member who opens the site" and "a site's background request carries no sign-in", tier-2 end-to-end, drive a browser through the attack; `packages/admin-installer/__tests__/site-headers-function.test.ts`, unit; `e2e-aws/src/journey.ts` "a visitor reads probe's public site signed out, served from S3", tier-3 AWS, cloud, checks that the deployment sends the header. `packages/admin-installer/__tests__/cloudfront-distribution.test.ts` "reaches a site's %s only through /sites/\*", unit, and the same tier-3 step check that no address under "/apps/" serves a site's page from a folder named "\_static" or "\_immutable".
 
 ```gherkin
 @cloud
@@ -202,7 +202,7 @@ Scenario: [SITES-007] A cloud operator sees before installing that the app publi
   Given an app's manifest declares a public site
   When the cloud operator opens the app's install dialog in admin-web
   Then the dialog shows a "Public website" section
-  And the section says the app publishes a website at "/sites/<appId>/" that anyone on the internet can read without signing in
+  And the section says that the app, when installed in the cloud, publishes a website at "/sites/<appId>/" that anyone on the internet can read without signing in
 ```
 
 - **Coverage:** `apps/admin-web/__tests__/consent-cli-parity.test.tsx` "for a public website", unit; `packages/admin-installer/__tests__/public-site-consent.test.ts`, unit.
@@ -299,8 +299,8 @@ Scenario: [SITES-014] A site-only app installs without any Lambda
 ```gherkin
 @cloud
 @intent:confirmed @coverage:partial
-Scenario: [SITES-015] An install on a deployment that predates public sites warns and names the update
-  Given the cloud operator has not yet both updated the bootstrap stack and reinstalled the cloud data server since public sites arrived
+Scenario: [SITES-015] An install on a cloud data server that predates public sites warns and names the update
+  Given the cloud operator updated the bootstrap stack since public sites arrived and did not reinstall the cloud data server
   And an app's manifest declares a public site
   When the cloud operator runs the app's cloud install
   Then the install output warns that the site's address does not answer
@@ -308,6 +308,19 @@ Scenario: [SITES-015] An install on a deployment that predates public sites warn
 ```
 
 - **Coverage:** `packages/admin-installer/__tests__/public-site-probe.test.ts` "names the bootstrap update and the cloud data server reinstall", unit. No test runs the install against an outdated deployment.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:partial
+Scenario: [SITES-036] An install on a bootstrap stack that predates public sites stops and names the update
+  Given the cloud operator did not update the bootstrap stack since public sites arrived
+  And an app's manifest declares a public site
+  When the cloud operator runs the app's cloud install
+  Then the install stops with an error that tells the cloud operator to update the bootstrap stack, then reinstall the cloud data server, then install the app again
+  And no address on the internet serves the site
+```
+
+- **Coverage:** `packages/admin-installer/__tests__/static-assets.test.ts` "names the bootstrap update when the boundary denies the site (unsandboxed: %s)", unit, with S3 faked. No test runs the install against an outdated deployment.
 
 ## Updating and removing a public site
 
@@ -352,7 +365,7 @@ Scenario Outline: [SITES-012] A site disappears when the cloud operator uninstal
     | starkeep uninstall <appId> --web   |
 ```
 
-- **Coverage:** `e2e-aws/src/site-steps.ts` "removing the web app alone takes the site down, and an install brings it back" and "uninstalls the site-only app and deletes what it kept", tier-3 AWS, cloud; `e2e-aws/src/journey.ts` "uninstalls probe: app plane gone, shared records persist", tier-3 AWS, cloud; `packages/admin-installer/__tests__/orchestrator.test.ts` "empties the site's files on uninstalling a site-only app", "empties the app's files and compute even when the stored manifest declares neither" and "empties the site's files on removing a site-only app's web app alone", unit.
+- **Coverage:** `e2e-aws/src/site-steps.ts` "removing the web app alone takes the site down, and an install brings it back" and "uninstalls the site-only app", tier-3 AWS, cloud; `e2e-aws/src/journey.ts` "uninstalls probe: app plane gone, shared records persist", tier-3 AWS, cloud; `packages/admin-installer/__tests__/orchestrator.test.ts` "empties the site's files on uninstalling a site-only app", "empties the app's files and compute even when the stored manifest declares neither" and "empties the site's files on removing a site-only app's web app alone", unit.
 
 ```gherkin
 @cloud
@@ -415,7 +428,7 @@ Scenario: [SITES-034] Every public site disappears when the cloud operator remov
 
 ```gherkin
 @cloud
-@intent:unclear @coverage:none
+@intent:confirmed @coverage:full
 Scenario: [SITES-021] A reinstall whose manifest drops compute and keeps the site removes the app's Lambda
   Given a cloud operator installed an app whose manifest declares compute and a public site
   And the app developer removed compute from the manifest
@@ -425,7 +438,8 @@ Scenario: [SITES-021] A reinstall whose manifest drops compute and keeps the sit
   And the AWS console shows no Lambda function for the app
 ```
 
-- **Notes:** Today the reinstall skips the compute stack and leaves the old Lambda and its routes running until the app is uninstalled. An app that drops compute and has no site leaves them the same way. The developer-operator has not yet decided whether the reinstall should remove them or should refuse until the cloud operator removes the web app.
+- **Coverage:** `e2e-aws/src/site-steps.ts` "a reinstall whose manifest drops compute removes the Lambda and keeps the site", tier-3 AWS, cloud; `packages/admin-installer/__tests__/orchestrator.test.ts` "a manifest that drops compute", unit.
+- **Notes:** An app that drops compute and has no site loses its Lambda the same way, and its web app then no longer shows as installed. Turning compute back on and reinstalling brings the app back.
 
 ## Declaring a public site
 
@@ -485,7 +499,7 @@ Scenario: [SITES-018] A local install of an app with a site publishes nothing
 
 ```gherkin
 @local
-@intent:unclear @coverage:partial
+@intent:confirmed @coverage:full
 Scenario: [SITES-023] A local install of an app with a site says the cloud install will publish it
   Given an app's manifest declares a public site and targets both a computer and the cloud
   When the local operator runs "starkeep install <appId> --local"
@@ -493,5 +507,5 @@ Scenario: [SITES-023] A local install of an app with a site says the cloud insta
   And the line says the website is published when the app is installed in the cloud
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/cli-install-app-local.test.ts` "shows the public website line for an app with a site", unit, checks the line. The line does not yet mention the cloud.
-- **Notes:** The local prompt shows the line because a later cloud install skips the dialog for a manifest the local operator already approved (SITES-007). Today the line reads "publishes a website at /sites/<appId>/", which a local operator may read as a site that the local install itself publishes. The developer-operator has not yet decided the line's words.
+- **Coverage:** `packages/admin-installer/__tests__/cli-install-app-local.test.ts` "shows the public website line for an app with a site", unit; `packages/admin-installer/__tests__/public-site-consent.test.ts`, unit.
+- **Notes:** The local prompt shows the line because a later cloud install skips the dialog for a manifest the local operator already approved (SITES-007). Both installs show the same words.
