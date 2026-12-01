@@ -105,7 +105,7 @@ async function toOfflineRequest(path: string, init: RequestInit = {}): Promise<O
   return {
     method: (init.method ?? "GET").toUpperCase(),
     path: url.pathname.slice(1),
-    search: url.searchParams,
+    search: url.search.replace(/^\?/, ""),
     body,
   };
 }
@@ -321,11 +321,17 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     if (!leader) return;
     await new Promise<void>((resolve) => (release = resolve));
   });
-  try {
-    persisted = (await navigator.storage?.persist?.()) ?? false;
-  } catch {
-    persisted = false;
-  }
+  // Asked in the background: Firefox asks the person before it answers, and
+  // the copy works either way.
+  void Promise.resolve()
+    .then(() => navigator.storage?.persist?.())
+    .then(
+      (granted) => {
+        persisted = granted === true;
+        changed();
+      },
+      () => {},
+    );
   // A follower learns the copy is open from the leader's first message; until
   // then its calls go online.
 
@@ -364,6 +370,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       worker?.terminate();
       worker = null;
       leader = false;
+      status = "online-only";
       channel.close();
       release?.();
     },

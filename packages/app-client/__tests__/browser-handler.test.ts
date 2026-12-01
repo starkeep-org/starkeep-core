@@ -35,7 +35,7 @@ function req(method: string, path: string, body?: unknown, search = ""): Offline
   return {
     method,
     path,
-    search: new URLSearchParams(search),
+    search,
     body: body === undefined ? "" : JSON.stringify(body),
   };
 }

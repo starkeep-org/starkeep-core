@@ -1,0 +1,85 @@
+/**
+ * The cloud the browser tests' pages talk to: the testkit's fake cloud for
+ * the exchanges, behind a small server that stands in for the app's session
+ * routes (STA-95). The browser dev server proxies `/apps` here.
+ */
+import { createServer, request as httpRequest, type Server } from "node:http";
+import { startFakeCloud, type FakeCloud } from "../../../testkit/src/index.js";
+import { DICE_MANIFEST } from "./fixture.js";
+
+let cloud: FakeCloud;
+let server: Server;
+
+export default async function setup() {
+  cloud = await startFakeCloud();
+  cloud.installApp(DICE_MANIFEST);
+  const target = new URL(cloud.url);
+  let keys = 0;
+  let signedIn = true;
+  let offline = false;
+  // Chosen by vitest.browser.config.ts, whose dev server proxies to it.
+  const port = Number(process.env.STARKEEP_BROWSER_CLOUD_PORT);
+  server = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const json = (status: number, body: unknown) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    if (url.pathname === "/__stand-in-cloud/signed-in" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        signedIn = (JSON.parse(body) as { signedIn: boolean }).signedIn;
+        json(200, { signedIn });
+      });
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/offline" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        offline = (JSON.parse(body) as { offline: boolean }).offline;
+        json(200, { offline });
+      });
+      return;
+    }
+    // No network: the connection drops, as a browser sees it offline.
+    if (offline && url.pathname.endsWith("/sync/exchange")) {
+      req.socket.destroy();
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/exchanges") {
+      return json(200, { exchanges: cloud.exchangeLog });
+    }
+    if (url.pathname === "/apps/dice/api/session") {
+      return json(200, signedIn ? { signedIn: true, userId: "user-1" } : { signedIn: false });
+    }
+    if (url.pathname === "/apps/dice/api/session/browser-key" && req.method === "POST") {
+      return signedIn
+        ? json(200, { keyId: `key-${++keys}` })
+        : json(401, { error: "Not authenticated" });
+    }
+    if (url.pathname.endsWith("/sync/exchange") && !signedIn) {
+      return json(401, { error: "Not authenticated" });
+    }
+    const upstream = httpRequest(
+      {
+        host: target.hostname,
+        port: target.port,
+        path: req.url,
+        method: req.method,
+        headers: req.headers,
+      },
+      (up) => {
+        res.writeHead(up.statusCode ?? 502, up.headers);
+        up.pipe(res);
+      },
+    );
+    req.pipe(upstream);
+  });
+  await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
+  return async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await cloud.close();
+  };
+}
