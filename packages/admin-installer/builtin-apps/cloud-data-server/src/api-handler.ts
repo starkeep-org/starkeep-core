@@ -4488,8 +4488,10 @@ async function handleEvent(
           if (isFileType(record.type)) {
             serves = "original";
           } else if (askedServes === "original") {
-            // Decision 4 of the plan: a Drive link may serve a photo's or a
-            // video's original. Every other app's link keeps stand-ins only.
+            // Decision 4 of the plan: only a Drive link may be created to serve
+            // a photo's or a video's original. Every other app's link is
+            // created to serve stand-ins, and a visit may still play a video's
+            // original as {@link PublicFileGrant.forPlayback} allows.
             if (appId !== DRIVE_APP_ID) {
               return clientErr(`${appId} may share stand-ins only`, 403);
             }
