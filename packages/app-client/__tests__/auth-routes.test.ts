@@ -42,12 +42,14 @@ function req(
     origin?: string | null;
     url?: string;
     viewerHost?: string;
+    hostMode?: string;
   } = {},
 ): MinimalRequest {
   const headers: Record<string, string> = {};
   if (opts.cookie) headers.cookie = opts.cookie;
   if (opts.origin !== null) headers.origin = opts.origin ?? ORIGIN;
   if (opts.viewerHost) headers["x-starkeep-viewer-host"] = opts.viewerHost;
+  if (opts.hostMode) headers["x-starkeep-host-mode"] = opts.hostMode;
   return {
     method: opts.method ?? "POST",
     url: opts.url ?? `${ORIGIN}/apps/memo/api/session/refresh`,
@@ -337,5 +339,52 @@ describe("unknown actions", () => {
     expect((await routes.GET(req({ method: "GET" }), ctx("wat"))).status).toBe(404);
     // A POST to the probe path is not a probe.
     expect((await routes.POST(req(), ctx())).status).toBe(404);
+  });
+});
+
+describe("on an app's own address", () => {
+  const OWN_ORIGIN = "https://memo.cloud.example.com";
+  const own = (cookie: string) =>
+    req({
+      cookie,
+      origin: OWN_ORIGIN,
+      viewerHost: "memo.cloud.example.com",
+      hostMode: "own",
+    });
+
+  it("refreshes from __Host-sk_session into a __Host-sk_token at Path=/", async () => {
+    const res = await routes.POST(own("__Host-sk_session=refresh-abc"), ctx("refresh"));
+    expect(res.status).toBe(200);
+    const cookies = cookiesOf(res);
+    expect(cookies).toHaveLength(1);
+    expect(cookies[0].startsWith("__Host-sk_token=")).toBe(true);
+    expect(cookies[0]).toContain("Path=/;");
+    expect(cookies[0]).toContain("Secure");
+  });
+
+  it("401s a plain sk_session there and asks Cognito nothing", async () => {
+    const res = await routes.POST(own(`${SESSION_COOKIE}=planted`), ctx("refresh"));
+    expect(res.status).toBe(401);
+    expect(cognitoCalls).toEqual([]);
+  });
+
+  it("clears the __Host- cookies on a spent refresh token", async () => {
+    stubCognito(
+      () => new Response(JSON.stringify({ __type: "NotAuthorizedException" }), { status: 400 }),
+    );
+    const res = await routes.POST(own("__Host-sk_session=spent"), ctx("refresh"));
+    expect(res.status).toBe(401);
+    expect(cookiesOf(res).map((c) => c.split("=")[0])).toEqual([
+      "__Host-sk_session",
+      "__Host-sk_token",
+    ]);
+  });
+
+  it("clears the __Host- cookies at Path=/ on sign-out", async () => {
+    const res = await routes.POST(own("__Host-sk_session=x"), ctx("sign-out"));
+    expect(res.status).toBe(200);
+    const cookies = cookiesOf(res);
+    expect(cookies.map((c) => c.split("=")[0])).toEqual(["__Host-sk_session", "__Host-sk_token"]);
+    expect(cookies.every((c) => c.includes("Max-Age=0") && c.includes("Path=/;"))).toBe(true);
   });
 });
