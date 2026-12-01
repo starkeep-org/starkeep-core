@@ -458,7 +458,7 @@ describe("install", () => {
     ).rejects.toThrow(/not cloud-installable/);
   });
 
-  it("skips compute, and removes any site, for a manifest with neither", async () => {
+  it("takes no compute or infra step for a manifest with neither compute nor a site", async () => {
     const manifest: AppManifest = {
       ...photosManifest,
       infraRequirements: {
@@ -482,9 +482,6 @@ describe("install", () => {
       "run_dsql_ddl",
       "detach_temp_install_ddl_policy",
       "put_s3_keep_file",
-      "attach_temp_install_infra_policy",
-      "delete_public_site",
-      "detach_temp_install_infra_policy",
       "register_app",
     ]);
     expect(vi.mocked(uploadAppBundle)).not.toHaveBeenCalled();
@@ -690,6 +687,8 @@ describe("install", () => {
       "detach_temp_install_ddl_policy",
       "put_s3_keep_file",
       "attach_temp_install_infra_policy",
+      // Before the upload, so a site that is only half up counts as up.
+      "public_site_may_be_up",
       "upload_static_assets",
       "detach_temp_install_infra_policy",
       "register_app",
@@ -746,6 +745,36 @@ describe("install", () => {
       expect.objectContaining({ accessKeyId: expect.any(String) }),
     );
 
+  /** A web install that publishes a site, as an earlier version of the app did. */
+  const publishSite = async ({ compute }: { compute: boolean }) => {
+    await installApp({
+      appId: "photos",
+      manifest: siteManifest({ compute, site: true }),
+      zipBuffer: Buffer.from(zipSync({ "site/index.html": new Uint8Array([1]) })),
+      version: "0.1.0",
+      config: { ...config, mobileSignIn },
+      registryCredentials,
+      surfaces: ["web"],
+    });
+    vi.clearAllMocks();
+    history.length = 0;
+  };
+  const installWithoutSite = (surfaces: Array<"web" | "mobile">) =>
+    installApp({
+      appId: "photos",
+      manifest: siteManifest({ compute: true, site: false }),
+      zipBuffer: Buffer.from(zipSync({ "index.mjs": new Uint8Array([1]) })),
+      version: "0.1.0",
+      config: { ...config, mobileSignIn },
+      registryCredentials,
+      surfaces,
+    });
+  const expectNoInfraBracket = () => {
+    expect(attachTempInstallInfraPolicy).not.toHaveBeenCalled();
+    expect(deletePublicSiteFiles).not.toHaveBeenCalled();
+    expect(deleteStaticAssets).not.toHaveBeenCalled();
+  };
+
   // SITES-013
   it("deletes the site's files when a reinstall's manifest drops the site", async () => {
     await installApp({
@@ -762,6 +791,7 @@ describe("install", () => {
 
   // SITES-013: a site-only app that drops its site offers no web surface.
   it("deletes the site when a site-only app's manifest drops it", async () => {
+    await publishSite({ compute: false });
     await installApp({
       appId: "photos",
       manifest: {
@@ -788,17 +818,101 @@ describe("install", () => {
   it.each([{ surfaces: ["mobile" as const] }, { surfaces: [] }])(
     "deletes a dropped site on an install of $surfaces, and keeps the web app's build files",
     async ({ surfaces }) => {
-      await installApp({
-        appId: "photos",
-        manifest: siteManifest({ compute: true, site: false }),
-        version: "0.1.0",
-        config: { ...config, mobileSignIn },
-        registryCredentials,
-        surfaces,
-      });
+      await publishSite({ compute: true });
+      await installWithoutSite(surfaces);
       expectSiteRemoved();
       expect(deleteStaticAssets).not.toHaveBeenCalled();
       expect(installComputeStack).not.toHaveBeenCalled();
+    },
+  );
+
+  // SITES-032: the upload may have stopped halfway, with pages already public.
+  it("deletes a dropped site whose upload failed", async () => {
+    vi.mocked(uploadStaticAssets).mockRejectedValueOnce(new Error("s3 down"));
+    await expect(publishSite({ compute: true })).rejects.toThrow("s3 down");
+    await installWithoutSite(["mobile"]);
+    expectSiteRemoved();
+  });
+
+  // SITES-032
+  it("deletes a dropped site after the mobile app was uninstalled on its own", async () => {
+    await publishSite({ compute: true });
+    await uninstallApp({
+      appId: "photos",
+      manifest: siteManifest({ compute: true, site: true }),
+      config: { ...config, mobileSignIn },
+      registryCredentials,
+      surfaces: ["mobile"],
+    });
+    await installWithoutSite(["mobile"]);
+    expectSiteRemoved();
+  });
+
+  // SITES-032: a rerun must not take a failed delete for a finished one.
+  it("deletes a dropped site on a rerun after the delete failed", async () => {
+    await publishSite({ compute: true });
+    vi.mocked(deletePublicSiteFiles).mockRejectedValueOnce(new Error("s3 down"));
+    await expect(installWithoutSite(["mobile"])).rejects.toThrow("s3 down");
+    vi.mocked(deletePublicSiteFiles).mockClear();
+    await installWithoutSite(["mobile"]);
+    expectSiteRemoved();
+  });
+
+  // SITES-032: such an install uploads and deletes nothing, so the site is still up.
+  it("deletes a dropped site after a web install that had no bundle", async () => {
+    await publishSite({ compute: true });
+    await installApp({
+      appId: "photos",
+      manifest: siteManifest({ compute: true, site: false }),
+      version: "0.1.0",
+      config: { ...config, mobileSignIn },
+      registryCredentials,
+      surfaces: ["web"],
+    });
+    expect(deleteStaticAssets).not.toHaveBeenCalled();
+    await installWithoutSite(["mobile"]);
+    expectSiteRemoved();
+  });
+
+  // SITES-038
+  it.each([{ surfaces: ["mobile" as const] }, { surfaces: [] }])(
+    "attaches no infra policy on an install of $surfaces for an app that never published a site",
+    async ({ surfaces }) => {
+      await installWithoutSite(surfaces);
+      expectNoInfraBracket();
+    },
+  );
+
+  // SITES-038
+  it("attaches no infra policy on a mobile install beside a web app with build files", async () => {
+    const m = usesBucket();
+    const base = {
+      appId: "photos",
+      manifest: { ...m, mobile: mobileManifest.mobile },
+      version: "0.1.0",
+      config: { ...config, mobileSignIn },
+      registryCredentials,
+    };
+    await installApp({
+      ...base,
+      zipBuffer: Buffer.from(zipSync({ "assets/_immutable/app.3f2a.js": new Uint8Array([3]) })),
+      surfaces: ["web"],
+    });
+    expect(uploadStaticAssets).toHaveBeenCalledTimes(1);
+    vi.clearAllMocks();
+    await installApp({ ...base, surfaces: ["mobile"] });
+    expectNoInfraBracket();
+  });
+
+  // SITES-038
+  it.each([{ removedBy: "mobile" as const }, { removedBy: "web" as const }])(
+    "attaches no infra policy once a $removedBy install removed the dropped site",
+    async ({ removedBy }) => {
+      await publishSite({ compute: true });
+      await installWithoutSite([removedBy]);
+      vi.clearAllMocks();
+      await installWithoutSite(["mobile"]);
+      expectNoInfraBracket();
     },
   );
 
@@ -1250,9 +1364,6 @@ describe("an app that ships a mobile build", () => {
       "run_dsql_ddl",
       "detach_temp_install_ddl_policy",
       "put_s3_keep_file",
-      "attach_temp_install_infra_policy",
-      "delete_public_site",
-      "detach_temp_install_infra_policy",
       "add_mobile_callback",
       "register_app",
     ]);

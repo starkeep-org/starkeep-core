@@ -399,7 +399,27 @@ Scenario Outline: [SITES-032] A site that an app's manifest no longer declares d
     | the cloud operator ran "starkeep install <appId> --mobile"    | starkeep install <appId> --web    |
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/orchestrator.test.ts` "deletes a dropped site on an install of $surfaces, and keeps the web app's build files" and "empties the app's files after the compute stack, whatever the last install recorded", unit, with the steps faked; `packages/admin-installer/__tests__/static-assets.test.ts` "removes the app's site, and neither its build files nor another app's site", unit, with S3 faked. No tier-3 run installs an app with a mobile build.
+- **Coverage:** `packages/admin-installer/__tests__/orchestrator.test.ts` "deletes a dropped site on an install of $surfaces, and keeps the web app's build files", "deletes a dropped site whose upload failed", "deletes a dropped site after the mobile app was uninstalled on its own", "deletes a dropped site on a rerun after the delete failed", "deletes a dropped site after a web install that had no bundle" and "empties the app's files after the compute stack, whatever the last install recorded", unit, with the steps faked; `packages/admin-installer/__tests__/static-assets.test.ts` "removes the app's site, and neither its build files nor another app's site", unit, with S3 faked. No tier-3 run installs an app with a mobile build.
+
+```gherkin
+@cloud @mobile
+@intent:confirmed @coverage:partial
+Scenario Outline: [SITES-038] Installing an app's mobile app waits for no infrastructure permission when no public site needs removing
+  Given an app's manifest declares a mobile app and no public site
+  And <earlier install>
+  When the cloud operator runs "starkeep install <appId> --mobile"
+  Then the install finishes
+  And the AWS account's activity log shows no permission added to the deployment's install-infra role
+
+  Examples:
+    | earlier install                                                                        |
+    | no install of the app ever published a public site                                     |
+    | the cloud operator installed the app's web app, which has build files and never a site |
+    | an earlier install removed a public site that the app's manifest had dropped           |
+```
+
+- **Coverage:** `packages/admin-installer/__tests__/orchestrator.test.ts` "attaches no infra policy on an install of $surfaces for an app that never published a site", "attaches no infra policy on a mobile install beside a web app with build files" and "attaches no infra policy once a $removedBy install removed the dropped site", unit, with the steps faked. No tier-3 run installs an app with a mobile build.
+- **Notes:** An install that has a dropped site to remove still waits for the permission (SITES-032).
 
 ```gherkin
 @cloud
