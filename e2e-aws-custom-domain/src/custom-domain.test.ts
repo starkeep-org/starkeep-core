@@ -250,6 +250,17 @@ async function fetchEventually(
       expect(atName.map((r) => r.Type)).toEqual(["A"]);
       expect(normalizeName(atName[0]!.AliasTarget?.DNSName ?? "")).toBe(config.cloudfrontDomain);
 
+      // The wildcard name, which apps' own addresses resolve through
+      // (CLOUD-SETUP-095), and a certificate that covers it.
+      const wildcard = recordsAtOrUnder(await recordSets(zone.id), domain).filter(
+        (r) => normalizeName(r.Name ?? "") === `*.${domain}`,
+      );
+      expect(wildcard.map((r) => r.Type)).toEqual(["A"]);
+      expect(normalizeName(wildcard[0]!.AliasTarget?.DNSName ?? "")).toBe(config.cloudfrontDomain);
+      const serving = await distributionServing(config.cloudfrontDomain!);
+      expect(serving.aliases).toEqual(expect.arrayContaining([domain, `*.${domain}`]));
+      expect(config.customDomainStatus?.wildcard).toBe(true);
+
       const res = await fetchEventually(`https://${domain}/apps/${probeApp.appId}`);
       expect((res.headers.get("via") ?? "").toLowerCase()).toContain("cloudfront");
     }
@@ -476,6 +487,132 @@ async function fetchEventually(
       );
       expect((await fetch(tampered)).status).toBe(403);
       expect((await fetch(`https://${FIRST}${signed.pathname}`)).status).toBe(403);
+    });
+
+    // ---- 5b. An app's own address (STA-95) ---------------------------------
+    //
+    // The probe app moves to its own address for these steps and back to the
+    // shared address after them, so the steps above and below keep running
+    // it on the shared address. Sign-in on an own address arrives in a later
+    // change, so these steps sign in through the cloud-apps client and send
+    // the cookies themselves, as a browser would after the handoff.
+
+    describe("an app on its own address", () => {
+      const own = () => `${probeApp.appId}.${FIRST}`;
+      const page = "/apps/" + probeApp.appId;
+      /** A path behind the session authorizer, which no public path names. */
+      const gated = `${page}/own-address-check`;
+      let idToken: string;
+
+      /** A request as a browser sends it, with fetch metadata the edge reads. */
+      function browserFetch(
+        url: string,
+        opts: { cookie?: string; site?: string; mode?: string; dest?: string } = {},
+      ): Promise<Response> {
+        return fetch(url, {
+          redirect: "manual",
+          headers: {
+            ...(opts.cookie ? { cookie: opts.cookie } : {}),
+            "sec-fetch-site": opts.site ?? "same-origin",
+            "sec-fetch-mode": opts.mode ?? "cors",
+            "sec-fetch-dest": opts.dest ?? "empty",
+          },
+        });
+      }
+
+      it("puts the probe app on its own address", async () => {
+        const output = await runInstallCli(
+          "cli-install-app",
+          [probeApp.appId, "--own-address"],
+          paths,
+          session,
+        );
+        expect(output).toContain(`https://${own()}${page}`);
+        ({ idToken } = await cloudAppTokens(config, admin.email, admin.password));
+        // The store entry and the wildcard record take a moment to reach the edge.
+        await fetchEventually(
+          `https://${own()}${gated}`,
+          { headers: { cookie: `__Host-sk_token=${idToken}` } },
+          (r) => r.status !== 404 && r.status !== 403,
+        );
+      });
+
+      it("forwards a navigation on the main address to the app's own address (ACCESS-235)", async () => {
+        const res = await browserFetch(`https://${FIRST}${page}/scores?week=3`, {
+          site: "none",
+          mode: "navigate",
+          dest: "document",
+        });
+        expect(res.status).toBe(301);
+        expect(res.headers.get("location")).toBe(`https://${own()}${page}/scores?week=3`);
+      });
+
+      it("finds nothing on the own address but the app's own pages (CLOUD-RUN-078, CLOUD-RUN-079)", async () => {
+        for (const path of [
+          "/apps/photos/",
+          "/",
+          "/public-shares/none/items",
+          "/apps/photos/_immutable/app.js",
+        ]) {
+          const res = await browserFetch(`https://${own()}${path}`, {
+            mode: "navigate",
+            dest: "document",
+          });
+          expect(res.status, path).toBe(404);
+        }
+        const unowned = await browserFetch(`https://chess.${FIRST}/apps/chess/`, {
+          mode: "navigate",
+          dest: "document",
+        });
+        expect(unowned.status).toBe(404);
+      });
+
+      it("refuses the member's cookie on a request from a sibling app's page (ACCESS-237)", async () => {
+        const cookie = `__Host-sk_token=${idToken}`;
+        const fromSibling = await browserFetch(`https://${own()}${gated}`, {
+          cookie,
+          site: "same-site",
+          mode: "cors",
+        });
+        expect(fromSibling.status).toBe(403);
+        // The same cookie from the app's own page passes the authorizer.
+        const fromOwnPage = await browserFetch(`https://${own()}${gated}`, { cookie });
+        expect(fromOwnPage.status).not.toBe(403);
+        // A followed link still opens the app signed in.
+        const followed = await browserFetch(`https://${own()}${gated}`, {
+          cookie,
+          site: "same-site",
+          mode: "navigate",
+          dest: "document",
+        });
+        expect(followed.status).not.toBe(403);
+      });
+
+      it("ignores a plain sk_token on the own address, as a planted cookie would be (ACCESS-239)", async () => {
+        const planted = await browserFetch(`https://${own()}${gated}`, {
+          cookie: `sk_token=${idToken}`,
+        });
+        expect(planted.status).toBe(403);
+        const navigation = await browserFetch(`https://${own()}${page}/scores`, {
+          cookie: `sk_token=${idToken}`,
+          mode: "navigate",
+          dest: "document",
+        });
+        expect(navigation.status).toBe(302);
+        expect(navigation.headers.get("location")).toBe(`${page}/sign-in`);
+      });
+
+      it("returns the probe app to the shared address", async () => {
+        await runInstallCli("cli-install-app", [probeApp.appId], paths, session);
+        await fetchEventually(`https://${own()}${page}/`, undefined, (r) => r.status === 404);
+        const res = await browserFetch(`https://${FIRST}${page}/`, {
+          cookie: `sk_token=${idToken}`,
+          site: "none",
+          mode: "navigate",
+          dest: "document",
+        });
+        expect(res.status).not.toBe(301);
+      });
     });
 
     // ---- 6. Change ----------------------------------------------------------
