@@ -96,7 +96,7 @@ describe("file-URI transfer", () => {
 
     expect(await engine.transferFile(manifest, source, destination)).toBe(true);
     expect(sent).toEqual([{ key, fileUri: "content://media/external/video/media/42" }]);
-    expect((await remote.get(key))!.data.toString()).toBe(payload.toString());
+    expect(Buffer.from((await remote.get(key))!.data).toString()).toBe(payload.toString());
     // The whole point.
     expect(reads).toEqual({ streams: 0, buffered: 0 });
   });
@@ -105,7 +105,7 @@ describe("file-URI transfer", () => {
     const { source, reads } = fileBackedSource(local, "content://media/external/video/media/42");
 
     expect(await engine.transferFile(manifest, source, remote)).toBe(true);
-    expect((await remote.get(key))!.data.toString()).toBe(payload.toString());
+    expect(Buffer.from((await remote.get(key))!.data).toString()).toBe(payload.toString());
     expect(reads.streams).toBe(1);
   });
 
@@ -114,7 +114,7 @@ describe("file-URI transfer", () => {
 
     expect(await engine.transferFile(manifest, local, destination)).toBe(true);
     expect(sent).toEqual([]);
-    expect((await remote.get(key))!.data.toString()).toBe(payload.toString());
+    expect(Buffer.from((await remote.get(key))!.data).toString()).toBe(payload.toString());
   });
 
   // A refusal means nothing was sent, so the stream path is a retry rather than
@@ -124,7 +124,7 @@ describe("file-URI transfer", () => {
     const { destination } = fileAcceptingDestination(remote, files, { refuse: true });
 
     expect(await engine.transferFile(manifest, source, destination)).toBe(true);
-    expect((await remote.get(key))!.data.toString()).toBe(payload.toString());
+    expect(Buffer.from((await remote.get(key))!.data).toString()).toBe(payload.toString());
     expect(reads.streams).toBe(1);
   });
 

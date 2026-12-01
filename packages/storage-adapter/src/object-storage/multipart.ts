@@ -23,6 +23,7 @@
  * as well as in Node.
  */
 
+import { base64Encode, hexToBytes } from "@starkeep/protocol-primitives";
 import { hashFactory } from "./stream-verify.js";
 
 /** The size of every part but the last. Permanent; see the module comment. */
@@ -68,28 +69,6 @@ export interface FilePartDigests {
 }
 
 const HEX_SHA256 = /^[a-f0-9]{64}$/;
-const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-function hexToBytes(hex: string): Uint8Array {
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return out;
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i]!;
-    const b = i + 1 < bytes.length ? bytes[i + 1]! : 0;
-    const c = i + 2 < bytes.length ? bytes[i + 2]! : 0;
-    const n = (a << 16) | (b << 8) | c;
-    out += BASE64_ALPHABET[(n >> 18) & 63]!;
-    out += BASE64_ALPHABET[(n >> 12) & 63]!;
-    out += i + 1 < bytes.length ? BASE64_ALPHABET[(n >> 6) & 63]! : "=";
-    out += i + 2 < bytes.length ? BASE64_ALPHABET[n & 63]! : "=";
-  }
-  return out;
-}
 
 function requireSha256Hex(hex: string): void {
   if (!HEX_SHA256.test(hex)) {
@@ -104,7 +83,7 @@ function requireSha256Hex(hex: string): void {
  */
 export function partChecksumBase64(hex: string): string {
   requireSha256Hex(hex);
-  return bytesToBase64(hexToBytes(hex));
+  return base64Encode(hexToBytes(hex));
 }
 
 /**
@@ -121,7 +100,7 @@ export function compositeSha256Checksum(partSha256Hex: readonly string[]): strin
   });
   const hash = hashFactory()();
   hash.update(joined);
-  return `${bytesToBase64(hexToBytes(hash.digestHex()))}-${partSha256Hex.length}`;
+  return `${base64Encode(hexToBytes(hash.digestHex()))}-${partSha256Hex.length}`;
 }
 
 /** The part count a composite checksum names, or `null` for a whole-object checksum. */
