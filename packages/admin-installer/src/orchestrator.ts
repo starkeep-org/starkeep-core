@@ -229,6 +229,13 @@ function resolveSurfaces(
   return requested;
 }
 
+/**
+ * The install ledger's mark that an install started to upload the app's public
+ * site and none has removed it since. `upload_static_assets` cannot say so,
+ * because an app's build files record that step too.
+ */
+const PUBLIC_SITE_MAY_BE_UP = "public_site_may_be_up";
+
 export interface InstallResult {
   appRoleArn: string;
   receipt: InstallReceipt | null;
@@ -320,8 +327,10 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
     (done.has("create_iam_exec_role") || done.has("install_compute_stack"));
   // An install that leaves the web surface alone still takes down a site its
   // manifest dropped. It leaves the build files, which the installed Lambda's
-  // pages may still name. A built-in app can never have published a site.
-  const dropsSiteOnly = thirdParty && !web && !ir.publicSite && !removesCompute;
+  // pages may still name. Only for an app whose site may be up, which the
+  // ledger says: opening the infra bracket waits for IAM to propagate.
+  const dropsSiteOnly =
+    !web && !ir.publicSite && !removesCompute && done.has(PUBLIC_SITE_MAY_BE_UP);
   // alwaysRun, for the steps that take down what a manifest dropped: an app can
   // drop it more than once, and the temp policy goes at the end of every run.
   const installStep: StepRunner = (name, fn) =>
@@ -542,6 +551,10 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
       // as upload_bundle: a redeploy ships new files. Only with a bundle in
       // hand, because without one there is nothing new to upload.
       if (usesAssetsBucket) {
+        // Before the upload, because one that fails halfway has published pages.
+        if (ir.publicSite) {
+          await registry.recordStep(appId, "install", PUBLIC_SITE_MAY_BE_UP, "done");
+        }
         await runStep(
           registry,
           appId,
@@ -688,6 +701,12 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
     await installStep("detach_temp_install_infra_policy", () =>
       detachTempInstallInfraPolicy(config.stackPrefix, appId, managerCreds),
     );
+  }
+
+  // The site is gone by here: a web install's upload or delete removed it, and
+  // so did the steps above. A web install with no bundle removes nothing.
+  if (!ir.publicSite && (!web || zipBuffer) && done.has(PUBLIC_SITE_MAY_BE_UP)) {
+    await registry.recordStep(appId, "install", PUBLIC_SITE_MAY_BE_UP, "pending");
   }
 
   if (removesCompute) {
