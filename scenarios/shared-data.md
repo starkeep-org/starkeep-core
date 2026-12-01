@@ -1233,6 +1233,17 @@ Scenario: [SHARED-088] An app gets a time-limited URL for a record's file and th
 - A file URL for a type the app cannot read is forbidden: see ACCESS-120 in [users-and-access.md](users-and-access.md) (formerly SHARED-089).
 
 ```gherkin
+@cloud
+@intent:confirmed
+Scenario: [SHARED-214] An app's page on the app's own address loads a record's file from its file URL
+  Given a member's library holds a photo that an app on its own address can read
+  When the app asks for the photo's file URL
+  Then the app's page on its own address loads the photo's bytes from the URL without further sign-in
+```
+
+- **Notes:** An own address answers no `/shared/` path (CLOUD-RUN-078 in [cloud-runtime.md](cloud-runtime.md)). [app-lifecycle.md](app-lifecycle.md) owns the choice of address.
+
+```gherkin
 @local @cloud
 @intent:confirmed @coverage:none
 Scenario: [SHARED-090] An app that asks for the file URL of a record with no file gets a not-found answer
