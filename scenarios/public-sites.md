@@ -231,7 +231,7 @@ Scenario: [SITES-030] A cloud operator sees before installing that a public site
   Then the "Public website" section says the site's scripts can reach the other apps of a member who opens the site
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/public-site-consent.test.ts`, unit.
+- **Coverage:** `apps/admin-web/__tests__/consent-cli-parity.test.tsx` "for a public website with its sandbox off", unit; `packages/admin-installer/__tests__/public-site-consent.test.ts`, unit.
 
 ```gherkin
 @cloud
@@ -403,7 +403,7 @@ Scenario Outline: [SITES-032] A site that an app's manifest no longer declares d
 
 ```gherkin
 @cloud
-@intent:confirmed @coverage:full
+@intent:confirmed @coverage:partial
 Scenario: [SITES-033] An app with compute off publishes its site and nothing else
   Given an app's manifest turns compute off, declares a handler with build files, and declares a public site
   When the cloud operator runs the app's cloud install
@@ -411,7 +411,7 @@ Scenario: [SITES-033] An app with compute off publishes its site and nothing els
   And no address under "https://<deployment>/apps/<appId>/" serves the handler's build files
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/static-assets.test.ts` "publishes no handler's files for an app with compute off" and `packages/admin-installer/__tests__/orchestrator.test.ts` "uploads no handler's files for an app with compute off", unit.
+- **Coverage:** `packages/admin-installer/__tests__/static-assets.test.ts` "publishes no handler's files for an app with compute off" and `packages/admin-installer/__tests__/orchestrator.test.ts` "uploads no handler's files for an app with compute off", unit. No test installs such an app and asks for the handler's files.
 
 ```gherkin
 @cloud

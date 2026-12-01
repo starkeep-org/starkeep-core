@@ -76,6 +76,11 @@ describe("the consent dialog and the terminal install say the same words", () =>
     ],
     ["a public website", { publicSite: { bundleDir: "site" } }, { kind: "skip", reason: "none" }],
     [
+      "a public website with its sandbox off",
+      { publicSite: { bundleDir: "site", sandbox: false } },
+      { kind: "skip", reason: "none" },
+    ],
+    [
       "the User-Data-Owner and a refused dependency install",
       { fileAccessAll: true },
       {
