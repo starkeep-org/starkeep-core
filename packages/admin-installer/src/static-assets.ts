@@ -88,13 +88,16 @@ export class StaticAssetsError extends Error {
  *
  * Only handlers that declare `bundleAssetsDir` contribute. The manifest schema
  * already refuses a handler whose `staticAssetPaths` reach a served prefix
- * without one.
+ * without one. With compute off no handler contributes: its files would answer
+ * on the members' origin, and the app has no Lambda whose pages could need
+ * them.
  *
  * A public site contributes every file in its folder, under `_site/`, and must
  * hold an `index.html`.
  */
 export function collectStaticAssets(manifest: AppManifest, zip: Uint8Array): StaticAsset[] {
-  const handlers = manifest.infraRequirements.compute.handlers.filter(
+  const { compute } = manifest.infraRequirements;
+  const handlers = (compute.enabled ? compute.handlers : []).filter(
     (h): h is typeof h & { bundleAssetsDir: string } => h.bundleAssetsDir !== undefined,
   );
   const site = manifest.infraRequirements.publicSite;
@@ -194,7 +197,7 @@ export function collectStaticAssets(manifest: AppManifest, zip: Uint8Array): Sta
     assets.set(key, {
       key,
       body,
-      contentType: contentTypeFor(key),
+      contentType: inSite ? siteContentType(key, body) : contentTypeFor(key),
       cacheControl: key.startsWith("_immutable/")
         ? IMMUTABLE_CACHE_CONTROL
         : REVALIDATE_CACHE_CONTROL,
@@ -239,6 +242,30 @@ export function folderRedirectPage(folderName: string): string {
     `<noscript><meta http-equiv="refresh" content="0; url=${target}"></noscript>` +
     `<title>Moved</title></head><body><a href="${target}">${target}</a></body></html>`
   );
+}
+
+/**
+ * The content type of a public site's file. A name with no extension, such as
+ * `LICENSE` or Flutter's `assets/NOTICES`, says nothing about its type, and a
+ * browser downloads bytes rather than showing them. So such a file's contents
+ * decide: UTF-8 text without control bytes serves as text, and anything else
+ * stays bytes. A `text/plain` file runs no script.
+ */
+function siteContentType(key: string, body: Uint8Array): string {
+  const name = key.slice(key.lastIndexOf("/") + 1);
+  if (name.lastIndexOf(".") > 0 || !isText(body)) return contentTypeFor(name);
+  return "text/plain; charset=utf-8";
+}
+
+function isText(body: Uint8Array): boolean {
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(body);
+  } catch {
+    return false;
+  }
+  // Tab, line feed, form feed and carriage return are the text ones.
+  return !/[\u0000-\u0008\u000b\u000e-\u001f]/.test(text);
 }
 
 interface DeploymentsRecord {
@@ -385,6 +412,11 @@ export function assetSetHash(assets: StaticAsset[]): string {
  * ETag with the sandbox off than with it on. An edge or browser that holds a
  * copy from before the manifest changed then fetches the file again, headers
  * included, where one ETag would answer 304 and keep the old headers.
+ *
+ * The upload declares its checksum algorithm, because the SDK sends a CRC32
+ * with each part and S3 wants the two to match. Completing it then names each
+ * part's checksum. The bucket's lifecycle rule removes the part of an upload
+ * that fails in between.
  */
 async function putUnsandboxed(
   s3: S3Client,
@@ -401,10 +433,11 @@ async function putUnsandboxed(
         ContentType: asset.contentType,
         CacheControl: asset.cacheControl,
         Metadata: { [SITE_SANDBOX_METADATA]: SITE_SANDBOX_OFF },
+        ChecksumAlgorithm: "CRC32",
       }),
     ),
   );
-  const { ETag } = await s3Call(label, bucket, () =>
+  const { ETag, ChecksumCRC32 } = await s3Call(label, bucket, () =>
     s3.send(
       new UploadPartCommand({
         Bucket: bucket,
@@ -412,6 +445,7 @@ async function putUnsandboxed(
         UploadId,
         PartNumber: 1,
         Body: asset.body,
+        ChecksumAlgorithm: "CRC32",
       }),
     ),
   );
@@ -421,7 +455,7 @@ async function putUnsandboxed(
         Bucket: bucket,
         Key: key,
         UploadId,
-        MultipartUpload: { Parts: [{ PartNumber: 1, ETag }] },
+        MultipartUpload: { Parts: [{ PartNumber: 1, ETag, ChecksumCRC32 }] },
       }),
     ),
   );
@@ -514,8 +548,27 @@ export async function uploadStaticAssets(
 }
 
 /** Delete everything under `apps/<appId>/` in the bucket. A missing bucket holds nothing. */
-export async function deleteStaticAssets(
+export function deleteStaticAssets(
   appId: string,
+  bucket: string,
+  region: string,
+  infraCreds: AwsCredentials,
+): Promise<void> {
+  return deletePrefix(`apps/${appId}/`, bucket, region, infraCreds);
+}
+
+/** Delete the app's public site, and leave its build files. A missing bucket holds nothing. */
+export function deletePublicSiteFiles(
+  appId: string,
+  bucket: string,
+  region: string,
+  infraCreds: AwsCredentials,
+): Promise<void> {
+  return deletePrefix(`apps/${appId}/${PUBLIC_SITE_ASSET_PREFIX}/`, bucket, region, infraCreds);
+}
+
+async function deletePrefix(
+  prefix: string,
   bucket: string,
   region: string,
   infraCreds: AwsCredentials,
@@ -523,7 +576,7 @@ export async function deleteStaticAssets(
   const s3 = makeS3Client(infraCreds, region);
   let keys: string[];
   try {
-    keys = await listKeys(s3, bucket, `apps/${appId}/`);
+    keys = await listKeys(s3, bucket, prefix);
   } catch (err) {
     if (err instanceof MissingAppAssetsBucketError) return;
     throw err;

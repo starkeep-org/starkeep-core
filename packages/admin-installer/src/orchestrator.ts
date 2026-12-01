@@ -37,6 +37,7 @@ import {
   deleteAppExecRoleWithPolicies,
   assertCloudInstallableAppId,
   assertNotReservedAppId,
+  RESERVED_APP_IDS,
 } from "./iam";
 import {
   appCredsParameterName,
@@ -49,6 +50,7 @@ import { putAppKeepFile, uploadAppBundle, deleteAppArtifactsObjects } from "./s3
 import {
   appAssetsBucketName,
   collectStaticAssets,
+  deletePublicSiteFiles,
   deleteStaticAssets,
   uploadStaticAssets,
 } from "./static-assets";
@@ -299,14 +301,18 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   // Read before any step, so a bundle the installer would refuse changes
   // nothing: a missing bundleAssetsDir, or a file too large for the Lambda to serve.
   const staticAssets = web && zipBuffer ? collectStaticAssets(manifest, zipBuffer) : [];
-  // Which side of the app assets bucket this install is on. Most apps never
-  // use it, and they make no S3 call for it, so a deployment whose bootstrap
-  // stack predates the bucket can still install them. An app whose last
-  // install used the bucket and whose new manifest does not still has public
-  // files there, which this install deletes. The registry row still holds the
-  // last install's manifest here, because register_app runs last.
+  // Which side of the app assets bucket this install is on. An install whose
+  // manifest does not use the bucket deletes whatever the bucket still holds
+  // for the app, because those files are public paths no manifest names. The
+  // bucket decides that, not the last recorded manifest: an install that
+  // failed after its upload recorded none, and one that touched no web surface
+  // recorded a manifest without deleting anything. A deployment whose
+  // bootstrap stack predates the bucket reads as holding nothing.
   const usesAssetsBucket = web && manifestUsesAppAssetsBucket(manifest);
-  const usedAssetsBucket = manifestUsesAppAssetsBucket(await registry.storedManifest(appId));
+  // An install that leaves the web surface alone still takes down a site its
+  // manifest dropped. It leaves the build files, which the installed Lambda's
+  // pages may still name. A built-in app can never have published a site.
+  const dropsSiteOnly = !web && !ir.publicSite && !RESERVED_APP_IDS.has(appId);
   const done = await registry.getCompletedSteps(appId, "install");
 
   const managerCreds = await roleChain([config.managerRoleArn]);
@@ -591,12 +597,12 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
       );
     }
 
-    // The app stopped using the bucket, so its files there are public paths
-    // no manifest names any more. After the compute stack, because the old
+    // The app does not use the bucket, so any files there are public paths no
+    // manifest names any more. After the compute stack, because the old
     // Lambda's shell names them until the new one replaces it. alwaysRun: the
     // ledger keeps "done" from an earlier install, and an app can stop using
     // the bucket more than once.
-    if (zipBuffer && usedAssetsBucket && !usesAssetsBucket) {
+    if (zipBuffer && !usesAssetsBucket) {
       await runStep(
         registry,
         appId,
@@ -629,6 +635,10 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
     );
   }
 
+  if (dropsSiteOnly) {
+    await removeDroppedSite(appId, config, registry, done, managerCreds);
+  }
+
   // alwaysRun: the read-modify-write leaves every other app's callback alone,
   // and a cloud data server reinstall keeps the list, so re-adding is cheap
   // and repairs a callback a console edit removed.
@@ -657,6 +667,46 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   );
 
   return { appRoleArn, receipt };
+}
+
+/**
+ * Take down the public site of an app whose manifest no longer declares one,
+ * on an install that leaves the web surface alone. Under the same install-infra
+ * bracket as a web install's uploads, and alwaysRun for the same reasons.
+ */
+async function removeDroppedSite(
+  appId: string,
+  config: InstallerConfig,
+  registry: Registry,
+  done: Set<string>,
+  managerCreds: AwsCredentials,
+): Promise<void> {
+  const step = (name: string, fn: () => Promise<void>) =>
+    runStep(registry, appId, "install", name, done, fn, { alwaysRun: true });
+  await step("attach_temp_install_infra_policy", () =>
+    attachTempInstallInfraPolicy(
+      config.stackPrefix,
+      appId,
+      config.accountId,
+      config.region,
+      managerCreds,
+    ),
+  );
+  const infraCreds: AwsCredentials = await roleChain([
+    config.managerRoleArn,
+    config.installInfraRoleArn,
+  ]);
+  await step("delete_public_site", () =>
+    deletePublicSiteFiles(
+      appId,
+      appAssetsBucketName(config.stackPrefix, config.accountId, config.region),
+      config.region,
+      infraCreds,
+    ),
+  );
+  await step("detach_temp_install_infra_policy", () =>
+    detachTempInstallInfraPolicy(config.stackPrefix, appId, managerCreds),
+  );
 }
 
 export async function uninstallApp(input: UninstallInput): Promise<void> {
@@ -692,10 +742,12 @@ async function uninstallAppInner(input: UninstallInput, registry: Registry): Pro
   // it. Skipping the record would leave kept data that nothing lists.
   await registry.listRetainedAppData();
 
-  // A site-only app has no compute stack, but its site's files sit in the app
-  // assets bucket, which removeComputeSteps empties. The stack's teardown
-  // tolerates a stack that never existed.
-  if (ir.compute.enabled || ir.publicSite) {
+  // Whatever the stored manifest says: a manifest can drop its site or its
+  // compute after an install published them, and an uninstall leaves nothing
+  // of either behind. The stack's teardown tolerates a stack that never
+  // existed, and an empty bucket prefix deletes nothing. A built-in app, such
+  // as Drive, can never have had either.
+  if (!RESERVED_APP_IDS.has(appId)) {
     await removeComputeSteps(appId, config, registry, done, managerCreds);
   }
 
@@ -896,9 +948,12 @@ export { appCredsParameterName };
 
 /**
  * Does this manifest serve files from the app assets bucket: a handler's
- * build output, or a public site?
+ * build output, or a public site? A handler counts only with compute on,
+ * because with compute off the app has no Lambda whose pages could load the
+ * files (`collectStaticAssets` reads the same rule).
  */
-function manifestUsesAppAssetsBucket(manifest: AppManifest | null): boolean {
-  if (manifest?.infraRequirements?.publicSite) return true;
-  return (manifest?.infraRequirements?.compute?.handlers ?? []).some(handlerUsesAppAssetsBucket);
+function manifestUsesAppAssetsBucket(manifest: AppManifest): boolean {
+  const { compute, publicSite } = manifest.infraRequirements;
+  if (publicSite) return true;
+  return compute.enabled && compute.handlers.some(handlerUsesAppAssetsBucket);
 }

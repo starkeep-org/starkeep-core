@@ -102,6 +102,7 @@ vi.mock("../src/static-assets", async (importOriginal) => {
     ...real,
     uploadStaticAssets: vi.fn(async () => {}),
     deleteStaticAssets: vi.fn(async () => {}),
+    deletePublicSiteFiles: vi.fn(async () => {}),
   };
 });
 
@@ -134,7 +135,11 @@ import { setMobileAppCallback } from "../src/app-sign-in-clients";
 import { validateManifest, type AppManifest } from "@starkeep/admin-manifest";
 import { readFileSync as rf } from "node:fs";
 import { zipSync } from "fflate";
-import { deleteStaticAssets, uploadStaticAssets } from "../src/static-assets";
+import {
+  deletePublicSiteFiles,
+  deleteStaticAssets,
+  uploadStaticAssets,
+} from "../src/static-assets";
 import { fileURLToPath } from "node:url";
 
 const photosManifest: AppManifest = validateManifest(
@@ -147,6 +152,19 @@ const photosManifest: AppManifest = validateManifest(
     ),
   ),
 ).manifest!;
+
+/** Photos with a mobile build. */
+const mobileManifest: AppManifest = {
+  ...photosManifest,
+  mobile: {
+    android: {
+      package: "app.starkeep.photos",
+      signingCertSha256: ["a".repeat(64)],
+      callbackScheme: "starkeep-photos",
+    },
+  },
+};
+const mobileSignIn = { userPoolId: "us-east-1_pool", mobileAppsClientId: "mobile1" };
 
 const config: InstallerConfig = {
   stackPrefix: "starkeep",
@@ -212,6 +230,7 @@ const INSTALL_STEPS_WITH_COMPUTE = [
   "attach_temp_install_infra_policy",
   "upload_bundle",
   "install_compute_stack",
+  "delete_static_assets",
   "detach_temp_install_infra_policy",
   "register_app",
 ];
@@ -431,7 +450,7 @@ describe("install", () => {
     ).rejects.toThrow(/not cloud-installable/);
   });
 
-  it("skips infra steps entirely for compute-less manifests", async () => {
+  it("skips compute, and removes any site, for a manifest with neither", async () => {
     const manifest: AppManifest = {
       ...photosManifest,
       infraRequirements: {
@@ -455,6 +474,9 @@ describe("install", () => {
       "run_dsql_ddl",
       "detach_temp_install_ddl_policy",
       "put_s3_keep_file",
+      "attach_temp_install_infra_policy",
+      "delete_public_site",
+      "detach_temp_install_infra_policy",
       "register_app",
     ]);
     expect(vi.mocked(uploadAppBundle)).not.toHaveBeenCalled();
@@ -517,30 +539,23 @@ describe("install", () => {
   const usesBucket = () =>
     photosWithStatic({ staticAssetPaths: ["/_immutable/*"], bundleAssetsDir: "assets" });
 
-  it("leaves the app assets bucket alone for an app that has never used it", async () => {
-    // So a deployment whose bootstrap stack predates the bucket can still
-    // install such an app.
-    await installApp({
-      appId: "photos",
-      manifest: photosManifest,
-      zipBuffer: Buffer.from("zip"),
-      version: "0.1.0",
-      config,
-      registryCredentials,
-    });
-    expect(uploadStaticAssets).not.toHaveBeenCalled();
-    expect(deleteStaticAssets).not.toHaveBeenCalled();
-  });
+  /** Where a web install that serves nothing from the bucket must empty it. */
+  const expectEmptied = () =>
+    expect(deleteStaticAssets).toHaveBeenCalledWith(
+      "photos",
+      "starkeep-app-assets-111122223333-us-east-1",
+      "us-east-1",
+      expect.objectContaining({ accessKeyId: expect.any(String) }),
+    );
 
-  it("leaves the bucket alone when the Lambda serves every static file", async () => {
-    const manifest = photosWithStatic({
-      publicPaths: ["/", "/favicon.ico", "/sign-in", "/api/session/*"],
-      staticAssetPaths: ["/favicon.ico"],
-      bundleAssetsDir: "assets",
-    });
+  it("empties the app's files when the Lambda serves every static file", async () => {
     await installApp({
       appId: "photos",
-      manifest,
+      manifest: photosWithStatic({
+        publicPaths: ["/", "/favicon.ico", "/sign-in", "/api/session/*"],
+        staticAssetPaths: ["/favicon.ico"],
+        bundleAssetsDir: "assets",
+      }),
       zipBuffer: Buffer.from(
         zipSync({ "index.mjs": new Uint8Array([1]), "assets/favicon.ico": new Uint8Array([2]) }),
       ),
@@ -549,13 +564,12 @@ describe("install", () => {
       registryCredentials,
     });
     expect(uploadStaticAssets).not.toHaveBeenCalled();
-    expect(deleteStaticAssets).not.toHaveBeenCalled();
+    expectEmptied();
   });
 
-  it("deletes the app's files after the compute stack when the app stops using the bucket", async () => {
-    // The last install served /_immutable/ from S3; this one serves nothing
-    // there, so those files are public paths no manifest names.
-    fakeRegistry.storedManifest.mockResolvedValueOnce(usesBucket());
+  it("empties the app's files after the compute stack, whatever the last install recorded", async () => {
+    // The registry holds no manifest, as after an install that uploaded files
+    // and then failed. The bucket decides, not the registry.
     await installApp({
       appId: "photos",
       manifest: photosManifest,
@@ -565,12 +579,7 @@ describe("install", () => {
       registryCredentials,
     });
     expect(uploadStaticAssets).not.toHaveBeenCalled();
-    expect(deleteStaticAssets).toHaveBeenCalledWith(
-      "photos",
-      "starkeep-app-assets-111122223333-us-east-1",
-      "us-east-1",
-      expect.objectContaining({ accessKeyId: expect.any(String) }),
-    );
+    expectEmptied();
     // The old Lambda's shell names those files until the new one replaces it.
     const steps = doneSteps("install");
     expect(steps.indexOf("delete_static_assets")).toBeGreaterThan(
@@ -581,11 +590,10 @@ describe("install", () => {
     );
   });
 
-  it("deletes again when an app stops using the bucket a second time", async () => {
+  it("empties the app's files again on the next install", async () => {
     // The ledger keeps "done" across installs, so the step must not be
     // skipped as already complete.
     for (let round = 0; round < 2; round++) {
-      fakeRegistry.storedManifest.mockResolvedValueOnce(usesBucket());
       await installApp({
         appId: "photos",
         manifest: photosManifest,
@@ -599,7 +607,6 @@ describe("install", () => {
   });
 
   it("uploads, and deletes nothing, for an app that still uses the bucket", async () => {
-    fakeRegistry.storedManifest.mockResolvedValueOnce(usesBucket());
     await installApp({
       appId: "photos",
       manifest: usesBucket(),
@@ -714,16 +721,25 @@ describe("install", () => {
     expect(uploadStaticAssets).not.toHaveBeenCalled();
   });
 
+  /** A manifest that offers the mobile app, the given compute, and perhaps a site. */
+  const siteManifest = (fields: { compute: boolean; site: boolean }): AppManifest => ({
+    ...mobileManifest,
+    infraRequirements: {
+      ...mobileManifest.infraRequirements,
+      ...(fields.compute ? {} : { compute: { enabled: false, handlers: [] } }),
+      ...(fields.site ? { publicSite: { bundleDir: "site" } } : {}),
+    },
+  });
+  const expectSiteRemoved = () =>
+    expect(deletePublicSiteFiles).toHaveBeenCalledWith(
+      "photos",
+      "starkeep-app-assets-111122223333-us-east-1",
+      "us-east-1",
+      expect.objectContaining({ accessKeyId: expect.any(String) }),
+    );
+
   // SITES-013
   it("deletes the site's files when a reinstall's manifest drops the site", async () => {
-    const withSite: AppManifest = {
-      ...photosManifest,
-      infraRequirements: {
-        ...photosManifest.infraRequirements,
-        publicSite: { bundleDir: "site" },
-      },
-    };
-    fakeRegistry.storedManifest.mockResolvedValueOnce(withSite);
     await installApp({
       appId: "photos",
       manifest: photosManifest,
@@ -733,12 +749,117 @@ describe("install", () => {
       registryCredentials,
     });
     expect(deleteStaticAssets).toHaveBeenCalledTimes(1);
-    expect(deleteStaticAssets).toHaveBeenCalledWith(
+    expectEmptied();
+  });
+
+  // SITES-013: a site-only app that drops its site offers no web surface.
+  it("deletes the site when a site-only app's manifest drops it", async () => {
+    await installApp({
+      appId: "photos",
+      manifest: {
+        ...photosManifest,
+        infraRequirements: {
+          ...photosManifest.infraRequirements,
+          compute: { enabled: false, handlers: [] },
+        },
+      },
+      version: "0.1.0",
+      config,
+      registryCredentials,
+    });
+    expectSiteRemoved();
+    expect(doneSteps("install").slice(-4)).toEqual([
+      "attach_temp_install_infra_policy",
+      "delete_public_site",
+      "detach_temp_install_infra_policy",
+      "register_app",
+    ]);
+  });
+
+  // SITES-032
+  it.each([{ surfaces: ["mobile" as const] }, { surfaces: [] }])(
+    "deletes a dropped site on an install of $surfaces, and keeps the web app's build files",
+    async ({ surfaces }) => {
+      await installApp({
+        appId: "photos",
+        manifest: siteManifest({ compute: true, site: false }),
+        version: "0.1.0",
+        config: { ...config, mobileSignIn },
+        registryCredentials,
+        surfaces,
+      });
+      expectSiteRemoved();
+      expect(deleteStaticAssets).not.toHaveBeenCalled();
+      expect(installComputeStack).not.toHaveBeenCalled();
+    },
+  );
+
+  // SITES-032
+  it("keeps the site on a mobile install whose manifest still declares it", async () => {
+    await installApp({
+      appId: "photos",
+      manifest: siteManifest({ compute: true, site: true }),
+      version: "0.1.0",
+      config: { ...config, mobileSignIn },
+      registryCredentials,
+      surfaces: ["mobile"],
+    });
+    expect(deletePublicSiteFiles).not.toHaveBeenCalled();
+    expect(attachTempInstallInfraPolicy).not.toHaveBeenCalled();
+  });
+
+  // SITES-033
+  it("uploads no handler's files for an app with compute off", async () => {
+    const m = usesBucket();
+    await installApp({
+      appId: "photos",
+      manifest: {
+        ...m,
+        infraRequirements: {
+          ...m.infraRequirements,
+          compute: { ...m.infraRequirements.compute, enabled: false },
+          publicSite: { bundleDir: "site" },
+        },
+      },
+      zipBuffer: Buffer.from(
+        zipSync({
+          "assets/_immutable/app.3f2a.js": new Uint8Array([3]),
+          "site/index.html": new Uint8Array([1]),
+        }),
+      ),
+      version: "0.1.0",
+      config,
+      registryCredentials,
+    });
+    expect(uploadStaticAssets).toHaveBeenCalledWith(
       "photos",
-      "starkeep-app-assets-111122223333-us-east-1",
-      "us-east-1",
-      expect.objectContaining({ accessKeyId: expect.any(String) }),
+      expect.any(String),
+      [expect.objectContaining({ key: "_site/index.html" })],
+      expect.any(String),
+      expect.anything(),
     );
+  });
+
+  it("takes no infra step for Drive, which has neither compute nor a site", async () => {
+    const drive = {
+      appId: "starkeep-drive",
+      manifest: {
+        ...photosManifest,
+        id: "starkeep-drive",
+        infraRequirements: {
+          ...photosManifest.infraRequirements,
+          compute: { enabled: false, handlers: [] },
+        },
+      },
+      config,
+      registryCredentials,
+    };
+    await installApp({ ...drive, version: "0.1.0", allowReservedAppId: true });
+    await uninstallApp(drive);
+    expect(deletePublicSiteFiles).not.toHaveBeenCalled();
+    expect(deleteStaticAssets).not.toHaveBeenCalled();
+    expect(attachTempInstallInfraPolicy).not.toHaveBeenCalled();
+    expect(uninstallComputeStack).not.toHaveBeenCalled();
   });
 });
 
@@ -794,6 +915,25 @@ describe("uninstall", () => {
       "us-east-1",
       expect.objectContaining({ accessKeyId: expect.any(String) }),
     );
+  });
+
+  // SITES-012: the stored manifest may have dropped what an earlier install
+  // published, and nothing lists the app once its row is gone.
+  it("empties the app's files and compute even when the stored manifest declares neither", async () => {
+    await uninstallApp({
+      appId: "photos",
+      manifest: {
+        ...photosManifest,
+        infraRequirements: {
+          ...photosManifest.infraRequirements,
+          compute: { enabled: false, handlers: [] },
+        },
+      },
+      config,
+      registryCredentials,
+    });
+    expect(deleteStaticAssets).toHaveBeenCalledTimes(1);
+    expect(uninstallComputeStack).toHaveBeenCalledTimes(1);
   });
 
   // SITES-012
@@ -899,17 +1039,6 @@ describe("uninstall", () => {
 });
 
 describe("an app that ships a mobile build", () => {
-  const mobileManifest: AppManifest = {
-    ...photosManifest,
-    mobile: {
-      android: {
-        package: "app.starkeep.photos",
-        signingCertSha256: ["a".repeat(64)],
-        callbackScheme: "starkeep-photos",
-      },
-    },
-  };
-  const mobileSignIn = { userPoolId: "us-east-1_pool", mobileAppsClientId: "mobile1" };
   const COMPUTE_STEPS = [
     "create_iam_exec_role",
     "attach_temp_install_infra_policy",
@@ -1014,6 +1143,9 @@ describe("an app that ships a mobile build", () => {
       "run_dsql_ddl",
       "detach_temp_install_ddl_policy",
       "put_s3_keep_file",
+      "attach_temp_install_infra_policy",
+      "delete_public_site",
+      "detach_temp_install_infra_policy",
       "add_mobile_callback",
       "register_app",
     ]);

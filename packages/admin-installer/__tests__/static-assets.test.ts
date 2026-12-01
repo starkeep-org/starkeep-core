@@ -12,8 +12,10 @@ interface StoredObject {
   contentType?: string;
   cacheControl?: string;
   metadata?: Record<string, string>;
-  /** S3 ends a multipart object's ETag in `-<parts>`. */
-  etag?: string;
+  /** How the object arrived. S3 ends a multipart object's ETag in `-<parts>`. */
+  put?: "single" | "multipart";
+  /** The algorithm a multipart upload declared. */
+  checksumAlgorithm?: string;
 }
 const objects = new Map<string, StoredObject>();
 const uploads = new Map<string, StoredObject>();
@@ -66,7 +68,7 @@ vi.mock("@aws-sdk/client-s3", () => {
             contentType: input.ContentType,
             cacheControl: input.CacheControl,
             metadata: input.Metadata,
-            etag: "md5",
+            put: "single",
           });
           return {};
         }
@@ -77,20 +79,25 @@ vi.mock("@aws-sdk/client-s3", () => {
             contentType: input.ContentType,
             cacheControl: input.CacheControl,
             metadata: input.Metadata,
+            checksumAlgorithm: input.ChecksumAlgorithm,
           });
           return { UploadId };
         }
         if (cmd instanceof UploadPartCommand) {
-          uploads.get(input.UploadId)!.body += new TextDecoder().decode(input.Body);
-          return { ETag: `part-${input.PartNumber}` };
+          const upload = uploads.get(input.UploadId)!;
+          // S3 wants a part's algorithm to match the one the upload declared.
+          // The SDK adds a CRC32 to a part that names no algorithm.
+          expect(input.ChecksumAlgorithm ?? "CRC32").toBe(upload.checksumAlgorithm);
+          upload.body += new TextDecoder().decode(input.Body);
+          return { ETag: `part-${input.PartNumber}`, ChecksumCRC32: `crc-${input.PartNumber}` };
         }
         if (cmd instanceof CompleteMultipartUploadCommand) {
-          const parts = input.MultipartUpload.Parts as { PartNumber: number; ETag: string }[];
-          expect(parts).toEqual([{ PartNumber: 1, ETag: "part-1" }]);
-          objects.set(input.Key, {
-            ...uploads.get(input.UploadId)!,
-            etag: `md5-${parts.length}`,
-          });
+          // An upload that declared an algorithm completes only with each
+          // part's checksum.
+          expect(input.MultipartUpload.Parts).toEqual([
+            { PartNumber: 1, ETag: "part-1", ChecksumCRC32: "crc-1" },
+          ]);
+          objects.set(input.Key, { ...uploads.get(input.UploadId)!, put: "multipart" });
           uploads.delete(input.UploadId);
           return {};
         }
@@ -118,6 +125,7 @@ vi.mock("@aws-sdk/client-s3", () => {
 
 import {
   collectStaticAssets,
+  deletePublicSiteFiles,
   deleteStaticAssets,
   folderRedirectPage,
   MAX_LAMBDA_SERVED_FILE_BYTES,
@@ -393,6 +401,42 @@ describe("collectStaticAssets: public site", () => {
       zip({ "site/index.html": "<html>", "site/assets/NOTICES": "licenses" }),
     );
     expect(assets.map((a) => a.key)).toEqual(["_site/assets/NOTICES", "_site/index.html"]);
+    // A browser shows text and downloads bytes.
+    expect(assets[0]!.contentType).toBe("text/plain; charset=utf-8");
+  });
+
+  // SITES-020
+  it("types a site file by its name, and by its contents when the name has no extension", () => {
+    const type = (name: string, body: string | Uint8Array) =>
+      collectStaticAssets(
+        siteManifest(),
+        zip({ "site/index.html": "<html>", [`site/${name}`]: body }),
+      ).find((a) => a.key === `_site/${name}`)!.contentType;
+    expect(type("LICENSE", "© 2026\r\n\tAll rights")).toBe("text/plain; charset=utf-8");
+    // A dot in a folder's name, or at the front of the file's, is no extension.
+    expect(type("v1.2/NOTICES", "text")).toBe("text/plain; charset=utf-8");
+    expect(type(".nojekyll", "")).toBe("text/plain; charset=utf-8");
+    expect(type("blob", new Uint8Array([0, 1, 2]))).toBe("application/octet-stream");
+    expect(type("latin1", new Uint8Array([0xe9]))).toBe("application/octet-stream");
+    // An extension decides, whatever the contents.
+    expect(type("data.unknown", "text")).toBe("application/octet-stream");
+    expect(type("old.htm", "<html>")).toBe("text/html; charset=utf-8");
+  });
+
+  // SITES-033
+  it("publishes no handler's files for an app with compute off", () => {
+    const m = manifest();
+    m.infraRequirements.compute.enabled = false;
+    m.infraRequirements.publicSite = { bundleDir: "site" };
+    const assets = collectStaticAssets(
+      m,
+      zip({
+        "assets/_immutable/app.js": "js",
+        "assets/_static/evil.html": "<script>",
+        "site/index.html": "<html>",
+      }),
+    );
+    expect(assets.map((a) => a.key)).toEqual(["_site/index.html"]);
   });
 
   it("serves a large site file from S3, with no Lambda size limit", () => {
@@ -417,7 +461,6 @@ describe("collectStaticAssets: public site", () => {
     expect(assets.map((a) => a.key)).toEqual(["_immutable/app.js", "_site/index.html"]);
   });
 
-  // SITES-017
   // SITES-028
   it("marks every file of a site that turns the sandbox off, and no other file", () => {
     const files = zip({
@@ -440,6 +483,7 @@ describe("collectStaticAssets: public site", () => {
     expect(marked()).toEqual([]);
   });
 
+  // SITES-017
   it("refuses a bundle without the site's folder", () => {
     expect(() => collectStaticAssets(siteManifest(), zip({ "other/index.html": "x" }))).toThrow(
       /declares a public site in "site", but dist.zip has no files under site\//,
@@ -498,8 +542,9 @@ describe("uploadStaticAssets", () => {
     });
   });
 
-  // SITES-028, SITES-029
-  it("marks an unsandboxed file, under another ETag than the same bytes sandboxed", async () => {
+  // SITES-028, SITES-029. The two kinds of upload give the same bytes two
+  // ETags on S3, which only S3 can show: the tier-3 journey reads them there.
+  it("marks an unsandboxed file, and stores it by another kind of upload than a sandboxed one", async () => {
     const key = "apps/dice/_site/index.html";
     const page = asset("_site/index.html");
     const upload = (a: typeof page & { unsandboxed?: true }) =>
@@ -519,7 +564,8 @@ describe("uploadStaticAssets", () => {
     const on = objects.get(key)!;
     expect(on.body).toBe(off.body);
     expect(on.metadata).toBeUndefined();
-    expect(on.etag).not.toBe(off.etag);
+    expect(off.put).toBe("multipart");
+    expect(on.put).toBe("single");
   });
 
   // SITES-011
@@ -613,6 +659,34 @@ describe("uploadStaticAssets", () => {
     await expect(
       uploadStaticAssets("dice", BUCKET, [asset("_immutable/v3.js")], "us-east-1", creds),
     ).rejects.toThrow(/Could not delete 1 object/);
+  });
+});
+
+// SITES-032
+describe("deletePublicSiteFiles", () => {
+  it("removes the app's site, and neither its build files nor another app's site", async () => {
+    for (const key of [
+      "apps/dice/_site/index.html",
+      "apps/dice/_site/about/index.html",
+      "apps/dice/_immutable/a.js",
+      "apps/dice/.deployments.json",
+      "apps/dicey/_site/index.html",
+    ]) {
+      objects.set(key, { body: key });
+    }
+    await deletePublicSiteFiles("dice", BUCKET, "us-east-1", creds);
+    expect([...objects.keys()].sort()).toEqual([
+      "apps/dice/.deployments.json",
+      "apps/dice/_immutable/a.js",
+      "apps/dicey/_site/index.html",
+    ]);
+  });
+
+  it("finds nothing in a deployment without the bucket", async () => {
+    missingBucket = true;
+    await expect(
+      deletePublicSiteFiles("dice", BUCKET, "us-east-1", creds),
+    ).resolves.toBeUndefined();
   });
 });
 
