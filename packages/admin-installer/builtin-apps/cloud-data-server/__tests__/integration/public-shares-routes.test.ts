@@ -5,8 +5,8 @@
  * visitor reads it through `GET /public-shares/<token>/items`. The cases pin
  * what the proposal's section "What a public share admits" promises: the
  * visitor sees signed stand-ins and nothing that names or reaches an
- * original, except a video with no playable stand-in, whose original plays; a child carrying the album label admits nothing; the owner alone
- * manages the share, from a session or a signed-in desktop; and expiry,
+ * original, except a video with no playable stand-in, whose original plays; a
+ * child carrying the album label admits nothing; the owner alone manages the share, from a session or a signed-in desktop; and expiry,
  * revocation and link replacement each stop the old link.
  *
  * Record shares name one record. Photos' record share shows one stand-in;
