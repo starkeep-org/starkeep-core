@@ -47,6 +47,8 @@ import { runCommand } from "./steps";
 import { createDsqlRegistry } from "../registry";
 import type { SourceCommit } from "../deployed-source";
 import { assertNotBackward, comparisonNote, compareWithDeployed } from "./deploy-guard";
+import { domainPointsAt, ownAddressDomain } from "../custom-domain";
+import { ownAddressOf } from "../builtin-programs/edge-functions";
 
 export interface InstallCloudAppInput {
   appId: string;
@@ -70,6 +72,13 @@ export interface InstallCloudAppInput {
    * `starkeep update --to` passes the commit before the move and the upstream.
    */
   heldCommits?: string[];
+  /**
+   * Put the web app on its own address, `<appId>.<domain>` (STA-95). The
+   * deployment's custom domain must be active with its wildcard name, and in
+   * external mode the wildcard name must point at the cloud. Omitted, the app
+   * answers on the shared address, and an earlier own address goes.
+   */
+  ownAddress?: boolean;
 }
 
 export interface InstallCloudAppResult {
@@ -79,6 +88,48 @@ export interface InstallCloudAppResult {
   url?: string;
   /** Where the public site answers, when the install added one. */
   siteUrl?: string;
+}
+
+/**
+ * The app's own address, or a REFUSED error saying why the deployment cannot
+ * serve one yet. Checked before anything deploys.
+ */
+async function requireOwnAddress(
+  ctx: OperationContext,
+  config: InstallerFileConfig,
+  appId: string,
+  installsWeb: boolean,
+): Promise<string> {
+  if (!installsWeb) {
+    throw new OperationError("INVALID_INPUT", `An own address needs ${appId}'s web app.`);
+  }
+  if (!config.ownAddressStoreArn) {
+    throw new OperationError(
+      "REFUSED",
+      "This cloud data server predates own addresses. Update the cloud first.",
+    );
+  }
+  const status = config.customDomainStatus;
+  const domain = ownAddressDomain(status);
+  if (!domain || !status) {
+    throw new OperationError(
+      "REFUSED",
+      "Own addresses need a custom domain whose certificate covers its wildcard name. " +
+        "Set up a custom domain, or update the cloud once its new certificate is issued.",
+    );
+  }
+  const host = ownAddressOf(appId, domain);
+  if (status.mode === "external") {
+    const pointsAt = ctx.overrides?.domainPointsAt ?? domainPointsAt;
+    if (!(await pointsAt(host, status.aliasTarget))) {
+      throw new OperationError(
+        "REFUSED",
+        `${host} does not point at the cloud. Add a CNAME from *.${domain} to ` +
+          `${status.aliasTarget} at your DNS provider, then install again.`,
+      );
+    }
+  }
+  return host;
 }
 
 /** The protocol version the cloud data server reports, or null for one that reports none. */
@@ -333,6 +384,9 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
         "Reinstall the cloud data server first; it creates the client cloud apps sign in with.",
     );
   }
+  const ownAddress = input.ownAddress
+    ? await requireOwnAddress(ctx, config, appId, installsWeb)
+    : undefined;
   if (surfaces.includes("mobile") && !config.mobileAppsUserPoolClientId) {
     throw new OperationError(
       "CONFIG_INCOMPLETE",
@@ -408,6 +462,7 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
       region,
       accountId,
       registryCredentials: credentials,
+      ...(ownAddress ? { ownAddress } : {}),
     }),
   );
 
@@ -499,7 +554,7 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
   }
   // No trailing slash: the app root is registered as `ANY /apps/<appId>`, and
   // only that spelling works on a deployment with no distribution.
-  const url = `${base}/apps/${appId}`;
+  const url = `${ownAddress ? `https://${ownAddress}` : base}/apps/${appId}`;
   const lines = [`Install complete. ${appId} is available at:`, `  ${url}`];
   if (siteUrl) lines.push("Its public site is at:", `  ${siteUrl}`);
   emit({ type: "progress", message: lines.join("\n") });

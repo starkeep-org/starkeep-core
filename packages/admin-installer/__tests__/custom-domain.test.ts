@@ -45,6 +45,10 @@ const STACK_TAGS = [
   { Key: "starkeep:stackPrefix", Value: "sk" },
 ];
 const EXTERNAL_TAGS = [...STACK_TAGS, { Key: "starkeep:customDomainMode", Value: "external" }];
+/** The names a certificate made since own addresses (STA-95) carries. */
+const WILDCARD = (domain: string) => ({
+  SubjectAlternativeNameSummaries: [domain, `*.${domain}`],
+});
 
 beforeEach(() => {
   acm.reset();
@@ -167,6 +171,65 @@ async function ensure(domain: string) {
 describe("ensureExternalCertificate", () => {
   const RECORD = { Name: "_abc.photos.example.com.", Type: "CNAME" as const, Value: "_x.acm." };
 
+  describe("a deployment whose certificate predates own addresses", () => {
+    const listed = (wildcardStatus?: string) => ({
+      CertificateSummaryList: [
+        { CertificateArn: "arn:old", DomainName: "photos.example.com", Status: "ISSUED" },
+        ...(wildcardStatus
+          ? [
+              {
+                CertificateArn: "arn:wild",
+                DomainName: "photos.example.com",
+                Status: wildcardStatus,
+                ...WILDCARD("photos.example.com"),
+              },
+            ]
+          : []),
+      ],
+    });
+
+    it("requests a wildcard certificate and keeps the old one attached while it validates", async () => {
+      acm.on(ListCertificatesCommand).resolves(listed());
+      acm.on(ListTagsForCertificateCommand).resolves({ Tags: EXTERNAL_TAGS });
+      acm.on(RequestCertificateCommand).resolves({ CertificateArn: "arn:wild" });
+      acm.on(DescribeCertificateCommand).resolves({
+        Certificate: {
+          Status: "PENDING_VALIDATION",
+          DomainValidationOptions: [{ DomainName: "x", ResourceRecord: RECORD }],
+        },
+      });
+
+      const result = await ensure("photos.example.com");
+
+      expect(result).toMatchObject({
+        certificateArn: "arn:wild",
+        issued: false,
+        fallbackArn: "arn:old",
+      });
+      expect(acm.commandCalls(DeleteCertificateCommand)).toHaveLength(0);
+    });
+
+    it("returns the wildcard certificate once issued, with no fallback to keep", async () => {
+      acm.on(ListCertificatesCommand).resolves(listed("ISSUED"));
+      acm.on(ListTagsForCertificateCommand).resolves({ Tags: EXTERNAL_TAGS });
+      acm.on(DescribeCertificateCommand).resolves({
+        Certificate: {
+          Status: "ISSUED",
+          DomainValidationOptions: [{ DomainName: "x", ResourceRecord: RECORD }],
+        },
+      });
+
+      const result = await ensure("photos.example.com");
+
+      expect(result).toEqual({
+        certificateArn: "arn:wild",
+        issued: true,
+        validationRecord: { name: RECORD.Name, type: "CNAME", value: RECORD.Value },
+      });
+      expect(acm.commandCalls(RequestCertificateCommand)).toHaveLength(0);
+    });
+  });
+
   it("requests a tagged certificate in us-east-1 and returns its validation record", async () => {
     acm.on(ListCertificatesCommand).resolves({ CertificateSummaryList: [] });
     acm.on(RequestCertificateCommand).resolves({ CertificateArn: "arn:new" });
@@ -186,6 +249,8 @@ describe("ensureExternalCertificate", () => {
     });
     const input = acm.commandCalls(RequestCertificateCommand)[0]!.args[0].input;
     expect(input).toMatchObject({ DomainName: "photos.example.com", ValidationMethod: "DNS" });
+    // Apps' own addresses answer on the wildcard name (CLOUD-SETUP-176).
+    expect(input.SubjectAlternativeNames).toEqual(["*.photos.example.com"]);
     expect(input.Tags).toEqual(EXTERNAL_TAGS);
     expect(await acm.commandCalls(RequestCertificateCommand)[0]!.thisValue.config.region()).toBe(
       "us-east-1",
@@ -195,8 +260,18 @@ describe("ensureExternalCertificate", () => {
   it("reuses this deployment's certificate for the domain and reports it issued", async () => {
     acm.on(ListCertificatesCommand).resolves({
       CertificateSummaryList: [
-        { CertificateArn: "arn:other-prefix", DomainName: "photos.example.com", Status: "ISSUED" },
-        { CertificateArn: "arn:mine", DomainName: "photos.example.com", Status: "ISSUED" },
+        {
+          CertificateArn: "arn:other-prefix",
+          DomainName: "photos.example.com",
+          Status: "ISSUED",
+          ...WILDCARD("photos.example.com"),
+        },
+        {
+          CertificateArn: "arn:mine",
+          DomainName: "photos.example.com",
+          Status: "ISSUED",
+          ...WILDCARD("photos.example.com"),
+        },
       ],
     });
     acm
@@ -224,7 +299,12 @@ describe("ensureExternalCertificate", () => {
     // The domain's zone left the account; the stack's certificate remains.
     acm.on(ListCertificatesCommand).resolves({
       CertificateSummaryList: [
-        { CertificateArn: "arn:stack", DomainName: "photos.example.com", Status: "ISSUED" },
+        {
+          CertificateArn: "arn:stack",
+          DomainName: "photos.example.com",
+          Status: "ISSUED",
+          ...WILDCARD("photos.example.com"),
+        },
       ],
     });
     acm.on(ListTagsForCertificateCommand).resolves({ Tags: STACK_TAGS });
@@ -304,8 +384,14 @@ describe("ensureExternalCertificate", () => {
           CertificateArn: "arn:pending",
           DomainName: "photos.example.com",
           Status: "PENDING_VALIDATION",
+          ...WILDCARD("photos.example.com"),
         },
-        { CertificateArn: "arn:issued", DomainName: "photos.example.com", Status: "ISSUED" },
+        {
+          CertificateArn: "arn:issued",
+          DomainName: "photos.example.com",
+          Status: "ISSUED",
+          ...WILDCARD("photos.example.com"),
+        },
       ],
     });
     acm.on(ListTagsForCertificateCommand).resolves({ Tags: EXTERNAL_TAGS });
@@ -331,6 +417,7 @@ describe("ensureExternalCertificate", () => {
           CertificateArn: "arn:pending",
           DomainName: "photos.example.com",
           Status: "PENDING_VALIDATION",
+          ...WILDCARD("photos.example.com"),
         },
       ],
     });
@@ -466,7 +553,13 @@ describe("one certificate listing per install", () => {
     });
 
     expect(found).toEqual([
-      { arn: "arn:mine", domain: "photos.example.com", status: "", external: true },
+      {
+        arn: "arn:mine",
+        domain: "photos.example.com",
+        status: "",
+        external: true,
+        wildcard: false,
+      },
     ]);
     expect(
       acm.commandCalls(ListTagsForCertificateCommand).map((c) => c.args[0].input.CertificateArn),
@@ -477,7 +570,12 @@ describe("one certificate listing per install", () => {
     acm.on(ListCertificatesCommand).resolves({
       CertificateSummaryList: [
         { CertificateArn: "arn:dead", DomainName: "photos.example.com", Status: "FAILED" },
-        { CertificateArn: "arn:old", DomainName: "old.example.com", Status: "ISSUED" },
+        {
+          CertificateArn: "arn:old",
+          DomainName: "old.example.com",
+          Status: "ISSUED",
+          ...WILDCARD("old.example.com"),
+        },
       ],
     });
     acm.on(ListTagsForCertificateCommand).resolves({ Tags: EXTERNAL_TAGS });

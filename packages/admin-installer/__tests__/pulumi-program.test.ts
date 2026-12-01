@@ -84,8 +84,11 @@ function manifestWithHandlers(handlers: Partial<AppComputeHandler>[]): AppManife
   });
 }
 
-async function run(manifest: AppManifest): Promise<Record<string, unknown>> {
-  const outputs = await buildPulumiProgram(manifest, ctx)();
+async function run(
+  manifest: AppManifest,
+  over: Partial<ComputeContext> = {},
+): Promise<Record<string, unknown>> {
+  const outputs = await buildPulumiProgram(manifest, { ...ctx, ...over })();
   // Force resolution of every output so all resource registrations settle.
   for (const value of Object.values(outputs)) {
     if (pulumi.Output.isInstance(value)) {
@@ -489,5 +492,26 @@ describe("lambda wiring", () => {
     const lg = created.find((r) => r.type === "aws:cloudwatch/logGroup:LogGroup");
     expect(lg!.inputs.name).toBe("/aws/lambda/starkeep-app-photos-api");
     expect(lg!.inputs.retentionInDays).toBe(14);
+  });
+});
+
+describe("the app's own address (STA-95)", () => {
+  const keys = () =>
+    created.filter((r) => r.type === "aws:cloudfront/keyvaluestoreKey:KeyvaluestoreKey");
+  const STORE = "arn:aws:cloudfront::111122223333:key-value-store/abc";
+
+  it("writes the edge's entry naming the app's host into the store", async () => {
+    const outputs = await run(manifestWithHandlers([{ auth: "jwt" }]), {
+      ownAddress: { storeArn: STORE, host: "photos.cloud.example.com" },
+    });
+    expect(keys().map((k) => k.inputs)).toEqual([
+      { keyValueStoreArn: STORE, key: "app:photos", value: "photos.cloud.example.com" },
+    ]);
+    expect(outputs.ownAddress).toBe("photos.cloud.example.com");
+  });
+
+  it("holds no entry without an own address, so an update deletes an earlier one", async () => {
+    await run(manifestWithHandlers([{ auth: "jwt" }]));
+    expect(keys()).toEqual([]);
   });
 });
