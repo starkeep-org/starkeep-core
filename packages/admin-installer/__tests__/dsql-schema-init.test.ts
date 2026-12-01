@@ -317,6 +317,21 @@ describe("delegation tables", () => {
   });
 });
 
+describe("sign-in handoffs", () => {
+  it("declares platform.sign_in_handoffs, granted to PUBLIC", async () => {
+    const statements = await init();
+    expect(find(statements, 'create schema if not exists "platform"')).toBeDefined();
+    expect(statements).toContain("GRANT USAGE ON SCHEMA platform TO PUBLIC");
+    const create = find(statements, 'create table if not exists "platform"."sign_in_handoffs"')!;
+    for (const column of ["id", "payload_ciphertext", "created_at_ms", "expires_at_ms"]) {
+      expect(create).toMatch(new RegExp(`"${column}"`));
+    }
+    expect(statements).toContain(
+      "GRANT SELECT, INSERT, UPDATE, DELETE ON platform.sign_in_handoffs TO PUBLIC",
+    );
+  });
+});
+
 describe("shared.app_registry surfaces", () => {
   it("declares web_app and mobile_app, false by default, in CREATE TABLE", async () => {
     const create = find(await init(), 'create table if not exists "shared"."app_registry"')!;
