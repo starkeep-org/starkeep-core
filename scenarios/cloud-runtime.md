@@ -950,7 +950,7 @@ Scenario: [CLOUD-RUN-062] An app gets the same answer to a bearer-token call thr
 
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario Outline: [CLOUD-RUN-078] A member finds nothing on an app's own address but the app's own pages, and nothing on a name that no app owns
   Given the cloud answers on "cloud.example.com", "dice" has its own address, and no app "chess" is installed
   When a member opens "<address>"
@@ -964,11 +964,12 @@ Scenario Outline: [CLOUD-RUN-078] A member finds nothing on an app's own address
     | https://chess.cloud.example.com/apps/chess/  |
 ```
 
+- **Coverage:** `packages/admin-installer/__tests__/edge-router.test.ts` › "on an app's own address (CLOUD-RUN-078) answers 404 for another app's pages, the root, shared files and other platform paths" and "answers 404 on a name that no app owns, and on deeper names" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "an app on its own address finds nothing on the own address but the app's own pages (CLOUD-RUN-078, CLOUD-RUN-079)" (tier-3 AWS, cloud) has not run. A signed `/shared/<link>` row answers CloudFront's 403 from the signature check, which runs before the edge function, so no test asserts a "not found" page for it.
 - **Notes:** An own address serves the app's pages, its build files, its data paths, and the sign-in routes. Public links open on the cloud's main address only.
 
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario: [CLOUD-RUN-079] An app developer gets a hashed build file from the edge cache on the app's own address
   Given a cloud operator installed an app developer's app on its own address, and its page names a script under "_immutable/"
   And the script was loaded once through the app's own address
@@ -976,6 +977,8 @@ Scenario: [CLOUD-RUN-079] An app developer gets a hashed build file from the edg
   Then the answer's "x-cache" header reads "Hit from cloudfront"
   And a request for another app's build file through this app's own address finds nothing
 ```
+
+- **Coverage:** `packages/admin-installer/__tests__/edge-router.test.ts` › "the build-file behaviors (CLOUD-RUN-079) serve an own-address app's files on its own address" and "answer 404 for another app's files on an own address" (unit). No test checks the edge cache's `x-cache` header on an own address.
 
 Behaviors owned elsewhere:
 

@@ -870,13 +870,14 @@ A cloud operator may give a cloud app its own address, such as `dice.cloud.examp
 
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario: [ACCESS-235] A member who opens an app with its own address at the cloud's main address lands on the app's own address
   Given the cloud answers on "cloud.example.com", and "dice" has its own address
   When a member opens "https://cloud.example.com/apps/dice/scores?week=3"
   Then the browser lands on "https://dice.cloud.example.com/apps/dice/scores?week=3"
 ```
 
+- **Coverage:** `packages/admin-installer/__tests__/edge-router.test.ts` › "on the cloud's main address forwards a navigation to an own-address app there, path and query kept (ACCESS-235)" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "an app on its own address forwards a navigation on the main address to the app's own address (ACCESS-235)" (tier-3 AWS, cloud) asserts it on real CloudFront, but the suite has not run.
 - **Notes:** Bookmarks and links that name the main address keep working.
 
 ```gherkin
@@ -900,7 +901,7 @@ Scenario: [ACCESS-236] A member signs in to an app on its own address and return
 
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario: [ACCESS-237] An app developer's page script gets nothing from another app's own address with the member's session
   Given "dice" and an app developer's app each have their own address, and a member is signed in to both
   When the app developer's page script sends a request to "dice"'s own address, with the browser's cookies, for "dice"'s data
@@ -908,6 +909,7 @@ Scenario: [ACCESS-237] An app developer's page script gets nothing from another 
   And the script receives none of "dice"'s data
 ```
 
+- **Coverage:** `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts` › "a request from another site's page (ACCESS-237) is refused when a sibling app's page sends it with the member's cookie" and "passes as a followed link, which writes nothing and whose answer the page cannot read" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "an app on its own address refuses the member's cookie on a request from a sibling app's page (ACCESS-237)" (tier-3 AWS, cloud) asserts the refusal through real CloudFront, but the suite has not run. No test drives a real browser page.
 - **Notes:** A link or a form that takes the member to "dice"'s own address still opens "dice" signed in, because the member then navigates there.
 
 ```gherkin
@@ -922,7 +924,7 @@ Scenario: [ACCESS-238] An app developer's pages cannot read another app's offlin
 
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario: [ACCESS-239] A member's session on an app's own address ignores a cookie that another app's pages planted
   Given "dice" and another app each have their own address, and a member is signed in to "dice"
   And the other app's pages set a cookie for the whole "cloud.example.com" domain under the name of a session cookie
@@ -930,6 +932,8 @@ Scenario: [ACCESS-239] A member's session on an app's own address ignores a cook
   Then "dice" shows the member's own data
   And the planted cookie neither signs the member out nor signs the member in as anyone else
 ```
+
+- **Coverage:** `packages/app-client/__tests__/auth-session.test.ts` › "an app on its own address ignores a plain sk_token on the app's own address, as another app's page could plant it" and "acts as the member, not the planter, when both a planted and a real cookie arrive" (unit); `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts` › "on an app's own address (STA-95) refuses a plain sk_token, which another app's page could plant on the parent domain" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "an app on its own address ignores a plain sk_token on the own address, as a planted cookie would be (ACCESS-239)" (tier-3 AWS, cloud) has not run. The browser's refusal of a planted `__Host-` cookie comes from the spike, not from a test.
 
 ### Guarding an app's own routes (app developer)
 

@@ -1711,7 +1711,7 @@ Scenario: [CLOUD-SETUP-095] A cloud operator sees a domain in the account's Rout
   And the Custom Domain section says "The cloud answers on photos.example.com." and asks the cloud operator to add no record
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts` › "Route53 mode requests the certificate in us-east-1, the only region CloudFront takes", "Route53 mode writes the validation record ACM asks for, in the domain's zone", "Route53 mode points one A alias record at the distribution, and writes no AAAA", and "Route53 mode makes the custom domain canonical and keeps exporting the cloudfront.net name" (unit); `packages/admin-installer/__tests__/custom-domain-plan.test.ts` › "planCustomDomain takes Route53 mode for a zone in the account, canonical in the same run" (unit); `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Route53 mode shows no records to add" (unit, local). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "attaches the first name: certificate issued, one A alias, canonical" (tier-3 AWS, cloud) asserts each clause in real AWS, but the suite was not run at baseline.
+- **Coverage:** `packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts` › "Route53 mode requests the certificate in us-east-1, the only region CloudFront takes", "Route53 mode writes the validation record ACM asks for, in the domain's zone", "Route53 mode points A alias records for the domain and its wildcard name at the distribution, and writes no AAAA", and "Route53 mode makes the custom domain canonical and keeps exporting the cloudfront.net name" (unit); `packages/admin-installer/__tests__/custom-domain-plan.test.ts` › "planCustomDomain takes Route53 mode for a zone in the account, canonical in the same run" (unit); `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Route53 mode shows no records to add" (unit, local). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "attaches the first name: certificate issued, one A alias, canonical" (tier-3 AWS, cloud) asserts each clause in real AWS, but the suite was not run at baseline.
 - **Notes:** The 2026-11-06 custom domain plan named A and AAAA alias records. The later maintainer design notes (custom domain review fixes, 2026-11-06), section "Decisions", drop the AAAA record.
 
 ```gherkin
@@ -1740,7 +1740,7 @@ Scenario: [CLOUD-SETUP-097] A cloud operator setting up a domain hosted elsewher
   And the cloud does not answer on the domain yet
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/custom-domain.test.ts` › "ensureExternalCertificate requests a tagged certificate in us-east-1 and returns its validation record" (unit); `packages/admin-installer/__tests__/custom-domain-plan.test.ts` › "planCustomDomain attaches nothing while the external certificate awaits validation" (unit); `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "external mode, certificate pending shows the validation record and the CNAME together" (unit, local) checks both records. No test checks the section's instruction or the copy buttons.
+- **Coverage:** `packages/admin-installer/__tests__/custom-domain.test.ts` › "ensureExternalCertificate requests a tagged certificate in us-east-1 and returns its validation record" (unit); `packages/admin-installer/__tests__/custom-domain-plan.test.ts` › "planCustomDomain attaches nothing while the external certificate awaits validation" (unit); `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "external mode, certificate pending shows the validation record and the CNAME together" (unit, local) checks the three records, the wildcard CNAME among them. No test checks the section's instruction or the copy buttons.
 
 ```gherkin
 @cloud
@@ -1819,7 +1819,7 @@ Scenario: [CLOUD-SETUP-103] A cloud operator sees an active external domain's CN
   And the section offers "Check now" and "Remove"
 ```
 
-- **Coverage:** `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Remove, for an attached external domain asks to delete the domain's CNAME and keep the validation record" (unit, local) opens the section on an active external domain and finds "Remove". No test checks the section's sentences, the CNAME record, or "Check now".
+- **Coverage:** `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Remove, for an attached external domain asks to delete the domain's CNAME and its wildcard CNAME, and keep the validation record" (unit, local) opens the section on an active external domain and finds "Remove". No test checks the section's sentences, the CNAME record, or "Check now".
 
 ### Using the domain
 
@@ -1903,7 +1903,7 @@ Scenario: [CLOUD-SETUP-145] A member keeps using links and sign-in on the cloudf
 
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario: [CLOUD-SETUP-175] A cloud operator whose Route53 domain went live before own addresses finds the wildcard name added at the next platform update
   Given "photos.example.com" became the cloud's address through the account's Route53 zone before apps could have own addresses
   When the cloud operator updates the platform
@@ -1912,9 +1912,11 @@ Scenario: [CLOUD-SETUP-175] A cloud operator whose Route53 domain went live befo
   And members keep reaching the cloud on "photos.example.com" throughout the update
 ```
 
+- **Coverage:** `packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts` › "Route53 mode requests the certificate in us-east-1, the only region CloudFront takes" and "points A alias records for the domain and its wildcard name at the distribution, and writes no AAAA" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "attaches the first name: certificate issued, one A alias, canonical" (tier-3 AWS, cloud) checks the wildcard record and certificate on a fresh attach, but the suite has not run. No test drives an update of a deployment that predates own addresses.
+
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario: [CLOUD-SETUP-176] A cloud operator with a domain hosted elsewhere finds apps on the shared address until the wildcard name points at the cloud
   Given a domain hosted elsewhere, "photos.example.org", is the cloud's address
   And the DNS provider holds no record for "*.photos.example.org"
@@ -1926,6 +1928,7 @@ Scenario: [CLOUD-SETUP-176] A cloud operator with a domain hosted elsewhere find
   And apps whose address follows the default answer on their own addresses after the next update
 ```
 
+- **Coverage:** `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "external mode, active, before the wildcard name points at the cloud (CLOUD-SETUP-176) shows the wildcard CNAME and says apps get their own addresses once it points at the cloud" and "says the wildcard name points at the cloud once it does" (unit, local); `apps/admin-web/__tests__/custom-domain-route.test.ts` › "POST /check checks the wildcard name through a name under the domain that no app owns" (unit, local); `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts` › "installCloudAppOp with an own address (STA-95) refuses an external domain until the wildcard name points at the cloud (CLOUD-SETUP-176)" and "installs on an external domain once the wildcard name points at the cloud" (unit). No test follows a real external domain.
 - **Notes:** The certificate's one validation record covers the domain and its wildcard name, so the cloud operator adds no second validation record.
 
 ### Changing and removing a domain
@@ -1953,7 +1956,7 @@ Scenario: [CLOUD-SETUP-109] A cloud operator removing an active domain is warned
   And nothing changes until the cloud operator clicks "Remove" in the dialog, while "Keep it" closes the dialog
 ```
 
-- **Coverage:** `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Remove names the Route53 record it deletes and the one it keeps, and removes only once approved" (unit, local) checks the broken-links warning and that nothing changes until "Remove"; "Remove lists the provider's records for an external domain, and breaks no link before it is active" (unit, local) checks that "Keep it" closes the dialog. No test checks the sentence that cloudfront.net links keep working.
+- **Coverage:** `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Remove names the Route53 records it deletes and the one it keeps, and removes only once approved" (unit, local) checks the broken-links warning and that nothing changes until "Remove"; "Remove lists the provider's records for an external domain, and breaks no link before it is active" (unit, local) checks that "Keep it" closes the dialog. No test checks the sentence that cloudfront.net links keep working.
 
 ```gherkin
 @cloud
@@ -1966,7 +1969,7 @@ Scenario: [CLOUD-SETUP-110] A cloud operator who removes a Route53 domain finds 
   And the cloud's address returns to its cloudfront.net name
 ```
 
-- **Coverage:** `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Remove names the Route53 record it deletes and the one it keeps, and removes only once approved" (unit, local); `packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts` › "a kept certificate after a removal drops the alias but keeps the certificate on the distribution", "a kept certificate after a removal keeps the Route53-mode certificate and its validation record, so ACM keeps renewing it", and "a kept certificate after a removal writes no A record, and keeps the cloudfront.net name canonical" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "removes the domain and returns to the cloudfront.net name" (tier-3 AWS, cloud) asserts the AWS side, but the suite was not run at baseline.
+- **Coverage:** `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Remove names the Route53 records it deletes and the one it keeps, and removes only once approved" (unit, local); `packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts` › "a kept certificate after a removal drops the alias but keeps the certificate on the distribution", "a kept certificate after a removal keeps the Route53-mode certificate and its validation record, so ACM keeps renewing it", and "a kept certificate after a removal writes no A record, and keeps the cloudfront.net name canonical" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "removes the domain and returns to the cloudfront.net name" (tier-3 AWS, cloud) asserts the AWS side, but the suite was not run at baseline.
 - **Notes:** The 2026-11-06 design notes planned to delete the certificate on removal. The 2026-11-07 notes reversed that, because ACM holds a certificate for up to an hour after CloudFront releases it.
 
 ```gherkin
@@ -1980,7 +1983,7 @@ Scenario: [CLOUD-SETUP-111] A cloud operator removing an external domain is told
   And the dialog asks the cloud operator to keep the validation record, so the certificate keeps renewing
 ```
 
-- **Coverage:** `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Remove, for an attached external domain asks to delete the domain's CNAME and keep the validation record" (unit, local) checks both records. No test checks the sentence that the update changes no DNS records.
+- **Coverage:** `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Remove, for an attached external domain asks to delete the domain's CNAME and its wildcard CNAME, and keep the validation record" (unit, local) checks both records. No test checks the sentence that the update changes no DNS records.
 
 ```gherkin
 @cloud
