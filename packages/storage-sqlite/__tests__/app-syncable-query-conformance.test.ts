@@ -120,9 +120,12 @@ function makeHarness(): QueryConformanceHarness {
   };
 }
 
+// The browser test project runs this file too, on the WebAssembly build.
+const inBrowser = typeof window !== "undefined";
+
 describe("app-syncable query conformance — SQLite", () => {
   for (const testCase of appSyncableQueryConformance) {
-    it(testCase.name, async () => {
+    it.skipIf(inBrowser && testCase.nodeOnly === true)(testCase.name, async () => {
       await testCase.run(makeHarness());
     });
   }

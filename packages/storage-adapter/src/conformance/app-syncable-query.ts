@@ -234,6 +234,11 @@ async function groups(
 
 export interface QueryConformanceCase {
   readonly name: string;
+  /**
+   * The case changes Node's process state, which has no meaning in a browser.
+   * A suite that runs in a browser skips it.
+   */
+  readonly nodeOnly?: boolean;
   run(harness: QueryConformanceHarness): Promise<void>;
 }
 
@@ -908,6 +913,7 @@ export const appSyncableQueryConformance: readonly QueryConformanceCase[] = [
 
   {
     name: "a timestamp is stored and returned unchanged from a non-UTC process zone",
+    nodeOnly: true,
     async run(h) {
       // The case that would have caught it. Everything persisted is UTC and no
       // column carries a zone, but both drivers parse a naive timestamp by
@@ -917,7 +923,7 @@ export const appSyncableQueryConformance: readonly QueryConformanceCase[] = [
       //
       // The process zone is Node's, so this case is the one place in the
       // portable packages that may touch `process`. A browser has no process
-      // zone to change, so a browser run must skip the case.
+      // zone to change, so the case is `nodeOnly` and a browser run skips it.
       /* eslint-disable no-restricted-globals */
       const previous = process.env.TZ;
       process.env.TZ = "Asia/Tokyo";

@@ -33,3 +33,6 @@ playwright-report/
 
 # Test reports that scripts/scenario-marks.mjs reads
 .scenario-reports/
+
+# Vitest browser mode's failure screenshots
+.vitest/
