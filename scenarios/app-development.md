@@ -437,7 +437,7 @@ Scenario: [APP-DEV-132] An app developer reads and writes rows through the offli
 @intent:confirmed
 Scenario: [APP-DEV-133] An app developer reads records and labels offline, and gets an "available online only" answer for a file's bytes
   Given an app developer's offline-ready app may read images
-  And the member's browser has no network connection
+  And a member's browser has no network connection
   When the app lists the member's images, reads their labels, and asks for one image's bytes
   Then the app receives the images' records and labels from the copy
   And the request for the bytes fails with an answer the app can read as "available online only"
@@ -479,12 +479,12 @@ Scenario: [APP-DEV-136] An app developer shows the member how many changes have 
 ```gherkin
 @cloud
 @intent:confirmed
-Scenario: [APP-DEV-137] An app developer's pages load with no network once the shell service worker has run, and a new build reaches members on a later visit
+Scenario: [APP-DEV-137] An app developer's pages load with no network once the shell service worker has run, and a new build shows on the second online visit
   Given an app developer's app registers the platform's shell service worker
-  And a member opened the app online once
-  When the member reloads the app with no network
+  And the app developer opened the app online once in a browser
+  When the app developer reloads the app with no network
   Then the app's page and its build files load
-  When the cloud operator installs a new build of the app and the member opens the app online twice
+  When the app developer installs a new build of the app in the cloud and opens the app online twice
   Then the second visit shows the new build
 ```
 
