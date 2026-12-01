@@ -44,6 +44,7 @@ import {
   AUTH_CONFIG_ROUTE,
   AUTH_START_ROUTE,
   AUTH_CALLBACK_ROUTE,
+  AUTH_COMPLETE_ROUTE,
   AUTH_SIGN_OUT_ROUTE,
   AUTH_SIGNED_OUT_ROUTE,
   MOBILE_KEYS_ROUTE,
@@ -1086,6 +1087,8 @@ export function buildCloudDataServerProgram(
     for (const [name, path] of [
       ["route-auth-start", AUTH_START_ROUTE],
       ["route-auth-callback", AUTH_CALLBACK_ROUTE],
+      // Where a sign-in to an app on its own address finishes (STA-95).
+      ["route-auth-complete", AUTH_COMPLETE_ROUTE],
       ["route-auth-sign-out", AUTH_SIGN_OUT_ROUTE],
       ["route-auth-signed-out", AUTH_SIGNED_OUT_ROUTE],
     ] as const) {
