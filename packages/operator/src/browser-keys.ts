@@ -11,7 +11,7 @@
  * The delete runs as `<stackPrefix>_installer`, the Postgres role the admin
  * role maps to. The table holds public keys only.
  */
-import { compiler, installerPool, type InstallerPoolOptions } from "./cloud-registry";
+import { compiler, installerPool, type InstallerPoolOptions } from "./installer-db";
 
 /** Postgres's code for a table that does not exist, as before a platform update. */
 const UNDEFINED_TABLE = "42P01";
