@@ -88,7 +88,8 @@
     "build": "tsup",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src/"
+    "lint": "eslint src/",
+    "test:browser": "vitest run --config vitest.browser.config.ts"
   },
   "dependencies": {
     "@aws-sdk/client-ssm": "^3.700.0",
@@ -118,9 +119,12 @@
   },
   "devDependencies": {
     "@hono/node-server": "^1.19.17",
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1",
     "@types/node": "^24.19.2",
+    "@vitest/browser-playwright": "5.0.5",
     "aws-sdk-client-mock": "^4.1.0",
     "hono": "^4.12.30",
+    "playwright": "1.65.0",
     "tsup": "^8.0.0",
     "typescript": "^5.7.0",
     "vitest": "^5.0.5"
