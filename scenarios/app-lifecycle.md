@@ -2917,6 +2917,8 @@ Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address
   And the browser then lands on the same page at the new address, where the app shows the changes
 ```
 
+- **Notes:** After 30 days the old address forwards at once, and changes still waiting there are lost.
+
 ```gherkin
 @cloud
 @intent:confirmed
@@ -2927,6 +2929,8 @@ Scenario: [APP-LIFE-294] A cloud operator on a deployment with a custom domain f
   Then "dice" answers on "dice.cloud.example.com"
   And members who open "dice" at "https://cloud.example.com/apps/dice/" land there
 ```
+
+- **Notes:** Each member signs in to "dice" once more on the new address, as APP-LIFE-292 states for a move.
 
 ```gherkin
 @cloud
