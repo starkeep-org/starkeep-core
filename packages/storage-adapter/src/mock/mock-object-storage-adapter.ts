@@ -82,9 +82,8 @@ export class MockObjectStorageAdapter implements ObjectStorageAdapter {
     const entry = this.store.get(key);
     if (!entry) return null;
     return {
-      // Return a Buffer (extends Uint8Array) so callers using `.toString()`
-      // get a UTF-8 decode rather than the comma-joined byte representation.
-      data: Buffer.from(entry.data),
+      // A copy, so a caller that mutates the bytes cannot change what is stored.
+      data: new Uint8Array(entry.data),
       contentType: entry.contentType,
       metadata: entry.metadata,
       size: entry.data.length,

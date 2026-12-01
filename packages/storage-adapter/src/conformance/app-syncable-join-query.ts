@@ -19,7 +19,12 @@
  * the parser. The parser's own tests cover what the grammar admits.
  */
 
-import { serializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
+import {
+  base64UrlDecode,
+  serializeHLC,
+  utf8Decode,
+  type HLCTimestamp,
+} from "@starkeep/protocol-primitives";
 import type {
   AggregateQuery,
   AppColumnInfo,
@@ -249,7 +254,7 @@ async function pairs(
 
 /** Decode a page token, as `app-syncable-query.ts` does for the same reason. */
 function decodeToken(encoded: string): RowQuery["pageToken"] {
-  return JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as RowQuery["pageToken"];
+  return JSON.parse(utf8Decode(base64UrlDecode(encoded))) as RowQuery["pageToken"];
 }
 
 export interface JoinConformanceCase {
