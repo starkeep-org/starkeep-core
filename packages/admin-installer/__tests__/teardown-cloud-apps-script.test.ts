@@ -52,11 +52,41 @@ describe("teardown-cloud-apps.sh", () => {
     }
   });
 
+  // SITES-034
+  it("removes every public site, and leaves the other deployment's", () => {
+    const { status, output, account } = run([]);
+    expect(status, output).toBe(0);
+    expect(account.objects).toEqual(live.objects);
+  });
+
+  // SITES-034: the app's role went with an earlier teardown, its site did not.
+  it("removes a public site that outlived its app", () => {
+    const account = mergeAccounts(live, target);
+    account.roles = account.roles.filter((r) => r.RoleName !== "sktest-app-photos-role");
+    account.lambdas = account.lambdas.filter((n) => n !== "sktest-app-photos-web");
+    account.logGroups = account.logGroups.filter((g) => g !== "/aws/lambda/sktest-app-photos-web");
+    const { status, output, account: after } = run([], account);
+    expect(status, output).toBe(0);
+    expect(output).not.toContain("Nothing to do.");
+    expect(after.objects).toEqual(live.objects);
+  });
+
+  it("has nothing to do when no app and no file is left", () => {
+    const account = mergeAccounts(live);
+    account.buckets.push("sktest-app-assets-123456789012-us-east-2");
+    const { status, output } = run([], account);
+    expect(status, output).toBe(0);
+    expect(output).toContain("Nothing to do.");
+  });
+
   it("lists the apps on --dry-run and deletes nothing", () => {
     const before = mergeAccounts(live, target);
     const { status, output, calls, account } = run(["--dry-run"], before);
     expect(status, output).toBe(0);
     expect(output).toContain("sktest-app-photos-web");
+    expect(output).toContain(
+      "every file in sktest-app-assets-123456789012-us-east-2, including every public site",
+    );
     expect(output).toContain("Dry run of App teardown: nothing was deleted.");
     expect(calls.filter((c) => !isReadCall(c))).toEqual([]);
     expect(account).toEqual(before);

@@ -171,7 +171,7 @@ Starkeep Photos is the flagship Starkeep app, with a web app and an Android app.
 
 The scripts in `scripts/` remove what Starkeep created in the cloud. Each script removes the layers above it first:
 
-- `scripts/teardown-cloud-apps.sh` removes every cloud app.
+- `scripts/teardown-cloud-apps.sh` removes every cloud app and every public site.
 - **DANGER** `scripts/teardown-cloud-data-server.sh` removes the cloud apps, then the Starkeep S3 bucket, the DSQL database, the cloud data server and cloud Drive. **The script deletes all your data from the cloud.** Local copies stay.
 - **DANGER** `scripts/teardown-bootstrap.sh` removes everything above, then the bootstrap stack and the resources outside CloudFormation: the state bucket, the stored passphrase and the Cognito resources. **The script removes Starkeep from the cloud completely.**
 
