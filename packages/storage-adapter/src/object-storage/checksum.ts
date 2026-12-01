@@ -10,6 +10,8 @@
  * mysteriously rejected" class of bug, so neither form is ever built inline.
  */
 
+import { base64Decode, base64Encode, bytesToHex, hexToBytes } from "@starkeep/protocol-primitives";
+
 const HEX_SHA256 = /^[a-f0-9]{64}$/;
 
 /**
@@ -24,7 +26,7 @@ export function sha256HexToBase64(hex: string): string {
       `sha256HexToBase64: expected a 64-character lowercase hex sha256, got ${JSON.stringify(hex)}`,
     );
   }
-  return Buffer.from(hex, "hex").toString("base64");
+  return base64Encode(hexToBytes(hex));
 }
 
 /**
@@ -36,12 +38,12 @@ export function sha256HexToBase64(hex: string): string {
  */
 export function sha256Base64ToHex(base64: string): string | null {
   if (base64.includes("-")) return null;
-  let buf: Buffer;
+  let bytes: Uint8Array;
   try {
-    buf = Buffer.from(base64, "base64");
+    bytes = base64Decode(base64);
   } catch {
     return null;
   }
-  if (buf.length !== 32) return null;
-  return buf.toString("hex");
+  if (bytes.length !== 32) return null;
+  return bytesToHex(bytes);
 }

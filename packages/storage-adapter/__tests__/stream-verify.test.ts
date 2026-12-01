@@ -30,14 +30,14 @@ function chunked(data: Buffer, chunkSize: number): ReadableStream<Uint8Array> {
 describe("verifyingStream", () => {
   it("passes the bytes through unchanged", async () => {
     const out = await collectStream(verifyingStream(chunked(bytes, 7), { key: "k" }));
-    expect(out.equals(bytes)).toBe(true);
+    expect(Buffer.from(out).equals(bytes)).toBe(true);
   });
 
   it("accepts a stream that hashes to the expectation", async () => {
     const out = await collectStream(
       verifyingStream(chunked(bytes, 7), { key: "k", expectedSha256Hex: hex }),
     );
-    expect(out.equals(bytes)).toBe(true);
+    expect(Buffer.from(out).equals(bytes)).toBe(true);
   });
 
   // The mismatch must surface as a *stream error*, not as a value returned
@@ -99,7 +99,7 @@ describe("verifyingStream", () => {
 
 describe("streamFromBytes / collectStream", () => {
   it("round-trips", async () => {
-    expect((await collectStream(streamFromBytes(bytes))).equals(bytes)).toBe(true);
+    expect(Buffer.from(await collectStream(streamFromBytes(bytes))).equals(bytes)).toBe(true);
   });
 
   it("handles an empty payload", async () => {

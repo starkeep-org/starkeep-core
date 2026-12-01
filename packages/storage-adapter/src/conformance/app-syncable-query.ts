@@ -35,7 +35,12 @@
  * graph.
  */
 
-import { serializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
+import {
+  base64UrlDecode,
+  serializeHLC,
+  utf8Decode,
+  type HLCTimestamp,
+} from "@starkeep/protocol-primitives";
 import type { AppColumnInfo, ParsedQueryResult, RowQuery } from "../database/app-query-types.js";
 import type { BuildOptions } from "../database/app-query.js";
 import type { KeyedRowEntry } from "../database/app-syncable-rows.js";
@@ -909,6 +914,11 @@ export const appSyncableQueryConformance: readonly QueryConformanceCase[] = [
       // handing it to `new Date(...)`, which reads it in the *process* zone —
       // so one stored value came back as a different instant depending on where
       // the process ran. Lambda is UTC, which is precisely why nothing noticed.
+      //
+      // The process zone is Node's, so this case is the one place in the
+      // portable packages that may touch `process`. A browser has no process
+      // zone to change, so a browser run must skip the case.
+      /* eslint-disable no-restricted-globals */
       const previous = process.env.TZ;
       process.env.TZ = "Asia/Tokyo";
       try {
@@ -922,6 +932,7 @@ export const appSyncableQueryConformance: readonly QueryConformanceCase[] = [
         if (previous === undefined) delete process.env.TZ;
         else process.env.TZ = previous;
       }
+      /* eslint-enable no-restricted-globals */
     },
   },
 ];
@@ -935,5 +946,5 @@ export const appSyncableQueryConformance: readonly QueryConformanceCase[] = [
  * sits below it.
  */
 function decodeToken(encoded: string): RowQuery["pageToken"] {
-  return JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as RowQuery["pageToken"];
+  return JSON.parse(utf8Decode(base64UrlDecode(encoded))) as RowQuery["pageToken"];
 }

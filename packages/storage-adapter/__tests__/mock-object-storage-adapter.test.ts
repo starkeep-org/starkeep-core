@@ -28,7 +28,7 @@ describe("MockObjectStorageAdapter", () => {
 
       const result = await adapter.get("test-key");
       expect(result).not.toBeNull();
-      expect(result!.data.toString()).toBe("hello world");
+      expect(new TextDecoder().decode(result!.data)).toBe("hello world");
       expect(result!.contentType).toBe("text/plain");
       expect(result!.size).toBe(11);
     });

@@ -145,15 +145,23 @@ export function verifyingStream(
 }
 
 /** Collect a stream into one buffer. Only for callers that genuinely need the bytes in hand. */
-export async function collectStream(stream: ReadableStream<Uint8Array>): Promise<Buffer> {
-  const chunks: Buffer[] = [];
+export async function collectStream(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  let length = 0;
   const reader = stream.getReader();
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(Buffer.from(value));
+    chunks.push(value);
+    length += value.length;
   }
-  return Buffer.concat(chunks);
+  const out = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
 }
 
 /** A one-shot stream over bytes already in memory. */

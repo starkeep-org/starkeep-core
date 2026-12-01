@@ -17,6 +17,8 @@
  * role; the cloud data server accepts it alone on its device-token branch.
  */
 
+import { base64UrlDecode, utf8Decode } from "../encoding/index.js";
+
 export interface AuthTokens {
   readonly accessToken: string;
   readonly idToken: string;
@@ -301,15 +303,15 @@ export const DATA_GROUP = "starkeep-users";
  * cloud checks the signature on every request. A device re-checking it would be
  * proving something to itself.
  *
- * Base64url is decoded by hand because `atob` is not something to bet a sign-in
- * on across Hermes versions, and the alternative is a dependency.
+ * Base64url is decoded by the portable helpers because `atob` is not something
+ * to bet a sign-in on across Hermes versions, and the alternative is a dependency.
  */
 export function idTokenClaims(idToken: string): IdTokenClaims {
   const none: IdTokenClaims = { sub: null, email: null, exp: null, groups: [] };
   try {
     const payload = idToken.split(".")[1];
     if (!payload) return none;
-    const claims = JSON.parse(decodeBase64Url(payload)) as Record<string, unknown>;
+    const claims = JSON.parse(utf8Decode(base64UrlDecode(payload))) as Record<string, unknown>;
     return {
       sub: typeof claims["sub"] === "string" && claims["sub"] ? claims["sub"] : null,
       email: typeof claims["email"] === "string" ? claims["email"] : null,
@@ -321,25 +323,4 @@ export function idTokenClaims(idToken: string): IdTokenClaims {
   } catch {
     return none;
   }
-}
-
-const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-function decodeBase64Url(input: string): string {
-  const normalized = input.replace(/-/g, "+").replace(/_/g, "/");
-  const bytes: number[] = [];
-  let buffer = 0;
-  let bits = 0;
-  for (const char of normalized) {
-    if (char === "=") break;
-    const value = BASE64_ALPHABET.indexOf(char);
-    if (value < 0) throw new Error("not base64url");
-    buffer = ((buffer << 6) | value) & 0xffff;
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      bytes.push((buffer >> bits) & 0xff);
-    }
-  }
-  return new TextDecoder().decode(new Uint8Array(bytes));
 }
