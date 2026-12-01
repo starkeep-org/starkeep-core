@@ -1855,12 +1855,12 @@ Scenario Outline: [ACCESS-242] An app developer gets no sync from a browser key 
   And no row or record changes on either side
 
   Examples:
-    | problem                                              | answer            |
-    | is used with no live session for the app             | not authenticated |
-    | is used with another member's session                | not authenticated |
-    | another app registered                               | forbidden         |
-    | signs a body other than the one sent                 | not authenticated |
-    | is used on another app's channel                     | forbidden         |
+    | problem                                  | answer            |
+    | is used with no live session for the app | not authenticated |
+    | is used with another member's session    | not authenticated |
+    | another app registered                   | forbidden         |
+    | signs a body other than the one sent     | not authenticated |
+    | is used on another app's channel         | forbidden         |
 ```
 
 - **Notes:** An app's server that holds a member's session for that app cannot sync another app's data, because the other app's key lives only in the other app's browser storage.
