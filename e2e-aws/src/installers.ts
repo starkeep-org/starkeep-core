@@ -95,7 +95,8 @@ export async function runInstallCli(
     | "cli-install-drive"
     | "cli-install-app"
     | "cli-uninstall-app"
-    | "cli-delete-app-data",
+    | "cli-delete-app-data"
+    | "cli-set-app-address",
   args: string[],
   paths: RunPaths,
   session: AdminSession,

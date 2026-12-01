@@ -390,7 +390,8 @@ function appLine(app: CloudApp): string {
       : []),
     ...(behind ? ["behind the folder"] : []),
   ];
-  return `${commit}${notes.length > 0 ? `; ${notes.join(", ")}` : ", current"}`;
+  const address = app.ownAddress ? `; on its own address, ${app.ownAddress}` : "";
+  return `${commit}${notes.length > 0 ? `; ${notes.join(", ")}` : ", current"}${address}`;
 }
 
 export interface CloudState {
@@ -424,7 +425,8 @@ export const cloudStatusCommand: Command = {
   details:
     "Shows the bootstrap stack against this checkout's template (with this terminal's AWS\n" +
     "credentials, when it has them for the account), the commit the cloud data server and each\n" +
-    "cloud app were deployed from, and whether a redeploy would add or remove commits.",
+    "cloud app were deployed from, whether a redeploy would add or remove commits, and each\n" +
+    "app's own address when it has one.",
   async run(io) {
     if (!cloudInstalled()) {
       throw new CliError("This computer has no cloud. Run `starkeep setup --cloud` first.");
@@ -451,6 +453,7 @@ export const cloudStatusCommand: Command = {
             sourceDirty: a.sourceDirty,
             behind: a.behind,
             codeBehind: a.codeBehind,
+            ownAddress: a.ownAddress,
             line: appLine(a),
           })),
         },

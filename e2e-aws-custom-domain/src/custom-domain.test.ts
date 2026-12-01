@@ -371,7 +371,9 @@ const EDGE_STEADY = 10;
       // Drive first: the broker reads the app registry and the OAuth metadata
       // as Drive, so a stack no journey run kept warm needs it too.
       await runInstallCli("cli-install-drive", [], paths, session);
-      await runInstallCli("cli-install-app", [probeApp.appId], paths, session);
+      // On the shared address, which the sessions below sign in on. The
+      // app's own address comes in step 5 (APP-LIFE-291's --shared-address).
+      await runInstallCli("cli-install-app", [probeApp.appId, "--shared-address"], paths, session);
     });
 
     // ---- 4. Sessions on both hosts ------------------------------------------
@@ -560,10 +562,11 @@ const EDGE_STEADY = 10;
         });
       }
 
-      it("puts the probe app on its own address", async () => {
+      it("moves the probe app to its own address, the default on a custom domain (APP-LIFE-288, APP-LIFE-292)", async () => {
+        // Back to the default, which is the own address here. Nothing deploys.
         const output = await runInstallCli(
-          "cli-install-app",
-          [probeApp.appId, "--own-address"],
+          "cli-set-app-address",
+          [probeApp.appId, "default"],
           paths,
           session,
         );
@@ -731,15 +734,28 @@ const EDGE_STEADY = 10;
         }
       });
 
-      it("returns the probe app to the shared address", async () => {
-        await runInstallCli("cli-install-app", [probeApp.appId], paths, session);
+      it("returns the probe app to the shared address, and the old address forwards a bookmark (APP-LIFE-292)", async () => {
+        await runInstallCli("cli-set-app-address", [probeApp.appId, "shared"], paths, session);
+        const bookmark = `${page}/scores?week=3`;
         await fetchEventually(
-          `https://${own()}${page}/`,
-          undefined,
-          (r) => r.status === 404,
+          `https://${own()}${bookmark}`,
+          {
+            redirect: "manual",
+            headers: {
+              "sec-fetch-site": "none",
+              "sec-fetch-mode": "navigate",
+              "sec-fetch-dest": "document",
+            },
+          },
+          (r) => r.status === 301 && r.headers.get("location") === `https://${FIRST}${bookmark}`,
           60,
           EDGE_STEADY,
         );
+        // Anything but a navigation to the app's pages finds nothing there.
+        const data = await browserFetch(`https://${own()}${gated}`, {
+          cookie: `__Host-sk_token=${idToken}`,
+        });
+        expect(data.status).toBe(404);
         // The main address stops forwarding once every edge location reads
         // the deleted entry.
         const res = await fetchEventually(
@@ -759,6 +775,17 @@ const EDGE_STEADY = 10;
         );
         expect(res.status).not.toBe(301);
       });
+
+      it("puts the probe app back on the default, so a domain change moves it (APP-LIFE-295)", async () => {
+        await runInstallCli("cli-set-app-address", [probeApp.appId, "default"], paths, session);
+        await fetchEventually(
+          `https://${own()}${gated}`,
+          { headers: { cookie: `__Host-sk_token=${idToken}` } },
+          (r) => r.status !== 404 && r.status !== 403,
+          60,
+          EDGE_STEADY,
+        );
+      });
     });
 
     // ---- 6. Change ----------------------------------------------------------
@@ -770,6 +797,17 @@ const EDGE_STEADY = 10;
       await expectGone(FIRST);
     });
 
+    it("moves the probe app, which follows the default, to its own address under the second name (APP-LIFE-295)", async () => {
+      const { idToken } = await cloudAppTokens(config, admin.email, admin.password);
+      await fetchEventually(
+        `https://${probeApp.appId}.${SECOND}/apps/${probeApp.appId}/own-address-check`,
+        { headers: { cookie: `__Host-sk_token=${idToken}` } },
+        (r) => r.status !== 404 && r.status !== 403,
+        60,
+        EDGE_STEADY,
+      );
+    });
+
     // ---- 7. Removal ---------------------------------------------------------
 
     it("removes the domain and returns to the cloudfront.net name", async () => {
@@ -778,6 +816,22 @@ const EDGE_STEADY = 10;
       expect(config.customDomainStatus).toBeUndefined();
       expect(config.publicBaseUrl).toBe(`https://${config.cloudfrontDomain}`);
       await expectKept(SECOND);
+      // The probe app followed the default back to the shared address, so
+      // the cloudfront.net name serves its pages instead of forwarding them.
+      await fetchEventually(
+        `https://${config.cloudfrontDomain}/apps/${probeApp.appId}/`,
+        {
+          redirect: "manual",
+          headers: {
+            "sec-fetch-site": "none",
+            "sec-fetch-mode": "navigate",
+            "sec-fetch-dest": "document",
+          },
+        },
+        (r) => r.status !== 301 && r.status < 500,
+        60,
+        EDGE_STEADY,
+      );
     });
 
     // ---- 8. Teardown with a domain attached ---------------------------------
