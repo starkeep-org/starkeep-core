@@ -89,6 +89,9 @@ function event(cookie?: string, headerName = "cookie", origin: string | null = O
     headers: {
       ...(cookie === undefined ? {} : { [headerName]: cookie }),
       ...(origin === null ? {} : { "x-starkeep-origin": origin }),
+      // The edge sets this on every request, from a viewer that sent no
+      // fetch metadata here.
+      "x-starkeep-fetch-context": "- - GET",
     },
   };
 }
@@ -296,9 +299,10 @@ function browserEvent(
     requestContext?: { http: { method: string } };
   };
   if (opts.hostMode) e.headers["x-starkeep-host-mode"] = opts.hostMode;
-  if (opts.site) e.headers["sec-fetch-site"] = opts.site;
-  if (opts.mode) e.headers["sec-fetch-mode"] = opts.mode;
-  e.requestContext = { http: { method: opts.method ?? "GET" } };
+  const method = opts.method ?? "GET";
+  // The edge's copy, which the authorizer decides from.
+  e.headers["x-starkeep-fetch-context"] = `${opts.site ?? "-"} ${opts.mode ?? "-"} ${method}`;
+  e.requestContext = { http: { method } };
   return e;
 }
 
@@ -322,6 +326,35 @@ describe("on an app's own address (STA-95)", () => {
 });
 
 describe("a request from another site's page (ACCESS-237)", () => {
+  it("decides from the edge's copy of the fetch metadata, not the viewer's headers", async () => {
+    const token = await signJwt(key, claims());
+    const followed = browserEvent(`__Host-sk_token=${token}`, {
+      hostMode: "own",
+      site: "same-site",
+      mode: "navigate",
+    });
+    // The viewer's own headers, as they reached the gateway: no mode.
+    followed.headers["sec-fetch-site"] = "same-site";
+    expect((await handler(followed)).isAuthorized).toBe(true);
+    const fromSibling = browserEvent(`__Host-sk_token=${token}`, {
+      hostMode: "own",
+      site: "same-site",
+      mode: "cors",
+    });
+    fromSibling.headers["sec-fetch-mode"] = "navigate";
+    expect((await handler(fromSibling)).isAuthorized).toBe(false);
+  });
+
+  it("refuses a missing or malformed fetch context", async () => {
+    const token = await signJwt(key, claims());
+    for (const value of [undefined, "", "same-origin", "a b c d"]) {
+      const e = browserEvent(`__Host-sk_token=${token}`, { hostMode: "own" });
+      if (value === undefined) delete e.headers["x-starkeep-fetch-context"];
+      else e.headers["x-starkeep-fetch-context"] = value;
+      expect((await handler(e)).isAuthorized, String(value)).toBe(false);
+    }
+  });
+
   it("is refused when a sibling app's page sends it with the member's cookie", async () => {
     const token = await signJwt(key, claims());
     for (const [site, mode, method] of [

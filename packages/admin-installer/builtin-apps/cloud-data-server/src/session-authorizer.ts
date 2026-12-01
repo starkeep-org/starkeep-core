@@ -26,7 +26,8 @@
  *
  * The gateway caches the decision per identity source set, so the program
  * lists the host-mode header and the edge's copy of the `Sec-Fetch-*` headers
- * (`x-starkeep-fetch-context`) beside the cookie. See edge-functions.ts in the
+ * (`x-starkeep-fetch-context`) beside the cookie, and the authorizer decides
+ * from that copy alone. See edge-functions.ts in the
  * admin-installer.
  *
  * It never throws. An authorizer that throws is a 500, and on the auth path a
@@ -61,6 +62,27 @@ export function fromAnotherSite(
   if (site !== "same-site" && site !== "cross-site") return false;
   const m = (method ?? "").toUpperCase();
   return !(mode === "navigate" && (m === "GET" || m === "HEAD"));
+}
+
+/**
+ * The edge's copy of the viewer's fetch metadata: `<site> <mode> <METHOD>`,
+ * with `-` for a header the viewer did not send. MUST match the router
+ * function in the admin-installer's edge-functions.ts. Null when the header is
+ * missing or malformed, which only a request that skipped the edge sends.
+ */
+export const FETCH_CONTEXT_HEADER = "x-starkeep-fetch-context";
+
+export function fetchContextOf(
+  value: string | undefined,
+): { site: string | undefined; mode: string | undefined; method: string } | null {
+  const parts = value?.split(" ");
+  if (!parts || parts.length !== 3 || !parts[2]) return null;
+  const [site, mode, method] = parts as [string, string, string];
+  return {
+    site: site === "-" ? undefined : site,
+    mode: mode === "-" ? undefined : mode,
+    method,
+  };
 }
 
 interface SimpleResponse {
@@ -105,13 +127,12 @@ export async function handler(event: AuthorizerEvent): Promise<SimpleResponse> {
     const tokenName = tokenCookieName(hostModeOf(headers[HOST_MODE_HEADER]));
     const token = readCookie(headers["cookie"] ?? headers["Cookie"], tokenName);
     if (!token) return DENY;
-    if (
-      fromAnotherSite(
-        headers["sec-fetch-site"],
-        headers["sec-fetch-mode"],
-        event.requestContext?.http?.method,
-      )
-    ) {
+    // From the edge's copy, not the viewer's own headers: the copy is what
+    // the gateway caches the decision on, and in a tier-3 run the viewer's
+    // `Sec-Fetch-Mode` did not reach the authorizer, which then refused every
+    // followed link from a sibling app.
+    const context = fetchContextOf(headers[FETCH_CONTEXT_HEADER]);
+    if (!context || fromAnotherSite(context.site, context.mode, context.method)) {
       return DENY;
     }
 
