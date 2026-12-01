@@ -24,6 +24,7 @@ type RegistryDb = Record<string, Record<string, unknown>>;
 import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import type { AppManifest } from "@starkeep/admin-manifest";
 import type { SourceCommit } from "./deployed-source";
+import type { AddressChoice } from "./own-address-sync";
 import { createDsqlPool } from "./dsql-pool";
 import { installerPgUser } from "./dsql-schema-init";
 import { isRetryableDsqlConflict, isTransientConnectionError } from "./retry-on-access-denied";
@@ -62,6 +63,16 @@ export interface InstalledApp {
   webApp: boolean;
   /** Whether the mobile app is installed; the broker admits its keys only then. */
   mobileApp: boolean;
+  /** The cloud operator's address choice, or null for the deployment's default. */
+  addressChoice: AddressChoice | null;
+  /** The own address the web app answers on, or null on the shared address. */
+  ownAddress: string | null;
+}
+
+/** An app's address as the registry records it (`own-address-sync.ts`). */
+export interface RecordedAddress {
+  choice: AddressChoice | null;
+  ownAddress: string | null;
 }
 
 export interface Registry {
@@ -114,6 +125,16 @@ export interface Registry {
   deleteAppRegistryEntry(appId: string): Promise<void>;
   listInstalledApps(): Promise<InstalledApp[]>;
   /**
+   * The app's recorded address, or null when the app has no row. A cluster
+   * whose schema predates the address columns reads as the default choice on
+   * the shared address.
+   */
+  recordedAddress(appId: string): Promise<RecordedAddress | null>;
+  /** Store the cloud operator's address choice; null returns to the default. */
+  recordAddressChoice(appId: string, choice: AddressChoice | null): Promise<void>;
+  /** Store the own address the app answers on now; null for the shared address. */
+  recordOwnAddress(appId: string, ownAddress: string | null): Promise<void>;
+  /**
    * The manifest the app was last installed with, or null when the app has no
    * row or its row predates the stored manifest.
    */
@@ -164,6 +185,10 @@ export class RetainedDataTableMissingError extends Error {
     );
     this.name = "RetainedDataTableMissingError";
   }
+}
+
+function addressChoiceOf(value: string | null | undefined): AddressChoice | null {
+  return value === "own" || value === "shared" ? value : null;
 }
 
 export function createDsqlRegistry(opts: RegistryOptions): Registry {
@@ -385,17 +410,10 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
 
     async listInstalledApps() {
       return await withRetry(async (k) => {
+        // Every column, so a cluster whose schema predates a column still lists.
         const rows = (await k
           .selectFrom("shared.app_registry")
-          .select([
-            "app_id",
-            "version",
-            "name",
-            "installed_at",
-            "updated_at",
-            "web_app",
-            "mobile_app",
-          ])
+          .selectAll()
           .orderBy("installed_at", "asc")
           .execute()) as unknown as Array<{
           app_id: string;
@@ -405,6 +423,8 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
           updated_at: Date | string;
           web_app: boolean | null;
           mobile_app: boolean | null;
+          address_choice?: string | null;
+          own_address?: string | null;
         }>;
         return rows.map((r) => ({
           appId: r.app_id,
@@ -415,7 +435,43 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
           updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : r.updated_at,
           webApp: r.web_app === true,
           mobileApp: r.mobile_app === true,
+          addressChoice: addressChoiceOf(r.address_choice),
+          ownAddress: r.own_address ?? null,
         }));
+      });
+    },
+
+    async recordedAddress(appId) {
+      return await withRetry(async (k) => {
+        const row = (await k
+          .selectFrom("shared.app_registry")
+          .selectAll()
+          .where("app_id", "=", appId)
+          .executeTakeFirst()) as
+          | { address_choice?: string | null; own_address?: string | null }
+          | undefined;
+        if (!row) return null;
+        return { choice: addressChoiceOf(row.address_choice), ownAddress: row.own_address ?? null };
+      });
+    },
+
+    async recordAddressChoice(appId, choice) {
+      await withRetry(async (k) => {
+        await k
+          .updateTable("shared.app_registry")
+          .set({ address_choice: choice, updated_at: sql`now()` })
+          .where("app_id", "=", appId)
+          .execute();
+      });
+    },
+
+    async recordOwnAddress(appId, ownAddress) {
+      await withRetry(async (k) => {
+        await k
+          .updateTable("shared.app_registry")
+          .set({ own_address: ownAddress, updated_at: sql`now()` })
+          .where("app_id", "=", appId)
+          .execute();
       });
     },
 

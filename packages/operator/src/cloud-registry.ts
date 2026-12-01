@@ -79,6 +79,9 @@ export interface RegistryDbRow {
   /** Absent on a cluster whose schema predates the source columns. */
   source_commit?: string | null;
   source_dirty?: boolean | null;
+  /** Absent on a cluster whose schema predates the address columns (STA-95). */
+  address_choice?: string | null;
+  own_address?: string | null;
 }
 
 function parseManifest(text: string | null): Record<string, unknown> | null {
@@ -115,6 +118,13 @@ export function registryApp(r: RegistryDbRow) {
     sourceCommit: r.source_commit ?? null,
     /** Whether that folder had uncommitted changes. */
     sourceDirty: r.source_dirty === true,
+    /** The cloud operator's address choice, or null for the deployment's default. */
+    addressChoice:
+      r.address_choice === "own" || r.address_choice === "shared"
+        ? (r.address_choice as "own" | "shared")
+        : null,
+    /** The own address the web app answers on, or null on the shared address. */
+    ownAddress: r.own_address ?? null,
   };
 }
 

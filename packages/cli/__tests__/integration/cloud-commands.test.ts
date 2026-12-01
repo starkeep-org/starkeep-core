@@ -192,6 +192,46 @@ describe("install with a cloud target", () => {
   });
 });
 
+describe("a cloud app's address (APP-LIFE-291, APP-LIFE-292)", () => {
+  it.each([
+    [[], undefined],
+    [["--own-address"], "own"],
+    [["--shared-address"], "shared"],
+  ])("passes %s to the cloud install", async (flags, address) => {
+    const run = await quietly(["install", "notes", "--cloud", "--yes", ...flags]);
+    expect(run.code, run.err).toBe(0);
+    expect(cloud.runs[0]!.input.address).toBe(address);
+  });
+
+  it("refuses both flags, and either flag without a cloud target, before any deploy", async () => {
+    for (const args of [
+      ["install", "notes", "--cloud", "--yes", "--own-address", "--shared-address"],
+      ["install", "notes", "--local", "--yes", "--own-address"],
+      ["update", "dice", "--local", "--shared-address"],
+      ["update", "--apps", "--cloud", "--own-address"],
+    ]) {
+      const run = await quietly(args);
+      expect(run.code, args.join(" ")).toBe(2);
+    }
+    expect(cloud.runs).toHaveLength(0);
+  });
+
+  it("moves a named app after its update", async () => {
+    cloud.apps = [cloudRow("dice")];
+    const run = await quietly(["update", "dice", "--cloud", "--own-address", "--json"]);
+    expect(run.code, run.err).toBe(0);
+    expect(cloud.runs).toEqual([
+      expect.objectContaining({
+        name: "set-cloud-app-address",
+        input: { appId: "dice", address: "own" },
+        lock: "app-dice",
+        command: "starkeep update dice --cloud --own-address",
+      }),
+    ]);
+    expect(result(run.out).data).toMatchObject({ moved: ["dice"] });
+  });
+});
+
 describe("the list's cloud column", () => {
   it("shows each app's surfaces and which are behind, with a row for a cloud-only app (APP-LIFE-252)", async () => {
     cloud.apps = [

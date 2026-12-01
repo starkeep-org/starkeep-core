@@ -43,11 +43,15 @@ import {
 import type { Emit } from "./events";
 import { OperationError } from "./errors";
 import { runCommand } from "./steps";
-import { createDsqlRegistry } from "../registry";
+import { createDsqlRegistry, type RecordedAddress } from "../registry";
 import type { SourceCommit } from "../deployed-source";
 import { assertNotBackward, comparisonNote, compareWithDeployed } from "./deploy-guard";
-import { domainPointsAt, ownAddressDomain } from "../custom-domain";
-import { ownAddressOf } from "../builtin-programs/edge-functions";
+import {
+  effectiveOwnAddress,
+  servableOwnAddress,
+  type AddressChoice,
+  type AddressDeployment,
+} from "../own-address-sync";
 
 export interface InstallCloudAppInput {
   appId: string;
@@ -72,12 +76,13 @@ export interface InstallCloudAppInput {
    */
   heldCommits?: string[];
   /**
-   * Put the web app on its own address, `<appId>.<domain>` (STA-95). The
-   * deployment's custom domain must be active with its wildcard name, and in
-   * external mode the wildcard name must point at the cloud. Omitted, the app
-   * answers on the shared address, and an earlier own address goes.
+   * The web app's address (STA-95): `own` for `<appId>.<domain>`, `shared`
+   * for the cloud's shared address. `own` needs an active custom domain with
+   * its wildcard name, and in external mode a wildcard name that points at
+   * the cloud. Omitted, a reinstall keeps the recorded choice, and a first
+   * install follows the deployment's default (`own-address-sync.ts`).
    */
-  ownAddress?: boolean;
+  address?: AddressChoice;
 }
 
 export interface InstallCloudAppResult {
@@ -85,13 +90,26 @@ export interface InstallCloudAppResult {
   surfaces: AppSurface[];
   /** Where the web app answers, when the install added one. */
   url?: string;
+  /** The own address the web app answers on, when it has one. */
+  ownAddress?: string;
+}
+
+/** What the deployment can serve, as `own-address-sync.ts` needs it. */
+export function addressDeployment(
+  ctx: OperationContext,
+  config: InstallerFileConfig,
+): AddressDeployment {
+  return {
+    ...(config.customDomainStatus ? { customDomainStatus: config.customDomainStatus } : {}),
+    ...(ctx.overrides?.domainPointsAt ? { pointsAt: ctx.overrides.domainPointsAt } : {}),
+  };
 }
 
 /**
  * The app's own address, or a REFUSED error saying why the deployment cannot
  * serve one yet. Checked before anything deploys.
  */
-async function requireOwnAddress(
+export async function requireOwnAddress(
   ctx: OperationContext,
   config: InstallerFileConfig,
   appId: string,
@@ -106,27 +124,9 @@ async function requireOwnAddress(
       "This cloud data server predates own addresses. Update the cloud first.",
     );
   }
-  const status = config.customDomainStatus;
-  const domain = ownAddressDomain(status);
-  if (!domain || !status) {
-    throw new OperationError(
-      "REFUSED",
-      "Own addresses need a custom domain whose certificate covers its wildcard name. " +
-        "Set up a custom domain, or update the cloud once its new certificate is issued.",
-    );
-  }
-  const host = ownAddressOf(appId, domain);
-  if (status.mode === "external") {
-    const pointsAt = ctx.overrides?.domainPointsAt ?? domainPointsAt;
-    if (!(await pointsAt(host, status.aliasTarget))) {
-      throw new OperationError(
-        "REFUSED",
-        `${host} does not point at the cloud. Add a CNAME from *.${domain} to ` +
-          `${status.aliasTarget} at your DNS provider, then install again.`,
-      );
-    }
-  }
-  return host;
+  const servable = await servableOwnAddress(appId, addressDeployment(ctx, config));
+  if ("refusal" in servable) throw new OperationError("REFUSED", servable.refusal);
+  return servable.host;
 }
 
 /** The protocol version the cloud data server reports, or null for one that reports none. */
@@ -269,17 +269,26 @@ function fillPlatformEnv(
   }
 }
 
-/** The commit the app's last cloud install recorded. */
-async function deployedAppSource(
+/** The commit the app's last cloud install recorded, and the app's recorded address. */
+async function deployedAppState(
   ctx: OperationContext,
   appId: string,
   registryOptions: Parameters<typeof createDsqlRegistry>[0],
-): Promise<SourceCommit | null> {
-  if (ctx.overrides?.deployedAppSource) return ctx.overrides.deployedAppSource(appId);
-  const create = ctx.overrides?.createDsqlRegistry ?? createDsqlRegistry;
+): Promise<{ source: SourceCommit | null; address: RecordedAddress | null }> {
+  const o = ctx.overrides;
+  if (o?.deployedAppSource || o?.recordedAddress) {
+    return {
+      source: o.deployedAppSource ? await o.deployedAppSource(appId) : null,
+      address: o.recordedAddress ? await o.recordedAddress(appId) : null,
+    };
+  }
+  const create = o?.createDsqlRegistry ?? createDsqlRegistry;
   const registry = create(registryOptions);
   try {
-    return await registry.deployedSource(appId);
+    return {
+      source: await registry.deployedSource(appId),
+      address: await registry.recordedAddress(appId),
+    };
   } finally {
     await registry.close();
   }
@@ -381,9 +390,17 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
         "Reinstall the cloud data server first; it creates the client cloud apps sign in with.",
     );
   }
-  const ownAddress = input.ownAddress
-    ? await requireOwnAddress(ctx, config, appId, installsWeb)
-    : undefined;
+  if (input.address !== undefined && input.address !== "own" && input.address !== "shared") {
+    throw new OperationError(
+      "INVALID_INPUT",
+      `Unknown address "${String(input.address)}": use own or shared.`,
+    );
+  }
+  if (input.address && !installsWeb) {
+    throw new OperationError("INVALID_INPUT", `An address needs ${appId}'s web app.`);
+  }
+  const askedOwnAddress =
+    input.address === "own" ? await requireOwnAddress(ctx, config, appId, installsWeb) : null;
   if (surfaces.includes("mobile") && !config.mobileAppsUserPoolClientId) {
     throw new OperationError(
       "CONFIG_INCOMPLETE",
@@ -408,12 +425,29 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
   });
 
   // Before anything deploys: does the cloud run patches this folder lacks?
-  const deployed = await deployedAppSource(ctx, appId, {
+  const state = await deployedAppState(ctx, appId, {
     hostname: config.auroraEndpoint!,
     region,
     stackPrefix: config.stackPrefix,
     credentials,
   });
+  const deployed = state.source;
+  // Omitted, the recorded choice holds, and a first install follows the
+  // default. A deployment from before the store serves no own address.
+  const choice = input.address ?? state.address?.choice ?? null;
+  const ownAddress =
+    askedOwnAddress ??
+    (config.ownAddressStoreArn
+      ? await effectiveOwnAddress(appId, choice, addressDeployment(ctx, config))
+      : null);
+  if (installsWeb && choice === "own" && !ownAddress) {
+    emit({
+      type: "progress",
+      message:
+        `Warning: ${appId} keeps its own-address setting, but this cloud cannot serve an own ` +
+        "address now, so it answers on the shared address.",
+    });
+  }
   const comparison = compareWithDeployed(appDir, deployed, { held: input.heldCommits });
   const note = comparisonNote(comparison, `${appId} in the cloud`);
   if (note) emit({ type: "progress", message: note });
@@ -459,7 +493,7 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
       region,
       accountId,
       registryCredentials: credentials,
-      ...(ownAddress ? { ownAddress } : {}),
+      ...(installsWeb ? { address: { choice, ownAddress } } : {}),
     }),
   );
 
@@ -531,5 +565,5 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
   // only that spelling works on a deployment with no distribution.
   const url = `${ownAddress ? `https://${ownAddress}` : base}/apps/${appId}`;
   emit({ type: "progress", message: `Install complete. ${appId} is available at:\n  ${url}` });
-  return { appId, surfaces, url };
+  return { appId, surfaces, url, ...(ownAddress ? { ownAddress } : {}) };
 };

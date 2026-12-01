@@ -20,11 +20,15 @@ const installs = vi.hoisted(() => [] as Array<{ url: string; body: Record<string
 /** How the mocked install stream ends, or null for a run that never settles. */
 const stream = vi.hoisted(() => ({ outcome: null as unknown }));
 
+/** What the cloud config adds, such as a custom domain (STA-95). */
+const cloudConfig = vi.hoisted(() => ({ extra: {} as Record<string, unknown> }));
+
 vi.mock("@/lib/cloud-config", () => ({
   readCloudConfig: async () => ({
     region: "us-east-2",
     publicBaseUrl: "https://d1.cloudfront.net",
     cognitoConfig: {},
+    ...cloudConfig.extra,
   }),
 }));
 
@@ -67,6 +71,7 @@ let registry: Array<{
   name?: string | null;
   version?: string;
   manifest?: unknown;
+  ownAddress?: string | null;
 }>;
 
 /** What `GET /api/apps/photos/dependencies` answers. */
@@ -76,6 +81,7 @@ beforeEach(() => {
   installs.length = 0;
   stream.outcome = null;
   registry = [];
+  cloudConfig.extra = {};
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
@@ -632,5 +638,84 @@ describe("a cloud install the route refuses", () => {
     const refreshApps = await installRefused({ message: "pulumi up failed" });
     expect(refreshApps).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  });
+});
+
+describe("an app's own address (STA-95)", () => {
+  const ON_DOMAIN = {
+    publicBaseUrl: "https://cloud.example.com",
+    customDomainStatus: {
+      name: "cloud.example.com",
+      mode: "route53",
+      status: "active",
+      aliasTarget: "d1.cloudfront.net",
+      wildcard: true,
+    },
+  };
+
+  it("shows the own address turned on in the install dialog, and installs on the default (APP-LIFE-288)", async () => {
+    cloudConfig.extra = ON_DOMAIN;
+    await renderWith([]);
+    await userEvent
+      .setup()
+      .click(within(await tile("Memo")).getByRole("button", { name: "Install Memo in cloud" }));
+    const box = await screen.findByRole("checkbox", {
+      name: /Own address: memo.cloud.example.com/,
+    });
+    expect((box as HTMLInputElement).checked).toBe(true);
+    await approve();
+    await vi.waitFor(() => expect(installs).toHaveLength(1));
+    expect(installs[0]!.url).toBe("/api/apps/memo/cloud-install");
+    expect(installs[0]!.body.address).toBeUndefined();
+  });
+
+  it("installs on the shared address when the operator turns the own address off (APP-LIFE-291)", async () => {
+    cloudConfig.extra = ON_DOMAIN;
+    await renderWith([]);
+    const user = userEvent.setup();
+    await user.click(
+      within(await tile("Memo")).getByRole("button", { name: "Install Memo in cloud" }),
+    );
+    await user.click(await screen.findByRole("checkbox", { name: /Own address/ }));
+    await approve();
+    await vi.waitFor(() => expect(installs).toHaveLength(1));
+    expect(installs[0]!.body.address).toBe("shared");
+  });
+
+  it("shows no own-address setting on a cloud without a custom domain (APP-LIFE-289)", async () => {
+    await renderWith([]);
+    await userEvent
+      .setup()
+      .click(within(await tile("Memo")).getByRole("button", { name: "Install Memo in cloud" }));
+    await screen.findByRole("button", { name: "Approve & Install" });
+    expect(screen.queryByRole("checkbox", { name: /Own address/ })).toBeNull();
+  });
+
+  it("opens an app on its own address, and moves it back to the shared address (APP-LIFE-292)", async () => {
+    cloudConfig.extra = ON_DOMAIN;
+    await renderWith([
+      { appId: "photos", webApp: true, mobileApp: false, ownAddress: "photos.cloud.example.com" },
+    ]);
+    const link = await within(await tile("Photos")).findByRole("link", { name: "Open Photos ↗" });
+    expect(link.getAttribute("href")).toBe("https://photos.cloud.example.com/apps/photos/");
+    expect(await menuLabels("Photos")).toEqual(["Redeploy Photos", "Turn off own address"]);
+    await chooseFromMenu("Photos", "Turn off own address");
+    await vi.waitFor(() => expect(installs).toHaveLength(1));
+    expect(installs[0]).toEqual({
+      url: "/api/apps/photos/cloud-address",
+      body: { address: "shared" },
+    });
+  });
+
+  it("moves an app on the shared address to its own address once the cloud serves one", async () => {
+    cloudConfig.extra = ON_DOMAIN;
+    await renderWith([{ appId: "photos", webApp: true, mobileApp: false, ownAddress: null }]);
+    await within(await tile("Photos")).findByRole("link", { name: "Open Photos ↗" });
+    await vi.waitFor(async () =>
+      expect(await menuLabels("Photos")).toEqual(["Redeploy Photos", "Turn on own address"]),
+    );
+    await chooseFromMenu("Photos", "Turn on own address");
+    await vi.waitFor(() => expect(installs).toHaveLength(1));
+    expect(installs[0]!.body).toEqual({ address: "own" });
   });
 });

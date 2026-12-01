@@ -57,8 +57,9 @@ export function buildTempInstallDdlPolicy(stackPrefix: string): string {
 }
 
 /**
- * The own-address store's entries an app's compute stack owns (STA-95): the
- * install writes or deletes the app's entry, and the uninstall deletes it.
+ * The own-address store's entries (STA-95, `own-address-sync.ts`): an app's
+ * install writes the app's entry, an uninstall of its web app deletes it, and
+ * a platform update rewrites every app's entry.
  * The store's data plane is `cloudfront-keyvaluestore`, a service of its own,
  * and it offers no condition that holds a write to one key, so the grant names
  * the deployment's one store. Absent, as for a cloud data server install that
@@ -79,6 +80,18 @@ function ownAddressStoreStatements(sid: string, storeArn: string | undefined): o
       Resource: storeArn,
     },
   ];
+}
+
+/**
+ * Temp policy for the install-infra-role that holds only the own-address
+ * store grant, for an address change or a platform update, which write the
+ * store without deploying anything (`own-address-access.ts`).
+ */
+export function buildTempOwnAddressPolicy(storeArn: string): string {
+  return JSON.stringify({
+    Version: "2012-10-17",
+    Statement: ownAddressStoreStatements("TempOwnAddressStore", storeArn),
+  });
 }
 
 /**

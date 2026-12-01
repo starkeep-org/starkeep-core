@@ -2857,6 +2857,8 @@ Scenario: [APP-LIFE-288] A cloud operator on a deployment with a custom domain i
   And the web tile's Open action opens "https://dice.cloud.example.com/apps/dice/"
 ```
 
+- **Coverage:** `apps/admin-web/__tests__/cloud-apps-section.test.tsx` › "shows the own address turned on in the install dialog, and installs on the default (APP-LIFE-288)" (unit, cloud). `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts` › "puts a first install on its own address by default on a custom domain (APP-LIFE-288)" (unit, cloud). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "moves the probe app to its own address, the default on a custom domain (APP-LIFE-288, APP-LIFE-292)" (tier-3 AWS, cloud) covers the default through a move, not a first install.
+
 ```gherkin
 @cloud
 @intent:confirmed
@@ -2866,6 +2868,8 @@ Scenario: [APP-LIFE-289] A cloud operator on a deployment with only a cloudfront
   Then the dialog showed "Own address" turned off, with the line "An own address keeps this app's browser data apart from other apps. It adds about three minutes to install and uninstall, and the address is a cloudfront.net name."
   And the web tile's Open action opens the cloud's cloudfront.net address ending in "/apps/dice/"
 ```
+
+- **Coverage:** `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts` › "puts a first install on the shared address by default without a custom domain (APP-LIFE-289)" (unit, cloud). `apps/admin-web/__tests__/cloud-apps-section.test.tsx` › "shows no own-address setting on a cloud without a custom domain (APP-LIFE-289)" (unit, cloud): the dialog shows no setting until own cloudfront.net names exist (STA-95 PR 6), so the "turned off" line is not shown yet.
 
 ```gherkin
 @cloud
@@ -2894,6 +2898,8 @@ Scenario Outline: [APP-LIFE-291] A cloud operator who installs from the terminal
     | answers only on its cloudfront.net address       | --own-address    | a cloudfront.net name of "dice"'s own with "/apps/dice/" |
 ```
 
+- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "passes %s to the cloud install" (integration, cloud) and `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts` › "keeps the app on the shared address when the operator asks (APP-LIFE-291)" (unit, cloud) cover the first three rows. The fourth row needs own cloudfront.net names (STA-95 PR 6).
+
 ```gherkin
 @cloud
 @intent:confirmed
@@ -2903,6 +2909,8 @@ Scenario: [APP-LIFE-292] A cloud operator moves an installed app to its own addr
   Then the bookmark opens the same page on "dice"'s own address
   And "dice" asks for a sign-in once more there
 ```
+
+- **Coverage:** `packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts` (unit, cloud), `packages/cli/__tests__/integration/cloud-commands.test.ts` › "moves a named app after its update" (integration, cloud), `apps/admin-web/__tests__/cloud-apps-section.test.tsx` › "opens an app on its own address, and moves it back to the shared address (APP-LIFE-292)" (unit, cloud), and `packages/admin-installer/__tests__/edge-router.test.ts` › "forwards a navigation to a shared-address app's pages on its name to the main address (APP-LIFE-292)" (unit, cloud). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "returns the probe app to the shared address, and the old address forwards a bookmark (APP-LIFE-292)" (tier-3 AWS, cloud).
 
 - **Notes:** Moving an app back with "--shared-address" works the same way in the other direction. Settings that an app keeps in the browser itself, outside its offline copy, stay on the old address.
 
@@ -2930,6 +2938,8 @@ Scenario: [APP-LIFE-294] A cloud operator on a deployment with a custom domain f
   And members who open "dice" at "https://cloud.example.com/apps/dice/" land there
 ```
 
+- **Coverage:** `packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts` › "moves apps that follow the default onto own addresses once the domain is active, and names them" (unit, cloud).
+
 - **Notes:** Each member signs in to "dice" once more on the new address, as APP-LIFE-292 states for a move.
 
 ```gherkin
@@ -2941,6 +2951,8 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
   Then "dice" moves to the new default: its own address under the domain after a setup, the shared cloudfront.net address after a removal
   And "notes" keeps an own address, and "chess" keeps the shared address
 ```
+
+- **Coverage:** `packages/admin-installer/__tests__/own-address-sync.test.ts` › "the platform's sync (APP-LIFE-294, APP-LIFE-295)" (unit, cloud). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "moves the probe app, which follows the default, to its own address under the second name (APP-LIFE-295)" and "removes the domain and returns to the cloudfront.net name" (tier-3 AWS, cloud). After a removal, an app with a chosen own address answers on the shared address until own cloudfront.net names exist (STA-95 PR 6).
 
 ## Uninstalling apps
 

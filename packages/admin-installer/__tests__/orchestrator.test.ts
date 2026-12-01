@@ -49,8 +49,14 @@ const fakeRegistry = {
   // The manifest the last install recorded; null means never installed.
   storedManifest: vi.fn(async (): Promise<AppManifest | null> => null),
   listRetainedAppData: vi.fn(async (): Promise<unknown[]> => []),
+  recordAddressChoice: vi.fn(async () => {}),
+  recordOwnAddress: vi.fn(async () => {}),
   close: vi.fn(async () => {}),
 };
+
+/** The edge's own-address store, as the installer writes it. */
+const storeEntries = new Map<string, string>();
+const storeArns: string[] = [];
 
 vi.mock("../src/registry", () => ({
   createDsqlRegistry: () => fakeRegistry,
@@ -108,6 +114,21 @@ vi.mock("../src/static-assets", async (importOriginal) => {
 vi.mock("../src/app-sign-in-clients", () => ({
   setMobileAppCallback: vi.fn(async () => {}),
 }));
+
+vi.mock("../src/own-address-sync", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/own-address-sync")>();
+  return {
+    ...real,
+    keyValueStore: (arn: string) => {
+      storeArns.push(arn);
+      return {
+        get: async (k: string) => storeEntries.get(k),
+        put: async (k: string, v: string) => void storeEntries.set(k, v),
+        delete: async (k: string) => void storeEntries.delete(k),
+      };
+    },
+  };
+});
 
 vi.mock("../src/compute-stack", () => ({
   installComputeStack: vi.fn(async () => ({ outputs: {} })),
@@ -175,6 +196,8 @@ let dataDir: string;
 beforeEach(() => {
   ledger.length = 0;
   history.length = 0;
+  storeEntries.clear();
+  storeArns.length = 0;
   vi.clearAllMocks();
   // An empty Starkeep directory: no data.db, no creds files. A cloud install
   // must need nothing from a local install and write nothing beside one.
@@ -1060,5 +1083,80 @@ describe("an app that ships a mobile build", () => {
     expect(deleteAppRoleWithPolicies).toHaveBeenCalled();
     expect(fakeRegistry.deleteAppRegistryEntry).toHaveBeenCalledWith("photos");
     expect(fakeRegistry.removeSurfaces).not.toHaveBeenCalled();
+  });
+});
+
+describe("the web app's address (STA-95)", () => {
+  const STORE = "arn:aws:cloudfront::111122223333:key-value-store/abc";
+  const withStore = { ...config, ownAddressStoreArn: STORE };
+  const install = (address?: { choice: "own" | "shared" | null; ownAddress: string | null }) =>
+    installApp({
+      appId: "photos",
+      manifest: photosManifest,
+      zipBuffer: Buffer.from("zip"),
+      version: "0.1.0",
+      config: withStore,
+      registryCredentials,
+      ...(address ? { address } : {}),
+    });
+
+  it("writes the store entry after the compute stack, under the install's grant, and records the address", async () => {
+    await install({ choice: null, ownAddress: "photos.cloud.example.com" });
+    expect(storeEntries.get("app:photos")).toBe("photos.cloud.example.com");
+    expect(storeArns).toEqual([STORE]);
+    const steps = doneSteps("install");
+    expect(steps.indexOf("write_own_address")).toBe(steps.indexOf("install_compute_stack") + 1);
+    expect(steps.indexOf("write_own_address")).toBeLessThan(
+      steps.indexOf("detach_temp_install_infra_policy"),
+    );
+    expect(steps.at(-1)).toBe("record_address");
+    expect(fakeRegistry.recordAddressChoice).toHaveBeenCalledWith("photos", null);
+    expect(fakeRegistry.recordOwnAddress).toHaveBeenCalledWith(
+      "photos",
+      "photos.cloud.example.com",
+    );
+  });
+
+  it("writes `shared` for an app on the shared address", async () => {
+    await install({ choice: "shared", ownAddress: null });
+    expect(storeEntries.get("app:photos")).toBe("shared");
+    expect(fakeRegistry.recordAddressChoice).toHaveBeenCalledWith("photos", "shared");
+  });
+
+  it("leaves the store and the recorded address alone without an address", async () => {
+    await install();
+    expect(storeEntries.size).toBe(0);
+    expect(fakeRegistry.recordOwnAddress).not.toHaveBeenCalled();
+  });
+
+  it("rewrites the entry on a reinstall, as an address change needs", async () => {
+    await install({ choice: null, ownAddress: "photos.cloud.example.com" });
+    await install({ choice: "shared", ownAddress: null });
+    expect(storeEntries.get("app:photos")).toBe("shared");
+  });
+
+  it("deletes the entry when the app goes", async () => {
+    storeEntries.set("app:photos", "photos.cloud.example.com");
+    await uninstallApp({
+      appId: "photos",
+      manifest: photosManifest,
+      config: withStore,
+      registryCredentials,
+    });
+    expect(storeEntries.size).toBe(0);
+    expect(doneSteps("uninstall")).toContain("forget_own_address");
+  });
+
+  it("deletes the entry and clears the recorded address when the web app alone goes", async () => {
+    storeEntries.set("app:photos", "shared");
+    await uninstallApp({
+      appId: "photos",
+      manifest: photosManifest,
+      config: withStore,
+      registryCredentials,
+      surfaces: ["web"],
+    });
+    expect(storeEntries.size).toBe(0);
+    expect(fakeRegistry.recordOwnAddress).toHaveBeenCalledWith("photos", null);
   });
 });

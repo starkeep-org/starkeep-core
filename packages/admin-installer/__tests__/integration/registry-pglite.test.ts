@@ -250,6 +250,28 @@ describe("the registry's surfaces", () => {
     ]);
   });
 
+  it("records the address choice and the own address, lists them, and keeps them through a reinstall (STA-95)", async () => {
+    await registry.registerApp(photos, "photos", ["web"]);
+    expect(await registry.recordedAddress("photos")).toEqual({ choice: null, ownAddress: null });
+    await registry.recordAddressChoice("photos", "own");
+    await registry.recordOwnAddress("photos", "photos.cloud.example.com");
+    await registry.registerApp(photos, "photos", ["web"]);
+    expect(await registry.recordedAddress("photos")).toEqual({
+      choice: "own",
+      ownAddress: "photos.cloud.example.com",
+    });
+    expect(await registry.listInstalledApps()).toEqual([
+      expect.objectContaining({
+        appId: "photos",
+        addressChoice: "own",
+        ownAddress: "photos.cloud.example.com",
+      }),
+    ]);
+    await registry.recordAddressChoice("photos", null);
+    expect((await registry.recordedAddress("photos"))?.choice).toBeNull();
+    expect(await registry.recordedAddress("memo")).toBeNull();
+  });
+
   it("clears both step ledgers for one app and keeps another app's", async () => {
     await registry.recordStep("photos", "install", "install_compute_stack", "done");
     await registry.recordStep("photos", "uninstall", "uninstall_compute_stack", "done");

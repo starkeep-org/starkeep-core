@@ -12,6 +12,7 @@ import { manifestDigest } from "../../src/manifest-approval.js";
 import type { InstallInput } from "../../src/orchestrator.js";
 import type { ProbeReport } from "../../src/post-install-probe.js";
 import type { SourceCommit } from "../../src/deployed-source.js";
+import type { RecordedAddress } from "../../src/registry.js";
 import { execFileSync } from "node:child_process";
 import {
   CREDS,
@@ -51,6 +52,7 @@ function setup(
     deployed?: SourceCommit | null;
     config?: Record<string, unknown>;
     pointsAt?: (name: string, target: string) => Promise<boolean>;
+    recorded?: RecordedAddress | null;
   } = {},
 ) {
   const appDir = exampleApp({ bundle: APPROVED_BUNDLE, ...options.manifest });
@@ -70,6 +72,7 @@ function setup(
     },
     probeAnonymousSurface: async () => options.probe ?? QUIET_PROBE,
     deployedAppSource: async () => options.deployed ?? null,
+    recordedAddress: async () => options.recorded ?? null,
     ...(options.pointsAt ? { domainPointsAt: options.pointsAt } : {}),
   });
   return { appDir, installs, commands, t };
@@ -295,6 +298,7 @@ describe("installCloudAppOp", () => {
 
 describe("installCloudAppOp with an own address (STA-95)", () => {
   const STORE = "arn:aws:cloudfront::123456789012:key-value-store/abc";
+  const HOST = "example-app.cloud.example.com";
   const status = (over: Record<string, unknown> = {}) => ({
     name: "cloud.example.com",
     mode: "route53",
@@ -305,26 +309,77 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
     ...over,
   });
   const ready = { ownAddressStoreArn: STORE, customDomainStatus: status() };
-  const install = (t: ReturnType<typeof setup>["t"], appDir: string) =>
+  const install = (
+    t: ReturnType<typeof setup>["t"],
+    appDir: string,
+    address?: "own" | "shared",
+    surfaces: ("web" | "mobile")[] = ["web"],
+  ) =>
     installCloudAppOp(
       t.ctx,
-      { appId: "example-app", appDir, surfaces: ["web"], ownAddress: true },
+      { appId: "example-app", appDir, surfaces, ...(address ? { address } : {}) },
       t.emit,
     );
 
   it("installs the app at <appId>.<domain> and names that address", async () => {
     const { appDir, installs, t } = setup({ config: ready });
-    const result = await install(t, appDir);
-    expect(installs[0]!.ownAddress).toBe("example-app.cloud.example.com");
+    const result = await install(t, appDir, "own");
+    expect(installs[0]!.address).toEqual({ choice: "own", ownAddress: HOST });
     expect(installs[0]!.config.ownAddressStoreArn).toBe(STORE);
-    expect(result.url).toBe("https://example-app.cloud.example.com/apps/example-app");
+    expect(result.url).toBe(`https://${HOST}/apps/example-app`);
+    expect(result.ownAddress).toBe(HOST);
   });
 
-  it("passes the store but no address without the flag, so an earlier entry goes", async () => {
+  it("puts a first install on its own address by default on a custom domain (APP-LIFE-288)", async () => {
     const { appDir, installs, t } = setup({ config: ready });
-    await installCloudAppOp(t.ctx, { appId: "example-app", appDir, surfaces: ["web"] }, t.emit);
-    expect(installs[0]!.ownAddress).toBeUndefined();
-    expect(installs[0]!.config.ownAddressStoreArn).toBe(STORE);
+    const result = await install(t, appDir);
+    expect(installs[0]!.address).toEqual({ choice: null, ownAddress: HOST });
+    expect(result.url).toBe(`https://${HOST}/apps/example-app`);
+  });
+
+  it("puts a first install on the shared address by default without a custom domain (APP-LIFE-289)", async () => {
+    const { appDir, installs, t } = setup({ config: { ownAddressStoreArn: STORE } });
+    const result = await install(t, appDir);
+    expect(installs[0]!.address).toEqual({ choice: null, ownAddress: null });
+    expect(result.url).toBe("https://d123.cloudfront.net/apps/example-app");
+  });
+
+  it("keeps the app on the shared address when the operator asks (APP-LIFE-291)", async () => {
+    const { appDir, installs, t } = setup({ config: ready });
+    const result = await install(t, appDir, "shared");
+    expect(installs[0]!.address).toEqual({ choice: "shared", ownAddress: null });
+    expect(result.url).toBe("https://d123.cloudfront.net/apps/example-app");
+  });
+
+  it("keeps the recorded choice on a reinstall without a setting", async () => {
+    const { appDir, installs, t } = setup({
+      config: ready,
+      recorded: { choice: "shared", ownAddress: null },
+    });
+    await install(t, appDir);
+    expect(installs[0]!.address).toEqual({ choice: "shared", ownAddress: null });
+  });
+
+  it("keeps a recorded own choice that the cloud cannot serve now, on the shared address, and says so", async () => {
+    const { appDir, installs, t } = setup({
+      config: { ownAddressStoreArn: STORE },
+      recorded: { choice: "own", ownAddress: HOST },
+    });
+    await install(t, appDir);
+    expect(installs[0]!.address).toEqual({ choice: "own", ownAddress: null });
+    expect(t.progress()).toContain("keeps its own-address setting");
+  });
+
+  it("gives no address on a cloud data server that predates the store", async () => {
+    const { appDir, installs, t } = setup({ config: { customDomainStatus: status() } });
+    await install(t, appDir);
+    expect(installs[0]!.address).toEqual({ choice: null, ownAddress: null });
+  });
+
+  it("leaves the address alone on an install without the web app", async () => {
+    const { appDir, installs, t } = setup({ config: ready });
+    await install(t, appDir, undefined, []);
+    expect(installs[0]!.address).toBeUndefined();
   });
 
   it.each([
@@ -338,9 +393,9 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
       { ...ready, customDomainStatus: status({ status: "awaiting-dns" }) },
     ],
     ["a cloud data server that predates the store", { customDomainStatus: status() }],
-  ])("refuses before deploying on %s", async (_label, config) => {
+  ])("refuses an asked-for own address before deploying on %s", async (_label, config) => {
     const { appDir, installs, commands, t } = setup({ config });
-    await expect(install(t, appDir)).rejects.toEqual(withCode("REFUSED"));
+    await expect(install(t, appDir, "own")).rejects.toEqual(withCode("REFUSED"));
     expect(installs).toEqual([]);
     expect(commands).toEqual([]);
   });
@@ -356,11 +411,21 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
       return false;
     };
     const { appDir, installs, t } = setup({ config: external, pointsAt });
-    const err = await install(t, appDir).catch((e: unknown) => e);
+    const err = await install(t, appDir, "own").catch((e: unknown) => e);
     expect(err).toEqual(withCode("REFUSED"));
     expect((err as Error).message).toContain("*.cloud.example.com");
-    expect(asked).toEqual(["example-app.cloud.example.com"]);
+    expect(asked).toEqual([HOST]);
     expect(installs).toEqual([]);
+  });
+
+  it("defaults to the shared address on an external domain whose wildcard name does not point at the cloud (CLOUD-SETUP-176)", async () => {
+    const external = {
+      ...ready,
+      customDomainStatus: status({ mode: "external", hostedZoneId: undefined }),
+    };
+    const { appDir, installs, t } = setup({ config: external, pointsAt: async () => false });
+    await install(t, appDir);
+    expect(installs[0]!.address).toEqual({ choice: null, ownAddress: null });
   });
 
   it("installs on an external domain once the wildcard name points at the cloud", async () => {
@@ -369,16 +434,22 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
       customDomainStatus: status({ mode: "external", hostedZoneId: undefined }),
     };
     const { appDir, installs, t } = setup({ config: external, pointsAt: async () => true });
-    await install(t, appDir);
-    expect(installs[0]!.ownAddress).toBe("example-app.cloud.example.com");
+    await install(t, appDir, "own");
+    expect(installs[0]!.address?.ownAddress).toBe(HOST);
   });
 
-  it("refuses an own address for an install with no web app", async () => {
+  it("refuses an address for an install with no web app", async () => {
+    const { appDir, t } = setup({ config: ready });
+    await expect(install(t, appDir, "own", [])).rejects.toEqual(withCode("INVALID_INPUT"));
+    await expect(install(t, appDir, "shared", [])).rejects.toEqual(withCode("INVALID_INPUT"));
+  });
+
+  it("refuses an unknown address", async () => {
     const { appDir, t } = setup({ config: ready });
     await expect(
       installCloudAppOp(
         t.ctx,
-        { appId: "example-app", appDir, surfaces: [], ownAddress: true },
+        { appId: "example-app", appDir, surfaces: ["web"], address: "elsewhere" as never },
         t.emit,
       ),
     ).rejects.toEqual(withCode("INVALID_INPUT"));

@@ -59,6 +59,12 @@ import {
   type InstallReceipt,
 } from "./compute-stack";
 import { createDsqlRegistry, type AppSurface, type Registry } from "./registry";
+import {
+  forgetAppAddress,
+  keyValueStore,
+  writeAppAddress,
+  type AddressChoice,
+} from "./own-address-sync";
 import { setMobileAppCallback } from "./app-sign-in-clients";
 
 /**
@@ -176,12 +182,14 @@ export interface InstallInput {
    */
   sourceDir?: string;
   /**
-   * The app's own address, such as `dice.cloud.example.com` (STA-95). The
-   * compute stack writes the edge's entry for it. Omitted, the stack holds no
-   * entry, so an earlier one goes and the app answers on the shared address.
-   * The caller checks that the deployment can serve the address.
+   * The web app's address (STA-95, `own-address-sync.ts`): the cloud
+   * operator's choice, null for the default, and the own address the app
+   * answers on, such as `dice.cloud.example.com`, null for the shared
+   * address. The install writes the edge's store entry and records both. The
+   * caller checks that the deployment can serve the own address. Omitted, as
+   * for an install without the web app, the address stays as recorded.
    */
-  ownAddress?: string;
+  address?: { choice: AddressChoice | null; ownAddress: string | null };
 }
 
 export interface RegistryCredentials {
@@ -588,14 +596,27 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
           filesBucket: config.filesBucket,
           infraCreds,
           bundleHash,
-          ...(input.ownAddress && config.ownAddressStoreArn
-            ? { ownAddress: { storeArn: config.ownAddressStoreArn, host: input.ownAddress } }
-            : {}),
         };
         receipt = await installComputeStack(manifest, computeCtx);
       },
       { alwaysRun: true },
     );
+
+    // After the compute stack: a stack from before PR 5 owned the entry, and
+    // its update deletes it. alwaysRun: an address change rewrites it.
+    const address = input.address;
+    if (address && config.ownAddressStoreArn) {
+      const storeArn = config.ownAddressStoreArn;
+      await runStep(
+        registry,
+        appId,
+        "install",
+        "write_own_address",
+        done,
+        () => writeAppAddress(keyValueStore(storeArn, infraCreds), appId, address.ownAddress),
+        { alwaysRun: true },
+      );
+    }
 
     // The app stopped using the bucket, so its files there are public paths
     // no manifest names any more. After the compute stack, because the old
@@ -661,6 +682,22 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
     () => registry.registerApp(manifest, appId, surfaces, webSourceHash, source),
     { alwaysRun: true },
   );
+
+  const address = surfaces.includes("web") ? input.address : undefined;
+  if (address) {
+    await runStep(
+      registry,
+      appId,
+      "install",
+      "record_address",
+      done,
+      async () => {
+        await registry.recordAddressChoice(appId, address.choice);
+        await registry.recordOwnAddress(appId, address.ownAddress);
+      },
+      { alwaysRun: true },
+    );
+  }
 
   return { appRoleArn, receipt };
 }
@@ -810,9 +847,11 @@ async function removeSurfacesInner(
       );
     }
   }
-  await runStep(registry, appId, "uninstall", "remove_surfaces", done, () =>
-    registry.removeSurfaces(appId, surfaces),
-  );
+  await runStep(registry, appId, "uninstall", "remove_surfaces", done, async () => {
+    await registry.removeSurfaces(appId, surfaces);
+    // The choice stays, so reinstalling the web app puts it back where it was.
+    if (surfaces.includes("web")) await registry.recordOwnAddress(appId, null);
+  });
   // Both ledgers now describe surfaces that are gone: the install ledger
   // would skip re-creating the exec role, and the uninstall ledger would skip
   // tearing down a compute stack installed again later.
@@ -873,6 +912,13 @@ async function removeComputeSteps(
     };
     return uninstallComputeStack(computeCtx);
   });
+
+  const storeArn = config.ownAddressStoreArn;
+  if (storeArn) {
+    await runStep(registry, appId, "uninstall", "forget_own_address", done, () =>
+      forgetAppAddress(keyValueStore(storeArn, infraCreds), appId),
+    );
+  }
 
   await runStep(registry, appId, "uninstall", "delete_s3_artifacts", done, () =>
     deleteAppArtifactsObjects(appId, config.artifactsBucket, config.region, infraCreds),

@@ -20,7 +20,8 @@ import type {
   uninstallDrive,
 } from "../builtin-installs";
 import type { deleteAppDataCloud } from "../cloud-app-data";
-import type { createDsqlRegistry } from "../registry";
+import type { createDsqlRegistry, RecordedAddress } from "../registry";
+import type { OwnAddressStore } from "../own-address-sync";
 import type { ensurePulumiPassphrase } from "../pulumi-passphrase";
 import type { probeAnonymousSurface } from "../post-install-probe";
 import type { installLocalApp } from "../local-app-install";
@@ -60,6 +61,10 @@ export interface OperationOverrides {
   };
   /** The commit an app's last cloud install recorded, from the registry. */
   deployedAppSource?: (appId: string) => Promise<SourceCommit | null>;
+  /** An app's recorded address, from the registry. */
+  recordedAddress?: (appId: string) => Promise<RecordedAddress | null>;
+  /** The edge's own-address store. Tests pass an in-memory one. */
+  ownAddressStore?: OwnAddressStore;
   /** The checkout the platform deploys from. Tests pass a fixture repository. */
   platformCheckout?: string;
   /**
