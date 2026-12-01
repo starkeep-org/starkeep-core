@@ -1889,7 +1889,6 @@ Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no 
   And with no network, the app tells the member how many changes would be lost and signs out only if the member confirms
 ```
 
-- **Intent:** a sign-out must not leave a member's data behind on a shared computer, and must not drop changes silently. The confirmation step is the author's best judgment.
 
 ```gherkin
 @cloud

@@ -2917,7 +2917,6 @@ Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address
   And the browser then lands on the same page at the new address, where the app shows the changes
 ```
 
-- **Intent:** a host change must not drop a member's unsynced work. The 30-day window and the moving page are the author's proposal; after 30 days the old address forwards at once, and changes still waiting there are lost.
 
 ```gherkin
 @cloud
@@ -2940,7 +2939,6 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
   And "notes" keeps an own address, and "chess" keeps the shared address
 ```
 
-- **Intent:** the author's best judgment is that an app follows the default until the cloud operator chooses for it. Removing the domain takes every address under it away, so changes waiting in copies on those addresses are lost (APP-LIFE-293 cannot apply).
 
 ## Uninstalling apps
 
