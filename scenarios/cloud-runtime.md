@@ -951,17 +951,17 @@ Scenario: [CLOUD-RUN-062] An app gets the same answer to a bearer-token call thr
 ```gherkin
 @cloud
 @intent:confirmed
-Scenario Outline: [CLOUD-RUN-078] A member finds only an app's own pages on the app's own address
-  Given the cloud answers on "cloud.example.com", and "dice" has its own address
+Scenario Outline: [CLOUD-RUN-078] A member finds nothing on an app's own address but the app's own pages, and nothing on a name that no app owns
+  Given the cloud answers on "cloud.example.com", "dice" has its own address, and no app "chess" is installed
   When a member opens "<address>"
   Then the browser shows a "not found" page
 
   Examples:
-    | address                                                                               |
-    | https://dice.cloud.example.com/apps/photos/                                           |
-    | https://dice.cloud.example.com/shared/<link>                                          |
-    | https://dice.cloud.example.com/                                                       |
-    | https://chess.cloud.example.com/apps/chess/, for an app "chess" that is not installed |
+    | address                                      |
+    | https://dice.cloud.example.com/apps/photos/  |
+    | https://dice.cloud.example.com/shared/<link> |
+    | https://dice.cloud.example.com/              |
+    | https://chess.cloud.example.com/apps/chess/  |
 ```
 
 - **Notes:** An own address serves the app's pages, its build files, its data paths, and the sign-in routes. Public links open on the cloud's main address only.
