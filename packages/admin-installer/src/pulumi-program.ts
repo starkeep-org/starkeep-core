@@ -5,7 +5,6 @@
  * third-party apps can request to what the manifest schema permits.
  */
 
-import { ownAddressKey } from "./builtin-programs/edge-functions";
 import { createHash } from "node:crypto";
 import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
@@ -301,18 +300,6 @@ export function buildPulumiProgram(
       }
 
       outputs[`functionArn:${handler.name}`] = fn.arn;
-    }
-
-    // The edge's map entry for the app's own address (STA-95). The edge
-    // serves the app on the host, and forwards the main address's
-    // navigations there, only while the entry names exactly that host.
-    if (ctx.ownAddress) {
-      new aws.cloudfront.KeyvaluestoreKey("own-address", {
-        keyValueStoreArn: ctx.ownAddress.storeArn,
-        key: ownAddressKey(ctx.appId),
-        value: ctx.ownAddress.host,
-      });
-      outputs.ownAddress = ctx.ownAddress.host;
     }
 
     return outputs;

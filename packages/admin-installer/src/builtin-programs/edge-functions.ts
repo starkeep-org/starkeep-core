@@ -26,6 +26,13 @@
 //   `app:<appId>` holds exactly that host. Any other one-label subdomain, and
 //   every deeper one, answers 404 (CLOUD-RUN-078's "chess" row). An entry that
 //   names another host, as after a domain change, counts as no entry.
+// - The installer writes `app:<appId>` for every installed web app
+//   (`own-address-sync.ts`): the host for an app on its own address, and
+//   `shared` for one on the shared address. On `<appId>.<domain>`, an entry
+//   `shared` forwards a navigation to the app's pages to the same path and
+//   query on the main domain, so a bookmark from before a move back to the
+//   shared address still opens (APP-LIFE-292). Every other request there
+//   answers 404.
 // - Every other host is a main address: the custom domain and the
 //   cloudfront.net name.
 //
@@ -122,6 +129,13 @@ export const VIEWER_HOST_HEADER = "x-starkeep-viewer-host";
 /** The session authorizer's cache key for the viewer's `Sec-Fetch-*` headers. */
 export const FETCH_CONTEXT_HEADER = "x-starkeep-fetch-context";
 
+/**
+ * The store value for an installed web app on the shared address. Its name
+ * under the domain then forwards a navigation to the app's pages on the main
+ * address, so a bookmark from before a move back still opens (APP-LIFE-292).
+ */
+export const SHARED_ADDRESS_VALUE = "shared";
+
 /** The KeyValueStore key that names `appId`'s own address. */
 export function ownAddressKey(appId: string): string {
   return `app:${appId}`;
@@ -161,6 +175,7 @@ function storePrelude(kvsId: string, opts: EdgeFunctionOptions): string {
 var kvs = cf.kvs(${JSON.stringify(kvsId)});
 var DOMAIN = ${domainLiteral(opts.ownAddressDomain)};
 var FORWARD_FROM_OTHER_MAIN_NAMES = true;
+var SHARED = ${JSON.stringify(SHARED_ADDRESS_VALUE)};
 async function ownAddress(appId) {
   if (!DOMAIN) return null;
   var want = appId + "." + DOMAIN;
@@ -175,6 +190,26 @@ async function ownApp(host) {
   var label = host.slice(0, host.length - DOMAIN.length - 1);
   if (label.indexOf(".") >= 0 || !(await ownAddress(label))) return null;
   return label;
+}
+async function sharedApp(host) {
+  if (!DOMAIN || host.slice(-DOMAIN.length - 1) !== "." + DOMAIN) return null;
+  var label = host.slice(0, host.length - DOMAIN.length - 1);
+  if (label.indexOf(".") >= 0) return null;
+  try {
+    return (await kvs.get("app:" + label)) === SHARED ? label : null;
+  } catch (e) {
+    return null;
+  }
+}
+async function back(request, host) {
+  var appId = await sharedApp(host);
+  var uri = request.uri;
+  if (!appId || !isNavigation(request) || (uri !== "/apps/" + appId && uri.indexOf("/apps/" + appId + "/") !== 0)) return notFound();
+  return {
+    statusCode: 301,
+    statusDescription: "Moved Permanently",
+    headers: { location: { value: "https://" + DOMAIN + uri + queryOf(request) }, "cache-control": { value: "no-store" } },
+  };
 }
 function hostOf(request) {
   return request.headers.host ? request.headers.host.value.toLowerCase() : "";
@@ -246,7 +281,7 @@ async function handler(event) {
     value: (header(request, "sec-fetch-site") || "-") + " " + (header(request, "sec-fetch-mode") || "-") + " " + request.method,
   };
   var own = await ownApp(host);
-  if (own === null) return notFound();
+  if (own === null) return back(request, host);
   headers["${HOST_MODE_HEADER}"] = { value: own ? "own" : "shared" };
   var m = uri.match(/^\\/apps\\/([^/]+)(\\/.*)?$/);
   if (own) {
@@ -300,7 +335,7 @@ async function handler(event) {
   var host = hostOf(request);
   var m = request.uri.match(/^\\/apps\\/([^/]+)\\//);
   var own = await ownApp(host);
-  if (own === null) return notFound();
+  if (own === null) return back(request, host);
   if (own) return m && m[1] === own ? request : notFound();
   if (m) {
     var moved = await forward(request, host, m[1]);
