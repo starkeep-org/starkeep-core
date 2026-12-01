@@ -290,6 +290,16 @@ Scenario Outline: [APP-LIFE-187] A cloud operator sees each file category an app
 - **Notes:** APP-LIFE-015 states the same dialog for a local install.
 
 ```gherkin
+@cloud
+@intent:confirmed
+Scenario: [APP-LIFE-297] A cloud operator sees that an offline-ready app keeps a copy of members' data in their browsers, before a cloud install
+  Given an app's manifest asks for an offline copy
+  When the cloud operator clicks Install in cloud on the app's web tile
+  Then the consent dialog says "Keeps a copy of your data for this app in each browser you use it in, so it works offline."
+  And when the dialog's "Own address" setting is off, the dialog adds "Other apps on the shared address can read this copy."
+```
+
+```gherkin
 @local
 @intent:confirmed
 Scenario: [APP-LIFE-016] A local operator sees that an app with no file grants accesses no files, before a local install
@@ -2833,6 +2843,105 @@ Scenario: [APP-LIFE-137] A cloud operator cannot install a route that claims a r
   And the app's address gains no route from the refused install
 ```
 
+### An app's own address
+
+A cloud app either shares the cloud's address with the other apps or gets an address of its own. An app on its own address keeps its browser storage and its session apart from every other app ([users-and-access.md](users-and-access.md), ACCESS-235 to ACCESS-239). On a deployment with a custom domain, an app's own address is `<app id>.<domain>`. On a deployment with only a cloudfront.net address, an app's own address is a separate cloudfront.net name, which adds about three minutes to the app's install and uninstall.
+
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [APP-LIFE-288] A cloud operator on a deployment with a custom domain installs an app on its own address unless the operator turns it off
+  Given the cloud answers on the custom domain "cloud.example.com"
+  When the cloud operator approves the cloud install of "dice" without changing the dialog's "Own address" setting
+  Then the dialog showed "Own address: dice.cloud.example.com" turned on
+  And the web tile's Open action opens "https://dice.cloud.example.com/apps/dice/"
+```
+
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [APP-LIFE-289] A cloud operator on a deployment with only a cloudfront.net address installs an app on the shared address unless the operator turns on an own address
+  Given the cloud answers only on its cloudfront.net address
+  When the cloud operator approves the cloud install of "dice" without changing the dialog's "Own address" setting
+  Then the dialog showed "Own address" turned off, with the line "An own address keeps this app's browser data apart from other apps. It adds about three minutes to install and uninstall, and the address is a cloudfront.net name."
+  And the web tile's Open action opens the cloud's cloudfront.net address ending in "/apps/dice/"
+```
+
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [APP-LIFE-290] A cloud operator on a deployment with only a cloudfront.net address gives an app its own address
+  Given the cloud answers only on its cloudfront.net address
+  When the cloud operator turns on "Own address" in the install dialog for "dice" and approves the install
+  Then the install panel shows the own address's progress until it is ready
+  And the web tile's Open action opens a cloudfront.net name of "dice"'s own, ending in "/apps/dice/"
+  And the cloud's shared address forwards members who open "/apps/dice/" there to the own address
+```
+
+```gherkin
+@cloud
+@intent:confirmed
+Scenario Outline: [APP-LIFE-291] A cloud operator who installs from the terminal chooses the app's address with a flag
+  Given the cloud <domain>
+  When the cloud operator runs "starkeep install dice --cloud <flag>"
+  Then the output's closing address is <address>
+
+  Examples:
+    | domain                                           | flag             | address                                                  |
+    | answers on the custom domain "cloud.example.com" |                  | "https://dice.cloud.example.com/apps/dice/"              |
+    | answers on the custom domain "cloud.example.com" | --shared-address | "https://cloud.example.com/apps/dice/"                   |
+    | answers only on its cloudfront.net address       |                  | the cloud's cloudfront.net address with "/apps/dice/"    |
+    | answers only on its cloudfront.net address       | --own-address    | a cloudfront.net name of "dice"'s own with "/apps/dice/" |
+```
+
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [APP-LIFE-292] A cloud operator moves an installed app to its own address, and members' links follow
+  Given "dice" is installed in the cloud on the shared address, and a member bookmarked a "dice" page
+  When the cloud operator turns on "Own address" on the app's page in the dashboard, or runs "starkeep update dice --cloud --own-address"
+  Then the member's bookmark opens the same page on "dice"'s own address
+  And the member signs in to "dice" once more there
+```
+
+- **Notes:** Moving an app back with "--shared-address" works the same way in the other direction. Settings that an app keeps in the browser itself, outside its offline copy, stay on the old address.
+
+```gherkin
+@cloud
+@intent:unclear
+Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address reach the cloud after the app moves to a new address
+  Given a member made changes in an offline-ready app's copy that had not reached the cloud
+  And the cloud operator then moved the app to another address
+  When the member opens the app's old address with the network up, within 30 days of the move
+  Then the browser shows "Moving <app name> to its new address" while the changes reach the cloud
+  And the browser then lands on the same page at the new address, where the app shows the changes
+```
+
+- **Intent:** a host change must not drop a member's unsynced work. The 30-day window and the moving page are the author's proposal; after 30 days the old address forwards at once, and changes still waiting there are lost.
+
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [APP-LIFE-294] A cloud operator on a deployment with a custom domain finds apps installed earlier on their own addresses after the next platform update
+  Given the cloud answers on "cloud.example.com"
+  And "dice" was installed before own addresses existed, and the cloud operator never chose its address
+  When the cloud operator updates the platform
+  Then "dice" answers on "dice.cloud.example.com"
+  And members who open "dice" at "https://cloud.example.com/apps/dice/" land there
+```
+
+```gherkin
+@cloud
+@intent:unclear
+Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain finds that apps follow the new default unless the operator chose their address
+  Given "dice" uses the deployment's default address, and the cloud operator chose an own address for "notes" and the shared address for "chess"
+  When the cloud operator sets up a custom domain, or removes it, and the update finishes
+  Then "dice" moves to the new default: its own address under the domain after a setup, the shared cloudfront.net address after a removal
+  And "notes" keeps an own address, and "chess" keeps the shared address
+```
+
+- **Intent:** the author's best judgment is that an app follows the default until the cloud operator chooses for it. Removing the domain takes every address under it away, so changes waiting in copies on those addresses are lost (APP-LIFE-293 cannot apply).
+
 ## Uninstalling apps
 
 ### On this computer
@@ -3087,6 +3196,17 @@ Scenario: [APP-LIFE-154] A member cannot reach a cloud app after its uninstall, 
   When the member visits the app's address
   Then the visit does not reach the app
   And the member still finds the shared records in Drive
+```
+
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [APP-LIFE-296] A cloud operator uninstalls an app with its own cloudfront.net address and finds the address gone
+  Given "dice" has its own cloudfront.net address on a deployment with only a cloudfront.net address
+  When the cloud operator runs "starkeep uninstall dice --cloud" and waits for it to finish
+  Then the output shows the own address's removal while it runs
+  And the AWS console shows no CloudFront distribution for "dice"
+  And the former address answers members with nothing from "dice"
 ```
 
 ```gherkin
@@ -3411,6 +3531,42 @@ Scenario Outline: [APP-LIFE-203] A cloud operator cannot install in the cloud an
     | brokerPower, and its id is not cloud-data-server             |
     | an id that starts with "@starkeep/", and it is a community app |
 ```
+
+```gherkin
+@local
+@intent:confirmed
+Scenario Outline: [APP-LIFE-298] A local operator cannot install an app whose id cannot be an address, or whose offline copy has nothing to hold
+  Given an app's manifest <problem>
+  When the local operator installs the app on this computer
+  Then the install is refused with an error naming <field>
+
+  Examples:
+    | problem                                                               | field            |
+    | has the id "Dice_Game", with a capital letter and an underscore       | the id           |
+    | has an id of 64 characters                                            | the id           |
+    | has the id "-dice", which starts with a hyphen                        | the id           |
+    | has one of the reserved ids "www", "auth", "api", or "apps"           | the id           |
+    | asks for an offline copy and declares no table that syncs             | the offline flag |
+```
+
+```gherkin
+@cloud
+@intent:confirmed
+Scenario Outline: [APP-LIFE-299] A cloud operator cannot install in the cloud an app whose id cannot be an address, or whose offline copy has nothing to hold
+  Given an app's manifest <problem>
+  When the cloud operator installs the app in the cloud
+  Then the install is refused with an error naming <field>
+
+  Examples:
+    | problem                                                               | field            |
+    | has the id "Dice_Game", with a capital letter and an underscore       | the id           |
+    | has an id of 64 characters                                            | the id           |
+    | has the id "-dice", which starts with a hyphen                        | the id           |
+    | has one of the reserved ids "www", "auth", "api", or "apps"           | the id           |
+    | asks for an offline copy and declares no table that syncs             | the offline flag |
+```
+
+- **Notes:** An app id becomes the first label of the app's own address, so an id must be a DNS label: lowercase letters, digits, and hyphens, at most 63 characters, starting and ending with a letter or digit. The rule also refuses the "@starkeep/" ids that APP-LIFE-175 and APP-LIFE-203 name.
 
 ```gherkin
 @local
