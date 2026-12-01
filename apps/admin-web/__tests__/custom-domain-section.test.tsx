@@ -40,7 +40,11 @@ function external(status: CustomDomainStatus["status"]): CustomDomainStatus {
   };
 }
 
-let checkResult: { certificateStatus?: string; pointsAtDistribution: boolean };
+let checkResult: {
+  certificateStatus?: string;
+  pointsAtDistribution: boolean;
+  wildcardPointsAtDistribution?: boolean;
+};
 /** The account zone /zone reports for the domain, or null for external DNS. */
 let zone: string | null;
 let requests: Array<{ url: string; method: string; body: unknown }>;
@@ -86,8 +90,10 @@ describe("external mode, certificate pending", () => {
     await open();
     expect(screen.getByText(VALIDATION.name)).toBeDefined();
     expect(screen.getByText(VALIDATION.value)).toBeDefined();
-    expect(screen.getByText(CLOUDFRONT)).toBeDefined();
-    expect(screen.getAllByText("CNAME")).toHaveLength(2);
+    expect(screen.getAllByText(CLOUDFRONT)).toHaveLength(2);
+    // The wildcard name, which apps' own addresses need (CLOUD-SETUP-097).
+    expect(screen.getByText(`*.${DOMAIN}`)).toBeDefined();
+    expect(screen.getAllByText("CNAME")).toHaveLength(3);
   });
 
   it.each([
@@ -149,7 +155,7 @@ describe("external mode, awaiting DNS", () => {
   it("says the CNAME is missing and shows it", async () => {
     await open();
     expect(screen.getByText(/does not point at the cloud yet/)).toBeDefined();
-    expect(screen.getByText(CLOUDFRONT)).toBeDefined();
+    expect(screen.getAllByText(CLOUDFRONT)).toHaveLength(2);
     expect(screen.queryByText(VALIDATION.name)).toBeNull();
   });
 
@@ -160,6 +166,31 @@ describe("external mode, awaiting DNS", () => {
     await userEvent.click(screen.getByRole("button", { name: "Check now" }));
     await screen.findByRole("status");
     expect(finish().disabled).toBe(false);
+  });
+});
+
+describe("external mode, active, before the wildcard name points at the cloud (CLOUD-SETUP-176)", () => {
+  beforeEach(() => {
+    config = { customDomain: DOMAIN, customDomainStatus: external("active") };
+  });
+
+  it("shows the wildcard CNAME and says apps get their own addresses once it points at the cloud", async () => {
+    checkResult = { pointsAtDistribution: true, wildcardPointsAtDistribution: false };
+    await open();
+    expect(screen.getByText(`*.${DOMAIN}`)).toBeDefined();
+    await userEvent.click(screen.getByRole("button", { name: "Check now" }));
+    expect((await screen.findByRole("status")).textContent).toContain(
+      `*.${DOMAIN} does not point at the cloud yet. Apps get their own addresses once it does.`,
+    );
+  });
+
+  it("says the wildcard name points at the cloud once it does", async () => {
+    checkResult = { pointsAtDistribution: true, wildcardPointsAtDistribution: true };
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "Check now" }));
+    expect((await screen.findByRole("status")).textContent).toContain(
+      `*.${DOMAIN} points at the cloud.`,
+    );
   });
 });
 
@@ -229,7 +260,7 @@ describe("Set up", () => {
 describe("Remove", () => {
   const removeRequests = () => requests.filter((r) => r.method === "PUT");
 
-  it("names the Route53 record it deletes and the one it keeps, and removes only once approved", async () => {
+  it("names the Route53 records it deletes and the one it keeps, and removes only once approved", async () => {
     config = {
       customDomain: DOMAIN,
       customDomainStatus: {
@@ -242,7 +273,8 @@ describe("Remove", () => {
     await open();
     await userEvent.click(screen.getByRole("button", { name: "Remove" }));
     const dialog = screen.getByRole("dialog");
-    expect(dialog.textContent).toContain(`deletes the A record at ${DOMAIN}`);
+    // CLOUD-SETUP-110: the domain's A record and its wildcard name's.
+    expect(dialog.textContent).toContain(`deletes the A records at ${DOMAIN} and *.${DOMAIN}`);
     expect(dialog.textContent).toContain(`_<code>.${DOMAIN} stays`);
     expect(dialog.textContent).toContain("certificate stays on the cloud");
     expect(dialog.textContent).toContain("every link sent with");
@@ -275,12 +307,14 @@ describe("Remove", () => {
 });
 
 describe("Remove, for an attached external domain", () => {
-  it("asks to delete the domain's CNAME and keep the validation record", async () => {
+  it("asks to delete the domain's CNAME and its wildcard CNAME, and keep the validation record", async () => {
     config = { customDomain: DOMAIN, customDomainStatus: external("active") };
     await open();
     await userEvent.click(screen.getByRole("button", { name: "Remove" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText(`CNAME ${DOMAIN}`)).toBeDefined();
+    // CLOUD-SETUP-111.
+    expect(within(dialog).getByText(`CNAME *.${DOMAIN}`)).toBeDefined();
     expect(dialog.textContent).toContain(`Keep the record CNAME ${VALIDATION.name}`);
     expect(dialog.textContent).toContain("certificate stays on the cloud");
   });
