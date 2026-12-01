@@ -1097,6 +1097,18 @@ export interface ExchangeOptions {
    * for why that is an ordering choice rather than an extra request.
    */
   readonly push?: boolean;
+  /**
+   * Whether this round may download files. Default true.
+   *
+   * `false` applies every row and label and fetches no file. The files stay
+   * owed: this node's bytes watermark does not pass them, and the next round
+   * that may download fetches them. The residency policy is not consulted, so
+   * no file is declined either.
+   *
+   * Uploads are not affected. They run in {@link SyncEngine.uploader}, beside
+   * the round, and the host decides when the uploader runs.
+   */
+  readonly downloadFiles?: boolean;
 }
 
 export interface SyncOptions {
@@ -1108,6 +1120,15 @@ export interface SyncOptions {
    * because the watermarks make the next call resume in place.
    */
   readonly maxRounds?: number;
+  /**
+   * Whether the rounds may download files. Default true. See
+   * {@link ExchangeOptions.downloadFiles}.
+   *
+   * With `false`, {@link SyncResult.complete} says the rows are in step and
+   * says nothing about files. It suits a device on a metered connection, where
+   * rows are cheap and files are not.
+   */
+  readonly downloadFiles?: boolean;
   /**
    * Checked after each round. Set it to stop early — mid-loop abandonment costs
    * nothing, so a caller can cancel on app background or user navigation
@@ -1131,7 +1152,7 @@ export interface SyncResult {
    * False is not an error — it means work remains, and the next call picks it
    * up.
    *
-   * It covers files as well as rows, so it is the wrong signal for a caller
+   * Unless the sync ran with `downloadFiles: false`, it covers files as well as rows, so it is the wrong signal for a caller
    * that needs only the rows: those have all arrived once a round reports
    * `hasMore: false`, often long before the files finish. Uploads do not count
    * at all. They run in {@link SyncEngine.uploader}, beside the loop.
