@@ -3534,7 +3534,7 @@ Scenario Outline: [APP-LIFE-203] A cloud operator cannot install in the cloud an
 
 ```gherkin
 @local
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario Outline: [APP-LIFE-298] A local operator cannot install an app whose id cannot be an address, or whose offline copy has nothing to hold
   Given an app's manifest <problem>
   When the local operator installs the app on this computer
@@ -3548,6 +3548,8 @@ Scenario Outline: [APP-LIFE-298] A local operator cannot install an app whose id
     | has one of the reserved ids "www", "auth", "api", or "apps"     | the id           |
     | asks for an offline copy and declares no table that syncs       | the offline flag |
 ```
+
+- **Coverage:** `packages/admin-installer/__tests__/operations/install-local-app.test.ts` › "installLocalAppOp reports MANIFEST_INVALID naming the id for an id that cannot be an address" (unit, local) covers the four id rows. The offline-flag row has no test yet.
 
 ```gherkin
 @cloud
