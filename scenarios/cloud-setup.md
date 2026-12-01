@@ -372,7 +372,7 @@ Scenario: [CLOUD-SETUP-023] A cloud operator finds every value the wizard and th
   And the tab lists the device client, the sign-in domain, the role ARNs, the permissions boundary ARNs, and the bucket names
 ```
 
-- **Coverage:** `packages/aws-bootstrap/__tests__/bootstrap-template.test.ts` › "stack outputs exposes every output the wizard and installer consume" (unit); `e2e-aws/src/journey.test.ts` › "bootstrap stack: create if missing, verify outputs" (tier-3 AWS, cloud) passed at baseline but checks only the user pool ID.
+- **Coverage:** `packages/aws-bootstrap/__tests__/bootstrap-template.test.ts` › "stack outputs exposes every output the wizard and installer consume" (unit); `e2e-aws/src/journey.test.ts` › "bootstrap stack: create if missing, verify outputs" (tier-3 AWS, cloud) passes but checks only the user pool ID.
 
 ```gherkin
 @cloud
@@ -576,7 +576,7 @@ Scenario: [CLOUD-SETUP-040] A cloud operator who deploys watches the cloud data 
   And the cloud operator reaches the cloud at its new address once both passes finish
 ```
 
-- **Coverage:** `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "the deploy, end to end runs both passes, restarts the daemon once, then offers Continue" and "the deploy, end to end shows the installer's own log lines while it runs" (unit, local) stub the installer. `e2e-aws/src/journey.test.ts` › "installs cloud-data-server via the real CLI" and "installs Drive in the cloud (User-Data-Owner identity)" (tier-3 AWS, cloud) passed at baseline but run the real installers from the command line, not from the wizard.
+- **Coverage:** `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "the deploy, end to end runs both passes, restarts the daemon once, then offers Continue" and "the deploy, end to end shows the installer's own log lines while it runs" (unit, local) stub the installer. `e2e-aws/src/journey.test.ts` › "installs cloud-data-server via the real CLI" and "installs Drive in the cloud (User-Data-Owner identity)" (tier-3 AWS, cloud) passes but run the real installers from the command line, not from the wizard.
 - **Notes:** Drive's own behavior once installed belongs to [drive.md](drive.md).
 
 ```gherkin
@@ -682,7 +682,7 @@ Scenario: [CLOUD-SETUP-048] A cloud operator who redeploys updates the existing 
   And the cloud runs the newer code
 ```
 
-- **Coverage:** `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "the deploy, end to end runs both passes, restarts the daemon once, then offers Continue" (unit, local) drives Redeploy with a stubbed installer. `e2e-aws/src/journey.test.ts` › "installs cloud-data-server via the real CLI" (tier-3 AWS, cloud) passed at baseline and checks that the live function runs the freshly built bundle, but runs the installer from the command line.
+- **Coverage:** `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "the deploy, end to end runs both passes, restarts the daemon once, then offers Continue" (unit, local) drives Redeploy with a stubbed installer. `e2e-aws/src/journey.test.ts` › "installs cloud-data-server via the real CLI" (tier-3 AWS, cloud) passes and checks that the live function runs the freshly built bundle, but runs the installer from the command line.
 
 ```gherkin
 @cloud
@@ -1711,7 +1711,7 @@ Scenario: [CLOUD-SETUP-095] A cloud operator sees a domain in the account's Rout
   And the Custom Domain section says "The cloud answers on photos.example.com." and asks the cloud operator to add no record
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts` › "Route53 mode requests the certificate in us-east-1, the only region CloudFront takes", "Route53 mode writes the validation record ACM asks for, in the domain's zone", "Route53 mode points one A alias record at the distribution, and writes no AAAA", and "Route53 mode makes the custom domain canonical and keeps exporting the cloudfront.net name" (unit); `packages/admin-installer/__tests__/custom-domain-plan.test.ts` › "planCustomDomain takes Route53 mode for a zone in the account, canonical in the same run" (unit); `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Route53 mode shows no records to add" (unit, local). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "attaches the first name: certificate issued, one A alias, canonical" (tier-3 AWS, cloud) asserts each clause in real AWS, but the suite was not run at baseline.
+- **Coverage:** `packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts` › "Route53 mode requests the certificate in us-east-1, the only region CloudFront takes", "Route53 mode writes the validation record ACM asks for, in the domain's zone", "Route53 mode points one A alias record at the distribution, and writes no AAAA", and "Route53 mode makes the custom domain canonical and keeps exporting the cloudfront.net name" (unit); `packages/admin-installer/__tests__/custom-domain-plan.test.ts` › "planCustomDomain takes Route53 mode for a zone in the account, canonical in the same run" (unit); `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Route53 mode shows no records to add" (unit, local). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "attaches the first name: certificate issued, one A alias, canonical" (tier-3 AWS, cloud) asserts each clause in real AWS, but nobody has run the suite to confirm it passes.
 - **Notes:** The 2026-11-06 custom domain plan named A and AAAA alias records. The later maintainer design notes (custom domain review fixes, 2026-11-06), section "Decisions", drop the AAAA record.
 
 ```gherkin
@@ -1725,7 +1725,7 @@ Scenario: [CLOUD-SETUP-096] A cloud operator cannot set up a domain that already
   And the existing record is unchanged
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/custom-domain.test.ts` › "assertNoForeignRecords refuses an A record at the name, and names it", "assertNoForeignRecords refuses an AAAA record at the name, and names it", "assertNoForeignRecords refuses a CNAME at the name, and names it", "assertNoForeignRecords refuses an alias to another distribution at the name, and names it", "assertNoForeignRecords passes an alias to this deployment's own distribution, A or AAAA", and "assertNoForeignRecords makes no ACM call, so a refusal requests no certificate" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "refuses a domain that already holds a record the stack did not write" (tier-3 AWS, cloud) drives the install, but the suite was not run at baseline.
+- **Coverage:** `packages/admin-installer/__tests__/custom-domain.test.ts` › "assertNoForeignRecords refuses an A record at the name, and names it", "assertNoForeignRecords refuses an AAAA record at the name, and names it", "assertNoForeignRecords refuses a CNAME at the name, and names it", "assertNoForeignRecords refuses an alias to another distribution at the name, and names it", "assertNoForeignRecords passes an alias to this deployment's own distribution, A or AAAA", and "assertNoForeignRecords makes no ACM call, so a refusal requests no certificate" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "refuses a domain that already holds a record the stack did not write" (tier-3 AWS, cloud) drives the install, but nobody has run the suite to confirm it passes.
 
 ### A domain hosted elsewhere
 
@@ -1834,7 +1834,7 @@ Scenario: [CLOUD-SETUP-104] A member signs in, stays signed in, and signs out on
   And the member stays signed in on that host after the session refreshes, and signs out there
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/signed-out-redirect.test.ts` › "the viewer's host reaches the sign-in routes, which return before any app-surface check", "the viewer's host reaches an app page and the reserved data plane", and "the viewer's host overwrites a value the viewer sent" (unit); `packages/admin-installer/__tests__/custom-domain-plan.test.ts` › "signingHosts keeps an attached domain that is not canonical yet, so sign-in works on it" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "signs in, refreshes and signs out on the custom domain" and "signs in, refreshes and signs out on the cloudfront.net name" (tier-3 AWS, cloud, real browser) assert every clause, but the suite was not run at baseline.
+- **Coverage:** `packages/admin-installer/__tests__/signed-out-redirect.test.ts` › "the viewer's host reaches the sign-in routes, which return before any app-surface check", "the viewer's host reaches an app page and the reserved data plane", and "the viewer's host overwrites a value the viewer sent" (unit); `packages/admin-installer/__tests__/custom-domain-plan.test.ts` › "signingHosts keeps an attached domain that is not canonical yet, so sign-in works on it" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "signs in, refreshes and signs out on the custom domain" and "signs in, refreshes and signs out on the cloudfront.net name" (tier-3 AWS, cloud, real browser) assert every clause, but nobody has run the suite to confirm it passes.
 - **Notes:** Sessions stay per host: a member who moves from one host to the other signs in once more. Generic cloud-app sign-in belongs to [users-and-access.md](users-and-access.md). CLOUD-SETUP-144 states the refusal of a refresh from another site.
 
 ```gherkin
@@ -1860,7 +1860,7 @@ Scenario: [CLOUD-SETUP-105] An app developer sees OAuth discovery on each host n
   And the metadata names the gateway's own address as the authorization server
 ```
 
-- **Coverage:** `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/oauth-metadata.test.ts` › "protected resource metadata names the resource on the viewer's host and the issuer" (unit); `e2e-aws/src/journey.test.ts` › "serves discovery: a bare 401, then both metadata documents" (tier-3 AWS, cloud) on the cloudfront.net address only. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "serves OAuth discovery on the custom domain, naming that host" (tier-3 AWS, cloud) covers the custom domain, but the suite was not run at baseline.
+- **Coverage:** `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/oauth-metadata.test.ts` › "protected resource metadata names the resource on the viewer's host and the issuer" (unit); `e2e-aws/src/journey.test.ts` › "serves discovery: a bare 401, then both metadata documents" (tier-3 AWS, cloud) on the cloudfront.net address only. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "serves OAuth discovery on the custom domain, naming that host" (tier-3 AWS, cloud) covers the custom domain, but nobody has run the suite to confirm it passes.
 - **Notes:** The rest of the delegation flow belongs to [users-and-access.md](users-and-access.md).
 
 ```gherkin
@@ -1874,7 +1874,7 @@ Scenario: [CLOUD-SETUP-106] An app developer gets signed file links on the custo
   And a link with a changed signature is refused
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/custom-domain-plan.test.ts` › "signingHosts lists the canonical custom domain first, then the cloudfront.net name" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "mints signed URLs on the custom host, and the edge enforces them" (tier-3 AWS, cloud) asserts each clause, but the suite was not run at baseline.
+- **Coverage:** `packages/admin-installer/__tests__/custom-domain-plan.test.ts` › "signingHosts lists the canonical custom domain first, then the cloudfront.net name" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "mints signed URLs on the custom host, and the edge enforces them" (tier-3 AWS, cloud) asserts each clause, but nobody has run the suite to confirm it passes.
 - **Notes:** Signed links on the cloudfront.net address belong to [shared-data.md](shared-data.md) (SHARED-088, SHARED-100).
 
 ```gherkin
@@ -1886,7 +1886,7 @@ Scenario: [CLOUD-SETUP-107] A cloud operator sets up, changes, or removes a cust
   Then sign-in and links on the cloudfront.net address keep working throughout, with no redirect
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts` › "Route53 mode makes the custom domain canonical and keeps exporting the cloudfront.net name" (unit); `packages/admin-installer/__tests__/custom-domain-plan.test.ts` › "signingHosts lists the cloudfront.net name once when no domain is attached" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "signs in, refreshes and signs out on the cloudfront.net name" (tier-3 AWS, cloud) covers one point in time, and the suite was not run at baseline.
+- **Coverage:** `packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts` › "Route53 mode makes the custom domain canonical and keeps exporting the cloudfront.net name" (unit); `packages/admin-installer/__tests__/custom-domain-plan.test.ts` › "signingHosts lists the cloudfront.net name once when no domain is attached" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "signs in, refreshes and signs out on the cloudfront.net name" (tier-3 AWS, cloud) covers one point in time, and nobody has run the suite to confirm it passes.
 - **Notes:** CLOUD-SETUP-145 states what a member sees.
 
 ```gherkin
@@ -1913,7 +1913,7 @@ Scenario: [CLOUD-SETUP-108] A cloud operator who changes to a second domain find
   And the zone holds no record for "photos.example.com" and the account holds no certificate for it
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/custom-domain.test.ts` › "deleteUnusedCertificates deletes this deployment's certificates of both modes except those kept" (unit); `packages/admin-installer/__tests__/custom-domain-plan.test.ts` › "planCustomDomain with a certificate already on the distribution swaps the held certificate out when a new domain attaches" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "changes to the second name and deletes everything of the first" (tier-3 AWS, cloud) asserts each clause, but the suite was not run at baseline.
+- **Coverage:** `packages/admin-installer/__tests__/custom-domain.test.ts` › "deleteUnusedCertificates deletes this deployment's certificates of both modes except those kept" (unit); `packages/admin-installer/__tests__/custom-domain-plan.test.ts` › "planCustomDomain with a certificate already on the distribution swaps the held certificate out when a new domain attaches" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "changes to the second name and deletes everything of the first" (tier-3 AWS, cloud) asserts each clause, but nobody has run the suite to confirm it passes.
 
 ```gherkin
 @local
@@ -1939,7 +1939,7 @@ Scenario: [CLOUD-SETUP-110] A cloud operator who removes a Route53 domain finds 
   And the cloud's address returns to its cloudfront.net name
 ```
 
-- **Coverage:** `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Remove names the Route53 record it deletes and the one it keeps, and removes only once approved" (unit, local); `packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts` › "a kept certificate after a removal drops the alias but keeps the certificate on the distribution", "a kept certificate after a removal keeps the Route53-mode certificate and its validation record, so ACM keeps renewing it", and "a kept certificate after a removal writes no A record, and keeps the cloudfront.net name canonical" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "removes the domain and returns to the cloudfront.net name" (tier-3 AWS, cloud) asserts the AWS side, but the suite was not run at baseline.
+- **Coverage:** `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Remove names the Route53 record it deletes and the one it keeps, and removes only once approved" (unit, local); `packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts` › "a kept certificate after a removal drops the alias but keeps the certificate on the distribution", "a kept certificate after a removal keeps the Route53-mode certificate and its validation record, so ACM keeps renewing it", and "a kept certificate after a removal writes no A record, and keeps the cloudfront.net name canonical" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "removes the domain and returns to the cloudfront.net name" (tier-3 AWS, cloud) asserts the AWS side, but nobody has run the suite to confirm it passes.
 - **Notes:** The 2026-11-06 design notes planned to delete the certificate on removal. The 2026-11-07 notes reversed that, because ACM holds a certificate for up to an hour after CloudFront releases it.
 
 ```gherkin
@@ -2276,7 +2276,7 @@ Scenario: [CLOUD-SETUP-135] A cloud operator who tears down a deployment with a 
   And the zone holds no record of the domain that the install wrote
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/custom-domain.test.ts` › "deleteUnusedCertificates deletes every certificate after an uninstall, and none of another deployment's" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "tears the stack down with a domain attached and leaves nothing of it" (tier-3 AWS, cloud) asserts both clauses, but the suite was not run at baseline.
+- **Coverage:** `packages/admin-installer/__tests__/custom-domain.test.ts` › "deleteUnusedCertificates deletes every certificate after an uninstall, and none of another deployment's" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "tears the stack down with a domain attached and leaves nothing of it" (tier-3 AWS, cloud) asserts both clauses, but nobody has run the suite to confirm it passes.
 
 ## Test deployments beside a live one
 
@@ -2321,7 +2321,7 @@ Scenario: [CLOUD-SETUP-138] A cloud operator can run the custom-domain suite onl
   And after any run, the cloud operator finds no record the run wrote at the zone's apex, at another name in the zone, at another run's name, or outside the zone
 ```
 
-- **Coverage:** `e2e-aws-custom-domain/src/zone.unit.test.ts` › "TestZoneWriter refuses the test zone's apex before any request", "TestZoneWriter refuses another name in the test zone before any request", "TestZoneWriter refuses another run's name before any request", "TestZoneWriter refuses a name outside the test zone before any request", "TestZoneWriter refuses a parent zone's name that merely contains the prefix before any request", "foreignToSuite accepts the apex NS and SOA records and any run's records", and "foreignToSuite names everything else, so a live zone is refused" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "refuses to start anywhere but a dedicated, delegated test zone" (tier-3 AWS, cloud) checks the preconditions, but the suite was not run at baseline.
+- **Coverage:** `e2e-aws-custom-domain/src/zone.unit.test.ts` › "TestZoneWriter refuses the test zone's apex before any request", "TestZoneWriter refuses another name in the test zone before any request", "TestZoneWriter refuses another run's name before any request", "TestZoneWriter refuses a name outside the test zone before any request", "TestZoneWriter refuses a parent zone's name that merely contains the prefix before any request", "foreignToSuite accepts the apex NS and SOA records and any run's records", and "foreignToSuite names everything else, so a live zone is refused" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "refuses to start anywhere but a dedicated, delegated test zone" (tier-3 AWS, cloud) checks the preconditions, but nobody has run the suite to confirm it passes.
 
 ```gherkin
 @cloud

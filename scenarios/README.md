@@ -8,7 +8,7 @@ This README defines the conventions for every Starkeep repository that keeps a `
 
 1. Intended behavior otherwise lives only in code, tests, and design notes, and nobody can see where those sources disagree.
 2. Nobody can see which behaviors automated tests cover, at which tier, and in which environment. Coverage tags answer this question for the scenarios that carry them.
-3. Behaviors whose correct outcome is unsettled need a visible marker until the maintainer decides them.
+3. Behaviors whose correct outcome is unsettled need a visible marker until the developer-operator decides them.
 4. Behaviors accepted for now but worth improving need a visible marker too.
 
 ## Development rule
@@ -16,7 +16,7 @@ This README defines the conventions for every Starkeep repository that keeps a `
 A behavior change starts here.
 
 1. Write or update the scenarios that own the behavior before writing code.
-2. The maintainer confirms the scenarios correct before any code gets written. No `@intent:unclear` tag remains on them.
+2. The author, typically an AI agent, triages each scenario by intent, as the "Intent rubric" section describes. The developer-operator, the person who directs the agent, decides every `@intent:unclear` scenario before any code gets written. No `@intent:unclear` tag remains on them.
 3. The implementing pull request adds automated tests that bring every added or changed scenario to `@coverage:full`, and adds or updates the coverage tag and **Coverage:** line.
 
 ## Files
@@ -70,16 +70,16 @@ Annotation lines cite only paths inside the repositories. Private notes outside 
 
 ## Tags
 
-| Tag                           | Meaning                                                                                                      |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `@local`, `@cloud`, `@mobile` | The environments where the behavior applies: a member's computer, the cloud deployment, or a phone           |
-| `@intent:confirmed`           | The author and the reviewer, or the maintainer, judge that the scenario states the intended correct behavior |
-| `@intent:unclear`             | Someone doubts that the scenario states the correct behavior, and the maintainer has not yet decided         |
-| `@coverage:full`              | A passing test drives the scenario's path at a fitting tier and asserts every `Then` clause                  |
-| `@coverage:partial`           | Tests cover only some `Then` clauses, only some environments, or only isolated parts of a multi-step flow    |
-| `@coverage:none`              | No passing test exercises the behavior                                                                       |
-| `@suboptimal`                 | The maintainer accepts the behavior for now and wants to revisit it                                          |
-| `@manual-review`              | The maintainer wants to review the behavior by hand later, beyond its intent decision                        |
+| Tag                           | Meaning                                                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `@local`, `@cloud`, `@mobile` | The environments where the behavior applies: a member's computer, the cloud deployment, or a phone                 |
+| `@intent:confirmed`           | The author is confident, or the developer-operator decided, that the scenario states the intended correct behavior |
+| `@intent:unclear`             | The author lacks that confidence, and the developer-operator has not yet decided                                   |
+| `@coverage:full`              | A passing test drives the scenario's path at a fitting tier and asserts every `Then` clause                        |
+| `@coverage:partial`           | Tests cover only some `Then` clauses, only some environments, or only isolated parts of a multi-step flow          |
+| `@coverage:none`              | No passing test exercises the behavior                                                                             |
+| `@suboptimal`                 | The maintainer accepts the behavior for now and wants to revisit it                                                |
+| `@manual-review`              | The maintainer wants to review the behavior by hand later, beyond its intent decision                              |
 
 Every scenario carries exactly one intent tag, `@intent:confirmed` or `@intent:unclear`. A scenario goes without one only briefly, while its author first writes it.
 
@@ -139,15 +139,15 @@ Every scenario states what the system should do. Current behavior usually matche
 
 ### Intent rubric
 
-Authors and reviewers judge intent holistically: the question is what makes sense for the user. Code, comments, tests, and design notes inform the judgment, but any of them can be wrong, so none of them settles intent alone. A test that pins an odd-looking outcome does not make the outcome correct, and the absence of a design document does not make an obvious outcome doubtful.
+The author judges intent holistically, primarily by the user's interest: the question is what makes sense for the user. Code, comments, tests, and design notes inform the judgment, but any of them can be wrong, so none of them settles intent alone. A test that pins an odd-looking outcome does not make the outcome correct, and the absence of a design document does not make an obvious outcome doubtful.
 
-A scenario earns `@intent:confirmed` when the judge is confident the scenario describes correct behavior. Any doubt earns `@intent:unclear` and an entry for the maintainer to decide. A reviewer who disagrees with the author marks the scenario `@intent:unclear` and records both outcomes, rather than overruling the author.
+A scenario earns `@intent:confirmed` when the author is confident that the scenario describes intended correct behavior. Without that confidence, the scenario carries `@intent:unclear`, and the author presents it to the developer-operator for review. The developer-operator may adjust this process for particular cases.
 
 ### Coverage rubric
 
 Coverage tags are optional. The initial catalog left most scenarios ungraded, and a scenario without a coverage tag makes no claim about its tests. Coverage tags get added as pull requests touch the behaviors.
 
-Coverage requires a test that passes at the recorded baseline. A failing test, a test marked `.skip`, and a test marked `it.fails` cover nothing. Coverage measures tests against the scenario's intended behavior, so a test that asserts a different outcome covers nothing either. A test in a suite that did not run at the baseline counts only with the note "suite not run at baseline".
+Coverage requires a passing test. A failing test, a test marked `.skip`, and a test marked `it.fails` cover nothing. Coverage measures tests against the scenario's intended behavior, so a test that asserts a different outcome covers nothing either.
 
 ## Granularity
 
