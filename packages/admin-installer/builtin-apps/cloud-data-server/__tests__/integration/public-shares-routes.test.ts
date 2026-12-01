@@ -23,7 +23,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { mockClient } from "aws-sdk-client-mock";
 import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
 import { STSClient, AssumeRoleCommand } from "@aws-sdk/client-sts";
-import { HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { HeadObjectCommand, RestoreObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { PGlite } from "@electric-sql/pglite";
 import { signRequest } from "@starkeep/app-client";
 import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
@@ -438,7 +438,7 @@ describe("a visitor of a share holding a video with no playable stand-in", () =>
   });
 
   it.each(["archived", "restoring"] as const)(
-    "sees only the poster when it is %s",
+    "sees only the poster when it is %s, and starts no thaw",
     async (state) => {
       const h = state === "archived" ? "d" : "e";
       const hash = `${h}1`.repeat(32);
@@ -451,6 +451,7 @@ describe("a visitor of a share holding a video with no playable stand-in", () =>
       const file = await visitFile(created.linkToken);
       expect(file.status).toBe(409);
       expect(file.raw).toContain("This file is archived.");
+      expect(s3Mock.commandCalls(RestoreObjectCommand)).toHaveLength(0);
     },
   );
 
