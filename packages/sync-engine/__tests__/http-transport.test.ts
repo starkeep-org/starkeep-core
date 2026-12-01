@@ -51,6 +51,24 @@ const emptyResponse: SyncExchangeResponse = {
 };
 
 describe("the request that goes out", () => {
+  it("awaits an asynchronous signer and sends its headers with the exact body it signed (STA-95)", async () => {
+    const fetchStub = stubFetch(emptyResponse);
+    const signed: Array<{ method: string; path: string; body: string }> = [];
+    const transport = createHttpSyncTransport({
+      baseUrl: "https://cloud.example/apps/photos",
+      fetch: fetchStub.impl,
+      signRequest: async (method, path, body) => {
+        signed.push({ method, path, body });
+        await new Promise((r) => setTimeout(r, 1));
+        return { "X-Starkeep-Key-Sig": "sig" };
+      },
+    });
+    await transport.exchange({ watermarks: {} });
+    const sent = fetchStub.calls[0]!.init;
+    expect((sent.headers as Record<string, string>)["X-Starkeep-Key-Sig"]).toBe("sig");
+    expect(signed).toEqual([{ method: "POST", path: "/sync/exchange", body: sent.body }]);
+  });
+
   it("posts to /sync/exchange under the base URL", async () => {
     const fetchStub = stubFetch(emptyResponse);
     const transport = createHttpSyncTransport({
