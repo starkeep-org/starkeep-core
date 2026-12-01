@@ -101,7 +101,7 @@ describe("a rows-only sync", () => {
     expect(await f.phone.storage.has(theirs.key)).toBe(true);
   });
 
-  it("sends and receives labels, and an added and a removed label both reach the peer", async () => {
+  it("sends a label the device added, then its removal", async () => {
     const f = await setup();
     const { id } = await seedFile(f.phone);
     const albumLabel = async () =>
@@ -124,6 +124,32 @@ describe("a rows-only sync", () => {
     await f.phone.db.putLabel({ ...label, updatedAt: removedAt, deletedAt: removedAt });
     await f.engine.sync({ downloadFiles: false });
     expect((await albumLabel())!.deletedAt).not.toBeNull();
+  });
+
+  it("receives a label the peer added, then its removal, and no file", async () => {
+    const f = await setup();
+    const { id, key } = await seedFile(f.cloud);
+    const albumLabel = async () =>
+      (await f.phone.db.queryLabelsSince({}, 10)).rows.find((l) => l.recordId === id);
+    const label = {
+      recordId: id,
+      recordType: "image/jpeg",
+      nodeId: "cloud",
+      appId: "photos",
+      key: "album",
+      value: "a1",
+      createdAt: f.cloud.clock.now(),
+      deletedAt: null,
+    };
+    await f.cloud.db.putLabel({ ...label, updatedAt: f.cloud.clock.now() });
+    await f.engine.sync({ downloadFiles: false });
+    expect(await albumLabel()).toMatchObject({ value: "a1", deletedAt: null });
+
+    const removedAt = f.cloud.clock.now();
+    await f.cloud.db.putLabel({ ...label, updatedAt: removedAt, deletedAt: removedAt });
+    await f.engine.sync({ downloadFiles: false });
+    expect((await albumLabel())!.deletedAt).not.toBeNull();
+    expect(await f.phone.storage.has(key)).toBe(false);
   });
 
   it("keeps files owed across many rounds and several rows-only syncs", async () => {
@@ -239,8 +265,10 @@ describe("a round whose file scan fails", () => {
       throw new Error("file scan failed");
     };
     // Pull-only, so the file scan is the only reader of `querySince`.
-    await f.engine.exchange({ push: false });
+    const result = await f.engine.exchange({ push: false });
     f.phone.db.querySince = real;
+    // The round says work is stuck, so `sync()` does not report it complete.
+    expect(result.blocked).toBe(true);
   }
 
   it("leaves a new node's files owed", async () => {
