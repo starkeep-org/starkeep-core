@@ -34,11 +34,13 @@ const fakeRegistry = {
     history.push({ appId, operation, step, status, error });
   },
   async getCompletedSteps(appId: string, operation: string) {
-    return new Set(
+    // Like the DSQL upsert, a step's last record is the one that counts.
+    const last = new Map(
       ledger
-        .filter((e) => e.appId === appId && e.operation === operation && e.status === "done")
-        .map((e) => e.step),
+        .filter((e) => e.appId === appId && e.operation === operation)
+        .map((e) => [e.step, e.status]),
     );
+    return new Set([...last].filter(([, status]) => status === "done").map(([step]) => step));
   },
   registerApp: vi.fn(async () => {}),
   // Like the DSQL registry, deleting the entry forgets the app's steps.
@@ -103,6 +105,7 @@ vi.mock("../src/static-assets", async (importOriginal) => {
     uploadStaticAssets: vi.fn(async () => {}),
     deleteStaticAssets: vi.fn(async () => {}),
     deletePublicSiteFiles: vi.fn(async () => {}),
+    deleteBuildFiles: vi.fn(async () => {}),
   };
 });
 
@@ -136,6 +139,7 @@ import { validateManifest, type AppManifest } from "@starkeep/admin-manifest";
 import { readFileSync as rf } from "node:fs";
 import { zipSync } from "fflate";
 import {
+  deleteBuildFiles,
   deletePublicSiteFiles,
   deleteStaticAssets,
   uploadStaticAssets,
@@ -646,7 +650,7 @@ describe("install", () => {
       "starkeep-app-assets-111122223333-us-east-1",
       [
         expect.objectContaining({
-          key: "_immutable/app.3f2a.js",
+          key: "apps/photos/_immutable/app.3f2a.js",
           contentType: "application/javascript; charset=utf-8",
           cacheControl: "public, max-age=31536000, immutable",
         }),
@@ -691,7 +695,7 @@ describe("install", () => {
     expect(uploadStaticAssets).toHaveBeenCalledWith(
       "photos",
       "starkeep-app-assets-111122223333-us-east-1",
-      [expect.objectContaining({ key: "_site/index.html" })],
+      [expect.objectContaining({ key: "sites/photos/index.html" })],
       "us-east-1",
       expect.anything(),
     );
@@ -834,10 +838,82 @@ describe("install", () => {
     expect(uploadStaticAssets).toHaveBeenCalledWith(
       "photos",
       expect.any(String),
-      [expect.objectContaining({ key: "_site/index.html" })],
+      [expect.objectContaining({ key: "sites/photos/index.html" })],
       expect.any(String),
       expect.anything(),
     );
+  });
+
+  describe("a manifest that drops compute", () => {
+    const install = (manifest: AppManifest, surfaces?: Array<"web" | "mobile">) =>
+      installApp({
+        appId: "photos",
+        manifest,
+        zipBuffer: Buffer.from(zipSync({ "site/index.html": new Uint8Array([1]) })),
+        version: "0.1.0",
+        config: { ...config, mobileSignIn },
+        registryCredentials,
+        ...(surfaces ? { surfaces } : {}),
+      });
+    const bucket = "starkeep-app-assets-111122223333-us-east-1";
+
+    // SITES-021
+    it("removes the Lambda after the new site is up, and keeps the site", async () => {
+      await install(siteManifest({ compute: true, site: true }));
+      vi.clearAllMocks();
+      await install(siteManifest({ compute: false, site: true }));
+      expect(uninstallComputeStack).toHaveBeenCalledTimes(1);
+      expect(deleteAppExecRoleWithPolicies).toHaveBeenCalledTimes(1);
+      expect(deleteBuildFiles).toHaveBeenCalledWith(
+        "photos",
+        bucket,
+        "us-east-1",
+        expect.anything(),
+      );
+      expect(deleteStaticAssets).not.toHaveBeenCalled();
+      expect(deletePublicSiteFiles).not.toHaveBeenCalled();
+      const steps = history.filter((e) => e.status === "done").map((e) => e.step);
+      expect(steps.lastIndexOf("upload_static_assets")).toBeLessThan(
+        steps.indexOf("uninstall_compute_stack"),
+      );
+    });
+
+    // SITES-021
+    it("removes the Lambda and every file of an app that keeps neither compute nor a site", async () => {
+      await install(siteManifest({ compute: true, site: true }));
+      vi.clearAllMocks();
+      await install(siteManifest({ compute: false, site: false }), []);
+      expect(uninstallComputeStack).toHaveBeenCalledTimes(1);
+      expect(deleteStaticAssets).toHaveBeenCalledTimes(1);
+    });
+
+    it("removes nothing for an app that never had a Lambda, or no longer has one", async () => {
+      const siteOnly = siteManifest({ compute: false, site: true });
+      await install(siteOnly);
+      expect(uninstallComputeStack).not.toHaveBeenCalled();
+      await install(siteManifest({ compute: true, site: true }));
+      await install(siteOnly);
+      await install(siteOnly);
+      expect(uninstallComputeStack).toHaveBeenCalledTimes(1);
+    });
+
+    it("creates the exec role again when a later manifest turns compute back on", async () => {
+      await install(siteManifest({ compute: true, site: true }));
+      await install(siteManifest({ compute: false, site: true }));
+      vi.mocked(createAppExecRole).mockClear();
+      await install(siteManifest({ compute: true, site: true }));
+      expect(createAppExecRole).toHaveBeenCalledTimes(1);
+    });
+
+    it("finishes the removal on a rerun after a failure", async () => {
+      await install(siteManifest({ compute: true, site: true }));
+      vi.mocked(uninstallComputeStack).mockRejectedValueOnce(new Error("pulumi down"));
+      const siteOnly = siteManifest({ compute: false, site: true });
+      await expect(install(siteOnly)).rejects.toThrow("pulumi down");
+      expect(deleteAppExecRoleWithPolicies).not.toHaveBeenCalled();
+      await install(siteOnly);
+      expect(deleteAppExecRoleWithPolicies).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("takes no infra step for Drive, which has neither compute nor a site", async () => {

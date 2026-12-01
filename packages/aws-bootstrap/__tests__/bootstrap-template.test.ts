@@ -103,9 +103,9 @@ describe("bootstrap template structure", () => {
     ]);
   });
 
-  it("lets CloudFront read only the two served prefixes of the app assets bucket", () => {
+  it("lets CloudFront read only the served prefixes of the app assets bucket", () => {
     // The bucket is public through CloudFront by design. The policy must not
-    // reach the deployment record or anything outside the two prefixes, and
+    // reach the deployment record or anything outside the served prefixes, and
     // nothing but CloudFront in this account may read it.
     const bucket = resources.AppAssetsBucket!.Properties;
     expect(bucket.PublicAccessBlockConfiguration).toEqual({
@@ -140,7 +140,7 @@ describe("bootstrap template structure", () => {
           { "Fn::Sub": "arn:aws:s3:::${AppAssetsBucket}" },
           { "Fn::Sub": "arn:aws:s3:::${AppAssetsBucket}/apps/*/_immutable/*" },
           { "Fn::Sub": "arn:aws:s3:::${AppAssetsBucket}/apps/*/_static/*" },
-          { "Fn::Sub": "arn:aws:s3:::${AppAssetsBucket}/apps/*/_site/*" },
+          { "Fn::Sub": "arn:aws:s3:::${AppAssetsBucket}/sites/*" },
         ],
         Condition: {
           StringLike: {

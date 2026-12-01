@@ -541,12 +541,6 @@ export function publicSitePath(appId: string): string {
   return `/sites/${appId}/`;
 }
 
-/**
- * The folder under `apps/<appId>/` in the app assets bucket that holds the
- * site's files. The `/sites/*` CloudFront function maps each request to it.
- */
-export const PUBLIC_SITE_ASSET_PREFIX = "_site";
-
 export const infraRequirementsSchema = z.strictObject({
   fileAccess: z.array(fileAccessSchema).default([]),
   // All-access over every type + the `other` catch-all. Only the

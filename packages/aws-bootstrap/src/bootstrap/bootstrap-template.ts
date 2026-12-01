@@ -632,7 +632,7 @@ ${installInfraBoundaryPolicyYaml}
               - !Sub 'arn:aws:s3:::\${AppAssetsBucket}'
               - !Sub 'arn:aws:s3:::\${AppAssetsBucket}/apps/*/_immutable/*'
               - !Sub 'arn:aws:s3:::\${AppAssetsBucket}/apps/*/_static/*'
-              - !Sub 'arn:aws:s3:::\${AppAssetsBucket}/apps/*/_site/*'
+              - !Sub 'arn:aws:s3:::\${AppAssetsBucket}/sites/*'
             Condition:
               StringLike:
                 'AWS:SourceArn': !Sub 'arn:aws:cloudfront::\${AWS::AccountId}:distribution/*'

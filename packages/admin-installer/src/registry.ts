@@ -277,6 +277,8 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
 
     async registerApp(manifest, appId, surfaces, webSourceHash = null, source = null) {
       const web = surfaces.includes("web");
+      const { compute, publicSite } = manifest.infraRequirements;
+      const offersWeb = compute.enabled || publicSite !== undefined;
       const android = manifest.mobile?.android;
       const mobile = surfaces.includes("mobile");
       if (mobile && !android) throw new Error(`${appId}'s manifest declares no mobile build`);
@@ -305,10 +307,13 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
                   source_dirty: eb.ref("excluded.source_dirty"),
                   updated_at: sql`now()`,
                   // Installing a surface never removes another one. Only a
-                  // web install deploys the folder's code.
+                  // web install deploys the folder's code. A manifest that no
+                  // longer offers a web app leaves none installed.
                   ...(web
                     ? { web_app: true, web_source_hash: eb.ref("excluded.web_source_hash") }
-                    : {}),
+                    : offersWeb
+                      ? {}
+                      : { web_app: false, web_source_hash: null }),
                   // A manifest that no longer ships a mobile build leaves no
                   // mobile app installed.
                   ...(mobile ? { mobile_app: true } : android ? {} : { mobile_app: false }),

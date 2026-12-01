@@ -1,8 +1,6 @@
 /**
  * A web app's served build output: the files CloudFront answers from the app
- * assets bucket rather than from the app's Lambda. A public site's files are
- * part of it, under `apps/<appId>/_site/`, which CloudFront serves at
- * `/sites/<appId>/`.
+ * assets bucket rather than from the app's Lambda.
  *
  * Every request that reaches a Lambda counts against the account's small
  * concurrency pool and must fit in a 6 MB response. A browser app loads tens
@@ -12,6 +10,12 @@
  * installer copies `<bundleAssetsDir>/_immutable/` and `<bundleAssetsDir>/_static/` out
  * of `dist.zip` into `apps/<appId>/` in the bucket. CloudFront's request path
  * is the object key, so no rewrite sits between them.
+ *
+ * A public site's files live in the same bucket under `sites/<appId>/`, which
+ * CloudFront serves at that path. They sit outside `apps/` on purpose. A `*` in
+ * a CloudFront path pattern matches slashes, so `/apps/*\/_static/*` reaches any
+ * file under `apps/` in a folder of that name, and the behavior adds no sandbox
+ * header.
  *
  * The objects carry the headers the local responder sends for the same file
  * (`createStaticResponder` in `@starkeep/app-client`), so a file behaves the
@@ -32,7 +36,7 @@ import { createHash } from "node:crypto";
 import { unzipSync } from "fflate";
 import {
   publicPathCovers,
-  PUBLIC_SITE_ASSET_PREFIX,
+  publicSitePath,
   SERVED_ASSET_PREFIXES,
   type AppManifest,
 } from "@starkeep/admin-manifest";
@@ -43,7 +47,7 @@ import {
 } from "@starkeep/app-client/web";
 import { SITE_SANDBOX_METADATA, SITE_SANDBOX_OFF } from "./builtin-programs/site-headers-function";
 import type { AwsCredentials } from "./session";
-import { retryOnAccessDenied } from "./retry-on-access-denied";
+import { isAccessDeniedError, retryOnAccessDenied } from "./retry-on-access-denied";
 
 /**
  * The largest file the installer lets a Lambda serve. Lambda caps a response
@@ -64,8 +68,18 @@ export function appAssetsBucketName(
   return `${stackPrefix}-app-assets-${accountId}-${region}`;
 }
 
+/** Where an app's build files live in the bucket, and at the same path in CloudFront. */
+function buildFilesPrefix(appId: string): string {
+  return `apps/${appId}/`;
+}
+
+/** Where an app's public site lives in the bucket: the site's own address, without the slash. */
+function sitePrefix(appId: string): string {
+  return publicSitePath(appId).slice(1);
+}
+
 export interface StaticAsset {
-  /** The key under `apps/<appId>/`, for example `_immutable/app.3f2a.js`. */
+  /** The object's key, for example `apps/dice/_immutable/app.3f2a.js`. */
   key: string;
   body: Uint8Array;
   contentType: string;
@@ -92,8 +106,8 @@ export class StaticAssetsError extends Error {
  * on the members' origin, and the app has no Lambda whose pages could need
  * them.
  *
- * A public site contributes every file in its folder, under `_site/`, and must
- * hold an `index.html`.
+ * A public site contributes every file in its folder, and must hold an
+ * `index.html`.
  */
 export function collectStaticAssets(manifest: AppManifest, zip: Uint8Array): StaticAsset[] {
   const { compute } = manifest.infraRequirements;
@@ -177,8 +191,8 @@ export function collectStaticAssets(manifest: AppManifest, zip: Uint8Array): Sta
   const assets = new Map<string, StaticAsset>();
   for (const [name, body] of Object.entries(files)) {
     const inSite = siteDir !== null && name.startsWith(siteDir);
-    const key = inSite
-      ? `${PUBLIC_SITE_ASSET_PREFIX}/${name.slice(siteDir.length)}`
+    const path = inSite
+      ? name.slice(siteDir.length)
       : name.slice(
           handlers.find((h) => name.startsWith(`${h.bundleAssetsDir}/`))!.bundleAssetsDir.length +
             1,
@@ -186,21 +200,23 @@ export function collectStaticAssets(manifest: AppManifest, zip: Uint8Array): Sta
     // A zip entry name is author-controlled. CloudFront normalizes `..` and
     // empty segments out of a request path, so such a key could never be
     // served, and refusing it keeps every key a plain path under the prefix.
-    if (key.split("/").some((segment) => segment === "" || segment === "." || segment === "..")) {
+    if (path.split("/").some((segment) => segment === "" || segment === "." || segment === "..")) {
       throw new StaticAssetsError(`dist.zip entry "${name}" is not a plain relative path.`);
     }
+    const key = (inSite ? sitePrefix : buildFilesPrefix)(manifest.id) + path;
     if (assets.has(key)) {
       throw new StaticAssetsError(
-        `Two handlers' bundleAssetsDir both hold ${key}. Each served file must come from one handler.`,
+        `Two handlers' bundleAssetsDir both hold ${path}. Each served file must come from one handler.`,
       );
     }
     assets.set(key, {
       key,
       body,
-      contentType: inSite ? siteContentType(key, body) : contentTypeFor(key),
-      cacheControl: key.startsWith("_immutable/")
-        ? IMMUTABLE_CACHE_CONTROL
-        : REVALIDATE_CACHE_CONTROL,
+      contentType: inSite ? siteContentType(path, body) : contentTypeFor(path),
+      cacheControl:
+        !inSite && path.startsWith("_immutable/")
+          ? IMMUTABLE_CACHE_CONTROL
+          : REVALIDATE_CACHE_CONTROL,
       ...(inSite ? siteMark : {}),
     });
   }
@@ -213,7 +229,7 @@ export function collectStaticAssets(manifest: AppManifest, zip: Uint8Array): Sta
     for (const file of siteFiles) {
       if (!file.endsWith("/index.html")) continue;
       const folder = file.slice(0, -"/index.html".length);
-      const key = `${PUBLIC_SITE_ASSET_PREFIX}/${folder}`;
+      const key = sitePrefix(manifest.id) + folder;
       if (assets.has(key)) continue;
       assets.set(key, {
         key,
@@ -251,8 +267,8 @@ export function folderRedirectPage(folderName: string): string {
  * decide: UTF-8 text without control bytes serves as text, and anything else
  * stays bytes. A `text/plain` file runs no script.
  */
-function siteContentType(key: string, body: Uint8Array): string {
-  const name = key.slice(key.lastIndexOf("/") + 1);
+function siteContentType(path: string, body: Uint8Array): string {
+  const name = path.slice(path.lastIndexOf("/") + 1);
   if (name.lastIndexOf(".") > 0 || !isText(body)) return contentTypeFor(name);
   return "text/plain; charset=utf-8";
 }
@@ -268,6 +284,7 @@ function isText(body: Uint8Array): boolean {
   return !/[\u0000-\u0008\u000b\u000e-\u001f]/.test(text);
 }
 
+/** Build files alone, named under `apps/<appId>/`. A site keeps no earlier version. */
 interface DeploymentsRecord {
   current: string[];
   previous: string[];
@@ -301,6 +318,18 @@ export class MissingAppAssetsBucketError extends Error {
   }
 }
 
+/** The bootstrap stack's boundary predates public sites and denies the upload. */
+export class PublicSitesNotAllowedError extends Error {
+  constructor(appId: string) {
+    super(
+      `The bootstrap stack does not let the installer publish ${appId}'s public site. Download ` +
+        `the bootstrap template from admin-web and update the bootstrap stack in the ` +
+        `CloudFormation console, then reinstall the cloud data server, then install this app again.`,
+    );
+    this.name = "PublicSitesNotAllowedError";
+  }
+}
+
 /**
  * Name the bootstrap update when the bucket does not exist. The bucket comes
  * from the bootstrap stack, and a deployment created before it existed has to
@@ -325,7 +354,7 @@ function s3Call<T>(label: string, bucket: string, fn: () => Promise<T>): Promise
  *
  * Never called for a key the listing did not show. S3 answers a missing key
  * with 404 only to a caller that may list the bucket, and install-infra may
- * list only under `apps/<appId>/`. A `GetObject` carries no `s3:prefix`, so
+ * list only under the app's own prefixes. A `GetObject` carries no `s3:prefix`, so
  * that grant may not count, and S3 would then answer 403. The retry would
  * read that 403 as IAM propagation and spend its whole budget on it.
  */
@@ -418,12 +447,8 @@ export function assetSetHash(assets: StaticAsset[]): string {
  * part's checksum. The bucket's lifecycle rule removes the part of an upload
  * that fails in between.
  */
-async function putUnsandboxed(
-  s3: S3Client,
-  bucket: string,
-  key: string,
-  asset: StaticAsset,
-): Promise<void> {
+async function putUnsandboxed(s3: S3Client, bucket: string, asset: StaticAsset): Promise<void> {
+  const { key } = asset;
   const label = `s3:PutObject ${bucket}/${key}`;
   const { UploadId } = await s3Call(label, bucket, () =>
     s3.send(
@@ -462,8 +487,9 @@ async function putUnsandboxed(
 }
 
 /**
- * Put the app's served files in the bucket, then delete the files that
- * neither this deployment nor the one before it named.
+ * Put the app's served files in the bucket, then delete the build files that
+ * neither this deployment nor the one before it named, and the site files that
+ * this one does not name.
  *
  * Runs before the compute stack changes, so a new shell never names a file
  * that is not there yet. The previous deployment's files stay one more round,
@@ -481,11 +507,14 @@ export async function uploadStaticAssets(
   infraCreds: AwsCredentials,
 ): Promise<void> {
   const s3 = makeS3Client(infraCreds, region);
-  const prefix = `apps/${appId}/`;
+  const prefix = buildFilesPrefix(appId);
   const recordKey = `${prefix}${DEPLOYMENTS_RECORD}`;
   // List first: the prune needs the listing anyway, and it says whether the
   // record exists, so the record is never read blind (see readRecord).
-  const existing = await listKeys(s3, bucket, prefix);
+  const existing = [
+    ...(await listKeys(s3, bucket, prefix)),
+    ...(await listKeys(s3, bucket, sitePrefix(appId))),
+  ];
   const record = existing.includes(recordKey)
     ? await readRecord(s3, bucket, recordKey)
     : { current: [], previous: [] };
@@ -493,29 +522,36 @@ export async function uploadStaticAssets(
   const queue = [...assets];
   const worker = async (): Promise<void> => {
     for (let asset = queue.shift(); asset; asset = queue.shift()) {
-      const key = `${prefix}${asset.key}`;
-      const body = asset.body;
-      if (asset.unsandboxed) {
-        await putUnsandboxed(s3, bucket, key, asset);
-        continue;
+      const { key, body, contentType, cacheControl } = asset;
+      try {
+        if (asset.unsandboxed) {
+          await putUnsandboxed(s3, bucket, asset);
+          continue;
+        }
+        await s3Call(`s3:PutObject ${bucket}/${key}`, bucket, () =>
+          s3.send(
+            new PutObjectCommand({
+              Bucket: bucket,
+              Key: key,
+              Body: body,
+              ContentType: contentType,
+              CacheControl: cacheControl,
+            }),
+          ),
+        );
+      } catch (err) {
+        if (key.startsWith(sitePrefix(appId)) && isAccessDeniedError(err)) {
+          throw new PublicSitesNotAllowedError(appId);
+        }
+        throw err;
       }
-      await s3Call(`s3:PutObject ${bucket}/${key}`, bucket, () =>
-        s3.send(
-          new PutObjectCommand({
-            Bucket: bucket,
-            Key: key,
-            Body: body,
-            ContentType: asset.contentType,
-            CacheControl: asset.cacheControl,
-          }),
-        ),
-      );
     }
   };
   await Promise.all(Array.from({ length: 8 }, worker));
 
-  const current = assets.map((a) => a.key);
-  const currentHash = assetSetHash(assets);
+  const buildFiles = assets.filter((a) => a.key.startsWith(prefix));
+  const current = buildFiles.map((a) => a.key.slice(prefix.length));
+  const currentHash = assetSetHash(buildFiles);
   const next: DeploymentsRecord =
     record.currentHash === currentHash
       ? { current, previous: record.previous, currentHash }
@@ -534,27 +570,36 @@ export async function uploadStaticAssets(
   // A tab opened before the update may still ask for the last deployment's
   // build files, so those stay one more round. A site's pages do not: a page
   // the author removed must stop loading as soon as the new version is up.
-  const keep = new Set(
-    [
-      ...next.current,
-      ...next.previous.filter((k) => !k.startsWith(`${PUBLIC_SITE_ASSET_PREFIX}/`)),
-    ].map((k) => `${prefix}${k}`),
-  );
-  keep.add(recordKey);
+  const keep = new Set([
+    ...assets.map((a) => a.key),
+    ...next.previous.map((k) => `${prefix}${k}`),
+    recordKey,
+  ]);
   // The listing predates this upload, which is safe: every key just put is in
   // `keep`, so only an older key can be stale.
   const stale = existing.filter((k) => !keep.has(k));
   await deleteKeys(s3, bucket, stale);
 }
 
-/** Delete everything under `apps/<appId>/` in the bucket. A missing bucket holds nothing. */
-export function deleteStaticAssets(
+/** Delete the app's build files and its public site. A missing bucket holds nothing. */
+export async function deleteStaticAssets(
   appId: string,
   bucket: string,
   region: string,
   infraCreds: AwsCredentials,
 ): Promise<void> {
-  return deletePrefix(`apps/${appId}/`, bucket, region, infraCreds);
+  await deleteBuildFiles(appId, bucket, region, infraCreds);
+  await deletePublicSiteFiles(appId, bucket, region, infraCreds);
+}
+
+/** Delete the app's build files, and leave its public site. A missing bucket holds nothing. */
+export function deleteBuildFiles(
+  appId: string,
+  bucket: string,
+  region: string,
+  infraCreds: AwsCredentials,
+): Promise<void> {
+  return deletePrefix(buildFilesPrefix(appId), bucket, region, infraCreds);
 }
 
 /** Delete the app's public site, and leave its build files. A missing bucket holds nothing. */
@@ -564,7 +609,7 @@ export function deletePublicSiteFiles(
   region: string,
   infraCreds: AwsCredentials,
 ): Promise<void> {
-  return deletePrefix(`apps/${appId}/${PUBLIC_SITE_ASSET_PREFIX}/`, bucket, region, infraCreds);
+  return deletePrefix(sitePrefix(appId), bucket, region, infraCreds);
 }
 
 async function deletePrefix(

@@ -102,7 +102,7 @@ function installSite(otherWebsite: string, sandbox?: boolean): Map<string, Stati
     });
     if (!manifest) throw new Error(errors.join("\n"));
     const assets = collectStaticAssets(manifest, readFileSync(join(dir, "dist.zip")));
-    return new Map(assets.map((a) => [`/apps/blog/${a.key}`, a]));
+    return new Map(assets.map((a) => [`/${a.key}`, a]));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

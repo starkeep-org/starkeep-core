@@ -50,6 +50,7 @@ import { putAppKeepFile, uploadAppBundle, deleteAppArtifactsObjects } from "./s3
 import {
   appAssetsBucketName,
   collectStaticAssets,
+  deleteBuildFiles,
   deletePublicSiteFiles,
   deleteStaticAssets,
   uploadStaticAssets,
@@ -309,11 +310,18 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   // recorded a manifest without deleting anything. A deployment whose
   // bootstrap stack predates the bucket reads as holding nothing.
   const usesAssetsBucket = web && manifestUsesAppAssetsBucket(manifest);
+  const done = await registry.getCompletedSteps(appId, "install");
+  const thirdParty = !RESERVED_APP_IDS.has(appId);
+  // A manifest that dropped compute takes the Lambda with it. The ledger says
+  // whether an install ever made one, and an uninstall forgets the ledger.
+  const removesCompute =
+    thirdParty &&
+    !ir.compute.enabled &&
+    (done.has("create_iam_exec_role") || done.has("install_compute_stack"));
   // An install that leaves the web surface alone still takes down a site its
   // manifest dropped. It leaves the build files, which the installed Lambda's
   // pages may still name. A built-in app can never have published a site.
-  const dropsSiteOnly = !web && !ir.publicSite && !RESERVED_APP_IDS.has(appId);
-  const done = await registry.getCompletedSteps(appId, "install");
+  const dropsSiteOnly = thirdParty && !web && !ir.publicSite && !removesCompute;
 
   const managerCreds = await roleChain([config.managerRoleArn]);
 
@@ -639,6 +647,25 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
     await removeDroppedSite(appId, config, registry, done, managerCreds);
   }
 
+  // After the uploads, so a visitor of a kept site never finds it gone. No
+  // page needs the build files once the Lambda is gone. alwaysRun: an app can
+  // drop compute more than once.
+  if (removesCompute) {
+    const step: StepRunner = (name, fn) =>
+      runStep(registry, appId, "install", name, done, fn, { alwaysRun: true });
+    await removeComputeSteps(appId, config, step, managerCreds, {
+      keepSite: ir.publicSite !== undefined,
+    });
+    await step("delete_iam_exec_role", () =>
+      deleteAppExecRoleWithPolicies(config.stackPrefix, appId, managerCreds),
+    );
+    // The ledger must stop saying the app has a Lambda: a manifest that turns
+    // compute back on needs its exec role created again.
+    for (const made of ["create_iam_exec_role", "install_compute_stack"]) {
+      await registry.recordStep(appId, "install", made, "pending");
+    }
+  }
+
   // alwaysRun: the read-modify-write leaves every other app's callback alone,
   // and a cloud data server reinstall keeps the list, so re-adding is cheap
   // and repairs a callback a console edit removed.
@@ -748,7 +775,7 @@ async function uninstallAppInner(input: UninstallInput, registry: Registry): Pro
   // existed, and an empty bucket prefix deletes nothing. A built-in app, such
   // as Drive, can never have had either.
   if (!RESERVED_APP_IDS.has(appId)) {
-    await removeComputeSteps(appId, config, registry, done, managerCreds);
+    await removeComputeSteps(appId, config, uninstallStep(registry, appId, done), managerCreds);
   }
 
   // The app's files under apps/<appId>/ in the files bucket stay, as its
@@ -848,7 +875,7 @@ async function removeSurfacesInner(
 ): Promise<void> {
   const { appId, manifest, config } = input;
   if (surfaces.includes("web")) {
-    await removeComputeSteps(appId, config, registry, done, managerCreds);
+    await removeComputeSteps(appId, config, uninstallStep(registry, appId, done), managerCreds);
     await runStep(registry, appId, "uninstall", "delete_iam_exec_role", done, () =>
       deleteAppExecRoleWithPolicies(config.stackPrefix, appId, managerCreds),
     );
@@ -870,20 +897,31 @@ async function removeSurfacesInner(
   await registry.clearSteps(appId);
 }
 
-/** Tear down the web app's compute stack and bundle, under install-infra. */
+/** Runs one recorded step of the operation it belongs to. */
+type StepRunner = (name: string, fn: () => Promise<void>) => Promise<void>;
+
+function uninstallStep(registry: Registry, appId: string, done: Set<string>): StepRunner {
+  return (name, fn) => runStep(registry, appId, "uninstall", name, done, fn);
+}
+
+/**
+ * Tear down the web app's compute stack, bundle and served files, under
+ * install-infra. An install whose manifest dropped compute and kept the public
+ * site keeps the site's files.
+ */
 async function removeComputeSteps(
   appId: string,
   config: InstallerConfig,
-  registry: Registry,
-  done: Set<string>,
+  step: StepRunner,
   managerCreds: AwsCredentials,
+  { keepSite = false }: { keepSite?: boolean } = {},
 ): Promise<void> {
   const appRoleArn = `arn:aws:iam::${config.accountId}:role/${config.stackPrefix}-app-${appId}-role`;
   // What the app's Lambdas actually run as. The data role above is what the
   // broker assumes into on their behalf — see createAppExecRole.
   const appExecRoleArn = `arn:aws:iam::${config.accountId}:role/${appExecRoleName(config.stackPrefix, appId)}`;
 
-  await runStep(registry, appId, "uninstall", "attach_temp_uninstall_infra_policy", done, () =>
+  await step("attach_temp_uninstall_infra_policy", () =>
     attachTempUninstallInfraPolicy(
       config.stackPrefix,
       appId,
@@ -898,7 +936,7 @@ async function removeComputeSteps(
     config.installInfraRoleArn,
   ]);
 
-  await runStep(registry, appId, "uninstall", "uninstall_compute_stack", done, () => {
+  await step("uninstall_compute_stack", () => {
     const computeCtx: ComputeContext = {
       stackPrefix: config.stackPrefix,
       appId,
@@ -924,12 +962,12 @@ async function removeComputeSteps(
     return uninstallComputeStack(computeCtx);
   });
 
-  await runStep(registry, appId, "uninstall", "delete_s3_artifacts", done, () =>
+  await step("delete_s3_artifacts", () =>
     deleteAppArtifactsObjects(appId, config.artifactsBucket, config.region, infraCreds),
   );
 
-  await runStep(registry, appId, "uninstall", "delete_static_assets", done, () =>
-    deleteStaticAssets(
+  await step("delete_static_assets", () =>
+    (keepSite ? deleteBuildFiles : deleteStaticAssets)(
       appId,
       appAssetsBucketName(config.stackPrefix, config.accountId, config.region),
       config.region,
@@ -937,7 +975,7 @@ async function removeComputeSteps(
     ),
   );
 
-  await runStep(registry, appId, "uninstall", "detach_temp_uninstall_infra_policy", done, () =>
+  await step("detach_temp_uninstall_infra_policy", () =>
     detachTempUninstallInfraPolicy(config.stackPrefix, appId, managerCreds),
   );
 }

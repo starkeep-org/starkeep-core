@@ -76,7 +76,7 @@ export function installInfraBoundaryStatements(stackPrefix: string): IamStatemen
     },
     {
       // App assets bucket: install-infra uploads each web app's /_immutable/
-      // and /_static/ files, reads and writes the deployment record that says
+      // and /_static/ files and public site, reads and writes the deployment record that says
       // which files to keep, and deletes the rest. CloudFront serves the
       // bucket, so these files are public by construction and hold no user
       // data.
@@ -86,6 +86,7 @@ export function installInfraBoundaryStatements(stackPrefix: string): IamStatemen
       Resource: [
         `arn:aws:s3:::${stackPrefix}-app-assets-*`,
         `arn:aws:s3:::${stackPrefix}-app-assets-*/apps/*`,
+        `arn:aws:s3:::${stackPrefix}-app-assets-*/sites/*`,
       ],
     },
     {
