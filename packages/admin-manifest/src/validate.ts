@@ -33,6 +33,30 @@ export interface ValidationResult {
 
 const RESERVED_PREFIX = "@starkeep/";
 
+/**
+ * An app id becomes the first label of the app's own address,
+ * `<appId>.<domain>` (STA-95), so it must be a DNS label: lowercase letters,
+ * digits and hyphens, at most 63 characters, with no hyphen at either end.
+ */
+const APP_ID_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
+
+/** Labels the deployment's own names may need, which no app may take as its address. */
+const RESERVED_APP_IDS: readonly string[] = ["www", "auth", "api", "apps"];
+
+/** Why `id` cannot be an app's id, or null when it can. */
+function appIdProblem(id: string): string | null {
+  if (!APP_ID_LABEL.test(id)) {
+    return (
+      `id: "${id}" cannot be an app's address. Use lowercase letters, digits and hyphens, ` +
+      "at most 63 characters, starting and ending with a letter or digit."
+    );
+  }
+  if (RESERVED_APP_IDS.includes(id)) {
+    return `id: "${id}" is reserved for the deployment's own addresses. Choose another id.`;
+  }
+  return null;
+}
+
 // Only the User-Data-Owner app (Starkeep Drive) may claim all-access.
 const FILE_ACCESS_ALL_APP_ID = "starkeep-drive";
 
@@ -177,6 +201,9 @@ export function validateManifest(raw: unknown): ValidationResult {
   }
 
   const manifest = result.data;
+
+  const idProblem = appIdProblem(manifest.id);
+  if (idProblem) errors.push(idProblem);
 
   if (manifest.tier === "community" && manifest.id.startsWith(RESERVED_PREFIX)) {
     errors.push(`Community apps cannot use the "${RESERVED_PREFIX}" ID prefix`);
