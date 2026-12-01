@@ -18,6 +18,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { get as httpsGet } from "node:https";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
@@ -504,19 +505,41 @@ async function fetchEventually(
       const gated = `${page}/own-address-check`;
       let idToken: string;
 
-      /** A request as a browser sends it, with fetch metadata the edge reads. */
+      /**
+       * A GET as a browser sends it, with the fetch metadata the edge and the
+       * session authorizer read. Through `node:https`, not `fetch`: Node's
+       * fetch sets `Sec-Fetch-Mode: cors` whatever the caller passes, which
+       * turns every navigation into a script's request.
+       */
       function browserFetch(
         url: string,
         opts: { cookie?: string; site?: string; mode?: string; dest?: string } = {},
       ): Promise<Response> {
-        return fetch(url, {
-          redirect: "manual",
-          headers: {
-            ...(opts.cookie ? { cookie: opts.cookie } : {}),
-            "sec-fetch-site": opts.site ?? "same-origin",
-            "sec-fetch-mode": opts.mode ?? "cors",
-            "sec-fetch-dest": opts.dest ?? "empty",
-          },
+        return new Promise((resolve, reject) => {
+          const req = httpsGet(
+            url,
+            {
+              headers: {
+                ...(opts.cookie ? { cookie: opts.cookie } : {}),
+                "sec-fetch-site": opts.site ?? "same-origin",
+                "sec-fetch-mode": opts.mode ?? "cors",
+                "sec-fetch-dest": opts.dest ?? "empty",
+              },
+            },
+            (res) => {
+              res.resume();
+              res.on("end", () => {
+                const headers = new Headers();
+                for (const [name, value] of Object.entries(res.headers)) {
+                  if (value !== undefined) {
+                    headers.set(name, Array.isArray(value) ? value.join(", ") : value);
+                  }
+                }
+                resolve(new Response(null, { status: res.statusCode ?? 0, headers }));
+              });
+            },
+          );
+          req.on("error", reject);
         });
       }
 
