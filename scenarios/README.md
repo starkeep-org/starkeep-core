@@ -61,7 +61,6 @@ Scenario: [SYNC-014] An edit made offline appears on the other device after reco
 
 ### Annotation lines
 
-- **Intent:** optional, and temporary. An author may leave a short note on why the scenario states this outcome, as an aid to the reviewer. The reviewer deletes the line after judging the scenario. Committed scenarios carry no **Intent:** line, because each scenario stands on its own merits.
 - **Coverage:** optional, and present only with a coverage tag. The line names the covering test file and test name, the tier, and the environment the test exercises. Tiers are unit (`test`), integration (`test:integration`), tier-2 end-to-end (`test:e2e` and the apps' Playwright suites), and tier-3 AWS (`test:aws`).
 - **Suboptimal:** present only with the `@suboptimal` tag. The line states what to revisit.
 - **Manual review:** present only with the `@manual-review` tag. The line states what the maintainer wants to review.
@@ -81,6 +80,8 @@ Annotation lines cite only paths inside the repositories. Private notes outside 
 | `@coverage:none`              | No passing test exercises the behavior                                                                       |
 | `@suboptimal`                 | The maintainer accepts the behavior for now and wants to revisit it                                          |
 | `@manual-review`              | The maintainer wants to review the behavior by hand later, beyond its intent decision                        |
+
+Every scenario carries exactly one intent tag, `@intent:confirmed` or `@intent:unclear`. A scenario goes without one only briefly, while its author first writes it.
 
 The coverage tags are optional. A scenario carries at most one.
 
