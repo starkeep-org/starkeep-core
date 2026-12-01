@@ -66,7 +66,7 @@ live deployment uses prints a warning, and the run goes on.
 
 The suite shares the journey's run-state directory, so it
 reuses a stack that a journey run kept warm with `STARKEEP_AWS_TEARDOWN=none`,
-and it creates the bootstrap stack, the cloud data server and the Probe app when
+and it creates the bootstrap stack, the cloud data server, Drive and the Probe app when
 they are missing. A failed run tears nothing down.
 
 `pnpm test` runs only the unit tests of the suite's own safety checks
