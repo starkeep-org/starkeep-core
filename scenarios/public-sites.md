@@ -38,7 +38,7 @@ Scenario: [SITES-002] A visitor follows a link to a page in a site's subfolder
 
 ```gherkin
 @cloud
-@intent:confirmed @coverage:partial
+@intent:confirmed @coverage:full
 Scenario Outline: [SITES-003] A visitor who leaves off the trailing slash still lands on the page, with its images
   Given a cloud operator installed an app whose public site holds an "about/" folder with a page that shows an image by a relative link
   When the visitor types "<address>" into the browser
@@ -53,7 +53,7 @@ Scenario Outline: [SITES-003] A visitor who leaves off the trailing slash still 
     | https://<deployment>/sites/<appId>/about?ref=mail | https://<deployment>/sites/<appId>/about/?ref=mail |
 ```
 
-- **Coverage:** `e2e-aws/src/journey.ts` "a visitor reads probe's public site signed out, served from S3", tier-3 AWS, cloud checks the root's redirect, the page at `about`, and the about page's image, and `packages/admin-installer/__tests__/static-assets.test.ts` checks the page's script and meta refresh, unit. `packages/admin-installer/__tests__/site-paths-function.test.ts` "keeps the query string across the redirect", unit, checks the root's query. No test drives a browser through the move, so no test checks the query on a folder's move.
+- **Coverage:** `e2e/tests/public-sites.spec.ts` "a visitor who types /sites/blog lands on /sites/blog/" and the tests beside it, tier-2 end-to-end, drive a browser through every address, with script and without it; `e2e-aws/src/journey.ts` "a visitor reads probe's public site signed out, served from S3", tier-3 AWS, cloud, checks the live redirect, page and image; `packages/admin-installer/__tests__/site-paths-function.test.ts` "keeps the query string across the redirect", unit.
 
 - **Notes:** The site's root answers a redirect. A folder deeper in the site answers a small page at its bare name that moves the browser, so the move needs script or a meta refresh. A name the site holds as a file loads that file, whatever its name (SITES-020).
 
@@ -66,7 +66,7 @@ Scenario: [SITES-020] A visitor opens a file whose name has no extension
   Then the visitor sees the file's contents
 ```
 
-- **Coverage:** `e2e-aws/src/journey.ts` "a visitor reads probe's public site signed out, served from S3", tier-3 AWS, cloud; `packages/admin-installer/__tests__/static-assets.test.ts` "serves a file whose name has no extension as itself", unit.
+- **Coverage:** `e2e/tests/public-sites.spec.ts` "a visitor sees the contents of a file whose name has no extension", tier-2 end-to-end; `e2e-aws/src/journey.ts` "a visitor reads probe's public site signed out, served from S3", tier-3 AWS, cloud, checks the type; `packages/admin-installer/__tests__/static-assets.test.ts` "serves a file whose name has no extension as itself" and "types a site file by its name, and by its contents when the name has no extension", unit.
 - **Notes:** Flutter's web build loads `assets/NOTICES` for its licenses page.
 
 ```gherkin
@@ -83,7 +83,7 @@ Scenario: [SITES-004] A visitor who opens a page the site does not have sees a n
 ```gherkin
 @cloud
 @suboptimal
-@intent:confirmed
+@intent:confirmed @coverage:full
 Scenario: [SITES-019] A visitor sees the platform's plain not-found answer, not the site's own page
   Given a cloud operator installed an app whose public site holds a "404.html" page
   When the visitor opens a page the site does not have
@@ -92,6 +92,7 @@ Scenario: [SITES-019] A visitor sees the platform's plain not-found answer, not 
 ```
 
 - **Suboptimal:** A site should be able to show its own not-found page. CloudFront's error pages apply to the whole deployment, so a per-site page needs a function on the origin's response.
+- **Coverage:** `e2e-aws/src/site-steps.ts` "a page the site does not have answers the platform's 404, not the site's own", tier-3 AWS, cloud.
 
 ```gherkin
 @cloud
@@ -134,11 +135,11 @@ Scenario: [SITES-022] A public site's script cannot act as a member who opens th
   And a background request the site's script sends to a cloud app does not carry the member's sign-in
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/site-headers-function.test.ts`, unit, checks the header, and `e2e-aws/src/journey.ts` "a visitor reads probe's public site signed out, served from S3", tier-3 AWS, cloud, checks that the deployment sends it. No test drives a browser through the attack.
+- **Coverage:** `e2e/tests/public-sites.spec.ts` "a site's script cannot act as the member who opens the site" and "a site's background request carries no sign-in", tier-2 end-to-end, drive a browser through the attack; `packages/admin-installer/__tests__/site-headers-function.test.ts`, unit; `e2e-aws/src/journey.ts` "a visitor reads probe's public site signed out, served from S3", tier-3 AWS, cloud, checks that the deployment sends the header. No passing test covers a site file inside a folder named "\_static" or "\_immutable". `packages/admin-installer/__tests__/cloudfront-distribution.test.ts` "reaches a site's %s only through /sites/\*" states that case and is marked `it.fails`.
 
 ```gherkin
 @cloud
-@intent:confirmed @coverage:partial
+@intent:confirmed @coverage:full
 Scenario: [SITES-026] A public site's page loads its own scripts and data, and opens links and downloads
   Given a cloud operator installed an app whose public site's page loads a script module and a data file from the site
   And the page links to another website in a new tab and offers a file to download
@@ -148,11 +149,11 @@ Scenario: [SITES-026] A public site's page loads its own scripts and data, and o
   And the download saves the file
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/site-headers-function.test.ts`, unit, checks the headers that allow each part. No test drives a browser.
+- **Coverage:** `e2e/tests/public-sites.spec.ts` "a site's page loads its own module and data, opens a link and saves a download", tier-2 end-to-end; `packages/admin-installer/__tests__/site-headers-function.test.ts`, unit.
 
 ```gherkin
 @cloud
-@intent:confirmed @coverage:none
+@intent:confirmed @coverage:full
 Scenario: [SITES-027] A public site's page cannot keep anything in the browser
   Given a cloud operator installed an app whose public site's script writes to the browser's storage
   When a visitor opens the site
@@ -160,12 +161,13 @@ Scenario: [SITES-027] A public site's page cannot keep anything in the browser
   And the rest of the page works
 ```
 
+- **Coverage:** `e2e/tests/public-sites.spec.ts` "a site's page cannot keep anything in the browser, and the rest works", tier-2 end-to-end.
 - **Notes:** A site that needs the browser's storage turns the sandbox off (SITES-028).
 
 ```gherkin
 @cloud
 @suboptimal
-@intent:confirmed @coverage:partial
+@intent:confirmed @coverage:full
 Scenario: [SITES-028] A public site that turns the sandbox off can use the browser's storage
   Given a cloud operator installed an app whose manifest sets the public site's "sandbox" to false
   When a visitor opens the site and the site's script writes to the browser's storage
@@ -174,11 +176,11 @@ Scenario: [SITES-028] A public site that turns the sandbox off can use the brows
 ```
 
 - **Suboptimal:** A site with storage should run on its own hostname, so its script cannot reach members' apps. STA-114 tracks a separate hostname for sites.
-- **Coverage:** `packages/admin-installer/__tests__/site-headers-function.test.ts` and `packages/admin-installer/__tests__/static-assets.test.ts`, unit. No tier-3 run installs a site that turns the sandbox off.
+- **Coverage:** `e2e/tests/public-sites.spec.ts` "a site that turns the sandbox off keeps storage between visits" and "a site that turns the sandbox off can call a member's app as the member", tier-2 end-to-end; `e2e-aws/src/site-steps.ts` "turning the sandbox off reaches a visitor who holds the sandboxed page", tier-3 AWS, cloud; `packages/admin-installer/__tests__/site-headers-function.test.ts` and `packages/admin-installer/__tests__/static-assets.test.ts`, unit.
 
 ```gherkin
 @cloud
-@intent:confirmed @coverage:partial
+@intent:confirmed @coverage:full
 Scenario: [SITES-029] Turning the sandbox back on reaches visitors who already hold the page
   Given a cloud operator installed an app whose manifest sets the public site's "sandbox" to false
   And a visitor opened the site in a browser that keeps a copy of the page
@@ -188,7 +190,7 @@ Scenario: [SITES-029] Turning the sandbox back on reaches visitors who already h
   Then the site's script cannot read anything members' cloud apps keep in the browser
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/static-assets.test.ts`, unit, checks that the two settings store a file under different validators. No test runs a browser across the change.
+- **Coverage:** `e2e-aws/src/site-steps.ts` "turning the sandbox back on reaches a visitor who holds the unsandboxed page", tier-3 AWS, cloud, revalidates the page the visitor holds and reads the sandbox header; `e2e/tests/public-sites.spec.ts` "a site's script cannot act as the member who opens the site", tier-2 end-to-end, shows what the header does.
 - **Notes:** A service worker that the site registered while the sandbox was off keeps answering for the site until the visitor clears the site's data.
 
 ## Installing an app with a public site
@@ -242,11 +244,11 @@ Scenario: [SITES-031] A redeploy whose manifest turns the sandbox off asks the c
   And nothing deploys until the cloud operator approves
 ```
 
-- **Coverage:** `apps/admin-web/__tests__/pinned-app-card.test.tsx` "asks again for a public site, and for one that turns the sandbox off", unit.
+- **Coverage:** `apps/admin-web/__tests__/cloud-apps-section.test.tsx` "asks before a redeploy whose manifest turns a public site's sandbox off", unit.
 
 ```gherkin
 @cloud
-@intent:confirmed @coverage:partial
+@intent:confirmed @coverage:full
 Scenario: [SITES-008] The cloud install prints the site's address and checks that it answers
   Given an app's manifest declares a public site
   When the cloud operator runs the app's cloud install
@@ -254,7 +256,7 @@ Scenario: [SITES-008] The cloud install prints the site's address and checks tha
   And the install output reports that the address answered
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/public-site-probe.test.ts` "reports the site's address and that it answered", unit. The tier-3 installs print the line, but no test asserts the output.
+- **Coverage:** `e2e-aws/src/site-steps.ts` "installs a site-only app: its site answers, and the app has no Lambda", tier-3 AWS, cloud, reads the install output; `packages/admin-installer/__tests__/public-site-probe.test.ts` "reports the site's address and that it answered", unit.
 
 ```gherkin
 @cloud
@@ -283,7 +285,7 @@ Scenario: [SITES-025] A site-only app's card links its public site and no app
 
 ```gherkin
 @cloud
-@intent:confirmed @coverage:partial
+@intent:confirmed @coverage:full
 Scenario: [SITES-014] A site-only app installs without any Lambda
   Given an app's manifest declares a public site and no compute
   When the cloud operator runs the app's cloud install
@@ -292,7 +294,7 @@ Scenario: [SITES-014] A site-only app installs without any Lambda
   And the AWS console shows no Lambda function for the app
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/orchestrator.test.ts` "installs a site-only app with no exec role, bundle or compute stack", unit, with the steps faked. No tier-3 run installs a site-only app.
+- **Coverage:** `e2e-aws/src/site-steps.ts` "installs a site-only app: its site answers, and the app has no Lambda", tier-3 AWS, cloud; `packages/admin-installer/__tests__/orchestrator.test.ts` "installs a site-only app with no exec role, bundle or compute stack", unit.
 
 ```gherkin
 @cloud
@@ -311,7 +313,7 @@ Scenario: [SITES-015] An install on a deployment that predates public sites warn
 
 ```gherkin
 @cloud
-@intent:confirmed @coverage:none
+@intent:confirmed @coverage:full
 Scenario: [SITES-010] A visitor sees an updated site soon after the cloud operator reinstalls the app
   Given a cloud operator installed an app whose public site's home page reads "Version one"
   And the app developer changed the home page to read "Version two"
@@ -320,9 +322,11 @@ Scenario: [SITES-010] A visitor sees an updated site soon after the cloud operat
   Then the visitor sees "Version two"
 ```
 
+- **Coverage:** `e2e-aws/src/site-steps.ts` "a reinstall shows the new version and drops the page it removed", tier-3 AWS, cloud.
+
 ```gherkin
 @cloud
-@intent:confirmed @coverage:partial
+@intent:confirmed @coverage:full
 Scenario: [SITES-011] A page the new version removed no longer loads
   Given a cloud operator installed an app whose public site holds "old.html"
   And the app developer removed "old.html" from the site
@@ -331,11 +335,11 @@ Scenario: [SITES-011] A page the new version removed no longer loads
   Then the browser shows a "404 Not Found" answer
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/static-assets.test.ts` "drops a site page the new deployment removed at once, unlike build files", unit, with S3 faked.
+- **Coverage:** `e2e-aws/src/site-steps.ts` "a reinstall shows the new version and drops the page it removed", tier-3 AWS, cloud; `packages/admin-installer/__tests__/static-assets.test.ts` "drops a site page the new deployment removed at once, unlike build files", unit.
 
 ```gherkin
 @cloud
-@intent:confirmed @coverage:partial
+@intent:confirmed @coverage:full
 Scenario Outline: [SITES-012] A site disappears when the cloud operator uninstalls its app
   Given a cloud operator installed an app whose manifest declares a public site
   When the cloud operator runs "<command>"
@@ -348,11 +352,11 @@ Scenario Outline: [SITES-012] A site disappears when the cloud operator uninstal
     | starkeep uninstall <appId> --web   |
 ```
 
-- **Coverage:** `e2e-aws/src/journey.ts` "uninstalls probe: app plane gone, shared records persist", tier-3 AWS, cloud, runs the first command; `packages/admin-installer/__tests__/orchestrator.test.ts` "empties the site's files on uninstalling a site-only app" and "empties the site's files on removing a site-only app's web app alone", unit, with the steps faked. No tier-3 run removes the web app alone.
+- **Coverage:** `e2e-aws/src/site-steps.ts` "removing the web app alone takes the site down, and an install brings it back" and "uninstalls the site-only app and deletes what it kept", tier-3 AWS, cloud; `e2e-aws/src/journey.ts` "uninstalls probe: app plane gone, shared records persist", tier-3 AWS, cloud; `packages/admin-installer/__tests__/orchestrator.test.ts` "empties the site's files on uninstalling a site-only app", "empties the app's files and compute even when the stored manifest declares neither" and "empties the site's files on removing a site-only app's web app alone", unit.
 
 ```gherkin
 @cloud
-@intent:confirmed @coverage:partial
+@intent:confirmed @coverage:full
 Scenario: [SITES-013] A site disappears when a reinstall's manifest no longer declares it
   Given a cloud operator installed an app whose manifest declares a public site
   And the app developer removed the public site from the manifest
@@ -361,7 +365,53 @@ Scenario: [SITES-013] A site disappears when a reinstall's manifest no longer de
   Then the browser shows a "404 Not Found" answer
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/orchestrator.test.ts` "deletes the site's files when a reinstall's manifest drops the site", unit, with the steps faked.
+- **Coverage:** `e2e-aws/src/site-steps.ts` "a reinstall whose manifest drops the site takes it down", tier-3 AWS, cloud, for a site-only app; `packages/admin-installer/__tests__/orchestrator.test.ts` "deletes the site's files when a reinstall's manifest drops the site" and "deletes the site when a site-only app's manifest drops it", unit, for an app with compute and one without.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:partial
+Scenario Outline: [SITES-032] A site that an app's manifest no longer declares disappears at the app's next install, whatever the install adds
+  Given a cloud operator installed an app whose manifest declares compute, a mobile app and a public site
+  And the app developer removed the public site from the manifest
+  And <earlier install>
+  When the cloud operator runs "<command>"
+  And a visitor opens the site's home page a minute later
+  Then the browser shows a "404 Not Found" answer
+  And members' web app still loads
+
+  Examples:
+    | earlier install                                               | command                           |
+    | no install ran since                                          | starkeep install <appId> --mobile |
+    | an install of the changed app failed before it finished       | starkeep install <appId> --web    |
+    | the cloud operator ran "starkeep install <appId> --mobile"    | starkeep install <appId> --web    |
+```
+
+- **Coverage:** `packages/admin-installer/__tests__/orchestrator.test.ts` "deletes a dropped site on an install of $surfaces, and keeps the web app's build files" and "empties the app's files after the compute stack, whatever the last install recorded", unit, with the steps faked; `packages/admin-installer/__tests__/static-assets.test.ts` "removes the app's site, and neither its build files nor another app's site", unit, with S3 faked. No tier-3 run installs an app with a mobile build.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:full
+Scenario: [SITES-033] An app with compute off publishes its site and nothing else
+  Given an app's manifest turns compute off, declares a handler with build files, and declares a public site
+  When the cloud operator runs the app's cloud install
+  Then the visitor reads the site at "https://<deployment>/sites/<appId>/"
+  And no address under "https://<deployment>/apps/<appId>/" serves the handler's build files
+```
+
+- **Coverage:** `packages/admin-installer/__tests__/static-assets.test.ts` "publishes no handler's files for an app with compute off" and `packages/admin-installer/__tests__/orchestrator.test.ts` "uploads no handler's files for an app with compute off", unit.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:partial
+Scenario: [SITES-034] Every public site disappears when the cloud operator removes every cloud app
+  Given a cloud operator installed an app whose manifest declares a public site
+  When the cloud operator runs "scripts/teardown-cloud-apps.sh"
+  And a visitor opens the site's home page a minute later
+  Then the browser shows a "404 Not Found" answer
+  And the site stays gone when the cloud operator installs a cloud data server on the same bootstrap stack later
+```
+
+- **Coverage:** `packages/admin-installer/__tests__/teardown-cloud-apps-script.test.ts` "removes every public site, and leaves the other deployment's" and "removes a public site that outlived its app", unit, against a stubbed AWS CLI. No tier-3 run removes the apps of a deployment that holds a site.
 
 ```gherkin
 @cloud
@@ -375,7 +425,7 @@ Scenario: [SITES-021] A reinstall whose manifest drops compute and keeps the sit
   And the AWS console shows no Lambda function for the app
 ```
 
-- **Notes:** Today the reinstall skips the compute stack and leaves the old Lambda and its routes running until the app is uninstalled. An app that drops compute and has no site leaves them the same way. The maintainer has not yet decided whether the reinstall should remove them or should refuse until the cloud operator removes the web app.
+- **Notes:** Today the reinstall skips the compute stack and leaves the old Lambda and its routes running until the app is uninstalled. An app that drops compute and has no site leaves them the same way. The developer-operator has not yet decided whether the reinstall should remove them or should refuse until the cloud operator removes the web app.
 
 ## Declaring a public site
 
@@ -410,6 +460,18 @@ Scenario Outline: [SITES-017] A bundle without a usable site folder is refused b
 - **Coverage:** `packages/admin-installer/__tests__/static-assets.test.ts` "refuses a bundle without the site's folder" and "refuses a site without index.html", unit; `packages/admin-installer/__tests__/orchestrator.test.ts` "refuses a site bundle without index.html before any step", unit, with the steps faked.
 
 ```gherkin
+@cloud
+@intent:confirmed @coverage:full
+Scenario: [SITES-035] A manifest whose site shares a folder with a handler's build files is refused
+  Given an app developer's manifest declares a public site and a handler with build files
+  And one of the two folders is the other, or holds it
+  When the app developer validates the manifest
+  Then validation fails with an error that names both folders and says a public site needs a folder of its own
+```
+
+- **Coverage:** `packages/admin-manifest/__tests__/validate.test.ts` "refuses a site in %j beside a handler's assets in %j", unit.
+
+```gherkin
 @local
 @intent:confirmed @coverage:partial
 Scenario: [SITES-018] A local install of an app with a site publishes nothing
@@ -432,4 +494,4 @@ Scenario: [SITES-023] A local install of an app with a site says the cloud insta
 ```
 
 - **Coverage:** `packages/admin-installer/__tests__/cli-install-app-local.test.ts` "shows the public website line for an app with a site", unit, checks the line. The line does not yet mention the cloud.
-- **Notes:** The local prompt shows the line because a later cloud install skips the dialog for a manifest the local operator already approved (SITES-007). Today the line reads "publishes a website at /sites/<appId>/", which a local operator may read as a site that the local install itself publishes. The maintainer has not yet decided the line's words.
+- **Notes:** The local prompt shows the line because a later cloud install skips the dialog for a manifest the local operator already approved (SITES-007). Today the line reads "publishes a website at /sites/<appId>/", which a local operator may read as a site that the local install itself publishes. The developer-operator has not yet decided the line's words.
