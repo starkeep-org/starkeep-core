@@ -8,62 +8,23 @@
  * rather than through admin-installer's registry, because that one pulls in
  * Pulumi, which admin-web's dev server cannot hold.
  */
-import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import { sourceFingerprint } from "@starkeep/admin-installer/app-discovery";
 import {
   platformEnvValues,
   withoutFilledPlatformEnv,
   type PlatformEnvSource,
 } from "@starkeep/admin-installer/platform-env";
-import {
-  DummyDriver,
-  Kysely,
-  PostgresAdapter,
-  PostgresIntrospector,
-  PostgresQueryCompiler,
-} from "kysely";
 import pg from "pg";
 import { appFolders, sameManifest } from "./apps";
 
-/** Compile-only Kysely: the compiled `$1`-style SQL runs through a pg pool. */
-export const compiler = new Kysely<Record<string, Record<string, unknown>>>({
-  dialect: {
-    createAdapter: () => new PostgresAdapter(),
-    createDriver: () => new DummyDriver(),
-    createIntrospector: (db) => new PostgresIntrospector(db),
-    createQueryCompiler: () => new PostgresQueryCompiler(),
-  },
-});
+import { compiler } from "./installer-db";
 
-export function installerPgUser(stackPrefix: string): string {
-  return `${stackPrefix}_installer`.toLowerCase().replace(/-/g, "_");
-}
-
-export interface InstallerPoolOptions {
-  hostname: string;
-  region: string;
-  stackPrefix: string;
-  credentials: { accessKeyId: string; secretAccessKey: string; sessionToken: string };
-}
-
-/** A one-connection pool on the cloud cluster as the installer role. The caller ends it. */
-export async function installerPool(options: InstallerPoolOptions): Promise<pg.Pool> {
-  const signer = new DsqlSigner({
-    hostname: options.hostname,
-    region: options.region,
-    credentials: options.credentials,
-  });
-  const token = await signer.getDbConnectAuthToken();
-  return new pg.Pool({
-    host: options.hostname,
-    port: 5432,
-    database: "postgres",
-    user: installerPgUser(options.stackPrefix),
-    password: token,
-    ssl: { rejectUnauthorized: true },
-    max: 1,
-  });
-}
+export {
+  compiler,
+  installerPgUser,
+  installerPool,
+  type InstallerPoolOptions,
+} from "./installer-db";
 
 /** One registry row as the database returns it. */
 export interface RegistryDbRow {
