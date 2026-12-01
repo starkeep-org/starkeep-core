@@ -695,9 +695,12 @@ describe("uploadStaticAssets", () => {
     async (unsandboxed) => {
       denySites = true;
       const page = { ...asset("sites/dice/index.html"), ...(unsandboxed ? { unsandboxed } : {}) };
-      await expect(uploadStaticAssets("dice", BUCKET, [page], "us-east-1", creds)).rejects.toThrow(
-        PublicSitesNotAllowedError,
+      const error = await uploadStaticAssets("dice", BUCKET, [page], "us-east-1", creds).catch(
+        (err: unknown) => err,
       );
+      expect(error).toBeInstanceOf(PublicSitesNotAllowedError);
+      // S3's own answer stays readable, in case the stack was not the reason.
+      expect((error as Error).cause).toMatchObject({ name: "AccessDenied" });
       expect(new PublicSitesNotAllowedError("dice").message).toMatch(
         /update the bootstrap stack.*then reinstall the cloud data server/,
       );
