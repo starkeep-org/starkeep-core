@@ -3248,6 +3248,7 @@ Scenario: [APP-LIFE-166] A cloud operator must give teardown-cloud-apps.sh --pre
 Scenario: [APP-LIFE-167] A cloud operator who runs a dry run sees the apps, functions and log groups listed, and nothing deleted
   When the cloud operator runs "scripts/teardown-cloud-apps.sh --dry-run --prefix sk1 --region us-east-2"
   Then the output lists each app, function and log group the teardown would delete
+  And the output says whether the teardown would remove public sites and build files
   And every app still works afterward
 ```
 

@@ -1379,6 +1379,9 @@ at its root, or the install stops before it changes anything.
 - **No Lambda.** S3 answers every visit, so visitors never spend the
   deployment's Lambda concurrency, and a site-only app may declare no compute
   at all. Such an app still needs a `bundle` command that writes `dist.zip`.
+- **A folder of its own.** The site's folder and a handler's `bundleAssetsDir`
+  may not be, or hold, one another. With `compute.enabled: false` the install
+  copies the site alone and ignores every handler's build files.
 - **Addresses.** A path ending in `/` serves that folder's `index.html`.
   `/sites/<appId>` redirects to `/sites/<appId>/`. A folder named without its
   slash, such as `/sites/<appId>/about`, answers a small page that the
@@ -1386,6 +1389,9 @@ at its root, or the install stops before it changes anything.
   the folder's page resolve inside it. Any other path serves the file of that
   name, with or without an extension, and a missing file answers 404 with
   S3's plain page.
+- **Content types.** A file's extension names its type. A file with no
+  extension serves as text when its contents are UTF-8 text, so a browser shows
+  `LICENSE`, and as bytes otherwise, which a browser downloads.
 - **Caching.** Every site file revalidates on each load, so a reinstall shows
   the new version within seconds. A page that the new version no longer holds
   stops loading at once.
