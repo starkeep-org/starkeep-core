@@ -259,8 +259,38 @@ describe("id-bound privilege flags", () => {
     expect(result.errors.some((e) => e.includes("@starkeep/"))).toBe(true);
   });
 
-  it("allows the @starkeep/ id prefix for official apps", () => {
+  it("refuses the @starkeep/ id prefix for official apps too, since it cannot be an address", () => {
     const result = validateManifest(minimal({ id: "@starkeep/blessed", tier: "official" }));
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e) => e.startsWith('id: "@starkeep/blessed"'))).toBe(true);
+  });
+});
+
+describe("the app id, which becomes the first label of the app's own address", () => {
+  const idError = (id: string) =>
+    validateManifest(minimal({ id })).errors.filter((e) => e.startsWith(`id: "${id}"`));
+
+  it.each([
+    ["Dice_Game", "a capital letter and an underscore"],
+    ["d".repeat(64), "64 characters"],
+    ["-dice", "a leading hyphen"],
+    ["dice-", "a trailing hyphen"],
+    ["dice.game", "a dot"],
+  ])("refuses %s, with %s, naming the id", (id) => {
+    const errors = idError(id);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("cannot be an app's address");
+  });
+
+  it.each(["www", "auth", "api", "apps"])("refuses the reserved id %s, naming the id", (id) => {
+    const errors = idError(id);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("is reserved");
+  });
+
+  it.each(["dice", "d".repeat(63), "starkeep-drive", "a1", "9lives"])("accepts %s", (id) => {
+    const result = validateManifest(minimal({ id }));
+    expect(result.errors).toEqual([]);
     expect(result.valid).toBe(true);
   });
 });

@@ -64,4 +64,18 @@ describe("installLocalAppOp", () => {
       installLocalAppOp(t.ctx, { appDir: starkeepDirWith(null), approved: true }, t.emit),
     ).rejects.toEqual(withCode("MANIFEST_INVALID"));
   });
+
+  it("reports MANIFEST_INVALID naming the id for an id that cannot be an address", async () => {
+    for (const id of ["Dice_Game", "d".repeat(64), "-dice", "www", "auth", "api", "apps"]) {
+      const { t, installs } = setup();
+      const err = await installLocalAppOp(
+        t.ctx,
+        { appDir: exampleApp({ id }), approved: true, dataServerUrl: "http://x" },
+        t.emit,
+      ).catch((e: unknown) => e);
+      expect(err, id).toEqual(withCode("MANIFEST_INVALID"));
+      expect((err as Error).message, id).toContain(`id: "${id}"`);
+      expect(installs, id).toEqual([]);
+    }
+  });
 });
