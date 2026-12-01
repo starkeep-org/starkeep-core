@@ -678,6 +678,11 @@ CACHE_NAMES = [f"{prefix}-shared-files-cache", f"{prefix}-public-shares-cache"]
 REDIRECT_FN_NAME = f"{prefix}-signed-out-redirect"
 # MUST match the function name in cloud-data-server-program.ts.
 SHARED_PATH_FN_NAME = f"{prefix}-shared-file-path"
+# The own-address functions and the store they read (STA-95). MUST match the
+# names in cloud-data-server-program.ts.
+ASSET_HOST_FN_NAME = f"{prefix}-app-asset-host"
+MAIN_ONLY_FN_NAME = f"{prefix}-main-address-only"
+OWN_ADDRESS_STORE_NAME = f"{prefix}-own-addresses"
 
 
 def cf(*args):
@@ -831,7 +836,7 @@ for cache_name in CACHE_NAMES:
 # function names are account-global and CreateFunction refuses a duplicate, so
 # an orphan here breaks the NEXT install of this same prefix. Deletable only
 # once the distribution above no longer references them.
-for fn_name in (REDIRECT_FN_NAME, SHARED_PATH_FN_NAME):
+for fn_name in (REDIRECT_FN_NAME, SHARED_PATH_FN_NAME, ASSET_HOST_FN_NAME, MAIN_ONLY_FN_NAME):
     for attempt in range(6):
         try:
             got = cf("describe-function", "--name", fn_name)
@@ -854,11 +859,34 @@ for fn_name in (REDIRECT_FN_NAME, SHARED_PATH_FN_NAME):
                 break
             time.sleep(20)
 
+# ---- The own-address store ------------------------------------------------------
+# Deletable only once no function is associated with it, so after the functions
+# above. Its name is account-global like theirs, so an orphan breaks the next
+# install of this prefix. The apps' entries go with it.
+for attempt in range(6):
+    try:
+        got = cf("describe-key-value-store", "--name", OWN_ADDRESS_STORE_NAME)
+    except Exception as e:  # noqa: BLE001 — absent is success; anything else fails
+        if "EntityNotFound" in str(e) or "NoSuchResource" in str(e):
+            print(f"  Key value store: {OWN_ADDRESS_STORE_NAME} not found, skipping.")
+        else:
+            record_failure(f"key value store lookup ({OWN_ADDRESS_STORE_NAME}): {e}")
+        break
+    try:
+        cf("delete-key-value-store", "--name", OWN_ADDRESS_STORE_NAME, "--if-match", got["ETag"])
+        print(f"  Key value store: deleted {OWN_ADDRESS_STORE_NAME}.")
+        break
+    except Exception as e:  # noqa: BLE001 — best-effort teardown
+        if attempt == 5:
+            record_failure(f"key value store cleanup ({OWN_ADDRESS_STORE_NAME}) after 6 tries: {e}")
+            break
+        time.sleep(20)
+
 # ---- The custom domain's certificates and records ----------------------------
 # Every certificate tagged with the prefix goes: the stack's (Route53 mode, no
 # starkeep:customDomainMode tag) and the installer's (mode=external). For a
-# stack certificate, first delete its validation record and the A alias record
-# the stack wrote. External-mode records live at the operator's DNS provider.
+# stack certificate, first delete its validation record and the A alias records
+# the stack wrote for the domain and its wildcard name. External-mode records live at the operator's DNS provider.
 # The distribution is gone by now, and ACM releases a certificate at once when
 # its distribution is deleted, so a delete that still fails is recorded and
 # fails the script at the end.
@@ -914,11 +942,14 @@ try:
                 if rr:
                     delete_record(zone[0], rr["Name"], rr["Type"], lambda rs, v=rr["Value"]: any(
                         x.get("Value") == v for x in rs.get("ResourceRecords", [])))
-            delete_record(zone[0], domain, "A", lambda rs: (
+            ours = lambda rs: (
                 rs.get("AliasTarget", {}).get("DNSName", "").rstrip(".").lower()
                 == (dist_domain or "").lower()
                 if dist_domain else
-                rs.get("AliasTarget", {}).get("DNSName", "").rstrip(".").endswith(".cloudfront.net")))
+                rs.get("AliasTarget", {}).get("DNSName", "").rstrip(".").endswith(".cloudfront.net"))
+            # Route53 lists and names the wildcard record with `*` as `\052`.
+            for name in (domain, "\\052." + domain):
+                delete_record(zone[0], name, "A", ours)
         try:
             acm("delete-certificate", "--certificate-arn", arn)
             print(f"  Certificate: deleted {arn} ({domain})")
@@ -1010,6 +1041,8 @@ STALE = [
     "customDomainStatus",
     "customDomainAttempted",
     "customDomainKept",
+    # The own-address store dies with the distribution's stack.
+    "ownAddressStoreArn",
     "apiGatewayId",
     "apiGatewayExecutionArn",
     "authorizerId",

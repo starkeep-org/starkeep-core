@@ -49,12 +49,14 @@ function setup(
     probe?: ProbeReport;
     version?: string | null;
     deployed?: SourceCommit | null;
+    config?: Record<string, unknown>;
+    pointsAt?: (name: string, target: string) => Promise<boolean>;
   } = {},
 ) {
   const appDir = exampleApp({ bundle: APPROVED_BUNDLE, ...options.manifest });
   const installs: InstallInput[] = [];
   const commands: string[] = [];
-  const t = testContext(starkeepDirWith(INSTALLED_CONFIG), {
+  const t = testContext(starkeepDirWith({ ...INSTALLED_CONFIG, ...options.config }), {
     fetch: healthy(options.version === undefined ? PROTOCOL_VERSION : options.version),
     runCommand: async (spec) => {
       commands.push(`${spec.command} ${spec.args.join(" ")}`);
@@ -68,6 +70,7 @@ function setup(
     },
     probeAnonymousSurface: async () => options.probe ?? QUIET_PROBE,
     deployedAppSource: async () => options.deployed ?? null,
+    ...(options.pointsAt ? { domainPointsAt: options.pointsAt } : {}),
   });
   return { appDir, installs, commands, t };
 }
@@ -287,5 +290,97 @@ describe("installCloudAppOp", () => {
       );
       expect(installs).toHaveLength(1);
     });
+  });
+});
+
+describe("installCloudAppOp with an own address (STA-95)", () => {
+  const STORE = "arn:aws:cloudfront::123456789012:key-value-store/abc";
+  const status = (over: Record<string, unknown> = {}) => ({
+    name: "cloud.example.com",
+    mode: "route53",
+    status: "active",
+    hostedZoneId: "Z1",
+    aliasTarget: "d123.cloudfront.net",
+    wildcard: true,
+    ...over,
+  });
+  const ready = { ownAddressStoreArn: STORE, customDomainStatus: status() };
+  const install = (t: ReturnType<typeof setup>["t"], appDir: string) =>
+    installCloudAppOp(
+      t.ctx,
+      { appId: "example-app", appDir, surfaces: ["web"], ownAddress: true },
+      t.emit,
+    );
+
+  it("installs the app at <appId>.<domain> and names that address", async () => {
+    const { appDir, installs, t } = setup({ config: ready });
+    const result = await install(t, appDir);
+    expect(installs[0]!.ownAddress).toBe("example-app.cloud.example.com");
+    expect(installs[0]!.config.ownAddressStoreArn).toBe(STORE);
+    expect(result.url).toBe("https://example-app.cloud.example.com/apps/example-app");
+  });
+
+  it("passes the store but no address without the flag, so an earlier entry goes", async () => {
+    const { appDir, installs, t } = setup({ config: ready });
+    await installCloudAppOp(t.ctx, { appId: "example-app", appDir, surfaces: ["web"] }, t.emit);
+    expect(installs[0]!.ownAddress).toBeUndefined();
+    expect(installs[0]!.config.ownAddressStoreArn).toBe(STORE);
+  });
+
+  it.each([
+    ["no custom domain", { ownAddressStoreArn: STORE }],
+    [
+      "a certificate without the wildcard name",
+      { ...ready, customDomainStatus: status({ wildcard: false }) },
+    ],
+    [
+      "a domain still awaiting DNS",
+      { ...ready, customDomainStatus: status({ status: "awaiting-dns" }) },
+    ],
+    ["a cloud data server that predates the store", { customDomainStatus: status() }],
+  ])("refuses before deploying on %s", async (_label, config) => {
+    const { appDir, installs, commands, t } = setup({ config });
+    await expect(install(t, appDir)).rejects.toEqual(withCode("REFUSED"));
+    expect(installs).toEqual([]);
+    expect(commands).toEqual([]);
+  });
+
+  it("refuses an external domain until the wildcard name points at the cloud (CLOUD-SETUP-176)", async () => {
+    const asked: string[] = [];
+    const external = {
+      ...ready,
+      customDomainStatus: status({ mode: "external", hostedZoneId: undefined }),
+    };
+    const pointsAt = async (name: string) => {
+      asked.push(name);
+      return false;
+    };
+    const { appDir, installs, t } = setup({ config: external, pointsAt });
+    const err = await install(t, appDir).catch((e: unknown) => e);
+    expect(err).toEqual(withCode("REFUSED"));
+    expect((err as Error).message).toContain("*.cloud.example.com");
+    expect(asked).toEqual(["example-app.cloud.example.com"]);
+    expect(installs).toEqual([]);
+  });
+
+  it("installs on an external domain once the wildcard name points at the cloud", async () => {
+    const external = {
+      ...ready,
+      customDomainStatus: status({ mode: "external", hostedZoneId: undefined }),
+    };
+    const { appDir, installs, t } = setup({ config: external, pointsAt: async () => true });
+    await install(t, appDir);
+    expect(installs[0]!.ownAddress).toBe("example-app.cloud.example.com");
+  });
+
+  it("refuses an own address for an install with no web app", async () => {
+    const { appDir, t } = setup({ config: ready });
+    await expect(
+      installCloudAppOp(
+        t.ctx,
+        { appId: "example-app", appDir, surfaces: [], ownAddress: true },
+        t.emit,
+      ),
+    ).rejects.toEqual(withCode("INVALID_INPUT"));
   });
 });

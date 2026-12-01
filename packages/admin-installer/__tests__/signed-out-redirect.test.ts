@@ -11,161 +11,141 @@
  * break something real rather than a preference. So is the pair of cases where
  * the function answers for the route table: which cookie decides a redirect,
  * and which spelling of the app root reaches the public route. The function
- * source is
- * extracted from the Pulumi program and evaluated here, so what runs in these
- * assertions is the string that gets deployed — a hand-copied duplicate would
- * pass while the deployed one was broken.
+ * source is the string edge-functions.ts builds for the program, evaluated
+ * here, so what runs in these assertions is the string that gets deployed — a
+ * hand-copied duplicate would pass while the deployed one was broken. These
+ * cases run on a deployment with no own addresses; edge-router.test.ts covers
+ * the host rules.
  */
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { edgeRouterFunctionCode } from "../src/builtin-programs/edge-functions";
+import {
+  cfRequest,
+  isResponse,
+  loadFunction,
+  type CfRequest,
+  type CfResponse,
+  type CfResult,
+  type CfValue,
+} from "./helpers/cf-function";
 
 const PKG_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-interface CfHeader {
-  value: string;
-}
-interface CfRequest {
-  uri: string;
-  headers: Record<string, CfHeader>;
-  /**
-   * CloudFront parses the Cookie header into this object and does **not**
-   * surface it in `headers`. Modelling that faithfully is the point: this
-   * harness previously put the cookie in `headers.cookie`, the function read it
-   * from there, and eleven green tests agreed with the code about a shape
-   * neither of them shared with CloudFront.
-   */
-  cookies: Record<string, CfHeader>;
-}
-interface CfResponse {
-  statusCode?: number;
-  headers?: Record<string, CfHeader>;
-}
+type CfHeader = CfValue;
 
-function loadDeployedFunction(): (event: { request: CfRequest }) => CfRequest | CfResponse {
-  const program = readFileSync(
-    resolve(PKG_DIR, "src", "builtin-programs", "cloud-data-server-program.ts"),
-    "utf-8",
-  );
-  const match = program.match(/code: `(function handler[\s\S]*?)`,\n\s*\}\);/);
-  if (!match) throw new Error("could not find the viewer-request function source");
-  // The source sits in a TS template literal, so backslashes are doubled and
-  // backticks/`${` are escaped. Undo exactly that.
-  const code = match[1]!.replace(/\\\\/g, "\\").replace(/\\`/g, "`").replace(/\\\$/g, "$");
-  // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  return new Function(`${code}; return handler;`)() as ReturnType<typeof loadDeployedFunction>;
-}
-
-const handler = loadDeployedFunction();
+const handler = loadFunction(edgeRouterFunctionCode("kvs-id", { ownAddressDomain: "" }));
 
 function req(
   uri: string,
   opts: { dest?: string; session?: string; token?: string; cookieHeader?: string } = {},
 ): CfRequest {
-  const headers: Record<string, CfHeader> = {};
-  if (opts.dest) headers["sec-fetch-dest"] = { value: opts.dest };
-  // Only for the regression test below, which asserts that a Cookie *header*
-  // is not what the function consults. Real CloudFront never sends one.
-  if (opts.cookieHeader) headers.cookie = { value: opts.cookieHeader };
-  const cookies: Record<string, CfHeader> = {};
   // The two cookies are set independently on purpose: `sk_session` outlives
   // `sk_token` by weeks, so "session but no token" is the state every
   // signed-in browser reaches about an hour after its last page load.
-  if (opts.session) cookies["sk_session"] = { value: opts.session };
-  if (opts.token) cookies["sk_token"] = { value: opts.token };
-  return { uri, headers, cookies };
+  const cookies: Record<string, string> = {};
+  if (opts.session) cookies["sk_session"] = opts.session;
+  if (opts.token) cookies["sk_token"] = opts.token;
+  // A Cookie *header* only for the regression test below, which asserts that
+  // the header is not what the function consults. Real CloudFront never sends one.
+  return cfRequest(uri, {
+    dest: opts.dest,
+    cookies,
+    headers: opts.cookieHeader ? { cookie: opts.cookieHeader } : {},
+  });
 }
 
-function isRedirect(result: CfRequest | CfResponse): result is CfResponse {
-  return "statusCode" in result;
+function isRedirect(result: CfResult): result is CfResponse {
+  return isResponse(result);
 }
 
 describe("redirects", () => {
-  it("an anonymous document load of an app page", () => {
-    const res = handler({ request: req("/apps/memo/browse", { dest: "document" }) });
+  it("an anonymous document load of an app page", async () => {
+    const res = await handler({ request: req("/apps/memo/browse", { dest: "document" }) });
     expect(isRedirect(res)).toBe(true);
     expect((res as CfResponse).statusCode).toBe(302);
     expect((res as CfResponse).headers!.location.value).toBe("/apps/memo/sign-in");
   });
 
-  it("to the right app's sign-in page", () => {
-    const res = handler({ request: req("/apps/photos/", { dest: "document" }) });
+  it("to the right app's sign-in page", async () => {
+    const res = await handler({ request: req("/apps/photos/", { dest: "document" }) });
     expect((res as CfResponse).headers!.location.value).toBe("/apps/photos/sign-in");
   });
 
-  it("a viewer holding only the long-lived session cookie", () => {
+  it("a viewer holding only the long-lived session cookie", async () => {
     // The dead end this replaced. `sk_session` lasts weeks and `sk_token`
     // about an hour, so every signed-in browser reaches this state; passing it
     // through handed it the gateway authorizer's `{"message":"Forbidden"}`,
     // with the one route that could have recovered it — /api/session/refresh —
     // reachable only from an app shell that never loaded.
     const r = req("/apps/photos/browse", { dest: "document", session: "refresh-token" });
-    const res = handler({ request: r });
+    const res = await handler({ request: r });
     expect(isRedirect(res)).toBe(true);
     expect((res as CfResponse).headers!.location.value).toBe("/apps/photos/sign-in");
   });
 
-  it("with no-store, because the answer depends on a cookie", () => {
-    const res = handler({ request: req("/apps/memo/browse", { dest: "document" }) });
+  it("with no-store, because the answer depends on a cookie", async () => {
+    const res = await handler({ request: req("/apps/memo/browse", { dest: "document" }) });
     expect((res as CfResponse).headers!["cache-control"].value).toBe("no-store");
   });
 });
 
 describe("passes through", () => {
-  it("a Cookie header is not what it consults — CloudFront never sends one", () => {
+  it("a Cookie header is not what it consults — CloudFront never sends one", async () => {
     // The bug this file missed, pinned so it cannot come back. A viewer-request
     // function receives cookies only in `request.cookies`; reading
     // `headers.cookie` finds nothing for everyone, so every document navigation
     // redirects and a signed-in person can never load the app at all.
     const r = req("/apps/memo/browse", { dest: "document", cookieHeader: "sk_token=abc" });
-    expect(isRedirect(handler({ request: r }))).toBe(true);
+    expect(isRedirect(await handler({ request: r }))).toBe(true);
   });
 
-  it("a viewer holding the token the gateway authorizer verifies", () => {
+  it("a viewer holding the token the gateway authorizer verifies", async () => {
     const r = req("/apps/memo/browse", { dest: "document", token: "abc" });
-    expect(handler({ request: r })).toBe(r);
+    expect(await handler({ request: r })).toBe(r);
   });
 
-  it("the sign-in page itself, or the redirect would loop", () => {
+  it("the sign-in page itself, or the redirect would loop", async () => {
     const r = req("/apps/memo/sign-in", { dest: "document" });
-    expect(handler({ request: r })).toBe(r);
+    expect(await handler({ request: r })).toBe(r);
   });
 
-  it("the reserved data plane — a device signs these and holds no cookie", () => {
+  it("the reserved data plane — a device signs these and holds no cookie", async () => {
     // Not a preference. A signed-in handset presents its device token and no
     // cookie at all, so redirecting these would break device sync outright.
     for (const sub of ["data/records", "files/x", "sync/exchange", "app-data/db/decks", "health"]) {
       const r = req(`/apps/photos/${sub}`, { dest: "document" });
-      expect(handler({ request: r }), sub).toBe(r);
+      expect(await handler({ request: r }), sub).toBe(r);
     }
   });
 
-  it("the runtime config, which sign-in needs before it can render", () => {
+  it("the runtime config, which sign-in needs before it can render", async () => {
     const r = req("/apps/memo/starkeep-runtime-config", { dest: "document" });
-    expect(handler({ request: r })).toBe(r);
+    expect(await handler({ request: r })).toBe(r);
   });
 
-  it("an app's public-share viewer, which a visitor opens with a link and no session", () => {
+  it("an app's public-share viewer, which a visitor opens with a link and no session", async () => {
     const r = req("/apps/photos/p/abcdefghijklmnopqrstuv", { dest: "document" });
-    expect(handler({ request: r })).toBe(r);
+    expect(await handler({ request: r })).toBe(r);
   });
 
-  it("only the viewer's own prefix, not a page that merely starts with p", () => {
-    const res = handler({ request: req("/apps/photos/people", { dest: "document" }) });
+  it("only the viewer's own prefix, not a page that merely starts with p", async () => {
+    const res = await handler({ request: req("/apps/photos/people", { dest: "document" }) });
     expect(isRedirect(res)).toBe(true);
   });
 
-  it("an XHR, which must get the origin's 401 rather than an HTML page", () => {
+  it("an XHR, which must get the origin's 401 rather than an HTML page", async () => {
     // An expired data call handed a sign-in page parses it as a corrupt
     // response instead of as "you are signed out".
     for (const dest of ["empty", "script", "style", "image", undefined]) {
       const r = req("/apps/memo/api/local-data/x", dest ? { dest } : {});
-      expect(handler({ request: r }), String(dest)).toBe(r);
+      expect(await handler({ request: r }), String(dest)).toBe(r);
     }
   });
 
-  it("anything outside /apps/<appId>", () => {
+  it("anything outside /apps/<appId>", async () => {
     for (const uri of [
       "/",
       "/health",
@@ -175,17 +155,17 @@ describe("passes through", () => {
       "/public-shares/x/file/notes.md",
     ]) {
       const r = req(uri, { dest: "document" });
-      expect(handler({ request: r }), uri).toBe(r);
+      expect(await handler({ request: r }), uri).toBe(r);
     }
   });
 
-  it("a static chunk, which this behavior is not attached to anyway", () => {
+  it("a static chunk, which this behavior is not attached to anyway", async () => {
     // Belt and braces: the function is associated only with the default cache
     // behavior, never with /apps/*/_immutable/*, which forwards no cookies
     // and must keep its cache. If it were ever attached there, this case says
     // what should happen.
     const r = req("/apps/memo/_immutable/chunks/main.js", { dest: "script" });
-    expect(handler({ request: r })).toBe(r);
+    expect(await handler({ request: r })).toBe(r);
   });
 });
 
@@ -197,44 +177,44 @@ describe("the app root, which the route table can spell only one way", () => {
   // session-gated `ANY /apps/<appId>/{proxy+}`, so the app root the manifest
   // declared public answered 403 — including to admin-web's own "Open" link,
   // which builds exactly that URL.
-  it("rewrites the trailing-slash form to the key the gateway carries", () => {
+  it("rewrites the trailing-slash form to the key the gateway carries", async () => {
     const r = req("/apps/photos/", { dest: "document", token: "abc" });
-    expect(handler({ request: r })).toBe(r);
+    expect(await handler({ request: r })).toBe(r);
     expect(r.uri).toBe("/apps/photos");
   });
 
-  it("rewrites it for a request that is not a navigation at all", () => {
+  it("rewrites it for a request that is not a navigation at all", async () => {
     // The gateway route is chosen by path, so the canonicalization cannot
     // depend on `sec-fetch-dest`. An anonymous XHR to the declared-public root
     // must reach the public route too.
     const r = req("/apps/photos/");
-    expect(handler({ request: r })).toBe(r);
+    expect(await handler({ request: r })).toBe(r);
     expect(r.uri).toBe("/apps/photos");
   });
 
-  it("leaves the bare form alone", () => {
+  it("leaves the bare form alone", async () => {
     const r = req("/apps/photos", { dest: "document", token: "abc" });
-    expect(handler({ request: r })).toBe(r);
+    expect(await handler({ request: r })).toBe(r);
     expect(r.uri).toBe("/apps/photos");
   });
 
-  it("redirects the trailing-slash form to sign-in when there is no token", () => {
-    const res = handler({ request: req("/apps/photos/", { dest: "document" }) });
+  it("redirects the trailing-slash form to sign-in when there is no token", async () => {
+    const res = await handler({ request: req("/apps/photos/", { dest: "document" }) });
     expect((res as CfResponse).headers!.location.value).toBe("/apps/photos/sign-in");
   });
 
-  it("canonicalizes nothing deeper, where an app may own the trailing slash", () => {
+  it("canonicalizes nothing deeper, where an app may own the trailing slash", async () => {
     // Next's `trailingSlash: true` redirects /x to /x/. Stripping it here
     // would fight that redirect and loop, and it buys nothing: every deeper
     // path already resolves to the same gated `{proxy+}` route either way.
     const r = req("/apps/photos/albums/", { dest: "document", token: "abc" });
-    expect(handler({ request: r })).toBe(r);
+    expect(await handler({ request: r })).toBe(r);
     expect(r.uri).toBe("/apps/photos/albums/");
   });
 });
 
 describe("wiring", () => {
-  it("is attached to the default behavior only", () => {
+  it("is attached to the default behavior only", async () => {
     const program = readFileSync(
       resolve(PKG_DIR, "src", "builtin-programs", "cloud-data-server-program.ts"),
       "utf-8",
@@ -262,25 +242,25 @@ describe("the viewer's host", () => {
     return r;
   };
 
-  it("reaches the sign-in routes, which return before any app-surface check", () => {
+  it("reaches the sign-in routes, which return before any app-surface check", async () => {
     const r = withHost("/auth/start", "photos.example.com");
-    expect(handler({ request: r })).toBe(r);
+    expect(await handler({ request: r })).toBe(r);
     expect(r.headers["x-starkeep-viewer-host"]!.value).toBe("photos.example.com");
   });
 
-  it("reaches an app page and the reserved data plane", () => {
+  it("reaches an app page and the reserved data plane", async () => {
     for (const uri of ["/apps/photos/browse", "/apps/photos/data/records"]) {
       const r = withHost(uri, "d1.cloudfront.net");
-      handler({ request: r });
+      await handler({ request: r });
       expect(r.headers["x-starkeep-viewer-host"]!.value, uri).toBe("d1.cloudfront.net");
     }
   });
 
-  it("overwrites a value the viewer sent", () => {
+  it("overwrites a value the viewer sent", async () => {
     const r = withHost("/auth/callback", "d1.cloudfront.net", {
       "x-starkeep-viewer-host": { value: "evil.example.com" },
     });
-    handler({ request: r });
+    await handler({ request: r });
     expect(r.headers["x-starkeep-viewer-host"]!.value).toBe("d1.cloudfront.net");
   });
 });

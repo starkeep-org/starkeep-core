@@ -47,6 +47,8 @@ export interface OperationOverrides {
   createDsqlRegistry?: typeof createDsqlRegistry;
   ensurePulumiPassphrase?: typeof ensurePulumiPassphrase;
   probeAnonymousSurface?: typeof probeAnonymousSurface;
+  /** Whether public DNS sends a name to the distribution (custom-domain.ts). */
+  domainPointsAt?: (name: string, aliasTarget: string) => Promise<boolean>;
   installLocalApp?: typeof installLocalApp;
   /**
    * The cloud data server's deployed record, read and written through

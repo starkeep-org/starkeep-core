@@ -1,0 +1,282 @@
+/**
+ * The edge's host rules for apps on their own addresses (STA-95).
+ *
+ * A browser isolates storage and scopes cookies by host, so the host an app's
+ * script runs on decides what that script reaches. These tests run the
+ * deployed function sources (edge-functions.ts) against a fake KeyValueStore.
+ * The deployment's domain is `cloud.example.com`; "dice" has its own address
+ * and "photos" stays on the shared one.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  FETCH_CONTEXT_HEADER,
+  HOST_MODE_HEADER,
+  VIEWER_HOST_HEADER,
+  appAssetHostFunctionCode,
+  edgeRouterFunctionCode,
+  keyValueStoreIdOf,
+  mainAddressOnlyFunctionCode,
+  ownAddressKey,
+  ownAddressOf,
+} from "../src/builtin-programs/edge-functions";
+import { cfRequest, loadFunction, outcome, type CfResponse } from "./helpers/cf-function";
+
+const DOMAIN = "cloud.example.com";
+const DICE = "dice.cloud.example.com";
+const CF_NAME = "d111.cloudfront.net";
+const STORE = { [ownAddressKey("dice")]: ownAddressOf("dice", DOMAIN) };
+const opts = { ownAddressDomain: DOMAIN };
+
+const kvsIds: string[] = [];
+const router = loadFunction(edgeRouterFunctionCode("store-1", opts), STORE, kvsIds);
+const assets = loadFunction(appAssetHostFunctionCode("store-1", opts), STORE);
+const mainOnly = loadFunction(mainAddressOnlyFunctionCode(opts));
+
+const navigate = { dest: "document", mode: "navigate", site: "none" };
+
+describe("store entries", () => {
+  it("name an app's own address under the deployment's domain", () => {
+    expect(ownAddressKey("dice")).toBe("app:dice");
+    expect(ownAddressOf("dice", DOMAIN)).toBe(DICE);
+  });
+
+  it("read the store the program associates, by the id in its ARN", () => {
+    expect(keyValueStoreIdOf("arn:aws:cloudfront::111122223333:key-value-store/abc-123")).toBe(
+      "abc-123",
+    );
+    expect(kvsIds).toEqual(["store-1"]);
+  });
+
+  it("refuse an id or a domain that could break out of the source", () => {
+    expect(() => edgeRouterFunctionCode('x"; evil', opts)).toThrow();
+    expect(() => edgeRouterFunctionCode("x", { ownAddressDomain: 'a"b' })).toThrow();
+  });
+});
+
+describe("on the cloud's main address", () => {
+  it("forwards a navigation to an own-address app there, path and query kept (ACCESS-235)", async () => {
+    const res = await router({
+      request: cfRequest("/apps/dice/scores", {
+        host: DOMAIN,
+        ...navigate,
+        query: { week: "3", tag: ["a", "b"] },
+      }),
+    });
+    expect(outcome(res)).toBe(301);
+    expect((res as CfResponse).headers!.location!.value).toBe(
+      `https://${DICE}/apps/dice/scores?week=3&tag=a&tag=b`,
+    );
+    expect((res as CfResponse).headers!["cache-control"]!.value).toBe("no-store");
+  });
+
+  it("forwards a frame's navigation too, so the app's script never runs on the shared origin", async () => {
+    const res = await router({
+      request: cfRequest("/apps/dice/", { host: DOMAIN, dest: "iframe", mode: "navigate" }),
+    });
+    expect(outcome(res)).toBe(301);
+  });
+
+  it("passes bearer-token traffic to the app's data paths, which phones and devices use", async () => {
+    for (const path of ["/apps/dice/data/records", "/apps/dice/sync/exchange", "/apps/dice/mcp"]) {
+      const r = cfRequest(path, { host: DOMAIN, method: "POST" });
+      expect(outcome(await router({ request: r })), path).toBe("origin");
+    }
+  });
+
+  it("keeps an app with no own address on the shared address", async () => {
+    const r = cfRequest("/apps/photos/browse", {
+      host: DOMAIN,
+      ...navigate,
+      cookies: { sk_token: "t" },
+    });
+    expect(await router({ request: r })).toBe(r);
+    expect(r.headers[HOST_MODE_HEADER]!.value).toBe("shared");
+  });
+
+  // ACCESS-246 is undecided; this is its recommended behavior, which one
+  // constant in edge-functions.ts turns off.
+  it("forwards a navigation on the cloudfront.net name as well", async () => {
+    const res = await router({
+      request: cfRequest("/apps/dice/scores", { host: CF_NAME, ...navigate }),
+    });
+    expect((res as CfResponse).headers!.location!.value).toBe(`https://${DICE}/apps/dice/scores`);
+  });
+
+  it("ignores an entry that names another host, as after a domain change", async () => {
+    const stale = loadFunction(edgeRouterFunctionCode("s", opts), {
+      [ownAddressKey("dice")]: "dice.old.example.com",
+    });
+    const r = cfRequest("/apps/dice/", { host: DOMAIN, ...navigate, cookies: { sk_token: "t" } });
+    expect(outcome(await stale({ request: r }))).toBe("origin");
+  });
+});
+
+describe("on an app's own address (CLOUD-RUN-078)", () => {
+  it("serves the app's pages, data paths and the sign-in routes", async () => {
+    for (const [path, method] of [
+      ["/apps/dice/scores", "GET"],
+      ["/apps/dice/data/records", "POST"],
+      ["/apps/dice/sign-in", "GET"],
+      ["/auth/start", "GET"],
+      ["/auth/callback", "GET"],
+      ["/apps/starkeep-drive/sync/exchange", "POST"],
+    ] as const) {
+      const r = cfRequest(path, { host: DICE, method, cookies: { "__Host-sk_token": "t" } });
+      expect(outcome(await router({ request: r })), path).toBe("origin");
+      expect(r.headers[HOST_MODE_HEADER]!.value, path).toBe("own");
+    }
+  });
+
+  it("answers 404 for another app's pages, the root, shared files and other platform paths", async () => {
+    for (const path of [
+      "/apps/photos/",
+      "/apps/photos/data/records",
+      "/",
+      "/shared/u/image/abc",
+      "/public-shares/x/items",
+      "/health",
+      "/.well-known/oauth-protected-resource/apps/dice/mcp",
+      "/apps/starkeep-drive/sync/state",
+    ]) {
+      const res = await router({ request: cfRequest(path, { host: DICE, ...navigate }) });
+      expect(outcome(res), path).toBe(404);
+      expect((res as CfResponse).headers!["cache-control"]!.value).toBe("no-store");
+    }
+  });
+
+  it("answers 404 for a GET to Drive's exchange, which only a POST uses", async () => {
+    const r = cfRequest("/apps/starkeep-drive/sync/exchange", { host: DICE });
+    expect(outcome(await router({ request: r }))).toBe(404);
+  });
+
+  it("answers 404 on a name that no app owns, and on deeper names", async () => {
+    for (const host of ["chess.cloud.example.com", "a.dice.cloud.example.com"]) {
+      const res = await router({ request: cfRequest("/apps/chess/", { host, ...navigate }) });
+      expect(outcome(res), host).toBe(404);
+    }
+  });
+
+  it("matches the host without regard to case", async () => {
+    const r = cfRequest("/apps/dice/", {
+      host: "Dice.Cloud.Example.com",
+      cookies: { "__Host-sk_token": "t" },
+    });
+    expect(outcome(await router({ request: r }))).toBe("origin");
+    expect(r.headers[VIEWER_HOST_HEADER]!.value).toBe(DICE);
+  });
+
+  it("sends a navigation with only a plain sk_token to sign-in, as another app's page could plant it", async () => {
+    const res = await router({
+      request: cfRequest("/apps/dice/scores", {
+        host: DICE,
+        ...navigate,
+        cookies: { sk_token: "planted" },
+      }),
+    });
+    expect(outcome(res)).toBe(302);
+    expect((res as CfResponse).headers!.location!.value).toBe("/apps/dice/sign-in");
+  });
+
+  it("passes a navigation that holds __Host-sk_token", async () => {
+    const r = cfRequest("/apps/dice/scores", {
+      host: DICE,
+      ...navigate,
+      cookies: { "__Host-sk_token": "t" },
+    });
+    expect(await router({ request: r })).toBe(r);
+  });
+
+  it("treats every host as shared when the deployment has no own addresses", async () => {
+    const none = loadFunction(edgeRouterFunctionCode("s", { ownAddressDomain: "" }), STORE);
+    const r = cfRequest("/apps/dice/", { host: DICE, cookies: { sk_token: "t" } });
+    expect(outcome(await none({ request: r }))).toBe("origin");
+    expect(r.headers[HOST_MODE_HEADER]!.value).toBe("shared");
+  });
+});
+
+describe("the headers the origin trusts", () => {
+  it("overwrites the viewer's own values on every request", async () => {
+    const r = cfRequest("/apps/photos/data/x", {
+      host: DOMAIN,
+      method: "POST",
+      site: "same-site",
+      mode: "cors",
+      headers: {
+        [VIEWER_HOST_HEADER]: "evil.example",
+        [HOST_MODE_HEADER]: "own",
+        [FETCH_CONTEXT_HEADER]: "same-origin same-origin GET",
+      },
+    });
+    await router({ request: r });
+    expect(r.headers[VIEWER_HOST_HEADER]!.value).toBe(DOMAIN);
+    expect(r.headers[HOST_MODE_HEADER]!.value).toBe("shared");
+    expect(r.headers[FETCH_CONTEXT_HEADER]!.value).toBe("same-site cors POST");
+  });
+
+  it("always sets the fetch context, which the session authorizer requires", async () => {
+    const r = cfRequest("/auth/start", { host: DOMAIN });
+    await router({ request: r });
+    expect(r.headers[FETCH_CONTEXT_HEADER]!.value).toBe("- - GET");
+  });
+});
+
+describe("the build-file behaviors (CLOUD-RUN-079)", () => {
+  it("serve an own-address app's files on its own address", async () => {
+    const r = cfRequest("/apps/dice/_immutable/app.js", { host: DICE, dest: "script" });
+    expect(await assets({ request: r })).toBe(r);
+  });
+
+  it("answer 404 for another app's files on an own address", async () => {
+    for (const path of ["/apps/photos/_immutable/app.js", "/apps/photos/_static/main.dart.js"]) {
+      expect(outcome(await assets({ request: cfRequest(path, { host: DICE }) })), path).toBe(404);
+    }
+  });
+
+  it("answer 404 on a name that no app owns", async () => {
+    const r = cfRequest("/apps/chess/_immutable/app.js", { host: "chess.cloud.example.com" });
+    expect(outcome(await assets({ request: r }))).toBe(404);
+  });
+
+  it("serve every app's files on the main address, where shared-origin pages load them", async () => {
+    for (const path of ["/apps/photos/_immutable/a.js", "/apps/dice/_immutable/a.js"]) {
+      const r = cfRequest(path, { host: DOMAIN, dest: "script", mode: "no-cors" });
+      expect(await assets({ request: r }), path).toBe(r);
+    }
+  });
+
+  it("forward a navigation to an own-address app's file, which could be a page", async () => {
+    const res = await assets({
+      request: cfRequest("/apps/dice/_static/index.html", { host: DOMAIN, ...navigate }),
+    });
+    expect(outcome(res)).toBe(301);
+    expect((res as CfResponse).headers!.location!.value).toBe(
+      `https://${DICE}/apps/dice/_static/index.html`,
+    );
+  });
+});
+
+describe("the public-share pages", () => {
+  it("answer 404 on an own address, since they are pages", async () => {
+    const r = cfRequest("/public-shares/x/items", { host: DICE });
+    expect(outcome(await mainOnly({ request: r }))).toBe(404);
+  });
+
+  it("pass on the main address and the cloudfront.net name", async () => {
+    for (const host of [DOMAIN, CF_NAME]) {
+      const r = cfRequest("/public-shares/x/items", { host });
+      expect(await mainOnly({ request: r }), host).toBe(r);
+    }
+  });
+});
+
+describe("size", () => {
+  it("keeps every function under CloudFront's 10 KB limit", () => {
+    for (const code of [
+      edgeRouterFunctionCode("0123456789abcdef0123456789abcdef", opts),
+      appAssetHostFunctionCode("0123456789abcdef0123456789abcdef", opts),
+      mainAddressOnlyFunctionCode(opts),
+    ]) {
+      expect(Buffer.byteLength(code)).toBeLessThan(10 * 1024);
+    }
+  });
+});

@@ -216,6 +216,8 @@ export interface CloudDataServerInstallOutputs {
   customDomain?: CustomDomainStatus;
   /** The certificate the distribution keeps with no alias, if any. */
   keptCertificate?: KeptCertificate;
+  /** The CloudFront KeyValueStore that maps each app to its own address (STA-95). */
+  ownAddressStoreArn: string;
   apiGatewayId: string;
   apiGatewayExecutionArn: string;
   authorizerId: string;
@@ -596,13 +598,17 @@ export async function installCloudDataServer(
       // own distribution, from state or from the last install, owns any alias
       // to it.
       preflight: route53Domain
-        ? (resources) =>
-            assertNoForeignRecords({
-              name: route53Domain.name,
-              hostedZoneId: route53Domain.hostedZoneId,
-              ownedAliasTargets: ownDistributionDomains(resources, config.cloudfrontDomain),
-              creds: appCreds,
-            })
+        ? async (resources) => {
+            // The domain and its wildcard name, which apps' own addresses use.
+            for (const name of [route53Domain.name, `*.${route53Domain.name}`]) {
+              await assertNoForeignRecords({
+                name,
+                hostedZoneId: route53Domain.hostedZoneId,
+                ownedAliasTargets: ownDistributionDomains(resources, config.cloudfrontDomain),
+                creds: appCreds,
+              });
+            }
+          }
         : undefined,
       preCleanupOrphans: makeCloudDataServerOrphanCleaner(config, appCreds),
     });
@@ -619,6 +625,7 @@ export async function installCloudDataServer(
     const originAuthorizerId = String(outputs.originAuthorizerId);
     const delegatedAuthorizerId = String(outputs.delegatedAuthorizerId);
     const functionArn = String(outputs.functionArn);
+    const ownAddressStoreArn = String(outputs.ownAddressStoreArn);
     const region = String(outputs.region);
 
     // Step 4.4: Give the sign-in clients their full settings now that the
@@ -722,6 +729,9 @@ export async function installCloudDataServer(
       await deleteUnusedCertificates({
         keepArns: [
           externalCertificate?.certificateArn,
+          // The certificate without the wildcard name, still attached while
+          // its replacement validates.
+          externalCertificate?.fallbackArn,
           outputs.customDomainCertificateArn as string | undefined,
           plan.kept?.certificateArn,
         ],
@@ -759,6 +769,7 @@ export async function installCloudDataServer(
       cloudfrontDomain,
       customDomain: plan.status ? { ...plan.status, aliasTarget: cloudfrontDomain } : undefined,
       keptCertificate: plan.kept,
+      ownAddressStoreArn,
       apiGatewayId,
       apiGatewayExecutionArn,
       authorizerId,
