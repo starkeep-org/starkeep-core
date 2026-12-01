@@ -53,6 +53,7 @@ export {
   putSecret,
   readSecret,
 } from "./vault";
+export { type BrowserKeyResult, registerBrowserKey } from "./browser-keys";
 export {
   createDataProxyHandler,
   sessionAuth,

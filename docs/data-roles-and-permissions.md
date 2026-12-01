@@ -266,6 +266,30 @@ Residual risks:
 - **A local program can receive a device token while the login page remembers the person.** A program that listens on a callback port can start a sign-in, and while the managed login page's session cookie lasts, the page returns a code without asking for the password. The same program can already read `device-session.json` and `admin-session.json`, because Starkeep does not confine local code, so the code flow leaves the local posture where it was. A password typed into an app's own form no longer signs in, because the device client accepts a password only from a caller with AWS credentials.
 - **Attested keys accumulate.** Each sign-in registers a new key and nothing deletes old ones. A key without a live token reaches nothing.
 
+### A browser's offline copy
+
+An offline-ready cloud app keeps a copy of the member's data in the browser and syncs it through the exchange (STA-95). The browser holds only `HttpOnly` cookies, and the cloud-apps ID token behind them works for every app, so a cookie alone cannot say which app is syncing. A browser key binds the copy to one member and one app:
+
+1. **Registration.** The browser makes a non-extractable ECDSA P-256 key with WebCrypto and posts the public half to its app's session route, `POST /apps/<appId>/api/session/browser-key`. The app's server forwards it to `POST /apps/<appId>/browser/keys` under the app's HMAC signature and the member's token. The broker stores `{ key_id, user_id, app_id, public_key }` in `platform.browser_keys`, with the token's `sub` and the signing app. Only the server branch registers a key: no device, mobile key, delegation or job run may. A key that another member or app holds is refused.
+2. **Every exchange.** The browser posts to `POST /apps/<appId>/sync/exchange`, under the app's own mount, so the browser sends the app's session cookie with it. The request carries `X-Starkeep-Browser-Key-Id`, `X-Starkeep-App-Ts` and `X-Starkeep-Key-Sig`, a signature over the mobile branch's message with the channel's app id. `X-Starkeep-Sync-Channel: starkeep-drive` names Drive's channel; without it the exchange runs on the app's own.
+
+The browser branch admits a request only when it is `POST /sync/exchange`, it carries CloudFront's origin secret, its `Sec-Fetch-Site` is not `same-site` or `cross-site`, the session cookie verifies against the cloud-apps client, the account is in `starkeep-users`, the key belongs to the cookie's `sub` and to the app whose mount the request names, and the signature and timestamp verify. The cookie's name follows the edge's host mode, which the broker trusts only beside the origin secret, so the broker's API function holds that secret too. A request naming a browser key never falls back to another branch. The exchange then runs with the key's app's grants, as for a mobile key: narrowed to the app's types and checked by `mobilePushRefusal` on Drive's channel, and under the app's data role with `appChannelPushRefusal` on the app's own.
+
+A key's lifetime:
+
+- **A key works only beside a live session.** A signed-out member's key stops at once.
+- **A key ends after 30 days without an exchange.** The next registration sweeps the member's expired keys for the app.
+- **Operators delete a member's keys.** admin-web's and the CLI's "Disable", "Sign out all devices" and removal from `starkeep-users` delete every key of the member, through the installer's connection. admin-web lists no keys, because no action ends one device's sign-in alone.
+- **An uninstall deletes the app's keys.**
+
+`platform.browser_keys` sits outside the owner-scope compiler, beside `delegation.grants`, because the broker finds a key by id before the row names a user. Every role may touch the table, because DSQL has no row-level security. The table holds public keys only.
+
+Residual risks:
+
+- **On the shared address, another app's script can sync this app's channels as the member.** The script can open the app's browser storage, sign with the app's key and send the app's cookie under the app's mount. An own address closes this. The consent dialog for offline storage must disclose it.
+- **An app's server can make a key of its own.** A server that holds a member's cloud-apps token can register a key for its own app and sync both channels from the server. The reach stays inside the app's grants, which the same server already reaches through the data routes.
+- **A key outlives an account change in the Cognito console.** An account disabled or ungrouped there keeps its keys until its ID token expires, up to an hour.
+
 ### A public share's visitor
 
 A public share is the one data read that names no user. Anyone holding a link reads `GET /public-shares/<linkToken>/items` or `GET /public-shares/<linkToken>/file/<name>`, and the link token is the only credential. The `<name>` segment shows a recipient the file's title, and the route reads nothing from it. A public share names one app label or one record. A label share shows the stand-ins of the records carrying the label: a Photos album is the `album` key with the album's id. A record share shows one record, and its `/file` route redirects to one signed file. Starkeep Drive's links are record shares. The code is `cloud-data-server/src/public-shares.ts`.

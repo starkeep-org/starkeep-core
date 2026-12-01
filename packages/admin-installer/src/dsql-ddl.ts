@@ -711,6 +711,9 @@ export async function runAppUninstallDdl(
       // Its users' job enrollments end too. A reinstall must not run a job
       // nobody turned on for that install.
       await db.deleteFrom("delegation.jobs").where("app_id", "=", appId).execute();
+      // Its browser keys end too. A reinstall must not let a browser copy
+      // from the old install sync again without a new registration.
+      await db.deleteFrom("platform.browser_keys").where("app_id", "=", appId).execute();
 
       await revokeMapping(db, opts, appId);
     } finally {

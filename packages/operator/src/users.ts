@@ -43,6 +43,7 @@ import {
 } from "@aws-sdk/client-cognito-identity-provider";
 import { randomBytes } from "node:crypto";
 import type { AdminCredentials } from "./admin-session";
+import { forgetBrowserKeys } from "./browser-keys";
 
 export const ADMINS_GROUP = "starkeep-admins";
 export const DATA_GROUP = "starkeep-users";
@@ -110,10 +111,40 @@ export interface UserPool {
   poolId: string;
   /** The signed-in admin's username (`sub`), which may not disable itself. */
   actingAs: string;
+  /**
+   * Delete every browser key of the user whose `sub` is given (STA-95). Absent
+   * when this computer does not know the cloud's database, which then has no
+   * browser key to delete.
+   */
+  forgetBrowserKeys?: (userId: string) => Promise<void>;
 }
 
-export function userPool(admin: AdminCredentials, poolId: string): UserPool {
+/** Where the cloud's database is, for the deletes that run beside Cognito's calls. */
+export interface CloudDatabase {
+  hostname: string;
+  stackPrefix: string;
+}
+
+export function userPool(
+  admin: AdminCredentials,
+  poolId: string,
+  database?: CloudDatabase,
+): UserPool {
   return {
+    ...(database
+      ? {
+          forgetBrowserKeys: (userId: string) =>
+            forgetBrowserKeys(
+              {
+                hostname: database.hostname,
+                stackPrefix: database.stackPrefix,
+                region: admin.region,
+                credentials: admin.stsCredentials,
+              },
+              userId,
+            ),
+        }
+      : {}),
     client: new CognitoIdentityProviderClient({
       region: admin.region,
       credentials: {
@@ -263,6 +294,9 @@ export async function setGroup(
       GroupName: group,
     }),
   );
+  // Without the group the member has no data library, so no browser copy
+  // may sync one.
+  if (group === DATA_GROUP) await pool.forgetBrowserKeys?.(username);
 }
 
 /**
@@ -271,12 +305,16 @@ export async function setGroup(
  * Revokes every refresh token the account holds, so each of its devices stops
  * syncing once its 15-minute ID token expires and asks for a new sign-in. A
  * lost phone is cut off this way: per-user, because the pool tracks no single
- * device's session.
+ * device's session. The account's browser keys are deleted too, so its
+ * browsers' offline copies stop syncing at once.
  */
 export async function signOutEverywhere(pool: UserPool, username: string): Promise<void> {
   await pool.client.send(
     new AdminUserGlobalSignOutCommand({ UserPoolId: pool.poolId, Username: username }),
   );
+  // A browser's offline copy stops with its keys, at once rather than at its
+  // ID token's expiry.
+  await pool.forgetBrowserKeys?.(username);
 }
 
 /**
