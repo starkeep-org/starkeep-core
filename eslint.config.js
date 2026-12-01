@@ -35,6 +35,50 @@ export default [
   },
   {
     /**
+     * The portable packages run in Node, under Hermes on the phone, and in a
+     * browser worker. `Buffer` and `process` exist only in Node, and the type
+     * checker accepts both because `@types/node` is installed for the tests.
+     * A `Buffer` call in a paged row query once failed on the phone and then in
+     * the browser, so the rule holds the line where the type checker cannot.
+     * Use the encoders in `@starkeep/protocol-primitives` instead of `Buffer`.
+     *
+     * The Node-only files are exempt. The `node:sqlite` driver loads only from
+     * the `@starkeep/storage-sqlite/node` entry point. The HTTP sync handler
+     * takes Node's request and response objects, so only a Node server can
+     * call it.
+     */
+    files: [
+      "packages/storage-adapter/src/**/*.ts",
+      "packages/storage-sqlite/src/**/*.ts",
+      "packages/sync-engine/src/**/*.ts",
+      "packages/shared-space-api/src/**/*.ts",
+      "packages/protocol-primitives/src/**/*.ts",
+    ],
+    ignores: [
+      "packages/storage-sqlite/src/node-driver.ts",
+      "packages/storage-sqlite/src/node-entry.ts",
+      "packages/sync-engine/src/transports/http-server.ts",
+    ],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "Buffer",
+          message:
+            "Buffer exists only in Node. Use the encoders in @starkeep/protocol-primitives " +
+            "(utf8Encode, base64UrlEncode, hexToBytes, ...) or a Uint8Array.",
+        },
+        {
+          name: "process",
+          message:
+            "process exists only in Node. Pass the value in from the caller, or move the code " +
+            "to a Node-only entry point.",
+        },
+      ],
+    },
+  },
+  {
+    /**
      * admin-web's browser half must never import the modules that spawn
      * processes and read the filesystem.
      *

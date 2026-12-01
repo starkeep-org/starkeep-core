@@ -12,6 +12,12 @@
  */
 
 import {
+  base64UrlDecode,
+  base64UrlEncode,
+  utf8Decode,
+  utf8Encode,
+} from "@starkeep/protocol-primitives";
+import {
   QueryParseError,
   type OrderTerm,
   type PageToken,
@@ -36,7 +42,7 @@ export function appOrderSignature(order: readonly OrderTerm[]): string {
 }
 
 export function encodePageToken(token: PageToken): string {
-  return Buffer.from(JSON.stringify(token), "utf8").toString("base64url");
+  return base64UrlEncode(utf8Encode(JSON.stringify(token)));
 }
 
 /**
@@ -49,7 +55,7 @@ export function encodePageToken(token: PageToken): string {
 export function decodePageToken(raw: string, order: readonly OrderTerm[]): PageToken {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+    parsed = JSON.parse(utf8Decode(base64UrlDecode(raw)));
   } catch {
     throw new QueryParseError("page_token is not a token this server issued");
   }

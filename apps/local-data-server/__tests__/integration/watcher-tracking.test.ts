@@ -303,7 +303,7 @@ describe("a file leaving a watched folder", () => {
     expect(after.getStatus(WATCH_ID)!.possiblyLost).toEqual([]);
     // And the bytes are still readable, from the cloud, which is the whole content
     // of the promise `evicted` makes.
-    expect((await n.cloud.get(key))!.data.toString()).toBe("bytes-with-a-cloud-copy");
+    expect(Buffer.from((await n.cloud.get(key))!.data).toString()).toBe("bytes-with-a-cloud-copy");
 
     await n.cleanup();
   });
