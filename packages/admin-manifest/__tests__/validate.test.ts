@@ -1286,6 +1286,31 @@ describe("infraRequirements.jobs", () => {
 });
 
 describe("public site", () => {
+  function withAssetsDir(bundleDir: string, bundleAssetsDir: string) {
+    return validateManifest(
+      minimal({
+        targets: ["cloud"],
+        infraRequirements: {
+          publicSite: { bundleDir },
+          compute: {
+            enabled: true,
+            handlers: [
+              {
+                name: "static",
+                handler: "index.handler",
+                auth: "session",
+                routes: ["GET /", "ANY /{proxy+}"],
+                publicPaths: ["/", "/_static/*", "/sign-in", "/api/session/*"],
+                staticAssetPaths: ["/_static/*"],
+                bundleAssetsDir,
+              },
+            ],
+          },
+        },
+      }),
+    );
+  }
+
   it("accepts a sandbox setting, and leaves it unset by default", () => {
     const site = (publicSite: Record<string, unknown>) =>
       validateManifest(minimal({ targets: ["cloud"], infraRequirements: { publicSite } }));
@@ -1315,6 +1340,24 @@ describe("public site", () => {
       'infraRequirements.publicSite is declared but targets omits "cloud" — a public site is ' +
         "published only from the cloud",
     ]);
+  });
+
+  // SITES-035
+  it.each([
+    ["dist", "dist"],
+    ["dist/site", "dist"],
+    ["dist", "dist/assets"],
+  ])("refuses a site in %j beside a handler's assets in %j", (bundleDir, bundleAssetsDir) => {
+    const result = withAssetsDir(bundleDir, bundleAssetsDir);
+    expect(result.errors).toEqual([
+      `infraRequirements.publicSite.bundleDir "${bundleDir}" overlaps ` +
+        `infraRequirements.compute.handlers["static"].bundleAssetsDir "${bundleAssetsDir}" — ` +
+        "a public site needs a folder of its own in dist.zip",
+    ]);
+  });
+
+  it("accepts a site beside a handler's assets whose folder only starts with its name", () => {
+    expect(withAssetsDir("dist", "dist-assets").errors).toEqual([]);
   });
 
   it.each(["/site", "../site", "site/../x", "site//x", "site\\x", ""])(
