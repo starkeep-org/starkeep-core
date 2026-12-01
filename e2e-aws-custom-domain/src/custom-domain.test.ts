@@ -490,9 +490,9 @@ async function fetchEventually(
     //
     // The probe app moves to its own address for these steps and back to the
     // shared address after them, so the steps above and below keep running
-    // it on the shared address. Sign-in on an own address arrives in a later
-    // change, so these steps sign in through the cloud-apps client and send
-    // the cookies themselves, as a browser would after the handoff.
+    // it on the shared address. The edge checks sign in through the cloud-apps
+    // client and send the cookies themselves; the browser step then signs in
+    // for real, through the main host's callback and the handoff back.
 
     describe("an app on its own address", () => {
       const own = () => `${probeApp.appId}.${FIRST}`;
@@ -597,6 +597,60 @@ async function fetchEventually(
         });
         expect(navigation.status).toBe(302);
         expect(navigation.headers.get("location")).toBe(`${page}/sign-in`);
+      });
+
+      it("signs in, refreshes and signs out on the own address, in a real browser", async () => {
+        const appUrl = `https://${own()}${page}/`;
+        const browser = await chromium.launch();
+        const context = await browser.newContext();
+        const tab = await context.newPage();
+        const problems = watchPageProblems(tab);
+        try {
+          await tab.goto(appUrl, { waitUntil: "load" });
+          expect(new URL(tab.url()).host).toBe(own());
+          await tab.getByRole("button", { name: "Sign in" }).waitFor({ timeout: 30_000 });
+
+          // The managed login page returns to the main host's callback, which
+          // hands the session back to the own address under a one-time code.
+          await signInWithBrowser({
+            page: tab,
+            appUrl,
+            email: admin.email,
+            password: admin.password,
+            signedInControl: probeApp.browser!.signedInControl,
+            problemReport: problems,
+          });
+          expect(new URL(tab.url()).host).toBe(own());
+          const cookies = await context.cookies();
+          const onOwn = cookies.filter((c) => c.domain === own()).map((c) => c.name);
+          expect(onOwn).toEqual(expect.arrayContaining(["__Host-sk_session", "__Host-sk_token"]));
+          // The main host keeps no session of the app.
+          expect(cookies.some((c) => c.domain === FIRST && c.name.startsWith("sk_session"))).toBe(
+            false,
+          );
+
+          await context.clearCookies({ name: "__Host-sk_token" });
+          const refreshed = await tab.evaluate(
+            async (path) => (await fetch(path, { method: "POST" })).status,
+            `${page}/api/session/refresh`,
+          );
+          expect(refreshed, problems()).toBe(200);
+          expect((await context.cookies()).some((c) => c.name === "__Host-sk_token")).toBe(true);
+
+          const signedOut = await tab.evaluate(
+            async (path) => (await fetch(path, { method: "POST" })).status,
+            `${page}/api/session/sign-out`,
+          );
+          expect(signedOut, problems()).toBe(200);
+          expect(
+            (await context.cookies()).some(
+              (c) => c.domain === own() && c.name === "__Host-sk_session",
+            ),
+          ).toBe(false);
+        } finally {
+          await context.close();
+          await browser.close();
+        }
       });
 
       it("returns the probe app to the shared address", async () => {

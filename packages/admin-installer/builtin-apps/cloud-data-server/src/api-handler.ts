@@ -247,7 +247,8 @@ import {
   type PublicShareServes,
   type PublicShareSource,
 } from "./public-shares.js";
-import { handleSignInRoute, isSignInRoute } from "./sign-in-routes.js";
+import { handleSignInRoute, isSignInRoute, type OwnAddress } from "./sign-in-routes.js";
+import { HOST_MODE_HEADER, hostModeOf } from "@starkeep/app-client/session-cookies";
 import {
   loadMobileKey,
   registerMobileKey,
@@ -1605,6 +1606,31 @@ export function viewerBaseUrl(
   const host = headers[VIEWER_HOST_HEADER]?.toLowerCase();
   const hosts = cfg.hosts ?? [cfg.domain];
   return `https://${host && hosts.includes(host) ? host : cfg.domain}`;
+}
+
+/**
+ * The app's own address a request arrived on, null on a main address, and
+ * `"unknown"` when the edge marked an own address that the signing config's
+ * domain does not explain, as before an update writes the custom domain.
+ *
+ * The edge sets the host-mode and viewer-host headers on every request it
+ * forwards, so a browser cannot forge them. A direct caller of the gateway
+ * can, but the sign-in routes answer only that caller: a forged own address
+ * yields cookies and redirects for the forger's own client and reaches no
+ * browser's session.
+ */
+export function ownAddressOfRequest(
+  headers: Record<string, string | undefined>,
+  cfg: Pick<CloudFrontSigningConfig, "domain">,
+): OwnAddress | null | "unknown" {
+  if (hostModeOf(headers[HOST_MODE_HEADER]) !== "own") return null;
+  const host = headers[VIEWER_HOST_HEADER]?.toLowerCase() ?? "";
+  const suffix = `.${cfg.domain.toLowerCase()}`;
+  if (!host.endsWith(suffix)) return "unknown";
+  const appId = host.slice(0, -suffix.length);
+  // One DNS label, as the manifest requires of an app id.
+  if (!/^(?!-)[a-z0-9-]{1,63}(?<!-)$/.test(appId)) return "unknown";
+  return { appId, host };
 }
 
 let cloudFrontConfigCache: { config: CloudFrontSigningConfig; fetchedAt: number } | null = null;
@@ -3431,7 +3457,12 @@ async function handleEvent(
         {
           publicBaseUrl: async () =>
             viewerBaseUrl(event.headers ?? {}, await loadCloudFrontSigningConfig()),
+          mainBaseUrl: async () => `https://${(await loadCloudFrontSigningConfig()).domain}`,
+          ownAddress: async () =>
+            ownAddressOfRequest(event.headers ?? {}, await loadCloudFrontSigningConfig()),
           isInstalled: async (appId) => (await loadAppHmacSecret(appId)) !== null,
+          signingKey: loadDelegationSigningKey,
+          db: () => platformClient(getAccountId(context.invokedFunctionArn), toClose),
         },
       );
     }

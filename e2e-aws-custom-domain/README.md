@@ -103,8 +103,10 @@ Each run picks a random six-character id. The two test names are
    the own address answers 404 for another app's pages and build files, the
    root and the public-share pages, and so does a name no app owns. The session
    authorizer refuses the member's `__Host-` cookie on a `same-site` request
-   and a plain `sk_token` on the own address. The probe app then returns to the
-   shared address.
+   and a plain `sk_token` on the own address. In Chromium, a sign-in on the own
+   address returns through the main host's callback and finishes on the own
+   address with `__Host-` cookies, and a refresh and a sign-out succeed there.
+   The probe app then returns to the shared address.
 6. **Change** to the second name: it serves, and the first name's alias,
    validation record and certificate are gone. The swap releases the first
    certificate at once, so the same install deletes it.
