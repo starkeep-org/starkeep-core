@@ -15,19 +15,24 @@ import {
   dataRecordObjectKey,
   shardlessUrlPathFromDataRecordObjectKey,
 } from "@starkeep/protocol-primitives";
-import { SHARED_FILE_PATH_FUNCTION_CODE } from "../src/builtin-programs/shared-file-path-function";
+import { sharedFilePathFunctionCode } from "../src/builtin-programs/edge-functions";
 
 interface CfRequest {
   uri: string;
+  headers: Record<string, { value: string }>;
   querystring?: Record<string, { value: string }>;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-implied-eval
-const handler = new Function(`${SHARED_FILE_PATH_FUNCTION_CODE}; return handler;`)() as (event: {
-  request: CfRequest;
-}) => CfRequest;
+function load(ownAddressDomain: string) {
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval
+  return new Function(
+    `${sharedFilePathFunctionCode({ ownAddressDomain })}; return handler;`,
+  )() as (event: { request: CfRequest }) => CfRequest | { statusCode: number };
+}
 
-const rewrite = (uri: string) => handler({ request: { uri } }).uri;
+const handler = load("") as (event: { request: CfRequest }) => CfRequest;
+
+const rewrite = (uri: string) => handler({ request: { uri, headers: {} } }).uri;
 
 const USER = "6c1e0a7e-1111-4222-8333-944455556666";
 const HASH = `ad${"0".repeat(62)}`;
@@ -51,7 +56,9 @@ describe("shared-file-path function", () => {
 
   it("leaves the query string alone, so a direct link's response parameters reach S3", () => {
     const querystring = { "response-content-type": { value: "application/pdf" } };
-    const out = handler({ request: { uri: `/shared/${USER}/document/${HASH}`, querystring } });
+    const out = handler({
+      request: { uri: `/shared/${USER}/document/${HASH}`, headers: {}, querystring },
+    });
     expect(out.querystring).toBe(querystring);
   });
 
@@ -73,5 +80,29 @@ describe("shared-file-path function", () => {
     ["a user segment over 64 characters", `/shared/${"u".repeat(65)}/image/${HASH}`],
   ])("passes %s through untouched", (_label, uri) => {
     expect(rewrite(uri)).toBe(uri);
+  });
+});
+
+describe("shared-file-path function with own addresses", () => {
+  const withDomain = load("cloud.example.com");
+  const at = (host: string) =>
+    withDomain({
+      request: { uri: `/shared/${USER}/image/${HASH}`, headers: { host: { value: host } } },
+    });
+
+  it("answers 404 on every host under the domain, so a file never renders in an app's origin", () => {
+    for (const host of [
+      "dice.cloud.example.com",
+      "a.b.cloud.example.com",
+      "DICE.cloud.example.com",
+    ]) {
+      expect(at(host), host).toMatchObject({ statusCode: 404 });
+    }
+  });
+
+  it("serves the main address and the cloudfront.net name", () => {
+    for (const host of ["cloud.example.com", "d1.cloudfront.net"]) {
+      expect((at(host) as CfRequest).uri, host).toBe(`/shared/${USER}/image/ad/${HASH}`);
+    }
   });
 });

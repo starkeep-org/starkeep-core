@@ -136,6 +136,13 @@ export interface ComputeContext {
    */
   bundleHash?: string;
   /**
+   * The app's own address, such as `dice.cloud.example.com`, and the
+   * KeyValueStore the edge reads it from (STA-95). With both, the stack owns
+   * the store entry `app:<appId>`, so an install writes it, an install
+   * without it deletes it, and `pulumi destroy` removes it with the app.
+   */
+  ownAddress?: { storeArn: string; host: string };
+  /**
    * install-infra credentials. Per-app Pulumi up/destroy runs as
    * install-infra (not the per-app role); this carries the install-time
    * AWS-provisioning power scoped to this app via a temp policy attached

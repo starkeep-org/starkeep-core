@@ -4,8 +4,9 @@
  *
  * The temp policy grants `route53:ChangeResourceRecordSets` on every zone,
  * because the installer learns the zone only after the policy is attached. The
- * record-name condition is what keeps the grant to the domain itself, for the
- * alias records, and `_*.<domain>`, for ACM's validation record. A change batch
+ * record-name condition is what keeps the grant to the domain itself and its
+ * wildcard name, for the alias records, and `_*.<domain>`, for ACM's
+ * validation record. A change batch
  * touching any other name — the apex of a parent zone, a sibling, a deeper
  * record that is not a validation record — must be refused, or a bug in the
  * program could rewrite a record the operator owns.
@@ -36,6 +37,19 @@ describe("install-cloud-data-server-custom-domain", () => {
     expect(await verdict("install-cloud-data-server-custom-domain", names)).toBe(
       "ImplicitlyDenied",
     );
+  });
+});
+
+// The wildcard alias record's name, `\052.<domain>`, is left to the tier-3
+// custom-domain suite: the simulator builds a regular expression from the
+// policy value without escaping its backslash, so it cannot judge that name
+// the way IAM does.
+describe("install-cloud-data-server-custom-domain, the domain's own names", () => {
+  test.each([
+    ["the domain's alias record", [CUSTOM_DOMAIN]],
+    ["a validation record", [`_abc123.${CUSTOM_DOMAIN}`]],
+  ])("allows %s", async (_label, names) => {
+    expect(await verdict("install-cloud-data-server-custom-domain", names)).toBe("Allowed");
   });
 });
 
