@@ -285,10 +285,15 @@ describe("a round whose file scan fails", () => {
     const lost = await seedFile(f.cloud);
     await f.engine.sync();
     await f.phone.storage.delete(lost.key);
+    // Lost outright, as a damaged database loses it: no tombstone, so only the
+    // repair brings the row back.
+    (f.phone.db as unknown as { store: Map<string, unknown> }).store.delete(lost.id);
     await f.syncState.setInboundFloors({
       cloud: { wallTime: 0, counter: 0, nodeId: "cloud" },
     });
     await failFileScanOnce(f);
+    expect(await f.phone.db.get(lost.id)).not.toBeNull();
+    expect(await f.phone.storage.has(lost.key)).toBe(false);
     await f.engine.sync();
     expect(await f.phone.storage.has(lost.key)).toBe(true);
   });

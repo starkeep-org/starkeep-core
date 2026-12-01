@@ -371,6 +371,18 @@ Scenario: [SYNC-030] A member still receives every other file when one file fail
   And the tenth document opens after a later sync
 ```
 
+```gherkin
+@local
+@intent:confirmed @coverage:full
+Scenario: [SYNC-073] A member's new computer gets every document even when its first sync fails once to work out which files to download
+  Given the cloud holds ten documents that a member added on another computer
+  And the member's new computer listed the documents in its first sync, and failed once to work out which files to download
+  When the member opens the documents in Drive on the new computer after a later sync, with no network connection
+  Then every document opens
+```
+
+- **Coverage:** `packages/sync-engine/__tests__/rows-only-sync.test.ts` › "a round whose file scan fails leaves a new node's files owed" (unit, local).
+
 Behaviors owned elsewhere:
 
 - Signing a computer out and back in: ACCESS-068 and ACCESS-078 in [users-and-access.md](users-and-access.md).
@@ -593,6 +605,18 @@ Scenario: [SYNC-049] A local operator who checked again after the next sync sees
   When the local operator clicks "Check now" again after the computer's next sync
   Then the section lists "starkeep-drive — 120 rows here, 120 in the cloud — agreed"
 ```
+
+```gherkin
+@local @cloud
+@intent:confirmed @coverage:full
+Scenario: [SYNC-074] A local operator whose computer fails once to work out which files a repair must download still gets the repaired document's file
+  Given a local operator's check reported "1 missing here" for Drive's channel, because the computer lost a document and its file
+  And the sync that brought the document's record back failed once to work out which files to download
+  When the local operator opens the document in Drive after a later sync, with no network connection
+  Then the document opens
+```
+
+- **Coverage:** `packages/sync-engine/__tests__/rows-only-sync.test.ts` › "a round whose file scan fails leaves a repair's files owed" (unit, local).
 
 ```gherkin
 @local @cloud
