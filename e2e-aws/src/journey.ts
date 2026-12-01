@@ -1941,7 +1941,14 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
                   headers,
                   body,
                 });
-                return { status: res.status, text: (await res.text()).slice(0, 300) };
+                const text = await res.text();
+                let watermarks = false;
+                try {
+                  watermarks = "responderWatermarks" in (JSON.parse(text) as object);
+                } catch {
+                  // Not JSON: the report shows the start of the text.
+                }
+                return { status: res.status, text: text.slice(0, 300), watermarks };
               }
               const own = await exchange(appId);
               const drive = await exchange("starkeep-drive");
@@ -1959,7 +1966,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
             expect(result.reg.status, report).toBe(200);
             expect(result.own.status, report).toBe(200);
             expect(result.drive.status, report).toBe(200);
-            expect(JSON.parse(result.drive.text)).toHaveProperty("responderWatermarks");
+            expect(result.own.watermarks, report).toBe(true);
+            expect(result.drive.watermarks, report).toBe(true);
             expect(result.signOut, report).toBe(200);
             // Signing out clears the cookie, and the key stops with it.
             expect(result.afterSignOut.status, report).toBe(401);
