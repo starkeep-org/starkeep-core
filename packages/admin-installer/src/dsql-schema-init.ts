@@ -1006,6 +1006,31 @@ async function applySharedSchema(opts: SchemaInitOptions): Promise<void> {
          ON delegation.jobs (user_id, app_id)`,
     );
 
+    // platform — the platform's own records about sign-ins, outside the user
+    // cut.
+    //
+    // A sign-in handoff (STA-95): a session on its way from the main host's
+    // `/auth/callback` to an app's own address, kept 60 seconds under a
+    // single-use code. The broker reads and writes rows as Starkeep Drive.
+    // DSQL has no row-level security, so every role may touch the table, as
+    // with the delegation tables. A row holds nothing a reader can use: the id
+    // is the SHA-256 of a code only the browser holds, and the session is
+    // sealed under a key only the broker derives. See `sign-in-handoffs.ts`
+    // in the cloud-data-server.
+    await db.schema.createSchema("platform").ifNotExists().execute();
+    await sql.raw(`GRANT USAGE ON SCHEMA platform TO PUBLIC`).execute(db);
+    await db.schema
+      .createTable("platform.sign_in_handoffs")
+      .ifNotExists()
+      .addColumn("id", "text", (c) => c.notNull().primaryKey())
+      .addColumn("payload_ciphertext", "text", (c) => c.notNull())
+      .addColumn("created_at_ms", "bigint", (c) => c.notNull())
+      .addColumn("expires_at_ms", "bigint", (c) => c.notNull())
+      .execute();
+    await sql
+      .raw(`GRANT SELECT, INSERT, UPDATE, DELETE ON platform.sign_in_handoffs TO PUBLIC`)
+      .execute(db);
+
     // DSQL-side IAM-to-PG mapping for the cloud install registry. The
     // orchestrator opens its registry connection as the admin-app IAM role
     // (federated entry point — the same identity the human admin used to
