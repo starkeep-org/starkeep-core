@@ -75,6 +75,7 @@ import {
   planFindByLabel,
   type DatabaseAdapter,
 } from "@starkeep/storage-adapter";
+import { USER_DATA_OWNER_APP_ID } from "./access-enforcer.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -135,8 +136,6 @@ export const DEFAULT_PUBLIC_SHARE_LIFETIME: PublicShareLifetime = "30d";
 
 /** Longest title a visitor sees. */
 export const PUBLIC_SHARE_TITLE_MAX = 200;
-
-const DRIVE_APP_ID = "starkeep-drive";
 
 /** The app key whose label marks a derived child: a video's poster frame. */
 const DERIVED_KEY = "derived";
@@ -561,7 +560,7 @@ export class PublicFileGrant {
     member: { type: string; objectStorageKey: string; parentId: string | null },
     hasPlayableStandIn: boolean,
   ): PublicFileGrant | null {
-    if (hasPlayableStandIn || share.app_id === DRIVE_APP_ID || member.parentId !== null)
+    if (hasPlayableStandIn || share.app_id === USER_DATA_OWNER_APP_ID || member.parentId !== null)
       return null;
     if (typeCategory(member.type) !== "video" || inlineContentType(member.type) === null)
       return null;
