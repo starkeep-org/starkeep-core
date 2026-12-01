@@ -876,6 +876,15 @@ describe("install", () => {
       expect(steps.lastIndexOf("upload_static_assets")).toBeLessThan(
         steps.indexOf("uninstall_compute_stack"),
       );
+      // Inside the install's own bracket. A second policy attached right after
+      // the detach would not be in force yet when the destroy needs it.
+      expect(steps.indexOf("uninstall_compute_stack")).toBeLessThan(
+        steps.lastIndexOf("detach_temp_install_infra_policy"),
+      );
+      expect(steps.lastIndexOf("attach_temp_install_infra_policy")).toBeLessThan(
+        steps.indexOf("uninstall_compute_stack"),
+      );
+      expect(steps).not.toContain("attach_temp_uninstall_infra_policy");
     });
 
     // SITES-021
@@ -885,6 +894,8 @@ describe("install", () => {
       await install(siteManifest({ compute: false, site: false }), []);
       expect(uninstallComputeStack).toHaveBeenCalledTimes(1);
       expect(deleteStaticAssets).toHaveBeenCalledTimes(1);
+      expect(attachTempInstallInfraPolicy).toHaveBeenCalledTimes(1);
+      expect(detachTempInstallInfraPolicy).toHaveBeenCalledTimes(1);
     });
 
     it("removes nothing for an app that never had a Lambda, or no longer has one", async () => {

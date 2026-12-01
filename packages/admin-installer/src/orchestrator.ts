@@ -322,6 +322,10 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   // manifest dropped. It leaves the build files, which the installed Lambda's
   // pages may still name. A built-in app can never have published a site.
   const dropsSiteOnly = thirdParty && !web && !ir.publicSite && !removesCompute;
+  // alwaysRun, for the steps that take down what a manifest dropped: an app can
+  // drop it more than once, and the temp policy goes at the end of every run.
+  const installStep: StepRunner = (name, fn) =>
+    runStep(registry, appId, "install", name, done, fn, { alwaysRun: true });
 
   const managerCreds = await roleChain([config.managerRoleArn]);
 
@@ -628,6 +632,14 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
       );
     }
 
+    // After the uploads, so a visitor of a kept site never finds it gone. Under
+    // the policy this bracket already holds: attaching the uninstall policy
+    // right after a detach lets the readiness probes pass on the old grant,
+    // which then lapses in the middle of the destroy.
+    if (removesCompute) {
+      await tearDownCompute(appId, config, installStep, infraCreds, { keepSite: true });
+    }
+
     // alwaysRun: mirror the attach above — the policy is re-attached on every
     // run, so it must be torn down on every run too (never left dangling on
     // install-infra after the install completes). Idempotent: detach tolerates
@@ -643,20 +655,43 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
     );
   }
 
-  if (dropsSiteOnly) {
-    await removeDroppedSite(appId, config, registry, done, managerCreds);
+  // An install that leaves the web surface alone opens the bracket itself, for
+  // what the manifest dropped.
+  if (!web && (removesCompute || dropsSiteOnly)) {
+    await installStep("attach_temp_install_infra_policy", () =>
+      attachTempInstallInfraPolicy(
+        config.stackPrefix,
+        appId,
+        config.accountId,
+        config.region,
+        managerCreds,
+      ),
+    );
+    const infraCreds: AwsCredentials = await roleChain([
+      config.managerRoleArn,
+      config.installInfraRoleArn,
+    ]);
+    if (removesCompute) {
+      await tearDownCompute(appId, config, installStep, infraCreds, {
+        keepSite: ir.publicSite !== undefined,
+      });
+    } else {
+      await installStep("delete_public_site", () =>
+        deletePublicSiteFiles(
+          appId,
+          appAssetsBucketName(config.stackPrefix, config.accountId, config.region),
+          config.region,
+          infraCreds,
+        ),
+      );
+    }
+    await installStep("detach_temp_install_infra_policy", () =>
+      detachTempInstallInfraPolicy(config.stackPrefix, appId, managerCreds),
+    );
   }
 
-  // After the uploads, so a visitor of a kept site never finds it gone. No
-  // page needs the build files once the Lambda is gone. alwaysRun: an app can
-  // drop compute more than once.
   if (removesCompute) {
-    const step: StepRunner = (name, fn) =>
-      runStep(registry, appId, "install", name, done, fn, { alwaysRun: true });
-    await removeComputeSteps(appId, config, step, managerCreds, {
-      keepSite: ir.publicSite !== undefined,
-    });
-    await step("delete_iam_exec_role", () =>
+    await installStep("delete_iam_exec_role", () =>
       deleteAppExecRoleWithPolicies(config.stackPrefix, appId, managerCreds),
     );
     // The ledger must stop saying the app has a Lambda: a manifest that turns
@@ -694,46 +729,6 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   );
 
   return { appRoleArn, receipt };
-}
-
-/**
- * Take down the public site of an app whose manifest no longer declares one,
- * on an install that leaves the web surface alone. Under the same install-infra
- * bracket as a web install's uploads, and alwaysRun for the same reasons.
- */
-async function removeDroppedSite(
-  appId: string,
-  config: InstallerConfig,
-  registry: Registry,
-  done: Set<string>,
-  managerCreds: AwsCredentials,
-): Promise<void> {
-  const step = (name: string, fn: () => Promise<void>) =>
-    runStep(registry, appId, "install", name, done, fn, { alwaysRun: true });
-  await step("attach_temp_install_infra_policy", () =>
-    attachTempInstallInfraPolicy(
-      config.stackPrefix,
-      appId,
-      config.accountId,
-      config.region,
-      managerCreds,
-    ),
-  );
-  const infraCreds: AwsCredentials = await roleChain([
-    config.managerRoleArn,
-    config.installInfraRoleArn,
-  ]);
-  await step("delete_public_site", () =>
-    deletePublicSiteFiles(
-      appId,
-      appAssetsBucketName(config.stackPrefix, config.accountId, config.region),
-      config.region,
-      infraCreds,
-    ),
-  );
-  await step("detach_temp_install_infra_policy", () =>
-    detachTempInstallInfraPolicy(config.stackPrefix, appId, managerCreds),
-  );
 }
 
 export async function uninstallApp(input: UninstallInput): Promise<void> {
@@ -904,23 +899,13 @@ function uninstallStep(registry: Registry, appId: string, done: Set<string>): St
   return (name, fn) => runStep(registry, appId, "uninstall", name, done, fn);
 }
 
-/**
- * Tear down the web app's compute stack, bundle and served files, under
- * install-infra. An install whose manifest dropped compute and kept the public
- * site keeps the site's files.
- */
+/** Remove the web app's compute stack and served files, in an uninstall's own infra bracket. */
 async function removeComputeSteps(
   appId: string,
   config: InstallerConfig,
   step: StepRunner,
   managerCreds: AwsCredentials,
-  { keepSite = false }: { keepSite?: boolean } = {},
 ): Promise<void> {
-  const appRoleArn = `arn:aws:iam::${config.accountId}:role/${config.stackPrefix}-app-${appId}-role`;
-  // What the app's Lambdas actually run as. The data role above is what the
-  // broker assumes into on their behalf — see createAppExecRole.
-  const appExecRoleArn = `arn:aws:iam::${config.accountId}:role/${appExecRoleName(config.stackPrefix, appId)}`;
-
   await step("attach_temp_uninstall_infra_policy", () =>
     attachTempUninstallInfraPolicy(
       config.stackPrefix,
@@ -935,6 +920,30 @@ async function removeComputeSteps(
     config.managerRoleArn,
     config.installInfraRoleArn,
   ]);
+
+  await tearDownCompute(appId, config, step, infraCreds);
+
+  await step("detach_temp_uninstall_infra_policy", () =>
+    detachTempUninstallInfraPolicy(config.stackPrefix, appId, managerCreds),
+  );
+}
+
+/**
+ * Tear down the web app's compute stack, bundle and served files, as
+ * install-infra, under a temp policy the caller attached. An install whose
+ * manifest dropped compute and kept the public site keeps the site's files.
+ */
+async function tearDownCompute(
+  appId: string,
+  config: InstallerConfig,
+  step: StepRunner,
+  infraCreds: AwsCredentials,
+  { keepSite = false }: { keepSite?: boolean } = {},
+): Promise<void> {
+  const appRoleArn = `arn:aws:iam::${config.accountId}:role/${config.stackPrefix}-app-${appId}-role`;
+  // What the app's Lambdas actually run as. The data role above is what the
+  // broker assumes into on their behalf — see createAppExecRole.
+  const appExecRoleArn = `arn:aws:iam::${config.accountId}:role/${appExecRoleName(config.stackPrefix, appId)}`;
 
   await step("uninstall_compute_stack", () => {
     const computeCtx: ComputeContext = {
@@ -973,10 +982,6 @@ async function removeComputeSteps(
       config.region,
       infraCreds,
     ),
-  );
-
-  await step("detach_temp_uninstall_infra_policy", () =>
-    detachTempUninstallInfraPolicy(config.stackPrefix, appId, managerCreds),
   );
 }
 
