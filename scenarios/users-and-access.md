@@ -881,6 +881,15 @@ Scenario: [ACCESS-235] A member who opens an app with its own address at the clo
 
 ```gherkin
 @cloud
+@intent:unclear
+Scenario: [ACCESS-246] A member who opens an app with its own address at the cloud's cloudfront.net address lands on the app's own address
+  Given the cloud answers on the custom domain "cloud.example.com" and on its cloudfront.net address, and "dice" has its own address
+  When a member opens the cloud's cloudfront.net address followed by "/apps/dice/scores?week=3"
+  Then the browser lands on "https://dice.cloud.example.com/apps/dice/scores?week=3"
+```
+
+```gherkin
+@cloud
 @intent:confirmed
 Scenario: [ACCESS-236] A member signs in to an app on its own address and returns to the page they asked for
   Given "dice" has its own address, and a member holds no session for "dice"

@@ -500,6 +500,17 @@ Scenario: [APP-DEV-138] An app developer whose manifest does not ask for an offl
   And the browser holds no copy of the member's data
 ```
 
+```gherkin
+@local
+@intent:unclear
+Scenario: [APP-DEV-139] An app developer's offline data client on a member's computer works through the computer's data server with no network
+  Given an app developer's offline-ready app runs on a member's computer
+  And the computer has no network connection
+  When the app's page opens the offline data client, and writes and queries rows
+  Then each call succeeds against the rows the computer's data server holds
+  And the client keeps no copy of the member's data in the browser
+```
+
 ## Checking the cloud bundle
 
 ```gherkin
