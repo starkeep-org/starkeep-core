@@ -677,12 +677,11 @@ describe("an app with a public site", () => {
     expect(within(photos).queryByRole("link", { name: "Open Photos ↗" })).toBeNull();
   });
 
-  // SITES-007
-  it("asks before a redeploy whose manifest adds a public site", async () => {
-    const site = withSite(true);
+  /** Chooses Redeploy on an app whose folder changed from `deployed` to `folder`. */
+  async function redeploy(deployed: unknown, folder: LocalAppEntry) {
     await renderWith(
-      [{ appId: "photos", webApp: true, mobileApp: false, manifest: NOTES.manifest }],
-      [site],
+      [{ appId: "photos", webApp: true, mobileApp: false, manifest: deployed }],
+      [folder],
     );
     await vi.waitFor(async () =>
       expect(within(await tile("Photos")).getByText("Installed")).toBeTruthy(),
@@ -693,5 +692,23 @@ describe("an app with a public site", () => {
     ).toBeTruthy();
     expect(await screen.findByText("Public website")).toBeTruthy();
     expect(installs).toHaveLength(0);
+  }
+
+  // SITES-024
+  it("asks before a redeploy whose manifest adds a public site", async () => {
+    await redeploy(NOTES.manifest, withSite(true));
+    await approve();
+    await vi.waitFor(() => expect(installs).toHaveLength(1));
+  });
+
+  // SITES-031
+  it("asks before a redeploy whose manifest turns a public site's sandbox off", async () => {
+    const site = withSite(true);
+    const unsandboxed = structuredClone(site);
+    unsandboxed.manifest!.infraRequirements!.publicSite!.sandbox = false;
+    await redeploy(site.manifest, unsandboxed);
+    expect(await screen.findByText(/turns off its sandbox/)).toBeTruthy();
+    await approve();
+    await vi.waitFor(() => expect(installs).toHaveLength(1));
   });
 });
