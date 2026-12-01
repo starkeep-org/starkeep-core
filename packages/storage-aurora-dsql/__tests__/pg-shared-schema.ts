@@ -203,6 +203,13 @@ export async function createSharedSchema(pg: PGlite): Promise<void> {
       attention text,
       failures integer NOT NULL DEFAULT 0
     );
+    CREATE SCHEMA IF NOT EXISTS platform;
+    CREATE TABLE platform.sign_in_handoffs (
+      id text PRIMARY KEY,
+      payload_ciphertext text NOT NULL,
+      created_at_ms bigint NOT NULL,
+      expires_at_ms bigint NOT NULL
+    );
   `);
   for (const c of CATEGORIES.filter((c) => hasMetadataTable(c.id))) {
     await pg.exec(pgMetadataDdl(c));
