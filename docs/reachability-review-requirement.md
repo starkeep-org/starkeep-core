@@ -66,10 +66,14 @@ wrong from memory:
   origins: an app's routes refuse a request without it, and the consent and
   connections pages refuse a request with it. The broker's data plane answers
   either way. Any row that ends at "the edge blocks it" is wrong.
-- **One CloudFront domain serves everything.** The cloud apps' pages and
-  APIs, and every signed `shared/*` file, share one origin. A file that renders
-  as a page there runs as the signed-in apps, so a signed file URL's response
-  type is part of its reach.
+- **One CloudFront distribution serves everything.** The cloud apps' pages
+  and APIs, and every signed `shared/*` file, share one origin, the main
+  address. A file that renders as a page there runs as the signed-in apps, so a
+  signed file URL's response type is part of its reach. An app on its own
+  address (`<appId>.<domain>`, STA-95) gets its own origin, but sibling hosts
+  under one domain stay one site: the browser sends that app's cookies on a
+  request from another app's own address, and only the session authorizer's
+  `Sec-Fetch-Site` refusal stops a cookie-authenticated one.
 - **No author declares a route anonymous.** `auth: "public"` is retired. The
   only anonymous app routes are the ones a `session` handler's `publicPaths`
   derive, and the validator bounds those to platform pages and the handler's
