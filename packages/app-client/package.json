@@ -61,6 +61,14 @@
       "types": "./dist/snapshot.d.ts",
       "import": "./dist/snapshot.js",
       "require": "./dist/snapshot.cjs"
+    },
+    "./browser": {
+      "types": "./dist/browser/index.d.ts",
+      "import": "./dist/browser/index.js"
+    },
+    "./browser/worker": {
+      "types": "./dist/browser/worker.d.ts",
+      "import": "./dist/browser/worker.js"
     }
   },
   "files": [
@@ -84,17 +92,27 @@
   },
   "dependencies": {
     "@aws-sdk/client-ssm": "^3.700.0",
-    "dotenv": "^17.4.2"
+    "@starkeep/protocol-primitives": "workspace:*",
+    "@starkeep/shared-space-api": "workspace:*",
+    "@starkeep/storage-adapter": "workspace:*",
+    "@starkeep/storage-sqlite": "workspace:*",
+    "@starkeep/sync-engine": "workspace:*",
+    "dotenv": "^17.4.2",
+    "kysely": "^0.28.17"
   },
   "peerDependencies": {
     "@hono/node-server": "^1.19.0",
-    "hono": "^4.12.0"
+    "hono": "^4.12.0",
+    "@sqlite.org/sqlite-wasm": "^3.54.1-build1"
   },
   "peerDependenciesMeta": {
     "@hono/node-server": {
       "optional": true
     },
     "hono": {
+      "optional": true
+    },
+    "@sqlite.org/sqlite-wasm": {
       "optional": true
     }
   },

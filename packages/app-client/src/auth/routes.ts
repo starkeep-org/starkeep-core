@@ -153,7 +153,8 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
     const minted = await mintIdToken(req, appId);
     if (!minted) return json({ signedIn: false });
     return json(
-      { signedIn: true, email: minted.claims.email },
+      // The member's id names the browser's offline copy (STA-95).
+      { signedIn: true, email: minted.claims.email, userId: minted.claims.sub },
       200,
       minted.setCookie ? [minted.setCookie] : [],
     );
