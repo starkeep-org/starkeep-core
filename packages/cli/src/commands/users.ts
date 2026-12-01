@@ -30,11 +30,20 @@ import { CliError, EXIT_USAGE, usageError } from "../errors";
 import type { Io } from "../io";
 
 async function pool(io: Io): Promise<UserPool> {
-  const poolId = readConfig()?.userPoolId;
+  const config = readConfig();
+  const poolId = config?.userPoolId;
   if (typeof poolId !== "string") {
     throw new CliError("This computer has no cloud. Run `starkeep setup --cloud` first.");
   }
-  return userPool(await adminCredentialsOrSignIn(io), poolId);
+  const hostname = config?.auroraEndpoint;
+  const stackPrefix = config?.stackPrefix;
+  return userPool(
+    await adminCredentialsOrSignIn(io),
+    poolId,
+    typeof hostname === "string" && typeof stackPrefix === "string"
+      ? { hostname, stackPrefix }
+      : undefined,
+  );
 }
 
 /**

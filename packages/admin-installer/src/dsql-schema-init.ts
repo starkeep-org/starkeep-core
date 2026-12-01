@@ -1031,6 +1031,39 @@ async function applySharedSchema(opts: SchemaInitOptions): Promise<void> {
       .raw(`GRANT SELECT, INSERT, UPDATE, DELETE ON platform.sign_in_handoffs TO PUBLIC`)
       .execute(db);
 
+    // A browser key (STA-95): the public half of the key an offline-ready
+    // app's browser copy signs its exchanges with, bound to one member and
+    // one app. The broker finds a key by the id a request names before the
+    // row names a user, as with a delegation, so the table sits outside the
+    // owner-scope compiler and the broker compares `user_id` and `app_id`
+    // with the request. The broker reads and writes rows as Starkeep Drive;
+    // the installer deletes an app's rows on uninstall, and admin-web and the
+    // CLI delete a member's rows on "Disable", "Sign out all devices" and
+    // removal from `starkeep-users`. DSQL has no row-level security, so every
+    // role may touch the table, as with the delegation tables. The rows hold
+    // public keys only. See `browser-keys.ts` in the cloud-data-server.
+    await db.schema
+      .createTable("platform.browser_keys")
+      .ifNotExists()
+      .addColumn("key_id", "text", (c) => c.notNull().primaryKey())
+      .addColumn("user_id", "text", (c) => c.notNull())
+      .addColumn("app_id", "text", (c) => c.notNull())
+      // SubjectPublicKeyInfo, DER, base64.
+      .addColumn("public_key", "text", (c) => c.notNull())
+      .addColumn("created_at_ms", "bigint", (c) => c.notNull())
+      .addColumn("last_used_at_ms", "bigint", (c) => c.notNull())
+      .execute();
+    await sql
+      .raw(`GRANT SELECT, INSERT, UPDATE, DELETE ON platform.browser_keys TO PUBLIC`)
+      .execute(db);
+    // A member's keys, for the deletes on "Disable" and the registration's
+    // sweep of expired keys.
+    await ensureIndex(
+      db,
+      `CREATE INDEX ASYNC IF NOT EXISTS idx_platform_browser_keys_user
+         ON platform.browser_keys (user_id, app_id)`,
+    );
+
     // DSQL-side IAM-to-PG mapping for the cloud install registry. The
     // orchestrator opens its registry connection as the admin-app IAM role
     // (federated entry point — the same identity the human admin used to

@@ -210,6 +210,14 @@ export async function createSharedSchema(pg: PGlite): Promise<void> {
       created_at_ms bigint NOT NULL,
       expires_at_ms bigint NOT NULL
     );
+    CREATE TABLE platform.browser_keys (
+      key_id text PRIMARY KEY,
+      user_id text NOT NULL,
+      app_id text NOT NULL,
+      public_key text NOT NULL,
+      created_at_ms bigint NOT NULL,
+      last_used_at_ms bigint NOT NULL
+    );
   `);
   for (const c of CATEGORIES.filter((c) => hasMetadataTable(c.id))) {
     await pg.exec(pgMetadataDdl(c));
