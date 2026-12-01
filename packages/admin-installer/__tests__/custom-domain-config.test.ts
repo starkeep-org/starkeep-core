@@ -95,7 +95,7 @@ describe("a config holding only an attempted domain", () => {
       records?.Condition?.["ForAllValues:StringLike"]?.[
         "route53:ChangeResourceRecordSetsNormalizedRecordNames"
       ],
-    ).toEqual(["failed.example.com", "_*.failed.example.com"]);
+    ).toEqual(["failed.example.com", "\\052.failed.example.com", "_*.failed.example.com"]);
   });
 });
 

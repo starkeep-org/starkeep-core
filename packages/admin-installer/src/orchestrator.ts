@@ -130,6 +130,12 @@ export interface InstallerConfig {
    * install predates the client.
    */
   mobileSignIn?: { userPoolId: string; mobileAppsClientId: string };
+  /**
+   * The CloudFront KeyValueStore that maps apps to their own addresses
+   * (STA-95). Absent for a cloud data server install that predates it, which
+   * then gives no app an own address.
+   */
+  ownAddressStoreArn?: string;
 }
 
 export interface InstallInput {
@@ -172,6 +178,13 @@ export interface InstallInput {
    * commit.
    */
   sourceDir?: string;
+  /**
+   * The app's own address, such as `dice.cloud.example.com` (STA-95). The
+   * compute stack writes the edge's entry for it. Omitted, the stack holds no
+   * entry, so an earlier one goes and the app answers on the shared address.
+   * The caller checks that the deployment can serve the address.
+   */
+  ownAddress?: string;
 }
 
 export interface RegistryCredentials {
@@ -511,6 +524,7 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
           config.accountId,
           config.region,
           managerCreds,
+          config.ownAddressStoreArn,
         ),
       { alwaysRun: true },
     );
@@ -615,6 +629,9 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
             filesBucket: config.filesBucket,
             infraCreds,
             bundleHash,
+            ...(input.ownAddress && config.ownAddressStoreArn
+              ? { ownAddress: { storeArn: config.ownAddressStoreArn, host: input.ownAddress } }
+              : {}),
           };
           receipt = await installComputeStack(manifest, computeCtx);
         },
@@ -935,6 +952,7 @@ async function removeComputeSteps(
       config.accountId,
       config.region,
       managerCreds,
+      config.ownAddressStoreArn,
     ),
   );
 

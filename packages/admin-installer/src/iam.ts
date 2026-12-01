@@ -397,13 +397,20 @@ export async function attachTempInstallInfraPolicy(
   accountId: string,
   region: string,
   managerCreds: AwsCredentials,
+  ownAddressStoreArn?: string,
 ): Promise<void> {
   const iam = makeIamClient(managerCreds);
   await iam.send(
     new PutRolePolicyCommand({
       RoleName: `${stackPrefix}-install-infra-role`,
       PolicyName: `temp-install-infra-${appId}`,
-      PolicyDocument: buildTempInstallInfraPolicy(stackPrefix, appId, accountId, region),
+      PolicyDocument: buildTempInstallInfraPolicy(
+        stackPrefix,
+        appId,
+        accountId,
+        region,
+        ownAddressStoreArn,
+      ),
     }),
   );
 }
@@ -433,13 +440,20 @@ export async function attachTempUninstallInfraPolicy(
   accountId: string,
   region: string,
   managerCreds: AwsCredentials,
+  ownAddressStoreArn?: string,
 ): Promise<void> {
   const iam = makeIamClient(managerCreds);
   await iam.send(
     new PutRolePolicyCommand({
       RoleName: `${stackPrefix}-install-infra-role`,
       PolicyName: `temp-uninstall-infra-${appId}`,
-      PolicyDocument: buildTempUninstallInfraPolicy(stackPrefix, appId, accountId, region),
+      PolicyDocument: buildTempUninstallInfraPolicy(
+        stackPrefix,
+        appId,
+        accountId,
+        region,
+        ownAddressStoreArn,
+      ),
     }),
   );
 }

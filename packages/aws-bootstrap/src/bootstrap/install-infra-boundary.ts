@@ -195,6 +195,21 @@ export function installInfraBoundaryStatements(stackPrefix: string): IamStatemen
       ],
     },
     {
+      // The edge's own-address store (STA-95): each app's compute stack owns
+      // its entry `app:<appId>`. The store's ARN ends in an id CloudFront
+      // generates, so the ceiling names every store in the account; the temp
+      // policy names the deployment's one store.
+      Sid: "InstallInfraOwnAddressStore",
+      Effect: "Allow",
+      Action: [
+        "cloudfront-keyvaluestore:DescribeKeyValueStore",
+        "cloudfront-keyvaluestore:GetKey",
+        "cloudfront-keyvaluestore:PutKey",
+        "cloudfront-keyvaluestore:DeleteKey",
+      ],
+      Resource: "arn:aws:cloudfront::*:key-value-store/*",
+    },
+    {
       // Pulumi's lambda.Function CreateFunction passes the app's per-app role
       // as the Lambda execution role. install-infra is the principal making
       // that call, so AWS evaluates iam:PassRole on this boundary.
