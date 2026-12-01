@@ -1286,6 +1286,18 @@ describe("infraRequirements.jobs", () => {
 });
 
 describe("public site", () => {
+  it("accepts a sandbox setting, and leaves it unset by default", () => {
+    const site = (publicSite: Record<string, unknown>) =>
+      validateManifest(minimal({ targets: ["cloud"], infraRequirements: { publicSite } }));
+    expect(site({ bundleDir: "site" }).manifest?.infraRequirements.publicSite).toEqual({
+      bundleDir: "site",
+    });
+    expect(
+      site({ bundleDir: "site", sandbox: false }).manifest?.infraRequirements.publicSite,
+    ).toEqual({ bundleDir: "site", sandbox: false });
+    expect(site({ bundleDir: "site", sandbox: "off" }).errors).toHaveLength(1);
+  });
+
   it("accepts a site on a cloud app, with no compute", () => {
     const result = validateManifest(
       minimal({ targets: ["cloud"], infraRequirements: { publicSite: { bundleDir: "site" } } }),

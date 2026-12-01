@@ -70,3 +70,4 @@ export {
   type ProbeOptions,
 } from "./post-install-probe";
 export type { ProbeReport, ProbeResult } from "./post-install-probe";
+export { SITE_SANDBOX_POLICY } from "./builtin-programs/site-headers-function";

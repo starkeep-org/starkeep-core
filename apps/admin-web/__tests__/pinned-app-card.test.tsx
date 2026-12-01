@@ -338,6 +338,19 @@ describe("consentDiffers", () => {
   });
 });
 
+// SITES-024, SITES-031
+describe("consentDiffers on a public site", () => {
+  it("asks again for a public site, and for one that turns the sandbox off", () => {
+    const with_ = (publicSite?: { bundleDir: string; sandbox?: boolean }): ManifestSummary => ({
+      infraRequirements: { ...(publicSite ? { publicSite } : {}) },
+    });
+    const site = with_({ bundleDir: "site" });
+    expect(consentDiffers(with_(), site)).toBe(true);
+    expect(consentDiffers(site, with_({ bundleDir: "site", sandbox: false }))).toBe(true);
+    expect(consentDiffers(site, with_({ bundleDir: "public", sandbox: true }))).toBe(false);
+  });
+});
+
 describe("the dependency install at Install", () => {
   const notInstalled: LocalAppEntry = { ...installed, status: "not_installed" };
 

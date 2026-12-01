@@ -26,6 +26,7 @@ import { createHmac } from "node:crypto";
 import * as aws from "@pulumi/aws";
 import { appAssetsBucketName } from "../static-assets";
 import { SHARED_FILE_PATH_FUNCTION_CODE } from "./shared-file-path-function";
+import { SITE_HEADERS_FUNCTION_CODE } from "./site-headers-function";
 import { SITE_PATHS_FUNCTION_CODE } from "./site-paths-function";
 import * as pulumi from "@pulumi/pulumi";
 import * as tls from "@pulumi/tls";
@@ -1439,6 +1440,15 @@ export function buildCloudDataServerProgram(
       publish: true,
       code: SITE_PATHS_FUNCTION_CODE,
     });
+    // Public sites: keeps their scripts out of members' apps. See
+    // site-headers-function.ts. Teardown deletes both by name.
+    const siteHeaders = new aws.cloudfront.Function("site-headers", {
+      name: `${ctx.stackPrefix}-site-headers`,
+      runtime: "cloudfront-js-2.0",
+      comment: "Adds the sandbox header to a public site's responses.",
+      publish: true,
+      code: SITE_HEADERS_FUNCTION_CODE,
+    });
 
     // API Gateway execute-api origin domain (apiEndpoint minus the scheme).
     const gatewayOriginDomain = api.apiEndpoint.apply((ep) => ep.replace(/^https?:\/\//, ""));
@@ -1705,7 +1715,10 @@ export function buildCloudDataServerProgram(
           cachedMethods: ["GET", "HEAD"],
           cachePolicyId: cachingOptimizedId,
           compress: true,
-          functionAssociations: [{ eventType: "viewer-request", functionArn: sitePaths.arn }],
+          functionAssociations: [
+            { eventType: "viewer-request", functionArn: sitePaths.arn },
+            { eventType: "viewer-response", functionArn: siteHeaders.arn },
+          ],
         },
         {
           // Part B: content-addressed shared file bytes. Served from S3,

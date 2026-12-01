@@ -19,11 +19,14 @@
  */
 
 import {
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
+  UploadPartCommand,
 } from "@aws-sdk/client-s3";
 import { createHash } from "node:crypto";
 import { unzipSync } from "fflate";
@@ -38,6 +41,7 @@ import {
   IMMUTABLE_CACHE_CONTROL,
   REVALIDATE_CACHE_CONTROL,
 } from "@starkeep/app-client/web";
+import { SITE_SANDBOX_METADATA, SITE_SANDBOX_OFF } from "./builtin-programs/site-headers-function";
 import type { AwsCredentials } from "./session";
 import { retryOnAccessDenied } from "./retry-on-access-denied";
 
@@ -66,6 +70,8 @@ export interface StaticAsset {
   body: Uint8Array;
   contentType: string;
   cacheControl: string;
+  /** A file of a public site whose manifest turns the sandbox off. */
+  unsandboxed?: true;
 }
 
 /** A bundle the installer refuses before any install step runs. */
@@ -95,6 +101,7 @@ export function collectStaticAssets(manifest: AppManifest, zip: Uint8Array): Sta
   if (handlers.length === 0 && !site) return [];
   const siteDir = site ? `${site.bundleDir}/` : null;
   const siteFiles: string[] = [];
+  const siteMark = site?.sandbox === false ? ({ unsandboxed: true } as const) : {};
 
   const oversize: string[] = [];
   const seenDirs = new Set<string>();
@@ -191,6 +198,7 @@ export function collectStaticAssets(manifest: AppManifest, zip: Uint8Array): Sta
       cacheControl: key.startsWith("_immutable/")
         ? IMMUTABLE_CACHE_CONTROL
         : REVALIDATE_CACHE_CONTROL,
+      ...(inSite ? siteMark : {}),
     });
   }
   // A folder named without its trailing slash. The `/sites/*` function cannot
@@ -209,6 +217,7 @@ export function collectStaticAssets(manifest: AppManifest, zip: Uint8Array): Sta
         body: new TextEncoder().encode(folderRedirectPage(folder.split("/").pop()!)),
         contentType: "text/html; charset=utf-8",
         cacheControl: REVALIDATE_CACHE_CONTROL,
+        ...siteMark,
       });
     }
   }
@@ -368,6 +377,57 @@ export function assetSetHash(assets: StaticAsset[]): string {
 }
 
 /**
+ * Store a file of a site that turns the sandbox off, marked for the
+ * `/sites/*` response function (`site-headers-function.ts`).
+ *
+ * The upload is multipart, with one part, for the ETag alone. S3 gives a
+ * multipart object an ETag ending in `-1`, so the same bytes hold a different
+ * ETag with the sandbox off than with it on. An edge or browser that holds a
+ * copy from before the manifest changed then fetches the file again, headers
+ * included, where one ETag would answer 304 and keep the old headers.
+ */
+async function putUnsandboxed(
+  s3: S3Client,
+  bucket: string,
+  key: string,
+  asset: StaticAsset,
+): Promise<void> {
+  const label = `s3:PutObject ${bucket}/${key}`;
+  const { UploadId } = await s3Call(label, bucket, () =>
+    s3.send(
+      new CreateMultipartUploadCommand({
+        Bucket: bucket,
+        Key: key,
+        ContentType: asset.contentType,
+        CacheControl: asset.cacheControl,
+        Metadata: { [SITE_SANDBOX_METADATA]: SITE_SANDBOX_OFF },
+      }),
+    ),
+  );
+  const { ETag } = await s3Call(label, bucket, () =>
+    s3.send(
+      new UploadPartCommand({
+        Bucket: bucket,
+        Key: key,
+        UploadId,
+        PartNumber: 1,
+        Body: asset.body,
+      }),
+    ),
+  );
+  await s3Call(label, bucket, () =>
+    s3.send(
+      new CompleteMultipartUploadCommand({
+        Bucket: bucket,
+        Key: key,
+        UploadId,
+        MultipartUpload: { Parts: [{ PartNumber: 1, ETag }] },
+      }),
+    ),
+  );
+}
+
+/**
  * Put the app's served files in the bucket, then delete the files that
  * neither this deployment nor the one before it named.
  *
@@ -401,6 +461,10 @@ export async function uploadStaticAssets(
     for (let asset = queue.shift(); asset; asset = queue.shift()) {
       const key = `${prefix}${asset.key}`;
       const body = asset.body;
+      if (asset.unsandboxed) {
+        await putUnsandboxed(s3, bucket, key, asset);
+        continue;
+      }
       await s3Call(`s3:PutObject ${bucket}/${key}`, bucket, () =>
         s3.send(
           new PutObjectCommand({

@@ -7,7 +7,16 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { zipSync, strToU8 } from "fflate";
 import { validateManifest, type AppManifest } from "@starkeep/admin-manifest";
 
-const objects = new Map<string, { body: string; contentType?: string; cacheControl?: string }>();
+interface StoredObject {
+  body: string;
+  contentType?: string;
+  cacheControl?: string;
+  metadata?: Record<string, string>;
+  /** S3 ends a multipart object's ETag in `-<parts>`. */
+  etag?: string;
+}
+const objects = new Map<string, StoredObject>();
+const uploads = new Map<string, StoredObject>();
 const calls: string[] = [];
 let missingBucket = false;
 let refuseDeletes = false;
@@ -26,7 +35,13 @@ vi.mock("@aws-sdk/client-s3", () => {
   class PutObjectCommand extends Command {}
   class ListObjectsV2Command extends Command {}
   class DeleteObjectsCommand extends Command {}
+  class CreateMultipartUploadCommand extends Command {}
+  class UploadPartCommand extends Command {}
+  class CompleteMultipartUploadCommand extends Command {}
   return {
+    CreateMultipartUploadCommand,
+    UploadPartCommand,
+    CompleteMultipartUploadCommand,
     GetObjectCommand,
     PutObjectCommand,
     ListObjectsV2Command,
@@ -50,7 +65,33 @@ vi.mock("@aws-sdk/client-s3", () => {
             body: typeof body === "string" ? body : new TextDecoder().decode(body),
             contentType: input.ContentType,
             cacheControl: input.CacheControl,
+            metadata: input.Metadata,
+            etag: "md5",
           });
+          return {};
+        }
+        if (cmd instanceof CreateMultipartUploadCommand) {
+          const UploadId = `upload-${input.Key}`;
+          uploads.set(UploadId, {
+            body: "",
+            contentType: input.ContentType,
+            cacheControl: input.CacheControl,
+            metadata: input.Metadata,
+          });
+          return { UploadId };
+        }
+        if (cmd instanceof UploadPartCommand) {
+          uploads.get(input.UploadId)!.body += new TextDecoder().decode(input.Body);
+          return { ETag: `part-${input.PartNumber}` };
+        }
+        if (cmd instanceof CompleteMultipartUploadCommand) {
+          const parts = input.MultipartUpload.Parts as { PartNumber: number; ETag: string }[];
+          expect(parts).toEqual([{ PartNumber: 1, ETag: "part-1" }]);
+          objects.set(input.Key, {
+            ...uploads.get(input.UploadId)!,
+            etag: `md5-${parts.length}`,
+          });
+          uploads.delete(input.UploadId);
           return {};
         }
         if (cmd instanceof ListObjectsV2Command) {
@@ -377,6 +418,28 @@ describe("collectStaticAssets: public site", () => {
   });
 
   // SITES-017
+  // SITES-028
+  it("marks every file of a site that turns the sandbox off, and no other file", () => {
+    const files = zip({
+      "site/index.html": "<html>",
+      "site/about/index.html": "<html>",
+      "site/app.js": "x",
+    });
+    const marked = (sandbox?: boolean) =>
+      collectStaticAssets(siteManifest({ publicSite: { bundleDir: "site", sandbox } }), files)
+        .filter((a) => a.unsandboxed)
+        .map((a) => a.key);
+    // `_site/about` is the page the installer writes at the folder's bare name.
+    expect(marked(false)).toEqual([
+      "_site/about",
+      "_site/about/index.html",
+      "_site/app.js",
+      "_site/index.html",
+    ]);
+    expect(marked(true)).toEqual([]);
+    expect(marked()).toEqual([]);
+  });
+
   it("refuses a bundle without the site's folder", () => {
     expect(() => collectStaticAssets(siteManifest(), zip({ "other/index.html": "x" }))).toThrow(
       /declares a public site in "site", but dist.zip has no files under site\//,
@@ -433,6 +496,30 @@ describe("uploadStaticAssets", () => {
       current: ["_static/b.js"],
       previous: ["_static/a.js"],
     });
+  });
+
+  // SITES-028, SITES-029
+  it("marks an unsandboxed file, under another ETag than the same bytes sandboxed", async () => {
+    const key = "apps/dice/_site/index.html";
+    const page = asset("_site/index.html");
+    const upload = (a: typeof page & { unsandboxed?: true }) =>
+      uploadStaticAssets("dice", BUCKET, [a], "us-east-1", creds);
+
+    await upload({ ...page, unsandboxed: true });
+    const off = objects.get(key)!;
+    expect(off).toMatchObject({
+      body: "_site/index.html",
+      contentType: "text/plain",
+      cacheControl: "public, max-age=0, must-revalidate",
+      metadata: { "starkeep-site-sandbox": "off" },
+    });
+
+    // The manifest turns the sandbox back on and no file changes.
+    await upload(page);
+    const on = objects.get(key)!;
+    expect(on.body).toBe(off.body);
+    expect(on.metadata).toBeUndefined();
+    expect(on.etag).not.toBe(off.etag);
   });
 
   // SITES-011

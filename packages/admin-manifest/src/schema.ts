@@ -517,9 +517,9 @@ export const appJobSchema = z.strictObject({
  * `/sites/<appId>/` from S3. No Lambda runs for a visitor, and the signed-out
  * redirect does not apply, because it covers only `/apps/`.
  *
- * The site is built before install, so it holds no member's data. Its script
- * runs on the deployment's shared origin, as every app's does, so installing a
- * site trusts its author as much as installing an app.
+ * The site is built before install, so it holds no member's data. Its pages
+ * share the deployment's hostname with every member's cloud apps, so by default
+ * they carry a sandbox header that keeps their scripts out of those apps.
  */
 export const publicSiteSchema = z.strictObject({
   /**
@@ -527,6 +527,13 @@ export const publicSiteSchema = z.strictObject({
    * root. Relative to the zip's root, with `/` separators and no `..` segment.
    */
   bundleDir: bundleDirSchema("publicSite.bundleDir"),
+  /**
+   * Whether the browser runs the site's pages in an origin of their own, which
+   * is the default. A sandboxed page has no `localStorage`, IndexedDB, cookies
+   * or service worker. `false` gives the pages those, and lets their scripts
+   * act as any signed-in member who opens the site, so the consent says so.
+   */
+  sandbox: z.boolean().optional(),
 });
 
 /** The path a public site lives under, relative to the deployment's origin. */
