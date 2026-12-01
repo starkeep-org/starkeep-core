@@ -329,7 +329,7 @@ Scenario: [SYNC-064] A member opens an offline-ready app with no network after o
   And the app shows the rows and records the member had at the last sync
 ```
 
-- **Notes:** An app may keep its copy on its own host or on the cloud's shared address. Both work offline, and [users-and-access.md](users-and-access.md) states what an own host adds (ACCESS-235 to ACCESS-240).
+- **Notes:** An app may keep its copy on its own address or on the cloud's shared address. Both work offline, and [users-and-access.md](users-and-access.md) states what an own address adds (ACCESS-235 to ACCESS-239).
 
 ```gherkin
 @cloud
@@ -425,7 +425,8 @@ Behaviors owned elsewhere:
 
 - What an offline-ready app receives, and its offline storage states: APP-DEV-132 to APP-DEV-138 in [app-development.md](app-development.md).
 - A member's sign-out deleting the browser's copy, and a disabled member's copy no longer syncing: ACCESS-243 and ACCESS-244 in [users-and-access.md](users-and-access.md).
-- Offline edits kept across a change of the app's host: APP-LIFE-293 in [app-lifecycle.md](app-lifecycle.md).
+- A member's ended session and a return after two months: ACCESS-240 and ACCESS-245 in [users-and-access.md](users-and-access.md).
+- Offline edits kept across a change of the app's address: APP-LIFE-293 in [app-lifecycle.md](app-lifecycle.md).
 
 ## When sync is interrupted
 
