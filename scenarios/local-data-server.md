@@ -1096,7 +1096,7 @@ Scenario: [LDS-064] A local operator who restores a left-out item on another dev
   And the item is in the library
 ```
 
-- **Manual review:** the maintainer wants to look at the "left out on purpose" behavior as a whole later.
+- **Manual review:** the developer-operator wants to look at the "left out on purpose" behavior as a whole later.
 
 ```gherkin
 @local

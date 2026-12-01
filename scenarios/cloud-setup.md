@@ -1712,7 +1712,7 @@ Scenario: [CLOUD-SETUP-095] A cloud operator sees a domain in the account's Rout
 ```
 
 - **Coverage:** `packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts` › "Route53 mode requests the certificate in us-east-1, the only region CloudFront takes", "Route53 mode writes the validation record ACM asks for, in the domain's zone", "Route53 mode points one A alias record at the distribution, and writes no AAAA", and "Route53 mode makes the custom domain canonical and keeps exporting the cloudfront.net name" (unit); `packages/admin-installer/__tests__/custom-domain-plan.test.ts` › "planCustomDomain takes Route53 mode for a zone in the account, canonical in the same run" (unit); `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Route53 mode shows no records to add" (unit, local). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "attaches the first name: certificate issued, one A alias, canonical" (tier-3 AWS, cloud) asserts each clause in real AWS, but nobody has run the suite to confirm it passes.
-- **Notes:** The 2026-11-06 custom domain plan named A and AAAA alias records. The later maintainer design notes (custom domain review fixes, 2026-11-06), section "Decisions", drop the AAAA record.
+- **Notes:** The 2026-11-06 custom domain plan named A and AAAA alias records. The later developer-operator design notes (custom domain review fixes, 2026-11-06), section "Decisions", drop the AAAA record.
 
 ```gherkin
 @cloud

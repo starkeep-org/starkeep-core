@@ -81,7 +81,7 @@ Scenario: [ACCESS-004] A member whose account has cloud operator rights and no d
   And the member sees no other member's records through the app
 ```
 
-- **Notes:** the maintainer decided on 2026-11-24 that every account with cloud operator rights holds a library. `docs/data-roles-and-permissions.md` › "Accounts and groups" still states the older rule that cloud operator rights grant no data.
+- **Notes:** the developer-operator decided on 2026-11-24 that every account with cloud operator rights holds a library. `docs/data-roles-and-permissions.md` › "Accounts and groups" still states the older rule that cloud operator rights grant no data.
 
 ```gherkin
 @cloud @local
