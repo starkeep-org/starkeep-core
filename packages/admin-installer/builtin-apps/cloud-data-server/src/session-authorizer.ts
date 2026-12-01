@@ -1,7 +1,7 @@
 /**
  * The platform's session authorizer — a REQUEST authorizer on the shared API
- * Gateway that reads the `sk_token` cookie and verifies it against the user
- * pool's JWKS.
+ * Gateway that reads the `sk_token` cookie (`__Host-sk_token` on an app's own
+ * address) and verifies it against the user pool's JWKS.
  *
  * Why this exists rather than the JWT authorizer beside it: a JWT authorizer
  * reads a bare token from `Authorization`, and a browser navigating to a URL
@@ -11,19 +11,56 @@
  * the assumption that produced the 2026-08 exposure. A REQUEST authorizer can
  * read any header, `Cookie` included, so the gateway can do the job after all.
  *
+ * Two rules decide which cookie counts (STA-95):
+ *
+ * - On an app's own address the edge says `x-starkeep-host-mode: own`, and the
+ *   authorizer reads `__Host-sk_token` only. A plain `sk_token` there can only
+ *   be a cookie another app's page planted on the parent domain.
+ * - A cookie-authenticated request that the browser sent from a page on
+ *   another site is refused. Sibling hosts under one domain are one site, so
+ *   `SameSite=Lax` still sends a member's cookie on a request from another
+ *   app's own address; the browser's `Sec-Fetch-Site` says `same-site` there.
+ *   A `GET` or `HEAD` navigation passes, as a followed link writes nothing
+ *   and the sending page cannot read the answer. The rule matches the data
+ *   proxy's `fromAnotherSite` in `@starkeep/app-client`.
+ *
+ * The gateway caches the decision per identity source set, so the program
+ * lists the host-mode header and the edge's copy of the `Sec-Fetch-*` headers
+ * (`x-starkeep-fetch-context`) beside the cookie. See edge-functions.ts in the
+ * admin-installer.
+ *
  * It never throws. An authorizer that throws is a 500, and on the auth path a
  * 500 is indistinguishable from an outage — every failure returns
  * `{ isAuthorized: false }` instead.
  */
+import {
+  HOST_MODE_HEADER,
+  hostModeOf,
+  tokenCookieName,
+} from "@starkeep/app-client/session-cookies";
 import { cameThroughCloudFront } from "./origin-header.js";
 import { userPoolConfig, verifyUserToken } from "./verify-user-token.js";
 
 export { resetKeySetCache } from "./verify-user-token.js";
 
-const TOKEN_COOKIE = "sk_token";
-
 interface AuthorizerEvent {
   headers?: Record<string, string | undefined>;
+  requestContext?: { http?: { method?: string } };
+}
+
+/**
+ * Whether the browser sent this request from a page on another site, by its
+ * own `Sec-Fetch-Site` verdict, which no page can set. A request without the
+ * header passes: servers, scripts and browsers that predate it send none.
+ */
+export function fromAnotherSite(
+  site: string | undefined,
+  mode: string | undefined,
+  method: string | undefined,
+): boolean {
+  if (site !== "same-site" && site !== "cross-site") return false;
+  const m = (method ?? "").toUpperCase();
+  return !(mode === "navigate" && (m === "GET" || m === "HEAD"));
 }
 
 interface SimpleResponse {
@@ -65,8 +102,18 @@ export async function handler(event: AuthorizerEvent): Promise<SimpleResponse> {
     // hostname they would share an origin with the consent pages, which
     // issue credentials that leave the deployment. See origin-header.ts.
     if (!cameThroughCloudFront(headers)) return DENY;
-    const token = readCookie(headers["cookie"] ?? headers["Cookie"], TOKEN_COOKIE);
+    const tokenName = tokenCookieName(hostModeOf(headers[HOST_MODE_HEADER]));
+    const token = readCookie(headers["cookie"] ?? headers["Cookie"], tokenName);
     if (!token) return DENY;
+    if (
+      fromAnotherSite(
+        headers["sec-fetch-site"],
+        headers["sec-fetch-mode"],
+        event.requestContext?.http?.method,
+      )
+    ) {
+      return DENY;
+    }
 
     const claims = await verifyUserToken(token, cfg);
     if (!claims) return DENY;
