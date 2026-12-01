@@ -172,20 +172,23 @@ export type DependencyPlan =
 
 /**
  * Where a cloud web app's card links. An app with a public site and no
- * compute has no page under `/apps/`, so its card opens the site instead.
+ * compute has no page under `/apps/`, so its card opens the site instead. An
+ * app on its own address opens there (STA-95); its public site stays on the
+ * main address.
  */
 export function cloudWebLinks(
   appId: string,
   manifest: ManifestSummary | null | undefined,
   browserBaseUrl: string | null,
+  ownAddress?: string | null,
 ): { app: string | null; site: string | null } {
-  if (!browserBaseUrl) return { app: null, site: null };
   const ir = manifest?.infraRequirements;
   // A registry row predating the manifest column reads as an app.
   const hasApp = !manifest || ir?.compute?.enabled === true;
+  const appBase = ownAddress ? `https://${ownAddress}` : browserBaseUrl;
   return {
-    app: hasApp ? `${browserBaseUrl}/apps/${appId}/` : null,
-    site: ir?.publicSite ? `${browserBaseUrl}/sites/${appId}/` : null,
+    app: hasApp && appBase ? `${appBase}/apps/${appId}/` : null,
+    site: ir?.publicSite && browserBaseUrl ? `${browserBaseUrl}/sites/${appId}/` : null,
   };
 }
 

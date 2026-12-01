@@ -98,22 +98,27 @@ Each run picks a random six-character id. The two test names are
    `Origin` returns 403.
 5. **Signed bytes.** A signed URL names the custom host, serves the bytes, and
    CloudFront refuses a tampered or missing signature.
-   Then **an app's own address**: the probe app moves to
-   `<probe>.<first name>`. A navigation on the main address gets a 301 there;
+   Then **an app's own address**: the probe app, installed with
+   `--shared-address`, returns to the default and moves to
+   `<probe>.<first name>` without a redeploy. A navigation on the main address gets a 301 there;
    the own address answers 404 for another app's pages and build files, the
    root and the public-share pages, and so does a name no app owns. The session
    authorizer refuses the member's `__Host-` cookie on a `same-site` request
    and a plain `sk_token` on the own address. In Chromium, a sign-in on the own
    address returns through the main host's callback and finishes on the own
    address with `__Host-` cookies, and a refresh and a sign-out succeed there.
-   The probe app then returns to the shared address.
+   The probe app then returns to the shared address, and its old own address
+   forwards a bookmark to the main address and answers 404 for anything else.
+   Last, the probe app goes back to the default.
 6. **Change** to the second name: it serves, and the first name's alias,
    validation record and certificate are gone. The swap releases the first
-   certificate at once, so the same install deletes it.
+   certificate at once, so the same install deletes it. The probe app follows
+   the default to `<probe>.<second name>`.
 7. **Removal**: the second name's A records are gone, the distribution no longer
    answers on the name, and the public base URL returns to the
    `cloudfront.net` name. The distribution keeps the certificate with no
    alias, and the validation record stays so the certificate keeps renewing.
+   The probe app follows the default back to the shared address.
    ACM holds a certificate for up to an hour after CloudFront falls back to its
    default certificate, so a removal never takes that path.
 8. **Teardown with a domain attached**: the run reattaches the first name,

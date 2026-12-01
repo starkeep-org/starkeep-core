@@ -70,6 +70,8 @@ export interface CloudRegistryRow {
    * committed or not. Null when Admin cannot tell.
    */
   codeBehind?: boolean | null;
+  /** The own address the web app answers on, or null on the shared address (STA-95). */
+  ownAddress?: string | null;
 }
 
 /** What Admin knows of the cloud's install registry. */
@@ -163,6 +165,18 @@ export interface CloudInstallRequest {
   approvedManifest: ManifestSummary;
   /** Close the panel on success, for a run that has more steps after it. */
   closeOnSuccess?: boolean;
+  /**
+   * The web app's address the person chose in the dialog (STA-95). Omitted,
+   * a reinstall keeps the recorded choice and a first install follows the
+   * deployment's default.
+   */
+  address?: "own" | "shared";
+  /**
+   * Move the installed web app to this address instead of deploying
+   * (`set-cloud-app-address`). The panel then ignores the other fields'
+   * deploy meaning.
+   */
+  move?: "own" | "shared";
 }
 
 /**
@@ -583,7 +597,7 @@ function CloudAppInstallModal({
 
   useEffect(() => {
     if (!request) return;
-    const { appId, surfaces, approvedManifest } = request;
+    const { appId, surfaces, approvedManifest, address, move } = request;
 
     setLines([]);
     setStatus("running");
@@ -594,8 +608,8 @@ function CloudAppInstallModal({
       // The deploy runs detached on the server, so a dropped stream reconnects
       // to it rather than leaving the dialog spinning.
       const outcome = await runInstallStream(
-        `/api/apps/${appId}/cloud-install`,
-        { surfaces, approvedManifest },
+        move ? `/api/apps/${appId}/cloud-address` : `/api/apps/${appId}/cloud-install`,
+        move ? { address: move } : { surfaces, approvedManifest, ...(address ? { address } : {}) },
         { onLine: (line) => setLines((l) => [...l, line]), isAborted: () => aborted },
       );
       if (aborted) return;

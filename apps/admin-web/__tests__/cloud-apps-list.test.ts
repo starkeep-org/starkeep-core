@@ -141,7 +141,17 @@ describe("each row the dashboard reads", () => {
       manifest: { id: "photos", infraRequirements: { publicSharing: true } },
       sourceCommit: null,
       sourceDirty: false,
+      addressChoice: null,
+      ownAddress: null,
     });
+  });
+
+  it("carries the address choice and the own address (STA-95)", async () => {
+    const { registryApp } = await import("../src/routes/apps-cloud-list");
+    expect(
+      registryApp({ ...row, address_choice: "own", own_address: "photos.cloud.example.com" }),
+    ).toMatchObject({ addressChoice: "own", ownAddress: "photos.cloud.example.com" });
+    expect(registryApp({ ...row, address_choice: "elsewhere" }).addressChoice).toBeNull();
   });
 
   it("carries the commit the last install recorded", async () => {
