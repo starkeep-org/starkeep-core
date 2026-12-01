@@ -23,6 +23,7 @@ import {
   tokenCookie,
 } from "./session.js";
 import { refreshTokens } from "./cognito.js";
+import { registerBrowserKey } from "../browser-keys.js";
 import { verifyIdToken } from "./verify.js";
 
 export interface SessionRouteOptions {
@@ -175,6 +176,30 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
     );
   }
 
+  /**
+   * Registers the key a browser's offline copy of the app signs its sync
+   * exchanges with (STA-95), for the signed-in member. The body is
+   * `{ publicKey }`, a base64 SubjectPublicKeyInfo. The page cannot read its
+   * own `HttpOnly` token, so the route forwards the key under the app's
+   * signature and the member's token.
+   */
+  async function browserKey(req: MinimalRequest): Promise<Response> {
+    let publicKey: unknown;
+    try {
+      publicKey = (JSON.parse(await req.text()) as { publicKey?: unknown } | null)?.publicKey;
+    } catch {
+      return json({ error: "Body is not valid JSON" }, 400);
+    }
+    if (typeof publicKey !== "string") return json({ error: "publicKey is required" }, 400);
+    const minted = await mintIdToken(req, appId);
+    if (!minted) return json({ error: "Not authenticated" }, 401);
+    const result = await registerBrowserKey(appId, { userToken: minted.token, publicKey });
+    const cookies = minted.setCookie ? [minted.setCookie] : [];
+    return result.ok
+      ? json({ keyId: result.keyId }, 200, cookies)
+      : json({ error: result.error }, result.status, cookies);
+  }
+
   async function action(ctx: RouteContext): Promise<string> {
     return ((await ctx.params).action ?? []).join("/");
   }
@@ -187,6 +212,8 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
           return refresh(req);
         case "sign-out":
           return signOut(req);
+        case "browser-key":
+          return browserKey(req);
         default:
           return json({ error: "Unknown session action" }, 404);
       }

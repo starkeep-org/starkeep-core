@@ -588,6 +588,11 @@ export function buildCloudDataServerProgram(
       // SSM SecureString holding the delegation signing key's PEM. Name
       // only, as above.
       DELEGATION_SIGNING_PARAM: delegationSigningParamName,
+      // CloudFront's origin header (STA-95). A browser key's exchange reads
+      // the edge's host-mode header to find the session cookie, and trusts it
+      // only on a request that carries this value. Both functions already hold
+      // the delegation key it derives from.
+      STARKEEP_ORIGIN_SECRET: originSecret,
       // Forwarded only when the installer process sets it (the Tier-3
       // e2e suite does, to shorten the broker's HMAC secret cache).
       // Absent in real installs → broker keeps its 5-min default.
