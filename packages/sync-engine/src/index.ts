@@ -89,6 +89,7 @@ export {
 } from "./acquisition.js";
 
 export { createSqliteSyncStateStore } from "./sync-state-sqlite.js";
+export { createChannelSyncStateStore } from "./sync-state-channel.js";
 export { createChangeNotifier } from "./change-notifier.js";
 export { advanceWatermark, mergeWatermarks, watermarkFor, selectUnseen } from "./watermarks.js";
 export { createFileSyncEngine } from "./file-sync-engine.js";

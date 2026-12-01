@@ -10,8 +10,13 @@ export interface HttpSyncTransportOptions {
    * (relative to the per-app mount), and the serialized body bytes. Used to
    * HMAC-sign requests for the cloud verifier; mirrors the shape
    * `@starkeep/app-client/sign.ts`'s `signRequest` emits (method/path/ts bound).
+   * May answer asynchronously, as a browser's WebCrypto key signs (STA-95).
    */
-  readonly signRequest?: (method: string, path: string, body: string) => Record<string, string>;
+  readonly signRequest?: (
+    method: string,
+    path: string,
+    body: string,
+  ) => Record<string, string> | Promise<Record<string, string>>;
 }
 
 /**
@@ -26,7 +31,7 @@ export function createHttpSyncTransport(options: HttpSyncTransportOptions): Sync
     const serialized = JSON.stringify(body);
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
-      ...(signRequest?.("POST", path, serialized) ?? {}),
+      ...((await signRequest?.("POST", path, serialized)) ?? {}),
     };
 
     const response = await fetchImpl(`${trimmed}${path}`, {
