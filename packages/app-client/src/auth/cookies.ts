@@ -20,6 +20,43 @@ export const SESSION_COOKIE = "sk_session";
 export const TOKEN_COOKIE = "sk_token";
 
 /**
+ * Where the app's pages run, which decides its cookies' names and path.
+ *
+ * - `shared`: the app shares the cloud's main address with other apps, under
+ *   `/apps/<appId>/`. The cookies are `sk_session` and `sk_token` at that path.
+ * - `own`: the app has its own address (STA-95), such as `dice.example.com`.
+ *   The cookies are `__Host-sk_session` and `__Host-sk_token` at `Path=/`. The
+ *   prefix makes the browser refuse a cookie of that name that another app's
+ *   page sets for the parent domain, which a sibling host can otherwise do.
+ */
+export type HostMode = "shared" | "own";
+
+/**
+ * The header the platform's edge sets on every request to say which mode the
+ * viewer's host is in. The edge overwrites any value the viewer sent. MUST
+ * match HOST_MODE_HEADER in the admin-installer's edge functions.
+ */
+export const HOST_MODE_HEADER = "x-starkeep-host-mode";
+
+/** The `__Host-` prefix an own-host app's cookies carry. */
+export const OWN_HOST_COOKIE_PREFIX = "__Host-";
+
+/** The mode a request's host is in, from the edge's header. Anything else is `shared`. */
+export function hostModeOf(headerValue: string | null | undefined): HostMode {
+  return headerValue === "own" ? "own" : "shared";
+}
+
+/** The refresh-token cookie's name in `mode`. */
+export function sessionCookieName(mode: HostMode = "shared"): string {
+  return mode === "own" ? OWN_HOST_COOKIE_PREFIX + SESSION_COOKIE : SESSION_COOKIE;
+}
+
+/** The ID-token cookie's name in `mode`. */
+export function tokenCookieName(mode: HostMode = "shared"): string {
+  return mode === "own" ? OWN_HOST_COOKIE_PREFIX + TOKEN_COOKIE : TOKEN_COOKIE;
+}
+
+/**
  * The cloud-apps client's refresh tokens last 30 days. The cookie outliving
  * the token would leave a browser presenting a credential Cognito has already
  * stopped honouring, which reads to the user as a broken app rather than a
@@ -33,12 +70,13 @@ export const SIGN_IN_START_PATH = "/auth/start";
 export const SIGN_OUT_PATH = "/auth/sign-out";
 
 /**
- * Cookies are scoped to the app's own mount. Two apps on one CloudFront
- * distribution do not see each other's sessions, and a cookie set by one is
- * not sent to the other.
+ * On the shared address, cookies are scoped to the app's own mount, so the
+ * browser sends one app's session only with requests under that app's path.
+ * On an own host the app holds the whole host, and a `__Host-` cookie must
+ * sit at `Path=/`.
  */
-export function cookiePath(appId: string): string {
-  return `/apps/${appId}`;
+export function cookiePath(appId: string, mode: HostMode = "shared"): string {
+  return mode === "own" ? "/" : `/apps/${appId}`;
 }
 
 export function parseCookieHeader(header: string | null | undefined): Record<string, string> {
@@ -71,26 +109,46 @@ export function setCookie(name: string, value: string, opts: CookieOptions): str
   const parts = [`${name}=${encodeURIComponent(value)}`, `Path=${opts.path}`];
   if (opts.maxAge !== undefined) parts.push(`Max-Age=${opts.maxAge}`);
   if (opts.httpOnly ?? true) parts.push("HttpOnly");
-  if (opts.secure ?? true) parts.push("Secure");
+  // A browser drops a `__Host-` cookie that lacks Secure, so the flag is not
+  // the caller's to turn off.
+  if ((opts.secure ?? true) || name.startsWith(OWN_HOST_COOKIE_PREFIX)) parts.push("Secure");
   parts.push(`SameSite=${opts.sameSite ?? "Lax"}`);
   return parts.join("; ");
 }
 
 /** Both cookies, expired. Sign-out sends these; it does not revoke the token. */
-export function clearCookies(appId: string): string[] {
-  const path = cookiePath(appId);
+export function clearCookies(appId: string, mode: HostMode = "shared"): string[] {
+  const path = cookiePath(appId, mode);
   return [
-    setCookie(SESSION_COOKIE, "", { path, maxAge: 0 }),
-    setCookie(TOKEN_COOKIE, "", { path, maxAge: 0 }),
+    setCookie(sessionCookieName(mode), "", { path, maxAge: 0 }),
+    setCookie(tokenCookieName(mode), "", { path, maxAge: 0 }),
   ];
 }
 
-export function sessionCookie(appId: string, refreshToken: string, maxAge: number): string {
-  return setCookie(SESSION_COOKIE, refreshToken, { path: cookiePath(appId), maxAge });
+export function sessionCookie(
+  appId: string,
+  refreshToken: string,
+  maxAge: number,
+  mode: HostMode = "shared",
+): string {
+  return setCookie(sessionCookieName(mode), refreshToken, {
+    path: cookiePath(appId, mode),
+    maxAge,
+  });
 }
 
-export function tokenCookie(appId: string, idToken: string, maxAge: number): string {
-  return setCookie(TOKEN_COOKIE, idToken, { path: cookiePath(appId), maxAge });
+export function tokenCookie(
+  appId: string,
+  idToken: string,
+  maxAge: number,
+  mode: HostMode = "shared",
+): string {
+  return setCookie(tokenCookieName(mode), idToken, { path: cookiePath(appId, mode), maxAge });
+}
+
+/** The path every page of `appId` lives under, on either kind of host. */
+export function appMountPath(appId: string): string {
+  return `/apps/${appId}`;
 }
 
 /**
@@ -98,7 +156,10 @@ export function tokenCookie(appId: string, idToken: string, maxAge: number): str
  * `returnPath`, which must lie under the app's own mount; the platform refuses
  * any other. Same-origin and absolute-path, so it works behind any base URL.
  */
-export function signInAddress(appId: string, returnPath: string = `${cookiePath(appId)}/`): string {
+export function signInAddress(
+  appId: string,
+  returnPath: string = `${appMountPath(appId)}/`,
+): string {
   const query = new URLSearchParams({ app: appId, return: returnPath });
   return `${SIGN_IN_START_PATH}?${query.toString()}`;
 }

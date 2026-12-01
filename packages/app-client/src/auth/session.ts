@@ -8,13 +8,28 @@ import type { MinimalRequest } from "../data-proxy.js";
 import type { PoolConfig } from "./cognito.js";
 import { refreshTokens } from "./cognito.js";
 import { verifyIdToken, unsafeDecodeExp, type VerifiedClaims } from "./verify.js";
-import { SESSION_COOKIE, TOKEN_COOKIE, parseCookieHeader, tokenCookie } from "./cookies.js";
+import {
+  HOST_MODE_HEADER,
+  hostModeOf,
+  parseCookieHeader,
+  sessionCookieName,
+  tokenCookie,
+  tokenCookieName,
+  type HostMode,
+} from "./cookies.js";
 
 export {
   SESSION_COOKIE,
   TOKEN_COOKIE,
   SESSION_MAX_AGE_S,
+  HOST_MODE_HEADER,
+  OWN_HOST_COOKIE_PREFIX,
   type CookieOptions,
+  type HostMode,
+  hostModeOf,
+  sessionCookieName,
+  tokenCookieName,
+  appMountPath,
   cookiePath,
   parseCookieHeader,
   setCookie,
@@ -33,6 +48,14 @@ const REMINT_WINDOW_S = 60;
 
 export function readCookie(req: MinimalRequest, name: string): string | null {
   return parseCookieHeader(req.headers.get("cookie"))[name] ?? null;
+}
+
+/**
+ * The mode of the host the request arrived on, from the platform edge's
+ * header. A request with no header, as on the local surface, is `shared`.
+ */
+export function requestHostMode(req: MinimalRequest): HostMode {
+  return hostModeOf(req.headers.get(HOST_MODE_HEADER));
 }
 
 /**
@@ -67,7 +90,7 @@ export async function mintIdToken(req: MinimalRequest, appId: string): Promise<M
   return {
     token: minted.token,
     claims: minted.claims,
-    setCookie: tokenCookie(appId, minted.token, minted.expiresIn),
+    setCookie: tokenCookie(appId, minted.token, minted.expiresIn, requestHostMode(req)),
   };
 }
 
@@ -96,7 +119,10 @@ async function resolveIdToken(req: MinimalRequest): Promise<{
   const cfg = poolConfig();
   if (!cfg) return null;
 
-  const existing = readCookie(req, TOKEN_COOKIE);
+  // Only the names that fit the host. On an own host, a plain `sk_token` can
+  // only be a cookie another app's page planted on the parent domain.
+  const mode = requestHostMode(req);
+  const existing = readCookie(req, tokenCookieName(mode));
   if (existing) {
     const exp = unsafeDecodeExp(existing);
     const stillFresh = exp !== null && exp - REMINT_WINDOW_S > Date.now() / 1000;
@@ -106,7 +132,7 @@ async function resolveIdToken(req: MinimalRequest): Promise<{
     }
   }
 
-  const refresh = readCookie(req, SESSION_COOKIE);
+  const refresh = readCookie(req, sessionCookieName(mode));
   if (!refresh) return null;
 
   let minted;
