@@ -280,6 +280,17 @@ describe("the registry's surfaces", () => {
     );
   });
 
+  // SITES-037
+  it("clears one operation's ledger alone and keeps the other's", async () => {
+    await registry.recordStep("photos", "install", "create_iam_exec_role", "done");
+    await registry.recordStep("photos", "uninstall", "remove_mobile_callback", "done");
+    await registry.clearSteps("photos", "uninstall");
+    expect(await registry.getCompletedSteps("photos", "install")).toEqual(
+      new Set(["create_iam_exec_role"]),
+    );
+    expect(await registry.getCompletedSteps("photos", "uninstall")).toEqual(new Set());
+  });
+
   it("deletes the row, the identity and the ledger on a full uninstall", async () => {
     await registry.registerApp(photos, "photos", ["web", "mobile"]);
     await registry.recordStep("photos", "install", "register_app", "done");

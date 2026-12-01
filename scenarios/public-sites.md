@@ -441,6 +441,21 @@ Scenario: [SITES-021] A reinstall whose manifest drops compute and keeps the sit
 - **Coverage:** `e2e-aws/src/site-steps.ts` "a reinstall whose manifest drops compute removes the Lambda and keeps the site", tier-3 AWS, cloud; `packages/admin-installer/__tests__/orchestrator.test.ts` "a manifest that drops compute", unit.
 - **Notes:** An app that drops compute and has no site loses its Lambda the same way, and its web app then no longer shows as installed. Turning compute back on and reinstalling brings the app back.
 
+```gherkin
+@cloud
+@intent:confirmed @coverage:partial
+Scenario: [SITES-037] A reinstall whose manifest drops compute removes the app's Lambda after the mobile app was uninstalled
+  Given a cloud operator installed an app whose manifest declares compute, a mobile app and a public site
+  And the cloud operator ran "starkeep uninstall <appId> --mobile"
+  And the app developer removed compute from the manifest
+  When the cloud operator reinstalls the app's web app
+  Then the visitor still reads the site
+  And "https://<deployment>/apps/<appId>/" no longer answers with the app
+  And the AWS console shows no Lambda function for the app
+```
+
+- **Coverage:** `packages/admin-installer/__tests__/orchestrator.test.ts` "removes the Lambda after the mobile app was uninstalled on its own", unit, with the steps faked; `packages/admin-installer/__tests__/integration/registry-pglite.test.ts` "clears one operation's ledger alone and keeps the other's", integration. No tier-3 run installs an app with a mobile build.
+
 ## Declaring a public site
 
 ```gherkin
