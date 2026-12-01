@@ -170,7 +170,15 @@ export interface CustomDomainCheck {
   certificateStatus?: string;
   /** Whether public DNS sends the domain to the distribution. */
   pointsAtDistribution: boolean;
+  /**
+   * Whether public DNS sends the wildcard name to the distribution, which
+   * apps' own addresses need (CLOUD-SETUP-176).
+   */
+  wildcardPointsAtDistribution: boolean;
 }
+
+/** A name under the domain that no app owns, which only a wildcard record answers. */
+const WILDCARD_PROBE_LABEL = "starkeep-wildcard-check";
 
 export async function CHECK(req: Request): Promise<Response> {
   if (!fromOwnPage(req)) return crossSiteRefusal();
@@ -185,9 +193,11 @@ export async function CHECK(req: Request): Promise<Response> {
     );
   }
 
-  const result: CustomDomainCheck = {
-    pointsAtDistribution: await domainPointsAt(status.name, status.aliasTarget),
-  };
+  const [pointsAtDistribution, wildcardPointsAtDistribution] = await Promise.all([
+    domainPointsAt(status.name, status.aliasTarget),
+    domainPointsAt(`${WILDCARD_PROBE_LABEL}.${status.name}`, status.aliasTarget),
+  ]);
+  const result: CustomDomainCheck = { pointsAtDistribution, wildcardPointsAtDistribution };
   if (status.certificateArn) {
     // CloudFront takes certificates only from us-east-1.
     const acm = new ACMClient({
