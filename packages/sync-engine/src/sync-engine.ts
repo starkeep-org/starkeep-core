@@ -472,6 +472,40 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   }
 
   /**
+   * Where the files this node may lack begin, per author.
+   *
+   * A node with no bytes watermark yet starts from `initial`, its rows
+   * watermark before this round. An inbound repair re-receives rows in a range
+   * this node may have lost, and their files are owed again as much as the
+   * rows are: a bytes watermark above the repair would never look at them. So
+   * the walk starts no higher than the repair's floor. Files still here are
+   * found present at once, and declined files are decided again under the
+   * current policy.
+   */
+  async function owedFilesFrom(
+    stored: Watermarks | null,
+    initial: Watermarks,
+  ): Promise<Watermarks> {
+    return lowerBytesToFloors(stored ?? initial, await loadInboundFloors());
+  }
+
+  /**
+   * A rows-only round's stand-in for {@link downloadOwedFiles}: fetch nothing,
+   * and record where a later round must start.
+   *
+   * Saving nothing would lose files in two cases, because the round goes on to
+   * move what {@link owedFilesFrom} reads. A node with no bytes watermark would
+   * start from a rows watermark that has since passed this round's rows. And a
+   * repair retires its floor once its rows are in, files or not.
+   */
+  async function leaveFilesOwed(initial: Watermarks): Promise<FilePassResult> {
+    const stored = await loadByteWatermarks();
+    const from = await owedFilesFrom(stored, initial);
+    if (stored === null || !sameWatermarks(stored, from)) await saveByteWatermarks(from);
+    return EMPTY_FILE_PASS;
+  }
+
+  /**
    * Download the files this node wants and lacks, and advance its bytes
    * watermark over what it now holds.
    *
@@ -489,12 +523,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     initial: Watermarks,
   ): Promise<FilePassResult> {
     const stored = await loadByteWatermarks();
-    // An inbound repair re-receives rows in a range this node may have lost,
-    // and their files are owed again as much as the rows are: a bytes
-    // watermark above the repair would never look at them. So the walk starts
-    // no higher than the repair's floor. Files still here are found present at
-    // once, and declined files are decided again under the current policy.
-    const from = lowerBytesToFloors(stored ?? initial, await loadInboundFloors());
+    const from = await owedFilesFrom(stored, initial);
     const scan = await scanFileRows(localFileRows, from, maxItems);
     if (!scan.readable) return { ...EMPTY_FILE_PASS, failed: true };
 
@@ -1207,7 +1236,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
     // Files after rows. Downloads only: uploads run in the uploader, beside
     // the round, and learn from the watermark saved here.
-    const download = await downloadOwedFiles(peerByteWatermarks, ownWatermarks);
+    const download =
+      options?.downloadFiles === false
+        ? await leaveFilesOwed(ownWatermarks)
+        : await downloadOwedFiles(peerByteWatermarks, ownWatermarks);
     if (response.responderByteWatermarks) {
       await savePeerByteWatermarks(response.responderByteWatermarks);
     } else if (push && (outboundRecords.length > 0 || outboundAppRows.length > 0)) {
@@ -1577,6 +1609,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
     async sync(options?: SyncOptions): Promise<SyncResult> {
       const maxRounds = options?.maxRounds ?? DEFAULT_MAX_ROUNDS;
+      const downloadFiles = options?.downloadFiles ?? true;
       const totals: SyncResult = {
         rounds: 0,
         applied: 0,
@@ -1632,7 +1665,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // that read shows something owed), so it costs nothing when it says no.
       let pullFirst = false;
       if ((await hasOutboundBacklog()).owed) {
-        const result = await exchange({ push: false });
+        const result = await exchange({ push: false, downloadFiles });
         totals.rounds += 1;
         totals.applied += result.applied;
         totals.elided += result.elided;
@@ -1643,7 +1676,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
       for (let round = pullFirst ? 1 : 0; round < maxRounds; round += 1) {
         if (options?.signal?.aborted) return totals;
-        const result = await exchange();
+        const result = await exchange({ downloadFiles });
         totals.rounds += 1;
         totals.applied += result.applied;
         totals.shipped += result.shipped;
