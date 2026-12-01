@@ -535,6 +535,20 @@ async function fetchEventually(
           { headers: { cookie: `__Host-sk_token=${idToken}` } },
           (r) => r.status !== 404 && r.status !== 403,
         );
+        // Each edge location reads the store on its own clock, so the main
+        // address's forward can lag the own address by a while.
+        await fetchEventually(
+          `https://${FIRST}${page}/`,
+          {
+            redirect: "manual",
+            headers: {
+              "sec-fetch-site": "none",
+              "sec-fetch-mode": "navigate",
+              "sec-fetch-dest": "document",
+            },
+          },
+          (r) => r.status === 301,
+        );
       });
 
       it("forwards a navigation on the main address to the app's own address (ACCESS-235)", async () => {
@@ -676,12 +690,21 @@ async function fetchEventually(
       it("returns the probe app to the shared address", async () => {
         await runInstallCli("cli-install-app", [probeApp.appId], paths, session);
         await fetchEventually(`https://${own()}${page}/`, undefined, (r) => r.status === 404);
-        const res = await browserFetch(`https://${FIRST}${page}/`, {
-          cookie: `sk_token=${idToken}`,
-          site: "none",
-          mode: "navigate",
-          dest: "document",
-        });
+        // The main address stops forwarding once every edge location reads
+        // the deleted entry.
+        const res = await fetchEventually(
+          `https://${FIRST}${page}/`,
+          {
+            redirect: "manual",
+            headers: {
+              cookie: `sk_token=${idToken}`,
+              "sec-fetch-site": "none",
+              "sec-fetch-mode": "navigate",
+              "sec-fetch-dest": "document",
+            },
+          },
+          (r) => r.status !== 301,
+        );
         expect(res.status).not.toBe(301);
       });
     });
