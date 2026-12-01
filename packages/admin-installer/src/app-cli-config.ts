@@ -297,8 +297,8 @@ export function cloudInstallInput(opts: {
   region: string;
   accountId: string;
   registryCredentials: RegistryCredentials;
-  /** The app's own address, from the install operation's check. */
-  ownAddress?: string;
+  /** The web app's address, from the install operation's decision. */
+  address?: InstallInput["address"];
 }): InstallInput {
   const { config, region, accountId } = opts;
   const { apiGatewayId, authorizerId, s3Bucket, auroraEndpoint } = config;
@@ -316,7 +316,7 @@ export function cloudInstallInput(opts: {
     ...(opts.zipBuffer ? { zipBuffer: opts.zipBuffer } : {}),
     version: opts.manifest.version,
     registryCredentials: opts.registryCredentials,
-    ...(opts.ownAddress ? { ownAddress: opts.ownAddress } : {}),
+    ...(opts.address ? { address: opts.address } : {}),
     config: {
       stackPrefix: config.stackPrefix,
       region,

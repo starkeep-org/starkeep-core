@@ -40,6 +40,10 @@ export function CloudAppsSection({
   leading?: ReactNode;
 }) {
   const [browserBaseUrl, setBrowserBaseUrl] = useState<string | null>(null);
+  // The domain whose `<appId>.<domain>` names are apps' own addresses, or null
+  // while the cloud can serve none (STA-95). Own cloudfront.net names on a
+  // deployment without a domain come with PR 6.
+  const [ownDomain, setOwnDomain] = useState<string | null>(null);
   // null = config not yet read; false = no usable cloud setup (missing config
   // or region), which gates installs. The cloud Data Server card above surfaces
   // the "Set up cloud" CTA, so this section only disables installs.
@@ -63,8 +67,10 @@ export function CloudAppsSection({
     entry: LocalAppEntry;
     surface: AppSurface;
     title: string;
-    run: () => void;
+    run: (address?: "own" | "shared") => void;
   } | null>(null);
+  // The consent dialog's "Own address" setting, on by default (APP-LIFE-288).
+  const [ownAddressOn, setOwnAddressOn] = useState(true);
 
   // Resolve the browser-facing base URL from the persisted cloud config so each
   // app's Open ↗ link (`${browserBaseUrl}/apps/${appId}/`) survives a reload.
@@ -76,6 +82,8 @@ export function CloudAppsSection({
     (async () => {
       const cfg = await readCloudConfig();
       setBrowserBaseUrl(cfg?.publicBaseUrl ?? cfg?.apiGatewayUrl ?? null);
+      const domain = cfg?.customDomainStatus;
+      setOwnDomain(domain?.status === "active" && domain.wildcard ? domain.name : null);
       // A usable cloud setup needs config present with a derivable region
       // (region comes from the userPoolId). Without it, installs can't run.
       setCloudReady(!!cfg?.region);
@@ -109,6 +117,7 @@ export function CloudAppsSection({
         {leading}
         {apps?.flatMap((entry) => {
           const name = entry.manifest.name ?? entry.appId;
+          const row = registryRows?.find((r) => r.appId === entry.appId);
           // One run at a time across every tile, and none before cloud is set up.
           // A locally installed app deploys only the manifest the user
           // approved, so a first cloud install waits until the local install
@@ -145,11 +154,11 @@ export function CloudAppsSection({
             // manifest now asks for something the dialog would show that the
             // approved one did not. A first cloud install of an app never
             // installed locally has neither record, and asks.
-            const deployed = registryRows?.find((r) => r.appId === entry.appId)?.manifest ?? null;
+            const deployed = row?.manifest ?? null;
             const approved =
               entry.status === "active" ||
               (deployed !== null && !consentDiffers(deployed, entry.manifest));
-            const run = () =>
+            const run = (address?: "own" | "shared") =>
               void handleInstall({
                 appId: entry.appId,
                 appName: name,
@@ -158,10 +167,44 @@ export function CloudAppsSection({
                 // The manifest the consent showed, or the one the tile's
                 // earlier approval covers.
                 approvedManifest: entry.manifest,
+                ...(address ? { address } : {}),
               });
+            // An app on its own address can move back to the shared one, and
+            // one on the shared address can move once the cloud serves own
+            // addresses (APP-LIFE-292).
+            const move =
+              surface !== "web" || !installed
+                ? null
+                : row?.ownAddress
+                  ? ("shared" as const)
+                  : ownDomain
+                    ? ("own" as const)
+                    : null;
+            const moveAction: AppCardAction[] = move
+              ? [
+                  {
+                    label: move === "own" ? "Turn on own address" : "Turn off own address",
+                    onSelect: () =>
+                      void handleInstall({
+                        appId: entry.appId,
+                        appName: name,
+                        surfaces: ["web"],
+                        title:
+                          move === "own"
+                            ? `Move ${name} to ${entry.appId}.${ownDomain}`
+                            : `Move ${name} to the shared address`,
+                        approvedManifest: entry.manifest,
+                        move,
+                      }),
+                    disabled: blocked !== undefined,
+                    title: blocked,
+                  },
+                ]
+              : [];
             const install = approved
-              ? run
-              : () =>
+              ? () => run()
+              : () => {
+                  setOwnAddressOn(true);
                   setPendingConsent({
                     entry,
                     surface,
@@ -169,6 +212,7 @@ export function CloudAppsSection({
                       surface === "web" ? `Install ${name} in the cloud?` : `Register ${tileName}?`,
                     run,
                   });
+                };
 
             const actions: AppCardAction[] = installed
               ? [
@@ -183,6 +227,7 @@ export function CloudAppsSection({
                     disabled: blocked !== undefined,
                     title: blocked,
                   },
+                  ...moveAction,
                 ]
               : [];
 
@@ -209,7 +254,12 @@ export function CloudAppsSection({
               primary = (
                 <WebLinks
                   name={name}
-                  links={cloudWebLinks(entry.appId, deployed ?? entry.manifest, browserBaseUrl)}
+                  links={cloudWebLinks(
+                    entry.appId,
+                    deployed ?? entry.manifest,
+                    browserBaseUrl,
+                    row?.ownAddress,
+                  )}
                 />
               );
             }
@@ -267,7 +317,7 @@ export function CloudAppsSection({
                   surface === "web" ? (
                     <WebLinks
                       name={name}
-                      links={cloudWebLinks(row.appId, row.manifest, browserBaseUrl)}
+                      links={cloudWebLinks(row.appId, row.manifest, browserBaseUrl, row.ownAddress)}
                     />
                   ) : null
                 }
@@ -283,12 +333,33 @@ export function CloudAppsSection({
           surface={pendingConsent.surface}
           title={pendingConsent.title}
           onApprove={() => {
-            const { run } = pendingConsent;
+            const { run, surface } = pendingConsent;
             setPendingConsent(null);
-            run();
+            // Left on, the app follows the deployment's default, which is its
+            // own address here; a later domain change then moves it too.
+            run(surface === "web" && ownDomain && !ownAddressOn ? "shared" : undefined);
           }}
           onCancel={() => setPendingConsent(null)}
-        />
+        >
+          {pendingConsent.surface === "web" && ownDomain && (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={ownAddressOn}
+                onChange={(e) => setOwnAddressOn(e.target.checked)}
+              />
+              <span>
+                <span className="font-medium">
+                  Own address: {pendingConsent.entry.appId}.{ownDomain}
+                </span>
+                <span className="block text-muted-foreground">
+                  An own address keeps this app's browser data apart from other apps.
+                </span>
+              </span>
+            </label>
+          )}
+        </ConsentDialog>
       )}
     </div>
   );

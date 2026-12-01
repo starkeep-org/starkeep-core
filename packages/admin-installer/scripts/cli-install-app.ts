@@ -10,7 +10,7 @@
  * Usage:
  *   pnpm --filter @starkeep/admin-installer cli:install-app <appId>
  *     [--non-interactive] [--web] [--mobile] [--app-dir <folder>] [--manifest-digest <hex>]
- *     [--allow-backward] [--own-address]
+ *     [--allow-backward] [--own-address | --shared-address]
  *
  * `--web` adds the cloud web app, and `--mobile` the mobile app. With neither,
  * the install adds every surface the manifest offers. `--allow-backward`
@@ -18,10 +18,10 @@
  * e2e harness passes it, because its test stack is throwaway.
  *
  * `--own-address` puts the web app on its own address, `<appId>.<domain>`, on
- * a deployment whose custom domain covers its wildcard name (STA-95). An
- * install without it puts the app on the shared address. Provisional: the
- * stored per-app choice and its defaults replace the flag in a later change,
- * and until sign-in finishes on an own address only the e2e harness passes it.
+ * a deployment whose custom domain covers its wildcard name, and
+ * `--shared-address` on the shared address (STA-95). With neither, a reinstall
+ * keeps the recorded choice and a first install follows the deployment's
+ * default (`own-address-sync.ts`).
  */
 
 // TEMP (iam-permission-tests POC): record every AWS SDK call this process makes
@@ -72,7 +72,8 @@ await runForTerminal(
     ...(manifestDigest !== undefined ? { manifestDigest } : {}),
     // Only the e2e harness passes this, for its throwaway test stack.
     ...(flags.includes("--allow-backward") ? { allowBackward: true } : {}),
-    ...(flags.includes("--own-address") ? { ownAddress: true } : {}),
+    ...(flags.includes("--own-address") ? { address: "own" } : {}),
+    ...(flags.includes("--shared-address") ? { address: "shared" } : {}),
   },
   { environmentOnly: flags.includes("--non-interactive") },
 );

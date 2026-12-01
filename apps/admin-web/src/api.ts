@@ -25,6 +25,7 @@ import * as appsUninstall from "./routes/apps-uninstall";
 import * as appsData from "./routes/apps-data";
 import * as appsCloudList from "./routes/apps-cloud-list";
 import * as appsCloudInstall from "./routes/apps-cloud-install";
+import * as appsCloudAddress from "./routes/apps-cloud-address";
 import * as appsDependencies from "./routes/apps-dependencies";
 import * as appsInstallStatus from "./routes/apps-install-status";
 import * as cloudDataServerInstall from "./routes/cloud-data-server-install";
@@ -62,6 +63,10 @@ api.post("/public-shares/drive-capability", (c) => publicShares.driveCapability(
 // stated in both places rather than relying on either alone.
 api.post("/apps/:appId/cloud-install", (c) =>
   appsCloudInstall.POST(c.req.raw, { params: Promise.resolve(c.req.param()) }),
+);
+// Move an installed cloud web app between its own and the shared address.
+api.post("/apps/:appId/cloud-address", (c) =>
+  appsCloudAddress.POST(c.req.raw, { params: Promise.resolve(c.req.param()) }),
 );
 // The dependency install Install runs first: which command, then the run.
 api.get("/apps/:appId/dependencies", (c) =>
