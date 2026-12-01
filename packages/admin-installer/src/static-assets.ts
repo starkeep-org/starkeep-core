@@ -320,11 +320,12 @@ export class MissingAppAssetsBucketError extends Error {
 
 /** The bootstrap stack's boundary predates public sites and denies the upload. */
 export class PublicSitesNotAllowedError extends Error {
-  constructor(appId: string) {
+  constructor(appId: string, options?: ErrorOptions) {
     super(
       `The bootstrap stack does not let the installer publish ${appId}'s public site. Download ` +
         `the bootstrap template from admin-web and update the bootstrap stack in the ` +
         `CloudFormation console, then reinstall the cloud data server, then install this app again.`,
+      options,
     );
     this.name = "PublicSitesNotAllowedError";
   }
@@ -541,7 +542,7 @@ export async function uploadStaticAssets(
         );
       } catch (err) {
         if (key.startsWith(sitePrefix(appId)) && isAccessDeniedError(err)) {
-          throw new PublicSitesNotAllowedError(appId);
+          throw new PublicSitesNotAllowedError(appId, { cause: err });
         }
         throw err;
       }
