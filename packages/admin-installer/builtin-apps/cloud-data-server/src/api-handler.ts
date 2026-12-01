@@ -229,6 +229,7 @@ import {
   newShare,
   normalizeTitle,
   ownerView,
+  hasDisplayStandIn,
   projectPublicSharePage,
   publicItemsToken,
   publicFileToken,
@@ -1925,9 +1926,9 @@ function responseQuery(response: PublicFileResponse | undefined): string {
 }
 
 /**
- * The direct-link counterpart of {@link signPublicShareCloudFrontUrl}: signs
- * the one original a record share's {@link PublicFileGrant} admits, with the
- * response that {@link publicFileResponse} chose.
+ * The counterpart of {@link signPublicShareCloudFrontUrl} for originals: signs
+ * the one original a {@link PublicFileGrant} admits, with the response that
+ * {@link publicFileResponse} chose.
  */
 export async function signPublicFileCloudFrontUrl(
   grant: PublicFileGrant,
@@ -6652,6 +6653,22 @@ async function publicItemsFor(
   );
   const missing = await presence.missing(page.displayFiles);
   const metadata = await loadMetadataForPage(db, grants, [...page.members]);
+  // The videos whose originals this share may play, and whether the cloud can
+  // read them now. Only these members cost the availability read.
+  const originals = new Map<string, PublicFileGrant>();
+  for (const member of page.members) {
+    const grant = PublicFileGrant.forPlayback(
+      share,
+      member,
+      hasDisplayStandIn(page, member, missing),
+    );
+    if (grant) originals.set(member.id, grant);
+  }
+  const availability = await loadAvailabilityForPage(
+    db,
+    page.members.filter((m) => originals.has(m.id)),
+    presence,
+  );
   const items = await projectPublicSharePage(
     share,
     page,
@@ -6664,6 +6681,20 @@ async function publicItemsFor(
     missing,
     async (display, key) => {
       const signed = await signPublicShareCloudFrontUrl(display, key, PUBLIC_SHARE_URL_TTL_SECONDS);
+      return signed.ok ? signed.url : null;
+    },
+    async (member) => {
+      const grant = originals.get(member.id);
+      if (!grant || availability.get(member.id)?.state !== "instant") return null;
+      const signed = await signPublicFileCloudFrontUrl(
+        grant,
+        member.objectStorageKey,
+        PUBLIC_SHARE_URL_TTL_SECONDS,
+        publicFileResponse(share.title, member.originalFilename, {
+          type: member.type,
+          isOriginal: true,
+        }),
+      );
       return signed.ok ? signed.url : null;
     },
   );
@@ -6722,7 +6753,8 @@ async function handlePublicShareItems(
  * availability says the bytes are readable now. The route never restores an
  * archived original. Any other image or video redirects to the largest
  * display file the items page would show: an image's largest stand-in, or a
- * video's best playable stand-in.
+ * video's best playable stand-in, or its original as
+ * {@link PublicFileGrant.forPlayback} allows.
  *
  * Read-only by construction, like the items page.
  */
@@ -6740,7 +6772,7 @@ async function handlePublicShareFile(
   const record = await loadPublicShareRecord(db, grants, share.record_id!);
   if (!record) return publicFilePage(404, "This link no longer shows anything.");
 
-  const grant = PublicFileGrant.forRecord(share, record);
+  let grant = PublicFileGrant.forRecord(share, record);
   if (grant === null) {
     const page = await loadPublicSharePage(
       db,
@@ -6749,25 +6781,22 @@ async function handlePublicShareFile(
       cloudLibrarySettings.standards(),
       undefined,
     );
-    const url = await signLargestStandIn(
-      share,
-      page,
-      await presence.missing(page.displayFiles),
-      async (display, key, type) => {
-        const signed = await signPublicShareCloudFrontUrl(
-          display,
-          key,
-          PUBLIC_SHARE_URL_TTL_SECONDS,
-          publicFileResponse(share.title, record.originalFilename, {
-            type: type ?? OTHER_TYPE_ID,
-            isOriginal: false,
-          }),
-        );
-        return signed.ok ? signed.url : null;
-      },
-    );
-    if (url === null) return publicFilePage(409, "This file has not finished uploading.");
-    return publicRedirect(url);
+    const missing = await presence.missing(page.displayFiles);
+    const url = await signLargestStandIn(share, page, missing, async (display, key, type) => {
+      const signed = await signPublicShareCloudFrontUrl(
+        display,
+        key,
+        PUBLIC_SHARE_URL_TTL_SECONDS,
+        publicFileResponse(share.title, record.originalFilename, {
+          type: type ?? OTHER_TYPE_ID,
+          isOriginal: false,
+        }),
+      );
+      return signed.ok ? signed.url : null;
+    });
+    if (url !== null) return publicRedirect(url);
+    grant = PublicFileGrant.forPlayback(share, record, hasDisplayStandIn(page, record, missing));
+    if (grant === null) return publicFilePage(409, "This file has not finished uploading.");
   }
 
   const availability =
