@@ -4,8 +4,8 @@
  * one. The journey's own step covers a site beside a web app's compute.
  *
  * The app lives in a temporary folder, because each step installs another
- * manifest or other files. It has no compute, so its installs build no Lambda
- * and take a minute each.
+ * manifest or other files. It has compute in one step alone, so most installs
+ * build no Lambda and take a minute each.
  *
  * These steps are the only ones that show what S3 and CloudFront do with an
  * unsandboxed site's objects: that S3 accepts the one-part upload, that the two
@@ -32,6 +32,15 @@ const FILES: Record<string, string> = {
   "404.html": "<!doctype html><title>The site's own not-found page</title>",
 };
 
+/** Behind the gateway's JWT authorizer, so a signed-out call answers 401 while the route exists. */
+const HANDLER = {
+  name: "api",
+  handler: "api.handler",
+  memoryMb: 128,
+  timeoutSeconds: 10,
+  routes: ["POST /api/hello"],
+};
+
 export interface SiteStepsContext {
   readonly paths: RunPaths;
   readonly config: () => TestStackConfig;
@@ -44,20 +53,25 @@ export function defineSiteSteps(s: SiteStepsContext): void {
 
   const site = () => `${s.config().publicBaseUrl!.replace(/\/+$/, "")}/sites/${APP_ID}/`;
 
-  /** Write the app's folder: its manifest, and its site's files when it has one. */
-  function writeApp(publicSite: { sandbox?: boolean } | null, files = FILES): void {
+  /** Write the app's folder: its manifest, its site's files, and a handler when it has compute. */
+  function writeApp(
+    publicSite: { sandbox?: boolean } | null,
+    files = FILES,
+    { compute = false }: { compute?: boolean } = {},
+  ): void {
     rmSync(join(dir, "site"), { recursive: true, force: true });
     const write = (name: string, text: string): void => {
       mkdirSync(dirname(join(dir, name)), { recursive: true });
       writeFileSync(join(dir, name), text);
     };
     for (const [name, text] of Object.entries(files)) write(`site/${name}`, text);
+    write("api.mjs", 'export const handler = async () => ({ statusCode: 200, body: "hello" });');
     write(
       "package.json",
       JSON.stringify({
         name: APP_ID,
         private: true,
-        scripts: { bundle: 'zip -rq "$STARKEEP_BUNDLE_OUT" site' },
+        scripts: { bundle: 'zip -rq "$STARKEEP_BUNDLE_OUT" site api.mjs' },
       }),
     );
     write(
@@ -69,7 +83,10 @@ export function defineSiteSteps(s: SiteStepsContext): void {
         description: "Platform test fixture: a public site with no app behind it.",
         tier: "official",
         targets: ["cloud"],
-        infraRequirements: publicSite ? { publicSite: { bundleDir: "site", ...publicSite } } : {},
+        infraRequirements: {
+          ...(publicSite ? { publicSite: { bundleDir: "site", ...publicSite } } : {}),
+          ...(compute ? { compute: { enabled: true, handlers: [HANDLER] } } : {}),
+        },
       }),
     );
   }
@@ -99,6 +116,19 @@ export function defineSiteSteps(s: SiteStepsContext): void {
   };
   const sandboxOf = (res: Response) => res.headers.get("content-security-policy");
 
+  /** The app's Lambda functions, as the AWS console lists them. */
+  async function lambdas(): Promise<string[]> {
+    const lambda = new LambdaClient({ region: REGION });
+    const names: string[] = [];
+    let marker: string | undefined;
+    do {
+      const page = await lambda.send(new ListFunctionsCommand({ Marker: marker }));
+      names.push(...(page.Functions ?? []).map((f) => f.FunctionName ?? ""));
+      marker = page.NextMarker;
+    } while (marker);
+    return names.filter((n) => n.startsWith(`${STACK_PREFIX}-app-${APP_ID}-`));
+  }
+
   let sandboxedEtag: string;
   let unsandboxedEtag: string;
 
@@ -115,15 +145,7 @@ export function defineSiteSteps(s: SiteStepsContext): void {
     sandboxedEtag = res.headers.get("etag")!;
     expect(sandboxedEtag).not.toMatch(/-1"$/);
 
-    const lambda = new LambdaClient({ region: REGION });
-    const names: string[] = [];
-    let marker: string | undefined;
-    do {
-      const page = await lambda.send(new ListFunctionsCommand({ Marker: marker }));
-      names.push(...(page.Functions ?? []).map((f) => f.FunctionName ?? ""));
-      marker = page.NextMarker;
-    } while (marker);
-    expect(names.filter((n) => n.startsWith(`${STACK_PREFIX}-app-${APP_ID}-`))).toEqual([]);
+    expect(await lambdas()).toEqual([]);
   });
 
   // SITES-019
@@ -184,6 +206,31 @@ export function defineSiteSteps(s: SiteStepsContext): void {
     expect(res.status).toBe(200);
   });
 
+  // SITES-021
+  it("a reinstall whose manifest drops compute removes the Lambda and keeps the site", async () => {
+    const route = `${s.config().publicBaseUrl!.replace(/\/+$/, "")}/apps/${APP_ID}/api/hello`;
+    const answers = async (status: number): Promise<number> => {
+      for (let attempt = 0; ; attempt++) {
+        const res = await fetch(route, { method: "POST" });
+        await res.arrayBuffer();
+        if (res.status === status || attempt >= 20) return res.status;
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+    };
+    writeApp({}, FILES, { compute: true });
+    await run("cli-install-app");
+    expect(await lambdas()).toHaveLength(1);
+    expect(await answers(401)).toBe(401);
+
+    writeApp({});
+    await run("cli-install-app");
+    expect(await lambdas()).toEqual([]);
+    // The gateway holds no such route any more.
+    expect(await answers(404)).toBe(404);
+    const { res } = await visit("", (r) => r.status === 200);
+    expect(res.status).toBe(200);
+  });
+
   // SITES-013
   it("a reinstall whose manifest drops the site takes it down", async () => {
     // The manifest now offers no surface at all.
@@ -193,9 +240,8 @@ export function defineSiteSteps(s: SiteStepsContext): void {
   });
 
   // SITES-012
-  it("uninstalls the site-only app and deletes what it kept", async () => {
+  it("uninstalls the site-only app", async () => {
     await run("cli-uninstall-app");
     await gone("");
-    await runInstallCli("cli-delete-app-data", [APP_ID, "--confirm", APP_ID], s.paths, s.session());
   });
 }

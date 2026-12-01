@@ -180,8 +180,8 @@ example.
 21. The app's own steps (`extraSteps`), if it has any.
 22. A public site over its whole life, for an app that declares one: a
     site-only app is installed with no Lambda, turns its sandbox off and on
-    again, changes and drops pages, loses its web app, drops its site from the
-    manifest and is uninstalled (`src/site-steps.ts`). This is the only
+    again, changes and drops pages, loses its web app, gains and drops compute,
+    drops its site from the manifest and is uninstalled (`src/site-steps.ts`). This is the only
     coverage of the sandbox opt-out's upload on S3, of the two settings' ETags,
     and of CloudFront handing the marker to the response function.
 23. Uninstall; assert the app plane is gone but shared records survive.

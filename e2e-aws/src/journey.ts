@@ -30,6 +30,7 @@ import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { request as httpsRequest } from "node:https";
 import { DatabaseSync } from "node:sqlite";
 import { chromium, watchPageProblems, signInWithBrowser } from "./browser.js";
 import { startLocalDataServer, type LocalDataServer } from "@starkeep/testkit";
@@ -323,6 +324,19 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       res = await fetch(url, init);
     }
     return res;
+  }
+
+  /** GET a path exactly as spelled. `fetch` would resolve its dot segments first. */
+  function rawGet(base: string, path: string): Promise<{ status: number; csp: string | null }> {
+    return new Promise((done, fail) => {
+      const req = httpsRequest({ host: new URL(base).host, path, method: "GET" }, (res) => {
+        res.resume();
+        const csp = res.headers["content-security-policy"];
+        done({ status: res.statusCode ?? 0, csp: typeof csp === "string" ? csp : null });
+      });
+      req.on("error", fail);
+      req.end();
+    });
   }
 
   /**
@@ -2145,6 +2159,26 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           // As text, which a browser shows rather than downloads.
           expect(notices.headers.get("content-type")).toBe("text/plain; charset=utf-8");
           expect(await notices.text()).toContain("no extension");
+
+          // SITES-022: a page in a folder named as a build prefix carries the
+          // sandbox, and no path under /apps/ reaches it. CloudFront's
+          // `/apps/*/_static/*` matches each of these.
+          const inStatic = await fetch(`${site}_static/page.html`, { redirect: "manual" });
+          expect(inStatic.status).toBe(200);
+          expect(inStatic.headers.get("content-security-policy")).toBe(SITE_SANDBOX_POLICY);
+          for (const path of [
+            `/apps/${app.appId}/_site/_static/page.html`,
+            `/apps/${app.appId}/%5Fsite/_static/page.html`,
+            `/apps/${app.appId}/_static/page.html`,
+            `/apps/sites/${app.appId}/_static/page.html`,
+            `/apps/../sites/${app.appId}/_static/page.html`,
+            `/apps/%2E%2E/sites/${app.appId}/_static/page.html`,
+            `/apps/..%2Fsites/${app.appId}/_static/page.html`,
+          ]) {
+            const res = await rawGet(base, path);
+            const served = res.status === 200 && res.csp !== SITE_SANDBOX_POLICY;
+            expect(served, `${path} answered ${res.status} without the sandbox`).toBe(false);
+          }
 
           const missing = await fetch(`${site}missing.html`, { redirect: "manual" });
           expect(missing.status).toBe(404);
