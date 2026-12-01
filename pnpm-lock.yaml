@@ -705,9 +705,6 @@ importers:
       '@aws-sdk/client-ssm':
         specifier: ^3.700.0
         version: 3.1045.0
-      '@sqlite.org/sqlite-wasm':
-        specifier: ^3.54.1-build1
-        version: 3.54.1-build1
       '@starkeep/protocol-primitives':
         specifier: workspace:*
         version: link:../protocol-primitives
@@ -733,15 +730,24 @@ importers:
       '@hono/node-server':
         specifier: ^2.0.5
         version: 2.0.12(hono@4.12.30)
+      '@sqlite.org/sqlite-wasm':
+        specifier: 3.54.1-build1
+        version: 3.54.1-build1
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
+      '@vitest/browser-playwright':
+        specifier: 5.0.5
+        version: 5.0.5(msw@2.14.6(@types/node@24.19.2)(typescript@5.9.3))(playwright@1.65.0)(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.0.5)
       aws-sdk-client-mock:
         specifier: ^4.1.0
         version: 4.1.0
       hono:
         specifier: ^4.12.25
         version: 4.12.30
+      playwright:
+        specifier: 1.65.0
+        version: 1.65.0
       tsup:
         specifier: ^8.0.0
         version: 8.5.1(jiti@2.7.0)(postcss@8.5.18)(tsx@4.23.13)(typescript@5.9.3)(yaml@2.9.0)

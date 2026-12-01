@@ -22,7 +22,8 @@ export interface OfflineRequest {
   method: string;
   /** The path under the data proxy's mount, with no leading slash. */
   path: string;
-  search: URLSearchParams;
+  /** The query string, without the `?`. A string, so the request crosses `postMessage`. */
+  search: string;
   /** The request's JSON body, unparsed, or "" for none. */
   body: string;
 }
@@ -53,7 +54,7 @@ export async function answerFromReplica(
   const method = req.method.toUpperCase();
   try {
     if (method === "GET") {
-      const result = await view.query(table, queryParamsFrom(req.search));
+      const result = await view.query(table, queryParamsFrom(new URLSearchParams(req.search)));
       return {
         status: 200,
         body:

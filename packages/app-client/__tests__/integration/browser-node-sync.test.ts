@@ -64,7 +64,7 @@ const write = (n: BrowserNode, row: Record<string, unknown>) =>
   answerFromReplica(n.view, {
     method: "POST",
     path: "app-data/db/scores",
-    search: new URLSearchParams(),
+    search: "",
     body: JSON.stringify({ row }),
   });
 
@@ -72,7 +72,7 @@ async function rows(n: BrowserNode) {
   const answer = await answerFromReplica(n.view, {
     method: "GET",
     path: "app-data/db/scores",
-    search: new URLSearchParams("select=id,points&order=id.asc"),
+    search: "select=id,points&order=id.asc",
     body: "",
   });
   return (answer?.body as { rows: unknown[] }).rows;

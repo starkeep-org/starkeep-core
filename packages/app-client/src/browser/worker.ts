@@ -84,7 +84,19 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
     driver = createWasmSqliteDriver(await loadSqliteWasm());
     storage = "memory";
   } else {
-    const pool = await openSahPool(directory);
+    // The previous leader's worker releases its handles as it ends, which
+    // takes the browser a moment (81 to 162 ms in the spike), so a new leader
+    // retries for a few seconds before it gives up on the file system.
+    let pool;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        pool = await openSahPool(directory);
+        break;
+      } catch (err) {
+        if (attempt >= 30) throw err;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
     driver = pool.driver;
     remove = () => pool.remove();
   }
