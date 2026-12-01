@@ -8,9 +8,9 @@
 
 import { describe, it, expect } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
 import { serializeHLC } from "@starkeep/protocol-primitives";
-import { fileURLToPath } from "node:url";
+// A JSON import rather than a file read, so the suite also runs in a browser.
+import photosManifest from "../../admin-manifest/__tests__/fixtures/photos.manifest.json" with { type: "json" };
 import { initializeLocalSchema } from "../src/schema/bootstrap.js";
 import {
   SqliteAppSyncableNamespaceStore,
@@ -23,14 +23,9 @@ import {
 } from "../src/app-syncable/tables.js";
 
 const photosSyncable = (
-  JSON.parse(
-    readFileSync(
-      fileURLToPath(
-        new URL("../../admin-manifest/__tests__/fixtures/photos.manifest.json", import.meta.url),
-      ),
-      "utf8",
-    ),
-  ) as { infraRequirements: { appSpecificSyncable: AppSyncableDeclaration } }
+  photosManifest as unknown as {
+    infraRequirements: { appSpecificSyncable: AppSyncableDeclaration };
+  }
 ).infraRequirements.appSpecificSyncable;
 
 function freshDb(): DatabaseSync {
