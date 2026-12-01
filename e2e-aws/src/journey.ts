@@ -84,6 +84,7 @@ import {
 } from "./run-state.js";
 import type { JourneyApp, JourneyContext, JourneySharedFile } from "./journey-app.js";
 import { defineMemberSteps } from "./member-steps.js";
+import { defineSiteSteps } from "./site-steps.js";
 import { defineDelegationSteps } from "./delegation-steps.js";
 import { defineOAuthSteps } from "./oauth-steps.js";
 import { defineJobSteps, expectNoEnrollment, expectNoVault } from "./job-steps.js";
@@ -2141,6 +2142,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           // SITES-020: a file whose name has no extension loads as itself.
           const notices = await fetch(`${site}NOTICES`, { redirect: "manual" });
           expect(notices.status).toBe(200);
+          // As text, which a browser shows rather than downloads.
+          expect(notices.headers.get("content-type")).toBe("text/plain; charset=utf-8");
           expect(await notices.text()).toContain("no extension");
 
           const missing = await fetch(`${site}missing.html`, { redirect: "manual" });
@@ -2543,6 +2546,10 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         cloudAppAs,
         adminAppToken,
       });
+
+      if (app.publicSite) {
+        defineSiteSteps({ paths, config: () => config, session: () => session });
+      }
 
       it(`uninstalls ${app.appId}: app plane gone, shared records persist`, async () => {
         await runInstallCli("cli-uninstall-app", [app.appId], paths, session);
