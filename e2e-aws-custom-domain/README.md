@@ -88,19 +88,27 @@ Each run picks a random six-character id. The two test names are
    which routes nowhere), installs with the first name, and expects the install
    to fail naming the record, with no certificate requested. It then deletes the
    record.
-3. **Attach.** The install attaches the first name: the certificate issues, one
-   A alias points at the distribution and no AAAA record exists, the public base
-   URL names the domain, and the signing config lists both hosts.
+3. **Attach.** The install attaches the first name: the certificate issues for
+   the name and its wildcard name, one A alias for each points at the
+   distribution and no AAAA record exists, the distribution answers on both, the
+   public base URL names the domain, and the signing config lists both hosts.
 4. **Sessions on both hosts**, in Chromium: an anonymous page lands on the app's
    sign-in page on the same host; a sign-in finishes on the host it began on; a
    session refresh and a sign-out succeed on each host; a refresh with a foreign
    `Origin` returns 403.
 5. **Signed bytes.** A signed URL names the custom host, serves the bytes, and
    CloudFront refuses a tampered or missing signature.
+   Then **an app's own address**: the probe app moves to
+   `<probe>.<first name>`. A navigation on the main address gets a 301 there;
+   the own address answers 404 for another app's pages and build files, the
+   root and the public-share pages, and so does a name no app owns. The session
+   authorizer refuses the member's `__Host-` cookie on a `same-site` request
+   and a plain `sk_token` on the own address. The probe app then returns to the
+   shared address.
 6. **Change** to the second name: it serves, and the first name's alias,
    validation record and certificate are gone. The swap releases the first
    certificate at once, so the same install deletes it.
-7. **Removal**: the second name's A record is gone, the distribution no longer
+7. **Removal**: the second name's A records are gone, the distribution no longer
    answers on the name, and the public base URL returns to the
    `cloudfront.net` name. The distribution keeps the certificate with no
    alias, and the validation record stays so the certificate keeps renewing.
@@ -130,8 +138,9 @@ Several independent layers keep a run away from live resources:
 2. **A dedicated zone only.** Step 1 refuses a zone that serves records no run
    wrote, so a mistyped variable cannot aim the suite at a live zone. The setup
    script refuses a name that public DNS already delegates elsewhere.
-3. **IAM confines the installer's record writes** to the test names and
-   `_*.<test name>`, through the temp policy's record-name condition.
+3. **IAM confines the installer's record writes** to the test names, their
+   wildcard names and `_*.<test name>`, through the temp policy's record-name
+   condition.
 4. **The suite's own writes go through one helper**, `TestZoneWriter`, which
    refuses any zone but the test zone and any name outside this run. It writes
    with `CREATE`, never `UPSERT`, and Route53 deletes only an exactly matching
