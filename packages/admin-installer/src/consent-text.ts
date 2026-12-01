@@ -16,7 +16,7 @@ export interface ConsentManifest {
     fileAccessAll?: boolean;
     publicSharing?: boolean;
     jobs?: ReadonlyArray<ConsentJob>;
-    publicSite?: { bundleDir: string };
+    publicSite?: { bundleDir: string; sandbox?: boolean };
   };
 }
 
@@ -101,7 +101,15 @@ export function publicSiteConsent(manifest: ConsentManifest): string | null {
   if (!manifest.infraRequirements?.publicSite) return null;
   const name = manifest.name ?? manifest.id ?? "This app";
   const path = manifest.id ? `/sites/${manifest.id}/` : "/sites/<app id>/";
-  return `${name} publishes a website at ${path} that anyone on the internet can read without signing in.`;
+  const lines = [
+    `${name} publishes a website at ${path} that anyone on the internet can read without signing in.`,
+  ];
+  if (manifest.infraRequirements.publicSite.sandbox === false) {
+    lines.push(
+      "The website turns off its sandbox, so its scripts can act as you in your other cloud apps when you open it while signed in.",
+    );
+  }
+  return lines.join(" ");
 }
 
 /**
@@ -171,14 +179,16 @@ function categoryNamesOf(types: readonly string[]): string[] {
 
 /**
  * Whether `next` asks for anything the consent dialog shows that `current`
- * does not — different file access, public links, or a public website — so
- * updating an installed app to it needs the user's approval again.
+ * does not — different file access, public links, a public website, or a
+ * public website without its sandbox — so updating an installed app to it needs
+ * the user's approval again.
  */
 export function consentDiffers(current: ConsentManifest, next: ConsentManifest): boolean {
   const grants = (m: ConsentManifest) => ({
     all: m.infraRequirements?.fileAccessAll === true,
     publicSharing: m.infraRequirements?.publicSharing === true,
     publicSite: m.infraRequirements?.publicSite !== undefined,
+    publicSiteSandbox: m.infraRequirements?.publicSite?.sandbox !== false,
     fileAccess: (m.infraRequirements?.fileAccess ?? [])
       .map((f) => ({
         types: [...f.types].sort(),

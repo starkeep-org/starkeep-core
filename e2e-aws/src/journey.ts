@@ -43,7 +43,11 @@ import {
   type LdsApp,
 } from "@starkeep/e2e";
 import { signedFetch, USER_TOKEN_HEADER, type AppCredentials } from "@starkeep/app-client";
-import { cloudDataServerBundleSha256Base64, createDsqlRegistry } from "@starkeep/admin-installer";
+import {
+  cloudDataServerBundleSha256Base64,
+  createDsqlRegistry,
+  SITE_SANDBOX_POLICY,
+} from "@starkeep/admin-installer";
 import { LambdaClient, GetFunctionConfigurationCommand } from "@aws-sdk/client-lambda";
 import { S3Client, GetObjectTaggingCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
@@ -2087,7 +2091,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       });
 
       if (app.publicSite) {
-        // SITES-001 to SITES-006 and SITES-020, live. No cookie on any request
+        // SITES-001 to SITES-006, SITES-020 and SITES-022, live. No cookie on any request
         // but the member's: a visitor holds no account.
         it(`a visitor reads ${app.appId}'s public site signed out, served from S3`, async () => {
           const base = config.publicBaseUrl!;
@@ -2098,6 +2102,10 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           // From the app assets bucket: no Lambda ran for the visit.
           expect(home.headers.get("server")).toBe("AmazonS3");
           expect(home.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
+          // SITES-022, SITES-026: the browser runs the page apart from members'
+          // apps, and the page can still load its own files.
+          expect(home.headers.get("content-security-policy")).toBe(SITE_SANDBOX_POLICY);
+          expect(home.headers.get("access-control-allow-origin")).toBe("*");
           const homePage = await home.text();
           expect(homePage).toContain('href="about/"');
 
@@ -2115,6 +2123,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           const star = await fetch(`${site}about/star.svg`);
           expect(star.status).toBe(200);
           expect(star.headers.get("content-type") ?? "").toMatch(/^image\/svg\+xml/);
+          // A browser that opens the image itself runs any script inside it.
+          expect(star.headers.get("content-security-policy")).toBe(SITE_SANDBOX_POLICY);
 
           // The bare root moves to the slashed spelling, so the home page's
           // relative links resolve inside the site.
@@ -2126,6 +2136,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           const bare = await fetch(`${site}about`, { redirect: "manual" });
           expect(bare.status).toBe(200);
           expect(bare.headers.get("content-type") ?? "").toMatch(/^text\/html/);
+          expect(bare.headers.get("content-security-policy")).toBe(SITE_SANDBOX_POLICY);
           expect(await bare.text()).toContain('location.replace("about/"');
           // SITES-020: a file whose name has no extension loads as itself.
           const notices = await fetch(`${site}NOTICES`, { redirect: "manual" });

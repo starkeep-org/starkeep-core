@@ -269,7 +269,7 @@ Storage grows without bound. Tombstoned shared records keep their S3 files, and 
 
 **Stance.** Every cloud app serves from the platform's one CloudFront domain, under `/apps/<appId>/`. The broker's sign-in routes (`/auth/start`, `/auth/callback`, `/auth/sign-out`) set each app's `sk_session` and `sk_token` cookies as `HttpOnly` at that app's path only, so no script reads a token. The callback re-checks the app and return path, because any app's script on the shared origin can write the sign-in state cookie.
 
-**Assessment: Partial / accepted.** A cookie path is not a security boundary within one origin. Script on app A's page can send requests to app B's paths, and the browser attaches app B's cookies, so app A's script can act as the signed-in person inside app B. Every app on the deployment is one the admin chose to install (T8), which bounds the risk today. One origin per app closes the gap, and that work is deferred.
+**Assessment: Partial / accepted.** A cookie path is not a security boundary within one origin. Script on app A's page can send requests to app B's paths, and the browser attaches app B's cookies, so app A's script can act as the signed-in person inside app B. Every app on the deployment is one the admin chose to install (T8), which bounds the risk today. One origin per app closes the gap, and that work is deferred. A public site (`/sites/<appId>/`) shares the hostname but not the origin, because the `site-headers` function adds a sandbox header to the site's responses. An app's manifest can turn that sandbox off, the install consent says so, and the site's script then has the same reach as an app's.
 
 ---
 

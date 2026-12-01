@@ -1392,11 +1392,23 @@ at its root, or the install stops before it changes anything.
 - **No member data.** The site is built before install, so it can never show a
   member's data. Keep it that way: never write a member's data into the
   folder, and never ship a secret in it.
-- **Same origin.** The site's script runs on the deployment's origin, beside
-  every member's cloud apps. A script injection bug in the site, such as one
-  that writes a URL parameter into the page, would let a crafted link act as a
-  signed-in member who opens it. Treat the site's script with the care you give
-  your app's own pages.
+- **Sandbox.** The site shares the deployment's hostname with every member's
+  cloud apps, so each response carries a `Content-Security-Policy: sandbox`
+  header. The browser then runs the page as a website of its own: its script
+  cannot read what members' apps keep in the browser, and its requests carry no
+  member's sign-in. Scripts, forms, pop-ups, downloads and links work, and the
+  page can fetch the site's own files. The page has no `localStorage`,
+  IndexedDB, cookies or service worker, and reading `localStorage` throws, so
+  wrap the read in `try`. An `<iframe>` of one of the site's own pages counts as
+  cross-origin.
+- **Turning the sandbox off.** A site that needs browser storage declares
+  `"publicSite": { "bundleDir": "site", "sandbox": false }`. Its script then
+  runs on the deployment's origin, beside every member's cloud apps, and can act
+  as any signed-in member who opens the site. A script injection bug, such as
+  one that writes a URL parameter into the page, would let a crafted link do the
+  same. The install dialog says so, and adding the setting asks the operator for
+  approval again. Turning the sandbox back on does not remove a service worker
+  the site registered while it was off.
 - **Consent.** The install dialog tells the operator that the app publishes a
   website, and admin-web's cloud card links the site. A local install publishes
   nothing.

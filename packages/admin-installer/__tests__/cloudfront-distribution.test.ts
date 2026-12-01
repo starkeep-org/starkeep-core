@@ -28,6 +28,8 @@ import * as pulumi from "@pulumi/pulumi";
 import { buildCloudDataServerProgram } from "../src/builtin-programs/cloud-data-server-program";
 import type { CloudDataServerProgramContext } from "../src/builtin-programs/cloud-data-server-program";
 import { SHARED_FILE_PATH_FUNCTION_CODE } from "../src/builtin-programs/shared-file-path-function";
+import { SITE_HEADERS_FUNCTION_CODE } from "../src/builtin-programs/site-headers-function";
+import { SITE_PATHS_FUNCTION_CODE } from "../src/builtin-programs/site-paths-function";
 
 interface CreatedResource {
   type: string;
@@ -217,16 +219,19 @@ describe("/sites/* — public sites", () => {
     expect(behavior.trustedKeyGroups ?? []).toEqual([]);
   });
 
-  it("runs the site-paths function, not the signed-out redirect", () => {
+  // SITES-022
+  it("runs the site-paths and site-headers functions, not the signed-out redirect", () => {
     const behavior = behaviorFor("/sites/*") as CacheBehavior & {
       functionAssociations?: Array<{ eventType: string; functionArn: string }>;
     };
-    const fn = created.find(
-      (r) => r.type.endsWith("cloudfront/function:Function") && r.name === "site-paths",
-    );
-    expect(fn).toBeDefined();
+    const code = (name: string) =>
+      created.find((r) => r.type.endsWith("cloudfront/function:Function") && r.name === name)
+        ?.inputs.code;
+    expect(code("site-paths")).toBe(SITE_PATHS_FUNCTION_CODE);
+    expect(code("site-headers")).toBe(SITE_HEADERS_FUNCTION_CODE);
     expect(behavior.functionAssociations).toEqual([
-      { eventType: "viewer-request", functionArn: expect.stringContaining("site-paths") },
+      { eventType: "viewer-request", functionArn: "arn:fake:site-paths" },
+      { eventType: "viewer-response", functionArn: "arn:fake:site-headers" },
     ]);
   });
 });

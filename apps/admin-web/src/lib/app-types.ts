@@ -102,7 +102,7 @@ export interface ManifestSummary {
     /** The app's scheduled jobs. */
     jobs?: { name: string; mode: "read" | "readwrite"; description: string }[];
     /** The app publishes a public website at `/sites/<appId>/`. */
-    publicSite?: { bundleDir: string };
+    publicSite?: { bundleDir: string; sandbox?: boolean };
   };
   /** The mobile builds the app ships; see the manifest's `mobile` field. */
   mobile?: {

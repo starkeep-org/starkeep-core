@@ -118,18 +118,78 @@ Scenario: [SITES-006] Visits to a public site run none of the deployment's app c
 
 - **Coverage:** the tier-3 public-site step asserts that S3 answered each visit, and `packages/admin-installer/__tests__/cloudfront-distribution.test.ts` "/sites/\* — public sites", unit, checks the behavior targets the bucket. No test measures members' apps under a burst of visitors.
 
+## Keeping a public site apart from members' apps
+
+A browser treats a public site's pages as a website of their own, although they share the deployment's address with members' cloud apps. An app developer can turn this off for a site that needs the browser's storage.
+
 ```gherkin
 @cloud
-@suboptimal
-@intent:confirmed @coverage:none
-Scenario: [SITES-022] A public site's script runs on the same origin as members' cloud apps
+@intent:confirmed @coverage:partial
+Scenario: [SITES-022] A public site's script cannot act as a member who opens the site
   Given a cloud operator installed an app whose public site runs a script
   And a member is signed in to the deployment's cloud apps in a browser
   When the member opens the site in that browser
-  Then the site's script can call the member's cloud apps as the member
+  Then the site's script cannot read anything members' cloud apps keep in the browser
+  And the site's script cannot read any of the member's data from a cloud app
+  And a background request the site's script sends to a cloud app does not carry the member's sign-in
 ```
 
-- **Suboptimal:** A site should run on its own origin, so its script cannot reach members' apps. Installing a site therefore trusts its author as much as installing an app. STA-114 tracks a separate hostname for sites.
+- **Coverage:** `packages/admin-installer/__tests__/site-headers-function.test.ts`, unit, checks the header, and `e2e-aws/src/journey.ts` "a visitor reads probe's public site signed out, served from S3", tier-3 AWS, cloud, checks that the deployment sends it. No test drives a browser through the attack.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:partial
+Scenario: [SITES-026] A public site's page loads its own scripts and data, and opens links and downloads
+  Given a cloud operator installed an app whose public site's page loads a script module and a data file from the site
+  And the page links to another website in a new tab and offers a file to download
+  When a visitor opens the page
+  Then the page shows the data
+  And the link opens the other website, which keeps its own storage and sign-in
+  And the download saves the file
+```
+
+- **Coverage:** `packages/admin-installer/__tests__/site-headers-function.test.ts`, unit, checks the headers that allow each part. No test drives a browser.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:none
+Scenario: [SITES-027] A public site's page cannot keep anything in the browser
+  Given a cloud operator installed an app whose public site's script writes to the browser's storage
+  When a visitor opens the site
+  Then the browser refuses the write
+  And the rest of the page works
+```
+
+- **Notes:** A site that needs the browser's storage turns the sandbox off (SITES-028).
+
+```gherkin
+@cloud
+@suboptimal
+@intent:confirmed @coverage:partial
+Scenario: [SITES-028] A public site that turns the sandbox off can use the browser's storage
+  Given a cloud operator installed an app whose manifest sets the public site's "sandbox" to false
+  When a visitor opens the site and the site's script writes to the browser's storage
+  Then the script reads the value back when the visitor opens the site again
+  And the site's script can call members' cloud apps as a member who opens the site
+```
+
+- **Suboptimal:** A site with storage should run on its own hostname, so its script cannot reach members' apps. STA-114 tracks a separate hostname for sites.
+- **Coverage:** `packages/admin-installer/__tests__/site-headers-function.test.ts` and `packages/admin-installer/__tests__/static-assets.test.ts`, unit. No tier-3 run installs a site that turns the sandbox off.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:partial
+Scenario: [SITES-029] Turning the sandbox back on reaches visitors who already hold the page
+  Given a cloud operator installed an app whose manifest sets the public site's "sandbox" to false
+  And a visitor opened the site in a browser that keeps a copy of the page
+  And the app developer removed "sandbox" from the manifest and changed no file of the site
+  When the cloud operator reinstalls the app
+  And the visitor opens the site in the same browser a minute later
+  Then the site's script cannot read anything members' cloud apps keep in the browser
+```
+
+- **Coverage:** `packages/admin-installer/__tests__/static-assets.test.ts`, unit, checks that the two settings store a file under different validators. No test runs a browser across the change.
+- **Notes:** A service worker that the site registered while the sandbox was off keeps answering for the site until the visitor clears the site's data.
 
 ## Installing an app with a public site
 
@@ -159,6 +219,30 @@ Scenario: [SITES-024] A redeploy whose manifest adds a public site asks the clou
 ```
 
 - **Coverage:** `apps/admin-web/__tests__/cloud-apps-section.test.tsx` "asks before a redeploy whose manifest adds a public site", unit.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:full
+Scenario: [SITES-030] A cloud operator sees before installing that a public site turns the sandbox off
+  Given an app's manifest declares a public site and sets its "sandbox" to false
+  When the cloud operator opens the app's install dialog in admin-web
+  Then the "Public website" section says the site's scripts can reach the other apps of a member who opens the site
+```
+
+- **Coverage:** `packages/admin-installer/__tests__/public-site-consent.test.ts`, unit.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:full
+Scenario: [SITES-031] A redeploy whose manifest turns the sandbox off asks the cloud operator again
+  Given a cloud operator installed an app whose manifest declared a public site
+  And the app developer set the public site's "sandbox" to false
+  When the cloud operator chooses "Redeploy" on the app's card in admin-web
+  Then the install dialog opens with a "Public website" section
+  And nothing deploys until the cloud operator approves
+```
+
+- **Coverage:** `apps/admin-web/__tests__/pinned-app-card.test.tsx` "asks again for a public site, and for one that turns the sandbox off", unit.
 
 ```gherkin
 @cloud
@@ -259,9 +343,9 @@ Scenario Outline: [SITES-012] A site disappears when the cloud operator uninstal
   Then the browser shows a "404 Not Found" answer
 
   Examples:
-    | command                               |
-    | cli:uninstall-app <appId>             |
-    | cli:uninstall-app <appId> --web       |
+    | command                           |
+    | starkeep uninstall <appId> --cloud |
+    | starkeep uninstall <appId> --web   |
 ```
 
 - **Coverage:** `e2e-aws/src/journey.ts` "uninstalls probe: app plane gone, shared records persist", tier-3 AWS, cloud, runs the first command; `packages/admin-installer/__tests__/orchestrator.test.ts` "empties the site's files on uninstalling a site-only app" and "empties the site's files on removing a site-only app's web app alone", unit, with the steps faked. No tier-3 run removes the web app alone.
@@ -342,7 +426,7 @@ Scenario: [SITES-018] A local install of an app with a site publishes nothing
 @intent:unclear @coverage:partial
 Scenario: [SITES-023] A local install of an app with a site says the cloud install will publish it
   Given an app's manifest declares a public site and targets both a computer and the cloud
-  When the local operator runs "cli:install-app-local" for the app
+  When the local operator runs "starkeep install <appId> --local"
   Then the install prompt shows a "Public website" line
   And the line says the website is published when the app is installed in the cloud
 ```
