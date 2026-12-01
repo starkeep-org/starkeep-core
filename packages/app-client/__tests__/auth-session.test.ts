@@ -20,6 +20,7 @@ import {
   setCookie,
   tokenCookie,
 } from "../src/auth/session.js";
+import { HOST_MODE_HEADER } from "../src/auth/cookies.js";
 import { clearJwksCache } from "../src/auth/verify.js";
 import type { MinimalRequest } from "../src/data-proxy.js";
 import { makeKey, signJwt, type TestKey } from "./auth-jwt.js";
@@ -44,11 +45,14 @@ function idClaims(over: Record<string, unknown> = {}) {
   };
 }
 
-function request(cookie?: string): MinimalRequest {
+function request(cookie?: string, hostMode?: string): MinimalRequest {
+  const headers: Record<string, string> = {};
+  if (cookie !== undefined) headers.cookie = cookie;
+  if (hostMode !== undefined) headers[HOST_MODE_HEADER] = hostMode;
   return {
     method: "GET",
     url: "https://cdn.example.com/apps/memo/api/local-data/app-data/db/decks",
-    headers: { get: (n: string) => (n.toLowerCase() === "cookie" ? (cookie ?? null) : null) },
+    headers: { get: (n: string) => headers[n.toLowerCase()] ?? null },
     text: async () => "",
     arrayBuffer: async () => new ArrayBuffer(0),
   };
@@ -206,5 +210,98 @@ describe("the platform's sign-in addresses", () => {
       "/auth/start?app=photos&return=%2Fapps%2Fphotos%2Falbum%2F1%3Fx%3Dy",
     );
     expect(signOutAddress("memo")).toBe("/auth/sign-out?app=memo");
+  });
+});
+
+/**
+ * An app on its own address (STA-95). A sibling host's page can set a cookie
+ * for the parent domain, so the app's cookies carry the `__Host-` prefix, which
+ * the browser refuses from any host but the app's own, and the app reads only
+ * those names there.
+ */
+describe("an app on its own address", () => {
+  const OWN = "__Host-sk_token";
+  const OWN_SESSION = "__Host-sk_session";
+
+  it("names its cookies with the __Host- prefix at Path=/, Secure and SameSite=Lax", () => {
+    for (const header of [
+      sessionCookie("dice", "refresh", 3600, "own"),
+      tokenCookie("dice", "id", 3600, "own"),
+    ]) {
+      expect(header.startsWith("__Host-sk_")).toBe(true);
+      expect(header).toContain("Path=/;");
+      expect(header).not.toContain("Domain=");
+      expect(header).toContain("Secure");
+      expect(header).toContain("HttpOnly");
+      expect(header).toContain("SameSite=Lax");
+    }
+    expect(cookiePath("dice", "own")).toBe("/");
+  });
+
+  it("keeps Secure on a __Host- cookie even when a caller turns it off", () => {
+    expect(setCookie(OWN, "v", { path: "/", secure: false })).toContain("Secure");
+    expect(setCookie("plain", "v", { path: "/", secure: false })).not.toContain("Secure");
+  });
+
+  it("clears both __Host- cookies at Path=/ on sign-out", () => {
+    const cookies = clearCookies("dice", "own");
+    expect(cookies.map((c) => c.split("=")[0])).toEqual([OWN_SESSION, OWN]);
+    for (const c of cookies) {
+      expect(c).toContain("Max-Age=0");
+      expect(c).toContain("Path=/;");
+    }
+  });
+
+  it("keeps today's names and path on the shared address", () => {
+    expect(sessionCookie("dice", "r", 60).startsWith(`${SESSION_COOKIE}=`)).toBe(true);
+    expect(cookiePath("dice")).toBe("/apps/dice");
+  });
+
+  it("uses a live __Host-sk_token when the edge says the host is the app's own", async () => {
+    const token = await signJwt(key, idClaims());
+    const minted = await mintIdToken(request(`${OWN}=${token}`, "own"), "dice");
+    expect(minted?.claims.sub).toBe("user-1");
+  });
+
+  it("ignores a plain sk_token on the app's own address, as another app's page could plant it", async () => {
+    const planted = await signJwt(key, idClaims({ sub: "attacker" }));
+    expect(await requireSession(request(`${TOKEN_COOKIE}=${planted}`, "own"))).toBeNull();
+    expect(
+      await mintIdToken(request(`${TOKEN_COOKIE}=${planted}; ${SESSION_COOKIE}=r`, "own"), "dice"),
+    ).toBeNull();
+  });
+
+  it("acts as the member, not the planter, when both a planted and a real cookie arrive", async () => {
+    const planted = await signJwt(key, idClaims({ sub: "attacker" }));
+    const real = await signJwt(key, idClaims({ sub: "member" }));
+    // Chromium and Firefox send the planted cookie after the real one.
+    const claims = await requireSession(
+      request(`${OWN}=${real}; ${TOKEN_COOKIE}=${planted}`, "own"),
+    );
+    expect(claims?.sub).toBe("member");
+  });
+
+  it("re-mints into a __Host- cookie at Path=/", async () => {
+    const fresh = await signJwt(key, idClaims());
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).includes("jwks.json")) {
+        return new Response(JSON.stringify({ keys: [key.jwk] }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          AuthenticationResult: { IdToken: fresh, AccessToken: "a", ExpiresIn: 3600 },
+        }),
+        { status: 200 },
+      );
+    });
+    const minted = await mintIdToken(request(`${OWN_SESSION}=refresh-me`, "own"), "dice");
+    expect(minted?.setCookie?.startsWith(`${OWN}=`)).toBe(true);
+    expect(minted?.setCookie).toContain("Path=/;");
+  });
+
+  it("ignores __Host- cookies on the shared address, where the platform never sets them", async () => {
+    const token = await signJwt(key, idClaims());
+    expect(await requireSession(request(`${OWN}=${token}`))).toBeNull();
+    expect(await requireSession(request(`${OWN}=${token}`, "shared"))).toBeNull();
   });
 });

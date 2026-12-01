@@ -40,11 +40,21 @@ export interface AuthGateOptions {
    * verify it: the route handlers and the proxy do, and a JWKS fetch here would
    * put a network call in front of every request. Presence is enough to decide
    * "send this person to sign-in" from "let the real gate answer".
+   *
+   * Without it, the gate looks for the session cookie that fits the request's
+   * host: `__Host-sk_session` on an app's own host, `sk_session` elsewhere.
    */
   cookieName?: string;
 }
 
-const DEFAULT_COOKIE = "sk_session";
+/**
+ * The session cookie's name for the request's host. The names and the header
+ * mirror `auth/cookies.ts`, copied rather than imported to keep this module
+ * free of imports.
+ */
+function defaultCookieName(req: Request): string {
+  return req.headers.get("x-starkeep-host-mode") === "own" ? "__Host-sk_session" : "sk_session";
+}
 
 function pathAllowed(pathname: string, publicPaths: string[]): boolean {
   for (const entry of publicPaths) {
@@ -65,7 +75,6 @@ function hasCookie(req: Request, name: string): boolean {
 }
 
 export function createOriginGate(opts: AuthGateOptions): (req: Request) => Response | undefined {
-  const cookieName = opts.cookieName ?? DEFAULT_COOKIE;
   const basePath = opts.basePath ?? "";
 
   return function authGate(req: Request): Response | undefined {
@@ -80,7 +89,7 @@ export function createOriginGate(opts: AuthGateOptions): (req: Request) => Respo
     }
 
     if (pathAllowed(pathname, opts.publicPaths)) return undefined;
-    if (hasCookie(req, cookieName)) return undefined;
+    if (hasCookie(req, opts.cookieName ?? defaultCookieName(req))) return undefined;
 
     // A navigation gets a redirect it can act on; anything else gets the 401
     // its caller is expecting. An XHR handed an HTML sign-in page parses it as
