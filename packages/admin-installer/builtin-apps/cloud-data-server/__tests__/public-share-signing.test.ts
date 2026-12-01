@@ -188,6 +188,24 @@ describe("signPublicFileCloudFrontUrl", () => {
     expect(PublicFileGrant.forRecord(recordShare("original"), { ...pdf, id: "rec-2" })).toBeNull();
   });
 
+  it("admits a video's original to play only while nothing lighter can, and never for Drive", () => {
+    const album = { owner_user_id: OWNER, app_id: "photos" };
+    const video = {
+      type: "video/mp4",
+      objectStorageKey: `shared/${OWNER}/video/aa/${"a".repeat(64)}`,
+      parentId: null,
+    };
+    expect(PublicFileGrant.forPlayback(album, video, false)).not.toBeNull();
+    expect(PublicFileGrant.forPlayback(album, video, true)).toBeNull();
+    expect(
+      PublicFileGrant.forPlayback({ ...album, app_id: "starkeep-drive" }, video, false),
+    ).toBeNull();
+    expect(PublicFileGrant.forPlayback(album, { ...video, parentId: "rec-0" }, false)).toBeNull();
+    // A photo's original stays out of reach, and so does a format no browser plays.
+    expect(PublicFileGrant.forPlayback(album, photo, false)).toBeNull();
+    expect(PublicFileGrant.forPlayback(album, { ...video, type: "video/mkv" }, false)).toBeNull();
+  });
+
   it("refuses a second key, even a display child of the same record", async () => {
     const grant = PublicFileGrant.forRecord(recordShare("original"), photo)!;
     expect(await signFile(grant, STAND_IN, 3600, RESPONSE)).toMatchObject({

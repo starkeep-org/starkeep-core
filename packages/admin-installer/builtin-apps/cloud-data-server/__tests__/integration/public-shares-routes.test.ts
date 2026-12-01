@@ -5,7 +5,7 @@
  * visitor reads it through `GET /public-shares/<token>/items`. The cases pin
  * what the proposal's section "What a public share admits" promises: the
  * visitor sees signed stand-ins and nothing that names or reaches an
- * original; a child carrying the album label admits nothing; the owner alone
+ * original, except a video with no playable stand-in, whose original plays; a child carrying the album label admits nothing; the owner alone
  * manages the share, from a session or a signed-in desktop; and expiry,
  * revocation and link replacement each stop the old link.
  *
@@ -351,6 +351,127 @@ async function pdf(userId: string = A, contentHash: string = PDF_HASH) {
   );
 }
 
+/** A video with its poster and no playable stand-in. */
+async function videoWithPoster(hashes: { video: string; poster: string }) {
+  const video = await register(A, {
+    type: "video/mp4",
+    contentType: "video/mp4",
+    contentHash: hashes.video,
+    sizeBytes: 50_000_000,
+    fileName: "clip.mp4",
+    fidelity: 8000,
+  });
+  await register(A, {
+    type: "image/jpeg",
+    contentType: "image/jpeg",
+    contentHash: hashes.poster,
+    sizeBytes: 90_000,
+    fileName: "clip-poster.jpg",
+    parentId: video,
+    labels: [{ key: "derived", value: "video-poster-720p" }],
+    metadata: { width: 1280, height: 720 },
+  });
+  return video;
+}
+
+/** Answer "not there" for the keys naming one of `hashes`, and present for the rest. */
+function notInCloud(...hashes: string[]) {
+  s3Mock.on(HeadObjectCommand).callsFake(async (input: { Key?: string }) => {
+    if (hashes.some((h) => input.Key!.includes(h))) {
+      throw Object.assign(new Error("NotFound"), { name: "NotFound" });
+    }
+    return { ContentLength: 3 };
+  });
+}
+
+describe("a visitor of a share holding a video with no playable stand-in", () => {
+  // Hashes of each test's own: a warm Lambda remembers a key once seen present.
+  type Item = { playback: { url: string; type: string } | null; sizes: unknown[] };
+  async function onlyItem(linkToken: string): Promise<Item> {
+    const page = await visit(linkToken);
+    expect(page.status, page.raw).toBe(200);
+    const items = page.body["items"] as Item[];
+    expect(items).toHaveLength(1);
+    return items[0]!;
+  }
+
+  it("plays the original from an album, with its type pinned", async () => {
+    const video = await videoWithPoster({ video: "a1".repeat(32), poster: "a2".repeat(32) });
+    await label(A, video);
+    const item = await onlyItem((await share()).linkToken);
+    expect(item.playback!.type).toBe("video/mp4");
+    const url = new URL(item.playback!.url);
+    expect(url.pathname).toBe(`/shared/${A}/video/${"a1".repeat(32)}`);
+    expect(url.searchParams.get("response-content-type")).toBe("video/mp4");
+    expect(url.searchParams.get("response-content-disposition")).toContain('"Summer.mp4"');
+    // The member's own file name stays private.
+    expect(item.playback!.url).not.toContain("clip");
+  });
+
+  it("plays the original from a Photos record link, on the page and directly", async () => {
+    const video = await videoWithPoster({ video: "b1".repeat(32), poster: "b2".repeat(32) });
+    const created = made(await shareRecord(PHOTOS, video));
+    expect((await onlyItem(created.linkToken)).playback!.url).toContain("b1".repeat(32));
+    const file = await visitFile(created.linkToken);
+    expect(file.status, file.raw).toBe(302);
+    expect(file.headers["Location"]).toContain("b1".repeat(32));
+  });
+
+  it("stops receiving the original once a playable stand-in is in the cloud", async () => {
+    const video = await videoWithPoster({ video: "c1".repeat(32), poster: "c2".repeat(32) });
+    await label(A, video);
+    const created = await share();
+    const webm = "c3".repeat(32);
+    await register(A, {
+      type: "video/webm",
+      contentType: "video/webm",
+      contentHash: webm,
+      sizeBytes: 5_000_000,
+      fileName: "clip-2000.webm",
+      parentId: video,
+      standIn: { role: "smaller", fidelity: 2000 },
+    });
+    notInCloud(webm);
+    expect((await onlyItem(created.linkToken)).playback!.url).toContain("c1".repeat(32));
+    notInCloud();
+    expect((await onlyItem(created.linkToken)).playback!.url).toContain(webm);
+  });
+
+  it.each(["archived", "restoring"] as const)(
+    "sees only the poster when it is %s",
+    async (state) => {
+      const h = state === "archived" ? "d" : "e";
+      const hash = `${h}1`.repeat(32);
+      const video = await videoWithPoster({ video: hash, poster: `${h}2`.repeat(32) });
+      const created = made(await shareRecord(PHOTOS, video));
+      await markAvailability(`shared/${A}/video/${hash.slice(0, 2)}/${hash}`, state);
+      const item = await onlyItem(created.linkToken);
+      expect(item.playback).toBeNull();
+      expect(item.sizes).toHaveLength(1);
+      const file = await visitFile(created.linkToken);
+      expect(file.status).toBe(409);
+      expect(file.raw).toContain("This file is archived.");
+    },
+  );
+
+  it("sees only the poster while the original is still on a device", async () => {
+    const video = await videoWithPoster({ video: "f1".repeat(32), poster: "f2".repeat(32) });
+    const created = made(await shareRecord(PHOTOS, video));
+    notInCloud("f1".repeat(32));
+    expect((await onlyItem(created.linkToken)).playback).toBeNull();
+    expect((await visitFile(created.linkToken)).status).toBe(409);
+  });
+
+  it("never receives it from a Drive link that serves the stand-in", async () => {
+    const video = await videoWithPoster({ video: "91".repeat(32), poster: "92".repeat(32) });
+    const created = made(await shareRecord(DRIVE, video));
+    const file = await visitFile(created.linkToken);
+    expect(file.status).toBe(409);
+    expect(file.raw).toContain("This file has not finished uploading.");
+    expect((await visit(created.linkToken)).raw).not.toContain("91".repeat(32));
+  });
+});
+
 describe("a visitor of a public share", () => {
   it("sees the album's stand-in and nothing that names or reaches the original", async () => {
     const { original, standIn } = await albumWithOnePhoto();
@@ -378,7 +499,7 @@ describe("a visitor of a public share", () => {
     }
   });
 
-  it("sees a video's poster frame and playable stand-in, never the video itself", async () => {
+  it("sees a video's poster frame and playable stand-in, and not the video itself", async () => {
     const VIDEO_HASH = "1".repeat(64);
     const POSTER_HASH = "2".repeat(64);
     const WEBM_HASH = "3".repeat(64);

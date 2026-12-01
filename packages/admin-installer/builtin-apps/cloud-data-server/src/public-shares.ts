@@ -22,17 +22,24 @@
  *   only, and only when the record is a file member (neither image nor video,
  *   so it has no stand-in) or the share says `serves: "original"`. Only a
  *   Starkeep Drive record share may say so for an image or video.
+ * - **A video's original, to play**, for any share but Starkeep Drive's, only
+ *   while no playable stand-in of it is in the cloud, only in a format
+ *   browsers play, and only when its bytes are readable now. A phone makes
+ *   posters and no playable copy (STA-135). See
+ *   {@link PublicFileGrant.forPlayback}.
  * - **Nothing else.** No labels, no captions, no record ids, no metadata
  *   beyond a display size.
  *
- * The items route never signs an original, whatever its size. That rule keeps
- * an archived original out of reach (only parentless originals archive), keeps
- * a large original's egress off an album, and keeps a small original's EXIF
- * and GPS off it too: stand-ins carry no EXIF, and a self-canonical original
- * shows at its largest smaller stand-in instead. {@link PublicDisplaySet}
- * enforces the rule at the signer, so the viewer has no original to offer
- * rather than declining to show one. {@link PublicFileGrant} is the one other
- * signer path, and admits exactly one original's key.
+ * The items route signs no original but such a video's, whatever its size.
+ * That rule keeps an archived original out of reach (only parentless originals
+ * archive), keeps a large photo's egress off an album, and keeps a small
+ * original's EXIF and GPS off it too: stand-ins carry no EXIF, and a
+ * self-canonical original shows at its largest smaller stand-in instead.
+ * {@link PublicDisplaySet} enforces the rule at the signer, so the viewer has
+ * no original to offer rather than declining to show one.
+ * {@link PublicFileGrant} is the one other signer path, and admits exactly one
+ * original's key. A video's original carries what its format holds, which can
+ * include where it was recorded.
  *
  * The anonymous routes call only {@link loadPublicSharePage},
  * {@link projectPublicSharePage} and {@link loadPublicShareRecord}. None of
@@ -128,6 +135,8 @@ export const DEFAULT_PUBLIC_SHARE_LIFETIME: PublicShareLifetime = "30d";
 
 /** Longest title a visitor sees. */
 export const PUBLIC_SHARE_TITLE_MAX = 200;
+
+const DRIVE_APP_ID = "starkeep-drive";
 
 /** The app key whose label marks a derived child: a video's poster frame. */
 const DERIVED_KEY = "derived";
@@ -515,15 +524,15 @@ function checkOwnedSharedKey(ownerUserId: string, key: string): KeyCheck {
 }
 
 /**
- * The one original a record share's `/file` route may sign.
+ * One original a share may sign: a record share's file, or a video to play.
  *
- * Built from the record {@link loadPublicShareRecord} returned, never from the
- * request, and it admits exactly that record's key. A file member's original
- * is always admitted, because a file has no stand-in. An image or video
- * original is admitted only when the share row says `original`, which only a
- * Starkeep Drive record share may store, so an album or a Photos link can
- * never reach one through this path either. `forRecord` answers null for
- * anything else, and the route then serves a stand-in or nothing.
+ * Built from a record the fixed queries returned, never from the request, and
+ * it admits exactly that record's key. `forRecord` is the `/file` route's
+ * grant. It always admits a file member's original, because a file has no
+ * stand-in. It admits an image or video original only when the share row says
+ * `original`, which only a Starkeep Drive record share may store, and answers
+ * null for anything else. The route then serves a stand-in, what `forPlayback`
+ * admits, or nothing.
  */
 export class PublicFileGrant {
   private constructor(
@@ -539,6 +548,24 @@ export class PublicFileGrant {
     if (record.parentId !== null) return null;
     if (!isFileType(record.type) && share.serves !== "original") return null;
     return new PublicFileGrant(share.owner_user_id, record.objectStorageKey);
+  }
+
+  /**
+   * A video's original, to play because nothing lighter can. Null when a
+   * playable stand-in is in the cloud, when the format is not one a browser
+   * plays, and for a Drive share, whose member chose the stand-in over the
+   * original. The caller still checks that the bytes are readable now.
+   */
+  static forPlayback(
+    share: Pick<PublicShareRow, "owner_user_id" | "app_id">,
+    member: { type: string; objectStorageKey: string; parentId: string | null },
+    hasPlayableStandIn: boolean,
+  ): PublicFileGrant | null {
+    if (hasPlayableStandIn || share.app_id === DRIVE_APP_ID || member.parentId !== null)
+      return null;
+    if (typeCategory(member.type) !== "video" || inlineContentType(member.type) === null)
+      return null;
+    return new PublicFileGrant(share.owner_user_id, member.objectStorageKey);
   }
 
   check(key: string): KeyCheck {
@@ -881,7 +908,7 @@ export interface PublicItem {
   readonly height: number;
   /** Image stand-ins, or a video's poster frames, ascending. */
   readonly sizes: readonly PublicDisplaySize[];
-  /** A video's playable stand-in, when one has been made. */
+  /** A video's playable stand-in, or its original while it has none. */
   readonly playback: { readonly url: string; readonly type: string } | null;
 }
 
@@ -899,6 +926,15 @@ function displayStandIns(page: PublicSharePage, member: DataRecord, missing: Rea
       s.objectStorageKey !== member.objectStorageKey &&
       !missing.has(s.objectStorageKey),
   );
+}
+
+/** Whether any stand-in of a member, such as a video's playable copy, is in the cloud. */
+export function hasDisplayStandIn(
+  page: PublicSharePage,
+  member: DataRecord,
+  missing: ReadonlySet<string>,
+): boolean {
+  return displayStandIns(page, member, missing).length > 0;
 }
 
 /**
@@ -933,6 +969,9 @@ export type PublicSigner = (key: string) => Promise<string | null>;
  *
  * `dimensionsOf` gives a member's stored width and height, from its metadata
  * row. Only their ratio leaves here, scaled to the largest display size.
+ *
+ * `signOriginal` gives the URL of a video's original, or null when the share
+ * may not serve it. It is asked only for a video with no playable stand-in.
  */
 export async function projectPublicSharePage(
   share: PublicShareRow,
@@ -940,6 +979,7 @@ export async function projectPublicSharePage(
   dimensionsOf: (id: StarkeepId) => { width: number; height: number } | null,
   missing: ReadonlySet<string>,
   sign: (display: PublicDisplaySet, key: string) => Promise<string | null>,
+  signOriginal: (member: DataRecord) => Promise<string | null>,
 ): Promise<PublicItem[]> {
   const display = new PublicDisplaySet(share.owner_user_id);
   for (const member of page.members) display.addMember(member);
@@ -990,12 +1030,15 @@ export async function projectPublicSharePage(
       if (!topPoster) continue;
       width = topPoster.width!;
       height = topPoster.height!;
-      // The best playable stand-in. A video below the size floor has none,
-      // and plays nowhere but its poster.
+      // The best playable stand-in. A video below the size floor has none, nor
+      // has one no computer has processed yet; those play their original.
       const best = [...standIns].sort((a, b) => b.fidelity - a.fidelity)[0];
       if (best) {
         const url = await sign(display, best.objectStorageKey!);
         if (url) playback = { url, type: best.type ?? "video/webm" };
+      } else {
+        const url = await signOriginal(member);
+        if (url) playback = { url, type: member.type };
       }
     }
 
