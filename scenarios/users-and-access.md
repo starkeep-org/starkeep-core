@@ -1880,7 +1880,7 @@ Scenario Outline: [ACCESS-242] An app developer gets no sync from a browser key 
 
 ```gherkin
 @cloud
-@intent:unclear
+@intent:confirmed
 Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no copy of the member's data in that browser
   Given a member uses an offline-ready app in a browser
   When the member signs out of the app

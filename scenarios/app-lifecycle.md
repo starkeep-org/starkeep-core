@@ -2908,7 +2908,7 @@ Scenario: [APP-LIFE-292] A cloud operator moves an installed app to its own addr
 
 ```gherkin
 @cloud
-@intent:unclear
+@intent:confirmed
 Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address reach the cloud after the app moves to a new address
   Given a member made changes in an offline-ready app's copy that had not reached the cloud
   And the cloud operator then moved the app to another address
@@ -2930,7 +2930,7 @@ Scenario: [APP-LIFE-294] A cloud operator on a deployment with a custom domain f
 
 ```gherkin
 @cloud
-@intent:unclear
+@intent:confirmed
 Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain finds that apps follow the new default unless the operator chose their address
   Given "dice" uses the deployment's default address, and the cloud operator chose an own address for "notes" and the shared address for "chess"
   When the cloud operator sets up a custom domain, or removes it, and the update finishes
