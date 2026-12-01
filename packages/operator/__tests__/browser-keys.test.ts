@@ -3,14 +3,17 @@
  * "Disable" and removal from starkeep-users, and with nothing else.
  */
 import { describe, expect, it, vi } from "vitest";
-import { makeDataDir } from "./helpers";
-
-process.env.STARKEEP_DIR = makeDataDir("operator-browser-keys-");
-
-const { forgetBrowserKeysStatement } = await import("../src/browser-keys");
-const { ADMINS_GROUP, DATA_GROUP, setEnabled, setGroup, signOutEverywhere } =
-  await import("../src/users");
-type UserPool = import("../src/users").UserPool;
+// Plain imports with no STARKEEP_DIR set: admin-web's Users routes load
+// users.ts the same way, and nothing on this path may read local state.
+import { forgetBrowserKeysStatement } from "../src/browser-keys";
+import {
+  ADMINS_GROUP,
+  DATA_GROUP,
+  setEnabled,
+  setGroup,
+  signOutEverywhere,
+  type UserPool,
+} from "../src/users";
 
 function pool(): { pool: UserPool; forget: ReturnType<typeof vi.fn>; sent: string[] } {
   const sent: string[] = [];
