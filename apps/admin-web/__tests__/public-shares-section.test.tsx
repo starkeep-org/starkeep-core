@@ -52,6 +52,11 @@ beforeEach(() => {
             source: { kind: "record", recordId: "rec-2" },
             title: "sunset.jpg",
           }),
+          share({
+            id: "s-4",
+            source: { kind: "record", recordId: "rec-3" },
+            title: "beach.mp4",
+          }),
         ],
       }),
     ),
@@ -64,17 +69,26 @@ afterEach(() => {
 });
 
 describe("PublicSharesSection", () => {
-  it("says what each link shows, and marks a link that serves an original", async () => {
+  it("lists each link with its app, owner and expiry, and says when it serves an original", async () => {
     render(<PublicSharesSection />);
     await userEvent.click(screen.getByRole("button", { name: /Public Links/ }));
     const list = await screen.findByRole("list", { name: "Public links" });
     const item = (title: string) => within(list).getByText(title).closest("li") as HTMLElement;
-    expect(within(item("Summer")).getByText(/photos · Label album, stand-ins/)).toBeDefined();
+    expect(
+      within(item("Summer")).getByText(
+        /photos · Label album, stand-ins, and videos that have no playable copy · owner user-1 · Never expires/,
+      ),
+    ).toBeDefined();
     expect(
       within(item("beach.jpg")).getByText(/starkeep-drive · One file, original/),
     ).toBeDefined();
     expect(
-      within(item("sunset.jpg")).getByText(/starkeep-drive · One file, stand-in/),
+      within(item("sunset.jpg")).getByText(/starkeep-drive · One file, stand-in ·/),
+    ).toBeDefined();
+    expect(
+      within(item("beach.mp4")).getByText(
+        /photos · One file, stand-in, or the video itself while it has no playable copy ·/,
+      ),
     ).toBeDefined();
   });
 });

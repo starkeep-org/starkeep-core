@@ -13,6 +13,9 @@ export {
   jobsConsent,
 } from "@starkeep/admin-installer/consent-text";
 
+/** Starkeep Drive, whose public links follow their own rules. */
+export const DRIVE_APP_ID = "starkeep-drive";
+
 export type AppTarget = "local" | "cloud";
 
 /**
