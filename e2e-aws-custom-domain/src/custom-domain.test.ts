@@ -119,26 +119,43 @@ async function longestZoneFor(domain: string): Promise<ZoneRef | null> {
   return (await zoneNamed(domain)) ?? (await parentZoneOf(domain));
 }
 
-/** Retry a fetch through DNS propagation and CloudFront deployment. */
+/**
+ * Retry a fetch through DNS propagation and CloudFront deployment.
+ *
+ * `consecutive` asks for that many good answers in a row, a second apart.
+ * Each request can land on another edge server, and each server reads the
+ * own-address store on its own clock, so one good answer says little about
+ * the next request.
+ */
 async function fetchEventually(
   url: string,
   init?: RequestInit,
   ok: (r: Response) => boolean = (r) => r.status < 500,
   attempts = 60,
+  consecutive = 1,
 ): Promise<Response> {
   let last: unknown;
-  for (let i = 0; i < attempts; i++) {
+  let streak = 0;
+  for (let i = 0; i < attempts * consecutive; i++) {
     try {
       const res = await fetch(url, init);
-      if (ok(res)) return res;
+      if (ok(res)) {
+        if (++streak >= consecutive) return res;
+        await new Promise((r) => setTimeout(r, 1_000));
+        continue;
+      }
       last = new Error(`${res.status} from ${url}`);
     } catch (err) {
       last = err;
     }
+    streak = 0;
     await new Promise((r) => setTimeout(r, 10_000));
   }
   throw new Error(`${url} never answered as expected: ${String(last)}`);
 }
+
+/** Good answers in a row before an address move counts as reaching the edge. */
+const EDGE_STEADY = 10;
 
 // The title stays the same on every run, because scenarios cite these tests by
 // full name. The zone, prefix and run go to the log instead.
@@ -560,8 +577,10 @@ async function fetchEventually(
           `https://${own()}${gated}`,
           { headers: { cookie: `__Host-sk_token=${idToken}` } },
           (r) => r.status !== 404 && r.status !== 403,
+          60,
+          EDGE_STEADY,
         );
-        // Each edge location reads the store on its own clock, so the main
+        // Each edge server reads the store on its own clock, so the main
         // address's forward can lag the own address by a while.
         await fetchEventually(
           `https://${FIRST}${page}/`,
@@ -574,6 +593,8 @@ async function fetchEventually(
             },
           },
           (r) => r.status === 301,
+          60,
+          EDGE_STEADY,
         );
       });
 
@@ -715,7 +736,13 @@ async function fetchEventually(
 
       it("returns the probe app to the shared address", async () => {
         await runInstallCli("cli-install-app", [probeApp.appId], paths, session);
-        await fetchEventually(`https://${own()}${page}/`, undefined, (r) => r.status === 404);
+        await fetchEventually(
+          `https://${own()}${page}/`,
+          undefined,
+          (r) => r.status === 404,
+          60,
+          EDGE_STEADY,
+        );
         // The main address stops forwarding once every edge location reads
         // the deleted entry.
         const res = await fetchEventually(
@@ -730,6 +757,8 @@ async function fetchEventually(
             },
           },
           (r) => r.status !== 301,
+          60,
+          EDGE_STEADY,
         );
         expect(res.status).not.toBe(301);
       });
