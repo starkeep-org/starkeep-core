@@ -2917,7 +2917,6 @@ Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address
   And the browser then lands on the same page at the new address, where the app shows the changes
 ```
 
-
 ```gherkin
 @cloud
 @intent:confirmed
@@ -2938,7 +2937,6 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
   Then "dice" moves to the new default: its own address under the domain after a setup, the shared cloudfront.net address after a removal
   And "notes" keeps an own address, and "chess" keeps the shared address
 ```
-
 
 ## Uninstalling apps
 
