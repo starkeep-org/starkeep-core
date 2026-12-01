@@ -75,11 +75,12 @@
 //   The app's session code and the session authorizer pick the cookie names
 //   from it. MUST match HOST_MODE_HEADER in app-client's auth/cookies.ts.
 // - `x-starkeep-fetch-context`: the viewer's `Sec-Fetch-Site`, `Sec-Fetch-Mode`
-//   and method. The session authorizer decides from the real headers, and
-//   lists this one among its identity sources so its cached decision keys on
-//   them. A missing identity source makes the gateway refuse a request
-//   outright, and many callers send no `Sec-Fetch-*` header, which is why the
-//   edge copies them into a header it always sets.
+//   and method. The session authorizer decides from this copy, and lists it
+//   among its identity sources, so its cached decision keys on what it
+//   decided from. In a tier-3 run the viewer's own `Sec-Fetch-Mode` did not
+//   reach the authorizer. A missing identity source makes the gateway refuse
+//   a request outright, and many callers send no `Sec-Fetch-*` header, which
+//   is why the edge copies them into a header it always sets.
 //
 // ## The signed-out redirect
 //
