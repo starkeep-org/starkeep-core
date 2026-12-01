@@ -1637,8 +1637,8 @@ Scenario: [CLOUD-SETUP-090] A cloud operator setting up a domain in the account'
   Given the deployment's AWS account holds the public Route53 zone "example.com"
   When the cloud operator enters "photos.example.com" and clicks "Set up"
   Then the dialog "Set up photos.example.com" says the domain's DNS lives in that zone
-  And the dialog names the A record that points the domain at the cloud and the CNAME record that proves ownership
-  And the dialog says the update changes no other record and stops if the domain already has an A, AAAA, or CNAME record
+  And the dialog names the A records that point the domain and "*.photos.example.com" at the cloud, and the CNAME record that proves ownership
+  And the dialog says the update changes no other record and stops if the domain or its wildcard name already has an A, AAAA, or CNAME record
   And nothing is saved until the cloud operator clicks "Set up" in the dialog, which saves the domain and runs the update
 ```
 
@@ -1652,7 +1652,7 @@ Scenario: [CLOUD-SETUP-091] A cloud operator setting up a domain hosted elsewher
   Given the deployment's AWS account holds no Route53 zone for "photos.example.org"
   When the cloud operator enters "photos.example.org" and clicks "Set up"
   Then the dialog says the domain's DNS lives outside this AWS account
-  And the dialog lists four steps: the first update requests a certificate and changes no DNS records, the section shows two records to add, "Check now" confirms both, and "Finish" runs a second update that attaches the domain
+  And the dialog lists four steps: the first update requests a certificate and changes no DNS records, the section shows the records to add, "Check now" confirms both, and "Finish" runs a second update that attaches the domain
   And the dialog says the cloud's cloudfront.net address keeps working throughout
   And nothing is saved until the cloud operator approves
 ```
@@ -1705,8 +1705,8 @@ Scenario: [CLOUD-SETUP-094] A cloud operator follows a custom-domain update's ou
 Scenario: [CLOUD-SETUP-095] A cloud operator sees a domain in the account's Route53 zone become the cloud's address in one update
   Given the deployment's AWS account holds the Route53 zone for "photos.example.com"
   When the cloud operator approves "photos.example.com" in the Set up dialog and waits for the update to finish
-  Then the zone holds one A alias record for the domain pointing at the cloud, and the certificate's validation record
-  And the certificate for the domain is issued in us-east-1
+  Then the zone holds A alias records for the domain and for "*.photos.example.com" pointing at the cloud, and the certificate's validation record
+  And the certificate for the domain and its wildcard name is issued in us-east-1
   And the Cloud address line shows "https://photos.example.com"
   And the Custom Domain section says "The cloud answers on photos.example.com." and asks the cloud operator to add no record
 ```
@@ -1718,7 +1718,7 @@ Scenario: [CLOUD-SETUP-095] A cloud operator sees a domain in the account's Rout
 @cloud
 @intent:confirmed @coverage:partial
 Scenario: [CLOUD-SETUP-096] A cloud operator cannot set up a domain that already holds a record the stack did not create, and gets no certificate for it
-  Given the zone already holds an A, AAAA, or CNAME record at "photos.example.com", or an alias to another distribution
+  Given the zone already holds an A, AAAA, or CNAME record, or an alias to another distribution, at "photos.example.com" or "*.photos.example.com"
   When the cloud operator sets up the domain and waits for the update
   Then the update fails and names the existing record, such as "A photos.example.com (192.0.2.10)"
   And the account holds no new certificate for the domain
@@ -1735,8 +1735,8 @@ Scenario: [CLOUD-SETUP-096] A cloud operator cannot set up a domain that already
 Scenario: [CLOUD-SETUP-097] A cloud operator setting up a domain hosted elsewhere gets the validation record and the CNAME to add after the first update
   Given the DNS of "photos.example.org" lives at another provider
   When the cloud operator approves "photos.example.org" in the Set up dialog and waits for the first update to finish
-  Then the section says to add two records at the DNS provider, then press "Check now"
-  And the section shows the validation CNAME record and the CNAME from the domain to the cloud's cloudfront.net name, each with copy buttons
+  Then the section says to add the records at the DNS provider, then press "Check now"
+  And the section shows the validation CNAME record, the CNAME from the domain to the cloud's cloudfront.net name, and the CNAME from "*.photos.example.org" to the same name, each with copy buttons
   And the cloud does not answer on the domain yet
 ```
 
@@ -1901,6 +1901,33 @@ Scenario: [CLOUD-SETUP-145] A member keeps using links and sign-in on the cloudf
 
 - **Notes:** Split from CLOUD-SETUP-107 in the point-of-view pass.
 
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [CLOUD-SETUP-175] A cloud operator whose Route53 domain went live before own addresses finds the wildcard name added at the next platform update
+  Given "photos.example.com" became the cloud's address through the account's Route53 zone before apps could have own addresses
+  When the cloud operator updates the platform
+  Then the zone holds an A alias record for "*.photos.example.com" pointing at the cloud
+  And the cloud's certificate covers "photos.example.com" and "*.photos.example.com"
+  And members keep reaching the cloud on "photos.example.com" throughout the update
+```
+
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [CLOUD-SETUP-176] A cloud operator with a domain hosted elsewhere finds apps on the shared address until the wildcard name points at the cloud
+  Given a domain hosted elsewhere, "photos.example.org", is the cloud's address
+  And the DNS provider holds no record for "*.photos.example.org"
+  When the cloud operator opens the Custom Domain section and clicks "Check now"
+  Then the section shows the CNAME to add from "*.photos.example.org" to the cloud's cloudfront.net name, and says apps get their own addresses once it points at the cloud
+  And every app answers on "photos.example.org/apps/<app id>/" meanwhile
+  When the cloud operator adds the record and clicks "Check now" again
+  Then the section says "*.photos.example.org points at the cloud."
+  And apps whose address follows the default answer on their own addresses after the next update
+```
+
+- **Notes:** The certificate's one validation record covers the domain and its wildcard name, so the cloud operator adds no second validation record.
+
 ### Changing and removing a domain
 
 ```gherkin
@@ -1910,7 +1937,7 @@ Scenario: [CLOUD-SETUP-108] A cloud operator who changes to a second domain find
   Given "photos.example.com" is the cloud's address through the account's Route53 zone
   When the cloud operator sets up "pics.example.com" and waits for the update to finish
   Then "pics.example.com" is the cloud's address
-  And the zone holds no record for "photos.example.com" and the account holds no certificate for it
+  And the zone holds no record for "photos.example.com" or "*.photos.example.com", and the account holds no certificate for them
 ```
 
 - **Coverage:** `packages/admin-installer/__tests__/custom-domain.test.ts` › "deleteUnusedCertificates deletes this deployment's certificates of both modes except those kept" (unit); `packages/admin-installer/__tests__/custom-domain-plan.test.ts` › "planCustomDomain with a certificate already on the distribution swaps the held certificate out when a new domain attaches" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "changes to the second name and deletes everything of the first" (tier-3 AWS, cloud) asserts each clause, but the suite was not run at baseline.
@@ -1931,11 +1958,11 @@ Scenario: [CLOUD-SETUP-109] A cloud operator removing an active domain is warned
 ```gherkin
 @cloud
 @intent:confirmed @coverage:partial
-Scenario: [CLOUD-SETUP-110] A cloud operator who removes a Route53 domain finds its A record deleted, and the validation record and an unused certificate kept
+Scenario: [CLOUD-SETUP-110] A cloud operator who removes a Route53 domain finds its A records deleted, and the validation record and an unused certificate kept
   Given "photos.example.com" is the cloud's address through the account's Route53 zone
   When the cloud operator removes the domain and waits for the update to finish
-  Then the Remove dialog said the update deletes the A record, keeps the validation record so the certificate keeps renewing, and keeps the certificate unused at no cost
-  And the zone holds no A record for the domain and still holds its validation record
+  Then the Remove dialog said the update deletes the A records for the domain and its wildcard name, keeps the validation record so the certificate keeps renewing, and keeps the certificate unused at no cost
+  And the zone holds no A record for the domain or its wildcard name, and still holds its validation record
   And the cloud's address returns to its cloudfront.net name
 ```
 
@@ -1949,7 +1976,7 @@ Scenario: [CLOUD-SETUP-111] A cloud operator removing an external domain is told
   Given a domain hosted elsewhere is the cloud's address
   When the cloud operator clicks "Remove"
   Then the dialog says the update changes no DNS records
-  And the dialog asks the cloud operator to delete the domain's CNAME at the DNS provider afterwards
+  And the dialog asks the cloud operator to delete the domain's CNAME and its wildcard CNAME at the DNS provider afterwards
   And the dialog asks the cloud operator to keep the validation record, so the certificate keeps renewing
 ```
 
@@ -1962,7 +1989,7 @@ Scenario: [CLOUD-SETUP-112] A cloud operator who cancels a domain that never wen
   Given a domain hosted elsewhere awaits certificate validation
   When the cloud operator clicks "Cancel" and confirms "Remove"
   Then the dialog says links never used the domain, so no link stops working
-  And the dialog lists the two CNAME records to delete at the DNS provider if the cloud operator added them
+  And the dialog lists the CNAME records to delete at the DNS provider if the cloud operator added them
   And after the update, the cloud operator finds the certificate requested for the domain deleted
 ```
 

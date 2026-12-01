@@ -948,6 +948,35 @@ Scenario: [CLOUD-RUN-062] An app gets the same answer to a bearer-token call thr
 
 - **Notes:** The edge forwards every request header except Host, so sign-in tokens and request signatures arrive as sent.
 
+```gherkin
+@cloud
+@intent:confirmed
+Scenario Outline: [CLOUD-RUN-078] A member finds only an app's own pages on the app's own address
+  Given the cloud answers on "cloud.example.com", and "dice" has its own address
+  When a member opens "<address>"
+  Then the browser shows a "not found" page
+
+  Examples:
+    | address                                                                               |
+    | https://dice.cloud.example.com/apps/photos/                                           |
+    | https://dice.cloud.example.com/shared/<link>                                          |
+    | https://dice.cloud.example.com/                                                       |
+    | https://chess.cloud.example.com/apps/chess/, for an app "chess" that is not installed |
+```
+
+- **Notes:** An own address serves the app's pages, its build files, its data paths, and the sign-in routes. Public links open on the cloud's main address only.
+
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [CLOUD-RUN-079] An app developer gets a hashed build file from the edge cache on the app's own address
+  Given a cloud operator installed an app developer's app on its own address, and its page names a script under "_immutable/"
+  And the script was loaded once through the app's own address
+  When the app developer loads the script again through the app's own address
+  Then the answer's "x-cache" header reads "Hit from cloudfront"
+  And a request for another app's build file through this app's own address finds nothing
+```
+
 Behaviors owned elsewhere:
 
 - Publishing the build files at install, keeping the previous deployment's files, and the size and bucket checks: APP-LIFE-125 to APP-LIFE-129 in [app-lifecycle.md](app-lifecycle.md).
