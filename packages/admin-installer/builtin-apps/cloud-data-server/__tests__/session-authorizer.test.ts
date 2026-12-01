@@ -8,7 +8,12 @@
  */
 import type { webcrypto } from "node:crypto";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { handler, readCookie, resetKeySetCache } from "../src/session-authorizer.js";
+import {
+  fromAnotherSite,
+  handler,
+  readCookie,
+  resetKeySetCache,
+} from "../src/session-authorizer.js";
 
 // This package compiles against the ES2022 lib, so the WebCrypto types the
 // `crypto` global hands back live under node:crypto rather than in the DOM lib.
@@ -278,5 +283,103 @@ describe("readCookie", () => {
   it("returns null for an absent header or name", () => {
     expect(readCookie(undefined, "sk_token")).toBeNull();
     expect(readCookie("a=1", "sk_token")).toBeNull();
+  });
+});
+
+/** A browser's request through CloudFront, with the headers the edge and the browser add. */
+function browserEvent(
+  cookie: string,
+  opts: { hostMode?: string; site?: string; mode?: string; method?: string } = {},
+) {
+  const e = event(cookie) as {
+    headers: Record<string, string>;
+    requestContext?: { http: { method: string } };
+  };
+  if (opts.hostMode) e.headers["x-starkeep-host-mode"] = opts.hostMode;
+  if (opts.site) e.headers["sec-fetch-site"] = opts.site;
+  if (opts.mode) e.headers["sec-fetch-mode"] = opts.mode;
+  e.requestContext = { http: { method: opts.method ?? "GET" } };
+  return e;
+}
+
+describe("on an app's own address (STA-95)", () => {
+  it("allows __Host-sk_token", async () => {
+    const token = await signJwt(key, claims());
+    const res = await handler(browserEvent(`__Host-sk_token=${token}`, { hostMode: "own" }));
+    expect(res.isAuthorized).toBe(true);
+  });
+
+  it("refuses a plain sk_token, which another app's page could plant on the parent domain", async () => {
+    const token = await signJwt(key, claims());
+    const res = await handler(browserEvent(`sk_token=${token}`, { hostMode: "own" }));
+    expect(res.isAuthorized).toBe(false);
+  });
+
+  it("ignores __Host-sk_token on the shared address, where the platform never sets it", async () => {
+    const token = await signJwt(key, claims());
+    expect((await handler(browserEvent(`__Host-sk_token=${token}`))).isAuthorized).toBe(false);
+  });
+});
+
+describe("a request from another site's page (ACCESS-237)", () => {
+  it("is refused when a sibling app's page sends it with the member's cookie", async () => {
+    const token = await signJwt(key, claims());
+    for (const [site, mode, method] of [
+      ["same-site", "cors", "GET"],
+      ["same-site", "no-cors", "POST"],
+      ["cross-site", "cors", "GET"],
+      ["same-site", "navigate", "POST"],
+    ] as const) {
+      const res = await handler(
+        browserEvent(`__Host-sk_token=${token}`, { hostMode: "own", site, mode, method }),
+      );
+      expect(res.isAuthorized, `${site} ${mode} ${method}`).toBe(false);
+    }
+  });
+
+  it("is refused on the shared address too, which a sibling own address can reach", async () => {
+    const token = await signJwt(key, claims());
+    const res = await handler(
+      browserEvent(`sk_token=${token}`, { site: "same-site", mode: "cors" }),
+    );
+    expect(res.isAuthorized).toBe(false);
+  });
+
+  it("passes as a followed link, which writes nothing and whose answer the page cannot read", async () => {
+    const token = await signJwt(key, claims());
+    for (const method of ["GET", "HEAD"]) {
+      const res = await handler(
+        browserEvent(`__Host-sk_token=${token}`, {
+          hostMode: "own",
+          site: "same-site",
+          mode: "navigate",
+          method,
+        }),
+      );
+      expect(res.isAuthorized, method).toBe(true);
+    }
+  });
+
+  it("passes from the app's own pages, and from a caller that sends no Sec-Fetch-Site", async () => {
+    const token = await signJwt(key, claims());
+    for (const site of ["same-origin", "none", undefined]) {
+      const res = await handler(
+        browserEvent(`__Host-sk_token=${token}`, {
+          hostMode: "own",
+          site,
+          mode: "cors",
+          method: "POST",
+        }),
+      );
+      expect(res.isAuthorized, String(site)).toBe(true);
+    }
+  });
+
+  it("follows the data proxy's rule exactly", () => {
+    expect(fromAnotherSite(undefined, undefined, "POST")).toBe(false);
+    expect(fromAnotherSite("same-origin", "cors", "POST")).toBe(false);
+    expect(fromAnotherSite("same-site", "navigate", "get")).toBe(false);
+    expect(fromAnotherSite("same-site", "navigate", undefined)).toBe(true);
+    expect(fromAnotherSite("cross-site", "cors", "GET")).toBe(true);
   });
 });
