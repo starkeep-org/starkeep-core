@@ -31,6 +31,14 @@ const JMESPATH = createRequire(__filename).resolve("jmespath");
 export const ACCOUNT_ID = "123456789012";
 export const REGION = "us-east-2";
 
+/**
+ * The per-test timeout for a test that runs a script against the fake `aws`.
+ * The fake starts a new `node` process for every call, so one full teardown
+ * chain takes about 8s on an idle laptop. `pnpm release:publish` runs every
+ * package's suites at once, and under that load a chain overran vitest's 30s.
+ */
+export const SCRIPT_TEST_TIMEOUT = 120_000;
+
 export interface Role {
   RoleName: string;
   Tags?: Record<string, string>;

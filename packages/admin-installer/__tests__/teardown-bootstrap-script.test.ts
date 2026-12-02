@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   REGION,
+  SCRIPT_TEST_TIMEOUT,
   createSandbox,
   deployment,
   emptyAccount,
@@ -48,7 +49,7 @@ function runTeardown(prefix: string, account: Account, extra: string[] = []) {
 
 const destructive = (calls: string[]) => calls.filter((c) => !isReadCall(c));
 
-describe("teardown-bootstrap.sh", () => {
+describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
   it("deletes the target deployment and never changes the config's deployment", () => {
     const { status, output, calls, account } = runTeardown("sktest", mergeAccounts(live, target), [
       "--force",

@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   REGION,
+  SCRIPT_TEST_TIMEOUT,
   createSandbox,
   deployment,
   identifiersOf,
@@ -35,7 +36,7 @@ const run = (extra: string[], account = mergeAccounts(live, target)) =>
     account,
   );
 
-describe("teardown-cloud-apps.sh", () => {
+describe("teardown-cloud-apps.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
   it("deletes the target's apps and never changes the other deployment's resources", () => {
     const { status, output, calls, account } = run([]);
     expect(status, output).toBe(0);

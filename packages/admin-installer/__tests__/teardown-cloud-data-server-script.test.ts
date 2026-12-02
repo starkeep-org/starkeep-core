@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cloudFrontSigningParameterName, delegationSigningParameterName } from "../src/app-creds";
 import {
   REGION,
+  SCRIPT_TEST_TIMEOUT,
   createSandbox,
   deployment,
   identifiersOf,
@@ -63,7 +64,7 @@ const run = (extra: string[], account = mergeAccounts(live, target)) =>
     account,
   );
 
-describe("teardown-cloud-data-server.sh", () => {
+describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
   it("deletes the target's resources and never changes the other deployment's", () => {
     const { status, output, calls, account } = run(["--force"]);
     expect(status, output).toBe(0);
