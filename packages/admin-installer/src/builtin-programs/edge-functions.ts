@@ -66,9 +66,8 @@
 // gains new cookies for the app. The edge decodes the app id before the store
 // lookup, so `/apps/d%69ce/` cannot slip past it to the origin's decoded route.
 //
-// ACCESS-246 is undecided. FORWARD_FROM_OTHER_MAIN_NAMES applies the forward
-// on the cloudfront.net name as well as on the custom domain. Setting it to
-// false keeps visits on the cloudfront.net name on the shared address.
+// The cloudfront.net name forwards the same way (ACCESS-246), so an own-address
+// app's browser data stays on one address and old bookmarks keep working.
 //
 // ## Headers the origin trusts
 //
@@ -174,7 +173,6 @@ function storePrelude(kvsId: string, opts: EdgeFunctionOptions): string {
   return `import cf from 'cloudfront';
 var kvs = cf.kvs(${JSON.stringify(kvsId)});
 var DOMAIN = ${domainLiteral(opts.ownAddressDomain)};
-var FORWARD_FROM_OTHER_MAIN_NAMES = true;
 var SHARED = ${JSON.stringify(SHARED_ADDRESS_VALUE)};
 async function ownAddress(appId) {
   if (!DOMAIN) return null;
@@ -241,8 +239,7 @@ function notFound() {
     body: { encoding: "text", data: "Not found" },
   };
 }
-async function movedApp(host, appId) {
-  if (host !== DOMAIN && !FORWARD_FROM_OTHER_MAIN_NAMES) return null;
+async function movedApp(appId) {
   try {
     appId = decodeURIComponent(appId);
   } catch (e) {
@@ -259,7 +256,7 @@ function movedTo(own, request) {
 }
 async function forward(request, host, appId) {
   if (!isNavigation(request)) return null;
-  var own = await movedApp(host, appId);
+  var own = await movedApp(appId);
   return own ? movedTo(own, request) : null;
 }
 `;
@@ -289,13 +286,13 @@ async function handler(event) {
     if (!m || m[1] !== own) return notFound();
   }
   if (!own && uri === "/auth/start" && request.querystring && request.querystring.app) {
-    var signInAt = await movedApp(host, request.querystring.app.value);
+    var signInAt = await movedApp(request.querystring.app.value);
     if (signInAt) return movedTo(signInAt, request);
   }
   if (!m) return request;
   var appId = m[1];
   var rest = m[2] || "/";
-  var movedAt = own ? null : await movedApp(host, appId);
+  var movedAt = own ? null : await movedApp(appId);
   if (movedAt) {
     if (isNavigation(request)) return movedTo(movedAt, request);
     for (var c in request.cookies) delete request.cookies[c];
