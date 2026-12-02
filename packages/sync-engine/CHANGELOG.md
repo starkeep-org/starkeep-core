@@ -1,5 +1,19 @@
 # @starkeep/sync-engine
 
+## 0.14.0
+
+### Minor Changes
+
+- 16d9917: `sync()` and `exchange()` take `downloadFiles: false`, which moves every row and label both ways and downloads no file. The files stay owed, and the next sync that may download fetches them. A device on a metered connection can stay in step this way without downloading photos or videos.
+
+### Patch Changes
+
+- 02fb1b4: A round whose scan for owed files fails no longer forgets the files of the rows it received. They stay owed, and the next round downloads them.
+- Updated dependencies [0ae7ac2]
+- Updated dependencies [1ebfee8]
+  - @starkeep/protocol-primitives@0.14.0
+  - @starkeep/storage-adapter@0.11.2
+
 ## 0.13.1
 
 ### Patch Changes

@@ -1,5 +1,15 @@
 # @starkeep/storage-sqlite
 
+## 0.10.2
+
+### Patch Changes
+
+- Updated dependencies [0ae7ac2]
+- Updated dependencies [1ebfee8]
+  - @starkeep/protocol-primitives@0.14.0
+  - @starkeep/shared-space-api@0.10.2
+  - @starkeep/storage-adapter@0.11.2
+
 ## 0.10.1
 
 ### Patch Changes
