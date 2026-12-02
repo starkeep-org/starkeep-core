@@ -787,8 +787,11 @@ export function buildTempInstallCloudDataServerPolicy(
           //
           // Origin Access Control (S3 origin lockdown).
           "cloudfront:*OriginAccessControl",
-          // Custom cache policy for the shared/* behavior.
-          "cloudfront:*CachePolicy",
+          // The distribution's own policies: the cache policies for shared/*
+          // and /public-shares/*, and the frame header on page behaviors
+          // (ACCESS-247). One pattern for both types keeps the role inside
+          // its inline-policy quota.
+          "cloudfront:*Policy",
           // URL-signing public key + key group.
           "cloudfront:*PublicKey",
           "cloudfront:*KeyGroup",

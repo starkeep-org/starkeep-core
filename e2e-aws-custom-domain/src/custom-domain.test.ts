@@ -466,6 +466,10 @@ const EDGE_STEADY = 10;
 
     // ---- 5. Signed bytes on the custom host ---------------------------------
 
+    // A signed file link from the main address, which the own-address steps
+    // move onto the app's own address (CLOUD-RUN-080).
+    let signedFileUrl = "";
+
     it("mints signed URLs on the custom host, and the edge enforces them", async () => {
       const secret = await new SSMClient({ region: REGION }).send(
         new GetParameterCommand({
@@ -495,6 +499,7 @@ const EDGE_STEADY = 10;
       const { url } = (await minted.json()) as { url: string };
       const signed = new URL(url);
       expect(signed.host).toBe(FIRST);
+      signedFileUrl = url;
 
       const res = await fetchEventually(url, undefined, (r) => r.status === 200);
       expect(Buffer.from(await res.arrayBuffer()).equals(bytes)).toBe(true);
@@ -608,6 +613,22 @@ const EDGE_STEADY = 10;
         expect(res.headers.get("location")).toBe(`https://${own()}${page}/scores?week=3`);
       });
 
+      it("forwards a navigation on the cloudfront.net name to the app's own address (ACCESS-246)", async () => {
+        const res = await fetchEventually(
+          `https://${config.cloudfrontDomain!}${page}/scores?week=3`,
+          {
+            redirect: "manual",
+            headers: {
+              "sec-fetch-site": "none",
+              "sec-fetch-mode": "navigate",
+              "sec-fetch-dest": "document",
+            },
+          },
+          (r) => r.status === 301,
+        );
+        expect(res.headers.get("location")).toBe(`https://${own()}${page}/scores?week=3`);
+      });
+
       it("finds nothing on the own address but the app's own pages (CLOUD-RUN-078, CLOUD-RUN-079)", async () => {
         for (const path of [
           "/apps/photos/",
@@ -661,6 +682,26 @@ const EDGE_STEADY = 10;
         });
         expect(navigation.status).toBe(302);
         expect(navigation.headers.get("location")).toBe(`${page}/sign-in`);
+      });
+
+      it("refuses a signed file link on the own address with access denied (CLOUD-RUN-080)", async () => {
+        expect(signedFileUrl).not.toBe("");
+        const signed = new URL(signedFileUrl);
+        const res = await browserFetch(`https://${own()}${signed.pathname}${signed.search}`, {
+          mode: "navigate",
+          dest: "document",
+        });
+        expect(res.status).toBe(403);
+      });
+
+      it("tells the browser to show the app's pages in no frame from another address (ACCESS-247)", async () => {
+        const res = await browserFetch(`https://${own()}${page}/`, {
+          cookie: `__Host-sk_token=${idToken}`,
+          mode: "navigate",
+          dest: "document",
+        });
+        expect(res.status).toBeLessThan(400);
+        expect(res.headers.get("x-frame-options")).toBe("SAMEORIGIN");
       });
 
       it("signs in, refreshes and signs out on the own address, in a real browser", async () => {

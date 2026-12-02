@@ -177,7 +177,7 @@ describe("teardown-cloud-data-server.sh", () => {
     );
   });
 
-  it("looks up every viewer-request function and the own-address store, whose names are account-global", () => {
+  it("looks up every viewer-request function, the own-address store and the frame header policy, whose names are account-global", () => {
     const { status, output } = run(["--force"], mergeAccounts(live, target));
     expect(status, output).toBe(0);
     for (const fn of [
@@ -189,6 +189,7 @@ describe("teardown-cloud-data-server.sh", () => {
       expect(output).toContain(`Function: ${fn} not found, skipping.`);
     }
     expect(output).toContain("Key value store: sktest-own-addresses not found, skipping.");
+    expect(output).toContain("Response headers policy sktest-frame-options: not found, skipping.");
   });
 
   it("reports a failed lookup of the own-address store rather than skipping it", () => {

@@ -54,9 +54,8 @@
 // A navigation is any request whose `Sec-Fetch-Mode` is `navigate` or whose
 // `Sec-Fetch-Dest` loads a document, which covers frames as well as tabs.
 //
-// ACCESS-246 is undecided. FORWARD_FROM_OTHER_MAIN_NAMES applies the forward
-// on the cloudfront.net name as well as on the custom domain. Setting it to
-// false keeps visits on the cloudfront.net name on the shared address.
+// The cloudfront.net name forwards the same way (ACCESS-246), so an own-address
+// app's browser data stays on one address and old bookmarks keep working.
 //
 // ## Headers the origin trusts
 //
@@ -160,7 +159,6 @@ function storePrelude(kvsId: string, opts: EdgeFunctionOptions): string {
   return `import cf from 'cloudfront';
 var kvs = cf.kvs(${JSON.stringify(kvsId)});
 var DOMAIN = ${domainLiteral(opts.ownAddressDomain)};
-var FORWARD_FROM_OTHER_MAIN_NAMES = true;
 var SHARED = ${JSON.stringify(SHARED_ADDRESS_VALUE)};
 async function ownAddress(appId) {
   if (!DOMAIN) return null;
@@ -229,7 +227,6 @@ function notFound() {
 }
 async function forward(request, host, appId) {
   if (!isNavigation(request)) return null;
-  if (host !== DOMAIN && !FORWARD_FROM_OTHER_MAIN_NAMES) return null;
   var own = await ownAddress(appId);
   if (!own) return null;
   return {

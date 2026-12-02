@@ -280,6 +280,29 @@ describe("the own-address store and the host rules (STA-95)", () => {
   });
 });
 
+describe("the frame header (ACCESS-247)", () => {
+  const policy = () =>
+    created.find((r) => r.type.endsWith("cloudfront/responseHeadersPolicy:ResponseHeadersPolicy"));
+
+  it("tells browsers to show a page only inside a frame from its own address, and keeps a stricter header the origin sends", () => {
+    expect(policy()?.inputs.name).toBe("starkeep-frame-options");
+    expect(policy()?.inputs.securityHeadersConfig).toEqual({
+      frameOptions: { frameOption: "SAMEORIGIN", override: false },
+    });
+  });
+
+  it("sets it on every behavior that can answer a page, and not on the signed file bytes", () => {
+    const id = "starkeep-frame-options-id";
+    const withPolicy = (b: CacheBehavior | undefined) =>
+      (b as CacheBehavior & { responseHeadersPolicyId?: string }).responseHeadersPolicyId;
+    expect(withPolicy(defaultBehavior)).toBe(id);
+    for (const pattern of ["/apps/*/_immutable/*", "/apps/*/_static/*", "/public-shares/*"]) {
+      expect(withPolicy(behaviorFor(pattern)), pattern).toBe(id);
+    }
+    expect(withPolicy(behaviorFor("shared/*"))).toBeUndefined();
+  });
+});
+
 describe("shared/* — Part B signed shared bytes", () => {
   it("requires CloudFront-signed requests from the key group", () => {
     const behavior = behaviorFor("shared/*");

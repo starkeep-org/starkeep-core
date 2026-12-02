@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   effectiveOwnAddress,
   forgetAppAddress,
+  servableOwnAddress,
   syncAllAddresses,
   writeAppAddress,
   type AddressDeployment,
@@ -57,6 +58,22 @@ describe("the effective address", () => {
     expect(await effectiveOwnAddress("dice", "own", cloudfrontOnly)).toBeNull();
     const noWildcard = { customDomainStatus: { ...ACTIVE, wildcard: false } };
     expect(await effectiveOwnAddress("dice", "own", noWildcard)).toBeNull();
+  });
+
+  it("names the record that keeps the wildcard name out (CLOUD-SETUP-177)", async () => {
+    const blocked = {
+      customDomainStatus: {
+        ...ACTIVE,
+        wildcard: false,
+        wildcardRecord: "CNAME *.cloud.example.com (other.example.net)",
+      },
+    };
+    expect(await effectiveOwnAddress("dice", null, blocked)).toBeNull();
+    expect(await servableOwnAddress("dice", blocked)).toEqual({
+      refusal:
+        "Route53 already has CNAME *.cloud.example.com (other.example.net), which the cloud " +
+        "did not create. Remove it and update the cloud to give apps their own addresses.",
+    });
   });
 
   it("asks DNS on an external domain, and serves the own address once it points at the cloud", async () => {
