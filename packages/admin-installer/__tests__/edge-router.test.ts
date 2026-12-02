@@ -99,9 +99,7 @@ describe("on the cloud's main address", () => {
     expect(r.headers[HOST_MODE_HEADER]!.value).toBe("shared");
   });
 
-  // ACCESS-246 is undecided; this is its recommended behavior, which one
-  // constant in edge-functions.ts turns off.
-  it("forwards a navigation on the cloudfront.net name as well", async () => {
+  it("forwards a navigation on the cloudfront.net name as well (ACCESS-246)", async () => {
     const res = await router({
       request: cfRequest("/apps/dice/scores", { host: CF_NAME, ...navigate }),
     });

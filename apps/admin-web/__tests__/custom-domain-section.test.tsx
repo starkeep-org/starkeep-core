@@ -147,6 +147,38 @@ describe("Route53 mode", () => {
   });
 });
 
+describe("Route53 mode while someone else's record holds the wildcard name (CLOUD-SETUP-177)", () => {
+  const record = "CNAME *.aaron.starkeep.app (other.example.net)";
+  beforeEach(() => {
+    config = {
+      customDomain: "aaron.starkeep.app",
+      customDomainStatus: {
+        name: "aaron.starkeep.app",
+        mode: "route53",
+        status: "active",
+        aliasTarget: CLOUDFRONT,
+        wildcard: false,
+        wildcardRecord: record,
+      },
+    };
+  });
+
+  it("names the record and says apps use the shared address until it goes", async () => {
+    await open();
+    const note = screen.getByText(/Apps use the shared address/);
+    expect(note.textContent).toContain(record);
+    expect(note.textContent).toContain("Remove it and update the cloud");
+  });
+
+  it("deletes only the domain's own A record on Remove, and leaves the other record", async () => {
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("deletes the A record at aaron.starkeep.app from");
+    expect(dialog.textContent).not.toContain("*.aaron.starkeep.app");
+  });
+});
+
 describe("external mode, awaiting DNS", () => {
   beforeEach(() => {
     config = { customDomain: DOMAIN, customDomainStatus: external("awaiting-dns") };

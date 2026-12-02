@@ -686,6 +686,7 @@ SITE_HEADERS_FN_NAME = f"{prefix}-site-headers"
 ASSET_HOST_FN_NAME = f"{prefix}-app-asset-host"
 MAIN_ONLY_FN_NAME = f"{prefix}-main-address-only"
 OWN_ADDRESS_STORE_NAME = f"{prefix}-own-addresses"
+FRAME_POLICY_NAME = f"{prefix}-frame-options"
 
 
 def cf(*args):
@@ -832,6 +833,17 @@ for cache_name in CACHE_NAMES:
         lambda it: it["CachePolicy"]["Id"],
         "get-cache-policy", "delete-cache-policy",
     )
+
+# The frame-options header policy (ACCESS-247). Its name is account-global,
+# so an orphan breaks the next install of this prefix. MUST match the name in
+# cloud-data-server-program.ts.
+delete_with_etag(
+    f"Response headers policy {FRAME_POLICY_NAME}", "list-response-headers-policies",
+    "ResponseHeadersPolicyList",
+    lambda it: it.get("ResponseHeadersPolicy", {}).get("ResponseHeadersPolicyConfig", {}).get("Name") == FRAME_POLICY_NAME,
+    lambda it: it["ResponseHeadersPolicy"]["Id"],
+    "get-response-headers-policy", "delete-response-headers-policy",
+)
 
 # ---- The CloudFront functions ----------------------------------------------
 # Addressed by name rather than id, so they need their own block rather than
