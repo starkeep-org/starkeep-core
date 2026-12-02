@@ -1,5 +1,12 @@
 # @starkeep/protocol-primitives
 
+## 0.14.0
+
+### Minor Changes
+
+- 0ae7ac2: `DeviceAuthConfig` carries the managed login page's host name (`cognitoDomain`) when the cloud sends it. `redeemAuthorizationCode` redeems a managed-login code with its PKCE verifier. `localCallbackUrls`, `CLI_CALLBACK_PORT` and the admin-web callback constants name the loopback callbacks the admin and device clients accept.
+- 1ebfee8: `shardlessUrlPathFromDataRecordObjectKey` returns the URL path that names a shared file without its two-character shard, `shared/<userId>/<category>/<hash>`, or null for a key that is not content-addressed. The cloud signs shared file URLs with this path, so ad blockers that block a segment such as `/ad/` no longer block one file in 256.
+
 ## 0.13.0
 
 ### Minor Changes

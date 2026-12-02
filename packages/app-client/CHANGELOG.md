@@ -1,5 +1,11 @@
 # @starkeep/app-client
 
+## 0.15.1
+
+### Patch Changes
+
+- 3b4c49a: The static responder names the content types of `.htm`, `.md`, `.rss`, `.atom`, `.pdf`, `.mp4`, `.webm`, `.vtt` and `.mp3` files.
+
 ## 0.15.0
 
 ### Minor Changes

@@ -1,5 +1,13 @@
 # @starkeep/storage-adapter
 
+## 0.11.2
+
+### Patch Changes
+
+- Updated dependencies [0ae7ac2]
+- Updated dependencies [1ebfee8]
+  - @starkeep/protocol-primitives@0.14.0
+
 ## 0.11.1
 
 ### Patch Changes
