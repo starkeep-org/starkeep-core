@@ -68,6 +68,9 @@ export function starkeep(args: string[], options: { cwd?: string } = {}): Run {
     env: process.env,
     encoding: "utf8",
     timeout: 300_000,
+    // Its own session, so the CLI cannot open the terminal this suite runs in
+    // through /dev/tty and wait there for an answer.
+    detached: true,
   });
   return { code: result.status ?? -1, out: result.stdout, err: result.stderr };
 }
