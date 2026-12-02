@@ -100,6 +100,23 @@ export interface DomainReport {
   ownAddresses: boolean;
   sharedAddressReason: string | null;
   next: DomainNext;
+  /** The command for the next step, for a script; null when nothing is left to do. */
+  nextCommand: string | null;
+}
+
+/** The command that takes `next`; `apply` checks again before it updates. */
+function nextCommandOf(next: DomainNext): string | null {
+  switch (next.kind) {
+    case "set-up":
+      return "starkeep cloud domain set <domain>";
+    case "apply":
+    case "wait":
+      return "starkeep cloud domain apply";
+    case "check":
+      return "starkeep cloud domain";
+    case "done":
+      return null;
+  }
 }
 
 /**
@@ -124,6 +141,12 @@ async function readReport(io: Io): Promise<DomainReport> {
     if (servesOwnAddresses(status, check)) apps = await readCloudApps(io, { signIn: false });
   }
   const applied = !!domain && status?.name === domain;
+  const next = customDomainNext({
+    domain: domain ?? undefined,
+    status,
+    check: check ?? undefined,
+    ...(apps ? { appsAwaitingOwnAddress: appsAwaitingOwnAddress(apps) } : {}),
+  });
   return {
     domain,
     status: status ?? null,
@@ -131,12 +154,8 @@ async function readReport(io: Io): Promise<DomainReport> {
     records: recordsToAdd(applied ? status : undefined),
     ownAddresses: servesOwnAddresses(status, check),
     sharedAddressReason: applied || !status ? sharedAddressReason(status, check) : null,
-    next: customDomainNext({
-      domain: domain ?? undefined,
-      status,
-      check: check ?? undefined,
-      ...(apps ? { appsAwaitingOwnAddress: appsAwaitingOwnAddress(apps) } : {}),
-    }),
+    next,
+    nextCommand: nextCommandOf(next),
   };
 }
 
@@ -148,7 +167,8 @@ function nextLine(next: DomainNext): string {
     case "apply":
       return `Next: run \`starkeep cloud domain apply\` to ${next.why}.`;
     case "wait":
-      return `${next.why} Then run \`starkeep cloud domain\` to check again.`;
+      // `apply` checks again first, and refuses while the wait goes on.
+      return `${next.why} Then run \`starkeep cloud domain apply\`.`;
     case "check":
       return "Next: run `starkeep cloud domain` to check the domain.";
     case "done":
