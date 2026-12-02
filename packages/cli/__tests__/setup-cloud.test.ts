@@ -269,6 +269,31 @@ describe("setup --cloud", () => {
     expect(world.calls).toEqual([]);
   });
 
+  it("saves --domain in the form the install compares against (CLOUD-SETUP-155)", async () => {
+    const world = freshWorld();
+    await setupCloud(io(), { ...OPTIONS, domain: "Photos.Example.com." }, depsFor(world));
+    expect(JSON.parse(readFileSync(configPath, "utf-8")).customDomain).toBe("photos.example.com");
+  });
+
+  it("refuses a --domain that `starkeep cloud domain set` refuses, before any phase (CLOUD-SETUP-155)", async () => {
+    const world = freshWorld();
+    await expect(
+      setupCloud(io(), { ...OPTIONS, domain: "*.example.com" }, depsFor(world)),
+    ).rejects.toMatchObject({
+      exitCode: 2,
+      message:
+        "Custom domain *.example.com has a wildcard; name one host, such as photos.example.com.",
+    });
+    writeFileSync(configPath, JSON.stringify({ customDomainAttempted: "photos.example.com" }));
+    await expect(
+      setupCloud(io(), { ...OPTIONS, domain: "pics.example.com" }, depsFor(world)),
+    ).rejects.toMatchObject({
+      exitCode: 1,
+      message: expect.stringContaining("An install for photos.example.com failed"),
+    });
+    expect(world.calls).toEqual([]);
+  });
+
   it("refuses a prefix the template would refuse", async () => {
     const world = freshWorld();
     await expect(

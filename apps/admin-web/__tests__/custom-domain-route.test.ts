@@ -10,7 +10,11 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { mockClient } from "aws-sdk-client-mock";
-import { ACMClient, DescribeCertificateCommand } from "@aws-sdk/client-acm";
+import {
+  ACMClient,
+  DescribeCertificateCommand,
+  ListCertificatesCommand,
+} from "@aws-sdk/client-acm";
 import { MAX_STACK_PREFIX_LENGTH } from "@starkeep/aws-bootstrap";
 import { jsonRequest, makeDataDir, writeAdminConfig } from "./helpers";
 import { signInFake, signOutFake } from "./fake-admin-session";
@@ -26,9 +30,11 @@ const dnsMock = {
 vi.mock("node:dns", () => ({ promises: dnsMock }));
 
 const findHostedZone = vi.fn();
+const setUpBlockers = vi.fn();
 vi.mock("@starkeep/admin-installer/custom-domain", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@starkeep/admin-installer/custom-domain")>()),
   findHostedZone,
+  setUpBlockers,
 }));
 
 const acm = mockClient(ACMClient);
@@ -44,7 +50,10 @@ beforeAll(async () => {
 
 beforeEach(() => {
   acm.reset();
+  acm.on(ListCertificatesCommand).resolves({ CertificateSummaryList: [] });
   findHostedZone.mockReset();
+  setUpBlockers.mockReset();
+  setUpBlockers.mockResolvedValue([]);
   dnsMock.resolveCname.mockReset();
   dnsMock.resolve4.mockReset();
   dnsMock.reverse.mockReset();
@@ -242,6 +251,38 @@ describe("POST /check", () => {
     );
   });
 
+  it("reads the state of the certificate that adds the wildcard name to a domain from before own addresses (CLOUD-SETUP-178)", async () => {
+    writeAdminConfig(dataDir, {
+      stackPrefix: "sk",
+      customDomainStatus: { ...status, status: "active", wildcard: false },
+    });
+    acm.on(DescribeCertificateCommand).resolves({ Certificate: { Status: "ISSUED" } });
+    acm.on(ListCertificatesCommand).resolves({
+      CertificateSummaryList: [
+        { CertificateArn: "old", DomainName: "photos.example.com", Status: "ISSUED" },
+        {
+          CertificateArn: "new",
+          DomainName: "photos.example.com",
+          Status: "PENDING_VALIDATION",
+          SubjectAlternativeNameSummaries: ["photos.example.com", "*.photos.example.com"],
+        },
+        {
+          CertificateArn: "other",
+          DomainName: "pics.example.com",
+          Status: "ISSUED",
+          SubjectAlternativeNameSummaries: ["pics.example.com", "*.pics.example.com"],
+        },
+      ],
+    });
+    dnsMock.resolveCname.mockResolvedValue(["d1.cloudfront.net."]);
+
+    const res = await route.CHECK(jsonRequest("/api/custom-domain/check", {}));
+    expect(await res.json()).toMatchObject({
+      certificateStatus: "ISSUED",
+      wildcardCertificateStatus: "PENDING_VALIDATION",
+    });
+  });
+
   it("refuses another site's page", async () => {
     const crossSite = await route.CHECK(
       jsonRequest("/api/custom-domain/check", {}, "POST", "https://evil.example"),
@@ -266,6 +307,39 @@ describe("POST /zone", () => {
       "photos.example.com",
       expect.objectContaining({ accessKeyId: "AKIAFAKEADMIN", sessionToken: "fake-session-token" }),
     );
+  });
+
+  it("refuses a record in the zone that the cloud did not create, before anything is saved (CLOUD-SETUP-186)", async () => {
+    writeAdminConfig(dataDir, {
+      stackPrefix: "sk",
+      userPoolId: "us-east-2_x",
+      cloudfrontDomain: "d1.cloudfront.net",
+    });
+    findHostedZone.mockResolvedValue({ id: "Z1", name: "example.com" });
+    setUpBlockers.mockResolvedValue(["CNAME *.photos.example.com (other.example.net)"]);
+    const res = await zone("photos.example.com");
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe(
+      "Route53 already has CNAME *.photos.example.com (other.example.net), which the cloud " +
+        "did not create. Remove it, then set up photos.example.com.",
+    );
+    expect(setUpBlockers).toHaveBeenCalledWith(
+      expect.objectContaining({
+        domain: "photos.example.com",
+        hostedZoneId: "Z1",
+        cloudfrontDomain: "d1.cloudfront.net",
+      }),
+    );
+    expect(onDisk().customDomain).toBeUndefined();
+  });
+
+  it("names the zone when the admin's role cannot read its records yet", async () => {
+    findHostedZone.mockResolvedValue({ id: "Z1", name: "example.com" });
+    setUpBlockers.mockResolvedValue(null);
+    expect(await (await zone("photos.example.com")).json()).toEqual({
+      domain: "photos.example.com",
+      zone: "example.com",
+    });
   });
 
   it("reports no zone for a domain hosted elsewhere", async () => {

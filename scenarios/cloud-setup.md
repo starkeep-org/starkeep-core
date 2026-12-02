@@ -899,15 +899,16 @@ Scenario: [CLOUD-SETUP-154] A cloud operator whose terminal closes during the cl
 
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:none
+@intent:confirmed @coverage:partial
 Scenario: [CLOUD-SETUP-155] A cloud operator sets up the cloud with a custom domain
   When the cloud operator runs "starkeep setup --cloud" with a region, a name, an email, and "--domain photos.example.com"
   Then the install's summary names "photos.example.com" after "customDomain"
   And the summary says which step the domain still awaits, such as the record to add, and to install again
+  And a domain that "starkeep cloud domain set" would refuse stops the setup with the same message before anything is saved
 ```
 
-- **Coverage:** No test runs the setup with "--domain".
-- **Notes:** a later run with "--domain" installs the cloud data server again with the new domain, and an empty "--domain" removes it. The domain's own steps belong to "Custom domain".
+- **Coverage:** `packages/cli/__tests__/setup-cloud.test.ts` › "saves --domain in the form the install compares against (CLOUD-SETUP-155)" and "refuses a --domain that `starkeep cloud domain set` refuses, before any phase (CLOUD-SETUP-155)" (unit, local) check the last clause. No test reads the install's summary.
+- **Notes:** a later run with "--domain" installs the cloud data server again with the new domain, and an empty "--domain" removes it. "starkeep cloud domain" covers every later step, as CLOUD-SETUP-179 to CLOUD-SETUP-187 state. The domain's own steps belong to "Custom domain".
 
 ```gherkin
 @local @cloud
@@ -2066,6 +2067,150 @@ Scenario: [CLOUD-SETUP-116] A cloud operator cannot set up a different domain un
 ```
 
 - **Coverage:** `apps/admin-web/__tests__/custom-domain-route.test.ts` › "PUT after a failed attempt at another domain refuses a new domain until the attempt is cleaned up", "PUT after a failed attempt at another domain allows a retry of the same domain, and clearing it", and "POST /zone refuses a new domain while a failed attempt waits, before it reads Route53" (unit, local); `packages/admin-installer/__tests__/custom-domain-config.test.ts` › "nextCustomDomainConfig refuses to start on another domain while a failed attempt waits" (unit). No test checks the message in the section.
+
+### Finishing what the domain awaits
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:partial
+Scenario: [CLOUD-SETUP-178] A cloud operator whose domain awaits only an update to give apps their own addresses gets "Update cloud" in the Custom Domain section
+  Given "photos.example.com" is the cloud's address
+  And either the account's Route53 zone held someone else's record at "*.photos.example.com" at the last update, or the domain is hosted elsewhere and its certificate for "*.photos.example.com" was not issued at the last update
+  When the cloud operator opens the Custom Domain section and clicks "Check now" where the section offers it
+  Then for a domain hosted elsewhere, the section says "The certificate for *.photos.example.com is issued." or "The certificate for *.photos.example.com is not issued yet (<status>)."
+  And the section offers "Update cloud" once nothing but an update stands between the apps and their own addresses
+  And "Update cloud" runs the update, after which apps whose address follows the default answer on their own addresses
+```
+
+- **Coverage:** `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "an active domain whose apps wait only on an update (CLOUD-SETUP-178)" (unit, local); `apps/admin-web/__tests__/custom-domain-route.test.ts` › "POST /check reads the state of the certificate that adds the wildcard name to a domain from before own addresses (CLOUD-SETUP-178)" (unit, local); `packages/admin-installer/__tests__/custom-domain-check.test.ts` › "checkCustomDomain reports the best state among certificates that add the wildcard name to a domain from before own addresses (CLOUD-SETUP-178)" (unit). No test runs the update against a real domain from before own addresses.
+
+### From the terminal
+
+`starkeep cloud domain` and its subcommands do in a terminal what the Custom Domain section does in Admin. They print the same words before a change, and they refuse the same domains.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:full
+Scenario: [CLOUD-SETUP-179] A cloud operator sees the custom domain's state, the records to add, and a live check in the terminal
+  Given the cloud operator signed in as the admin on the deploying computer
+  When the cloud operator runs "starkeep cloud domain"
+  Then the output names the domain, whether its DNS lives in the account's Route53 zone or elsewhere, and its state
+  And for a domain hosted elsewhere, the output lists each record to add at the DNS provider, with its type, name, and value
+  And the output says whether the certificate is issued, whether the domain and "*.<domain>" point at the cloud, and whether apps get their own addresses
+  And the output names the command for the step the domain awaits, such as "starkeep cloud domain apply"
+  And the command changes nothing and exits with status 0
+```
+
+- **Coverage:** `packages/cli/__tests__/cloud-domain.test.ts` › "starkeep cloud domain (CLOUD-SETUP-179)" (unit, local) checks each state, the records, the check and the next command; `e2e-aws-custom-domain/src/custom-domain.test.ts` › "shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179)" (tier-3 AWS, cloud) runs the command against a real Route53 domain.
+- **Notes:** with no custom domain, the output names the cloud's cloudfront.net address and "starkeep cloud domain set <domain>". With `--json`, the result holds the same facts.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:partial
+Scenario: [CLOUD-SETUP-180] A cloud operator sets up a domain from the terminal after seeing what the update will change
+  When the cloud operator runs "starkeep cloud domain set photos.example.com"
+  Then the command prints the words of Admin's Set up dialog for the domain: the records the update adds to the account's Route53 zone, or the steps at the DNS provider for a domain hosted elsewhere
+  And the command asks "Set up photos.example.com? [y/N]", and saves nothing and runs no update when the answer is no
+  When the cloud operator answers yes
+  Then the command saves the domain, runs the update, and prints its output
+  And the command then prints the domain's state as "starkeep cloud domain" does
+```
+
+- **Coverage:** `packages/cli/__tests__/cloud-domain.test.ts` › "starkeep cloud domain set (CLOUD-SETUP-180) shows the Route53 records it adds, asks, and saves and updates only on yes" and "lists the terminal's steps for a domain hosted elsewhere…" (unit, local); `packages/admin-installer/__tests__/custom-domain-text.test.ts` › "setUpWords" (unit). The install is stood in for, so no test checks that its output reaches the terminal.
+- **Notes:** the terminal's steps for a domain hosted elsewhere name "starkeep cloud domain" for the records and the check, and "starkeep cloud domain apply" for the second update, where Admin's steps name its buttons.
+
+```gherkin
+@cloud
+@intent:unclear
+Scenario: [CLOUD-SETUP-181] A cloud operator's script that sets up a domain hosted elsewhere learns that the domain awaits records at the DNS provider
+  Given the DNS of "photos.example.org" lives at another provider
+  When the cloud operator runs "starkeep cloud domain set photos.example.org --yes --json" and the first update finishes
+  Then the command prints the records to add at the DNS provider and names "starkeep cloud domain apply" as the next step
+  And the command exits with status 0, and its result names the state "pending-validation"
+```
+
+```gherkin
+@local
+@intent:confirmed @coverage:partial
+Scenario Outline: [CLOUD-SETUP-182] A cloud operator cannot set up from the terminal a domain that Admin would refuse
+  Given <situation>
+  When the cloud operator runs "starkeep cloud domain set <domain>"
+  Then the command prints "<message>"
+  And nothing is saved, no update runs, and the command exits with status 2 for a name the cloud could not answer on, and 1 otherwise
+
+  Examples:
+    | situation                                                    | domain               | message                                                                                                                                              |
+    | no domain is saved                                           | *.example.com        | Custom domain *.example.com has a wildcard; name one host, such as photos.example.com.                                                              |
+    | an update for "photos.example.com" failed                    | pics.example.com     | An install for photos.example.com failed and may have left records behind. Remove photos.example.com and update the cloud, then set another domain. |
+    | the domain's permissions would not fit IAM's policy quota    | <a long domain>      | <a long domain> is too long: the install's permissions for it would not fit IAM's inline-policy quota. Choose a shorter domain.                     |
+```
+
+- **Coverage:** `packages/cli/__tests__/cloud-domain.test.ts` › "starkeep cloud domain set refusals (CLOUD-SETUP-182)" (unit, local) drives the wildcard and failed-attempt rows; `packages/admin-installer/__tests__/custom-domain-check.test.ts` › "customDomainSetRefusal (CLOUD-SETUP-182)" (unit) checks the quota row's words; `packages/cli/__tests__/setup-cloud.test.ts` › "refuses a --domain that `starkeep cloud domain set` refuses, before any phase (CLOUD-SETUP-155)" (unit, local). No test drives the quota row through the command.
+- **Notes:** "starkeep setup --cloud --domain" refuses the same domains with the same messages.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:full
+Scenario: [CLOUD-SETUP-183] A cloud operator finishes a domain from the terminal once the check passes, and is told what is missing before then
+  Given a domain hosted elsewhere awaits certificate validation or DNS, or the cloud's certificate for its wildcard name awaits validation
+  When the cloud operator runs "starkeep cloud domain apply" before the check passes
+  Then the command prints the check, saying which of the certificate and the domain's CNAME is not ready
+  And the command runs no update and exits with status 1
+  When the cloud operator runs "starkeep cloud domain apply" after the check passes
+  Then the command runs the update, prints its output, and then prints the domain's state
+```
+
+- **Coverage:** `packages/cli/__tests__/cloud-domain.test.ts` › "starkeep cloud domain apply (CLOUD-SETUP-183)" (unit, local); `packages/admin-installer/__tests__/custom-domain-text.test.ts` › "customDomainNext" (unit).
+- **Notes:** with a domain that awaits nothing, "apply" says that nothing is left to apply and exits with status 0. After a removal that did not finish, "apply" runs the update without a check. After the cloud operator removes someone else's record at the wildcard name, "apply" first checks that the record is gone, when the admin's sign-in can read the zone's records.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:full
+Scenario: [CLOUD-SETUP-184] A cloud operator removes the domain from the terminal after seeing which records go and which links break
+  Given "photos.example.com" is the cloud's address
+  When the cloud operator runs "starkeep cloud domain remove"
+  Then the command prints the words of Admin's Remove dialog: the links that stop working, the records the update deletes or the records to delete at the DNS provider, and the records and certificate that stay
+  And the command asks "Remove photos.example.com? [y/N]", and changes nothing when the answer is no
+  When the cloud operator answers yes
+  Then the command clears the domain, runs the update, and prints the cloud's address afterwards
+```
+
+- **Coverage:** `packages/cli/__tests__/cloud-domain.test.ts` › "starkeep cloud domain remove (CLOUD-SETUP-184)" (unit, local); `packages/admin-installer/__tests__/custom-domain-text.test.ts` › "removeWords" (unit).
+- **Notes:** a saved domain that no update applied is cleared without an update, as CLOUD-SETUP-115 states, unless an earlier domain is still attached.
+
+```gherkin
+@cloud
+@intent:unclear
+Scenario: [CLOUD-SETUP-185] A cloud operator whose checkout differs from the cloud's cloud data server is told that the domain update deploys this checkout too
+  Given this checkout holds commits the cloud's cloud data server does not run
+  When the cloud operator runs "starkeep cloud domain set", "apply", or "remove"
+  Then the command's confirmation says the update also deploys this checkout's cloud data server, and names how the two differ
+  And the update deploys this checkout's cloud data server along with the domain change
+  And a cloud that runs commits this checkout lacks is refused before anything is saved, as "starkeep update --platform" refuses it
+```
+
+```gherkin
+@cloud
+@intent:unclear
+Scenario: [CLOUD-SETUP-186] A cloud operator who sets up a domain that already holds a record the cloud did not create is refused before anything is saved
+  Given the account's Route53 zone holds a CNAME at "photos.example.com" or "*.photos.example.com" that the cloud did not create
+  When the cloud operator runs "starkeep cloud domain set photos.example.com", or clicks "Set up" for it in the Custom Domain section
+  Then the command, or the section, names the record and says to remove it first
+  And nothing is saved, no update runs, and the command exits with status 1
+```
+
+- **Notes:** the update itself still refuses such a record before it requests a certificate (CLOUD-SETUP-096).
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:partial
+Scenario: [CLOUD-SETUP-187] A cloud operator sees the custom domain among what the cloud runs
+  Given the cloud has a custom domain
+  When the cloud operator runs "starkeep cloud status"
+  Then the output has a "CUSTOM DOMAIN" line with the domain and its state, and names "starkeep cloud domain" when the domain awaits a step
+```
+
+- **Coverage:** `packages/cli/__tests__/cloud-domain.test.ts` › "starkeep cloud status (CLOUD-SETUP-187) names the domain and the step it awaits" (unit, local) checks the line's words. No test runs `starkeep cloud status` with a domain.
 
 ## Tearing down
 

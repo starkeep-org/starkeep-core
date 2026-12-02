@@ -15,7 +15,7 @@ Tell members before the upgrade, so the extra sign-in does not surprise them.
 
 ### 1. Update the bootstrap stack
 
-The release adds a permission to the bootstrap stack. With AWS credentials in your terminal, run:
+The release adds permissions to the bootstrap stack. With AWS credentials in your terminal, run:
 
 ```sh
 starkeep update --all
@@ -35,27 +35,29 @@ starkeep update --all --bootstrap
 
 The platform update requests a new certificate that covers the domain and every name under it, such as `*.cloud.example.com`. The update waits for the certificate, which usually takes a few minutes. The update then writes an A alias record for `*.cloud.example.com` and moves every app whose address you never chose to its own address.
 
-If the zone already holds a record at `*.cloud.example.com` that the cloud did not create, the update leaves the record alone and every app stays on the shared address. Admin's Custom Domain section names the record. To give apps their own addresses, remove the record and run the cloud data server install again:
+If the zone already holds a record at `*.cloud.example.com` that the cloud did not create, the update leaves the record alone and every app stays on the shared address. `starkeep cloud domain` and Admin's Custom Domain section name the record. To give apps their own addresses, remove the record, then run:
 
 ```sh
-starkeep setup --cloud --domain cloud.example.com
+starkeep cloud domain apply
 ```
+
+Admin's Custom Domain section offers "Update cloud" for the same step.
 
 ### 4. A domain hosted at another DNS provider
 
 The cloud needs a second update, and one new record at your DNS provider.
 
-1. Add a CNAME record from `*.cloud.example.com` to the cloud's cloudfront.net name. Admin's Custom Domain section shows the record. The existing validation record covers the new certificate too, so you add no second validation record.
-2. The platform update in step 2 requests the new certificate. ACM issues it within minutes, because the validation record is already in place. Admin's Custom Domain section shows the certificate's state under "Check now".
-3. Once the certificate is issued, run the cloud data server install again. `starkeep update` skips the install when the cloud already runs this release, so use:
+1. Add a CNAME record from `*.cloud.example.com` to the cloud's cloudfront.net name. `starkeep cloud domain` and Admin's Custom Domain section show the record. The existing validation record covers the new certificate too, so you add no second validation record.
+2. The platform update in step 2 requests the new certificate. ACM issues it within minutes, because the validation record is already in place. `starkeep cloud domain` shows the certificate's state, and so does Admin's "Check now".
+3. Once the certificate is issued, run:
 
    ```sh
-   starkeep setup --cloud --domain cloud.example.com
+   starkeep cloud domain apply
    ```
 
-   The install attaches the new certificate and moves every app whose address you never chose to its own address.
+   The command updates the cloud, which attaches the new certificate and moves every app whose address you never chose to its own address. Until the certificate is issued, the command says what it waits for and changes nothing. Admin's Custom Domain section offers "Update cloud" for the same step.
 
-Until the CNAME record points at the cloud, every app stays on the shared address.
+Until the CNAME record points at the cloud, every app stays on the shared address. Once it does, `starkeep cloud domain apply` moves the apps.
 
 ## Choosing an app's address
 
