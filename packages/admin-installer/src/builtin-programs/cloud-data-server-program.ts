@@ -192,7 +192,18 @@ export interface CloudDataServerProgramContext {
 }
 
 export type CloudDataServerCustomDomain = (
-  | { name: string; mode: "route53"; hostedZoneId: string }
+  | {
+      name: string;
+      mode: "route53";
+      hostedZoneId: string;
+      /**
+       * False when `*.<name>` already holds a record the stack did not create
+       * on a domain that went live before own addresses (CLOUD-SETUP-177): the
+       * distribution then claims no wildcard alias, the stack writes no
+       * wildcard record, and every app stays on the shared address.
+       */
+      wildcard?: boolean;
+    }
   | {
       name: string;
       mode: "external";
@@ -1356,7 +1367,9 @@ export function buildCloudDataServerProgram(
     // the functions learn the domain only then.
     const attached = ctx.customDomain?.detached ? undefined : ctx.customDomain;
     const ownAddressDomain =
-      attached && (attached.mode === "route53" || attached.wildcard) ? attached.name : "";
+      attached && (attached.mode === "route53" ? attached.wildcard !== false : attached.wildcard)
+        ? attached.name
+        : "";
     const edgeOpts = { ownAddressDomain };
 
     // The own-address map: `app:<appId>` → the app's own host. Each app's
@@ -1544,6 +1557,23 @@ export function buildCloudDataServerProgram(
       },
     );
 
+    // Pages refuse to show inside another site's frame (ACCESS-247). Each own
+    // address is its own site, so a sibling app's page cannot lay its content
+    // over a signed-in app and steer a click. `override: false` keeps a
+    // stricter header the origin sends itself, such as the consent pages'
+    // DENY. Only the frame header: a policy that also set nosniff or HSTS
+    // would change how every app's responses load.
+    const frameOptionsPolicy = new aws.cloudfront.ResponseHeadersPolicy(
+      `${ctx.stackPrefix}-frame-options`,
+      {
+        name: `${ctx.stackPrefix}-frame-options`,
+        comment: "Pages show only inside frames from their own address",
+        securityHeadersConfig: {
+          frameOptions: { frameOption: "SAMEORIGIN", override: false },
+        },
+      },
+    );
+
     const filesOriginId = "shared-files-s3";
     // Each web app's /_immutable/ and /_static/ build output. The bootstrap
     // stack owns this bucket and its policy, which admits CloudFront on those
@@ -1679,6 +1709,7 @@ export function buildCloudDataServerProgram(
           cachedMethods: ["GET", "HEAD"],
           cachePolicyId: cachingOptimizedId,
           compress: true,
+          responseHeadersPolicyId: frameOptionsPolicy.id,
           functionAssociations: [{ eventType: "viewer-request", functionArn: appAssetHost.arn }],
         },
         {
@@ -1695,6 +1726,7 @@ export function buildCloudDataServerProgram(
           cachedMethods: ["GET", "HEAD"],
           cachePolicyId: cachingOptimizedId,
           compress: true,
+          responseHeadersPolicyId: frameOptionsPolicy.id,
           functionAssociations: [{ eventType: "viewer-request", functionArn: appAssetHost.arn }],
         },
         {
@@ -1745,6 +1777,7 @@ export function buildCloudDataServerProgram(
           cachedMethods: ["GET", "HEAD"],
           cachePolicyId: publicSharesCachePolicy.id,
           compress: true,
+          responseHeadersPolicyId: frameOptionsPolicy.id,
           functionAssociations: [{ eventType: "viewer-request", functionArn: mainAddressOnly.arn }],
         },
       ],
@@ -1762,6 +1795,7 @@ export function buildCloudDataServerProgram(
         // Default behavior only. Never on the immutable-asset behaviors,
         // which forward no cookies — the function would see every request as
         // signed out — and must keep their cache. They run app-asset-host.
+        responseHeadersPolicyId: frameOptionsPolicy.id,
         functionAssociations: [{ eventType: "viewer-request", functionArn: signedOutRedirect.arn }],
       },
       restrictions: {
@@ -1799,19 +1833,22 @@ export function buildCloudDataServerProgram(
         ],
       });
       // The wildcard name, which apps' own addresses resolve through
-      // (CLOUD-SETUP-095, CLOUD-SETUP-175). The same preflight covers it.
-      new aws.route53.Record(`${ctx.stackPrefix}-custom-domain-wildcard-a`, {
-        zoneId,
-        name: `*.${customDomain.name}`,
-        type: "A",
-        aliases: [
-          {
-            name: distribution.domainName,
-            zoneId: distribution.hostedZoneId,
-            evaluateTargetHealth: false,
-          },
-        ],
-      });
+      // (CLOUD-SETUP-095, CLOUD-SETUP-175). The same preflight covers it. A
+      // record someone else made there keeps it out (CLOUD-SETUP-177).
+      if (ownAddressDomain) {
+        new aws.route53.Record(`${ctx.stackPrefix}-custom-domain-wildcard-a`, {
+          zoneId,
+          name: `*.${customDomain.name}`,
+          type: "A",
+          aliases: [
+            {
+              name: distribution.domainName,
+              zoneId: distribution.hostedZoneId,
+              evaluateTargetHealth: false,
+            },
+          ],
+        });
+      }
     }
 
     // The canonical host: the custom domain once it is attached and DNS sends

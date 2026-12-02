@@ -70,6 +70,13 @@ export interface CustomDomainStatus {
    * replacement issues.
    */
   wildcard?: boolean;
+  /**
+   * The record at `*.<name>` that the stack did not create, such as
+   * "CNAME *.photos.example.com (other.example.net)", on a Route53 domain that
+   * went live before own addresses. The update then leaves the record alone
+   * and every app on the shared address (CLOUD-SETUP-177).
+   */
+  wildcardRecord?: string;
 }
 
 /**
@@ -265,6 +272,11 @@ export function planCustomDomain(opts: {
   pointsAtDistribution: boolean;
   /** The certificate on the distribution before this run, from certificateOnDistribution. */
   held?: KeptCertificate;
+  /**
+   * A record someone else made at `*.<name>` on a Route53 domain that was
+   * already active, which keeps the wildcard name out (CLOUD-SETUP-177).
+   */
+  wildcardRecord?: string;
 }): CustomDomainPlan {
   const { name, zone, certificate, held } = opts;
   const keep = (status?: CustomDomainPlan["status"]): CustomDomainPlan => {
@@ -305,10 +317,23 @@ export function planCustomDomain(opts: {
 
   if (!name) return keep();
   if (zone) {
+    const wildcardRecord = opts.wildcardRecord;
     return {
-      program: { name, mode: "route53", hostedZoneId: zone.id },
+      program: {
+        name,
+        mode: "route53",
+        hostedZoneId: zone.id,
+        ...(wildcardRecord ? { wildcard: false } : {}),
+      },
       canonical: true,
-      status: { name, mode: "route53", status: "active", hostedZoneId: zone.id, wildcard: true },
+      status: {
+        name,
+        mode: "route53",
+        status: "active",
+        hostedZoneId: zone.id,
+        wildcard: !wildcardRecord,
+        ...(wildcardRecord ? { wildcardRecord } : {}),
+      },
     };
   }
   if (!certificate) throw new Error(`No certificate for external-mode domain ${name}.`);
@@ -460,6 +485,7 @@ export function customDomainInstallInput(config: {
   attemptedCustomDomain?: string;
   heldCertificate?: KeptCertificate;
   activeExternalDomain?: string;
+  activeRoute53Domain?: string;
   cloudfrontDomain?: string;
 } {
   const status = config.customDomainStatus;
@@ -474,6 +500,8 @@ export function customDomainInstallInput(config: {
       status.aliasTarget === config.cloudfrontDomain
         ? status.name
         : undefined,
+    activeRoute53Domain:
+      status?.mode === "route53" && status.status === "active" ? status.name : undefined,
     cloudfrontDomain: config.cloudfrontDomain,
   };
 }
