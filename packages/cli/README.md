@@ -59,7 +59,7 @@ With no flags, `setup` installs the workspace, starts the data server and Drive,
 
 - `--cloud` deploys a new cloud. The command creates the bootstrap stack, signs the first admin in, deploys the cloud data server and Drive, and signs this computer in to sync. Each phase checks first whether it is done, so a second run resumes after a failure.
 - `--prefix <prefix>` sets the stack prefix, which is `starkeep` by default.
-- `--domain <domain>` attaches a custom domain to the cloud.
+- `--domain <domain>` attaches a custom domain to the cloud. `starkeep cloud domain` handles every later step.
 - `--apps <ids>` installs the listed apps in the cloud at the end, such as `--apps photos,example-app`.
 - `--join <address>` records an existing cloud's address and signs this computer in to sync.
 - `--yes` answers yes to every question. A run without a terminal needs `--yes`, or `--no-link` for setup on this computer only. A cloud setup or a join still needs a person to sign in, in the browser.
@@ -171,7 +171,20 @@ The update pulls each repository with `git pull --ff-only`. The platform goes fi
 
 #### `cloud status`
 
-`starkeep cloud status` compares the cloud with this checkout. The command shows the bootstrap stack against this checkout's template, the commit that the cloud data server and each cloud app came from, and whether a redeploy would add or remove commits.
+`starkeep cloud status` compares the cloud with this checkout. The command shows the bootstrap stack against this checkout's template, the commit that the cloud data server and each cloud app came from, whether a redeploy would add or remove commits, and the custom domain with the step it awaits.
+
+#### `cloud domain`
+
+The `cloud domain` commands manage the cloud's custom domain, as Admin's Custom Domain section does. They show the same words before a change, and they refuse the same domains.
+
+| Command                              | What it does                                                                                                                                                                              |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `starkeep cloud domain`              | Shows the domain, where its DNS lives, its state, the records to add at your DNS provider, and a live check of the certificate and DNS. The last line names the next command.             |
+| `starkeep cloud domain set <domain>` | Shows the records the update adds or the steps at your DNS provider, asks, then saves the domain and updates the cloud. A change from another domain removes that one in the same update. |
+| `starkeep cloud domain apply`        | Updates the cloud for the step the domain awaits, such as attaching a domain hosted elsewhere. Exits with status 1 while the domain still waits on its records.                           |
+| `starkeep cloud domain remove`       | Shows which links stop working and which records go, asks, then clears the domain and updates the cloud.                                                                                  |
+
+Each update deploys this checkout's cloud data server, and the question before it says so when the cloud runs other code. `--yes` approves without asking.
 
 #### `cloud bootstrap-update`
 

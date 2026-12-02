@@ -16,11 +16,13 @@
  * resources; the preconditions and postconditions below are two of them.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { get as httpsGet } from "node:https";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import {
   CliFailure,
@@ -152,6 +154,43 @@ async function fetchEventually(
     await new Promise((r) => setTimeout(r, 10_000));
   }
   throw new Error(`${url} never answered as expected: ${String(last)}`);
+}
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+
+/**
+ * Run the `starkeep` CLI against the test stack's state directory, as the
+ * admin whose session the suite saved there. The terminal's AWS credentials
+ * stay out: every command here runs in the admin lane. No command here runs
+ * an install, which would take the stack's ephemeral flag away.
+ */
+function runStarkeep(
+  dataDir: string,
+  args: string[],
+): Promise<{ code: number; output: string; result: Record<string, any> | null }> {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("AWS_")),
+  ) as NodeJS.ProcessEnv;
+  console.log(`\n[custom-domain] starkeep ${args.join(" ")}`);
+  return new Promise((done, fail) => {
+    const chunks: Buffer[] = [];
+    const child = spawn(process.execPath, [join(REPO_ROOT, "scripts", "starkeep.mjs"), ...args], {
+      cwd: REPO_ROOT,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...env, STARKEEP_DIR: dataDir },
+    });
+    child.stdout.on("data", (c: Buffer) => chunks.push(c));
+    child.stderr.on("data", (c: Buffer) => chunks.push(c));
+    child.on("error", fail);
+    child.on("close", (code) => {
+      const output = Buffer.concat(chunks).toString("utf-8");
+      const last = output
+        .split("\n")
+        .filter((l) => l.startsWith('{"type":"result"'))
+        .at(-1);
+      done({ code: code ?? 1, output, result: last ? JSON.parse(last) : null });
+    });
+  });
 }
 
 /** Good answers in a row before an address move counts as reaching the edge. */
@@ -368,6 +407,53 @@ const EDGE_STEADY = 10;
       };
       expect(signing.domain).toBe(FIRST);
       expect(signing.hosts).toEqual([FIRST, config.cloudfrontDomain]);
+    });
+
+    it("shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179)", async () => {
+      // Public DNS may take a moment to answer for the new records.
+      let last: Awaited<ReturnType<typeof runStarkeep>> | undefined;
+      for (let attempt = 0; attempt < 12; attempt++) {
+        last = await runStarkeep(paths.dataDir, ["cloud", "domain", "--json"]);
+        const check = last.result?.data?.check;
+        if (check?.pointsAtDistribution && check?.wildcardPointsAtDistribution) break;
+        await new Promise((r) => setTimeout(r, 10_000));
+      }
+      expect(last!.code, last!.output).toBe(0);
+      expect(last!.result).toMatchObject({
+        ok: true,
+        data: {
+          domain: FIRST,
+          status: { name: FIRST, mode: "route53", status: "active", wildcard: true },
+          check: { pointsAtDistribution: true, wildcardPointsAtDistribution: true },
+          ownAddresses: true,
+          records: [],
+        },
+      });
+    });
+
+    it("refuses through the CLI a domain that holds a record the stack did not write, before saving it (CLOUD-SETUP-186)", async () => {
+      const foreign = {
+        Name: `${SECOND}.`,
+        Type: "A" as const,
+        TTL: 60,
+        ResourceRecords: [{ Value: FOREIGN_ADDRESS }],
+      };
+      await writer.create(foreign);
+      try {
+        // No --yes: a sign-in without the record read would stop at the
+        // question with status 3, never at an install.
+        const { code, output } = await runStarkeep(paths.dataDir, [
+          "cloud",
+          "domain",
+          "set",
+          SECOND,
+        ]);
+        expect(output).toContain(`A ${SECOND} (${FOREIGN_ADDRESS})`);
+        expect(code, output).toBe(1);
+        expect((readConfig(paths) as Config).customDomain).toBe(FIRST);
+      } finally {
+        await writer.delete(foreign);
+      }
     });
 
     it("installs Drive and the probe app in the cloud", async () => {
