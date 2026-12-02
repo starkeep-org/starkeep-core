@@ -1152,10 +1152,11 @@ export interface SyncResult {
    * False is not an error — it means work remains, and the next call picks it
    * up.
    *
-   * Unless the sync ran with `downloadFiles: false`, it covers files as well as rows, so it is the wrong signal for a caller
-   * that needs only the rows: those have all arrived once a round reports
-   * `hasMore: false`, often long before the files finish. Uploads do not count
-   * at all. They run in {@link SyncEngine.uploader}, beside the loop.
+   * Unless the sync ran with `downloadFiles: false`, it covers files as well
+   * as rows, so it is the wrong signal for a caller that needs only the rows:
+   * those have all arrived once a round reports `hasMore: false`, often long
+   * before the files finish. Uploads do not count at all. They run in
+   * {@link SyncEngine.uploader}, beside the loop.
    *
    * The "nothing was left behind" half is load-bearing: a round whose download
    * failed, or whose shipment the peer discarded, drains both scans, so on the
