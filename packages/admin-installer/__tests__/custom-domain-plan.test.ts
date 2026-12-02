@@ -60,6 +60,34 @@ describe("planCustomDomain", () => {
     });
   });
 
+  it("takes Route53 mode without the wildcard name while someone else's record holds it (CLOUD-SETUP-177)", () => {
+    const record = "CNAME *.aaron.starkeep.app (other.example.net)";
+    expect(
+      planCustomDomain({
+        name: "aaron.starkeep.app",
+        zone: { id: "ZONE1", name: "starkeep.app" },
+        pointsAtDistribution: false,
+        wildcardRecord: record,
+      }),
+    ).toEqual({
+      program: {
+        name: "aaron.starkeep.app",
+        mode: "route53",
+        hostedZoneId: "ZONE1",
+        wildcard: false,
+      },
+      canonical: true,
+      status: {
+        name: "aaron.starkeep.app",
+        mode: "route53",
+        status: "active",
+        hostedZoneId: "ZONE1",
+        wildcard: false,
+        wildcardRecord: record,
+      },
+    });
+  });
+
   it("attaches nothing while the external certificate awaits validation", () => {
     expect(
       planCustomDomain({
@@ -163,6 +191,15 @@ describe("ownAddressDomain", () => {
     ).toBeUndefined();
     expect(
       ownAddressDomain({ ...base, mode: "external", status: "awaiting-dns", wildcard: true }),
+    ).toBeUndefined();
+    expect(
+      ownAddressDomain({
+        ...base,
+        mode: "route53",
+        status: "active",
+        wildcard: false,
+        wildcardRecord: "CNAME *.photos.example.com (other.example.net)",
+      }),
     ).toBeUndefined();
     // A status written before own addresses carries no wildcard field.
     expect(ownAddressDomain({ ...base, mode: "route53", status: "active" })).toBeUndefined();

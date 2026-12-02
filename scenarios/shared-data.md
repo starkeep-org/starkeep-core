@@ -1242,7 +1242,7 @@ Scenario: [SHARED-214] An app's page on the app's own address loads a record's f
 ```
 
 - **Coverage:** `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts` › "GET /files/{key}/presign — the sync download path signs on the main address for a request from an app's own address" (unit). No test loads the bytes from a page on an own address.
-- **Notes:** An own address answers no `/shared/` path (CLOUD-RUN-078 in [cloud-runtime.md](cloud-runtime.md)). [app-lifecycle.md](app-lifecycle.md) owns the choice of address.
+- **Notes:** A signed file link opens on the cloud's main address only (CLOUD-RUN-080 in [cloud-runtime.md](cloud-runtime.md)). [app-lifecycle.md](app-lifecycle.md) owns the choice of address.
 
 ```gherkin
 @local @cloud

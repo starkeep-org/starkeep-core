@@ -1815,7 +1815,7 @@ Scenario: [CLOUD-SETUP-103] A cloud operator sees an active external domain's CN
   Given a domain hosted elsewhere is the cloud's address
   When the cloud operator opens the Custom Domain section
   Then the section says "The cloud answers on <domain>."
-  And the section shows the CNAME record and says "A reinstall of the cloud changes the value."
+  And the section shows the CNAME records for "<domain>" and "*.<domain>", and says "A reinstall of the cloud changes the value."
   And the section offers "Check now" and "Remove"
 ```
 
@@ -1828,7 +1828,8 @@ Scenario: [CLOUD-SETUP-103] A cloud operator sees an active external domain's CN
 @intent:confirmed @coverage:partial
 Scenario: [CLOUD-SETUP-104] A member signs in, stays signed in, and signs out on both the custom domain and the cloudfront.net address
   Given the member's deployment answers on the custom domain "photos.example.com" and on its cloudfront.net address
-  When the member opens a cloud app on the custom domain, or on the cloudfront.net address
+  And a cloud app answers on the shared address
+  When the member opens the app on the custom domain, or on the cloudfront.net address
   Then the app's sign-in page opens on the same host
   And the sign-in finishes on the host where it began
   And the member stays signed in on that host after the session refreshes, and signs out there
@@ -1881,7 +1882,7 @@ Scenario: [CLOUD-SETUP-106] An app developer gets signed file links on the custo
 @cloud
 @intent:confirmed @coverage:partial
 Scenario: [CLOUD-SETUP-107] A cloud operator sets up, changes, or removes a custom domain without breaking the cloudfront.net address
-  Given links and sign-in sessions exist on the cloud's cloudfront.net address
+  Given links and sign-in sessions for apps on the shared address exist on the cloud's cloudfront.net address
   When the cloud operator sets up, changes, or removes a custom domain
   Then sign-in and links on the cloudfront.net address keep working throughout, with no redirect
 ```
@@ -1893,13 +1894,13 @@ Scenario: [CLOUD-SETUP-107] A cloud operator sets up, changes, or removes a cust
 @cloud
 @intent:confirmed
 Scenario: [CLOUD-SETUP-145] A member keeps using links and sign-in on the cloudfront.net address while the custom domain changes
-  Given the member holds links and a sign-in on the cloud's cloudfront.net address
+  Given the member holds links and a sign-in for an app on the shared address, on the cloud's cloudfront.net address
   And the cloud's custom domain gets set up, changed, or removed
   When the member opens one of those links, or signs in on the cloudfront.net address, before, during, or after the change
   Then the link opens and the sign-in works on the cloudfront.net address, with no redirect
 ```
 
-- **Notes:** Split from CLOUD-SETUP-107 in the point-of-view pass.
+- **Notes:** Split from CLOUD-SETUP-107 in the point-of-view pass. ACCESS-246 in [users-and-access.md](users-and-access.md) covers an app on its own address, whose pages the cloudfront.net address forwards there.
 
 ```gherkin
 @cloud
@@ -1913,6 +1914,23 @@ Scenario: [CLOUD-SETUP-175] A cloud operator whose Route53 domain went live befo
 ```
 
 - **Coverage:** `packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts` › "Route53 mode requests the certificate in us-east-1, the only region CloudFront takes" and "points A alias records for the domain and its wildcard name at the distribution, and writes no AAAA" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "attaches the first name: certificate issued, one A alias, canonical" (tier-3 AWS, cloud) checks the wildcard record and certificate on a fresh attach, but the suite has not run. No test drives an update of a deployment that predates own addresses.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:partial
+Scenario: [CLOUD-SETUP-177] A cloud operator whose Route53 zone already holds a record at the wildcard name finds the update finished with apps on the shared address
+  Given "photos.example.com" became the cloud's address through the account's Route53 zone before apps could have own addresses
+  And the zone holds a record at "*.photos.example.com" that the cloud did not create
+  When the cloud operator updates the platform
+  Then the update finishes, and the record at "*.photos.example.com" is unchanged
+  And members keep reaching the cloud on "photos.example.com", and every app answers on "photos.example.com/apps/<app id>/"
+  And the Custom Domain section names the record and says apps use the shared address until it is removed
+  When the cloud operator removes the record and updates the platform again
+  Then apps whose address follows the default answer on their own addresses
+```
+
+- **Coverage:** `packages/admin-installer/__tests__/custom-domain-plan.test.ts` › "planCustomDomain takes Route53 mode without the wildcard name while someone else's record holds it (CLOUD-SETUP-177)" (unit); `packages/admin-installer/__tests__/custom-domain-config.test.ts` › "customDomainInstallInput names an active Route53 domain, whose update keeps someone else's wildcard record (CLOUD-SETUP-177)" (unit); `packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts` › "Route53 mode while someone else's record holds the wildcard name (CLOUD-SETUP-177)" (unit); `packages/admin-installer/__tests__/own-address-sync.test.ts` › "the effective address names the record that keeps the wildcard name out (CLOUD-SETUP-177)" (unit); `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Route53 mode while someone else's record holds the wildcard name (CLOUD-SETUP-177) names the record and says apps use the shared address until it goes" (unit, local). No test runs the update against a real zone.
+- **Notes:** A new domain setup still stops at such a record (CLOUD-SETUP-096).
 
 ```gherkin
 @cloud

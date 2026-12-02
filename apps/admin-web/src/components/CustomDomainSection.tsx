@@ -462,6 +462,15 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
         <p className="text-sm">
           The cloud answers on <span className="font-mono">{domain}</span>.
         </p>
+        {status?.mode === "route53" && status.wildcardRecord && (
+          // CLOUD-SETUP-177: a record someone else made keeps the wildcard
+          // name, and with it every app's own address, out.
+          <p className="text-sm text-muted-foreground" role="status">
+            Apps use the shared address, because the zone already has{" "}
+            <span className="font-mono">{status.wildcardRecord}</span>. Remove it and update the
+            cloud to give apps their own addresses.
+          </p>
+        )}
         {status?.mode === "external" && (
           <>
             <p className="text-sm text-muted-foreground">
@@ -626,9 +635,13 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
               </>
             ) : status?.mode === "route53" ? (
               <p>
-                The cloud update deletes the A records at {domain} and *.{domain} from the domain's
-                Route53 zone in this AWS account. The CNAME record at _&lt;code&gt;.{domain} stays,
-                so the certificate keeps renewing. The update changes no other record.
+                The cloud update deletes{" "}
+                {status.wildcardRecord
+                  ? `the A record at ${domain}`
+                  : `the A records at ${domain} and *.${domain}`}{" "}
+                from the domain's Route53 zone in this AWS account. The CNAME record at
+                _&lt;code&gt;.{domain} stays, so the certificate keeps renewing. The update changes
+                no other record.
               </p>
             ) : (
               <>

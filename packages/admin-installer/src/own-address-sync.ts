@@ -75,6 +75,14 @@ export async function servableOwnAddress(
 ): Promise<ServableOwnAddress> {
   const status = deployment.customDomainStatus;
   const domain = ownAddressDomain(status);
+  if (status?.status === "active" && status.wildcardRecord) {
+    // CLOUD-SETUP-177: someone else's record holds the wildcard name.
+    return {
+      refusal:
+        `Route53 already has ${status.wildcardRecord}, which the cloud did not create. ` +
+        "Remove it and update the cloud to give apps their own addresses.",
+    };
+  }
   if (!domain || !status) {
     return {
       refusal:

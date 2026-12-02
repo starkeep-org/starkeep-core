@@ -882,12 +882,15 @@ Scenario: [ACCESS-235] A member who opens an app with its own address at the clo
 
 ```gherkin
 @cloud
-@intent:unclear
+@intent:confirmed @coverage:partial
 Scenario: [ACCESS-246] A member who opens an app with its own address at the cloud's cloudfront.net address lands on the app's own address
   Given the cloud answers on the custom domain "cloud.example.com" and on its cloudfront.net address, and "dice" has its own address
   When a member opens the cloud's cloudfront.net address followed by "/apps/dice/scores?week=3"
   Then the browser lands on "https://dice.cloud.example.com/apps/dice/scores?week=3"
 ```
+
+- **Coverage:** `packages/admin-installer/__tests__/edge-router.test.ts` › "forwards a navigation on the cloudfront.net name as well (ACCESS-246)" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "an app on its own address forwards a navigation on the cloudfront.net name to the app's own address (ACCESS-246)" (tier-3 AWS, cloud) has not run.
+- **Notes:** CLOUD-SETUP-104, CLOUD-SETUP-107 and CLOUD-SETUP-145 in [cloud-setup.md](cloud-setup.md) cover apps on the shared address.
 
 ```gherkin
 @cloud
@@ -985,6 +988,20 @@ Scenario: [ACCESS-239] A member's session on an app's own address ignores a cook
 ```
 
 - **Coverage:** `packages/app-client/__tests__/auth-session.test.ts` › "an app on its own address ignores a plain sk_token on the app's own address, as another app's page could plant it" and "acts as the member, not the planter, when both a planted and a real cookie arrive" (unit); `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts` › "on an app's own address (STA-95) refuses a plain sk_token, which another app's page could plant on the parent domain" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "an app on its own address ignores a plain sk_token on the own address, as a planted cookie would be (ACCESS-239)" (tier-3 AWS, cloud) has not run. The browser's refusal of a planted `__Host-` cookie comes from the spike, not from a test.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:partial
+Scenario: [ACCESS-247] An app developer's page cannot show another app's pages inside a frame
+  Given "dice" has its own address, and a member is signed in to "dice"
+  And an app developer's app runs on its own address or on the cloud's shared address
+  When the app developer's page loads a "dice" page inside a frame
+  Then the browser shows nothing of "dice" in the frame
+  And "dice" opens as usual when the member visits it directly
+```
+
+- **Coverage:** `packages/admin-installer/__tests__/cloudfront-distribution.test.ts` › "the frame header (ACCESS-247) tells browsers to show a page only inside a frame from its own address, and keeps a stricter header the origin sends" and "sets it on every behavior that can answer a page, and not on the signed file bytes" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "an app on its own address tells the browser to show the app's pages in no frame from another address (ACCESS-247)" (tier-3 AWS, cloud) checks the header through real CloudFront, but has not run. No test frames a page in a real browser.
+- **Notes:** A page may still frame pages from its own address. An app that sends its own frame header keeps it.
 
 ### Guarding an app's own routes (app developer)
 
@@ -1943,9 +1960,9 @@ Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no 
 ```gherkin
 @cloud
 @intent:confirmed
-Scenario: [ACCESS-244] A member's offline copy stops syncing when a cloud operator disables the member, signs the member out of all devices, or removes the member
+Scenario: [ACCESS-244] A member's offline copy stops syncing when a cloud operator disables the member or signs the member out of all devices
   Given a member uses an offline-ready app in a browser
-  When a cloud operator chooses "Disable" or "Sign out all devices" for the member, or removes the member from the deployment
+  When a cloud operator chooses "Disable" or "Sign out all devices" for the member
   Then within fifteen minutes the browser's copy receives no more data from the cloud and sends no changes to it
   And the app asks the member to sign in again at its next sync
 ```
