@@ -2121,13 +2121,16 @@ Scenario: [CLOUD-SETUP-180] A cloud operator sets up a domain from the terminal 
 
 ```gherkin
 @cloud
-@intent:unclear
+@intent:confirmed @coverage:full
 Scenario: [CLOUD-SETUP-181] A cloud operator's script that sets up a domain hosted elsewhere learns that the domain awaits records at the DNS provider
   Given the DNS of "photos.example.org" lives at another provider
   When the cloud operator runs "starkeep cloud domain set photos.example.org --yes --json" and the first update finishes
   Then the command prints the records to add at the DNS provider and names "starkeep cloud domain apply" as the next step
   And the command exits with status 0, and its result names the state "pending-validation"
 ```
+
+- **Coverage:** `packages/cli/__tests__/cloud-domain.test.ts` › "starkeep cloud domain set (CLOUD-SETUP-180) lists the terminal's steps for a domain hosted elsewhere, and exits 0 with the records once the first update is done (CLOUD-SETUP-181)" (unit, local).
+- **Notes:** option 1, decided by the maintainer on 2026-12-02. The result's `nextCommand` names the next command for a script.
 
 ```gherkin
 @local
@@ -2180,7 +2183,7 @@ Scenario: [CLOUD-SETUP-184] A cloud operator removes the domain from the termina
 
 ```gherkin
 @cloud
-@intent:unclear
+@intent:confirmed @coverage:full
 Scenario: [CLOUD-SETUP-185] A cloud operator whose checkout differs from the cloud's cloud data server is told that the domain update deploys this checkout too
   Given this checkout holds commits the cloud's cloud data server does not run
   When the cloud operator runs "starkeep cloud domain set", "apply", or "remove"
@@ -2189,9 +2192,12 @@ Scenario: [CLOUD-SETUP-185] A cloud operator whose checkout differs from the clo
   And a cloud that runs commits this checkout lacks is refused before anything is saved, as "starkeep update --platform" refuses it
 ```
 
+- **Coverage:** `packages/cli/__tests__/cloud-domain.test.ts` › "says the update deploys this checkout too…" and "refuses a cloud that runs commits this checkout lacks, before anything is saved (CLOUD-SETUP-185)" (unit, local).
+- **Notes:** option 1, decided by the maintainer on 2026-12-02. Drive keeps its version until the next "starkeep update --platform".
+
 ```gherkin
 @cloud
-@intent:unclear
+@intent:confirmed @coverage:partial
 Scenario: [CLOUD-SETUP-186] A cloud operator who sets up a domain that already holds a record the cloud did not create is refused before anything is saved
   Given the account's Route53 zone holds a CNAME at "photos.example.com" or "*.photos.example.com" that the cloud did not create
   When the cloud operator runs "starkeep cloud domain set photos.example.com", or clicks "Set up" for it in the Custom Domain section
@@ -2199,7 +2205,8 @@ Scenario: [CLOUD-SETUP-186] A cloud operator who sets up a domain that already h
   And nothing is saved, no update runs, and the command exits with status 1
 ```
 
-- **Notes:** the update itself still refuses such a record before it requests a certificate (CLOUD-SETUP-096).
+- **Coverage:** `packages/cli/__tests__/cloud-domain.test.ts` › "refuses a record in the zone that the cloud did not create, before anything is saved (CLOUD-SETUP-186)" (unit, local); `apps/admin-web/__tests__/custom-domain-route.test.ts` › "POST /zone refuses a record in the zone that the cloud did not create, before anything is saved (CLOUD-SETUP-186)" (unit, local); `packages/admin-installer/__tests__/custom-domain-check.test.ts` › "setUpBlockers (CLOUD-SETUP-186)" (unit); `e2e-aws-custom-domain/src/custom-domain.test.ts` › "refuses through the CLI a domain that holds a record the stack did not write, before saving it (CLOUD-SETUP-186)" (tier-3 AWS, cloud). No test checks the message in the section.
+- **Notes:** option 1, decided by the maintainer on 2026-12-02: the admin-app role reads the zone's records. Before the bootstrap update that grants the read, the commands skip the check and say so. The update itself still refuses such a record before it requests a certificate (CLOUD-SETUP-096).
 
 ```gherkin
 @cloud
