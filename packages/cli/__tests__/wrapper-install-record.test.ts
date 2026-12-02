@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { NO_TERMINAL } from "./no-terminal";
 
 const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const scratch = mkdtempSync(join(tmpdir(), "cli-wrapper-record-"));
@@ -129,9 +130,7 @@ function runWrapper(c: { root: string; bin: string; dataDir: string }, ...args: 
       PNPM_LOG: join(c.root, "pnpm.log"),
     },
     encoding: "utf8",
-    // Its own session, so the CLI cannot open the terminal this suite runs in
-    // through /dev/tty and wait there for an answer.
-    detached: true,
+    ...NO_TERMINAL,
   });
 }
 

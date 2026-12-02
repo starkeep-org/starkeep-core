@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { NO_TERMINAL } from "../no-terminal";
 
 const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const SCRIPT = join(CHECKOUT, "scripts", "install.sh");
@@ -75,9 +76,7 @@ function installWithEnv(env: NodeJS.ProcessEnv, ...args: string[]) {
     env: { ...process.env, HOME: scratch, ...env },
     encoding: "utf8",
     timeout: 120_000,
-    // Its own session, so the CLI cannot open the terminal this suite runs in
-    // through /dev/tty and wait there for an answer.
-    detached: true,
+    ...NO_TERMINAL,
   });
 }
 
