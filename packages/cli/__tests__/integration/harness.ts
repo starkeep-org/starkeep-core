@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inject } from "vitest";
+import { NO_TERMINAL } from "../no-terminal";
 import { PORT_BANDS } from "./global-setup";
 
 export const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -68,9 +69,7 @@ export function starkeep(args: string[], options: { cwd?: string } = {}): Run {
     env: process.env,
     encoding: "utf8",
     timeout: 300_000,
-    // Its own session, so the CLI cannot open the terminal this suite runs in
-    // through /dev/tty and wait there for an answer.
-    detached: true,
+    ...NO_TERMINAL,
   });
   return { code: result.status ?? -1, out: result.stdout, err: result.stderr };
 }
