@@ -374,6 +374,26 @@ const EDGE_STEADY = 10;
       // On the shared address, which the sessions below sign in on. The
       // app's own address comes in step 5 (APP-LIFE-291's --shared-address).
       await runInstallCli("cli-install-app", [probeApp.appId, "--shared-address"], paths, session);
+      // On a kept stack the probe app may already be installed and following
+      // the default, so the domain attach above moved it to its own address.
+      // The reinstall writes `shared` back; wait until every edge server reads
+      // it, on both names, before the sessions below sign in there.
+      for (const host of [FIRST, config.cloudfrontDomain!]) {
+        await fetchEventually(
+          `https://${host}/apps/${probeApp.appId}/`,
+          {
+            redirect: "manual",
+            headers: {
+              "sec-fetch-site": "none",
+              "sec-fetch-mode": "navigate",
+              "sec-fetch-dest": "document",
+            },
+          },
+          (r) => r.status !== 301,
+          60,
+          EDGE_STEADY,
+        );
+      }
     });
 
     // ---- 4. Sessions on both hosts ------------------------------------------
