@@ -364,3 +364,30 @@ describe("external mode on a certificate that predates own addresses", () => {
     expect(String(router.inputs.code)).toContain('var DOMAIN = "";');
   });
 });
+
+describe("Route53 mode while someone else's record holds the wildcard name (CLOUD-SETUP-177)", () => {
+  let r: Run;
+  beforeAll(async () => {
+    r = await run({
+      name: "aaron.starkeep.app",
+      mode: "route53",
+      hostedZoneId: "ZONE1",
+      wildcard: false,
+    });
+  });
+
+  it("keeps the domain live with its own A alias, and claims no wildcard alias", () => {
+    expect(r.distribution.inputs.aliases).toEqual(["aaron.starkeep.app"]);
+    const aliases = ofType(r, "route53/record:Record").filter((x) => x.inputs.aliases);
+    expect(aliases.map((a) => [a.inputs.type, a.inputs.name])).toEqual([
+      ["A", "aaron.starkeep.app"],
+    ]);
+    expect(r.outputs.publicBaseUrl).toBe("https://aaron.starkeep.app");
+  });
+
+  it("gives the edge no own-address domain, so every app stays on the shared address", () => {
+    expect(r.outputs.ownAddressDomain).toBe("");
+    const router = r.created.find((c) => c.name === "signed-out-redirect")!;
+    expect(String(router.inputs.code)).toContain('var DOMAIN = "";');
+  });
+});
