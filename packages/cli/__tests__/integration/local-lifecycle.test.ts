@@ -37,6 +37,9 @@ function starkeep(...args: string[]): { code: number; out: string; err: string }
     env,
     encoding: "utf8",
     timeout: 300_000,
+    // Its own session, so the CLI cannot open the terminal this suite runs in
+    // through /dev/tty and wait there for an answer.
+    detached: true,
   });
   return { code: result.status ?? -1, out: result.stdout, err: result.stderr };
 }

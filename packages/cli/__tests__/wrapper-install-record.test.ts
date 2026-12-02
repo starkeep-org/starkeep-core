@@ -129,6 +129,9 @@ function runWrapper(c: { root: string; bin: string; dataDir: string }, ...args: 
       PNPM_LOG: join(c.root, "pnpm.log"),
     },
     encoding: "utf8",
+    // Its own session, so the CLI cannot open the terminal this suite runs in
+    // through /dev/tty and wait there for an answer.
+    detached: true,
   });
 }
 
