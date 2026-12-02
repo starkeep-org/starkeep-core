@@ -155,7 +155,7 @@ describe("starkeep cloud domain (CLOUD-SETUP-179)", () => {
     expect(out).toContain(`${D} does not point at the cloud yet.`);
     expect(out).toContain(`*.${D} does not point at the cloud yet.`);
     expect(out).toContain(
-      `Waiting for the certificate to be issued and ${D} to point at the cloud. Then run \`starkeep cloud domain\` to check again.`,
+      `Waiting for the certificate to be issued and ${D} to point at the cloud. Then run \`starkeep cloud domain apply\`.`,
     );
     expect(state.runs).toEqual([]);
   });
@@ -233,17 +233,17 @@ describe("starkeep cloud domain set (CLOUD-SETUP-180)", () => {
       pointsAtDistribution: false,
       wildcardPointsAtDistribution: false,
     };
-    const { code, out, result } = await run(["cloud", "domain", "set", D, "--yes", "--json"]);
+    const { code, result } = await run(["cloud", "domain", "set", D, "--yes", "--json"]);
     expect(code).toBe(0);
     expect(result).toMatchObject({
       ok: true,
       data: { changed: true, status: { status: "pending-validation" }, next: { kind: "wait" } },
     });
     expect(result!.data.records).toHaveLength(3);
+    expect(result!.data.nextCommand).toBe("starkeep cloud domain apply");
     const text = await run(["cloud", "domain", "set", "pics.example.com", "--yes"]);
     expect(text.out).toContain("1. This command runs a cloud update that requests a certificate");
     expect(text.out).toContain("4. `starkeep cloud domain apply` runs a second cloud update");
-    void out;
   });
 
   it("refuses a record in the zone that the cloud did not create, before anything is saved (CLOUD-SETUP-186)", async () => {
@@ -278,6 +278,19 @@ describe("starkeep cloud domain set (CLOUD-SETUP-180)", () => {
       "The update also deploys this checkout's cloud data server, which differs from the one the cloud runs: behind this checkout by 1 commit(s)",
     );
     expect(state.runs).toHaveLength(1);
+  });
+
+  it("refuses a cloud that runs commits this checkout lacks, before anything is saved (CLOUD-SETUP-185)", async () => {
+    state.platform = {
+      kind: "ahead",
+      record: { commit: "abcdef12", dirty: false, branch: "feature" },
+      checkoutLacks: [{ commit: "c0ffee00", subject: "s" }],
+    };
+    const { code, err } = await run(["cloud", "domain", "set", D, "--yes"]);
+    expect(code).toBe(1);
+    expect(err).toContain("starkeep update --platform --force");
+    expect(readJson().customDomain).toBeUndefined();
+    expect(state.runs).toEqual([]);
   });
 
   it("changes from an active domain in one update, showing the removal's words first", async () => {
