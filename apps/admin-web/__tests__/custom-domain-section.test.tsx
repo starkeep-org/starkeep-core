@@ -44,6 +44,7 @@ let checkResult: {
   certificateStatus?: string;
   pointsAtDistribution: boolean;
   wildcardPointsAtDistribution?: boolean;
+  wildcardCertificateStatus?: string;
 };
 /** The account zone /zone reports for the domain, or null for external DNS. */
 let zone: string | null;
@@ -187,6 +188,77 @@ describe("Route53 mode while someone else's record holds the wildcard name (CLOU
   });
 });
 
+describe("an active domain whose apps wait only on an update (CLOUD-SETUP-178)", () => {
+  it("offers Update cloud while someone else's record held the wildcard name, and runs the install", async () => {
+    config = {
+      customDomain: DOMAIN,
+      customDomainStatus: {
+        name: DOMAIN,
+        mode: "route53",
+        status: "active",
+        aliasTarget: CLOUDFRONT,
+        wildcard: false,
+        wildcardRecord: `CNAME *.${DOMAIN} (other.example.net)`,
+      },
+    };
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "Update cloud" }));
+    expect(runInstallStream).toHaveBeenCalledTimes(1);
+    expect(requests.filter((r) => r.method === "PUT")).toEqual([]);
+  });
+
+  it("offers no Update cloud for a Route53 domain that awaits nothing", async () => {
+    config = {
+      customDomain: DOMAIN,
+      customDomainStatus: {
+        name: DOMAIN,
+        mode: "route53",
+        status: "active",
+        aliasTarget: CLOUDFRONT,
+        wildcard: true,
+      },
+    };
+    await open();
+    expect(screen.queryByRole("button", { name: "Update cloud" })).toBeNull();
+  });
+
+  const old = () => ({ ...external("active"), wildcard: false });
+
+  it("says the certificate for the wildcard name is issued, and offers Update cloud", async () => {
+    config = { customDomain: DOMAIN, customDomainStatus: old() };
+    checkResult = {
+      certificateStatus: "ISSUED",
+      pointsAtDistribution: true,
+      wildcardPointsAtDistribution: true,
+      wildcardCertificateStatus: "ISSUED",
+    };
+    await open();
+    expect(screen.queryByRole("button", { name: "Update cloud" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Check now" }));
+    expect((await screen.findByRole("status")).textContent).toContain(
+      `The certificate for *.${DOMAIN} is issued.`,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Update cloud" }));
+    expect(runInstallStream).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the certificate for the wildcard name is not issued yet, and offers no update", async () => {
+    config = { customDomain: DOMAIN, customDomainStatus: old() };
+    checkResult = {
+      certificateStatus: "ISSUED",
+      pointsAtDistribution: true,
+      wildcardPointsAtDistribution: true,
+      wildcardCertificateStatus: "PENDING_VALIDATION",
+    };
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "Check now" }));
+    expect((await screen.findByRole("status")).textContent).toContain(
+      `The certificate for *.${DOMAIN} is not issued yet (PENDING_VALIDATION).`,
+    );
+    expect(screen.queryByRole("button", { name: "Update cloud" })).toBeNull();
+  });
+});
+
 describe("external mode, awaiting DNS", () => {
   beforeEach(() => {
     config = { customDomain: DOMAIN, customDomainStatus: external("awaiting-dns") };
@@ -211,7 +283,10 @@ describe("external mode, awaiting DNS", () => {
 
 describe("external mode, active, before the wildcard name points at the cloud (CLOUD-SETUP-176)", () => {
   beforeEach(() => {
-    config = { customDomain: DOMAIN, customDomainStatus: external("active") };
+    config = {
+      customDomain: DOMAIN,
+      customDomainStatus: { ...external("active"), wildcard: true },
+    };
   });
 
   it("shows the wildcard CNAME and says apps get their own addresses once it points at the cloud", async () => {

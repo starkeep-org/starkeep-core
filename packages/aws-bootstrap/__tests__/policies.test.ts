@@ -333,6 +333,19 @@ describe("admin-app policy", () => {
     );
     expect(cfnString(cognito.Resource as CfnValue)).toBe("UserPool.Arn");
   });
+
+  // A custom domain's "Set up" refuses a record the cloud did not create
+  // before it saves anything (CLOUD-SETUP-186), which takes a read of the
+  // zone's records. The admin-app role writes no DNS record itself.
+  it("can read the account's Route53 zones and records, and write none", () => {
+    expect(byId(statements, "AdminAppReadHostedZones").Action).toEqual([
+      "route53:ListHostedZones",
+      "route53:GetHostedZone",
+      "route53:ListResourceRecordSets",
+    ]);
+    const route53 = actionsOf(statements).filter((a) => a.startsWith("route53:"));
+    expect(route53.every((a) => /^route53:(List|Get)/.test(a))).toBe(true);
+  });
 });
 
 describe("managed-policy size (AWS 6144-char ceiling)", () => {
