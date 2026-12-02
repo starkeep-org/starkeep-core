@@ -60,15 +60,17 @@ export function commandHelp(command: Command): string {
 }
 
 /**
- * The command the first words name: a two-word command such as `cloud
- * status` first, then a one-word one.
+ * The command the first words name, the longest name first: a three-word
+ * command such as `cloud domain set`, then a two-word one such as `cloud
+ * status`, then a one-word one.
  */
 function findCommand(words: string[]): { command: Command } | undefined {
-  const [first, second] = words;
-  if (!first) return undefined;
-  const two = second ? COMMANDS.find((c) => c.name === `${first} ${second}`) : undefined;
-  const command = two ?? COMMANDS.find((c) => c.name === first);
-  return command ? { command } : undefined;
+  for (let n = Math.min(words.length, 3); n >= 1; n--) {
+    const name = words.slice(0, n).join(" ");
+    const command = COMMANDS.find((c) => c.name === name);
+    if (command) return { command };
+  }
+  return undefined;
 }
 
 /** The commands of a group such as `cloud`, or null when no group has the name. */
