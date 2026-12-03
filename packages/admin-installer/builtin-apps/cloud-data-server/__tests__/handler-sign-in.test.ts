@@ -526,6 +526,7 @@ describe("through the broker's handler", () => {
     process.env.STACK_PREFIX = "teststack";
     process.env.CLOUDFRONT_SIGNING_PARAM = "/teststack/app-creds/cloudfront-signing";
     process.env.HMAC_CACHE_TTL_MS = "0";
+    process.env.STARKEEP_ORIGIN_SECRET = "o".repeat(40);
   });
 
   beforeEach(() => {
@@ -640,6 +641,7 @@ describe("through the broker's handler", () => {
       __setDelegationSigningKeyForTests(SIGNING_KEY);
       expect(
         await redirectUriFor({
+          "x-starkeep-origin": process.env.STARKEEP_ORIGIN_SECRET!,
           "x-starkeep-viewer-host": "photos.photos.example.com",
           "x-starkeep-host-mode": "own",
         }),
@@ -650,6 +652,20 @@ describe("through the broker's handler", () => {
 
 describe("ownAddressOfRequest", () => {
   const cfg = { domain: "example.com" };
+  const SECRET = "o".repeat(40);
+  /** What CloudFront adds to every request it forwards. */
+  const viaEdge = { "x-starkeep-origin": SECRET };
+
+  beforeAll(() => {
+    process.env.STARKEEP_ORIGIN_SECRET = SECRET;
+  });
+
+  it("is null for a request that skipped CloudFront, whatever its own mark", async () => {
+    const { ownAddressOfRequest } = await import("../src/api-handler.js");
+    const own = { "x-starkeep-viewer-host": "photos.example.com", "x-starkeep-host-mode": "own" };
+    expect(ownAddressOfRequest(own, cfg)).toBeNull();
+    expect(ownAddressOfRequest({ ...own, "x-starkeep-origin": "w".repeat(40) }, cfg)).toBeNull();
+  });
 
   it("is null without the edge's own mark, whatever the host", async () => {
     const { ownAddressOfRequest } = await import("../src/api-handler.js");
@@ -666,7 +682,11 @@ describe("ownAddressOfRequest", () => {
     const { ownAddressOfRequest } = await import("../src/api-handler.js");
     expect(
       ownAddressOfRequest(
-        { "x-starkeep-viewer-host": "Photos.Example.com", "x-starkeep-host-mode": "own" },
+        {
+          ...viaEdge,
+          "x-starkeep-viewer-host": "Photos.Example.com",
+          "x-starkeep-host-mode": "own",
+        },
         cfg,
       ),
     ).toEqual({ appId: "photos", host: "photos.example.com" });
@@ -682,7 +702,10 @@ describe("ownAddressOfRequest", () => {
       "",
     ]) {
       expect(
-        ownAddressOfRequest({ "x-starkeep-viewer-host": host, "x-starkeep-host-mode": "own" }, cfg),
+        ownAddressOfRequest(
+          { ...viaEdge, "x-starkeep-viewer-host": host, "x-starkeep-host-mode": "own" },
+          cfg,
+        ),
         host,
       ).toBe("unknown");
     }
