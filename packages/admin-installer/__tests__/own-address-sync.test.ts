@@ -3,9 +3,11 @@
  * that says so (STA-95, PR 5). The store here is an in-memory map; the edge
  * reads the same values in edge-router.test.ts.
  */
+import { Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
 import {
   effectiveOwnAddress,
+  keyValueStore,
   forgetAppAddress,
   syncAllAddresses,
   writeAppAddress,
@@ -187,5 +189,102 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
     });
     expect(moves).toEqual([]);
     expect(writes).toEqual([]);
+  });
+});
+
+/** The request the store's client hands its handler, signed. */
+interface HttpRequest {
+  method: string;
+  hostname: string;
+  path: string;
+  headers: Record<string, string>;
+}
+
+describe("the store's client (SigV4A)", () => {
+  const ARN = "arn:aws:cloudfront::123456789012:key-value-store/0123abcd";
+  const CREDS = {
+    accessKeyId: "AKIDEXAMPLE",
+    secretAccessKey: "secret",
+    sessionToken: "session-token",
+    expiration: new Date(Date.now() + 3_600_000),
+  };
+
+  /** A handler that answers each request from `answer` and keeps what it was sent. */
+  function handler(
+    answer: (req: HttpRequest) => {
+      status: number;
+      headers?: Record<string, string>;
+      body?: object;
+    },
+  ) {
+    const sent: HttpRequest[] = [];
+    return {
+      sent,
+      requestHandler: {
+        async handle(req: HttpRequest) {
+          sent.push(req);
+          const a = answer(req);
+          return {
+            response: {
+              statusCode: a.status,
+              headers: { "content-type": "application/json", ...a.headers },
+              body: Readable.from([Buffer.from(JSON.stringify(a.body ?? {}))]),
+            },
+          };
+        },
+      },
+    };
+  }
+
+  it("signs every call with SigV4A for every region, the store's service and the session token", async () => {
+    const h = handler((req) =>
+      req.method === "GET"
+        ? {
+            status: 200,
+            headers: { etag: "e1" },
+            body: { KvsARN: ARN, Created: 0, ItemCount: 0, TotalSizeInBytes: 0 },
+          }
+        : { status: 200, headers: { etag: "e2" }, body: { ItemCount: 1, TotalSizeInBytes: 1 } },
+    );
+    await keyValueStore(ARN, CREDS, h.requestHandler).put("app:dice", "shared");
+    expect(h.sent).toHaveLength(2);
+    for (const req of h.sent) {
+      expect(req.hostname).toBe("123456789012.cloudfront-kvs.global.api.aws");
+      expect(req.headers["authorization"]).toMatch(
+        /^AWS4-ECDSA-P256-SHA256 Credential=AKIDEXAMPLE\/\d{8}\/cloudfront-keyvaluestore\/aws4_request, SignedHeaders=[^,]*host[^,]*x-amz-region-set[^,]*x-amz-security-token[^,]*, Signature=[0-9a-f]+$/,
+      );
+      expect(req.headers["x-amz-region-set"]).toBe("*");
+      expect(req.headers["x-amz-security-token"]).toBe("session-token");
+    }
+    expect(h.sent[1]!.method).toBe("PUT");
+    expect(h.sent[1]!.headers["if-match"]).toBe("e1");
+  });
+
+  it("reads the ETag again and writes once more when another write replaced it", async () => {
+    let describes = 0;
+    let puts = 0;
+    const h = handler((req) => {
+      if (req.method === "GET") {
+        describes++;
+        return {
+          status: 200,
+          headers: { etag: `e${describes}` },
+          body: { KvsARN: ARN, Created: 0, ItemCount: 0, TotalSizeInBytes: 0 },
+        };
+      }
+      puts++;
+      return puts === 1
+        ? {
+            status: 409,
+            headers: { "x-amzn-errortype": "ConflictException" },
+            body: { Message: "stale" },
+          }
+        : { status: 200, headers: { etag: "e9" }, body: { ItemCount: 1, TotalSizeInBytes: 1 } };
+    });
+    await keyValueStore(ARN, CREDS, h.requestHandler).put("app:dice", "dice.cloud.example.com");
+    expect(h.sent.filter((r) => r.method === "PUT").map((r) => r.headers["if-match"])).toEqual([
+      "e1",
+      "e2",
+    ]);
   });
 });
