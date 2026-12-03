@@ -159,7 +159,10 @@ export interface WasmSqliteDriverOptions {
    * opens: a page's main thread has no synchronous persistent storage.
    */
   readonly pool?: WasmSahPoolUtil;
-  /** Compiled statements kept per connection. Defaults to {@link STATEMENT_CACHE_SIZE}. */
+  /**
+   * Compiled statements kept per connection, at least 1. Defaults to
+   * {@link STATEMENT_CACHE_SIZE}.
+   */
   readonly statementCacheSize?: number;
 }
 
@@ -173,6 +176,10 @@ export function createWasmSqliteDriver(
 ): SqliteDriver & { readonly stats: WasmDriverStats } {
   const stats: WasmDriverStats = { prepares: 0, cacheHits: 0, evictions: 0 };
   const cacheSize = options.statementCacheSize ?? STATEMENT_CACHE_SIZE;
+  // A cache of no statements would finalize each statement as it compiles it.
+  if (!(cacheSize >= 1)) {
+    throw new RangeError(`statementCacheSize must be at least 1, got ${cacheSize}`);
+  }
   const open = new WeakMap<RawDatabase, { db: WasmDatabase; finalizeAll(): void }>();
   return {
     stats,
