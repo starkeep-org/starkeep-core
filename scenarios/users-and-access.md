@@ -1962,8 +1962,9 @@ Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no 
 @intent:confirmed
 Scenario: [ACCESS-244] A member's offline copy stops syncing when a cloud operator disables the member or signs the member out of all devices
   Given a member uses an offline-ready app in a browser
-  When a cloud operator chooses "Disable" or "Sign out all devices" for the member
-  Then within fifteen minutes the browser's copy receives no more data from the cloud and sends no changes to it
+  And a cloud operator chose "Disable" or "Sign out all devices" for the member
+  When the member keeps using the app in the browser
+  Then within fifteen minutes the member gets no more data from the cloud in the app, and the member's changes there no longer reach the cloud
   And the app asks the member to sign in again at its next sync
 ```
 
