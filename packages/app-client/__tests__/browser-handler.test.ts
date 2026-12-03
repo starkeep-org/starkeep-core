@@ -150,3 +150,99 @@ describe("the row API from the replica", () => {
     }
   });
 });
+
+describe("the shared-record routes from the replica", () => {
+  const access = {
+    fileAccess: [{ types: ["image/jpeg"], access: "readwrite" as const, metadataWrite: true }],
+    labelKeys: [{ key: "faces" }],
+  };
+
+  async function withRecord(withAccess: boolean) {
+    const { createDataRecord, createHLCClock } = await import("@starkeep/protocol-primitives");
+    const n = await createBrowserNode({
+      driver: nodeSqliteDriver,
+      path: ":memory:",
+      appId: "dice",
+      declaration: declaration as never,
+      userId: "user-1",
+      ...(withAccess ? { access } : {}),
+    });
+    // A record as Drive's channel delivers it: a row, its bytes elided.
+    const record = createDataRecord(
+      {
+        type: "image/jpeg",
+        originAppId: "photos",
+        contentHash: "h1",
+        objectStorageKey: "shared/image/aa/h1",
+        sizeBytes: 10,
+        originalFilename: "a.jpg",
+      },
+      createHLCClock({ nodeId: "cloud" }),
+    );
+    await n.adapter.put(record);
+    return { n, id: record.id };
+  }
+
+  it("reads and writes records, metadata and labels under the app's declared access", async () => {
+    const { n, id } = await withRecord(true);
+    const ask = (method: string, path: string, body?: unknown, search = "") =>
+      answerFromReplica(n.view, req(method, path, body, search), n.shared);
+
+    const list = await ask("GET", "data/records", undefined, "include=labels");
+    expect(list?.status).toBe(200);
+    expect((list?.body as { records: unknown[] }).records).toMatchObject([
+      { id, availability: { state: "absent" }, path: null, labels: [] },
+    ]);
+    expect(await ask("GET", `data/records/${id}`)).toMatchObject({
+      status: 200,
+      body: { record: { id } },
+    });
+    expect(
+      await ask("POST", `data/records/${id}/metadata`, {
+        typeId: "image/jpeg",
+        metadata: { width: 640 },
+      }),
+    ).toEqual({ status: 200, body: { ok: true } });
+    expect(await ask("GET", `data/records/${id}/metadata/image`)).toMatchObject({
+      status: 200,
+      body: { metadata: { width: 640 } },
+    });
+    expect(
+      await ask("POST", "data/labels", { labels: [{ recordId: id, key: "faces", value: "Ann" }] }),
+    ).toEqual({ status: 200, body: { written: 1 } });
+    expect(
+      await ask("POST", "data/labels/values", {
+        labels: [{ recordId: id, key: "faces", values: ["Bo"] }],
+      }),
+    ).toEqual({ status: 200, body: { replaced: 1 } });
+    const where = encodeURIComponent(JSON.stringify({ app_id: "dice", key: "faces" }));
+    const labels = await ask("GET", "data/labels", undefined, `where=${where}`);
+    expect((labels?.body as { rows: Array<{ value: string }> }).rows.map((r) => r.value)).toEqual([
+      "Bo",
+    ]);
+    expect(
+      await ask("POST", "data/labels/retract", { labels: [{ recordId: id, key: "faces" }] }),
+    ).toEqual({ status: 200, body: { retracted: 1 } });
+    expect(await ask("DELETE", `data/records/${id}`)).toEqual({
+      status: 200,
+      body: { deleted: true, ids: [id] },
+    });
+    expect((await ask("GET", `data/records/${id}`))?.status).toBe(404);
+    expect(await ask("GET", `data/records/${id}/file-url`)).toBeNull();
+    await n.close();
+  });
+
+  it("answers a malformed body as the caller's error", async () => {
+    const { n } = await withRecord(true);
+    const bad = { method: "POST", path: "data/labels", search: "", body: "{" };
+    expect((await answerFromReplica(n.view, bad, n.shared))?.status).toBe(400);
+    await n.close();
+  });
+
+  it("leaves the shared-record routes to the network when the app declares no access", async () => {
+    const { n } = await withRecord(false);
+    expect(n.shared).toBeNull();
+    expect(await answerFromReplica(n.view, req("GET", "data/records"), n.shared)).toBeNull();
+    await n.close();
+  });
+});
