@@ -45,8 +45,14 @@ export type OfflineStatus =
   | "offline-ready"
   /** Every call goes to the data proxy: no copy on this browser. */
   | "online-only"
-  /** The member's session ended; the copy stops syncing until a sign-in. */
-  | "signed-out";
+  /** The member's session ended; rounds fail until the member signs in again. */
+  | "signed-out"
+  /**
+   * The cloud refused the copy's waiting changes, as it refuses a change the
+   * app's access forbids. The changes stay in the copy and each round offers
+   * them again; signing in again changes nothing.
+   */
+  | "refused";
 
 export interface OpenOfflineDataOptions {
   appId: string;
@@ -96,6 +102,7 @@ type Relay =
   | { kind: "request"; id: string; request: OfflineRequest }
   | { kind: "answer"; id: string; answer: OfflineAnswer | null }
   | { kind: "pending"; pending: number }
+  | { kind: "status"; status: OfflineStatus }
   | { kind: "wrote" }
   | { kind: "visible" }
   | { kind: "sign-out"; id: string; discardPending: boolean }
@@ -198,6 +205,8 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   const setStatus = (next: OfflineStatus) => {
     if (next !== status) {
       status = next;
+      // Every tab shows what the leader's rounds learn.
+      if (leader) channel.postMessage({ kind: "status", status } satisfies Relay);
       changed();
     }
   };
@@ -233,7 +242,8 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     await refreshAccess();
     const event = await ask({ type: "sync", id: nextId++ });
     const outcome = event.type === "synced" ? event.outcome : "failed";
-    if (outcome === "signed-out") setStatus("signed-out");
+    if (outcome === "complete" || outcome === "partial") setStatus("offline-ready");
+    else if (outcome === "signed-out" || outcome === "refused") setStatus(outcome);
     return outcome;
   }
 
@@ -294,7 +304,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       if (answer && request.method !== "GET" && answer.status < 300) soon();
       return answer;
     }
-    if (status !== "offline-ready") return null;
+    // A follower relays while a leader holds the copy, whatever its rounds
+    // last learned.
+    if (status === "online-only") return null;
     const id = crypto.randomUUID();
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
@@ -320,7 +332,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     } else if (msg.kind === "pending") {
       setPending(msg.pending);
       // A follower that hears the leader knows the copy is open.
-      if (!leader) setStatus("offline-ready");
+      if (!leader && status === "online-only") setStatus("offline-ready");
+    } else if (msg.kind === "status" && !leader) {
+      setStatus(msg.status);
     } else if (msg.kind === "visible") {
       lastVisible = Date.now();
     } else if (msg.kind === "sign-out" && leader) {
@@ -394,7 +408,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     async signOut(opts = {}) {
       const discardPending = opts.discardPending === true;
       if (leader) return wipe(discardPending);
-      if (status !== "offline-ready") return { wiped: true, pending: 0 };
+      if (status === "online-only") return { wiped: true, pending: 0 };
       const id = crypto.randomUUID();
       return new Promise((resolve) => {
         signOuts.set(id, resolve);

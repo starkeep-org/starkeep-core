@@ -56,8 +56,13 @@ export type WorkerEvent =
   | { type: "wiped"; id: number; wiped: boolean; pending: number }
   | { type: "pending"; pending: number };
 
-/** How a round ended. */
-export type SyncOutcome = "complete" | "partial" | "offline" | "signed-out" | "failed";
+/**
+ * How a round ended. `signed-out`: the cloud no longer knows the member's
+ * session (401). `refused`: the cloud knows the member and refused the copy's
+ * changes (403), as it refuses a push that the app's access forbids; signing
+ * in again changes nothing.
+ */
+export type SyncOutcome = "complete" | "partial" | "offline" | "signed-out" | "refused" | "failed";
 
 const PENDING_KEY = "pending_writes";
 
@@ -135,7 +140,8 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
 
 function outcomeOf(err: unknown): SyncOutcome {
   const message = err instanceof Error ? err.message : String(err);
-  if (/ (401|403) /.test(message)) return "signed-out";
+  if (/ 401 /.test(message)) return "signed-out";
+  if (/ 403 /.test(message)) return "refused";
   if (err instanceof TypeError || /Failed to fetch|NetworkError|Load failed/i.test(message)) {
     return "offline";
   }

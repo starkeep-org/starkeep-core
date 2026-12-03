@@ -22,6 +22,8 @@ export default async function setup() {
   /** The app's installed access, as the probe answers it; null for none. */
   let access: unknown = DICE_INSTALLED_ACCESS;
   let proxied = 0;
+  /** Whether Drive's channel refuses a push that carries a label, as the cloud refuses a forbidden one. */
+  let refuseLabels = false;
   // Chosen by vitest.browser.config.ts, whose dev server proxies to it.
   const port = Number(process.env.STARKEEP_BROWSER_CLOUD_PORT);
   server = createServer((req, res) => {
@@ -54,6 +56,15 @@ export default async function setup() {
       req.on("end", () => {
         access = (JSON.parse(body) as { access: unknown }).access;
         json(200, { access });
+      });
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/refuse-labels" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        refuseLabels = (JSON.parse(body) as { refuse: boolean }).refuse;
+        json(200, { refuseLabels });
       });
       return;
     }
@@ -114,20 +125,43 @@ export default async function setup() {
     if (url.pathname.endsWith("/sync/exchange") && !signedIn) {
       return json(401, { error: "Not authenticated" });
     }
-    const upstream = httpRequest(
-      {
-        host: target.hostname,
-        port: target.port,
-        path: req.url,
-        method: req.method,
-        headers: req.headers,
-      },
-      (up) => {
-        res.writeHead(up.statusCode ?? 502, up.headers);
-        up.pipe(res);
-      },
-    );
-    req.pipe(upstream);
+    const forward = (body: Buffer | null) => {
+      const upstream = httpRequest(
+        {
+          host: target.hostname,
+          port: target.port,
+          path: req.url,
+          method: req.method,
+          headers: req.headers,
+        },
+        (up) => {
+          res.writeHead(up.statusCode ?? 502, up.headers);
+          up.pipe(res);
+        },
+      );
+      if (body) upstream.end(body);
+      else req.pipe(upstream);
+    };
+    // The cloud refuses a browser key's whole push on Drive's channel when one
+    // row breaks the app's grants, with a 403 (`mobilePushRefusal`).
+    if (
+      refuseLabels &&
+      url.pathname.endsWith("/sync/exchange") &&
+      req.headers["x-starkeep-sync-channel"] === "starkeep-drive"
+    ) {
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", () => {
+        const body = Buffer.concat(chunks);
+        const pushed = JSON.parse(body.toString("utf8")) as { labels?: unknown[] };
+        if ((pushed.labels ?? []).length > 0) {
+          return json(403, { error: "A pushed label is on a key the app did not declare" });
+        }
+        forward(body);
+      });
+      return;
+    }
+    forward(null);
   });
   await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
   return async () => {
