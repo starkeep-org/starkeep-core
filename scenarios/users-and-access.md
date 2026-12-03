@@ -904,6 +904,40 @@ Scenario: [ACCESS-236] A member signs in to an app on its own address and return
 ```gherkin
 @cloud
 @intent:confirmed @coverage:partial
+Scenario Outline: [ACCESS-249] A member who follows a sign-in link that this browser did not start is not signed in on the app's own address
+  Given "dice" and "notes" each have their own address, and a member holds no session for either
+  When the member opens <link> on <address>
+  Then the member is not signed in there, and sees that the sign-in does not match the one this browser started
+  And the link signs nobody in afterwards
+
+  Examples:
+    | link                                                  | address               |
+    | the hand-off link from another person's "dice" sign-in | "dice"'s own address  |
+    | the hand-off link from the member's own "dice" sign-in | "notes"'s own address |
+```
+
+- **Coverage:** `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts` › "on an app's own address" › "refuses a code from another browser's sign-in, and spends it (ACCESS-249)" and "refuses a code on another app's host (ACCESS-249)" (unit, cloud, with stand-ins for the edge's own-address marking and the hand-off table). No test drives the refusal through the edge or a real browser.
+- **Notes:** The member's own sign-in link stays tied to the browser that started it, so a person who sends a member a hand-off link cannot sign the member in as that person.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:partial
+Scenario Outline: [ACCESS-250] A member whose sign-in on an app's own address took too long is asked to start again
+  Given "dice" has its own address, and a member started signing in to "dice" there
+  When <delay>
+  Then the member is not signed in, and sees that the sign-in expired and should start again
+
+  Examples:
+    | delay                                                                                    |
+    | the member finishes on the managed login page more than ten minutes after starting       |
+    | the browser reaches "dice"'s own address more than a minute after the managed login page |
+```
+
+- **Coverage:** `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts` › "on an app's own address" › "refuses an expired state (ACCESS-250)" and "refuses a code after its 60 seconds (ACCESS-250)" (unit, cloud, with stand-ins for the clock, the edge's own-address marking and the hand-off table). No test drives the refusal through the edge or a real browser.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:partial
 Scenario: [ACCESS-237] An app developer's page script gets nothing from another app's own address with the member's session
   Given "dice" and an app developer's app each have their own address, and a member is signed in to both
   When the app developer's page script sends a request to "dice"'s own address, with the browser's cookies, for "dice"'s data

@@ -379,7 +379,7 @@ describe("on an app's own address", () => {
     expect(tokenRequests).toEqual([]);
   });
 
-  it("refuses an expired state", async () => {
+  it("refuses an expired state (ACCESS-250)", async () => {
     const t0 = Date.now();
     deps.now = () => t0;
     const start = await on(PHOTOS, () =>
@@ -387,7 +387,10 @@ describe("on an app's own address", () => {
     );
     const state = new URL(start.headers.Location!).searchParams.get("state")!;
     deps.now = () => t0 + 601_000;
-    expect((await get("/auth/callback", { code: "c", state })).statusCode).toBe(400);
+    const res = await get("/auth/callback", { code: "c", state });
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toContain("expired");
+    expect(res.body).toContain("Start it again.");
     expect(tokenRequests).toEqual([]);
   });
 
@@ -417,7 +420,7 @@ describe("on an app's own address", () => {
     ).toBe(false);
   });
 
-  it("refuses a code from another browser's sign-in, and spends it", async () => {
+  it("refuses a code from another browser's sign-in, and spends it (ACCESS-249)", async () => {
     // Another person's sign-in produced this code; this browser started its own.
     const theirs = await signInToCallback();
     const code = new URL(theirs.callback.headers.Location!).searchParams.get("code")!;
@@ -426,6 +429,7 @@ describe("on an app's own address", () => {
     );
     const res = await on(PHOTOS, () => get("/auth/complete", { code }, jar(mine)));
     expect(res.statusCode).toBe(400);
+    expect(res.body).toContain("does not match the one this browser started");
     expect(
       res.cookies!.some((c) => c.startsWith("__Host-sk_session=") && !c.includes("Max-Age=0")),
     ).toBe(false);
@@ -435,16 +439,18 @@ describe("on an app's own address", () => {
     expect(handoffs.size).toBe(0);
   });
 
-  it("refuses a code on another app's host", async () => {
+  it("refuses a code on another app's host (ACCESS-249)", async () => {
     const { callback, nonceCookie } = await signInToCallback();
     const code = new URL(callback.headers.Location!).searchParams.get("code")!;
     const res = await on({ appId: "probe", host: "probe.example.com" }, () =>
       get("/auth/complete", { code }, nonceCookie),
     );
     expect(res.statusCode).toBe(400);
+    expect(res.body).toContain("does not match the one this browser started");
     expect(
       res.cookies!.some((c) => c.startsWith("__Host-sk_session=") && !c.includes("Max-Age=0")),
     ).toBe(false);
+    expect(handoffs.size).toBe(0);
   });
 
   it("refuses /auth/complete on a main address", async () => {
@@ -453,7 +459,7 @@ describe("on an app's own address", () => {
     expect((await get("/auth/complete", { code }, nonceCookie)).statusCode).toBe(400);
   });
 
-  it("refuses a code after its 60 seconds", async () => {
+  it("refuses a code after its 60 seconds (ACCESS-250)", async () => {
     const t0 = Date.now();
     deps.now = () => t0;
     const { callback, nonceCookie } = await signInToCallback();
@@ -461,6 +467,11 @@ describe("on an app's own address", () => {
     deps.now = () => t0 + 61_000;
     const res = await on(PHOTOS, () => get("/auth/complete", { code }, nonceCookie));
     expect(res.statusCode).toBe(400);
+    expect(res.body).toContain("expired");
+    expect(res.body).toContain("Start it again.");
+    expect(
+      res.cookies!.some((c) => c.startsWith("__Host-sk_session=") && !c.includes("Max-Age=0")),
+    ).toBe(false);
   });
 
   it("sweeps handoffs that nobody completed", async () => {
