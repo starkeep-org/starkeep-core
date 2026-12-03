@@ -71,9 +71,21 @@ function servesOwnAddresses(
   return status.mode === "route53" || check?.wildcardPointsAtDistribution === true;
 }
 
+/**
+ * Whether a web app has pages under `/apps/<appId>/`. A site-only app has
+ * none and always answers on the shared address (SITES-039). A row that
+ * predates the stored manifest reads as an app with pages.
+ */
+function hasPages(app: CloudApp): boolean {
+  const ir = app.manifest?.infraRequirements as { compute?: { enabled?: unknown } } | undefined;
+  return ir?.compute?.enabled !== false;
+}
+
 /** Web apps that should answer on their own addresses but still use the shared one. */
 function appsAwaitingOwnAddress(apps: readonly CloudApp[]): number {
-  return apps.filter((a) => a.webApp && a.addressChoice !== "shared" && !a.ownAddress).length;
+  return apps.filter(
+    (a) => a.webApp && hasPages(a) && a.addressChoice !== "shared" && !a.ownAddress,
+  ).length;
 }
 
 /** Why apps use the shared address, or null when they get their own. */
