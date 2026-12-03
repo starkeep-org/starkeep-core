@@ -6,7 +6,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { nodeSqliteDriver } from "@starkeep/storage-sqlite/node";
 import { startFakeCloud, type FakeCloud } from "../../../testkit/src/index.js";
-import { answerFromReplica, createBrowserNode, type BrowserNode } from "../../src/browser/index.js";
+import { answerFromReplica } from "../../src/browser/handler.js";
+import { createBrowserNode, type BrowserNode } from "../../src/browser/node.js";
 
 const declaration = {
   tables: [
