@@ -381,6 +381,26 @@ describe("GET /data/label-keys", () => {
   });
 });
 
+describe("GET /data/access", () => {
+  it("answers the calling app's installed grants and declared label keys (STA-95)", async () => {
+    const db = annotatorDb();
+    setDbFactory(db);
+    const res = await handler(
+      signedEvent({ appId: "annotator", method: "GET", subPath: "/data/access" }),
+      context,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(bodyOf(res)).toEqual({
+      allAccess: false,
+      grants: [{ typeId: "image/jpeg", access: "read" }],
+      labelKeys: ["face-count", "faces-detected"],
+    });
+    // The caller's own keys, never another app's.
+    const q = db.calls(LABEL_KEYS_SELECT)[0]!;
+    expect(q.values).toEqual(["annotator"]);
+  });
+});
+
 describe("GET /data/records with labels", () => {
   it("hydrates labels only when include=labels is requested", async () => {
     const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "read" }])
