@@ -10,6 +10,7 @@ import { ACTION_OCCASIONAL, ACTION_OPEN } from "@/lib/action-colors";
 import {
   cloudWebLinks,
   consentDiffers,
+  hasPages,
   surfacesOf,
   type AppSurface,
   type LocalAppEntry,
@@ -101,9 +102,14 @@ export function CloudAppsSection({
 
   const listedIds = new Set((apps ?? []).map((a) => a.appId));
   const unlisted = apps === null ? [] : (registryRows ?? []).filter((r) => !listedIds.has(r.appId));
-  // The consent dialog offers the address only on a web app's first install.
+  // The consent dialog offers the address only on a web app's first install,
+  // and never for a site-only app, whose site answers on the main address
+  // (SITES-039).
   const addressSetting =
-    pendingConsent?.surface === "web" && !pendingConsent.installed && ownDomain !== null;
+    pendingConsent?.surface === "web" &&
+    !pendingConsent.installed &&
+    ownDomain !== null &&
+    hasPages(pendingConsent.entry.manifest);
 
   return (
     <div className="flex flex-col gap-3">
@@ -179,7 +185,7 @@ export function CloudAppsSection({
             // one on the shared address can move once the cloud serves own
             // addresses (APP-LIFE-292).
             const move =
-              surface !== "web" || !installed
+              surface !== "web" || !installed || !hasPages(entry.manifest)
                 ? null
                 : row?.ownAddress
                   ? ("shared" as const)

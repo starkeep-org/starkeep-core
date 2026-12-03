@@ -14,6 +14,10 @@
  *   (`edge-functions.ts`);
  * - no entry when the app has no web app.
  *
+ * A web app that is only a public site always answers on the shared address,
+ * since it has no pages and its site answers on the main address only
+ * (SITES-039).
+ *
  * The default is an own address whenever the deployment can serve one: an
  * active custom domain whose certificate covers the wildcard name, and in
  * external mode a wildcard name that points at the cloud. Otherwise it is
@@ -260,6 +264,8 @@ export async function forgetAppAddress(store: OwnAddressStore, appId: string): P
 export interface RecordedAppAddress {
   choice: AddressChoice | null;
   ownAddress: string | null;
+  /** Set when the web app is only a public site, which keeps it on the shared address (SITES-039). */
+  siteOnly?: true;
 }
 
 /** One app the platform's sync moved. */
@@ -326,7 +332,7 @@ export async function syncAllAddresses(opts: {
       reason = undefined;
       hiddenAt = undefined;
       if (!now) return undefined;
-      if (now.choice !== "shared") {
+      if (now.choice !== "shared" && !now.siteOnly) {
         const answer = await (servable ??= servableOwnAddress(appId, opts.deployment));
         if ("host" in answer) to = answer.host;
         else if (answer.unchecked) {

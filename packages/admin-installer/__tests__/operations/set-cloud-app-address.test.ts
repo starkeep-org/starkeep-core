@@ -112,6 +112,24 @@ describe("setCloudAppAddressOp", () => {
     expect(recorded).toEqual({ choice: null, ownAddress: "dice.cloud.example.com" });
   });
 
+  it("refuses an own address for a site-only app, and writes nothing (SITES-039)", async () => {
+    const { t, entries, recorded } = setup({ app: { siteOnly: true } });
+    const refused = setCloudAppAddressOp(t.ctx, { appId: "dice", address: "own" }, t.emit);
+    await expect(refused).rejects.toEqual(withCode("INVALID_INPUT"));
+    await expect(refused).rejects.toThrow(
+      "dice has only a public site, which answers on the main address.",
+    );
+    expect(entries.size).toBe(0);
+    expect(recorded).toEqual({});
+  });
+
+  it("keeps a site-only app on the shared address when it returns to the default (SITES-039)", async () => {
+    const { t, entries, recorded } = setup({ app: { siteOnly: true, addressChoice: "shared" } });
+    await setCloudAppAddressOp(t.ctx, { appId: "dice", address: "default" }, t.emit);
+    expect(entries.get("app:dice")).toBe("shared");
+    expect(recorded).toEqual({ choice: null, ownAddress: null });
+  });
+
   it("says so when the app already answers there", async () => {
     const { t } = setup({ app: { ownAddress: "dice.cloud.example.com" } });
     await setCloudAppAddressOp(t.ctx, { appId: "dice", address: "own" }, t.emit);
