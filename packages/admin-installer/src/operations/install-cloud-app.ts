@@ -119,6 +119,14 @@ async function requireOwnAddress(
     );
   }
   const host = ownAddressOf(appId, domain);
+  // An app id may take 63 characters and a domain 239, so their sum can pass
+  // the 253 that DNS allows, and no browser could reach the address.
+  if (host.length > 253) {
+    throw new OperationError(
+      "REFUSED",
+      `${appId}'s own address, ${host}, is longer than DNS allows. Install it on the shared address.`,
+    );
+  }
   if (status.mode === "external") {
     const pointsAt = ctx.overrides?.domainPointsAt ?? domainPointsAt;
     if (!(await pointsAt(host, status.aliasTarget))) {
