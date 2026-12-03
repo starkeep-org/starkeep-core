@@ -290,6 +290,28 @@ describe("the registry's surfaces", () => {
     expect(await registry.recordedAddress("dice")).toBeNull();
   });
 
+  it("marks a web app that is only a public site, in the listing and the recorded address (SITES-039)", async () => {
+    const siteOnly: AppManifest = {
+      ...photos,
+      infraRequirements: {
+        ...photos.infraRequirements,
+        compute: { ...photos.infraRequirements.compute, enabled: false },
+        publicSite: { bundleDir: "site" },
+      },
+    };
+    await registry.registerApp(siteOnly, "photos", ["web"]);
+    expect(await registry.recordedAddress("photos")).toEqual({
+      choice: null,
+      ownAddress: null,
+      siteOnly: true,
+    });
+    expect((await registry.listInstalledApps())[0]).toMatchObject({ siteOnly: true });
+    // A reinstall that adds compute gives the app pages again.
+    await registry.registerApp(photos, "photos", ["web"]);
+    expect(await registry.recordedAddress("photos")).toEqual({ choice: null, ownAddress: null });
+    expect((await registry.listInstalledApps())[0]!.siteOnly).toBeUndefined();
+  });
+
   it("clears both step ledgers for one app and keeps another app's", async () => {
     await registry.recordStep("photos", "install", "install_compute_stack", "done");
     await registry.recordStep("photos", "uninstall", "uninstall_compute_stack", "done");

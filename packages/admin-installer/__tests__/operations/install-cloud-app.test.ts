@@ -490,6 +490,40 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
     expect(installs[0]!.address).toEqual({ choice: null, ownAddress: null });
   });
 
+  describe("a site-only app (SITES-039)", () => {
+    const siteOnly = {
+      manifest: { targets: ["cloud"], infraRequirements: { publicSite: { bundleDir: "site" } } },
+    };
+
+    it("stays on the shared address by default, where its site answers", async () => {
+      const { appDir, installs, t } = setup({ ...siteOnly, config: ready });
+      const result = await install(t, appDir);
+      expect(installs[0]!.address).toEqual({ choice: null, ownAddress: null });
+      expect(result.ownAddress).toBeUndefined();
+    });
+
+    it("drops an own address the app had while it had compute", async () => {
+      const { appDir, installs, t } = setup({
+        ...siteOnly,
+        config: ready,
+        recorded: { choice: "own", ownAddress: HOST },
+      });
+      await install(t, appDir);
+      expect(installs[0]!.address).toEqual({ choice: "own", ownAddress: null });
+      expect(t.progress()).not.toContain("keeps its own-address setting");
+    });
+
+    it("refuses an own address, before anything deploys", async () => {
+      const { appDir, installs, t } = setup({ ...siteOnly, config: ready });
+      const refused = install(t, appDir, "own");
+      await expect(refused).rejects.toEqual(withCode("INVALID_INPUT"));
+      await expect(refused).rejects.toThrow(
+        "example-app has only a public site, which answers on the main address.",
+      );
+      expect(installs).toHaveLength(0);
+    });
+  });
+
   it("leaves the address alone on an install without the web app", async () => {
     const { appDir, installs, t } = setup({ config: ready });
     await install(t, appDir, undefined, []);

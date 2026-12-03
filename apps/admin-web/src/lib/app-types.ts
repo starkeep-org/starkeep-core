@@ -171,6 +171,15 @@ export type DependencyPlan =
   | { kind: "refused"; display: string; cwd: string; reason: string };
 
 /**
+ * Whether a cloud web app has pages under `/apps/<appId>/`. A site-only app
+ * has none, so it answers on the shared address (SITES-039). A registry row
+ * predating the manifest column reads as an app.
+ */
+export function hasPages(manifest: ManifestSummary | null | undefined): boolean {
+  return !manifest || manifest.infraRequirements?.compute?.enabled === true;
+}
+
+/**
  * Where a cloud web app's card links. An app with a public site and no
  * compute has no page under `/apps/`, so its card opens the site instead. An
  * app on its own address opens there (STA-95); its public site stays on the
@@ -183,8 +192,7 @@ export function cloudWebLinks(
   ownAddress?: string | null,
 ): { app: string | null; site: string | null } {
   const ir = manifest?.infraRequirements;
-  // A registry row predating the manifest column reads as an app.
-  const hasApp = !manifest || ir?.compute?.enabled === true;
+  const hasApp = hasPages(manifest);
   const appBase = ownAddress ? `https://${ownAddress}` : browserBaseUrl;
   return {
     app: hasApp && appBase ? `${appBase}/apps/${appId}/` : null,

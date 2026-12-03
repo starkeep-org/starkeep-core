@@ -67,12 +67,19 @@ export interface InstalledApp {
   addressChoice: AddressChoice | null;
   /** The own address the web app answers on, or null on the shared address. */
   ownAddress: string | null;
+  /**
+   * Set when the web app is only a public site, with no pages under
+   * `/apps/<appId>/`; such an app answers on the shared address (SITES-039).
+   */
+  siteOnly?: true;
 }
 
 /** An app's address as the registry records it (`own-address-sync.ts`). */
 export interface RecordedAddress {
   choice: AddressChoice | null;
   ownAddress: string | null;
+  /** Set when the web app is only a public site (SITES-039). */
+  siteOnly?: true;
 }
 
 export interface Registry {
@@ -189,6 +196,21 @@ export class RetainedDataTableMissingError extends Error {
 
 function addressChoiceOf(value: string | null | undefined): AddressChoice | null {
   return value === "own" || value === "shared" ? value : null;
+}
+
+/**
+ * `{ siteOnly: true }` for a row whose web app is only a public site, read
+ * from the stored manifest. A row that predates the stored manifest reads as
+ * an app with pages, as admin-web's card does.
+ */
+function siteOnlyOf(row: {
+  web_app?: boolean | null;
+  manifest?: string | AppManifest | null;
+}): { siteOnly: true } | Record<string, never> {
+  if (row.web_app !== true || !row.manifest) return {};
+  const manifest =
+    typeof row.manifest === "string" ? (JSON.parse(row.manifest) as AppManifest) : row.manifest;
+  return manifest.infraRequirements?.compute?.enabled === false ? { siteOnly: true } : {};
 }
 
 export function createDsqlRegistry(opts: RegistryOptions): Registry {
@@ -432,6 +454,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
           mobile_app: boolean | null;
           address_choice?: string | null;
           own_address?: string | null;
+          manifest?: string | null;
         }>;
         return rows.map((r) => ({
           appId: r.app_id,
@@ -444,6 +467,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
           mobileApp: r.mobile_app === true,
           addressChoice: addressChoiceOf(r.address_choice),
           ownAddress: r.own_address ?? null,
+          ...siteOnlyOf(r),
         }));
       });
     },
@@ -455,10 +479,19 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
           .selectAll()
           .where("app_id", "=", appId)
           .executeTakeFirst()) as
-          | { address_choice?: string | null; own_address?: string | null }
+          | {
+              address_choice?: string | null;
+              own_address?: string | null;
+              web_app?: boolean | null;
+              manifest?: string | null;
+            }
           | undefined;
         if (!row) return null;
-        return { choice: addressChoiceOf(row.address_choice), ownAddress: row.own_address ?? null };
+        return {
+          choice: addressChoiceOf(row.address_choice),
+          ownAddress: row.own_address ?? null,
+          ...siteOnlyOf(row),
+        };
       });
     },
 
