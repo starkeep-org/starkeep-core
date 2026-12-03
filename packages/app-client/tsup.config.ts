@@ -17,7 +17,10 @@ export default defineConfig([
     ],
     format: ["esm", "cjs"],
     dts: true,
-    clean: true,
+    // No `clean` in either configuration: tsup runs both at once, and this
+    // one's clean of `dist/` deleted the browser configuration's type
+    // declarations under `dist/browser/`. The `build` script empties `dist/`
+    // before tsup starts.
     sourcemap: true,
     platform: "node",
     // Keep the `node:` prefix. tsup strips it by default, and `node:sqlite`, which
