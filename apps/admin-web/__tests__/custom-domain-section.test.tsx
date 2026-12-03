@@ -170,6 +170,14 @@ describe("Route53 mode while someone else's record holds the wildcard name (CLOU
     expect(note.textContent).toContain("Remove it and update the cloud");
   });
 
+  // `starkeep update` skips a cloud that already runs its checkout, so the
+  // section offers the update the note asks for.
+  it("offers Update cloud, which runs the install that picks up the record's removal", async () => {
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "Update cloud" }));
+    expect(runInstallStream).toHaveBeenCalledOnce();
+  });
+
   it("deletes only the domain's own A record on Remove, and leaves the other record", async () => {
     await open();
     await userEvent.click(screen.getByRole("button", { name: "Remove" }));
