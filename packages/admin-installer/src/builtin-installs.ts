@@ -536,8 +536,9 @@ export async function installCloudDataServer(
             wildcardRecord = foreign.join(" and ");
             console.warn(
               `Route53 already has ${wildcardRecord}, which the cloud did not create. ` +
-                `Leaving it in place; apps stay on the shared address until it is removed ` +
-                `and the platform is updated again.`,
+                `Leaving it in place; apps stay on the shared address. To give them their ` +
+                `own addresses, remove it, then run \`starkeep setup --cloud --domain ` +
+                `${customDomainName}\` or press Update cloud in admin-web's Custom Domain section.`,
             );
           }
         }
