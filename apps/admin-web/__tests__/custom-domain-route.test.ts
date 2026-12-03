@@ -29,6 +29,11 @@ const dnsMock = {
 };
 vi.mock("node:dns", () => ({ promises: dnsMock }));
 
+/** A DNS error shaped like Node's: the `code` names the answer, as in `queryCname ENODATA`. */
+function dnsError(code: "ENODATA" | "ENOTFOUND"): NodeJS.ErrnoException {
+  return Object.assign(new Error(`query ${code}`), { code });
+}
+
 const findHostedZone = vi.fn();
 const setUpBlockers = vi.fn();
 vi.mock("@starkeep/admin-installer/custom-domain", async (importOriginal) => ({
@@ -189,8 +194,8 @@ describe("POST /check", () => {
   it("reads the certificate's status in us-east-1 with the operator's credentials", async () => {
     writeAdminConfig(dataDir, { stackPrefix: "sk", customDomainStatus: status });
     acm.on(DescribeCertificateCommand).resolves({ Certificate: { Status: "ISSUED" } });
-    dnsMock.resolveCname.mockRejectedValue(new Error("ENODATA"));
-    dnsMock.resolve4.mockRejectedValue(new Error("ENOTFOUND"));
+    dnsMock.resolveCname.mockRejectedValue(dnsError("ENODATA"));
+    dnsMock.resolve4.mockRejectedValue(dnsError("ENOTFOUND"));
 
     const res = await route.CHECK(jsonRequest("/api/custom-domain/check", {}));
 
@@ -241,7 +246,7 @@ describe("POST /check", () => {
       customDomainStatus: { ...status, status: "active" },
     });
     acm.on(DescribeCertificateCommand).resolves({ Certificate: { Status: "ISSUED" } });
-    dnsMock.resolveCname.mockRejectedValue(new Error("ENODATA"));
+    dnsMock.resolveCname.mockRejectedValue(dnsError("ENODATA"));
     dnsMock.resolve4.mockResolvedValue(["13.32.164.46"]);
     dnsMock.reverse.mockResolvedValue(["server-13-32-164-46.ord58.r.cloudfront.net."]);
 
