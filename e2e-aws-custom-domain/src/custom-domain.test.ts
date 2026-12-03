@@ -45,6 +45,7 @@ import {
   type AdminCredentials,
   type AdminSession,
   type Browser,
+  type Page,
   type TestStackConfig,
 } from "@starkeep/e2e-aws";
 import {
@@ -676,6 +677,55 @@ const EDGE_STEADY = 10;
         });
       }
 
+      /**
+       * One browser for ACCESS-256 and the platform's sign-out. Its managed
+       * login session carries from one step to the next, as a member's does.
+       */
+      let remembered: Awaited<ReturnType<Browser["newContext"]>> | undefined;
+      let rememberedBrowser: Browser | undefined;
+      afterAll(async () => {
+        await rememberedBrowser?.close();
+      });
+
+      /** The browser the earlier ACCESS-256 step signed in with. */
+      function rememberedContext() {
+        if (!remembered) throw new Error("the ACCESS-256 step on the shared address did not run");
+        return remembered;
+      }
+
+      /**
+       * Open the app's page on a host where the browser holds no session of
+       * the app, choose Sign in, and report what came first: the app signed
+       * in, or the managed login page asking for the email or the password.
+       */
+      async function signInAgain(
+        tab: Page,
+        appUrl: string,
+      ): Promise<"signed in" | "asked" | "neither"> {
+        await tab.goto(appUrl, { waitUntil: "load" });
+        await tab.getByRole("button", { name: "Sign in" }).click({ timeout: 30_000 });
+        const settle = (what: "signed in" | "asked", wait: Promise<void>) =>
+          wait.then(
+            () => what,
+            () => "neither" as const,
+          );
+        return await Promise.race([
+          settle(
+            "signed in",
+            tab
+              .getByRole("button", { name: probeApp.browser!.signedInControl })
+              .waitFor({ state: "visible", timeout: 120_000 }),
+          ),
+          settle(
+            "asked",
+            tab
+              .locator('input[type="password"], input[name="username"], input[type="email"]')
+              .first()
+              .waitFor({ state: "visible", timeout: 120_000 }),
+          ),
+        ]);
+      }
+
       it("moves the probe app to its own address, the default on a custom domain (APP-LIFE-288, APP-LIFE-292)", async () => {
         // Back to the default, which is the own address here. Nothing deploys.
         const output = await runInstallCli(
@@ -927,6 +977,46 @@ const EDGE_STEADY = 10;
         expect(res.status).not.toBe(301);
       });
 
+      it("signs in to the app on a second host without the password while the managed login page remembers the member (ACCESS-256, shared address)", async () => {
+        // The suite installs one app with pages. The probe app on a second
+        // host stands in for a second app: the browser holds no session of
+        // it there, and every app signs in through the same cloud-apps client.
+        const navigation = {
+          redirect: "manual" as const,
+          headers: {
+            "sec-fetch-site": "none",
+            "sec-fetch-mode": "navigate",
+            "sec-fetch-dest": "document",
+          },
+        };
+        for (const host of [FIRST, config.cloudfrontDomain!]) {
+          await fetchEventually(
+            `https://${host}${page}/`,
+            navigation,
+            (r) => r.status !== 301,
+            60,
+            EDGE_STEADY,
+          );
+        }
+        rememberedBrowser = await chromium.launch();
+        remembered = await rememberedBrowser.newContext();
+        const tab = await remembered.newPage();
+        const problems = watchPageProblems(tab);
+        await signInWithBrowser({
+          page: tab,
+          appUrl: `https://${FIRST}${page}/`,
+          email: admin.email,
+          password: admin.password,
+          signedInControl: probeApp.browser!.signedInControl,
+          problemReport: problems,
+        });
+
+        const second = config.cloudfrontDomain!;
+        expect(await signInAgain(tab, `https://${second}${page}/`), problems()).toBe("signed in");
+        expect(new URL(tab.url()).host).toBe(second);
+        await tab.close();
+      });
+
       it("puts the probe app back on the default, so a domain change moves it (APP-LIFE-295)", async () => {
         await runInstallCli("cli-set-app-address", [probeApp.appId, "default"], paths, session);
         await fetchEventually(
@@ -936,6 +1026,53 @@ const EDGE_STEADY = 10;
           60,
           EDGE_STEADY,
         );
+      });
+
+      it("signs in to the app on its own address without the password while the managed login page remembers the member (ACCESS-256, own address)", async () => {
+        const tab = await rememberedContext().newPage();
+        const problems = watchPageProblems(tab);
+        expect(await signInAgain(tab, `https://${own()}${page}/`), problems()).toBe("signed in");
+        expect(new URL(tab.url()).host).toBe(own());
+        const onOwn = (await rememberedContext().cookies())
+          .filter((c) => c.domain === own())
+          .map((c) => c.name);
+        expect(onOwn).toEqual(expect.arrayContaining(["__Host-sk_session", "__Host-sk_token"]));
+        await tab.close();
+      });
+
+      it("signs out on the own address through the managed login page's logout, and the next sign-in asks for the password (ACCESS-236, ACCESS-045)", async () => {
+        const context = rememberedContext();
+        const tab = await context.newPage();
+        const problems = watchPageProblems(tab);
+        const hops: string[] = [];
+        tab.on("request", (r) => {
+          if (r.isNavigationRequest() && r.frame() === tab.mainFrame()) hops.push(r.url());
+        });
+        await tab.goto(`https://${own()}/auth/sign-out?app=${probeApp.appId}`, {
+          waitUntil: "load",
+        });
+        await tab.waitForURL((u) => u.host === own() && u.pathname.startsWith(`${page}/`), {
+          timeout: 60_000,
+        });
+        // Through the main host, the managed login page's logout, and the
+        // main host's return, then back to the own address.
+        const hosts = hops.map((u) => `${new URL(u).host}${new URL(u).pathname}`);
+        expect(hosts, `${hops.join("\n")}${problems()}`).toEqual(
+          expect.arrayContaining([
+            `${own()}/auth/sign-out`,
+            `${FIRST}/auth/sign-out`,
+            expect.stringMatching(/\.amazoncognito\.com\/logout$/),
+            `${FIRST}/auth/signed-out`,
+          ]),
+        );
+        expect(
+          (await context.cookies()).some(
+            (c) => c.domain === own() && c.name === "__Host-sk_session",
+          ),
+        ).toBe(false);
+        // The managed login page forgot the member too.
+        expect(await signInAgain(tab, `https://${own()}${page}/`), problems()).toBe("asked");
+        await tab.close();
       });
     });
 
