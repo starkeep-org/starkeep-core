@@ -2917,6 +2917,19 @@ Scenario: [APP-LIFE-292] A cloud operator moves an installed app to its own addr
 ```gherkin
 @cloud
 @intent:confirmed @coverage:partial
+Scenario: [APP-LIFE-302] A cloud operator returns an app to the deployment's default address after choosing one
+  Given the cloud operator chose the shared address for "dice" on a cloud whose default is an own address
+  When the cloud operator runs "starkeep update dice --cloud --default-address"
+  Then "dice" follows the deployment's default again and answers on "dice"'s own address
+  And a later domain setup or removal moves "dice" with the default, as APP-LIFE-295 states
+```
+
+- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "a cloud app's return to the default address (APP-LIFE-302)" (integration, cloud) checks the run the flag starts; `packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts` › "returns an app to the default, which is its own address on a custom domain" (unit, cloud). No tier-3 test drives the flag.
+- **Notes:** the flag takes the same checks as "--own-address" when the default is an own address, so a Route53 record that hides the address refuses the move (APP-LIFE-300). Admin's cloud app menu offers no return to the default yet. "--own-address", "--shared-address" and "--default-address" exclude each other.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-300] A cloud operator cannot put an app on its own address while a Route53 record the cloud did not create holds that name
   Given the custom domain "cloud.example.com" lives in the account's Route53 zone, and the zone holds a CNAME at "dice.cloud.example.com" that the cloud did not create
   When the cloud operator installs "dice" in the cloud on its own address, or moves "dice" to its own address

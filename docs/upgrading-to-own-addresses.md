@@ -69,4 +69,4 @@ An app follows the deployment's default unless you choose its address. To keep a
 starkeep update <app> --cloud --shared-address
 ```
 
-`--own-address` gives the app its own address again. Admin's cloud app menu offers "Turn on own address" and "Turn off own address". A move redeploys nothing.
+`--own-address` gives the app its own address again, and `--default-address` returns it to the default. Admin's cloud app menu offers "Turn on own address" and "Turn off own address". A move redeploys nothing.

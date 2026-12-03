@@ -61,17 +61,50 @@ export const ADDRESS_FLAGS = {
   },
 } as const;
 
-/** The address the flags ask for, or undefined to keep the recorded choice or the default. */
-export function addressOf(args: ParsedArgs, cloud: boolean): "own" | "shared" | undefined {
-  const own = flag(args, "own-address");
-  const shared = flag(args, "shared-address");
-  if (own && shared) throw usageError("Use --own-address or --shared-address, not both.");
-  if ((own || shared) && !cloud) {
+/**
+ * The address flags `update` takes to move an app: the install's, and
+ * `--default-address`, which returns the app to the deployment's default
+ * (APP-LIFE-302). An install follows the default without a flag.
+ */
+export const MOVE_ADDRESS_FLAGS = {
+  ...ADDRESS_FLAGS,
+  "default-address": {
+    type: "boolean",
+    description: "Return the cloud web app to the cloud's default address.",
+  },
+} as const;
+
+/** The one address flag given among `names`, or undefined. */
+function chosenAddress<T extends string>(
+  args: ParsedArgs,
+  cloud: boolean,
+  names: readonly T[],
+): T | undefined {
+  const given = names.filter((name) => flag(args, `${name}-address`));
+  if (given.length > 1) {
+    const flags = names.map((n) => `--${n}-address`);
     throw usageError(
-      `--${own ? "own" : "shared"}-address applies to a cloud web app; add --cloud.`,
+      `Use ${flags.slice(0, -1).join(", ")} or ${flags.at(-1)}, not ${names.length > 2 ? "more than one" : "both"}.`,
     );
   }
-  return own ? "own" : shared ? "shared" : undefined;
+  const [chosen] = given;
+  if (chosen && !cloud) {
+    throw usageError(`--${chosen}-address applies to a cloud web app; add --cloud.`);
+  }
+  return chosen;
+}
+
+/** The address the flags ask for, or undefined to keep the recorded choice or the default. */
+export function addressOf(args: ParsedArgs, cloud: boolean): "own" | "shared" | undefined {
+  return chosenAddress(args, cloud, ["own", "shared"] as const);
+}
+
+/** The address `update` moves the named apps to, or undefined to move none. */
+export function moveAddressOf(
+  args: ParsedArgs,
+  cloud: boolean,
+): "own" | "shared" | "default" | undefined {
+  return chosenAddress(args, cloud, ["own", "shared", "default"] as const);
 }
 
 export interface Targets {
