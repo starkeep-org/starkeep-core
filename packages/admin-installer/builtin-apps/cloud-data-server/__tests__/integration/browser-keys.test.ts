@@ -59,14 +59,14 @@ describe("browser keys", () => {
     expect(first.ok).toBe(true);
     expect(await register("u1", "photos", key)).toEqual(first);
     expect(await register("u2", "photos", key)).toMatchObject({ ok: false, status: 409 });
-    expect(await register("u1", "memo", key)).toMatchObject({ ok: false, status: 409 });
+    expect(await register("u1", "dice", key)).toMatchObject({ ok: false, status: 409 });
     const id = (first as { keyId: string }).keyId;
     expect(await loadBrowserKey(client, id, NOW)).toMatchObject({ userId: "u1", appId: "photos" });
   });
 
   it("expires an idle key on load and sweeps expired keys on registration", async () => {
     const stale = (await register("u1", "photos", spki(), NOW)) as { keyId: string };
-    const other = (await register("u1", "memo", spki(), NOW)) as { keyId: string };
+    const other = (await register("u1", "dice", spki(), NOW)) as { keyId: string };
     const later = NOW + BROWSER_KEY_IDLE_LIFETIME_MS;
     await register("u1", "photos", spki(), later);
     expect(await loadBrowserKey(client, stale.keyId, NOW)).toBeNull();

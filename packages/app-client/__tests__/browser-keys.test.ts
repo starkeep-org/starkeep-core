@@ -67,12 +67,12 @@ afterEach(() => {
 
 describe("registerBrowserKey", () => {
   it("posts the key under the app's signature and the member's token", async () => {
-    expect(await registerBrowserKey("memo", { userToken: "tok", publicKey: "spki" })).toEqual({
+    expect(await registerBrowserKey("dice", { userToken: "tok", publicKey: "spki" })).toEqual({
       ok: true,
       keyId: "k1",
     });
     const [call] = platformCalls;
-    expect(call!.url).toBe(`${BASE}/apps/memo/browser/keys`);
+    expect(call!.url).toBe(`${BASE}/apps/dice/browser/keys`);
     expect(call!.init.method).toBe("POST");
     const headers = call!.init.headers as Record<string, string>;
     expect(headers["X-Starkeep-User-Token"]).toBe("tok");
@@ -82,7 +82,7 @@ describe("registerBrowserKey", () => {
 
   it("reports the platform's refusal", async () => {
     platformAnswer = () => Response.json({ error: "taken" }, { status: 409 });
-    expect(await registerBrowserKey("memo", { userToken: "tok", publicKey: "spki" })).toEqual({
+    expect(await registerBrowserKey("dice", { userToken: "tok", publicKey: "spki" })).toEqual({
       ok: false,
       status: 409,
       error: "taken",
@@ -91,7 +91,7 @@ describe("registerBrowserKey", () => {
 });
 
 describe("POST /api/session/browser-key", () => {
-  const routes = createSessionRoutes({ appId: "memo" });
+  const routes = createSessionRoutes({ appId: "dice" });
   const ctx = { params: Promise.resolve({ action: ["browser-key"] }) };
 
   function req(opts: { cookie?: string; body?: string; origin?: string } = {}): MinimalRequest {
@@ -99,7 +99,7 @@ describe("POST /api/session/browser-key", () => {
     if (opts.cookie) headers.cookie = opts.cookie;
     return {
       method: "POST",
-      url: `${ORIGIN}/apps/memo/api/session/browser-key`,
+      url: `${ORIGIN}/apps/dice/api/session/browser-key`,
       headers: { get: (n) => headers[n.toLowerCase()] ?? null },
       text: async () => opts.body ?? JSON.stringify({ publicKey: "spki" }),
       arrayBuffer: async () => new ArrayBuffer(0),
