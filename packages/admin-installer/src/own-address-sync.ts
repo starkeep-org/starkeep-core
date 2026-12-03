@@ -42,7 +42,7 @@ import {
   ownAddressOf,
   SHARED_ADDRESS_VALUE,
 } from "./builtin-programs/edge-functions";
-import { domainPointsAt, ownAddressDomain, type CustomDomainStatus } from "./custom-domain";
+import { checkDomainPointsAt, ownAddressDomain, type CustomDomainStatus } from "./custom-domain";
 import type { AwsCredentials } from "./session";
 
 /** The cloud operator's choice; null leaves the app on the deployment's default. */
@@ -51,12 +51,19 @@ export type AddressChoice = "own" | "shared";
 /** What the deployment can serve, as the effective address needs it. */
 export interface AddressDeployment {
   customDomainStatus?: CustomDomainStatus;
-  /** Checks that a name resolves to the cloud. Defaults to DNS. */
+  /**
+   * Checks that a name resolves to the cloud, and throws when the lookup
+   * cannot answer. Defaults to DNS.
+   */
   pointsAt?: (host: string, aliasTarget: string) => Promise<boolean>;
 }
 
-/** An app's own address the deployment can serve now, or why it cannot. */
-export type ServableOwnAddress = { host: string } | { refusal: string };
+/**
+ * An app's own address the deployment can serve now, or why it cannot.
+ * `unchecked` marks a DNS lookup that did not answer: the address may be
+ * servable, so nothing should move on it.
+ */
+export type ServableOwnAddress = { host: string } | { refusal: string; unchecked?: true };
 
 /**
  * The own address the deployment can serve for `appId`, or the reason it
@@ -77,8 +84,19 @@ export async function servableOwnAddress(
   }
   const host = ownAddressOf(appId, domain);
   if (status.mode === "external") {
-    const pointsAt = deployment.pointsAt ?? domainPointsAt;
-    if (!(await pointsAt(host, status.aliasTarget))) {
+    const pointsAt = deployment.pointsAt ?? checkDomainPointsAt;
+    let points: boolean;
+    try {
+      points = await pointsAt(host, status.aliasTarget);
+    } catch (err) {
+      return {
+        refusal:
+          `Could not check that ${host} points at the cloud: ` +
+          `${err instanceof Error ? err.message : String(err)}. Try again.`,
+        unchecked: true,
+      };
+    }
+    if (!points) {
       return {
         refusal:
           `${host} does not point at the cloud. Add a CNAME from *.${domain} to ` +
@@ -91,7 +109,8 @@ export async function servableOwnAddress(
 
 /**
  * The host the app answers on, or null for the shared address. `choice` null
- * follows the default.
+ * follows the default. Throws when DNS did not answer, so a caller changes
+ * nothing on a resolver's timeout.
  */
 export async function effectiveOwnAddress(
   appId: string,
@@ -100,7 +119,9 @@ export async function effectiveOwnAddress(
 ): Promise<string | null> {
   if (choice === "shared") return null;
   const servable = await servableOwnAddress(appId, deployment);
-  return "host" in servable ? servable.host : null;
+  if ("host" in servable) return servable.host;
+  if (servable.unchecked) throw new Error(servable.refusal);
+  return null;
 }
 
 /** The edge's store, as the sync reads and writes it. */
@@ -216,27 +237,43 @@ export interface AddressMove {
   to: string | null;
 }
 
+/** One app whose address the platform's sync left alone, and why. */
+export interface UncheckedApp {
+  appId: string;
+  reason: string;
+}
+
 /**
  * Bring every installed web app's address in line with its choice and the
  * deployment, as a platform update does after the distribution changes.
  * Records each app's address through `record`, and returns the apps that
- * moved, so the update can name them.
+ * moved, so the update can name them. An app whose DNS lookup did not answer
+ * keeps its store entry and recorded address, and lands in `unchecked`.
  */
 export async function syncAllAddresses(opts: {
   apps: readonly AddressedApp[];
   store: OwnAddressStore;
   deployment: AddressDeployment;
   record: (appId: string, ownAddress: string | null) => Promise<void>;
-}): Promise<AddressMove[]> {
+}): Promise<{ moves: AddressMove[]; unchecked: UncheckedApp[] }> {
   const moves: AddressMove[] = [];
+  const unchecked: UncheckedApp[] = [];
   for (const app of opts.apps) {
     if (!app.webApp) continue;
-    const to = await effectiveOwnAddress(app.appId, app.addressChoice, opts.deployment);
+    let to: string | null = null;
+    if (app.addressChoice !== "shared") {
+      const servable = await servableOwnAddress(app.appId, opts.deployment);
+      if ("host" in servable) to = servable.host;
+      else if (servable.unchecked) {
+        unchecked.push({ appId: app.appId, reason: servable.refusal });
+        continue;
+      }
+    }
     await writeAppAddress(opts.store, app.appId, to);
     if (to !== app.ownAddress) {
       await opts.record(app.appId, to);
       moves.push({ appId: app.appId, from: app.ownAddress, to });
     }
   }
-  return moves;
+  return { moves, unchecked };
 }
