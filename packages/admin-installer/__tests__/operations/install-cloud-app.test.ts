@@ -373,6 +373,35 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
     expect(installs[0]!.ownAddress).toBe("example-app.cloud.example.com");
   });
 
+  it("refuses an address longer than DNS allows, which a long id on a long domain makes", async () => {
+    // The longest domain a deployment takes, 239 characters, leaves 13 for
+    // the app id and its dot within DNS's 253.
+    const domain = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(47)}`;
+    expect(domain).toHaveLength(239);
+    const appId = "a-long-app-id";
+    const longId = `${appId}x`;
+    const config = { ...ready, customDomainStatus: status({ name: domain }) };
+
+    const fits = setup({ config, manifest: { id: appId } });
+    await installCloudAppOp(
+      fits.t.ctx,
+      { appId, appDir: fits.appDir, surfaces: ["web"], ownAddress: true },
+      fits.t.emit,
+    );
+    expect(fits.installs[0]!.ownAddress).toHaveLength(253);
+
+    const { appDir, installs, commands, t } = setup({ config, manifest: { id: longId } });
+    const err = await installCloudAppOp(
+      t.ctx,
+      { appId: longId, appDir, surfaces: ["web"], ownAddress: true },
+      t.emit,
+    ).catch((e: unknown) => e);
+    expect(err).toEqual(withCode("REFUSED"));
+    expect((err as Error).message).toContain(longId);
+    expect(installs).toEqual([]);
+    expect(commands).toEqual([]);
+  });
+
   it("refuses an own address for an install with no web app", async () => {
     const { appDir, t } = setup({ config: ready });
     await expect(
