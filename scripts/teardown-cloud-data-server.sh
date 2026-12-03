@@ -442,8 +442,8 @@ else
     echo "  DSQL cluster : $(describe_cluster "$STATE" "$CID" "$OWNER" "$PROTECTED")"
   done <<< "$CLUSTERS"
 fi
-echo "  CloudFront   : distribution $(list_or_none "$DIST_IDS"), with its OAC, cache policies, public key, key group and function"
-echo "  Certificates : $(list_or_none "$CERT_ARNS") (us-east-1), and a Route53-zone domain's records"
+echo "  CloudFront   : distribution $(list_or_none "$DIST_IDS"), with its OAC, cache policies, public key, key group, viewer-request functions and own-address store"
+echo "  Certificates : $(list_or_none "$CERT_ARNS") (us-east-1), and a Route53-zone domain's records, its wildcard record included"
 echo "  Signing key  : SSM /${STACK_PREFIX}/app-creds/_cloudfront-signing"
 echo "  Delegation   : SSM /${STACK_PREFIX}/app-creds/_delegation-signing"
 echo "  S3 buckets   : $FILES_BUCKET, $BILLING_BUCKET"
