@@ -132,3 +132,70 @@ export function canWriteCategory(grants: AccessGrants, category: string): boolea
 export function canWriteMetadataCategory(grants: AccessGrants, category: string): boolean {
   return grants.allAccess || grants.writableMetadataCategories.has(category);
 }
+
+/**
+ * Where an app's server reads the app's installed access: below
+ * `/apps/<appId>` on the cloud data server (STA-95). The answer is an
+ * {@link AppAccessAnswer}.
+ */
+export const APP_ACCESS_ROUTE = "/data/access";
+
+/**
+ * An app's installed shared-record access, as the cloud enforces it: one row
+ * per granted type, and the label keys the install recorded. A browser's
+ * offline copy checks each shared-record write against this before it queues
+ * the write, so the copy never queues a write the cloud refuses.
+ */
+export interface AppAccess {
+  readonly grants: ReadonlyArray<{ readonly typeId: string; readonly access: GrantAccess }>;
+  readonly labelKeys: readonly string[];
+}
+
+/** The data server's answer at {@link APP_ACCESS_ROUTE}. */
+export interface AppAccessAnswer extends AppAccess {
+  /** Drive's access, which no list of rows states. */
+  readonly allAccess: boolean;
+}
+
+/** The answer for an app with `grants` and the declared `labelKeys`, in a stable order. */
+export function appAccessAnswer(
+  grants: AccessGrants,
+  labelKeys: Iterable<string>,
+): AppAccessAnswer {
+  return {
+    allAccess: grants.allAccess,
+    grants: [...grants.readableTypes].sort().map((typeId) => ({
+      typeId,
+      access: grants.writableTypes.has(typeId) ? ("readwrite" as const) : ("read" as const),
+    })),
+    labelKeys: [...labelKeys].sort(),
+  };
+}
+
+/**
+ * The grants the cloud enforces for `access`. The cloud lets an app write
+ * metadata in any category it may write, so the writable categories are the
+ * metadata categories too.
+ */
+export function grantsOfAppAccess(access: AppAccess): AccessGrants {
+  return buildAccessGrants(
+    access.grants.map((g) => ({ ...g, metadataWrite: g.access === "readwrite" })),
+    { allAccess: false },
+  );
+}
+
+/** The `grants` and `labelKeys` of an answer, or null where either is missing or malformed. */
+export function parseAppAccess(body: unknown): AppAccess | null {
+  if (body === null || typeof body !== "object") return null;
+  const { grants, labelKeys } = body as { grants?: unknown; labelKeys?: unknown };
+  if (!Array.isArray(grants) || !Array.isArray(labelKeys)) return null;
+  if (!labelKeys.every((k) => typeof k === "string")) return null;
+  const rows: Array<{ typeId: string; access: GrantAccess }> = [];
+  for (const g of grants as unknown[]) {
+    const row = g as { typeId?: unknown; access?: unknown } | null;
+    if (typeof row?.typeId !== "string") return null;
+    if (row.access !== "read" && row.access !== "readwrite") return null;
+    rows.push({ typeId: row.typeId, access: row.access });
+  }
+  return { grants: rows, labelKeys: labelKeys as string[] };
+}
