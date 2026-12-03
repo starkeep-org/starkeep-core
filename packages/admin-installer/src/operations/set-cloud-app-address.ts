@@ -30,7 +30,7 @@ import {
   resolveAccountId,
 } from "./config";
 import { OperationError } from "./errors";
-import { addressDeployment, requireOwnAddress } from "./install-cloud-app";
+import { addressDeployment, refuseHiddenOwnAddress, requireOwnAddress } from "./install-cloud-app";
 
 export interface SetCloudAppAddressInput {
   appId: string;
@@ -97,6 +97,7 @@ export const setCloudAppAddressOp: Operation<
     }
     const ownAddress =
       asked ?? (await effectiveOwnAddress(appId, choice, addressDeployment(ctx, config)));
+    if (ownAddress) await refuseHiddenOwnAddress(ctx, config, ownAddress, credentials);
     // The choice goes first: a platform update applies it even when the
     // store write below fails, and a store ahead of the choice would revert.
     await registry.recordAddressChoice(appId, choice);

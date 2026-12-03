@@ -101,6 +101,7 @@ export function testContext(
         sts: { send: async () => ({ Account: "999999999999" }) } as never,
         platformRecord: { read: async () => null, write: async () => {} },
         deployedAppSource: async () => null,
+        findForeignRecords: async () => [],
         ...overrides,
       },
     },

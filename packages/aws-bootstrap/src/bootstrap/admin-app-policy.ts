@@ -101,7 +101,9 @@ export function adminAppPolicyStatements(stackPrefix: string): IamStatement[] {
       // will, so the operator sees the records the install adds before
       // approving them. Reads the zone's records too, so a record the cloud
       // did not create stops the setup before anything is saved
-      // (CLOUD-SETUP-186). Reads only; no record writes.
+      // (CLOUD-SETUP-186), and an app's own address that a record at
+      // <appId>.<domain> would hide is refused (APP-LIFE-300). Reads only; no
+      // record writes.
       Sid: "AdminAppReadHostedZones",
       Effect: "Allow",
       Action: [
