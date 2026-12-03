@@ -371,8 +371,7 @@ Scenario: [SYNC-067] A member's row changed offline in a browser and on a comput
 Scenario: [SYNC-068] A member sees a change from another device in an open offline-ready app within about a minute, without a reload
   Given a member has an offline-ready app open in a visible browser tab
   When the member changes a row of the app on a computer
-  Then the open tab shows the change within about a minute of the computer's next sync
-  And the member did not reload the page
+  Then the open tab shows the change without a reload, within about a minute of the computer's next sync
 ```
 
 - **Notes:** An open copy syncs when it opens, when the network returns, two seconds after a local change, and every minute while a tab of the app is visible. A copy with no visible tab pauses.
