@@ -24,6 +24,8 @@ export default async function setup() {
   let proxied = 0;
   /** Whether Drive's channel refuses a push that carries a label, as the cloud refuses a forbidden one. */
   let refuseLabels = false;
+  /** Keys numbered up to this one are unknown to the cloud, as after 30 idle days. */
+  let forgottenKeys = 0;
   // Chosen by vitest.browser.config.ts, whose dev server proxies to it.
   const port = Number(process.env.STARKEEP_BROWSER_CLOUD_PORT);
   server = createServer((req, res) => {
@@ -67,6 +69,10 @@ export default async function setup() {
         json(200, { refuseLabels });
       });
       return;
+    }
+    if (url.pathname === "/__stand-in-cloud/forget-keys" && req.method === "POST") {
+      forgottenKeys = keys;
+      return json(200, { forgottenKeys });
     }
     if (url.pathname === "/__stand-in-cloud/proxied") return json(200, { proxied });
     // The app's data proxy, which these tests reach only for a route the copy
@@ -124,6 +130,10 @@ export default async function setup() {
     }
     if (url.pathname.endsWith("/sync/exchange") && !signedIn) {
       return json(401, { error: "Not authenticated" });
+    }
+    const keyId = /^key-(\d+)$/.exec(String(req.headers["x-starkeep-browser-key-id"] ?? ""));
+    if (url.pathname.endsWith("/sync/exchange") && keyId && Number(keyId[1]) <= forgottenKeys) {
+      return json(401, { error: "Unknown key for this session" });
     }
     const forward = (body: Buffer | null) => {
       const upstream = httpRequest(
