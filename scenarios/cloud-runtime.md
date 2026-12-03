@@ -994,6 +994,24 @@ Scenario: [CLOUD-RUN-079] An app developer gets a hashed build file from the edg
 
 - **Coverage:** `packages/admin-installer/__tests__/edge-router.test.ts` › "the build-file behaviors (CLOUD-RUN-079) serve an own-address app's files on its own address" and "answer 404 for another app's files on an own address" (unit). No test checks the edge cache's `x-cache` header on an own address.
 
+```gherkin
+@cloud
+@intent:confirmed
+Scenario Outline: [CLOUD-RUN-081] A member finds nothing on an app's own cloudfront.net name but the app's own pages
+  Given the cloud answers only on its cloudfront.net address, and "dice" has its own cloudfront.net address
+  When a member opens "<path>" on "dice"'s own cloudfront.net name
+  Then the browser shows a "not found" page
+
+  Examples:
+    | path                   |
+    | /apps/photos/          |
+    | /                      |
+    | /shared/<signed link>  |
+    | /public-shares/<link>  |
+```
+
+- **Notes:** a deployment with a custom domain gives no app a cloudfront.net name of its own. CLOUD-RUN-078 covers own addresses under a custom domain.
+
 Behaviors owned elsewhere:
 
 - Publishing the build files at install, keeping the previous deployment's files, and the size and bucket checks: APP-LIFE-125 to APP-LIFE-129 in [app-lifecycle.md](app-lifecycle.md).

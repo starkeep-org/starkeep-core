@@ -1022,6 +1022,16 @@ Scenario: [ACCESS-247] An app developer's page cannot show another app's pages i
 - **Coverage:** `packages/admin-installer/__tests__/cloudfront-distribution.test.ts` › "the frame header (ACCESS-247) tells browsers to show a page only inside a frame from its own address, and keeps a stricter header the origin sends" and "sets it on every behavior that can answer a page, and not on the signed file bytes" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "an app on its own address tells the browser to show the app's pages in no frame from another address (ACCESS-247)" (tier-3 AWS, cloud) checks the header through real CloudFront, but has not run. No test frames a page in a real browser.
 - **Notes:** A page may still frame pages from its own address. An app that sends its own frame header keeps it.
 
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [ACCESS-255] An app developer's page script on the cloud's shared address gets nothing from an app on its own cloudfront.net name with the member's session
+  Given "dice" has its own cloudfront.net address, an app developer's app runs on the cloud's shared address, and a member is signed in to both
+  When the app developer's page script sends a request to "dice"'s own cloudfront.net name, with the browser's cookies, for "dice"'s data
+  Then the request carries no session of the member's
+  And the script receives none of "dice"'s data
+```
+
 ### Guarding an app's own routes (app developer)
 
 ```gherkin

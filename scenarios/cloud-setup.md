@@ -2364,6 +2364,17 @@ Scenario: [CLOUD-SETUP-124] A cloud operator finds the cloud's outputs cleared f
 
 - **Coverage:** `packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts` › "teardown-cloud-data-server.sh strips every authorizer id the install writes into config.json" (unit) compares the script's list of keys to clear with the keys the install writes, without running the script. No test runs the teardown and reads the configuration, checks the untouched case, or checks the dashboard.
 
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [CLOUD-SETUP-190] A cloud operator who tears down the cloud finds no app's own cloudfront.net name left
+  Given "dice" has its own cloudfront.net address, and "chess" kept a cloudfront.net name that forwards to the shared address
+  When the cloud operator runs the cloud data server teardown, or uninstalls the cloud data server
+  Then the dry run and the question list each app's own cloudfront.net name
+  And afterwards the account holds no CloudFront distribution for "dice" or "chess"
+  And another deployment's own cloudfront.net names in the account stay
+```
+
 ### Removing everything
 
 ```gherkin

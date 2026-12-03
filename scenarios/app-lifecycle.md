@@ -2996,6 +2996,85 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
 
 - **Coverage:** `packages/admin-installer/__tests__/own-address-sync.test.ts` › "the platform's sync (APP-LIFE-294, APP-LIFE-295)" (unit, cloud). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "moves the probe app, which follows the default, to its own address under the second name (APP-LIFE-295)" and "removes the domain and returns to the cloudfront.net name" (tier-3 AWS, cloud). After a removal, an app with a chosen own address answers on the shared address until own cloudfront.net names exist (STA-95 PR 6).
 
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [APP-LIFE-303] A cloud operator moves an app from its own cloudfront.net name back to the shared address, and links to the old name follow
+  Given "dice" has its own cloudfront.net address on a deployment with only a cloudfront.net address
+  And a member holds a bookmark of a "dice" page on that name
+  When the cloud operator runs "starkeep update dice --cloud --shared-address"
+  Then the move finishes in seconds
+  And the bookmark opens the same page on the cloud's cloudfront.net address
+```
+
+- **Notes:** the app keeps its own cloudfront.net name after the move. The name forwards every page load to the app's current address and answers "not found" otherwise, until the app's web app is uninstalled.
+
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [APP-LIFE-304] A cloud operator who gives an app its own cloudfront.net name again gets the name the app had before
+  Given "dice" had its own cloudfront.net address, and the cloud operator then moved it to the shared address
+  When the cloud operator moves "dice" to its own address again
+  Then the move finishes with no wait for CloudFront
+  And "dice" answers on the cloudfront.net name it had before
+```
+
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [APP-LIFE-305] A cloud operator who sets up a custom domain finds an app moved from its own cloudfront.net name to its own address under the domain
+  Given "dice" has its own cloudfront.net address, and a member holds a bookmark of a "dice" page there
+  When the cloud operator sets up the custom domain "cloud.example.com", and the update finishes with apps on their own addresses
+  Then "dice" answers on "dice.cloud.example.com"
+  And the bookmark opens the same page on "dice.cloud.example.com"
+  And "dice" asks the member to sign in once more there
+```
+
+- **Notes:** the old cloudfront.net name keeps forwarding to the app's current address until the app's web app is uninstalled.
+
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [APP-LIFE-306] A cloud operator who removes the custom domain sees each app that chose an own address get a cloudfront.net name of its own
+  Given the cloud answers on "cloud.example.com", and the cloud operator chose an own address for "notes"
+  When the cloud operator removes the custom domain
+  Then the output shows "notes"'s own address progress until it is ready
+  And "notes" answers on a cloudfront.net name of its own
+  And "notes" gets back the cloudfront.net name it had before the domain, when it had one
+```
+
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [APP-LIFE-307] An app keeps its own cloudfront.net name while a new custom domain waits for DNS
+  Given "dice" has its own cloudfront.net address, which the cloud operator chose
+  When the cloud operator sets up a custom domain hosted elsewhere, and the domain does not point at the cloud yet
+  Then "dice" keeps answering on its own cloudfront.net name
+  And "dice" moves to "dice.<domain>" at the first update after the wildcard name points at the cloud
+```
+
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [APP-LIFE-308] A cloud operator whose bootstrap stack predates own cloudfront.net names is told to update it first
+  Given the cloud answers only on its cloudfront.net address, and the bootstrap stack predates own cloudfront.net names
+  When the cloud operator installs "dice" with "--own-address", or moves "dice" to its own address
+  Then the run fails with a message that says to run "starkeep update --bootstrap" first
+  And "dice" keeps the address it had, and the account holds no CloudFront distribution for "dice"
+```
+
+- **Notes:** a deployment with a custom domain needs no bootstrap update for own addresses.
+
+```gherkin
+@cloud
+@intent:confirmed
+Scenario: [APP-LIFE-309] A cloud operator whose app's own cloudfront.net name does not finish deploying is told to run the install again
+  Given the cloud answers only on its cloudfront.net address
+  When the cloud operator installs "dice" with "--own-address", and CloudFront does not finish "dice"'s own address within 25 minutes
+  Then the install fails and says that "dice" answers on the shared address until the install runs again
+  And a second install moves "dice" to its own address once CloudFront finishes
+```
+
 ## Uninstalling apps
 
 ### On this computer
