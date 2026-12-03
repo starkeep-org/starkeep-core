@@ -554,7 +554,7 @@ export function customDomainInstallInput(config: {
   };
 }
 
-function credentialsOf(creds: AwsCredentials) {
+function credentialsOf(creds: Omit<AwsCredentials, "expiration">) {
   return {
     accessKeyId: creds.accessKeyId,
     secretAccessKey: creds.secretAccessKey,
@@ -659,7 +659,7 @@ export async function findForeignRecords(opts: {
   name: string;
   hostedZoneId: string;
   ownedAliasTargets: readonly string[];
-  creds: AwsCredentials;
+  creds: Omit<AwsCredentials, "expiration">;
 }): Promise<string[]> {
   const route53 = new Route53Client({
     region: "us-east-1",
@@ -982,7 +982,7 @@ export async function deleteUnusedCertificates(opts: {
 }
 
 /** A refusal from IAM, as when the admin's role predates a grant. */
-function isAccessDenied(err: unknown): boolean {
+export function isAccessDenied(err: unknown): boolean {
   const e = err as { name?: string; Code?: string; $metadata?: { httpStatusCode?: number } };
   return (
     e?.name === "AccessDenied" ||
