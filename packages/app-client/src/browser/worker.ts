@@ -16,7 +16,14 @@ import {
 } from "@starkeep/storage-sqlite/browser";
 import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
 import { answerFromReplica, writes, type OfflineAnswer, type OfflineRequest } from "./handler.js";
-import { deleteKey, exchangeHeaders, loadOrCreateKey, registerKey, saveKeyId } from "./key.js";
+import {
+  deleteKey,
+  exchangeHeaders,
+  loadOrCreateKey,
+  markWiped,
+  registerKey,
+  saveKeyId,
+} from "./key.js";
 import { parseAppAccess } from "@starkeep/protocol-primitives";
 import { createBrowserNode, DRIVE_CHANNEL, type BrowserNode } from "./node.js";
 import { readFact, writeFact } from "./sql.js";
@@ -180,6 +187,7 @@ async function wipe(discardPending: boolean): Promise<{ wiped: boolean; pending:
   await node.close();
   if (remove) await remove();
   await deleteKey(appId, userId);
+  await markWiped(appId, userId);
   return { wiped: true, pending: left };
 }
 
