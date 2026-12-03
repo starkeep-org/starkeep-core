@@ -30,7 +30,12 @@ import {
   resolveAccountId,
 } from "./config";
 import { OperationError } from "./errors";
-import { addressDeployment, refuseHiddenOwnAddress, requireOwnAddress } from "./install-cloud-app";
+import {
+  addressDeployment,
+  refuseHiddenOwnAddress,
+  refuseSiteOnlyOwnAddress,
+  requireOwnAddress,
+} from "./install-cloud-app";
 
 export interface SetCloudAppAddressInput {
   appId: string;
@@ -95,8 +100,10 @@ export const setCloudAppAddressOp: Operation<
         `${appId} has no web app in the cloud, so it has no address to move.`,
       );
     }
-    const ownAddress =
-      asked ?? (await effectiveOwnAddress(appId, choice, addressDeployment(ctx, config)));
+    if (app.siteOnly && choice === "own") refuseSiteOnlyOwnAddress(appId);
+    const ownAddress = app.siteOnly
+      ? null
+      : (asked ?? (await effectiveOwnAddress(appId, choice, addressDeployment(ctx, config))));
     if (ownAddress) await refuseHiddenOwnAddress(ctx, config, ownAddress, credentials);
     // The choice goes first: a platform update applies it even when the
     // store write below fails, and a store ahead of the choice would revert.
