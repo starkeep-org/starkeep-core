@@ -2916,6 +2916,19 @@ Scenario: [APP-LIFE-292] A cloud operator moves an installed app to its own addr
 
 ```gherkin
 @cloud
+@intent:confirmed @coverage:partial
+Scenario: [APP-LIFE-300] A cloud operator cannot put an app on its own address while a Route53 record the cloud did not create holds that name
+  Given the custom domain "cloud.example.com" lives in the account's Route53 zone, and the zone holds a CNAME at "dice.cloud.example.com" that the cloud did not create
+  When the cloud operator installs "dice" in the cloud on its own address, or moves "dice" to its own address
+  Then the install or the move is refused with a message that names the record and says to remove it
+  And nothing deploys, and "dice" keeps the address it had
+```
+
+- **Coverage:** `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts` › "refuses an own address that a Route53 record at <appId>.<domain> hides, before anything deploys" and "refuses a default own address that a Route53 record hides" (unit, cloud); `packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts` › "refuses a move to an own address that a Route53 record at <appId>.<domain> hides" (unit, cloud). No tier-3 test writes such a record.
+- **Notes:** a record at the app's own name outranks the domain's wildcard record, so the shared address's redirect would send members to whatever the record names. An install on the shared address goes ahead. Before the bootstrap update that lets the admin read the zone's records, the install skips the lookup. A domain hosted elsewhere is checked by whether the name points at the cloud instead (CLOUD-SETUP-176). The cloud data server's own-address sync after a platform update does not look the record up yet.
+
+```gherkin
+@cloud
 @intent:confirmed
 Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address reach the cloud after the app moves to a new address
   Given a member made changes in an offline-ready app's copy that had not reached the cloud
