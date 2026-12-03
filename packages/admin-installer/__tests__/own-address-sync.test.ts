@@ -15,7 +15,6 @@ vi.mock("node:dns", () => ({ promises: dns }));
 
 import {
   effectiveOwnAddress,
-  servableOwnAddress,
   keyValueStore,
   forgetAppAddress,
   servableOwnAddress,
@@ -139,9 +138,7 @@ describe("the DNS check on an external domain", () => {
       refusal: expect.stringContaining("Could not check that dice.cloud.example.com points"),
       unchecked: true,
     });
-    await expect(effectiveOwnAddress("dice", null, onExternal)).rejects.toThrow(
-      /Could not check/,
-    );
+    await expect(effectiveOwnAddress("dice", null, onExternal)).rejects.toThrow(/Could not check/);
   });
 
   it("keeps a shared choice without asking DNS", async () => {
@@ -299,6 +296,47 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
     });
     expect(map.get("app:dice")).toBe("shared");
     expect(moves.map((m) => m.appId)).toEqual(["notes"]);
+  });
+
+  it("keeps an app off an own address that a record hides, and names it, while the others move (APP-LIFE-301)", async () => {
+    const { store, map } = memoryStore({ "app:notes": "notes.old.example.com" });
+    const recorded: Record<string, string | null> = {};
+    const looked: string[] = [];
+    const { moves, hidden } = await syncAllAddresses({
+      ...fromRows(
+        apps.map((a) => (a.appId === "notes" ? { ...a, ownAddress: "notes.old.example.com" } : a)),
+      ),
+      store,
+      deployment: onDomain,
+      record: async (appId, ownAddress) => {
+        recorded[appId] = ownAddress;
+      },
+      hiddenBy: async (host) => {
+        looked.push(host);
+        return host.startsWith("chess.") || host.startsWith("dice.")
+          ? []
+          : [`CNAME ${host} (other.example.net)`];
+      },
+    });
+    // Only a move onto an own address looks the name up.
+    expect(looked).toEqual(["dice.cloud.example.com", "notes.cloud.example.com"]);
+    expect(Object.fromEntries(map)).toEqual({
+      "app:dice": "dice.cloud.example.com",
+      "app:notes": "shared",
+      "app:chess": "shared",
+    });
+    expect(recorded).toEqual({ dice: "dice.cloud.example.com", notes: null });
+    expect(moves).toEqual([
+      { appId: "dice", from: null, to: "dice.cloud.example.com" },
+      { appId: "notes", from: "notes.old.example.com", to: null },
+    ]);
+    expect(hidden).toEqual([
+      {
+        appId: "notes",
+        host: "notes.cloud.example.com",
+        records: ["CNAME notes.cloud.example.com (other.example.net)"],
+      },
+    ]);
   });
 
   it("records nothing and moves nothing when every app already answers where it should", async () => {
