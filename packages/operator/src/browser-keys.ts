@@ -39,7 +39,7 @@ export async function forgetBrowserKeys(
   } catch (err) {
     if ((err as { code?: unknown }).code === UNDEFINED_TABLE) return;
     throw new Error(
-      `The account is signed out, but deleting its browsers' offline keys failed: ${
+      `The account change is saved, but deleting its browser keys failed: ${
         err instanceof Error ? err.message : String(err)
       }`,
     );
