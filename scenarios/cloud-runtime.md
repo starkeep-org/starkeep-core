@@ -960,11 +960,12 @@ Scenario Outline: [CLOUD-RUN-078] A member finds nothing on an app's own address
     | address                                      |
     | https://dice.cloud.example.com/apps/photos/ |
     | https://dice.cloud.example.com/             |
+    | https://dice.cloud.example.com/sites/blog/  |
     | https://chess.cloud.example.com/apps/chess/ |
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/edge-router.test.ts` › "on an app's own address (CLOUD-RUN-078) answers 404 for another app's pages, the root, shared files and other platform paths" and "answers 404 on a name that no app owns, and on deeper names" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "an app on its own address finds nothing on the own address but the app's own pages (CLOUD-RUN-078, CLOUD-RUN-079)" (tier-3 AWS, cloud) has not run.
-- **Notes:** An own address serves the app's pages, its build files, its data paths, and the sign-in routes. Public links open on the cloud's main address only. CLOUD-RUN-080 covers a signed file link on an own address.
+- **Coverage:** `packages/admin-installer/__tests__/edge-router.test.ts` › "on an app's own address (CLOUD-RUN-078) answers 404 for another app's pages, the root, shared files and other platform paths", "answers 404 on a name that no app owns, and on deeper names" and "the public sites answer 404 on an own address, since a site's page must not run in an app's origin" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "an app on its own address finds nothing on the own address but the app's own pages (CLOUD-RUN-078, CLOUD-RUN-079)" (tier-3 AWS, cloud) has not run.
+- **Notes:** An own address serves the app's pages, its build files, its data paths, and the sign-in routes. Public links and public sites open on the cloud's main address only, because a site's page must not run script in an app's origin. CLOUD-RUN-080 covers a signed file link on an own address.
 
 ```gherkin
 @cloud

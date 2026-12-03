@@ -740,6 +740,7 @@ const EDGE_STEADY = 10;
           "/apps/photos/",
           "/",
           "/public-shares/none/items",
+          "/sites/blog/",
           "/apps/photos/_immutable/app.js",
         ]) {
           const res = await browserFetch(`https://${own()}${path}`, {
