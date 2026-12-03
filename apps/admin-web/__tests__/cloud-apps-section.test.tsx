@@ -792,8 +792,8 @@ describe("an app's own address (STA-95)", () => {
     ]);
     const link = await within(await tile("Photos")).findByRole("link", { name: "Open Photos ↗" });
     expect(link.getAttribute("href")).toBe("https://photos.cloud.example.com/apps/photos/");
-    expect(await menuLabels("Photos")).toEqual(["Redeploy Photos", "Turn off own address"]);
-    await chooseFromMenu("Photos", "Turn off own address");
+    expect(await menuLabels("Photos")).toEqual(["Redeploy Photos", "Use shared address"]);
+    await chooseFromMenu("Photos", "Use shared address");
     await vi.waitFor(() => expect(installs).toHaveLength(1));
     expect(installs[0]).toEqual({
       url: "/api/apps/photos/cloud-address",
@@ -806,9 +806,9 @@ describe("an app's own address (STA-95)", () => {
     await renderWith([{ appId: "photos", webApp: true, mobileApp: false, ownAddress: null }]);
     await within(await tile("Photos")).findByRole("link", { name: "Open Photos ↗" });
     await vi.waitFor(async () =>
-      expect(await menuLabels("Photos")).toEqual(["Redeploy Photos", "Turn on own address"]),
+      expect(await menuLabels("Photos")).toEqual(["Redeploy Photos", "Use own address"]),
     );
-    await chooseFromMenu("Photos", "Turn on own address");
+    await chooseFromMenu("Photos", "Use own address");
     await vi.waitFor(() => expect(installs).toHaveLength(1));
     expect(installs[0]!.body).toEqual({ address: "own" });
   });
