@@ -137,7 +137,7 @@ describe("POST /api/session/browser-key", () => {
 });
 
 describe("GET /api/session?include=access", () => {
-  const routes = createSessionRoutes({ appId: "memo" });
+  const routes = createSessionRoutes({ appId: "dice" });
   const ctx = { params: Promise.resolve({ action: [] as string[] }) };
 
   function req(opts: { cookie?: string; query?: string } = {}): MinimalRequest {
@@ -145,7 +145,7 @@ describe("GET /api/session?include=access", () => {
     if (opts.cookie) headers.cookie = opts.cookie;
     return {
       method: "GET",
-      url: `${ORIGIN}/apps/memo/api/session${opts.query ?? "?include=access"}`,
+      url: `${ORIGIN}/apps/dice/api/session${opts.query ?? "?include=access"}`,
       headers: { get: (n) => headers[n.toLowerCase()] ?? null },
       text: async () => "",
       arrayBuffer: async () => new ArrayBuffer(0),
@@ -169,7 +169,7 @@ describe("GET /api/session?include=access", () => {
       labelKeys: installed.labelKeys,
     });
     const [call] = platformCalls;
-    expect(call!.url).toBe(`${BASE}/apps/memo/data/access`);
+    expect(call!.url).toBe(`${BASE}/apps/dice/data/access`);
     const headers = call!.init.headers as Record<string, string>;
     expect(headers["X-Starkeep-User-Token"]).toBe(idToken);
     expect(headers["X-Starkeep-App-Sig"]).toBeTruthy();
