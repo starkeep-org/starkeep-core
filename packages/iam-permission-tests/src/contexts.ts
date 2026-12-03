@@ -407,6 +407,14 @@ const CONTEXTS: Record<string, ContextBuilder> = {
           why: "findHostedZone compares the zone's name servers with public DNS.",
         },
         {
+          action: "route53:ListResourceRecordSets",
+          resource: "arn:aws:route53:::hostedzone/ZONE1",
+          why:
+            'A custom domain\'s "Set up" (setUpBlockers) refuses a record the cloud did not ' +
+            "create before it saves anything, and the check reads whether a wildcard record " +
+            "still holds the name (CLOUD-SETUP-186, CLOUD-SETUP-177).",
+        },
+        {
           action: "cognito-idp:DescribeUserPool",
           resource: userPoolArn,
           why:
