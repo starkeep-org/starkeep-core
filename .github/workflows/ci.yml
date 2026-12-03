@@ -220,15 +220,18 @@ jobs:
       - name: Prune Turbo cache entries older than 7 days
         run: test ! -d .turbo/cache || find .turbo/cache -type f -mtime +7 -delete
 
-  # storage-sqlite on the SQLite WebAssembly build: the package's own suites
-  # and the OPFS worker tests, in Chromium, Firefox and WebKit. All three
+  # Every package's `test:browser`, in Chromium, Firefox and WebKit:
+  # storage-sqlite on the SQLite WebAssembly build (the package's own suites and
+  # the OPFS worker tests), and app-client's offline copy (the worker, leader
+  # election, the row and shared-record routes, and sync against the testkit's
+  # fake cloud). Both packages use the same Playwright version. All three
   # engines run on every push, because each refuses a second OPFS opener in its
   # own way and WebKit alone needs a persistent profile. starkeep-core is
   # public, so standard hosted runners cost nothing (see the 2026-10-27 GitHub
   # Actions cost findings). Advisory; branch protection requires the two Tier 1
   # jobs only.
   browser-sqlite:
-    name: Browser (storage-sqlite)
+    name: Browser (storage-sqlite, offline copy)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
