@@ -588,6 +588,23 @@ async function fetchEventually(
         expect(followed.status).not.toBe(403);
       });
 
+      it("refuses the member's main-address cookie on a request from a shared-address page (ACCESS-248)", async () => {
+        const fromSharedPage = await browserFetch(`https://${FIRST}${gated}`, {
+          cookie: `sk_token=${idToken}`,
+        });
+        // The edge removes the cookie; the gateway answers 401 for a missing
+        // identity source and the authorizer 403 for an empty one.
+        expect([401, 403]).toContain(fromSharedPage.status);
+        const signIn = await browserFetch(
+          `https://${FIRST}/auth/start?app=${probeApp.appId}&return=${page}/`,
+          { site: "none", mode: "navigate", dest: "document" },
+        );
+        expect(signIn.status).toBe(301);
+        expect(signIn.headers.get("location")).toBe(
+          `https://${own()}/auth/start?app=${probeApp.appId}&return=${page}/`,
+        );
+      });
+
       it("ignores a plain sk_token on the own address, as a planted cookie would be (ACCESS-239)", async () => {
         const planted = await browserFetch(`https://${own()}${gated}`, {
           cookie: `sk_token=${idToken}`,
