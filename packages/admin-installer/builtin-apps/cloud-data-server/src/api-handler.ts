@@ -1629,14 +1629,15 @@ export function viewerBaseUrl(
  *
  * The edge sets the host-mode and viewer-host headers on every request it
  * forwards, so a browser cannot forge them. A direct caller of the gateway
- * can, but the sign-in routes answer only that caller: a forged own address
- * yields cookies and redirects for the forger's own client and reaches no
- * browser's session.
+ * can, so the headers count only beside CloudFront's origin secret: without
+ * it, a request is on a main address, and a forged own address cannot draw a
+ * sign-in handoff for an app the caller names.
  */
 export function ownAddressOfRequest(
   headers: Record<string, string | undefined>,
   cfg: Pick<CloudFrontSigningConfig, "domain">,
 ): OwnAddress | null | "unknown" {
+  if (!cameThroughCloudFront(headers)) return null;
   if (hostModeOf(headers[HOST_MODE_HEADER]) !== "own") return null;
   const host = headers[VIEWER_HOST_HEADER]?.toLowerCase() ?? "";
   const suffix = `.${cfg.domain.toLowerCase()}`;
