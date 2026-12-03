@@ -13,6 +13,7 @@
  * signing out stops it at once. A key no exchange used for 30 days stops
  * working, and the browser registers a new one.
  */
+import type { AppAccess } from "@starkeep/protocol-primitives";
 import { loadAppCredentials, type AppCredentials } from "./credentials";
 import { signedFetch, USER_TOKEN_HEADER } from "./sign";
 
@@ -46,4 +47,34 @@ export async function registerBrowserKey(
     status: res.ok ? 502 : res.status,
     error: typeof body?.error === "string" ? body.error : `The platform answered ${res.status}`,
   };
+}
+
+/** MUST match APP_ACCESS_ROUTE in protocol-primitives' access/grants.ts. */
+const APP_ACCESS_ROUTE = "/data/access";
+
+/**
+ * The app's installed grants and label keys, as the platform enforces them,
+ * read under the app's signature and the member's token. Null when the
+ * platform does not answer them, or answers all access, which only Drive has.
+ */
+export async function readAppAccess(
+  appId: string,
+  args: { userToken: string; creds?: AppCredentials },
+): Promise<AppAccess | null> {
+  const creds = args.creds ?? (await loadAppCredentials(appId));
+  if (!creds) return null;
+  try {
+    const res = await signedFetch(creds, APP_ACCESS_ROUTE, {
+      method: "GET",
+      headers: { [USER_TOKEN_HEADER]: args.userToken },
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as Partial<Record<keyof AppAccess | "allAccess", unknown>>;
+    if (body?.allAccess !== false) return null;
+    if (!Array.isArray(body.grants) || !Array.isArray(body.labelKeys)) return null;
+    // The browser's copy checks each row's shape (`parseAppAccess`).
+    return { grants: body.grants, labelKeys: body.labelKeys } as AppAccess;
+  } catch {
+    return null;
+  }
 }

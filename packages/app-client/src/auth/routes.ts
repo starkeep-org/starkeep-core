@@ -23,7 +23,7 @@ import {
   tokenCookie,
 } from "./session.js";
 import { refreshTokens } from "./cognito.js";
-import { registerBrowserKey } from "../browser-keys.js";
+import { readAppAccess, registerBrowserKey } from "../browser-keys.js";
 import { verifyIdToken } from "./verify.js";
 
 export interface SessionRouteOptions {
@@ -149,12 +149,27 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
     );
   }
 
+  /**
+   * Whether a member is signed in. The member's id names the browser's
+   * offline copy (STA-95). With `?include=access`, the answer adds the app's
+   * installed `grants` and `labelKeys`, as the platform enforces them, which
+   * the copy checks its shared-record writes against. Only the copy asks,
+   * because the platform answers them on a request of its own.
+   */
   async function probe(req: MinimalRequest): Promise<Response> {
     const minted = await mintIdToken(req, appId);
     if (!minted) return json({ signedIn: false });
+    const access =
+      new URL(req.url, "http://probe.invalid").searchParams.get("include") === "access"
+        ? await readAppAccess(appId, { userToken: minted.token })
+        : null;
     return json(
-      // The member's id names the browser's offline copy (STA-95).
-      { signedIn: true, email: minted.claims.email, userId: minted.claims.sub },
+      {
+        signedIn: true,
+        email: minted.claims.email,
+        userId: minted.claims.sub,
+        ...(access ? { grants: access.grants, labelKeys: access.labelKeys } : {}),
+      },
       200,
       minted.setCookie ? [minted.setCookie] : [],
     );
