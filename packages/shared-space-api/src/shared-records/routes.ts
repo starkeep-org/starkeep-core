@@ -734,7 +734,7 @@ async function appLabelValueSets(
  * and it is very likely the dominant cost of a bulk labelling job — it is what
  * to measure first if one is slow.
  */
-async function planLabelWriteBatch(
+export async function planLabelWriteBatch(
   ctx: SharedRecordRouteContext,
   entries: Array<{ recordId: StarkeepId; key: string; value?: string }>,
 ) {

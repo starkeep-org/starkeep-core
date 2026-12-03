@@ -55,16 +55,16 @@ import {
   type RowWriteResponse,
 } from "../../packages/shared-space-api/src/app-syncable/row-write-response.js";
 import {
-  planLabelQuery,
   planMetadataQuery,
   type SharedQueryPlan,
 } from "../../packages/shared-space-api/src/query/shared-plan.js";
 import {
-  assertRecordParams,
-  planRecordQuery,
-  type RecordQueryPlan,
-} from "../../packages/shared-space-api/src/query/records-plan.js";
-import { ApiError } from "../../packages/shared-space-api/src/errors.js";
+  answerSharedRecordRoute,
+  clientErrorStatus,
+  planLabelWriteBatch,
+  STAND_IN_METADATA_REFUSAL,
+  type SharedRecordRouteContext,
+} from "../../packages/shared-space-api/src/shared-records/routes.js";
 import { FsObjectStorageAdapter } from "../../packages/storage-fs/src/adapter.js";
 import type { Filter } from "../../packages/storage-adapter/src/database/types.js";
 import { createNodeClock, createStarkeepSdk } from "../../packages/sdk/src/sdk.js";
@@ -74,10 +74,6 @@ import {
   deleteSqliteUploadQueueChannel,
 } from "../../packages/sync-engine/src/index.js";
 import { setHashFactory } from "@starkeep/storage-adapter";
-import {
-  labelPageFrom,
-  LABEL_QUERY_TARGET,
-} from "../../packages/storage-adapter/src/database/label-find.js";
 import { createSyncSupervisor, DRIVE_APP_ID, type SyncSupervisor } from "./sync-supervisor.js";
 import {
   typeCategory,
@@ -102,8 +98,7 @@ import {
   contentHashFromDataRecordObjectKey,
   userIdFromObjectKey,
 } from "../../packages/protocol-primitives/src/storage/object-keys.js";
-import { sha256HexToBase64, loadVariantCandidatesForPage } from "@starkeep/storage-adapter";
-import type { RecordAvailability } from "@starkeep/protocol-primitives";
+import { sha256HexToBase64 } from "@starkeep/storage-adapter";
 import {
   createCloudTokenSource,
   createCognitoClient,
@@ -135,9 +130,6 @@ import {
 import type { SyncEngine } from "../../packages/sync-engine/src/index.js";
 import {
   createStarkeepId,
-  planLabelWrites,
-  planLabelRetractions,
-  labelValueSetKey,
   DEFAULT_STAND_IN_STANDARDS,
   DEFAULT_SYNC_DOWN_CEILINGS,
   resolveSyncDownCeilings,
@@ -169,10 +161,8 @@ import {
   standInExists,
 } from "../../packages/shared-space-api/src/stand-ins/write.js";
 import {
-  applyRecordDelete,
   applyRecordRestore,
   RESTORE_SLOT_TAKEN,
-  planRecordDelete,
   planRecordRestore,
 } from "../../packages/shared-space-api/src/stand-ins/delete.js";
 import {
@@ -181,18 +171,15 @@ import {
   pageBacklog,
   type BacklogKind,
 } from "../../packages/shared-space-api/src/stand-ins/backlog.js";
-import { isStandInSlotConflict, loadStandInSummariesForPage } from "@starkeep/storage-adapter";
+import { isStandInSlotConflict } from "@starkeep/storage-adapter";
 import {
   createLibrarySettings,
   type RetentionWindow,
 } from "../../packages/sync-engine/src/library-settings.js";
 import { createSqliteDeploymentSettingsCache } from "../../packages/sync-engine/src/deployment-settings-cache-sqlite.js";
-import {
-  renderStandInSummary,
-  resolveContentRead,
-} from "../../packages/shared-space-api/src/stand-ins/read.js";
-import type { AnyRecord, RecordLabel, DataRecord } from "@starkeep/protocol-primitives";
-import type { MetadataRow, StarkeepId } from "@starkeep/protocol-primitives";
+import { resolveContentRead } from "../../packages/shared-space-api/src/stand-ins/read.js";
+import type { AnyRecord, DataRecord } from "@starkeep/protocol-primitives";
+import type { StarkeepId } from "@starkeep/protocol-primitives";
 import { starkeepDir } from "@starkeep/app-client";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -667,11 +654,6 @@ async function forEachBounded<T>(
  * the status they mean. Anything else rethrows, because a 500 that reads as a
  * 400 is a bug hidden behind a plausible answer.
  */
-function clientErrorStatus(err: unknown): number | null {
-  if (err instanceof ApiError) return err.statusCode;
-  return (err as { status?: number }).status === 400 ? 400 : null;
-}
-
 async function runSharedQuery(
   res: import("node:http").ServerResponse,
   adapter: SqliteDatabaseAdapter,
@@ -954,6 +936,35 @@ async function main() {
     // The same instance the route handlers and the app-specific factory use.
     clock,
     userId: () => libraryUser,
+  });
+
+  /** This node, as the shared-record routes see it for one calling app. */
+  const sharedRecordContext = (callerAppId: string): SharedRecordRouteContext => ({
+    appId: callerAppId,
+    grants: () => appGrants(localDb, callerAppId),
+    declaredLabelKeys: () => appDeclaredLabelKeys(localDb, callerAppId),
+    database: databaseAdapter,
+    // The SDK's metadata write also moves the record's clock, so sync ships it.
+    records: sdk.data,
+    clock,
+    standards: () => librarySettings.standards(),
+    files: {
+      has: (key) => localAdapter.has(key),
+      resolvePath: (key) => localAdapter.resolvePath(key),
+      fileUrl: (key, type) => ({
+        url: `http://127.0.0.1:${PORT}/data/files/${createFileToken(
+          key,
+          type,
+          VARIANT_URL_TTL_SECONDS,
+        )}`,
+        expiresAt: new Date(Date.now() + VARIANT_URL_TTL_SECONDS * 1000).toISOString(),
+      }),
+      standInUrl: localStandInUrl,
+    },
+    // Nudges the Drive channel with the affected records. originAppId is left
+    // unset on purpose: shared data belongs to the always-on Drive channel.
+    onChange: (recordIds, timestamp) =>
+      changeNotifier.emit({ eventType: "local-change-recorded", recordIds, timestamp }),
   });
 
   const sseClients = new Set<import("node:http").ServerResponse>();
@@ -1871,392 +1882,19 @@ async function main() {
         return;
       }
 
-      /**
-       * This app's live values per `(record, key)`, for the value-cardinality
-       * cap. A second batched read on the write path, and the reason the cap is
-       * a cap rather than a suggestion: counted over the batch alone it is
-       * cleared by sending 32 values repeatedly.
-       *
-       * Tombstoned rows are excluded — a retracted value is a freed slot, and
-       * counting it would make a key that has been edited enough times
-       * permanently unwritable.
-       */
-      const appLabelValueSets = async (
-        writerAppId: string,
-        recordIds: StarkeepId[],
-      ): Promise<Map<string, Set<string>>> => {
-        const out = new Map<string, Set<string>>();
-        if (recordIds.length === 0) return out;
-        for (const labels of (await databaseAdapter.getLabelsByRecordIds(recordIds)).values()) {
-          for (const l of labels) {
-            if (l.appId !== writerAppId || l.deletedAt) continue;
-            const k = labelValueSetKey(l.recordId, l.key);
-            let set = out.get(k);
-            if (!set) out.set(k, (set = new Set()));
-            set.add(l.value);
-          }
-        }
-        return out;
-      };
-
-      /**
-       * Resolve a batch of requested label writes into adapter rows, or an
-       * error. The `SELECT id, type` here is the part the single-statement
-       * upsert hides, and it is very likely the dominant cost of a bulk
-       * labelling job — it is what to measure first if one is slow.
-       */
-      const planLabelWriteBatch = async (
-        writerAppId: string,
-        entries: Array<{ recordId: StarkeepId; key: string; value?: string }>,
-      ) => {
-        const ids = [...new Set(entries.map((e) => e.recordId))];
-        const found = await databaseAdapter.query({
-          filters: [
-            { field: "id", operator: "in", value: ids },
-            { field: "deletedAt", operator: "isNull" },
-          ],
-          limit: ids.length,
-        });
-        const recordTypes = new Map(found.records.map((r) => [r.id as string, r.type]));
-        const grants = appGrants(localDb, writerAppId);
-        return planLabelWrites({
-          entries,
-          recordTypes,
-          declaredKeys: appDeclaredLabelKeys(localDb, writerAppId),
-          // A read grant is enough — see planLabelWrites for why labelling
-          // does not require readwrite.
-          canReadType: (type) => canRead(grants, type),
-          existingValues: await appLabelValueSets(writerAppId, ids),
-        });
-      };
-
-      // GET /data/records — the query grammar over shared.records, plus the
-      // access paths and the hydration that are not grammar.
-      //
-      //   where={"type":"image/jpeg"}&order=captured_at.desc&limit=100
-      //   &page_token=<token>&include=metadata,labels
-      //   &label=<appId>/<key>&labelValue=<v>&notLabel=<appId>/<key>
-      //
-      // `planRecordQuery` parses all of it, and the cloud handler calls the
-      // same function, so the two servers cannot drift on what a parameter
-      // means. What stays here is the transport, the hydration and the local
-      // answers — availability read off this disk, and file URLs on this port.
-      if (path === "/data/records" && req.method === "GET") {
-        const grants = appGrants(localDb, appId!);
-
-        let plan: RecordQueryPlan;
-        try {
-          assertRecordParams(url.searchParams.keys());
-          plan = planRecordQuery(
-            grants,
-            (name) => url.searchParams.get(name) ?? undefined,
-            // 100 rather than the grammar's 30: this route has answered 100
-            // since before the grammar existed, and a caller that never sent
-            // `limit` should not find its page size changed by a refactor.
-            { defaultLimit: 100 },
-          );
-        } catch (err) {
-          const status = clientErrorStatus(err);
-          if (status === null) throw err;
-          res.writeHead(status);
-          json(res, { error: err instanceof Error ? err.message : String(err) });
-          return;
-        }
-
-        if (plan.mode === "aggregate") {
-          // An aggregate over the readable library, compiled by the same
-          // builder the metadata and label routes use. `empty` short-circuits
-          // it: `type IN ()` is not a predicate either engine will compile.
-          const result = plan.empty
-            ? { mode: "aggregate" as const, groups: [], truncated: false }
-            : await databaseAdapter.queryShared({ kind: "records" }, plan.aggregate!, {
-                serverWhere: plan.serverWhere,
-                // An aggregate carries no `filters`, so the tombstone reading
-                // reaches the compiler rather than the query plan.
-                softDeleted: plan.deleted,
-              });
-          json(res, {
-            groups: result.mode === "aggregate" ? result.groups : [],
-            truncated: result.truncated,
-          });
-          return;
-        }
-
-        if (plan.empty) {
-          json(res, { records: [], hasMore: false, nextCursor: null });
-          return;
-        }
-
-        const includeMetadata = plan.includeMetadata;
-        const includeLabels = plan.includeLabels;
-        const labelApps = plan.labelApps ?? null;
-        const variantLabel = plan.variant?.label;
-
-        // Two ways to select a page. The reverse-label query is its own
-        // access path, over its own table and in its own order; everything
-        // after this point (hydration, rendering) is shared.
-        let readable: DataRecord[];
-        let pageHasMore: boolean;
-        let pageCursor: string | null;
-
-        if (plan.labelPath) {
-          // The reverse index, read through the query grammar: the plan carries
-          // the parsed query and the grant as the server's own predicate, so
-          // unreadable rows are never materialized and the page comes back
-          // full. Its page token is the grammar's, cut over `(value,
-          // record_id)` — the index's residual order.
-          const found = labelPageFrom(
-            await databaseAdapter.queryShared(LABEL_QUERY_TARGET, plan.labelPath.query, {
-              serverWhere: plan.labelPath.serverWhere,
-            }),
-          );
-
-          // One batched fetch of the matching records, then restore the
-          // index's order — `query` returns id-ascending, which is not the
-          // (value, record_id) order the cursor is keyed on.
-          const ids = found.labels.map((l) => l.recordId);
-          const byId = new Map<string, DataRecord>();
-          if (ids.length > 0) {
-            const fetched = await databaseAdapter.query({
-              filters: [
-                { field: "id", operator: "in", value: ids },
-                { field: "deletedAt", operator: "isNull" },
-              ],
-              // Combinable with the label filter, per the plan: "which
-              // rendition of *this* record" is one query, not a label scan
-              // followed by a client-side parent check.
-              where: plan.query.where,
-              limit: ids.length,
-              ...(plan.query.excludeLabel ? { excludeLabel: plan.query.excludeLabel } : {}),
-            });
-            for (const r of fetched.records) byId.set(r.id, r);
-          }
-          // A label whose record is gone (a delete that raced sync) drops out
-          // here. That is the one thing that can still short a page, and it is
-          // why the contract is "page until nextCursor is null" rather than
-          // "a short page means the end". `parentId` and `notLabel` short a
-          // page the same way when combined with `label`, for the same reason
-          // and with the same remedy.
-          readable = ids.map((id) => byId.get(id)).filter((r): r is DataRecord => !!r);
-          pageHasMore = found.hasMore;
-          pageCursor = found.nextCursor;
-        } else {
-          const result = await databaseAdapter.query(plan.query);
-          readable = result.records;
-          pageHasMore = result.hasMore;
-          pageCursor = result.nextCursor;
-        }
-
-        // When enrichment is requested, batch-read per-category metadata for the
-        // page (one call per represented category) and index it by record id.
-        const metadataById = new Map<string, MetadataRow>();
-        if (includeMetadata) {
-          const idsByCategory = new Map<string, StarkeepId[]>();
-          for (const r of readable) {
-            const category = typeCategory(r.type);
-            if (!hasMetadataTable(category)) continue; // no metadata table
-            let ids = idsByCategory.get(category);
-            if (!ids) idsByCategory.set(category, (ids = []));
-            ids.push(r.id);
-          }
-          for (const [category, ids] of idsByCategory) {
-            for (const [id, row] of await databaseAdapter.getMetadataByIds(category, ids)) {
-              metadataById.set(id, row);
-            }
-          }
-        }
-
-        // Availability, as *this node* sees it. The same record is instant
-        // here and archived in the cloud, and both answers are correct —
-        // which is why it is reported by whichever server was asked rather
-        // than stored on the record.
-        //
-        // Locally the answer is nearly always instant: bytes on a disk are
-        // readable or they are not here. The one interesting case is `absent`,
-        // which is what an elided record looks like — metadata present, blob
-        // deliberately declined — and a client that cannot tell that apart
-        // from "readable" will render a broken image instead of an explanation.
-        const availabilityByRecord = new Map<string, RecordAvailability>();
-        if (readable.length > 0) {
-          const storedAvailability = await databaseAdapter.getAvailability(
-            readable.map((r) => r.objectStorageKey).filter(Boolean),
-          );
-          for (const r of readable) {
-            const stored = storedAvailability.get(r.objectStorageKey);
-            if (stored && stored.state !== "instant") {
-              availabilityByRecord.set(
-                r.id,
-                stored.state === "archived"
-                  ? {
-                      state: "archived",
-                      tier: stored.tier ?? "DEEP_ARCHIVE",
-                      expectedLatencyHours: stored.expectedLatencyHours ?? 12,
-                    }
-                  : stored.state === "restoring"
-                    ? {
-                        state: "restoring",
-                        readyAt:
-                          stored.readyAtMs === null
-                            ? null
-                            : new Date(stored.readyAtMs).toISOString(),
-                      }
-                    : { state: "absent" },
-              );
-              continue;
-            }
-            // No stored row: fall back to whether the bytes are actually here.
-            // One filesystem stat per record on a page is microseconds — the
-            // reason the cloud cannot do this is that its equivalent is a
-            // HeadObject per record, which is O(library) in network requests.
-            const here = r.objectStorageKey ? await localAdapter.has(r.objectStorageKey) : false;
-            availabilityByRecord.set(r.id, here ? { state: "instant" } : { state: "absent" });
-          }
-        }
-
-        // The page's derived children, when asked for: every child carrying
-        // the named label, with its dimensions. Generic over child records, a
-        // label key and the width/height columns, so this server never learns
-        // what any particular derived kind is.
-        const candidatesById = variantLabel
-          ? await loadVariantCandidatesForPage(databaseAdapter, readable, variantLabel)
-          : null;
-        const candidateAvailability = new Map<string, boolean>();
-        if (candidatesById) {
-          await Promise.all(
-            [...candidatesById.values()].flat().map(async (candidate) => {
-              candidateAvailability.set(
-                candidate.id,
-                await localAdapter.has(candidate.objectStorageKey),
-              );
-            }),
-          );
-        }
-
-        // Label hydration: one batched primary-key-prefix seek for the whole
-        // page, the same shape `include=metadata` uses.
-        //
-        // Not gated per namespace: any app that can read the record's type
-        // sees every app's labels on it. That is the read model — labels are
-        // assertions offered to other apps, and hiding who said what would
-        // defeat the point.
-        const labelsById = new Map<string, RecordLabel[]>();
-        if (includeLabels && readable.length > 0) {
-          const wantedApps = labelApps
-            ? new Set(
-                labelApps
-                  .split(",")
-                  .map((s) => s.trim())
-                  .filter(Boolean),
-              )
-            : null;
-          for (const [id, labels] of await databaseAdapter.getLabelsByRecordIds(
-            readable.map((r) => r.id),
-          )) {
-            labelsById.set(id, wantedApps ? labels.filter((l) => wantedApps.has(l.appId)) : labels);
-          }
-        }
-
-        // Each original's sizes, and where each sits on this node. Always
-        // present on an original in a stand-in category: the listing collapses
-        // stand-ins into their original, so this is the only place a reader
-        // learns which sizes exist without a second query.
-        const standInSummaries = await loadStandInSummariesForPage(
-          databaseAdapter,
-          readable,
-          librarySettings.standards(),
-          localPlacementOf,
-        );
-
-        const records = await Promise.all(
-          readable.map(async (r) => ({
-            id: r.id,
-            kind: r.kind,
-            type: r.type,
-            category: typeCategory(r.type),
-            // Immutable provenance: which app created the record. Surfaced so
-            // the Drive UI can show "this came from photos" even when photos
-            // isn't cloud-installed.
-            origin_app_id: r.originAppId,
-            created_at: new Date(r.createdAt.wallTime).toISOString(),
-            updated_at: new Date(r.updatedAt.wallTime).toISOString(),
-            version: r.version,
-            content_hash: r.contentHash,
-            object_storage_key: r.objectStorageKey,
-            mime_type: r.mimeType,
-            size_bytes: r.sizeBytes,
-            original_filename: r.originalFilename,
-            original_created_at: r.originalCreatedAt,
-            original_updated_at: r.originalUpdatedAt,
-            parent_id: r.parentId,
-            stand_in_role: r.standInRole,
-            fidelity: r.fidelity,
-            canonical_threshold: r.canonicalThreshold,
-            self_canonical: r.selfCanonical,
-            // Null on a live record, which is every record this route answered
-            // before `?deleted=` existed. A Trash view reads it, and so does an
-            // app's delete feed: `deleted=only&updated_after=<hlc>` is the whole
-            // mechanism, over the path every other read already takes.
-            deleted_at: r.deletedAt ? new Date(r.deletedAt.wallTime).toISOString() : null,
-            availability: availabilityByRecord.get(r.id) ?? { state: "instant" },
-            path: r.objectStorageKey ? await localAdapter.resolvePath(r.objectStorageKey) : null,
-            // `null` = enrichment requested but no metadata row (e.g. bytes
-            // ingested by the folder watcher, which doesn't extract metadata).
-            ...(includeMetadata ? { metadata: metadataById.get(r.id) ?? null } : {}),
-            // `[]` rather than null when a record has none: absence of labels
-            // is an empty set, not an unknown, which is the opposite of the
-            // metadata case above (no metadata row = genuinely not extracted).
-            ...(includeLabels
-              ? {
-                  labels: (labelsById.get(r.id) ?? []).map(labelOnWire),
-                }
-              : {}),
-            ...(standInSummaries.has(r.id)
-              ? {
-                  stand_ins: await renderStandInSummary(
-                    standInSummaries.get(r.id)!,
-                    plan.includeStandInUrls ? localStandInUrl : undefined,
-                  ),
-                }
-              : {}),
-            // Candidates with no stored dimensions are dropped rather than
-            // sent with nulls: they cannot be ordered, so there is nothing a
-            // caller could do with one.
-            ...(candidatesById
-              ? {
-                  variant_candidates: (candidatesById.get(r.id) ?? [])
-                    .filter((v) => (v.width ?? 0) > 0 && (v.height ?? 0) > 0)
-                    .map((v) => ({
-                      id: v.id,
-                      type: v.type,
-                      label_value: v.labelValue,
-                      object_storage_key: v.objectStorageKey,
-                      width: v.width,
-                      height: v.height,
-                      long_edge: Math.max(v.width!, v.height!),
-                      available_here: candidateAvailability.get(v.id) ?? false,
-                      ...(candidateAvailability.get(v.id)
-                        ? {
-                            url: `http://127.0.0.1:${PORT}/data/files/${createFileToken(
-                              v.objectStorageKey,
-                              v.type,
-                              VARIANT_URL_TTL_SECONDS,
-                            )}`,
-                            url_lifetime: {
-                              kind: "expires",
-                              expires_at: new Date(
-                                Date.now() + VARIANT_URL_TTL_SECONDS * 1000,
-                              ).toISOString(),
-                            },
-                          }
-                        : {}),
-                    }))
-                    .sort((a, b) => a.long_edge - b.long_edge),
-                }
-              : {}),
-          })),
-        );
-
-        json(res, { records, hasMore: pageHasMore, nextCursor: pageCursor });
+      // The shared-record routes: GET /data/records, /data/records/:id and its
+      // metadata, GET /data/labels, and the metadata, delete and label writes.
+      // shared-space-api answers them, and a browser's offline copy calls the
+      // same function, so the two cannot drift (STA-95).
+      const sharedAnswer = await answerSharedRecordRoute(sharedRecordContext(appId!), {
+        method: req.method ?? "GET",
+        path,
+        search: url.search.slice(1),
+        readBody: () => readBody(req),
+      });
+      if (sharedAnswer) {
+        res.writeHead(sharedAnswer.status);
+        json(res, sharedAnswer.body);
         return;
       }
 
@@ -2703,7 +2341,7 @@ async function main() {
         // already does, and does it better: metadata isn't even one request.
         if (Array.isArray(labels) && labels.length > 0) {
           const plan = await planLabelWriteBatch(
-            appId!,
+            sharedRecordContext(appId!),
             labels.map((l) => ({ ...l, recordId: record.id })),
           );
           if (!plan.ok) {
@@ -3784,227 +3422,6 @@ async function main() {
         return;
       }
 
-      // POST /data/labels — add labels (insert-or-update).
-      // Body: { labels: [{ recordId, key, value? }, …] }
-      //
-      // Adds; does not replace. A key is set-valued, so writing `faces=Bob`
-      // where `faces=Alice` already sits leaves both — POST /data/labels/values
-      // is the endpoint that makes a key hold exactly a given set.
-      //
-      // `appId` is never in the body: it is the authenticated subject, which
-      // is what makes squatting another app's namespace unrepresentable rather
-      // than merely rejected.
-      if (path === "/data/labels" && req.method === "POST") {
-        const body = JSON.parse(await readBody(req)) as {
-          labels?: Array<{ recordId?: string; key?: string; value?: string }>;
-        };
-        const entries = body.labels;
-        if (!Array.isArray(entries) || entries.length === 0) {
-          res.writeHead(400);
-          json(res, { error: "labels must be a non-empty array" });
-          return;
-        }
-        if (entries.some((e) => !e.recordId || !e.key)) {
-          res.writeHead(400);
-          json(res, { error: "each label needs a recordId and a key" });
-          return;
-        }
-
-        const plan = await planLabelWriteBatch(
-          appId!,
-          entries as Array<{ recordId: StarkeepId; key: string; value?: string }>,
-        );
-        if (!plan.ok) {
-          res.writeHead(plan.status);
-          json(res, { error: "InvalidLabelWrite", detail: plan.error });
-          return;
-        }
-
-        const hlc = clock.now();
-        await databaseAdapter.upsertLabels(plan.writes.map((w) => ({ ...w, appId: appId!, hlc })));
-        // Nudges the Drive channel with the affected records. Note this does
-        // NOT touch records.updated_at — a label write that did would re-ship
-        // the whole record and disturb every peer's watermark.
-        changeNotifier.emit({
-          eventType: "local-change-recorded",
-          recordIds: plan.writes.map((w) => w.recordId),
-          timestamp: hlc,
-          // originAppId is left unset on purpose: labels are shared data, so
-          // the always-on Drive channel owns them, not the writing app's.
-        });
-        json(res, { written: plan.writes.length });
-        return;
-      }
-
-      // POST /data/labels/values — make each key hold exactly `values`.
-      // Body: { labels: [{ recordId, key, values: [...] }, …] }
-      //
-      // The set-valued write. Upserts the listed values and tombstones the rest
-      // of that key's values on that record, atomically per entry — the diff an
-      // app would otherwise have to compute itself, non-atomically, from a read
-      // it would have to do first. An empty `values` clears the key.
-      //
-      // This is what a **single-valued** key uses to update: since `value`
-      // joined the primary key, POST /data/labels no longer overwrites, so
-      // "set the count to 4" written as a plain add leaves `count=3` beside it.
-      if (path === "/data/labels/values" && req.method === "POST") {
-        const body = JSON.parse(await readBody(req)) as {
-          labels?: Array<{ recordId?: string; key?: string; values?: unknown }>;
-        };
-        const entries = body.labels;
-        if (!Array.isArray(entries) || entries.length === 0) {
-          res.writeHead(400);
-          json(res, { error: "labels must be a non-empty array" });
-          return;
-        }
-        if (
-          entries.some(
-            (e) =>
-              !e.recordId ||
-              !e.key ||
-              !Array.isArray(e.values) ||
-              e.values.some((v) => typeof v !== "string"),
-          )
-        ) {
-          res.writeHead(400);
-          json(res, {
-            error: "each entry needs a recordId, a key, and a values array of strings",
-          });
-          return;
-        }
-        const normalized = entries.map((e) => ({
-          recordId: e.recordId as StarkeepId,
-          key: e.key as string,
-          // Deduped here: the upsert half is one multi-row statement and cannot
-          // touch a row twice on DSQL, and a repeat is the same row anyway.
-          values: [...new Set(e.values as string[])],
-        }));
-
-        // An entry with no values writes nothing — it only tombstones — so it
-        // is a retraction of the whole key and is gated as one: no declared-key
-        // check (an uninstalled key's rows must stay reachable by their author)
-        // and no record-existence check (clearing a key on a deleted record is
-        // a no-op). Sending it through the write gate would be the bug
-        // planLabelRetractions exists to avoid.
-        const clears = normalized.filter((e) => e.values.length === 0);
-        const sets = normalized.filter((e) => e.values.length > 0);
-
-        const clearPlan = planLabelRetractions(clears);
-        if (!clearPlan.ok) {
-          res.writeHead(clearPlan.status);
-          json(res, { error: "InvalidLabelRetraction", detail: clearPlan.error });
-          return;
-        }
-
-        // The rest is gated exactly like an add — same key shape, same
-        // declared-key check, same record-existence check, same read grant, same
-        // value-cardinality cap.
-        const plan = await planLabelWriteBatch(
-          appId!,
-          sets.flatMap((e) =>
-            e.values.map((value) => ({ recordId: e.recordId, key: e.key, value })),
-          ),
-        );
-        if (!plan.ok) {
-          res.writeHead(plan.status);
-          json(res, { error: "InvalidLabelWrite", detail: plan.error });
-          return;
-        }
-
-        const typeByRecord = new Map(plan.writes.map((w) => [w.recordId, w.recordType]));
-        const hlc = clock.now();
-        await databaseAdapter.replaceLabelValues(
-          sets.map((e) => ({
-            recordId: e.recordId,
-            appId: appId!,
-            key: e.key,
-            values: e.values,
-            recordType: typeByRecord.get(e.recordId)!,
-            hlc,
-          })),
-        );
-        // Omitted `value` — retract every value of the key, which is what an
-        // empty `values` asked for.
-        await databaseAdapter.retractLabels(
-          clearPlan.writes.map((e) => ({
-            recordId: e.recordId,
-            key: e.key,
-            appId: appId!,
-            hlc,
-          })),
-        );
-        changeNotifier.emit({
-          eventType: "local-change-recorded",
-          recordIds: normalized.map((e) => e.recordId),
-          timestamp: hlc,
-        });
-        json(res, { replaced: normalized.length });
-        return;
-      }
-
-      // POST /data/labels/retract — tombstone labels.
-      // Body: { labels: [{ recordId, key, value? }, …] }
-      //
-      // An omitted `value` retracts **every** value of that key on that record;
-      // `value: ""` retracts the bare flag alone.
-      if (path === "/data/labels/retract" && req.method === "POST") {
-        const body = JSON.parse(await readBody(req)) as {
-          labels?: Array<{ recordId?: string; key?: string; value?: string }>;
-        };
-        const entries = body.labels;
-        if (!Array.isArray(entries) || entries.length === 0) {
-          res.writeHead(400);
-          json(res, { error: "labels must be a non-empty array" });
-          return;
-        }
-        if (entries.some((e) => !e.recordId || !e.key)) {
-          res.writeHead(400);
-          json(res, { error: "each retraction needs a recordId and a key" });
-          return;
-        }
-
-        // Checks far less than the write path — no declared-key check, no
-        // record-existence check, no grant check. See planLabelRetractions.
-        const plan = planLabelRetractions(
-          entries as Array<{ recordId: StarkeepId; key: string; value?: string }>,
-        );
-        if (!plan.ok) {
-          res.writeHead(plan.status);
-          json(res, { error: "InvalidLabelRetraction", detail: plan.error });
-          return;
-        }
-
-        const hlc = clock.now();
-        await databaseAdapter.retractLabels(plan.writes.map((r) => ({ ...r, appId: appId!, hlc })));
-        changeNotifier.emit({
-          eventType: "local-change-recorded",
-          recordIds: plan.writes.map((r) => r.recordId),
-          timestamp: hlc,
-        });
-        json(res, { retracted: plan.writes.length });
-        return;
-      }
-
-      // POST /data/records/:id/metadata — write metadata for a record.
-      // The app is responsible for extracting metadata values (e.g. EXIF from
-      // image bytes); the server validates keys against the per-category schema
-      // and persists. Requires metadataWrite on the record's own category.
-      //
-      // **The record's type decides everything: the grant, the column schema
-      // and the table.** The body's `typeId` is read and ignored, exactly as
-      // the read route below ignores its path segment, and for the same reason
-      // — a caller-supplied discriminant lets a caller pick which table its
-      // grant is checked against.
-      //
-      // Before this, the category came from the body and the table came from
-      // the record, so the two could disagree. Two things followed. An app
-      // holding `metadataWrite` on `image` and not on `video` could post
-      // `typeId: "image"` against a video record and write every column the two
-      // categories share — `width`, `captured_at`, `gps_lat`, `thumb_hash`.
-      // And an honest mismatch reached the database as a raw column error:
-      // Photos' viewer posting image metadata against a clip produced
-      // `table shared_record_video_metadata has no column named exif_present`
-      // as a 500, where it is a 400 about the caller's own request.
       // POST /data/records/:id/fidelity — report an existing original's
       // fidelity. Body: { fidelity }. Recorded once by the platform; a
       // disagreeing report answers 409. See `planFidelityReport` in
@@ -4055,111 +3472,6 @@ async function main() {
         return;
       }
 
-      const metadataWriteMatch = path.match(/^\/data\/records\/([^/]+)\/metadata$/);
-      if (metadataWriteMatch && req.method === "POST") {
-        const recordId = metadataWriteMatch[1]!;
-        const body = await readBody(req);
-        const { typeId, metadata } = JSON.parse(body) as {
-          typeId?: string;
-          metadata?: Record<string, unknown>;
-        };
-        if (!typeId) {
-          res.writeHead(400);
-          json(res, { error: "typeId is required" });
-          return;
-        }
-        if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
-          res.writeHead(400);
-          json(res, { error: "metadata must be an object" });
-          return;
-        }
-        // Read first, because the record is what the rest of this is derived
-        // from. It is also the grant discriminant written into the row, and a
-        // row labelled with a caller-supplied type would be readable by whoever
-        // the caller named.
-        const subject = await sdk.data.get(createStarkeepId(recordId));
-        if (!subject || subject.deletedAt) {
-          res.writeHead(404);
-          json(res, { error: "Record not found" });
-          return;
-        }
-        if (subject.standInRole) {
-          res.writeHead(400);
-          json(res, { error: "StandInMetadata", detail: STAND_IN_METADATA_REFUSAL });
-          return;
-        }
-        const category = typeCategory(subject.type);
-        if (!appCanWriteMetadataCategory(localDb, appId!, category)) {
-          res.writeHead(403);
-          json(res, {
-            error: "AccessDenied",
-            detail: `app "${appId}" has no metadataWrite grant on category "${category}"`,
-          });
-          return;
-        }
-        if (!hasMetadataTable(category)) {
-          res.writeHead(400);
-          json(res, {
-            error: `Category "${category}" has no metadata table — only mapped categories support metadata`,
-          });
-          return;
-        }
-        const checked = checkMetadataValues(category as Category, metadata);
-        if (!checked.ok) {
-          res.writeHead(400);
-          json(res, { error: checked.message });
-          return;
-        }
-        // Through the SDK rather than the adapter, deliberately: the SDK also
-        // moves the record's `updated_at`, which is the only thing that makes
-        // this write visible to sync. See `DataOperations.putMetadata`.
-        await sdk.data.putMetadata(subject.type, {
-          recordId: createStarkeepId(recordId),
-          ...metadata,
-        });
-        json(res, { ok: true });
-        return;
-      }
-
-      // GET /data/records/:id/metadata/:typeId — read type-specific metadata for a record.
-      // Requires read or readwrite access to the record's *own* type.
-      //
-      // The path's `typeId` is caller-supplied, so deriving the category from
-      // it and checking the category grant let any grant in a category read
-      // every record in that category — which is what the comment above this
-      // route always claimed the code did and what the code did not do.
-      //
-      // The record's `type` decides both the grant check and which metadata
-      // table answers, which leaves the path segment carrying nothing. It stays
-      // in the URL because existing callers send it, and it is now ignored.
-      const metadataReadMatch = path.match(/^\/data\/records\/([^/]+)\/metadata\/([^/]+)$/);
-      if (metadataReadMatch && req.method === "GET") {
-        const recordId = metadataReadMatch[1]!;
-        const record = await sdk.data.get(createStarkeepId(recordId));
-        if (!record || record.deletedAt) {
-          res.writeHead(404);
-          json(res, { error: "Record not found" });
-          return;
-        }
-        if (!appCanRead(localDb, appId!, record.type)) {
-          res.writeHead(403);
-          json(res, {
-            error: "AccessDenied",
-            detail: `app "${appId}" has no read grant on type "${record.type}"`,
-          });
-          return;
-        }
-        const category = typeCategory(record.type);
-        if (!hasMetadataTable(category)) {
-          // `other` and `starkeep` have no metadata table; nothing to read.
-          json(res, { metadata: null });
-          return;
-        }
-        const metadata = await sdk.data.getMetadata(category, createStarkeepId(recordId));
-        json(res, { metadata });
-        return;
-      }
-
       // GET /data/metadata/:category — the query grammar over one category's
       // per-category metadata table.
       //
@@ -4180,132 +3492,6 @@ async function main() {
         await runSharedQuery(res, databaseAdapter, () =>
           planMetadataQuery(category, appGrants(localDb, appId!), url.searchParams),
         );
-        return;
-      }
-
-      // GET /data/labels — the query grammar over shared_record_labels.
-      //
-      // `where` must pin `app_id` and `key`, which the schema enforces: the
-      // reverse index is (app_id, key, deleted_at, value, record_id), so a
-      // query pinning neither scans every app's assertions about every record.
-      //
-      // Labels are cross-app assertions, so the caller's own app id restricts
-      // nothing here. What restricts the answer is `record_type IN (…)`, which
-      // is the same gate every other read of shared data carries.
-      if (path === "/data/labels" && req.method === "GET") {
-        await runSharedQuery(res, databaseAdapter, () =>
-          planLabelQuery(appGrants(localDb, appId!), url.searchParams),
-        );
-        return;
-      }
-
-      // GET /data/records/:id
-      const recordMatch = path.match(/^\/data\/records\/([^/]+)$/);
-      if (recordMatch && req.method === "GET") {
-        const record = await sdk.data.get(createStarkeepId(recordMatch[1]!));
-        if (!record) {
-          res.writeHead(404);
-          json(res, { error: "Record not found" });
-          return;
-        }
-        // The same answer as the cloud: 404 for no record, 403 for a type the
-        // caller's grants do not cover.
-        if (!appCanRead(localDb, appId!, record.type)) {
-          res.writeHead(403);
-          json(res, { error: "Forbidden" });
-          return;
-        }
-        json(res, {
-          record: {
-            id: record.id,
-            kind: record.kind,
-            type: record.type,
-            category: typeCategory(record.type),
-            created_at: new Date(record.createdAt.wallTime).toISOString(),
-            updated_at: new Date(record.updatedAt.wallTime).toISOString(),
-            version: record.version,
-            content_hash: record.contentHash,
-            object_storage_key: record.objectStorageKey,
-            mime_type: record.mimeType,
-            size_bytes: record.sizeBytes,
-            original_filename: record.originalFilename,
-            original_created_at: record.originalCreatedAt,
-            original_updated_at: record.originalUpdatedAt,
-            parent_id: record.parentId,
-            stand_in_role: record.standInRole,
-            fidelity: record.fidelity,
-            canonical_threshold: record.canonicalThreshold,
-            self_canonical: record.selfCanonical,
-            path:
-              record.kind === "data" && record.objectStorageKey
-                ? await localAdapter.resolvePath(record.objectStorageKey)
-                : null,
-            // Same `include` vocabulary as the list route. Asking about one
-            // record is the cheapest possible form of "is this record a
-            // rendition"; without it the only way to answer that was to list
-            // the library and look, which is O(library) to learn one bit.
-            ...(url.searchParams
-              .get("include")
-              ?.split(",")
-              .map((v) => v.trim())
-              .includes("labels")
-              ? {
-                  labels: (
-                    (await databaseAdapter.getLabelsByRecordIds([record.id])).get(record.id) ?? []
-                  )
-                    .filter((l) => !l.deletedAt)
-                    .map(labelOnWire),
-                }
-              : {}),
-            ...(await (async () => {
-              const summary = (
-                await loadStandInSummariesForPage(
-                  databaseAdapter,
-                  [record],
-                  librarySettings.standards(),
-                  localPlacementOf,
-                )
-              ).get(record.id);
-              return summary ? { stand_ins: await renderStandInSummary(summary) } : {};
-            })()),
-          },
-        });
-        return;
-      }
-
-      // DELETE /data/records/:id — delete the item a listing shows.
-      //
-      // Cascades to the record's stand-ins and derived records, and to every
-      // label on any of them, through the same planner the cloud's delete and
-      // the SDK use. A canonical stand-in whose original is live is refused on
-      // its own; deleting the original deletes both.
-      if (recordMatch && req.method === "DELETE") {
-        const record = await databaseAdapter.get(
-          createStarkeepId(decodeURIComponent(recordMatch[1]!)),
-        );
-        if (!record || record.deletedAt || !appCanRead(localDb, appId!, record.type)) {
-          res.writeHead(404);
-          json(res, { error: "Record not found" });
-          return;
-        }
-        if (!appCanWrite(localDb, appId!, record.type)) {
-          res.writeHead(403);
-          json(res, { error: "Forbidden" });
-          return;
-        }
-        const plan = await planRecordDelete(databaseAdapter, record);
-        if (!plan.ok) {
-          res.writeHead(plan.status);
-          json(res, plan.body);
-          return;
-        }
-        const deleted = await applyRecordDelete(databaseAdapter, plan, clock);
-        changeNotifier.emit({
-          eventType: "local-change-recorded",
-          recordIds: deleted.map((r) => r.id),
-          timestamp: deleted[deleted.length - 1]!.updatedAt,
-        });
-        json(res, { deleted: true, ids: deleted.map((r) => r.id) });
         return;
       }
 
@@ -4895,20 +4081,6 @@ function isPeerGoneError(err: unknown): boolean {
   );
 }
 
-/**
- * One label as the record routes send it. The list route and the single-record
- * route share this shape, so a client renders `label=value` from either.
- */
-function labelOnWire(l: RecordLabel) {
-  return {
-    app_id: l.appId,
-    key: l.key,
-    value: l.value,
-    // Wire/UI rendering only — storage has no such string.
-    label: `${l.appId}/${l.key}`,
-  };
-}
-
 function json(res: import("node:http").ServerResponse, body: unknown) {
   if (!res.headersSent) res.setHeader("Content-Type", "application/json");
   res.end(JSON.stringify(body));
@@ -4925,10 +4097,6 @@ function sendRowWrite(res: import("node:http").ServerResponse, answer: RowWriteR
  * call site.
  */
 const VARIANT_URL_TTL_SECONDS = 6 * 60 * 60;
-
-/** Why a stand-in takes no metadata row. Both metadata doors answer with it. */
-const STAND_IN_METADATA_REFUSAL =
-  "a stand-in carries no per-category metadata: its fidelity is its size, and the original's row describes the item, so metadata queries show one row per original";
 
 /**
  * The MIME a stand-in's bytes are served as when its record carries none.

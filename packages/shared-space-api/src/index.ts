@@ -129,6 +129,7 @@ export {
   answerSharedRecordRoute,
   clientErrorStatus,
   labelOnWire,
+  planLabelWriteBatch,
   STAND_IN_METADATA_REFUSAL,
   type SharedRecordAnswer,
   type SharedRecordFiles,
