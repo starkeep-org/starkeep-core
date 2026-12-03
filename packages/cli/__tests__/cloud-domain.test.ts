@@ -65,6 +65,7 @@ vi.mock("@starkeep/admin-installer/custom-domain", async (original) => ({
 }));
 
 const { main } = await import("../src/main");
+const { CliError } = await import("../src/errors");
 
 const D = "photos.example.com";
 const ALIAS = "d1.cloudfront.net";
@@ -338,6 +339,29 @@ describe("starkeep cloud domain set (CLOUD-SETUP-180)", () => {
     );
     const json = await run(["cloud", "domain", "apply", "--json"]);
     expect(json.code).toBe(1);
+  });
+
+  it("keeps the saved domain when the update fails, and `cloud domain` then names apply (CLOUD-SETUP-189)", async () => {
+    state.zone = { id: "Z1", name: "example.com" };
+    state.install = (config) => {
+      // The real install records the attempt before it touches AWS, and the
+      // run reports its failure as a CliError with exit status 1.
+      config.customDomainAttempted = D;
+      writeFileSync(configPath(), JSON.stringify(config));
+      throw new CliError("The install failed: the certificate request was refused.");
+    };
+    const failed = await run(["cloud", "domain", "set", D, "--yes"]);
+    expect(failed.code).toBe(1);
+    expect(failed.err).toContain("The install failed");
+    expect(state.runs).toHaveLength(1);
+    expect(readJson().customDomain).toBe(D);
+    expect(readJson().customDomainStatus).toBeUndefined();
+
+    const shown = await run(["cloud", "domain"]);
+    expect(shown.code).toBe(0);
+    expect(shown.out).toContain(`DOMAIN  ${D}`);
+    expect(shown.out).toContain("STATE   saved, but no update has acted on it yet");
+    expect(shown.out).toContain(`Next: run \`starkeep cloud domain apply\` to set up ${D}.`);
   });
 
   it("asks a script for --yes with exit status 3", async () => {

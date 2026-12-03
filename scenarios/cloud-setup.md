@@ -2233,6 +2233,22 @@ Scenario: [CLOUD-SETUP-188] A cloud operator whose domain update finished but wh
 - **Coverage:** `packages/cli/__tests__/cloud-domain.test.ts` › "prints the state without the check and exits 0 when the check after the update cannot read ACM (CLOUD-SETUP-188)" under "starkeep cloud domain set (CLOUD-SETUP-180)" and under "starkeep cloud domain apply (CLOUD-SETUP-183)" (unit, local).
 - **Notes:** decided by the coordinator on 2026-12-03, from the owner's rule that a skipped check the operator did not ask for keeps exit status 0. With `--json`, the result's `check` is null and `checkError` holds the reason. Before an update, "apply" still exits with status 1 when the check fails, because the check decides whether the update runs.
 
+```gherkin
+@cloud
+@intent:confirmed @coverage:full
+Scenario: [CLOUD-SETUP-189] A cloud operator whose domain update fails keeps the saved domain and is told to apply it
+  Given the cloud operator ran "starkeep cloud domain set photos.example.com" and approved
+  When the update fails
+  Then the command prints the update's failure and exits with status 1
+  And "photos.example.com" stays the saved domain
+  When the cloud operator runs "starkeep cloud domain"
+  Then the output says the domain is saved, but no update has acted on it yet
+  And the output names "starkeep cloud domain apply" as the next step
+```
+
+- **Coverage:** `packages/cli/__tests__/cloud-domain.test.ts` › "keeps the saved domain when the update fails, and `cloud domain` then names apply (CLOUD-SETUP-189)" (unit, local).
+- **Notes:** no step rolls back. The next "apply" reruns the update from the saved domain. Until an update succeeds, "set" refuses another domain, as CLOUD-SETUP-182 states.
+
 ## Tearing down
 
 The cloud operator runs the teardown scripts from a terminal with the AWS CLI, signed in with administrator credentials for the deployment's account. `scripts/teardown-cloud-apps.sh` run on its own belongs to [app-lifecycle.md](app-lifecycle.md).
