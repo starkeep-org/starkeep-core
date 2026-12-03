@@ -158,6 +158,18 @@ describe("the offline copy", () => {
     expect(await c.signOut({ discardPending: true })).toEqual({ wiped: true, pending: 1 });
   });
 
+  it("answers a tab opened with no network from the open copy (SYNC-069)", async () => {
+    const leader = await client();
+    await until(() => leader.status === "offline-ready");
+    await insert(leader, "a", 1);
+    expect(await leader.sync()).toBe("complete");
+    await offline(true);
+    const follower = await client();
+    await until(() => follower.status === "offline-ready");
+    expect(await ids(follower)).toEqual(["a"]);
+    await until(() => follower.pendingChanges() === leader.pendingChanges());
+  });
+
   it("leaves every tab off the copy after a follower's sign-out, and the next open opens it again (ACCESS-243)", async () => {
     const leader = await client();
     await until(() => leader.status === "offline-ready");
