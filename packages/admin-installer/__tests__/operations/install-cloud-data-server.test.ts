@@ -327,6 +327,7 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     domainPointsAt?: (host: string) => Promise<boolean>,
     /** The registry's rows when the sync reads them; `apps` by default. */
     rows: ReturnType<typeof app>[] = apps,
+    overrides: Record<string, unknown> = {},
   ) {
     const entries = new Map<string, string>();
     const recorded: Record<string, string | null> = {};
@@ -358,6 +359,7 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
           void (recorded[appId] = host),
         close: async () => {},
       }),
+      ...overrides,
     } as never);
     return { t, entries, recorded, done: installCloudDataServerOp(t.ctx, {}, t.emit) };
   }
@@ -374,6 +376,64 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     });
     expect(recorded).toEqual({ dice: "dice.cloud.example.com" });
     expect(t.progress()).toContain("dice -> https://dice.cloud.example.com/apps/dice");
+  });
+
+  it("keeps an app off an own address that a Route53 record hides, moves the others, and fails naming the app (APP-LIFE-301)", async () => {
+    const lookups: { name: string; hostedZoneId: string; ownedAliasTargets: string[] }[] = [];
+    const { t, entries, recorded, done } = run(
+      [app("dice"), app("notes")],
+      DOMAIN,
+      undefined,
+      undefined,
+      {
+        findForeignRecords: async (opts: {
+          name: string;
+          hostedZoneId: string;
+          ownedAliasTargets: string[];
+        }) => {
+          lookups.push({
+            name: opts.name,
+            hostedZoneId: opts.hostedZoneId,
+            ownedAliasTargets: opts.ownedAliasTargets,
+          });
+          return opts.name.startsWith("dice.") ? [`CNAME ${opts.name} (other.example.net)`] : [];
+        },
+      },
+    );
+    await expect(done).rejects.toThrow(
+      "The cloud data server is installed, but dice stays on the shared address: Route53 " +
+        "already has CNAME dice.cloud.example.com (other.example.net), which hides " +
+        "dice.cloud.example.com. Remove it, then update the cloud.",
+    );
+    await expect(done).rejects.toEqual(withCode("INSTALL_FAILED"));
+    expect(lookups).toEqual([
+      {
+        name: "dice.cloud.example.com",
+        hostedZoneId: "Z1",
+        ownedAliasTargets: ["dnew.cloudfront.net"],
+      },
+      {
+        name: "notes.cloud.example.com",
+        hostedZoneId: "Z1",
+        ownedAliasTargets: ["dnew.cloudfront.net"],
+      },
+    ]);
+    expect(Object.fromEntries(entries)).toEqual({
+      "app:dice": "shared",
+      "app:notes": "notes.cloud.example.com",
+    });
+    expect(recorded).toEqual({ notes: "notes.cloud.example.com" });
+    expect(t.progress()).toContain("notes -> https://notes.cloud.example.com/apps/notes");
+  });
+
+  it("moves apps without the lookup when the admin's role cannot read the zone's records", async () => {
+    const { entries, done } = run([app("dice")], DOMAIN, undefined, undefined, {
+      findForeignRecords: async () => {
+        throw Object.assign(new Error("not authorized"), { name: "AccessDenied" });
+      },
+    });
+    await done;
+    expect(Object.fromEntries(entries)).toEqual({ "app:dice": "dice.cloud.example.com" });
   });
 
   it("moves own-address apps back to the shared address without a domain", async () => {
@@ -407,12 +467,9 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
   });
 
   it("writes the choice a concurrent move recorded after the sync listed the apps", async () => {
-    const { entries, recorded, done } = run(
-      [app("dice")],
-      DOMAIN,
-      undefined,
-      [app("dice", { addressChoice: "shared" })],
-    );
+    const { entries, recorded, done } = run([app("dice")], DOMAIN, undefined, [
+      app("dice", { addressChoice: "shared" }),
+    ]);
     entries.set("app:dice", "shared");
     await done;
     expect(Object.fromEntries(entries)).toEqual({ "app:dice": "shared" });

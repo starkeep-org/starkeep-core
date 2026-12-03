@@ -43,6 +43,8 @@ starkeep cloud domain apply
 
 Admin's Custom Domain section offers "Update cloud" for the same step.
 
+If the zone holds a record at one app's name, such as `dice.cloud.example.com`, that app stays on the shared address and the update fails with a message that names the app and the record. The other apps move. Remove the record, then run `starkeep cloud domain apply` again.
+
 ### 4. A domain hosted at another DNS provider
 
 The cloud needs a second update, and one new record at your DNS provider.
