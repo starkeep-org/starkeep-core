@@ -131,6 +131,33 @@ export async function requireOwnAddress(
 }
 
 /**
+ * The records in the domain's Route53 zone that hide the own address `host`,
+ * as text naming each one; see refuseHiddenOwnAddress. Empty for a domain
+ * hosted elsewhere, and for a role that cannot read the zone's records.
+ */
+export async function hiddenOwnAddressRecords(
+  ctx: OperationContext,
+  config: Pick<InstallerFileConfig, "customDomainStatus">,
+  host: string,
+  credentials: InstallerAwsCredentials,
+): Promise<string[]> {
+  const status = config.customDomainStatus;
+  if (status?.mode !== "route53" || !status.hostedZoneId) return [];
+  const find = ctx.overrides?.findForeignRecords ?? findForeignRecords;
+  try {
+    return await find({
+      name: host,
+      hostedZoneId: status.hostedZoneId,
+      ownedAliasTargets: [status.aliasTarget],
+      creds: credentials,
+    });
+  } catch (err) {
+    if (isAccessDenied(err)) return [];
+    throw err;
+  }
+}
+
+/**
  * Refuses an own address that an explicit record in the domain's Route53 zone
  * hides. Such a record outranks the wildcard record, so the main address's
  * redirect would send members to whatever it names. The cloud never writes a
@@ -145,21 +172,7 @@ export async function refuseHiddenOwnAddress(
   host: string,
   credentials: InstallerAwsCredentials,
 ): Promise<void> {
-  const status = config.customDomainStatus;
-  if (status?.mode !== "route53" || !status.hostedZoneId) return;
-  const find = ctx.overrides?.findForeignRecords ?? findForeignRecords;
-  let records: string[];
-  try {
-    records = await find({
-      name: host,
-      hostedZoneId: status.hostedZoneId,
-      ownedAliasTargets: [status.aliasTarget],
-      creds: credentials,
-    });
-  } catch (err) {
-    if (isAccessDenied(err)) return;
-    throw err;
-  }
+  const records = await hiddenOwnAddressRecords(ctx, config, host, credentials);
   if (records.length > 0) {
     throw new OperationError(
       "REFUSED",

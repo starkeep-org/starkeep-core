@@ -214,27 +214,49 @@ export interface AddressMove {
   to: string | null;
 }
 
+/** One app the platform's sync kept off its own address, and the records that hide it. */
+export interface HiddenOwnAddress {
+  appId: string;
+  host: string;
+  records: string[];
+}
+
 /**
  * Bring every installed web app's address in line with its choice and the
  * deployment, as a platform update does after the distribution changes.
  * Records each app's address through `record`, and returns the apps that
  * moved, so the update can name them.
+ *
+ * `hiddenBy` names the records that hide an own address (APP-LIFE-300, APP-LIFE-301). An
+ * app that would move onto a hidden address answers on the shared address
+ * instead, and `hidden` names it, so the update can fail with the record to
+ * remove. Only a move looks the name up: an app already on its address keeps
+ * it, as an install would.
  */
 export async function syncAllAddresses(opts: {
   apps: readonly AddressedApp[];
   store: OwnAddressStore;
   deployment: AddressDeployment;
   record: (appId: string, ownAddress: string | null) => Promise<void>;
-}): Promise<AddressMove[]> {
+  hiddenBy?: (host: string) => Promise<string[]>;
+}): Promise<{ moves: AddressMove[]; hidden: HiddenOwnAddress[] }> {
   const moves: AddressMove[] = [];
+  const hidden: HiddenOwnAddress[] = [];
   for (const app of opts.apps) {
     if (!app.webApp) continue;
-    const to = await effectiveOwnAddress(app.appId, app.addressChoice, opts.deployment);
+    let to = await effectiveOwnAddress(app.appId, app.addressChoice, opts.deployment);
+    if (to && to !== app.ownAddress && opts.hiddenBy) {
+      const records = await opts.hiddenBy(to);
+      if (records.length > 0) {
+        hidden.push({ appId: app.appId, host: to, records });
+        to = null;
+      }
+    }
     await writeAppAddress(opts.store, app.appId, to);
     if (to !== app.ownAddress) {
       await opts.record(app.appId, to);
       moves.push({ appId: app.appId, from: app.ownAddress, to });
     }
   }
-  return moves;
+  return { moves, hidden };
 }

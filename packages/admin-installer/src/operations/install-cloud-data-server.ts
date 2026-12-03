@@ -29,12 +29,18 @@ import {
   type PlatformDeployRecord,
 } from "../deployed-source";
 import { roleChain } from "../session";
+import type { InstallerAwsCredentials } from "../aws-env";
 import { assertNotBackward, comparisonNote, compareWithDeployed } from "./deploy-guard";
 import type { OperationContext } from "./context";
 import { withOwnAddressStore } from "../own-address-access";
-import { syncAllAddresses, type AddressMove, type OwnAddressStore } from "../own-address-sync";
+import {
+  syncAllAddresses,
+  type AddressMove,
+  type HiddenOwnAddress,
+  type OwnAddressStore,
+} from "../own-address-sync";
 import { createDsqlRegistry } from "../registry";
-import { addressDeployment } from "./install-cloud-app";
+import { addressDeployment, hiddenOwnAddressRecords } from "./install-cloud-app";
 
 export interface InstallCloudDataServerInput {
   /**
@@ -92,19 +98,22 @@ const SIGN_IN_REMEDY =
 /**
  * Bring every installed web app's address in line with the deployment that
  * just installed (`own-address-sync.ts`). A first install has no apps yet.
+ * An app whose own address a Route53 record hides stays on the shared
+ * address, and the result names it (APP-LIFE-301).
  */
 async function syncAppAddresses(
   ctx: OperationContext,
   config: InstallerFileConfig,
   opts: {
-    credentials: Parameters<typeof createDsqlRegistry>[0]["credentials"];
+    credentials: InstallerAwsCredentials;
     region: string;
     managerRoleArn: string;
     installInfraRoleArn: string;
   },
-): Promise<AddressMove[]> {
+): Promise<{ moves: AddressMove[]; hidden: HiddenOwnAddress[] }> {
+  const none = { moves: [], hidden: [] };
   const storeArn = config.ownAddressStoreArn;
-  if (!storeArn || !config.auroraEndpoint) return [];
+  if (!storeArn || !config.auroraEndpoint) return none;
   const registry = (ctx.overrides?.createDsqlRegistry ?? createDsqlRegistry)({
     hostname: config.auroraEndpoint,
     region: opts.region,
@@ -113,13 +122,14 @@ async function syncAppAddresses(
   });
   try {
     const apps = (await registry.listInstalledApps()).filter((a) => a.webApp);
-    if (apps.length === 0) return [];
+    if (apps.length === 0) return none;
     const sync = (store: OwnAddressStore) =>
       syncAllAddresses({
         apps,
         store,
         deployment: addressDeployment(ctx, config),
         record: (appId, ownAddress) => registry.recordOwnAddress(appId, ownAddress),
+        hiddenBy: (host) => hiddenOwnAddressRecords(ctx, config, host, opts.credentials),
       });
     if (ctx.overrides?.ownAddressStore) return await sync(ctx.overrides.ownAddressStore);
     return await withOwnAddressStore(
@@ -306,13 +316,14 @@ export const installCloudDataServerOp: Operation<
   // removal, or a certificate that now covers the wildcard name, moves the
   // apps that follow the default (APP-LIFE-294, APP-LIFE-295).
   let moves: AddressMove[];
+  let hidden: HiddenOwnAddress[];
   try {
-    moves = await syncAppAddresses(ctx, updated, {
+    ({ moves, hidden } = await syncAppAddresses(ctx, updated, {
       credentials,
       region,
       managerRoleArn: arns.managerRoleArn,
       installInfraRoleArn: arns.installInfraRoleArn,
-    });
+    }));
   } catch (err) {
     throw new OperationError(
       "INSTALL_FAILED",
@@ -368,6 +379,22 @@ export const installCloudDataServerOp: Operation<
     }
   }
   emit({ type: "progress", message: lines.join("\n") });
+
+  // An app kept off a hidden own address is work the update left undone, so
+  // the update fails and names the record to remove (APP-LIFE-301).
+  if (hidden.length > 0) {
+    throw new OperationError(
+      "INSTALL_FAILED",
+      hidden
+        .map(
+          (h) =>
+            `The cloud data server is installed, but ${h.appId} stays on the shared address: ` +
+            `Route53 already has ${h.records.join(" and ")}, which hides ${h.host}. ` +
+            "Remove it, then update the cloud.",
+        )
+        .join("\n"),
+    );
+  }
 
   return {
     apiGatewayUrl: outputs.apiGatewayUrl,
