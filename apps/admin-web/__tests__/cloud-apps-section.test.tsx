@@ -762,6 +762,20 @@ describe("an app's own address (STA-95)", () => {
     expect(installs[0]!.body.address).toBe("shared");
   });
 
+  it("leaves an installed app's address to its card when a redeploy asks for consent", async () => {
+    cloudConfig.extra = ON_DOMAIN;
+    await renderWith([{ appId: "dice", webApp: true, mobileApp: false, ownAddress: null }], [DICE]);
+    await vi.waitFor(async () =>
+      expect(within(await tile("Dice")).getByText("Installed")).toBeTruthy(),
+    );
+    await chooseFromMenu("Dice", "Redeploy Dice");
+    await screen.findByRole("button", { name: "Approve & Install" });
+    expect(screen.queryByRole("checkbox", { name: /Own address/ })).toBeNull();
+    await approve();
+    await vi.waitFor(() => expect(installs).toHaveLength(1));
+    expect(installs[0]!.body.address).toBeUndefined();
+  });
+
   it("shows no own-address setting on a cloud without a custom domain (APP-LIFE-289)", async () => {
     await renderWith([], [PHOTOS, DICE]);
     await userEvent
