@@ -325,6 +325,8 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     apps: ReturnType<typeof app>[],
     customDomain?: typeof DOMAIN,
     domainPointsAt?: (host: string) => Promise<boolean>,
+    /** The registry's rows when the sync reads them; `apps` by default. */
+    rows: ReturnType<typeof app>[] = apps,
   ) {
     const entries = new Map<string, string>();
     const recorded: Record<string, string | null> = {};
@@ -341,9 +343,17 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
         get: async (k: string) => entries.get(k),
         put: async (k: string, v: string) => void entries.set(k, v),
         delete: async (k: string) => void entries.delete(k),
+        update: async (k: string, decide: (v?: string) => Promise<string | undefined>) => {
+          const want = await decide(entries.get(k));
+          if (want !== undefined) entries.set(k, want);
+        },
       },
       createDsqlRegistry: () => ({
         listInstalledApps: async () => apps,
+        recordedAddress: async (appId: string) => {
+          const row = rows.find((r) => r.appId === appId);
+          return row ? { choice: row.addressChoice, ownAddress: row.ownAddress } : null;
+        },
         recordOwnAddress: async (appId: string, host: string | null) =>
           void (recorded[appId] = host),
         close: async () => {},
@@ -394,5 +404,24 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     expect(Object.fromEntries(entries)).toEqual({ "app:dice": "dice.cloud.example.com" });
     expect(recorded).toEqual({});
     expect(t.progress()).toContain("Install complete.");
+  });
+
+  it("writes the choice a concurrent move recorded after the sync listed the apps", async () => {
+    const { entries, recorded, done } = run(
+      [app("dice")],
+      DOMAIN,
+      undefined,
+      [app("dice", { addressChoice: "shared" })],
+    );
+    entries.set("app:dice", "shared");
+    await done;
+    expect(Object.fromEntries(entries)).toEqual({ "app:dice": "shared" });
+    expect(recorded).toEqual({});
+  });
+
+  it("leaves an app that an uninstall removed after the sync listed it", async () => {
+    const { entries, done } = run([app("dice")], DOMAIN, undefined, []);
+    await done;
+    expect(entries.size).toBe(0);
   });
 });

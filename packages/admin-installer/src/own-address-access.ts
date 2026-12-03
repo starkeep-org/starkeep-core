@@ -34,6 +34,8 @@ function retrying(store: OwnAddressStore): OwnAddressStore {
     get: (key) => retryOnAccessDenied(`own-address get ${key}`, () => store.get(key)),
     put: (key, value) => retryOnAccessDenied(`own-address put ${key}`, () => store.put(key, value)),
     delete: (key) => retryOnAccessDenied(`own-address delete ${key}`, () => store.delete(key)),
+    update: (key, decide) =>
+      retryOnAccessDenied(`own-address update ${key}`, () => store.update(key, decide)),
   };
 }
 
