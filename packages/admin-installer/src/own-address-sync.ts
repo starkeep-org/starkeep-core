@@ -31,6 +31,7 @@
 import "@aws-sdk/signature-v4a";
 import {
   CloudFrontKeyValueStoreClient,
+  type CloudFrontKeyValueStoreClientConfig,
   DeleteKeyCommand,
   DescribeKeyValueStoreCommand,
   GetKeyCommand,
@@ -136,10 +137,19 @@ function isMissingKey(err: unknown): boolean {
  * the store's current ETag, so two installs that write at once both land:
  * the loser of the race reads the new ETag and writes again.
  */
-export function keyValueStore(arn: string, credentials: AwsCredentials): OwnAddressStore {
+export function keyValueStore(
+  arn: string,
+  credentials: AwsCredentials,
+  /** Tests answer the signed requests without the network. */
+  requestHandler?: CloudFrontKeyValueStoreClientConfig["requestHandler"],
+): OwnAddressStore {
   // The store is global; the client's region only picks the signing scope,
   // which SigV4A widens to every region.
-  const client = new CloudFrontKeyValueStoreClient({ region: "us-east-1", credentials });
+  const client = new CloudFrontKeyValueStoreClient({
+    region: "us-east-1",
+    credentials,
+    ...(requestHandler ? { requestHandler } : {}),
+  });
   async function withEtag(write: (etag: string) => Promise<unknown>): Promise<void> {
     for (let attempt = 1; ; attempt++) {
       const { ETag } = await client.send(new DescribeKeyValueStoreCommand({ KvsARN: arn }));
