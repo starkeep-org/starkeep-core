@@ -97,6 +97,9 @@ export const setCloudAppAddressOp: Operation<
     }
     const ownAddress =
       asked ?? (await effectiveOwnAddress(appId, choice, addressDeployment(ctx, config)));
+    // The choice goes first: a platform update applies it even when the
+    // store write below fails, and a store ahead of the choice would revert.
+    await registry.recordAddressChoice(appId, choice);
     const write = (store: OwnAddressStore) => writeAppAddress(store, appId, ownAddress);
     if (ctx.overrides?.ownAddressStore) {
       await write(ctx.overrides.ownAddressStore);
@@ -113,7 +116,6 @@ export const setCloudAppAddressOp: Operation<
         write,
       );
     }
-    await registry.recordAddressChoice(appId, choice);
     await registry.recordOwnAddress(appId, ownAddress);
     const base = config.publicBaseUrl ?? config.apiGatewayUrl ?? "";
     const url = `${ownAddress ? `https://${ownAddress}` : base}/apps/${appId}`;
