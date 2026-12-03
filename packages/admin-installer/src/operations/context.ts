@@ -27,6 +27,7 @@ import type { probeAnonymousSurface } from "../post-install-probe";
 import type { installLocalApp } from "../local-app-install";
 import type { AppDataCountsDsql } from "../dsql-ddl";
 import type { RunCommand } from "./steps";
+import type { findForeignRecords } from "../custom-domain";
 import type { PlatformDeployRecord, SourceCommit } from "../deployed-source";
 
 /**
@@ -50,6 +51,8 @@ export interface OperationOverrides {
   probeAnonymousSurface?: typeof probeAnonymousSurface;
   /** Whether public DNS sends a name to the distribution (custom-domain.ts). */
   domainPointsAt?: (name: string, aliasTarget: string) => Promise<boolean>;
+  /** The Route53 records at a name that the cloud did not create (custom-domain.ts). */
+  findForeignRecords?: typeof findForeignRecords;
   installLocalApp?: typeof installLocalApp;
   /**
    * The cloud data server's deployed record, read and written through

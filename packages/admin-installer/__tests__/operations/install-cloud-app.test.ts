@@ -53,6 +53,7 @@ function setup(
     config?: Record<string, unknown>;
     pointsAt?: (name: string, target: string) => Promise<boolean>;
     recorded?: RecordedAddress | null;
+    foreignRecords?: (opts: { name: string; hostedZoneId: string }) => Promise<string[]>;
   } = {},
 ) {
   const appDir = exampleApp({ bundle: APPROVED_BUNDLE, ...options.manifest });
@@ -74,6 +75,7 @@ function setup(
     deployedAppSource: async () => options.deployed ?? null,
     recordedAddress: async () => options.recorded ?? null,
     ...(options.pointsAt ? { domainPointsAt: options.pointsAt } : {}),
+    ...(options.foreignRecords ? { findForeignRecords: options.foreignRecords } : {}),
   });
   return { appDir, installs, commands, t };
 }
@@ -328,6 +330,43 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
     expect(installs[0]!.config.ownAddressStoreArn).toBe(STORE);
     expect(result.url).toBe(`https://${HOST}/apps/example-app`);
     expect(result.ownAddress).toBe(HOST);
+  });
+
+  // An explicit record at <appId>.<domain> outranks the wildcard record, so
+  // the main address's redirect would send members to whatever it names.
+  const SHADOW = `CNAME ${HOST} (elsewhere.example.net)`;
+  const shadowed = async (opts: { name: string; hostedZoneId: string }) =>
+    opts.name === HOST && opts.hostedZoneId === "Z1" ? [SHADOW] : [];
+
+  it("refuses an own address that a Route53 record at <appId>.<domain> hides, before anything deploys", async () => {
+    const { appDir, installs, t } = setup({ config: ready, foreignRecords: shadowed });
+    const refused = install(t, appDir, "own");
+    await expect(refused).rejects.toEqual(withCode("REFUSED"));
+    await expect(refused).rejects.toThrow(`Route53 already has ${SHADOW}`);
+    expect(installs).toHaveLength(0);
+  });
+
+  it("refuses a default own address that a Route53 record hides", async () => {
+    const { appDir, installs, t } = setup({ config: ready, foreignRecords: shadowed });
+    await expect(install(t, appDir)).rejects.toThrow(`Route53 already has ${SHADOW}`);
+    expect(installs).toHaveLength(0);
+  });
+
+  it("installs on the shared address despite a record at <appId>.<domain>", async () => {
+    const { appDir, installs, t } = setup({ config: ready, foreignRecords: shadowed });
+    await install(t, appDir, "shared");
+    expect(installs[0]!.address).toEqual({ choice: "shared", ownAddress: null });
+  });
+
+  it("skips the record lookup when the admin's role cannot read the zone's records yet", async () => {
+    const { appDir, installs, t } = setup({
+      config: ready,
+      foreignRecords: async () => {
+        throw Object.assign(new Error("denied"), { name: "AccessDenied" });
+      },
+    });
+    await install(t, appDir, "own");
+    expect(installs[0]!.address).toEqual({ choice: "own", ownAddress: HOST });
   });
 
   it("puts a first install on its own address by default on a custom domain (APP-LIFE-288)", async () => {

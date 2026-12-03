@@ -30,7 +30,7 @@ import {
   resolveAccountId,
 } from "./config";
 import { OperationError } from "./errors";
-import { addressDeployment, requireOwnAddress } from "./install-cloud-app";
+import { addressDeployment, refuseHiddenOwnAddress, requireOwnAddress } from "./install-cloud-app";
 
 export interface SetCloudAppAddressInput {
   appId: string;
@@ -97,6 +97,7 @@ export const setCloudAppAddressOp: Operation<
     }
     const ownAddress =
       asked ?? (await effectiveOwnAddress(appId, choice, addressDeployment(ctx, config)));
+    if (ownAddress) await refuseHiddenOwnAddress(ctx, config, ownAddress, credentials);
     const write = (store: OwnAddressStore) => writeAppAddress(store, appId, ownAddress);
     if (ctx.overrides?.ownAddressStore) {
       await write(ctx.overrides.ownAddressStore);
