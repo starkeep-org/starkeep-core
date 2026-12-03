@@ -20,12 +20,12 @@ import {
   deleteKey,
   exchangeHeaders,
   loadOrCreateKey,
-  markWiped,
   registerKey,
   saveKeyId,
   type StoredBrowserKey,
 } from "./key.js";
 import { parseAppAccess } from "@starkeep/protocol-primitives";
+import { markWiped } from "./store.js";
 import { createBrowserNode, DRIVE_CHANNEL, type BrowserNode } from "./node.js";
 import { readFact, writeFact } from "./sql.js";
 

@@ -39,7 +39,7 @@
  * goes to the data proxy.
  */
 import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
-import { wipeCount } from "./key.js";
+import { wipeCount } from "./store.js";
 import type { OfflineAnswer, OfflineRequest } from "./handler.js";
 import type { SyncOutcome, WorkerCommand, WorkerEvent } from "./worker.js";
 
