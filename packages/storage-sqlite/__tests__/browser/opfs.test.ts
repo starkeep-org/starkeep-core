@@ -60,19 +60,18 @@ async function onceAfterRelease(msg: OpfsCommand, attempts = 40): Promise<OpfsRe
   return reply;
 }
 
-let directory = "";
+const directories: string[] = [];
 
-function freshDirectory(): string {
-  directory = `/storage-sqlite-test-${crypto.randomUUID()}`;
-  return directory;
+function freshDirectory(name = `/storage-sqlite-test-${crypto.randomUUID()}`): string {
+  directories.push(name);
+  return name;
 }
 
 afterEach(async () => {
   for (const worker of workers.splice(0)) worker.terminate();
-  if (directory) {
+  for (const directory of directories.splice(0)) {
     const removed = await onceAfterRelease({ cmd: "remove", directory });
     expect(removed.ok, removed.ok ? "" : removed.error).toBe(true);
-    directory = "";
   }
 });
 
@@ -122,4 +121,27 @@ describe("an OPFS replica in a dedicated worker", () => {
     expect(takeover.ok, takeover.ok ? "" : takeover.error).toBe(true);
     expect(takeover.ok && takeover.count).toBe(10);
   });
+
+  it("lets a refused worker take the pool once the holder ends, without a new worker", async () => {
+    const dir = freshDirectory();
+    const holder = spawn();
+    const held = await ask(holder, { cmd: "hold", directory: dir, rows: 5 });
+    expect(held.ok, held.ok ? "" : held.error).toBe(true);
+
+    const follower = spawn();
+    const refused = await ask(follower, { cmd: "open-pool", directory: dir });
+    expect(refused.ok).toBe(false);
+    holder.terminate();
+
+    // The holder releases its access handles asynchronously, so the follower
+    // retries in its own context until the pool opens.
+    let reply: OpfsReply = refused;
+    for (let i = 0; i < 40 && !reply.ok; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      reply = await ask(follower, { cmd: "count", directory: dir });
+    }
+    expect(reply.ok, reply.ok ? "" : reply.error).toBe(true);
+    expect(reply.ok && reply.count).toBe(5);
+  });
+
 });
