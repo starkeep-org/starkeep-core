@@ -287,7 +287,7 @@ describe("the registry's surfaces", () => {
     ]);
     await registry.recordAddressChoice("photos", null);
     expect((await registry.recordedAddress("photos"))?.choice).toBeNull();
-    expect(await registry.recordedAddress("memo")).toBeNull();
+    expect(await registry.recordedAddress("dice")).toBeNull();
   });
 
   it("clears both step ledgers for one app and keeps another app's", async () => {
