@@ -457,6 +457,23 @@ describe("starkeep cloud domain apply (CLOUD-SETUP-183)", () => {
     expect(state.runs).toHaveLength(1);
   });
 
+  it("does not count a site-only app, which stays on the shared address (SITES-039)", async () => {
+    writeConfig({ customDomain: D, customDomainStatus: external("active") });
+    state.apps = [
+      {
+        appId: "blog",
+        webApp: true,
+        addressChoice: null,
+        ownAddress: null,
+        manifest: { infraRequirements: { compute: { enabled: false }, publicSite: {} } },
+      },
+    ];
+    const { code, out } = await run(["cloud", "domain", "apply", "--yes"]);
+    expect(code).toBe(0);
+    expect(out).toContain("Nothing is left to do.");
+    expect(state.runs).toHaveLength(0);
+  });
+
   it("prints the state without the check and exits 0 when the check after the update cannot read ACM (CLOUD-SETUP-188)", async () => {
     writeConfig({ customDomain: D, customDomainStatus: external("pending-validation") });
     state.check = {
