@@ -720,6 +720,8 @@ describe("an app with a public site", () => {
 });
 
 describe("an app's own address (STA-95)", () => {
+  // A web app without dependencies, so its install starts at once.
+  const DICE = app("dice", "Dice", { web: true, mobile: false });
   const ON_DOMAIN = {
     publicBaseUrl: "https://cloud.example.com",
     customDomainStatus: {
@@ -733,26 +735,26 @@ describe("an app's own address (STA-95)", () => {
 
   it("shows the own address turned on in the install dialog, and installs on the default (APP-LIFE-288)", async () => {
     cloudConfig.extra = ON_DOMAIN;
-    await renderWith([]);
+    await renderWith([], [PHOTOS, DICE]);
     await userEvent
       .setup()
-      .click(within(await tile("Memo")).getByRole("button", { name: "Install Memo in cloud" }));
+      .click(within(await tile("Dice")).getByRole("button", { name: "Install Dice in cloud" }));
     const box = await screen.findByRole("checkbox", {
-      name: /Own address: memo.cloud.example.com/,
+      name: /Own address: dice.cloud.example.com/,
     });
     expect((box as HTMLInputElement).checked).toBe(true);
     await approve();
     await vi.waitFor(() => expect(installs).toHaveLength(1));
-    expect(installs[0]!.url).toBe("/api/apps/memo/cloud-install");
+    expect(installs[0]!.url).toBe("/api/apps/dice/cloud-install");
     expect(installs[0]!.body.address).toBeUndefined();
   });
 
   it("installs on the shared address when the operator turns the own address off (APP-LIFE-291)", async () => {
     cloudConfig.extra = ON_DOMAIN;
-    await renderWith([]);
+    await renderWith([], [PHOTOS, DICE]);
     const user = userEvent.setup();
     await user.click(
-      within(await tile("Memo")).getByRole("button", { name: "Install Memo in cloud" }),
+      within(await tile("Dice")).getByRole("button", { name: "Install Dice in cloud" }),
     );
     await user.click(await screen.findByRole("checkbox", { name: /Own address/ }));
     await approve();
@@ -761,10 +763,10 @@ describe("an app's own address (STA-95)", () => {
   });
 
   it("shows no own-address setting on a cloud without a custom domain (APP-LIFE-289)", async () => {
-    await renderWith([]);
+    await renderWith([], [PHOTOS, DICE]);
     await userEvent
       .setup()
-      .click(within(await tile("Memo")).getByRole("button", { name: "Install Memo in cloud" }));
+      .click(within(await tile("Dice")).getByRole("button", { name: "Install Dice in cloud" }));
     await screen.findByRole("button", { name: "Approve & Install" });
     expect(screen.queryByRole("checkbox", { name: /Own address/ })).toBeNull();
   });
