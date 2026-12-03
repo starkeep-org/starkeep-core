@@ -13,6 +13,8 @@
  * name. When the leader closes, the browser hands the lock to the next tab,
  * which starts its own worker. Web Locks decide leadership, because each
  * engine reports a second opener of the file system with a different error.
+ * A sign-out from any tab deletes the copy, and every open tab then sends its
+ * calls to the data proxy until the page loads again.
  *
  * ## Rounds
  *
@@ -106,7 +108,9 @@ type Relay =
   | { kind: "wrote" }
   | { kind: "visible" }
   | { kind: "sign-out"; id: string; discardPending: boolean }
-  | { kind: "signed-out"; id: string; wiped: boolean; pending: number };
+  | { kind: "signed-out"; id: string; wiped: boolean; pending: number }
+  /** The leader deleted the copy: no tab opens it again until the next page load. */
+  | { kind: "wiped" };
 
 function toResponse(answer: OfflineAnswer): Response {
   return new Response(JSON.stringify(answer.body), {
@@ -193,6 +197,8 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   let worker: Worker | null = null;
   let leader = false;
   let closed = false;
+  /** Set once the copy is deleted, so this tab never leads again. */
+  let wiped = false;
   let release: (() => void) | null = null;
   let nextId = 1;
   const waiting = new Map<number, (event: WorkerEvent) => void>();
@@ -335,6 +341,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       if (!leader && status === "online-only") setStatus("offline-ready");
     } else if (msg.kind === "status" && !leader) {
       setStatus(msg.status);
+    } else if (msg.kind === "wiped") {
+      wiped = true;
+      setStatus("online-only");
     } else if (msg.kind === "visible") {
       lastVisible = Date.now();
     } else if (msg.kind === "sign-out" && leader) {
@@ -354,7 +363,14 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       worker.terminate();
       worker = null;
       leader = false;
+      wiped = true;
+      if (roundTimer) clearTimeout(roundTimer);
+      if (tick) clearInterval(tick);
+      // Every tab stops leading, so none reopens the copy while the app
+      // finishes the sign-out; the lock then passes to the next page load.
+      channel.postMessage({ kind: "wiped" } satisfies Relay);
       setStatus("online-only");
+      release?.();
     }
     return { wiped: event.wiped, pending: event.pending };
   }
@@ -372,7 +388,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   // The lock's callback runs when this tab becomes the leader, now or after
   // the current leader closes, and holds the lock until close.
   void navigator.locks.request(name, async () => {
-    if (closed) return;
+    if (closed || wiped) return;
     await lead();
     if (!leader) return;
     await new Promise<void>((resolve) => (release = resolve));
