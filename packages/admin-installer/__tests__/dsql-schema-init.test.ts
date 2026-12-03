@@ -392,6 +392,18 @@ describe("shared.app_registry surfaces", () => {
   });
 });
 
+describe("shared.app_registry own distribution (STA-95 PR 6)", () => {
+  it("declares own_distribution in CREATE TABLE, and adds it to an existing table", async () => {
+    const statements = await init();
+    const create = find(statements, 'create table if not exists "shared"."app_registry"')!;
+    expect(create).toMatch(/"own_distribution" text/);
+    const at = (pattern: RegExp) => statements.findIndex((s) => pattern.test(s));
+    expect(
+      at(/ALTER TABLE shared\.app_registry ADD COLUMN IF NOT EXISTS own_distribution text/),
+    ).toBeGreaterThan(at(/create table if not exists "shared"\."app_registry"/));
+  });
+});
+
 describe("shared.records stand-in columns", () => {
   it("declares the role, the fidelity and the slot in CREATE TABLE", async () => {
     const create = find(await init(), 'create table if not exists "shared"."records"')!;

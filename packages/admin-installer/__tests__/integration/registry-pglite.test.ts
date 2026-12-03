@@ -270,13 +270,18 @@ describe("the registry's surfaces", () => {
 
   it("records the address choice and the own address, lists them, and keeps them through a reinstall (STA-95)", async () => {
     await registry.registerApp(photos, "photos", ["web"]);
-    expect(await registry.recordedAddress("photos")).toEqual({ choice: null, ownAddress: null });
+    expect(await registry.recordedAddress("photos")).toEqual({
+      choice: null,
+      ownAddress: null,
+      ownDistribution: null,
+    });
     await registry.recordAddressChoice("photos", "own");
     await registry.recordOwnAddress("photos", "photos.cloud.example.com");
     await registry.registerApp(photos, "photos", ["web"]);
     expect(await registry.recordedAddress("photos")).toEqual({
       choice: "own",
       ownAddress: "photos.cloud.example.com",
+      ownDistribution: null,
     });
     expect(await registry.listInstalledApps()).toEqual([
       expect.objectContaining({
@@ -303,13 +308,32 @@ describe("the registry's surfaces", () => {
     expect(await registry.recordedAddress("photos")).toEqual({
       choice: null,
       ownAddress: null,
+      ownDistribution: null,
       siteOnly: true,
     });
     expect((await registry.listInstalledApps())[0]).toMatchObject({ siteOnly: true });
     // A reinstall that adds compute gives the app pages again.
     await registry.registerApp(photos, "photos", ["web"]);
-    expect(await registry.recordedAddress("photos")).toEqual({ choice: null, ownAddress: null });
+    expect(await registry.recordedAddress("photos")).toEqual({
+      choice: null,
+      ownAddress: null,
+      ownDistribution: null,
+    });
     expect((await registry.listInstalledApps())[0]!.siteOnly).toBeUndefined();
+  });
+
+  it("records an app's own distribution, lists it, keeps it through a reinstall, and clears it (STA-95 PR 6)", async () => {
+    await registry.registerApp(photos, "photos", ["web"]);
+    await registry.recordOwnDistribution("photos", "d222photos.cloudfront.net");
+    await registry.registerApp(photos, "photos", ["web"]);
+    expect((await registry.recordedAddress("photos"))?.ownDistribution).toBe(
+      "d222photos.cloudfront.net",
+    );
+    expect((await registry.listInstalledApps())[0]).toMatchObject({
+      ownDistribution: "d222photos.cloudfront.net",
+    });
+    await registry.recordOwnDistribution("photos", null);
+    expect((await registry.recordedAddress("photos"))?.ownDistribution).toBeNull();
   });
 
   it("clears both step ledgers for one app and keeps another app's", async () => {

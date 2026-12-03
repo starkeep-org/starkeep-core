@@ -561,6 +561,11 @@ async function applySharedSchema(opts: SchemaInitOptions): Promise<void> {
       // app answers on now, null on the shared address (own-address-sync.ts).
       .addColumn("address_choice", "text")
       .addColumn("own_address", "text")
+      // The host of the app's own CloudFront distribution, kept or serving,
+      // null for none (STA-95 PR 6, own-distribution.ts). The address stack
+      // is the source of truth; every ensure rewrites the column, and the
+      // cloud data server uninstall destroys the stacks it names.
+      .addColumn("own_distribution", "text")
       .execute();
     await sql
       .raw(`GRANT INSERT, UPDATE, DELETE, SELECT ON shared.app_registry TO "${installer}"`)
@@ -594,8 +599,9 @@ async function applySharedSchema(opts: SchemaInitOptions): Promise<void> {
     await sql
       .raw(`ALTER TABLE shared.app_registry ADD COLUMN IF NOT EXISTS source_dirty boolean`)
       .execute(db);
-    // TEMPORARY, as above: adds the address columns (STA-95).
-    for (const column of ["address_choice", "own_address"]) {
+    // TEMPORARY, as above: adds the address columns (STA-95, own_distribution
+    // since PR 6).
+    for (const column of ["address_choice", "own_address", "own_distribution"]) {
       await sql
         .raw(`ALTER TABLE shared.app_registry ADD COLUMN IF NOT EXISTS ${column} text`)
         .execute(db);

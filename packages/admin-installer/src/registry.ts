@@ -72,6 +72,8 @@ export interface InstalledApp {
    * `/apps/<appId>/`; such an app answers on the shared address (SITES-039).
    */
   siteOnly?: true;
+  /** The host of the app's own CloudFront distribution, serving or kept, or null. */
+  ownDistribution: string | null;
 }
 
 /** An app's address as the registry records it (`own-address-sync.ts`). */
@@ -80,6 +82,8 @@ export interface RecordedAddress {
   ownAddress: string | null;
   /** Set when the web app is only a public site (SITES-039). */
   siteOnly?: true;
+  /** The host of the app's own CloudFront distribution, serving or kept, or null. */
+  ownDistribution: string | null;
 }
 
 export interface Registry {
@@ -141,6 +145,11 @@ export interface Registry {
   recordAddressChoice(appId: string, choice: AddressChoice | null): Promise<void>;
   /** Store the own address the app answers on now; null for the shared address. */
   recordOwnAddress(appId: string, ownAddress: string | null): Promise<void>;
+  /**
+   * Record the host of the app's own CloudFront distribution, or null once
+   * its address stack is gone (STA-95 PR 6).
+   */
+  recordOwnDistribution(appId: string, host: string | null): Promise<void>;
   /**
    * The manifest the app was last installed with, or null when the app has no
    * row or its row predates the stored manifest.
@@ -455,6 +464,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
           address_choice?: string | null;
           own_address?: string | null;
           manifest?: string | null;
+          own_distribution?: string | null;
         }>;
         return rows.map((r) => ({
           appId: r.app_id,
@@ -468,6 +478,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
           addressChoice: addressChoiceOf(r.address_choice),
           ownAddress: r.own_address ?? null,
           ...siteOnlyOf(r),
+          ownDistribution: r.own_distribution ?? null,
         }));
       });
     },
@@ -484,6 +495,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
               own_address?: string | null;
               web_app?: boolean | null;
               manifest?: string | null;
+              own_distribution?: string | null;
             }
           | undefined;
         if (!row) return null;
@@ -491,6 +503,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
           choice: addressChoiceOf(row.address_choice),
           ownAddress: row.own_address ?? null,
           ...siteOnlyOf(row),
+          ownDistribution: row.own_distribution ?? null,
         };
       });
     },
@@ -510,6 +523,16 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
         await k
           .updateTable("shared.app_registry")
           .set({ own_address: ownAddress, updated_at: sql`now()` })
+          .where("app_id", "=", appId)
+          .execute();
+      });
+    },
+
+    async recordOwnDistribution(appId, host) {
+      await withRetry(async (k) => {
+        await k
+          .updateTable("shared.app_registry")
+          .set({ own_distribution: host, updated_at: sql`now()` })
           .where("app_id", "=", appId)
           .execute();
       });
