@@ -275,6 +275,13 @@ export interface UncheckedApp {
   reason: string;
 }
 
+/** One app the platform's sync kept off its own address, and the records that hide it. */
+export interface HiddenOwnAddress {
+  appId: string;
+  host: string;
+  records: string[];
+}
+
 /**
  * Bring every installed web app's address in line with its choice and the
  * deployment, as a platform update does after the distribution changes.
@@ -287,6 +294,12 @@ export interface UncheckedApp {
  * wins: its write replaces the ETag the sync read, and the sync decides
  * again on the moved choice. An app whose row is gone, as after a
  * concurrent uninstall, keeps its entry.
+ *
+ * `hiddenBy` names the records that hide an own address (APP-LIFE-300,
+ * APP-LIFE-301). An app that would move onto a hidden address answers on the
+ * shared address instead, and `hidden` names it, so the update can fail with
+ * the record to remove. Only a move looks the name up: an app already on its
+ * address keeps it, as an install would.
  */
 export async function syncAllAddresses(opts: {
   appIds: readonly string[];
@@ -294,19 +307,24 @@ export async function syncAllAddresses(opts: {
   deployment: AddressDeployment;
   recorded: (appId: string) => Promise<RecordedAppAddress | null>;
   record: (appId: string, ownAddress: string | null) => Promise<void>;
-}): Promise<{ moves: AddressMove[]; unchecked: UncheckedApp[] }> {
+  hiddenBy?: (host: string) => Promise<string[]>;
+}): Promise<{ moves: AddressMove[]; unchecked: UncheckedApp[]; hidden: HiddenOwnAddress[] }> {
   const moves: AddressMove[] = [];
   const unchecked: UncheckedApp[] = [];
+  const hidden: HiddenOwnAddress[] = [];
   for (const appId of opts.appIds) {
-    // DNS answers the same for every attempt, so it runs at most once.
+    // DNS and Route53 answer the same for every attempt, so each runs at most once.
     let servable: Promise<ServableOwnAddress> | undefined;
+    const lookups = new Map<string, Promise<string[]>>();
     let now: RecordedAppAddress | null = null;
     let to: string | null = null;
     let reason: string | undefined;
+    let hiddenAt: Omit<HiddenOwnAddress, "appId"> | undefined;
     await opts.store.update(ownAddressKey(appId), async () => {
       now = await opts.recorded(appId);
       to = null;
       reason = undefined;
+      hiddenAt = undefined;
       if (!now) return undefined;
       if (now.choice !== "shared") {
         const answer = await (servable ??= servableOwnAddress(appId, opts.deployment));
@@ -314,6 +332,19 @@ export async function syncAllAddresses(opts: {
         else if (answer.unchecked) {
           reason = answer.refusal;
           return undefined;
+        }
+      }
+      const host: string | null = to;
+      if (host && host !== now.ownAddress && opts.hiddenBy) {
+        let lookup = lookups.get(host);
+        if (!lookup) {
+          lookup = opts.hiddenBy(host);
+          lookups.set(host, lookup);
+        }
+        const records = await lookup;
+        if (records.length > 0) {
+          hiddenAt = { host, records };
+          to = null;
         }
       }
       return to ?? SHARED_ADDRESS_VALUE;
@@ -324,10 +355,12 @@ export async function syncAllAddresses(opts: {
       unchecked.push({ appId, reason });
       continue;
     }
+    const kept = hiddenAt as Omit<HiddenOwnAddress, "appId"> | undefined;
+    if (kept) hidden.push({ appId, ...kept });
     if (to !== settled.ownAddress) {
       await opts.record(appId, to);
       moves.push({ appId, from: settled.ownAddress, to });
     }
   }
-  return { moves, unchecked };
+  return { moves, unchecked, hidden };
 }

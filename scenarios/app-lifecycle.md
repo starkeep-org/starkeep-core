@@ -2925,7 +2925,23 @@ Scenario: [APP-LIFE-300] A cloud operator cannot put an app on its own address w
 ```
 
 - **Coverage:** `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts` › "refuses an own address that a Route53 record at <appId>.<domain> hides, before anything deploys" and "refuses a default own address that a Route53 record hides" (unit, cloud); `packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts` › "refuses a move to an own address that a Route53 record at <appId>.<domain> hides" (unit, cloud). No tier-3 test writes such a record.
-- **Notes:** a record at the app's own name outranks the domain's wildcard record, so the shared address's redirect would send members to whatever the record names. An install on the shared address goes ahead. Before the bootstrap update that lets the admin read the zone's records, the install skips the lookup. A domain hosted elsewhere is checked by whether the name points at the cloud instead (CLOUD-SETUP-176). The cloud data server's own-address sync after a platform update does not look the record up yet.
+- **Notes:** a record at the app's own name outranks the domain's wildcard record, so the shared address's redirect would send members to whatever the record names. An install on the shared address goes ahead. Before the bootstrap update that lets the admin read the zone's records, the install skips the lookup. A domain hosted elsewhere is checked by whether the name points at the cloud instead (CLOUD-SETUP-176). A platform update that would move the app to its own address checks the same record, as APP-LIFE-301 states.
+
+```gherkin
+@cloud
+@intent:confirmed @coverage:partial
+Scenario: [APP-LIFE-301] A cloud operator whose platform update would move an app onto an own address that a Route53 record hides is told which record to remove
+  Given the custom domain "cloud.example.com" lives in the account's Route53 zone, and the zone holds a CNAME at "dice.cloud.example.com" that the cloud did not create
+  And "dice" follows the default address or chose its own address, and does not answer on "dice.cloud.example.com" yet
+  When the cloud operator updates the platform, or sets up or applies the custom domain, and the update moves apps to their own addresses
+  Then "dice" answers on the shared address, and the other apps move as APP-LIFE-294 and APP-LIFE-295 state
+  And the update fails with a message that the cloud data server is installed, names "dice" and the record, and says to remove the record and update the cloud
+  When the cloud operator removes the record and updates the cloud again
+  Then "dice" moves to "dice.cloud.example.com"
+```
+
+- **Coverage:** `packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts` › "keeps an app off an own address that a Route53 record hides, moves the others, and fails naming the app (APP-LIFE-301)" and "moves apps without the lookup when the admin's role cannot read the zone's records" (unit, cloud); `packages/admin-installer/__tests__/own-address-sync.test.ts` › "keeps an app off an own address that a record hides, and names it, while the others move (APP-LIFE-301)" (unit). No test drives the second update after the record is gone, and no tier-3 test writes such a record.
+- **Notes:** decided on 2026-12-03 (decision log, "STA-141 (#256) · fix-256 · own-address sync and hidden records"). The update fails because it leaves the move it owes undone, and the cloud data server stays installed. An app already on its own address keeps it, and the update does not look its name up. An app on an own address under a domain the update removed moves to the shared address. Before the bootstrap update that lets the admin read the zone's records, the update skips the lookup.
 
 ```gherkin
 @cloud
