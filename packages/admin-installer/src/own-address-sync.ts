@@ -136,6 +136,16 @@ export interface OwnAddressStore {
   get(key: string): Promise<string | undefined>;
   put(key: string, value: string): Promise<void>;
   delete(key: string): Promise<void>;
+  /**
+   * Write the value `decide` returns for the entry's current value, or
+   * nothing when it returns undefined or the current value. The write names
+   * the ETag read before `decide` runs, so a write that lands in between
+   * makes `decide` run again on fresh data.
+   */
+  update(
+    key: string,
+    decide: (current: string | undefined) => Promise<string | undefined>,
+  ): Promise<void>;
 }
 
 /** A write that named an ETag another write had already replaced. */
@@ -182,16 +192,17 @@ export function keyValueStore(
       }
     }
   }
+  async function get(key: string): Promise<string | undefined> {
+    try {
+      const res = await client.send(new GetKeyCommand({ KvsARN: arn, Key: key }));
+      return res.Value;
+    } catch (err) {
+      if (isMissingKey(err)) return undefined;
+      throw err;
+    }
+  }
   return {
-    async get(key) {
-      try {
-        const res = await client.send(new GetKeyCommand({ KvsARN: arn, Key: key }));
-        return res.Value;
-      } catch (err) {
-        if (isMissingKey(err)) return undefined;
-        throw err;
-      }
-    },
+    get,
     async put(key, value) {
       await withEtag((etag) =>
         client.send(new PutKeyCommand({ KvsARN: arn, Key: key, Value: value, IfMatch: etag })),
@@ -204,6 +215,14 @@ export function keyValueStore(
         } catch (err) {
           if (!isMissingKey(err)) throw err;
         }
+      });
+    },
+    async update(key, decide) {
+      await withEtag(async (etag) => {
+        const current = await get(key);
+        const want = await decide(current);
+        if (want === undefined || want === current) return;
+        await client.send(new PutKeyCommand({ KvsARN: arn, Key: key, Value: want, IfMatch: etag }));
       });
     },
   };
@@ -229,11 +248,9 @@ export async function forgetAppAddress(store: OwnAddressStore, appId: string): P
   await store.delete(ownAddressKey(appId));
 }
 
-/** One installed app as the platform's sync reads it. */
-export interface AddressedApp {
-  appId: string;
-  webApp: boolean;
-  addressChoice: AddressChoice | null;
+/** An app's recorded address, as the platform's sync reads it at write time. */
+export interface RecordedAppAddress {
+  choice: AddressChoice | null;
   ownAddress: string | null;
 }
 
@@ -256,30 +273,52 @@ export interface UncheckedApp {
  * Records each app's address through `record`, and returns the apps that
  * moved, so the update can name them. An app whose DNS lookup did not answer
  * keeps its store entry and recorded address, and lands in `unchecked`.
+ *
+ * The sync reads each app's recorded choice through `recorded` inside the
+ * store's conditional write, so an address move that runs at the same time
+ * wins: its write replaces the ETag the sync read, and the sync decides
+ * again on the moved choice. An app whose row is gone, as after a
+ * concurrent uninstall, keeps its entry.
  */
 export async function syncAllAddresses(opts: {
-  apps: readonly AddressedApp[];
+  appIds: readonly string[];
   store: OwnAddressStore;
   deployment: AddressDeployment;
+  recorded: (appId: string) => Promise<RecordedAppAddress | null>;
   record: (appId: string, ownAddress: string | null) => Promise<void>;
 }): Promise<{ moves: AddressMove[]; unchecked: UncheckedApp[] }> {
   const moves: AddressMove[] = [];
   const unchecked: UncheckedApp[] = [];
-  for (const app of opts.apps) {
-    if (!app.webApp) continue;
+  for (const appId of opts.appIds) {
+    // DNS answers the same for every attempt, so it runs at most once.
+    let servable: Promise<ServableOwnAddress> | undefined;
+    let now: RecordedAppAddress | null = null;
     let to: string | null = null;
-    if (app.addressChoice !== "shared") {
-      const servable = await servableOwnAddress(app.appId, opts.deployment);
-      if ("host" in servable) to = servable.host;
-      else if (servable.unchecked) {
-        unchecked.push({ appId: app.appId, reason: servable.refusal });
-        continue;
+    let reason: string | undefined;
+    await opts.store.update(ownAddressKey(appId), async () => {
+      now = await opts.recorded(appId);
+      to = null;
+      reason = undefined;
+      if (!now) return undefined;
+      if (now.choice !== "shared") {
+        const answer = await (servable ??= servableOwnAddress(appId, opts.deployment));
+        if ("host" in answer) to = answer.host;
+        else if (answer.unchecked) {
+          reason = answer.refusal;
+          return undefined;
+        }
       }
+      return to ?? SHARED_ADDRESS_VALUE;
+    });
+    const settled = now as RecordedAppAddress | null;
+    if (!settled) continue;
+    if (reason !== undefined) {
+      unchecked.push({ appId, reason });
+      continue;
     }
-    await writeAppAddress(opts.store, app.appId, to);
-    if (to !== app.ownAddress) {
-      await opts.record(app.appId, to);
-      moves.push({ appId: app.appId, from: app.ownAddress, to });
+    if (to !== settled.ownAddress) {
+      await opts.record(appId, to);
+      moves.push({ appId, from: settled.ownAddress, to });
     }
   }
   return { moves, unchecked };
