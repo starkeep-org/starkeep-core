@@ -79,7 +79,16 @@ async function installedAccess(access: unknown): Promise<void> {
   await fetch("/__stand-in-cloud/access", { method: "POST", body: JSON.stringify({ access }) });
 }
 
+/** Whether Drive's channel refuses a push that carries a label, as the cloud refuses a forbidden one. */
+async function refuseLabels(refuse: boolean): Promise<void> {
+  await fetch("/__stand-in-cloud/refuse-labels", {
+    method: "POST",
+    body: JSON.stringify({ refuse }),
+  });
+}
+
 afterEach(async () => {
+  await refuseLabels(false);
   await installedAccess(DICE_INSTALLED_ACCESS);
   await signedIn(true);
   await offline(false);
@@ -149,12 +158,15 @@ describe("the offline copy", () => {
     expect(await c.signOut({ discardPending: true })).toEqual({ wiped: true, pending: 1 });
   });
 
-  it("stops syncing and says so when the member's session ends", async () => {
+  it("stops syncing and says so when the member's session ends, and syncs again after a sign-in (ACCESS-240)", async () => {
     const c = await client();
     await until(() => c.status === "offline-ready");
     await signedIn(false);
     expect(await c.sync()).toBe("signed-out");
     expect(c.status).toBe("signed-out");
+    await signedIn(true);
+    expect(await c.sync()).toBe("complete");
+    expect(c.status).toBe("offline-ready");
   });
 
   it("stays online-only for a member who is not signed in", async () => {
@@ -299,6 +311,33 @@ describe("the shared-record routes from the copy", () => {
       records: Array<{ labels: Array<{ key: string; value: string }> }>;
     };
     expect(list.records[0]!.labels.map((l) => `${l.key}=${l.value}`)).toEqual(["faces=Ann"]);
+  });
+
+  it("tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)", async () => {
+    const recordId = await seeded();
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    const other = await client();
+    await until(() => other.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    await refuseLabels(true);
+    const label = await post(c, "data/labels", {
+      labels: [{ recordId, key: "faces", value: "Ann" }],
+    });
+    expect(label.status).toBe(200);
+    expect(await c.sync()).toBe("refused");
+    expect(c.status).toBe("refused");
+    await until(() => other.status === "refused");
+    // The change waits in the copy, which still answers both tabs.
+    expect(c.pendingChanges()).toBe(1);
+    expect((await insert(other, "row", 1)).status).toBe(200);
+    await refuseLabels(false);
+    expect(await c.sync()).toBe("complete");
+    expect(c.status).toBe("offline-ready");
+    await until(() => other.status === "offline-ready");
+    expect((await inCloud(recordId)).labels).toEqual(["faces=Ann"]);
+    other.close();
+    open.splice(open.indexOf(other), 1);
   });
 
   it("deletes a shared record offline and the cloud takes the delete", async () => {
