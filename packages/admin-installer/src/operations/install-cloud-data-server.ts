@@ -32,7 +32,12 @@ import { roleChain } from "../session";
 import { assertNotBackward, comparisonNote, compareWithDeployed } from "./deploy-guard";
 import type { OperationContext } from "./context";
 import { withOwnAddressStore } from "../own-address-access";
-import { syncAllAddresses, type AddressMove, type OwnAddressStore } from "../own-address-sync";
+import {
+  syncAllAddresses,
+  type AddressMove,
+  type OwnAddressStore,
+  type UncheckedApp,
+} from "../own-address-sync";
 import { createDsqlRegistry } from "../registry";
 import { addressDeployment } from "./install-cloud-app";
 
@@ -102,9 +107,10 @@ async function syncAppAddresses(
     managerRoleArn: string;
     installInfraRoleArn: string;
   },
-): Promise<AddressMove[]> {
+): Promise<{ moves: AddressMove[]; unchecked: UncheckedApp[] }> {
+  const none = { moves: [], unchecked: [] };
   const storeArn = config.ownAddressStoreArn;
-  if (!storeArn || !config.auroraEndpoint) return [];
+  if (!storeArn || !config.auroraEndpoint) return none;
   const registry = (ctx.overrides?.createDsqlRegistry ?? createDsqlRegistry)({
     hostname: config.auroraEndpoint,
     region: opts.region,
@@ -113,7 +119,7 @@ async function syncAppAddresses(
   });
   try {
     const apps = (await registry.listInstalledApps()).filter((a) => a.webApp);
-    if (apps.length === 0) return [];
+    if (apps.length === 0) return none;
     const sync = (store: OwnAddressStore) =>
       syncAllAddresses({
         apps,
@@ -306,13 +312,14 @@ export const installCloudDataServerOp: Operation<
   // removal, or a certificate that now covers the wildcard name, moves the
   // apps that follow the default (APP-LIFE-294, APP-LIFE-295).
   let moves: AddressMove[];
+  let unchecked: UncheckedApp[];
   try {
-    moves = await syncAppAddresses(ctx, updated, {
+    ({ moves, unchecked } = await syncAppAddresses(ctx, updated, {
       credentials,
       region,
       managerRoleArn: arns.managerRoleArn,
       installInfraRoleArn: arns.installInfraRoleArn,
-    });
+    }));
   } catch (err) {
     throw new OperationError(
       "INSTALL_FAILED",
@@ -368,6 +375,17 @@ export const installCloudDataServerOp: Operation<
     }
   }
   emit({ type: "progress", message: lines.join("\n") });
+
+  // A DNS lookup that did not answer moves no app; the install is not done
+  // until a rerun checks those apps again.
+  if (unchecked.length > 0) {
+    throw new OperationError(
+      "INSTALL_FAILED",
+      "The cloud data server is installed, but DNS did not answer for some apps' own addresses:\n" +
+        unchecked.map((u) => `  ${u.appId} keeps its address. ${u.reason}`).join("\n") +
+        "\nRun the install again.",
+    );
+  }
 
   return {
     apiGatewayUrl: outputs.apiGatewayUrl,
