@@ -118,13 +118,16 @@ async function syncAppAddresses(
     credentials: opts.credentials,
   });
   try {
-    const apps = (await registry.listInstalledApps()).filter((a) => a.webApp);
-    if (apps.length === 0) return none;
+    const appIds = (await registry.listInstalledApps())
+      .filter((a) => a.webApp)
+      .map((a) => a.appId);
+    if (appIds.length === 0) return none;
     const sync = (store: OwnAddressStore) =>
       syncAllAddresses({
-        apps,
+        appIds,
         store,
         deployment: addressDeployment(ctx, config),
+        recorded: (appId) => registry.recordedAddress(appId),
         record: (appId, ownAddress) => registry.recordOwnAddress(appId, ownAddress),
       });
     if (ctx.overrides?.ownAddressStore) return await sync(ctx.overrides.ownAddressStore);

@@ -21,7 +21,6 @@ import {
   syncAllAddresses,
   writeAppAddress,
   type AddressDeployment,
-  type AddressedApp,
   type OwnAddressStore,
 } from "../src/own-address-sync";
 
@@ -39,6 +38,12 @@ function memoryStore(initial: Record<string, string> = {}) {
     async delete(key) {
       writes.push(`delete ${key}`);
       map.delete(key);
+    },
+    async update(key, decide) {
+      const want = await decide(map.get(key));
+      if (want === undefined || want === map.get(key)) return;
+      writes.push(`put ${key}=${want}`);
+      map.set(key, want);
     },
   };
   return { store, map, writes };
@@ -155,6 +160,20 @@ describe("the store entry", () => {
 });
 
 describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
+  interface AddressedApp {
+    appId: string;
+    webApp: boolean;
+    addressChoice: "own" | "shared" | null;
+    ownAddress: string | null;
+  }
+  /** The sync's view of the registry: its web apps and their recorded rows. */
+  const fromRows = (rows: AddressedApp[]) => ({
+    appIds: rows.filter((r) => r.webApp).map((r) => r.appId),
+    recorded: async (appId: string) => {
+      const row = rows.find((r) => r.appId === appId);
+      return row ? { choice: row.addressChoice, ownAddress: row.ownAddress } : null;
+    },
+  });
   const apps: AddressedApp[] = [
     { appId: "dice", webApp: true, addressChoice: null, ownAddress: null },
     { appId: "notes", webApp: true, addressChoice: "own", ownAddress: null },
@@ -166,7 +185,7 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
     const { store, map } = memoryStore();
     const recorded: Record<string, string | null> = {};
     const { moves } = await syncAllAddresses({
-      apps,
+      ...fromRows(apps),
       store,
       deployment: onDomain,
       record: async (appId, ownAddress) => {
@@ -198,7 +217,7 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
     });
     const recorded: Record<string, string | null> = {};
     const { moves } = await syncAllAddresses({
-      apps: onOwn,
+      ...fromRows(onOwn),
       store,
       deployment: cloudfrontOnly,
       record: async (appId, ownAddress) => {
@@ -232,7 +251,7 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
     };
     const { store, map, writes } = memoryStore(before);
     const result = await syncAllAddresses({
-      apps: onOwn,
+      ...fromRows(onOwn),
       store,
       deployment: onExternal,
       record: async () => {
@@ -243,6 +262,26 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
     expect(writes).toEqual([]);
     expect(result.moves).toEqual([]);
     expect(result.unchecked.map((u) => u.appId)).toEqual(["dice", "notes"]);
+  });
+
+  it("decides on the choice recorded when it writes, not when it started", async () => {
+    const rows = apps.map((a) => ({ ...a }));
+    const { store, map } = memoryStore();
+    const { moves } = await syncAllAddresses({
+      ...fromRows(rows),
+      store: {
+        ...store,
+        // A move to the shared address lands just before the sync writes.
+        update: async (key, decide) => {
+          if (key === "app:dice") rows[0]!.addressChoice = "shared";
+          await store.update(key, decide);
+        },
+      },
+      deployment: onDomain,
+      record: async () => {},
+    });
+    expect(map.get("app:dice")).toBe("shared");
+    expect(moves.map((m) => m.appId)).toEqual(["notes"]);
   });
 
   it("records nothing and moves nothing when every app already answers where it should", async () => {
@@ -257,7 +296,7 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
       "app:chess": "shared",
     });
     const { moves } = await syncAllAddresses({
-      apps: settled,
+      ...fromRows(settled),
       store,
       deployment: onDomain,
       record: async () => {
@@ -359,6 +398,42 @@ describe("the store's client (SigV4A)", () => {
         : { status: 200, headers: { etag: "e9" }, body: { ItemCount: 1, TotalSizeInBytes: 1 } };
     });
     await keyValueStore(ARN, CREDS, h.requestHandler).put("app:dice", "dice.cloud.example.com");
+    expect(h.sent.filter((r) => r.method === "PUT").map((r) => r.headers["if-match"])).toEqual([
+      "e1",
+      "e2",
+    ]);
+  });
+
+  it("decides an update's value again after another write replaced the ETag", async () => {
+    let describes = 0;
+    let puts = 0;
+    const h = handler((req) => {
+      if (req.method === "GET" && req.path.includes("/keys/")) {
+        return { status: 404, headers: { "x-amzn-errortype": "ResourceNotFoundException" } };
+      }
+      if (req.method === "GET") {
+        describes++;
+        return {
+          status: 200,
+          headers: { etag: `e${describes}` },
+          body: { KvsARN: ARN, Created: 0, ItemCount: 0, TotalSizeInBytes: 0 },
+        };
+      }
+      puts++;
+      return puts === 1
+        ? {
+            status: 409,
+            headers: { "x-amzn-errortype": "ConflictException" },
+            body: { Message: "stale" },
+          }
+        : { status: 200, headers: { etag: "e9" }, body: { ItemCount: 1, TotalSizeInBytes: 1 } };
+    });
+    const decided: (string | undefined)[] = [];
+    await keyValueStore(ARN, CREDS, h.requestHandler).update("app:dice", async (current) => {
+      decided.push(current);
+      return decided.length === 1 ? "dice.cloud.example.com" : "shared";
+    });
+    expect(decided).toEqual([undefined, undefined]);
     expect(h.sent.filter((r) => r.method === "PUT").map((r) => r.headers["if-match"])).toEqual([
       "e1",
       "e2",
