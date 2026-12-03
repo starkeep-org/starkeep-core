@@ -3106,26 +3106,6 @@ function eventKindOf(eventName: string): AvailabilityEventKind | null {
 }
 
 /**
- * The delegated branch's admission checks (plan-headless-delegated-access-
- * 2026-11-13.md, "The delegated branch in the data server"):
- *
- * 1. The token verifies, and its `aud` names the path's app.
- * 2. The row exists, is live, and names the same user, app and mode.
- * 3. The app's signature verifies for the same app. Both channels this cloud
- *    serves, `app` and `job`, reach the data server through the app's own
- *    code, which signs every call.
- * 4. The stored refresh token mints an ID token whose groups may use data.
- * 5. The route sits on the mode's allowlist.
- *
- * On the `job` channel, the row is a job enrollment in `delegation.jobs`
- * rather than a delegation, and it must also name the token's job and hold a
- * live lease whose id is the token's run. A token copied out of one run
- * therefore stops working when that run ends.
- *
- * Past this, the request runs as the app for the delegation's user, and the
- * app's grants apply as on any app call.
- */
-/**
  * Admit a browser's exchange signed with a registered browser key (STA-95),
  * or say why not. The member comes from the app's session cookie, never from
  * a header; the key must belong to that member and to the app whose mount
@@ -3223,6 +3203,26 @@ async function admitBrowserKey(req: {
   return { userId: claims.sub, key, channel };
 }
 
+/**
+ * The delegated branch's admission checks (plan-headless-delegated-access-
+ * 2026-11-13.md, "The delegated branch in the data server"):
+ *
+ * 1. The token verifies, and its `aud` names the path's app.
+ * 2. The row exists, is live, and names the same user, app and mode.
+ * 3. The app's signature verifies for the same app. Both channels this cloud
+ *    serves, `app` and `job`, reach the data server through the app's own
+ *    code, which signs every call.
+ * 4. The stored refresh token mints an ID token whose groups may use data.
+ * 5. The route sits on the mode's allowlist.
+ *
+ * On the `job` channel, the row is a job enrollment in `delegation.jobs`
+ * rather than a delegation, and it must also name the token's job and hold a
+ * live lease whose id is the token's run. A token copied out of one run
+ * therefore stops working when that run ends.
+ *
+ * Past this, the request runs as the app for the delegation's user, and the
+ * app's grants apply as on any app call.
+ */
 async function admitDelegation(req: {
   token: string;
   appId: string;
