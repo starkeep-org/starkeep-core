@@ -224,6 +224,30 @@ describe("the offline copy", () => {
     expect(c.status).toBe("offline-ready");
   });
 
+  it("keeps no copy and sends every call to the data proxy when the browser refuses the file system (APP-DEV-134, SYNC-072)", async () => {
+    const lockName = "starkeep-offline:dice:user-1";
+    const lockTaken = async () => {
+      const locks = await navigator.locks.query();
+      return [...(locks.held ?? []), ...(locks.pending ?? [])].some((l) => l.name === lockName);
+    };
+    const proxied = async () =>
+      ((await (await fetch("/__stand-in-cloud/proxied")).json()) as { proxied: number }).proxied;
+    const c = await client({
+      workerUrl: new URL("./storage-refused-worker.ts", import.meta.url),
+    });
+    // The tab takes the lock, retries the refused pool, and gives the lock up.
+    await until(lockTaken);
+    await until(async () => !(await lockTaken()));
+    expect(c.status).toBe("online-only");
+    const before = await proxied();
+    // The stand-in data proxy answers 503; what matters is that the call reached it.
+    expect((await insert(c, "online", 1)).status).toBe(503);
+    expect(await proxied()).toBe(before + 1);
+    expect(c.pendingChanges()).toBe(0);
+    expect(await c.sync()).toBe("not-leader");
+    expect(await c.signOut()).toEqual({ wiped: true, pending: 0 });
+  });
+
   it("stays online-only for a member who is not signed in", async () => {
     await signedIn(false);
     const c = await client();
