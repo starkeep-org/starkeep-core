@@ -68,8 +68,11 @@ export async function openSahPool(directory: string): Promise<SahPool> {
   const sqlite3 = (await loadSqliteWasm()) as InstallableSqlite;
   const path = directory.startsWith("/") ? directory : `/${directory}`;
   const util = await sqlite3.installOpfsSAHPoolVfs({
-    // One VFS name per directory, so one context can hold several pools.
-    name: `sahpool-${path.replace(/[^A-Za-z0-9]/g, "_")}`,
+    // One VFS name per directory, so one context can hold several pools. The
+    // library returns the pool it already installed under a name, so two
+    // directories must never share one: every character but a letter or a digit
+    // becomes its escaped code, which keeps "/a-b" and "/a_b" apart.
+    name: `sahpool-${path.replace(/[^A-Za-z0-9]/g, (c) => `_${c.charCodeAt(0).toString(16)}_`)}`,
     directory: path,
     preserveOnInitFailure: true,
     // The library remembers a refused install per VFS name and would refuse
