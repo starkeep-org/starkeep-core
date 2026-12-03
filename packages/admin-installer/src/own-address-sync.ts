@@ -21,10 +21,12 @@
  * The default is an own address whenever the deployment can serve one: an
  * active custom domain whose certificate covers the wildcard name, and in
  * external mode a wildcard name that points at the cloud. Otherwise it is
- * the shared address (APP-LIFE-288, APP-LIFE-289). A stored `own` choice that
- * the deployment cannot serve, as after a domain removal, leaves the app on
- * the shared address and keeps the choice. PR 6 gives such an app a
- * cloudfront.net name of its own.
+ * the shared address (APP-LIFE-288, APP-LIFE-289). A stored `own` choice on
+ * a deployment without a custom domain gets a CloudFront distribution of the
+ * app's own, with a `d<id>.cloudfront.net` host (STA-95 PR 6,
+ * `own-distribution.ts`). While a configured domain cannot serve own
+ * addresses yet, an app that answers on its distribution keeps it, and any
+ * other own choice answers on the shared address and keeps the choice.
  *
  * The installer writes the store directly, not through Pulumi, so a platform
  * update and a domain setup or removal can move every app without
@@ -42,6 +44,7 @@ import {
   PutKeyCommand,
 } from "@aws-sdk/client-cloudfront-keyvaluestore";
 import {
+  isCloudFrontHost,
   ownAddressKey,
   ownAddressOf,
   SHARED_ADDRESS_VALUE,
@@ -60,26 +63,62 @@ export interface AddressDeployment {
    * cannot answer. Defaults to DNS.
    */
   pointsAt?: (host: string, aliasTarget: string) => Promise<boolean>;
+  /**
+   * Whether the cloud data server makes apps' own distributions: its install
+   * wrote `ownDistributionParts` (STA-95 PR 6).
+   */
+  ownDistributions?: boolean;
 }
 
 /**
- * An app's own address the deployment can serve now, or why it cannot.
- * `unchecked` marks a DNS lookup that did not answer: the address may be
- * servable, so nothing should move on it.
+ * An own address's target: a host under the domain, a CloudFront
+ * distribution of the app's own (whose host only its address stack knows), or
+ * the reason the deployment can serve neither now. `unchecked` marks a DNS
+ * lookup that did not answer: the address may be servable, so nothing should
+ * move on it.
  */
-export type ServableOwnAddress = { host: string } | { refusal: string; unchecked?: true };
+export type ServableOwnAddress =
+  | { host: string }
+  | { distribution: true }
+  | { refusal: string; unchecked?: true };
+
+/** An own address the deployment can serve: a domain host or a distribution. */
+export type OwnAddressTarget = { host: string } | { distribution: true };
 
 /**
  * The own address the deployment can serve for `appId`, or the reason it
- * cannot, in words the cloud operator acts on.
+ * cannot, in words the cloud operator acts on. `current` is the host the app
+ * answers on now, if any: an app on its own distribution keeps it while a
+ * configured domain cannot serve own addresses yet (APP-LIFE-307).
  */
 export async function servableOwnAddress(
   appId: string,
   deployment: AddressDeployment,
+  current: string | null = null,
 ): Promise<ServableOwnAddress> {
   const status = deployment.customDomainStatus;
+  if (!status) {
+    if (deployment.ownDistributions) return { distribution: true };
+    return {
+      refusal:
+        "Own addresses need a custom domain, or a platform update that gives apps " +
+        "cloudfront.net names of their own: `starkeep update --platform`.",
+    };
+  }
+  const onDistribution = current !== null && isCloudFrontHost(current);
+  const answer = await domainHost(appId, status, deployment);
+  if ("refusal" in answer && !answer.unchecked && onDistribution) return { distribution: true };
+  return answer;
+}
+
+/** The app's own address under the configured domain, or why there is none yet. */
+async function domainHost(
+  appId: string,
+  status: CustomDomainStatus,
+  deployment: AddressDeployment,
+): Promise<{ host: string } | { refusal: string; unchecked?: true }> {
   const domain = ownAddressDomain(status);
-  if (status?.status === "active" && status.wildcardRecord) {
+  if (status.status === "active" && status.wildcardRecord) {
     // CLOUD-SETUP-177: someone else's record holds the wildcard name.
     return {
       refusal:
@@ -87,7 +126,7 @@ export async function servableOwnAddress(
         "Remove it and update the cloud to give apps their own addresses.",
     };
   }
-  if (!domain || !status) {
+  if (!domain) {
     return {
       refusal:
         "Own addresses need a custom domain whose certificate covers its wildcard name. " +
@@ -127,20 +166,37 @@ export async function servableOwnAddress(
 }
 
 /**
- * The host the app answers on, or null for the shared address. `choice` null
- * follows the default. Throws when DNS did not answer, so a caller changes
+ * Where the app answers, or null for the shared address. `choice` null
+ * follows the default, which is an own address only under a domain that
+ * serves one: a deployment without a custom domain gives a distribution only
+ * to an `own` choice. Throws when DNS did not answer, so a caller changes
  * nothing on a resolver's timeout.
+ */
+export async function addressTarget(
+  appId: string,
+  choice: AddressChoice | null,
+  deployment: AddressDeployment,
+  current: string | null,
+): Promise<OwnAddressTarget | null> {
+  if (choice === "shared") return null;
+  const servable = await servableOwnAddress(appId, deployment, current);
+  if ("host" in servable) return servable;
+  if ("distribution" in servable) return choice === "own" ? servable : null;
+  if (servable.unchecked) throw new Error(servable.refusal);
+  return null;
+}
+
+/**
+ * The host under the domain the app answers on, or null for the shared
+ * address or a distribution. See `addressTarget`.
  */
 export async function effectiveOwnAddress(
   appId: string,
   choice: AddressChoice | null,
   deployment: AddressDeployment,
 ): Promise<string | null> {
-  if (choice === "shared") return null;
-  const servable = await servableOwnAddress(appId, deployment);
-  if ("host" in servable) return servable.host;
-  if (servable.unchecked) throw new Error(servable.refusal);
-  return null;
+  const target = await addressTarget(appId, choice, deployment, null);
+  return target && "host" in target ? target.host : null;
 }
 
 /** The edge's store, as the sync reads and writes it. */
@@ -314,6 +370,12 @@ export async function syncAllAddresses(opts: {
   recorded: (appId: string) => Promise<RecordedAppAddress | null>;
   record: (appId: string, ownAddress: string | null) => Promise<void>;
   hiddenBy?: (host: string) => Promise<string[]>;
+  /**
+   * The hosts of the distributions the platform ensured before the sync, by
+   * app (STA-95 PR 6). An app whose target is a distribution that is not
+   * here keeps the distribution it answers on, or lands in `unchecked`.
+   */
+  distributionHosts?: ReadonlyMap<string, string>;
 }): Promise<{ moves: AddressMove[]; unchecked: UncheckedApp[]; hidden: HiddenOwnAddress[] }> {
   const moves: AddressMove[] = [];
   const unchecked: UncheckedApp[] = [];
@@ -333,15 +395,31 @@ export async function syncAllAddresses(opts: {
       hiddenAt = undefined;
       if (!now) return undefined;
       if (now.choice !== "shared" && !now.siteOnly) {
-        const answer = await (servable ??= servableOwnAddress(appId, opts.deployment));
+        const answer = await (servable ??= servableOwnAddress(
+          appId,
+          opts.deployment,
+          now.ownAddress,
+        ));
         if ("host" in answer) to = answer.host;
-        else if (answer.unchecked) {
+        else if ("distribution" in answer) {
+          if (now.choice === "own") {
+            const ensured =
+              opts.distributionHosts?.get(appId) ??
+              (now.ownAddress && isCloudFrontHost(now.ownAddress) ? now.ownAddress : undefined);
+            if (!ensured) {
+              reason = `Could not make ${appId}'s own cloudfront.net address. Update the cloud again.`;
+              return undefined;
+            }
+            to = ensured;
+          }
+        } else if (answer.unchecked) {
           reason = answer.refusal;
           return undefined;
         }
       }
       const host: string | null = to;
-      if (host && host !== now.ownAddress && opts.hiddenBy) {
+      // Only a name under the domain can be hidden by a record in its zone.
+      if (host && host !== now.ownAddress && !isCloudFrontHost(host) && opts.hiddenBy) {
         let lookup = lookups.get(host);
         if (!lookup) {
           lookup = opts.hiddenBy(host);

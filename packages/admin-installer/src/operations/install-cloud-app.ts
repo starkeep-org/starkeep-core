@@ -130,6 +130,7 @@ export async function requireOwnAddress(
   }
   const servable = await servableOwnAddress(appId, addressDeployment(ctx, config));
   if ("refusal" in servable) throw new OperationError("REFUSED", servable.refusal);
+  if (!("host" in servable)) throw new OperationError("REFUSED", "No own distribution yet.");
   return servable.host;
 }
 

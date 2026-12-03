@@ -14,6 +14,7 @@ const dns = vi.hoisted(() => ({
 vi.mock("node:dns", () => ({ promises: dns }));
 
 import {
+  addressTarget,
   effectiveOwnAddress,
   keyValueStore,
   forgetAppAddress,
@@ -122,6 +123,53 @@ describe("the effective address", () => {
   });
 });
 
+describe("the target of an own address (STA-95 PR 6)", () => {
+  /** A cloud without a custom domain whose platform makes own distributions. */
+  const distributions: AddressDeployment = { ownDistributions: true };
+  const CF = "d222dice.cloudfront.net";
+
+  it("gives an own choice a distribution of its own on a cloud without a custom domain", async () => {
+    expect(await servableOwnAddress("dice", distributions)).toEqual({ distribution: true });
+    expect(await addressTarget("dice", "own", distributions, null)).toEqual({ distribution: true });
+  });
+
+  it("keeps the default and a shared choice on the shared address there", async () => {
+    expect(await addressTarget("dice", null, distributions, null)).toBeNull();
+    expect(await addressTarget("dice", "shared", distributions, CF)).toBeNull();
+  });
+
+  it("names a domain host when the domain serves own addresses, whatever the app answers on now", async () => {
+    expect(
+      await addressTarget("dice", "own", { ...onDomain, ownDistributions: true }, CF),
+    ).toEqual({ host: "dice.cloud.example.com" });
+  });
+
+  it("keeps an app on its distribution while the domain awaits DNS (APP-LIFE-307)", async () => {
+    const pending: AddressDeployment = {
+      customDomainStatus: { ...ACTIVE, mode: "external" },
+      pointsAt: async () => false,
+      ownDistributions: true,
+    };
+    expect(await addressTarget("dice", "own", pending, CF)).toEqual({ distribution: true });
+    // An app not on a distribution gets none while a domain is configured.
+    expect(await servableOwnAddress("dice", pending, null)).toEqual({
+      refusal: expect.stringContaining("does not point at the cloud"),
+    });
+    const noWildcard = {
+      customDomainStatus: { ...ACTIVE, wildcard: false },
+      ownDistributions: true,
+    };
+    expect(await addressTarget("dice", "own", noWildcard, CF)).toEqual({ distribution: true });
+    expect(await addressTarget("dice", "own", noWildcard, null)).toBeNull();
+  });
+
+  it("refuses an own address on a cloud without a custom domain whose platform predates own distributions", async () => {
+    expect(await servableOwnAddress("dice", cloudfrontOnly)).toEqual({
+      refusal: expect.stringContaining("starkeep update --platform"),
+    });
+  });
+});
+
 describe("the DNS check on an external domain", () => {
   it("refuses when the wildcard name has no record", async () => {
     dns.resolveCname.mockRejectedValue(dnsError("ENODATA"));
@@ -182,6 +230,8 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
     siteOnly?: true;
   }
   /** The sync's view of the registry: its web apps and their recorded rows. */
+  // ownDistribution stays out of the sync's view: the platform ensures the
+  // distributions before the sync and hands it their hosts.
   const fromRows = (rows: AddressedApp[]) => ({
     appIds: rows.filter((r) => r.webApp).map((r) => r.appId),
     recorded: async (appId: string) => {
@@ -368,6 +418,86 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
         host: "notes.cloud.example.com",
         records: ["CNAME notes.cloud.example.com (other.example.net)"],
       },
+    ]);
+  });
+
+  it("gives an own-choice app its distribution after a domain removal (APP-LIFE-295, APP-LIFE-306)", async () => {
+    const onOwn = apps.map((a) =>
+      a.webApp && a.addressChoice !== "shared"
+        ? { ...a, ownAddress: `${a.appId}.cloud.example.com` }
+        : a,
+    );
+    const { store, map } = memoryStore();
+    const recorded: Record<string, string | null> = {};
+    const { moves, unchecked } = await syncAllAddresses({
+      ...fromRows(onOwn),
+      store,
+      deployment: { ownDistributions: true },
+      distributionHosts: new Map([["notes", "d444notes.cloudfront.net"]]),
+      record: async (appId, ownAddress) => {
+        recorded[appId] = ownAddress;
+      },
+    });
+    expect(Object.fromEntries(map)).toEqual({
+      "app:dice": "shared",
+      "app:notes": "d444notes.cloudfront.net",
+      "app:chess": "shared",
+    });
+    expect(recorded).toEqual({ dice: null, notes: "d444notes.cloudfront.net" });
+    expect(moves.map((m) => m.appId)).toEqual(["dice", "notes"]);
+    expect(unchecked).toEqual([]);
+  });
+
+  it("moves an app from its distribution to its name under a new domain (APP-LIFE-305)", async () => {
+    const rows = [{ appId: "notes", webApp: true, addressChoice: "own" as const, ownAddress: "d444notes.cloudfront.net" }];
+    const { store, map } = memoryStore({ "app:notes": "d444notes.cloudfront.net" });
+    const { moves } = await syncAllAddresses({
+      ...fromRows(rows),
+      store,
+      deployment: { ...onDomain, ownDistributions: true },
+      record: async () => {},
+    });
+    expect(map.get("app:notes")).toBe("notes.cloud.example.com");
+    expect(moves).toEqual([
+      { appId: "notes", from: "d444notes.cloudfront.net", to: "notes.cloud.example.com" },
+    ]);
+  });
+
+  it("keeps an app on its distribution while the domain awaits DNS (APP-LIFE-307)", async () => {
+    const rows = [{ appId: "notes", webApp: true, addressChoice: "own" as const, ownAddress: "d444notes.cloudfront.net" }];
+    const { store, writes } = memoryStore({ "app:notes": "d444notes.cloudfront.net" });
+    const { moves, unchecked } = await syncAllAddresses({
+      ...fromRows(rows),
+      store,
+      deployment: {
+        customDomainStatus: { ...ACTIVE, mode: "external" },
+        pointsAt: async () => false,
+        ownDistributions: true,
+      },
+      record: async () => {
+        throw new Error("nothing to record");
+      },
+    });
+    expect(writes).toEqual([]);
+    expect(moves).toEqual([]);
+    expect(unchecked).toEqual([]);
+  });
+
+  it("keeps an app's address and names it when its distribution could not be ensured", async () => {
+    const rows = [{ appId: "notes", webApp: true, addressChoice: "own" as const, ownAddress: null }];
+    const { store, writes } = memoryStore({ "app:notes": "shared" });
+    const { unchecked } = await syncAllAddresses({
+      ...fromRows(rows),
+      store,
+      deployment: { ownDistributions: true },
+      distributionHosts: new Map(),
+      record: async () => {
+        throw new Error("nothing to record");
+      },
+    });
+    expect(writes).toEqual([]);
+    expect(unchecked).toEqual([
+      { appId: "notes", reason: expect.stringContaining("own cloudfront.net address") },
     ]);
   });
 
