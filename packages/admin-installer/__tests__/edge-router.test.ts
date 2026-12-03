@@ -108,7 +108,11 @@ describe("on the cloud's main address", () => {
 
   it("removes the cookies from an own-address app's requests there, so a shared-address page cannot use them (ACCESS-248)", async () => {
     for (const host of [DOMAIN, CF_NAME]) {
-      for (const path of ["/apps/dice/api/scores", "/apps/d%69ce/api/scores", "/apps/dice/session/refresh"]) {
+      for (const path of [
+        "/apps/dice/api/scores",
+        "/apps/d%69ce/api/scores",
+        "/apps/dice/session/refresh",
+      ]) {
         const r = cfRequest(path, {
           host,
           method: "POST",
