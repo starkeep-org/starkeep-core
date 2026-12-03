@@ -101,6 +101,41 @@ export async function deleteKey(appId: string, userId: string): Promise<void> {
   await withStore("readwrite", (s) => s.delete(slot(appId, userId)));
 }
 
+const wipesSlot = (appId: string, userId: string) => `wipes:${slot(appId, userId)}`;
+
+/**
+ * Count a sign-out that deleted the member's copy, so a tab opened before it
+ * never reopens the copy. IndexedDB, not a message, carries the count,
+ * because a waiting tab may take the Web Lock before a `BroadcastChannel`
+ * message reaches it, and its transactions order the count against every
+ * tab's read.
+ */
+export async function markWiped(appId: string, userId: string): Promise<void> {
+  const db = await openDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      const store = tx.objectStore(STORE);
+      const read = store.get(wipesSlot(appId, userId));
+      read.onsuccess = () => {
+        const count = typeof read.result === "number" ? read.result : 0;
+        store.put(count + 1, wipesSlot(appId, userId));
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+/** How many sign-outs have deleted the member's copy in this browser. */
+export async function wipeCount(appId: string, userId: string): Promise<number> {
+  const count = await withStore<unknown>("readonly", (s) => s.get(wipesSlot(appId, userId)));
+  return typeof count === "number" ? count : 0;
+}
+
 /**
  * Register the key through the app's session route. Answers the key's id, or
  * null when the member is signed out.

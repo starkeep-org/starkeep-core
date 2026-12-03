@@ -39,6 +39,7 @@
  * goes to the data proxy.
  */
 import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
+import { wipeCount } from "./key.js";
 import type { OfflineAnswer, OfflineRequest } from "./handler.js";
 import type { SyncOutcome, WorkerCommand, WorkerEvent } from "./worker.js";
 
@@ -98,6 +99,8 @@ export interface OfflineData {
 const ROUND_EVERY_MS = 60_000;
 const ROUND_AFTER_WRITE_MS = 2_000;
 const RELAY_TIMEOUT_MS = 5_000;
+/** A sign-out waits for its round, so the leader gets longer to answer it. */
+const SIGN_OUT_RELAY_TIMEOUT_MS = 30_000;
 const ACCESS_EVERY_MS = 15 * 60_000;
 
 type Relay =
@@ -191,6 +194,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   if (!session || typeof navigator === "undefined" || !navigator.locks) return onlineOnly;
   const { userId, access: firstAccess } = session;
   let accessAskedAt = Date.now();
+  const wipesAtOpen = await wipeCount(options.appId, userId).catch(() => 0);
 
   const name = `starkeep-offline:${options.appId}:${userId}`;
   const channel = new BroadcastChannel(name);
@@ -344,6 +348,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     } else if (msg.kind === "wiped") {
       wiped = true;
       setStatus("online-only");
+      // A sign-out this tab asked for, or one that crossed it, is done.
+      for (const resolve of signOuts.values()) resolve({ wiped: true, pending: 0 });
+      signOuts.clear();
     } else if (msg.kind === "visible") {
       lastVisible = Date.now();
     } else if (msg.kind === "sign-out" && leader) {
@@ -389,6 +396,14 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   // the current leader closes, and holds the lock until close.
   void navigator.locks.request(name, async () => {
     if (closed || wiped) return;
+    // A sign-out since this tab opened deleted the copy; the next page load
+    // opens it again.
+    const wipes = await wipeCount(options.appId, userId).catch(() => wipesAtOpen);
+    if (wipes > wipesAtOpen) {
+      wiped = true;
+      setStatus("online-only");
+      return;
+    }
     await lead();
     if (!leader) return;
     await new Promise<void>((resolve) => (release = resolve));
@@ -427,7 +442,16 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       if (status === "online-only") return { wiped: true, pending: 0 };
       const id = crypto.randomUUID();
       return new Promise((resolve) => {
-        signOuts.set(id, resolve);
+        // With no leader to answer, as while the lock passes to another tab,
+        // nothing is deleted, and the app may ask again.
+        const timer = setTimeout(() => {
+          signOuts.delete(id);
+          resolve({ wiped: false, pending });
+        }, SIGN_OUT_RELAY_TIMEOUT_MS);
+        signOuts.set(id, (result) => {
+          clearTimeout(timer);
+          resolve(result);
+        });
         channel.postMessage({ kind: "sign-out", id, discardPending } satisfies Relay);
       });
     },
