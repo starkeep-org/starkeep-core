@@ -233,7 +233,7 @@ describe("registering a browser key", () => {
     await register("photos", await memberToken(), key.spki);
     const otherMember = await register("photos", await memberToken({ sub: "user-b" }), key.spki);
     expect(otherMember.statusCode).toBe(409);
-    const otherApp = await register("memo", await memberToken(), key.spki);
+    const otherApp = await register("dice", await memberToken(), key.spki);
     expect(otherApp.statusCode).toBe(409);
     expect(keys.get(key.keyId)).toMatchObject({ user_id: "test-user", app_id: "photos" });
   });
@@ -325,6 +325,22 @@ describe("a browser's signed exchange", () => {
     expect((await exchange(key, expired)).statusCode).toBe(401);
   });
 
+  it("refuses a member outside starkeep-users", async () => {
+    const { key } = await registered();
+    const res = await exchange(key, await memberToken({ "cognito:groups": [] }));
+    expect(res.statusCode).toBe(403);
+    expect(errorOf(res)).toBe("This account has no data library on this cloud");
+  });
+
+  it("refuses shared records and labels on the app's own channel", async () => {
+    const { token, key } = await registered();
+    for (const body of ['{"records":[{"id":"r1"}]}', '{"labels":[{"id":"l1"}]}']) {
+      const res = await exchange(key, token, { body });
+      expect(res.statusCode, body).toBe(403);
+      expect(errorOf(res), body).toMatch(/Drive channel only/);
+    }
+  });
+
   it("refuses another member's session with this key", async () => {
     const { key } = await registered();
     const res = await exchange(key, await memberToken({ sub: "user-b" }));
@@ -334,7 +350,7 @@ describe("a browser's signed exchange", () => {
 
   it("refuses the key under another app's mount", async () => {
     const { token, key } = await registered("photos");
-    expect((await exchange(key, token, { appId: "memo" })).statusCode).toBe(401);
+    expect((await exchange(key, token, { appId: "dice" })).statusCode).toBe(401);
   });
 
   it("refuses a signature over another channel, so a request cannot move channels", async () => {
@@ -349,7 +365,7 @@ describe("a browser's signed exchange", () => {
 
   it("refuses a channel header that names any app but Drive", async () => {
     const { token, key } = await registered();
-    expect((await exchange(key, token, { channel: "memo" })).statusCode).toBe(400);
+    expect((await exchange(key, token, { channel: "dice" })).statusCode).toBe(400);
   });
 
   it("refuses a stale timestamp and a body the key did not sign", async () => {
