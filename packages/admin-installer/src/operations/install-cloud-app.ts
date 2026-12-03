@@ -23,7 +23,8 @@ import { validateManifest, type AppManifest } from "@starkeep/admin-manifest";
 import { formatAnonymousRouteReport } from "../anonymous-route-report";
 import { appDirFor, cloudBuildCommands, cloudInstallInput } from "../app-cli-config";
 import { unattendedArgs, type CommandResolution } from "../approved-commands";
-import { withoutAwsVariables } from "../aws-env";
+import { withoutAwsVariables, type InstallerAwsCredentials } from "../aws-env";
+import { findForeignRecords, isAccessDenied } from "../custom-domain";
 import { manifestDigest } from "../manifest-approval";
 import { installApp, manifestSurfaces, type AppSurface } from "../orchestrator";
 import { formatProbeReport, probeAnonymousSurface } from "../post-install-probe";
@@ -130,6 +131,44 @@ export async function requireOwnAddress(
   const servable = await servableOwnAddress(appId, addressDeployment(ctx, config));
   if ("refusal" in servable) throw new OperationError("REFUSED", servable.refusal);
   return servable.host;
+}
+
+/**
+ * Refuses an own address that an explicit record in the domain's Route53 zone
+ * hides. Such a record outranks the wildcard record, so the main address's
+ * redirect would send members to whatever it names. The cloud never writes a
+ * record at `<appId>.<domain>`, so any A, AAAA or CNAME there is someone
+ * else's. A role from before the bootstrap update that grants the read skips
+ * the lookup. An external domain's DNS lives elsewhere; `servableOwnAddress`
+ * checks that the name points at the cloud instead.
+ */
+export async function refuseHiddenOwnAddress(
+  ctx: OperationContext,
+  config: InstallerFileConfig,
+  host: string,
+  credentials: InstallerAwsCredentials,
+): Promise<void> {
+  const status = config.customDomainStatus;
+  if (status?.mode !== "route53" || !status.hostedZoneId) return;
+  const find = ctx.overrides?.findForeignRecords ?? findForeignRecords;
+  let records: string[];
+  try {
+    records = await find({
+      name: host,
+      hostedZoneId: status.hostedZoneId,
+      ownedAliasTargets: [status.aliasTarget],
+      creds: credentials,
+    });
+  } catch (err) {
+    if (isAccessDenied(err)) return;
+    throw err;
+  }
+  if (records.length > 0) {
+    throw new OperationError(
+      "REFUSED",
+      `Route53 already has ${records.join(" and ")}, which hides ${host}. Remove it first.`,
+    );
+  }
 }
 
 /** The protocol version the cloud data server reports, or null for one that reports none. */
@@ -443,6 +482,7 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
     (config.ownAddressStoreArn
       ? await effectiveOwnAddress(appId, choice, addressDeployment(ctx, config))
       : null);
+  if (ownAddress) await refuseHiddenOwnAddress(ctx, config, ownAddress, credentials);
   if (installsWeb && choice === "own" && !ownAddress) {
     emit({
       type: "progress",

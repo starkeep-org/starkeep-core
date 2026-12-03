@@ -22,7 +22,11 @@ const ON_DOMAIN = {
 };
 
 function setup(
-  options: { config?: Record<string, unknown>; app?: Partial<InstalledApp> | null } = {},
+  options: {
+    config?: Record<string, unknown>;
+    app?: Partial<InstalledApp> | null;
+    foreignRecords?: (opts: { name: string }) => Promise<string[]>;
+  } = {},
 ) {
   const entries = new Map<string, string>();
   const store: OwnAddressStore = {
@@ -49,6 +53,7 @@ function setup(
   let closed = 0;
   const t = testContext(starkeepDirWith(options.config ?? ON_DOMAIN), {
     ownAddressStore: store,
+    ...(options.foreignRecords ? { findForeignRecords: options.foreignRecords } : {}),
     createDsqlRegistry: (() => ({
       listInstalledApps: async () => (app ? [app] : []),
       recordAddressChoice: async (_id: string, choice: unknown) => void (recorded.choice = choice),
@@ -111,6 +116,18 @@ describe("setCloudAppAddressOp", () => {
     const { t } = setup({ app: { ownAddress: "dice.cloud.example.com" } });
     await setCloudAppAddressOp(t.ctx, { appId: "dice", address: "own" }, t.emit);
     expect(t.progress()).toContain("already answers at https://dice.cloud.example.com/apps/dice");
+  });
+
+  it("refuses a move to an own address that a Route53 record at <appId>.<domain> hides", async () => {
+    const shadow = "CNAME dice.cloud.example.com (elsewhere.example.net)";
+    const { t, entries, recorded } = setup({
+      foreignRecords: async ({ name }) => (name === "dice.cloud.example.com" ? [shadow] : []),
+    });
+    await expect(
+      setCloudAppAddressOp(t.ctx, { appId: "dice", address: "own" }, t.emit),
+    ).rejects.toThrow(`Route53 already has ${shadow}`);
+    expect(entries.size).toBe(0);
+    expect(recorded).toEqual({});
   });
 
   it("refuses an own address the cloud cannot serve, before signing in", async () => {
