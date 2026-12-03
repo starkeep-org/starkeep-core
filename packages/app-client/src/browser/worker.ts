@@ -46,7 +46,7 @@ export type WorkerCommand =
       cloudOrigin: string;
       /** The app's session routes, such as `/apps/dice/api/session`. */
       sessionBase: string;
-      /** Test seam: keep the replica in memory, as a refused pool would force. */
+      /** Test seam: keep the replica in memory. A refused pool leaves the client `online-only`. */
       memory?: boolean;
     }
   | { type: "request"; id: number; request: OfflineRequest }
