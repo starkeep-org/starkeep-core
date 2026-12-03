@@ -132,6 +132,8 @@ export interface FakeCloud {
   dir: string;
   /** Raw cloud-side DB handle for direct assertions. */
   db: RawDatabase;
+  /** The cloud-side database, for seeding shared records and reading their labels. */
+  adapter: SqliteDatabaseAdapter;
   /**
    * "Cloud-install" an app: registers it and creates its syncable tables in
    * the cloud-side DB so its per-app channel applies incoming rows.
@@ -827,6 +829,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     port,
     dir,
     db,
+    adapter: databaseAdapter,
     installApp: (manifest) => installLocal(db, manifest),
     uninstallApp: (appId) => uninstallLocal(db, appId),
     exchangeLog,

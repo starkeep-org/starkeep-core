@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openOfflineData, type OfflineData } from "../../src/browser/client.js";
-import { DICE_DECLARATION } from "./fixture.js";
+import { DICE_ACCESS, DICE_DECLARATION } from "./fixture.js";
 
 const workerUrl = new URL("../../src/browser/worker.ts", import.meta.url);
 const open: OfflineData[] = [];
@@ -17,6 +17,7 @@ async function client(): Promise<OfflineData> {
     basePath: "/apps/dice",
     proxyPath: "api/local-data",
     declaration: DICE_DECLARATION as never,
+    access: DICE_ACCESS,
     workerUrl,
   });
   open.push(c);
@@ -154,5 +155,77 @@ describe("the offline copy", () => {
     await signedIn(false);
     const c = await client();
     expect(c.status).toBe("online-only");
+  });
+});
+
+describe("the shared-record routes from the copy", () => {
+  async function seeded(): Promise<string> {
+    const res = await fetch("/__stand-in-cloud/record", { method: "POST" });
+    return ((await res.json()) as { id: string }).id;
+  }
+
+  async function inCloud(recordId: string): Promise<{ deleted: boolean; labels: string[] }> {
+    const res = await fetch(`/__stand-in-cloud/record?id=${recordId}`);
+    return (await res.json()) as { deleted: boolean; labels: string[] };
+  }
+
+  const post = (c: OfflineData, path: string, body: unknown) =>
+    c.fetch(path, { method: "POST", body: JSON.stringify(body) });
+
+  it("reads a shared record offline, labels it, and ships the label to the cloud", async () => {
+    const recordId = await seeded();
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    await offline(true);
+
+    const one = await c.fetch(`data/records/${recordId}`);
+    expect(one.status).toBe(200);
+    expect(((await one.json()) as { record: { id: string } }).record.id).toBe(recordId);
+    const list = await c.fetch(
+      `data/records?where=${encodeURIComponent(JSON.stringify({ id: recordId }))}`,
+    );
+    expect(((await list.json()) as { records: unknown[] }).records).toMatchObject([
+      { id: recordId, availability: { state: "absent" }, path: null },
+    ]);
+
+    const label = await post(c, "data/labels", {
+      labels: [{ recordId, key: "faces", value: "Ann" }],
+    });
+    expect(label.status).toBe(200);
+    const meta = await post(c, `data/records/${recordId}/metadata`, {
+      typeId: "image/jpeg",
+      metadata: { width: 640 },
+    });
+    expect(meta.status).toBe(200);
+    const read = await c.fetch(`data/records/${recordId}/metadata/image`);
+    expect(((await read.json()) as { metadata: { width: number } }).metadata.width).toBe(640);
+    expect(c.pendingChanges()).toBe(2);
+
+    await offline(false);
+    expect(await c.sync()).toBe("complete");
+    expect((await inCloud(recordId)).labels).toEqual(["faces=Ann"]);
+  });
+
+  it("refuses a label key the app did not declare, without queueing it", async () => {
+    const recordId = await seeded();
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    const res = await post(c, "data/labels", { labels: [{ recordId, key: "tags", value: "x" }] });
+    expect(res.status).toBe(400);
+    expect(c.pendingChanges()).toBe(0);
+  });
+
+  it("deletes a shared record offline and the cloud takes the delete", async () => {
+    const recordId = await seeded();
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    const res = await c.fetch(`data/records/${recordId}`, { method: "DELETE" });
+    expect(res.status).toBe(200);
+    expect((await c.fetch(`data/records/${recordId}`)).status).toBe(404);
+    expect(await c.sync()).toBe("complete");
+    expect((await inCloud(recordId)).deleted).toBe(true);
   });
 });

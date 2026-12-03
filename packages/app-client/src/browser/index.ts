@@ -9,5 +9,10 @@ export {
   type OpenOfflineDataOptions,
 } from "./client.js";
 export { answerFromReplica, type OfflineAnswer, type OfflineRequest } from "./handler.js";
-export { createBrowserNode, type BrowserNode, type BrowserNodeOptions } from "./node.js";
+export {
+  createBrowserNode,
+  type BrowserNode,
+  type BrowserNodeOptions,
+  type OfflineAccess,
+} from "./node.js";
 export type { SyncOutcome } from "./worker.js";
