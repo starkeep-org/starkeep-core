@@ -194,7 +194,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
 
   const session = await probeSession(options.basePath, fetchImpl);
   if (!session || typeof navigator === "undefined" || !navigator.locks) return onlineOnly;
-  const { userId, access: firstAccess } = session;
+  const { userId } = session;
+  /** The probe's latest answer, which a new worker opens with. */
+  let access = session.access;
   let accessAskedAt = Date.now();
   const wipesAtOpen = await wipeCount(options.appId, userId).catch(() => 0);
 
@@ -245,7 +247,8 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     accessAskedAt = Date.now();
     const fresh = await probeSession(options.basePath, fetchImpl);
     if (fresh?.userId === userId && worker) {
-      worker.postMessage({ type: "access", access: fresh.access } satisfies WorkerCommand);
+      access = fresh.access;
+      worker.postMessage({ type: "access", access } satisfies WorkerCommand);
     }
   }
 
@@ -288,7 +291,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       appId: options.appId,
       userId: userId!,
       declaration: options.declaration,
-      access: firstAccess,
+      access,
       cloudOrigin: location.origin,
       sessionBase: `${options.basePath}/api/session`,
       ...(options.memory ? { memory: true } : {}),
@@ -371,6 +374,12 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     if (!worker) return { wiped: true, pending: 0 };
     const event = await ask({ type: "wipe", id: nextId++, discardPending });
     if (event.type !== "wiped") return { wiped: false, pending };
+    if (event.failed) {
+      // The deletion failed partway. A new worker opens what is left, so the
+      // copy answers again and the app may ask for the sign-out again.
+      await reopen();
+      return { wiped: false, pending: event.pending };
+    }
     if (event.wiped) {
       worker.terminate();
       worker = null;
@@ -385,6 +394,21 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       release?.();
     }
     return { wiped: event.wiped, pending: event.pending };
+  }
+
+  /** Replace the leader's worker with a new one on the same copy, under the lock this tab holds. */
+  async function reopen(): Promise<void> {
+    worker?.terminate();
+    worker = null;
+    // The old worker answers nothing more, so its open calls go online.
+    for (const resolve of waiting.values()) resolve({ type: "failed", error: "replaced" });
+    waiting.clear();
+    leader = false;
+    if (roundTimer) clearTimeout(roundTimer);
+    if (tick) clearInterval(tick);
+    await lead();
+    // With no copy, the lock passes on, as when the first open fails.
+    if (!leader) release?.();
   }
 
   const onOnline = () => void round();

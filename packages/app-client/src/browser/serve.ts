@@ -64,7 +64,12 @@ export type WorkerEvent =
   | { type: "failed"; error: string }
   | { type: "answer"; id: number; answer: OfflineAnswer | null }
   | { type: "synced"; id: number; outcome: SyncOutcome }
-  | { type: "wiped"; id: number; wiped: boolean; pending: number }
+  /**
+   * `failed`: the deletion itself failed, as when the browser refuses to
+   * delete the pool, and the copy may be partly deleted. The worker holds no
+   * copy afterwards; the page starts a new worker, which opens what is left.
+   */
+  | { type: "wiped"; id: number; wiped: boolean; pending: number; failed?: string }
   | { type: "pending"; pending: number };
 
 /**
@@ -224,18 +229,27 @@ async function syncOnce(): Promise<SyncOutcome> {
   return syncing;
 }
 
-async function wipe(discardPending: boolean): Promise<{ wiped: boolean; pending: number }> {
-  if (!open) return { wiped: true, pending: 0 };
-  const outcome = await syncOnce();
-  const left = outcome === "complete" ? 0 : pending(open.node);
-  if (left > 0 && !discardPending) return { wiped: false, pending: left };
-  const { node, appId, userId, remove } = open;
-  open = null;
-  await node.close();
-  if (remove) await remove();
-  await deleteKey(appId, userId);
-  await markWiped(appId, userId);
-  return { wiped: true, pending: left };
+type WipeResult = Omit<Extract<WorkerEvent, { type: "wiped" }>, "type" | "id">;
+
+async function wipe(discardPending: boolean): Promise<WipeResult> {
+  const current = open;
+  if (!current) return { wiped: true, pending: 0 };
+  let left = 0;
+  try {
+    const outcome = await syncOnce();
+    left = outcome === "complete" ? 0 : pending(current.node);
+    if (left > 0 && !discardPending) return { wiped: false, pending: left };
+    open = null;
+    await current.node.close();
+    if (current.remove) await current.remove();
+    await deleteKey(current.appId, current.userId);
+    await markWiped(current.appId, current.userId);
+    return { wiped: true, pending: left };
+  } catch (err) {
+    // Answer, or the page's sign-out never returns.
+    open = null;
+    return { wiped: false, pending: left, failed: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 /** Answers the page's commands in this worker. Call once, from the worker's entry. */
@@ -273,7 +287,9 @@ async function onCommand(event: MessageEvent<WorkerCommand>): Promise<void> {
     if (cmd.type === "open") {
       return post({ type: "failed", error: err instanceof Error ? err.message : String(err) });
     }
+    // Every command with an id gets its answer, or the page waits forever.
     if (cmd.type === "request") return post({ type: "answer", id: cmd.id, answer: null });
+    if (cmd.type === "sync") return post({ type: "synced", id: cmd.id, outcome: "failed" });
     throw err;
   }
 }
