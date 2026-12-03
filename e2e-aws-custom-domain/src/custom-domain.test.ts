@@ -677,7 +677,7 @@ const EDGE_STEADY = 10;
         expect(navigation.headers.get("location")).toBe(`${page}/sign-in`);
       });
 
-      it("signs in, refreshes and signs out on the own address, in a real browser", async () => {
+      it("signs in, refreshes and signs out on the own address, in a real browser (ACCESS-236)", async () => {
         const appUrl = `https://${own()}${page}/`;
         const browser = await chromium.launch();
         const context = await browser.newContext();
