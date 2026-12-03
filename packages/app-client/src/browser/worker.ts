@@ -23,6 +23,7 @@ import {
   markWiped,
   registerKey,
   saveKeyId,
+  type StoredBrowserKey,
 } from "./key.js";
 import { parseAppAccess } from "@starkeep/protocol-primitives";
 import { createBrowserNode, DRIVE_CHANNEL, type BrowserNode } from "./node.js";
@@ -77,6 +78,8 @@ interface Open {
   node: BrowserNode;
   appId: string;
   userId: string;
+  key: StoredBrowserKey;
+  sessionBase: string;
   remove: (() => Promise<void>) | null;
 }
 
@@ -140,7 +143,14 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
     sign: (channel, signedPath, body) =>
       exchangeHeaders({ key, channel, appId: cmd.appId, path: signedPath, body }),
   });
-  open = { node, appId: cmd.appId, userId: cmd.userId, remove };
+  open = {
+    node,
+    appId: cmd.appId,
+    userId: cmd.userId,
+    key,
+    sessionBase: cmd.sessionBase,
+    remove,
+  };
   post({ type: "opened", storage });
   post({ type: "pending", pending: pending(node) });
 }
@@ -155,13 +165,31 @@ function outcomeOf(err: unknown): SyncOutcome {
   return "failed";
 }
 
+/**
+ * Register the key again after the cloud answered 401, as it does for a key
+ * no exchange used for 30 days (ACCESS-245). Registering a key the cloud
+ * still holds renews it. Answers whether the cloud took the key; a signed-out
+ * member's registration is refused.
+ */
+async function reregister(current: Open): Promise<boolean> {
+  try {
+    const keyId = await registerKey(current.sessionBase, current.key);
+    if (keyId === null) return false;
+    await saveKeyId(current.appId, current.userId, current.key, keyId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** One round on both channels: the app's rows, then Drive's records. */
 async function syncOnce(): Promise<SyncOutcome> {
   if (!open) return "failed";
-  const { node } = open;
+  const current = open;
+  const { node } = current;
   if (syncing) return syncing;
   const before = pending(node);
-  syncing = (async () => {
+  const round = async (): Promise<SyncOutcome> => {
     try {
       const app = await node.appEngine!.sync();
       const drive = await node.driveEngine!.sync();
@@ -170,6 +198,13 @@ async function syncOnce(): Promise<SyncOutcome> {
       return app.complete && drive.complete ? "complete" : "partial";
     } catch (err) {
       return outcomeOf(err);
+    }
+  };
+  syncing = (async () => {
+    try {
+      const outcome = await round();
+      if (outcome !== "signed-out" || !(await reregister(current))) return outcome;
+      return await round();
     } finally {
       syncing = null;
     }
