@@ -72,6 +72,11 @@ async function signedIn(value: boolean): Promise<void> {
   });
 }
 
+/** Which member the session probe names, as when another member signs in. */
+async function member(userId: string): Promise<void> {
+  await fetch("/__stand-in-cloud/member", { method: "POST", body: JSON.stringify({ userId }) });
+}
+
 beforeEach(() => {
   run = crypto.randomUUID().slice(0, 8);
 });
@@ -93,6 +98,7 @@ afterEach(async () => {
   await refuseLabels(false);
   await installedAccess(DICE_INSTALLED_ACCESS);
   await signedIn(true);
+  await member("user-1");
   await offline(false);
   for (const c of open.splice(0)) {
     try {
@@ -158,6 +164,43 @@ describe("the offline copy", () => {
     expect(await c.signOut()).toEqual({ wiped: false, pending: 1 });
     expect(c.status).toBe("offline-ready");
     expect(await c.signOut({ discardPending: true })).toEqual({ wiped: true, pending: 1 });
+  });
+
+  it("keeps one copy per member, so a second member in the same browser sees none of the first member's waiting changes (ACCESS-257)", async () => {
+    const first = await client();
+    await until(() => first.status === "offline-ready");
+    await offline(true);
+    await insert(first, "first", 1);
+    expect(await first.signOut()).toEqual({ wiped: false, pending: 1 });
+    first.close();
+    open.splice(open.indexOf(first), 1);
+
+    await member("user-2");
+    const second = await client();
+    await until(() => second.status === "offline-ready");
+    expect(await ids(second)).toEqual([]);
+    expect(second.pendingChanges()).toBe(0);
+    await insert(second, "second", 1);
+    expect(await ids(second)).toEqual(["second"]);
+    // The second member's sign-out deletes the second member's copy alone.
+    expect(await second.signOut({ discardPending: true })).toEqual({ wiped: true, pending: 1 });
+    second.close();
+    open.splice(open.indexOf(second), 1);
+
+    await member("user-1");
+    await offline(false);
+    const again = await client();
+    await until(() => again.status === "offline-ready");
+    expect(await ids(again)).toEqual(["first"]);
+    expect(await again.sync()).toBe("complete");
+    await until(() => again.pendingChanges() === 0);
+    // The cloud holds the change: a copy opened after this one's deletion pulls it back.
+    expect(await again.signOut()).toEqual({ wiped: true, pending: 0 });
+    again.close();
+    open.splice(open.indexOf(again), 1);
+    const fresh = await client();
+    await until(() => fresh.status === "offline-ready");
+    await until(async () => (await ids(fresh)).includes("first"));
   });
 
   it("answers a sign-out whose deletion fails, and keeps the copy working (ACCESS-243)", async () => {
