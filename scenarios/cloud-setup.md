@@ -2219,6 +2219,20 @@ Scenario: [CLOUD-SETUP-187] A cloud operator sees the custom domain among what t
 
 - **Coverage:** `packages/cli/__tests__/cloud-domain.test.ts` › "starkeep cloud status (CLOUD-SETUP-187) names the domain and the step it awaits" (unit, local) checks the line's words. No test runs `starkeep cloud status` with a domain.
 
+```gherkin
+@cloud
+@intent:confirmed @coverage:full
+Scenario: [CLOUD-SETUP-188] A cloud operator whose domain update finished but whose check failed is told the update is done
+  Given the cloud operator ran "starkeep cloud domain set photos.example.com" or "starkeep cloud domain apply", and the update finished
+  When the check that follows the update cannot read the certificate
+  Then the command prints the domain's state without the check, and warns "The update finished, but the check of photos.example.com failed (<reason>)."
+  And the output names "starkeep cloud domain" to check the domain again
+  And the command exits with status 0
+```
+
+- **Coverage:** `packages/cli/__tests__/cloud-domain.test.ts` › "prints the state without the check and exits 0 when the check after the update cannot read ACM (CLOUD-SETUP-188)" under "starkeep cloud domain set (CLOUD-SETUP-180)" and under "starkeep cloud domain apply (CLOUD-SETUP-183)" (unit, local).
+- **Notes:** decided by the coordinator on 2026-12-03, from the owner's rule that a skipped check the operator did not ask for keeps exit status 0. With `--json`, the result's `check` is null and `checkError` holds the reason. Before an update, "apply" still exits with status 1 when the check fails, because the check decides whether the update runs.
+
 ## Tearing down
 
 The cloud operator runs the teardown scripts from a terminal with the AWS CLI, signed in with administrator credentials for the deployment's account. `scripts/teardown-cloud-apps.sh` run on its own belongs to [app-lifecycle.md](app-lifecycle.md).

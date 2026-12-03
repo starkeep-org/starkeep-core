@@ -24,6 +24,8 @@ const state = vi.hoisted(() => ({
     string,
     unknown
   >,
+  /** Thrown by the check's stand-in, as a failed ACM read would. */
+  checkError: null as Error | null,
   apps: [] as Record<string, unknown>[],
   platform: { kind: "current", record: {} } as Record<string, unknown>,
   signIns: 0,
@@ -56,7 +58,10 @@ vi.mock("@starkeep/admin-installer/custom-domain", async (original) => ({
   ...(await original<typeof import("@starkeep/admin-installer/custom-domain")>()),
   findHostedZone: async () => state.zone,
   setUpBlockers: async () => state.blockers,
-  checkCustomDomain: async () => state.check,
+  checkCustomDomain: async () => {
+    if (state.checkError) throw state.checkError;
+    return state.check;
+  },
 }));
 
 const { main } = await import("../src/main");
@@ -121,6 +126,7 @@ beforeEach(() => {
   state.zone = null;
   state.blockers = [];
   state.check = { pointsAtDistribution: true, wildcardPointsAtDistribution: true };
+  state.checkError = null;
   state.apps = [];
   state.platform = { kind: "current", record: {} };
   state.signIns = 0;
@@ -316,6 +322,24 @@ describe("starkeep cloud domain set (CLOUD-SETUP-180)", () => {
     expect(state.runs).toEqual([]);
   });
 
+  it("prints the state without the check and exits 0 when the check after the update cannot read ACM (CLOUD-SETUP-188)", async () => {
+    state.install = (config) => {
+      config.customDomainStatus = external("pending-validation");
+      state.checkError = new Error("AccessDeniedException: acm:DescribeCertificate");
+    };
+    const { code, out, err, result } = await run(["cloud", "domain", "set", D, "--yes"]);
+    expect(code).toBe(0);
+    expect(state.runs).toHaveLength(1);
+    expect(out).toContain("STATE   the certificate awaits validation");
+    expect(out).not.toContain("Check:");
+    expect(out).toContain("Next: run `starkeep cloud domain` to check the domain.");
+    expect(err).toContain(
+      `The update finished, but the check of ${D} failed (AccessDeniedException: acm:DescribeCertificate).`,
+    );
+    const json = await run(["cloud", "domain", "apply", "--json"]);
+    expect(json.code).toBe(1);
+  });
+
   it("asks a script for --yes with exit status 3", async () => {
     const { code } = await run(["cloud", "domain", "set", D]);
     expect(code).toBe(3);
@@ -407,6 +431,28 @@ describe("starkeep cloud domain apply (CLOUD-SETUP-183)", () => {
     const { out } = await run(["cloud", "domain", "apply", "--yes"]);
     expect(out).toContain("The update will move 1 app(s) to their own addresses.");
     expect(state.runs).toHaveLength(1);
+  });
+
+  it("prints the state without the check and exits 0 when the check after the update cannot read ACM (CLOUD-SETUP-188)", async () => {
+    writeConfig({ customDomain: D, customDomainStatus: external("pending-validation") });
+    state.check = {
+      certificateStatus: "ISSUED",
+      pointsAtDistribution: true,
+      wildcardPointsAtDistribution: true,
+    };
+    state.install = (config) => {
+      config.customDomainStatus = external("active");
+      state.checkError = new Error("Throttled");
+    };
+    const { code, out, err } = await run(["cloud", "domain", "apply", "--yes", "--json"]);
+    expect(code).toBe(0);
+    expect(state.runs).toHaveLength(1);
+    const result = JSON.parse(out.split("\n").filter((l) => l.startsWith("{")).at(-1)!);
+    expect(result).toMatchObject({
+      ok: true,
+      data: { applied: true, check: null, checkError: "Throttled", status: { status: "active" } },
+    });
+    expect(err).toContain(`The update finished, but the check of ${D} failed (Throttled).`);
   });
 
   it("finishes a removal that did not run", async () => {
