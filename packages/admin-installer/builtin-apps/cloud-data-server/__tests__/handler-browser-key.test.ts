@@ -348,9 +348,18 @@ describe("a browser's signed exchange", () => {
     expect(errorOf(res)).toBe("Unknown key for this session");
   });
 
-  it("refuses the key under another app's mount", async () => {
+  it("forbids the member's key under another app's mount (ACCESS-242)", async () => {
     const { token, key } = await registered("photos");
-    expect((await exchange(key, token, { appId: "dice" })).statusCode).toBe(401);
+    const res = await exchange(key, token, { appId: "dice" });
+    expect(res.statusCode).toBe(403);
+    expect(errorOf(res)).toBe("This key belongs to another app");
+  });
+
+  it("answers another member's key under another app's mount as an unknown key", async () => {
+    const { key } = await registered("photos");
+    const res = await exchange(key, await memberToken({ sub: "user-b" }), { appId: "dice" });
+    expect(res.statusCode).toBe(401);
+    expect(errorOf(res)).toBe("Unknown key for this session");
   });
 
   it("refuses a signature over another channel, so a request cannot move channels", async () => {
@@ -363,9 +372,9 @@ describe("a browser's signed exchange", () => {
     expect(errorOf(moved)).toMatch(/signature/);
   });
 
-  it("refuses a channel header that names any app but Drive", async () => {
+  it("forbids a channel header that names any app but Drive (ACCESS-242)", async () => {
     const { token, key } = await registered();
-    expect((await exchange(key, token, { channel: "dice" })).statusCode).toBe(400);
+    expect((await exchange(key, token, { channel: "dice" })).statusCode).toBe(403);
   });
 
   it("refuses a stale timestamp and a body the key did not sign", async () => {
