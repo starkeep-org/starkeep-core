@@ -36,6 +36,14 @@
 // - Every other host is a main address: the custom domain and the
 //   cloudfront.net name.
 //
+// A deployment without a custom domain gives an app its own CloudFront
+// distribution instead (STA-95 PR 6). Its store entry `app:<appId>` names the
+// distribution's `d<id>.cloudfront.net` host, and `host:<that host>` names the
+// app. The own distribution runs `ownAddressRouterFunctionCode`; the platform
+// distribution treats such an entry as an own address for the forward and
+// the cookie rule below, whether or not a domain is configured, so an app
+// that keeps its distribution while a new domain awaits DNS stays on it.
+//
 // ## Rules on an own address
 //
 // The address serves the app's `/apps/<appId>/*` and the platform's
@@ -71,8 +79,8 @@
 //
 // ## Headers the origin trusts
 //
-// The default behavior's function overwrites three headers on every request,
-// so a viewer cannot supply its own values. The origin trusts each one only
+// The default behavior's function, and the own-address router, overwrite four
+// headers on every request they pass, so a viewer cannot supply its own values. The origin trusts each one only
 // on a request that carries CloudFront's origin secret.
 //
 // - `x-starkeep-viewer-host`: the Host the viewer asked for, which the origin
@@ -87,6 +95,9 @@
 //   them. A missing identity source makes the gateway refuse a request
 //   outright, and many callers send no `Sec-Fetch-*` header, which is why the
 //   edge copies them into a header it always sets.
+// - `x-starkeep-own-app`: the app whose own address the request came through,
+//   and absent elsewhere. The data server names the app of a sign-in on an own
+//   cloudfront.net name from it, since the host does not carry the app id.
 //
 // ## The signed-out redirect
 //
@@ -127,6 +138,11 @@ export const HOST_MODE_HEADER = "x-starkeep-host-mode";
 export const VIEWER_HOST_HEADER = "x-starkeep-viewer-host";
 /** The session authorizer's cache key for the viewer's `Sec-Fetch-*` headers. */
 export const FETCH_CONTEXT_HEADER = "x-starkeep-fetch-context";
+/**
+ * The app whose own address the request came through, empty elsewhere. MUST
+ * match OWN_APP_HEADER in the cloud-data-server's api-handler.ts.
+ */
+export const OWN_APP_HEADER = "x-starkeep-own-app";
 
 /**
  * The store value for an installed web app on the shared address. Its name
@@ -138,6 +154,21 @@ export const SHARED_ADDRESS_VALUE = "shared";
 /** The KeyValueStore key that names `appId`'s own address. */
 export function ownAddressKey(appId: string): string {
   return `app:${appId}`;
+}
+
+const OWN_DISTRIBUTION_KEY_PREFIX = "host:";
+
+/**
+ * The KeyValueStore key that names the app an own distribution belongs to,
+ * by the distribution's cloudfront.net host.
+ */
+export function ownDistributionKey(host: string): string {
+  return `${OWN_DISTRIBUTION_KEY_PREFIX}${host}`;
+}
+
+/** True for a host that can be an app's own distribution. */
+export function isCloudFrontHost(host: string): boolean {
+  return /^d[a-z0-9]+\.cloudfront\.net$/.test(host);
 }
 
 /** The own address of `appId` on a deployment whose domain is `domain`. */
@@ -174,30 +205,29 @@ function storePrelude(kvsId: string, opts: EdgeFunctionOptions): string {
 var kvs = cf.kvs(${JSON.stringify(kvsId)});
 var DOMAIN = ${domainLiteral(opts.ownAddressDomain)};
 var SHARED = ${JSON.stringify(SHARED_ADDRESS_VALUE)};
-async function ownAddress(appId) {
-  if (!DOMAIN) return null;
-  var want = appId + "." + DOMAIN;
+var CF_HOST = /^d[a-z0-9]+\\.cloudfront\\.net$/;
+async function entry(key) {
   try {
-    return (await kvs.get("app:" + appId)) === want ? want : null;
+    return await kvs.get(key);
   } catch (e) {
     return null;
   }
 }
+async function ownAddress(appId) {
+  var v = await entry("app:" + appId);
+  return v && ((DOMAIN && v === appId + "." + DOMAIN) || CF_HOST.test(v)) ? v : null;
+}
 async function ownApp(host) {
   if (!DOMAIN || host === DOMAIN || host.slice(-DOMAIN.length - 1) !== "." + DOMAIN) return undefined;
   var label = host.slice(0, host.length - DOMAIN.length - 1);
-  if (label.indexOf(".") >= 0 || !(await ownAddress(label))) return null;
+  if (label.indexOf(".") >= 0 || (await ownAddress(label)) !== host) return null;
   return label;
 }
 async function sharedApp(host) {
   if (!DOMAIN || host.slice(-DOMAIN.length - 1) !== "." + DOMAIN) return null;
   var label = host.slice(0, host.length - DOMAIN.length - 1);
   if (label.indexOf(".") >= 0) return null;
-  try {
-    return (await kvs.get("app:" + label)) === SHARED ? label : null;
-  } catch (e) {
-    return null;
-  }
+  return (await entry("app:" + label)) === SHARED ? label : null;
 }
 async function back(request, host) {
   var appId = await sharedApp(host);
@@ -263,23 +293,51 @@ async function forward(request, host, appId) {
 }
 
 /**
+ * What both routers do with a request they serve: the headers the origin
+ * trusts, and the app-page rules (root canonicalization and the signed-out
+ * redirect). See the module comment.
+ */
+const SERVE_RULES = `function trust(request, host, own) {
+  var h = request.headers;
+  h["${VIEWER_HOST_HEADER}"] = { value: host };
+  h["${FETCH_CONTEXT_HEADER}"] = {
+    value: (header(request, "sec-fetch-site") || "-") + " " + (header(request, "sec-fetch-mode") || "-") + " " + request.method,
+  };
+  h["${HOST_MODE_HEADER}"] = { value: own ? "own" : "shared" };
+  if (own) h["${OWN_APP_HEADER}"] = { value: own };
+  else delete h["${OWN_APP_HEADER}"];
+}
+function appPage(request, appId, rest, tokenName) {
+  if (rest === "/" && request.uri !== "/apps/" + appId) request.uri = "/apps/" + appId;
+  if (/^\\/(data|files|sync|app-data|health)(\\/|$)/.test(rest)) return request;
+  if (rest === "/starkeep-runtime-config") return request;
+  if (rest.indexOf("/p/") === 0) return request;
+  if (header(request, "sec-fetch-dest") !== "document") return request;
+  var cookies = request.cookies;
+  if (cookies && cookies[tokenName] && cookies[tokenName].value) return request;
+  var signIn = "/apps/" + appId + "/sign-in";
+  if (request.uri === signIn) return request;
+  return {
+    statusCode: 302,
+    statusDescription: "Found",
+    headers: { location: { value: signIn }, "cache-control": { value: "no-store" } },
+  };
+}`;
+
+/**
  * The default behavior's function: the headers the origin trusts, the host
  * rules, and the signed-out redirect. See the module comment.
  */
 export function edgeRouterFunctionCode(kvsId: string, opts: EdgeFunctionOptions): string {
   return `${storePrelude(kvsId, opts)}
+${SERVE_RULES}
 async function handler(event) {
   var request = event.request;
-  var headers = request.headers;
   var host = hostOf(request);
   var uri = request.uri;
-  headers["${VIEWER_HOST_HEADER}"] = { value: host };
-  headers["${FETCH_CONTEXT_HEADER}"] = {
-    value: (header(request, "sec-fetch-site") || "-") + " " + (header(request, "sec-fetch-mode") || "-") + " " + request.method,
-  };
   var own = await ownApp(host);
   if (own === null) return back(request, host);
-  headers["${HOST_MODE_HEADER}"] = { value: own ? "own" : "shared" };
+  trust(request, host, own);
   var m = uri.match(/^\\/apps\\/([^/]+)(\\/.*)?$/);
   if (own) {
     if (uri === "/auth" || uri.indexOf("/auth/") === 0) return request;
@@ -291,30 +349,69 @@ async function handler(event) {
   }
   if (!m) return request;
   var appId = m[1];
-  var rest = m[2] || "/";
   var movedAt = own ? null : await movedApp(appId);
   if (movedAt) {
     if (isNavigation(request)) return movedTo(movedAt, request);
     for (var c in request.cookies) delete request.cookies[c];
   }
-  if (rest === "/" && uri !== "/apps/" + appId) {
-    uri = "/apps/" + appId;
-    request.uri = uri;
+  return appPage(request, appId, m[2] || "/", own ? "__Host-sk_token" : "sk_token");
+}`;
+}
+
+/** Where the own-address router forwards a retired distribution's navigations. */
+export interface OwnAddressRouterOptions extends EdgeFunctionOptions {
+  /** The deployment's canonical host: the custom domain, or its cloudfront.net name. */
+  mainHost: string;
+}
+
+/**
+ * The function on every behavior of every app's own distribution (STA-95 PR
+ * 6). The distribution names its app through the store key
+ * `host:<distribution domain name>`; a distribution the store does not name
+ * answers 404, so the function fails closed.
+ *
+ * - While `app:<appId>` names this distribution, the distribution serves the
+ *   app's `/apps/<appId>/*` and the platform's `/auth/*`, with the headers the
+ *   origin trusts and the signed-out redirect, as on an own address under a
+ *   domain. Build files pass without the redirect. Everything else answers 404
+ *   (CLOUD-RUN-081): the distribution has no `shared/*`, `/public-shares/*` or
+ *   `/sites/*` behavior, so those paths reach this function too.
+ * - Otherwise the distribution is retired (APP-LIFE-303, APP-LIFE-305): a
+ *   navigation to the app's pages gets a 301 to the same path and query on
+ *   the app's current host, or on `mainHost` for an app on the shared address.
+ *   Everything else answers 404.
+ *
+ * The host comes from `event.context.distributionDomainName`, which CloudFront
+ * sets, never from the viewer's Host header.
+ */
+export function ownAddressRouterFunctionCode(
+  kvsId: string,
+  opts: OwnAddressRouterOptions,
+): string {
+  if (opts.mainHost === "") throw new Error("An own-address router needs the main host");
+  return `${storePrelude(kvsId, opts)}
+${SERVE_RULES}
+var MAIN = ${domainLiteral(opts.mainHost)};
+async function handler(event) {
+  var request = event.request;
+  var host = event.context.distributionDomainName;
+  var appId = await entry("${OWN_DISTRIBUTION_KEY_PREFIX}" + host);
+  if (!appId) return notFound();
+  var uri = request.uri;
+  var m = uri.match(/^\\/apps\\/([^/]+)(\\/.*)?$/);
+  var mine = m && m[1] === appId;
+  var at = await entry("app:" + appId);
+  if (at !== host) {
+    var to = at === SHARED ? MAIN : at;
+    if (!mine || !to || !isNavigation(request) || !/^[a-z0-9.-]+$/.test(to)) return notFound();
+    return movedTo(to, request);
   }
-  if (/^\\/(data|files|sync|app-data|health)(\\/|$)/.test(rest)) return request;
-  if (rest === "/starkeep-runtime-config") return request;
-  if (rest.indexOf("/p/") === 0) return request;
-  if (header(request, "sec-fetch-dest") !== "document") return request;
-  var tokenName = own ? "__Host-sk_token" : "sk_token";
-  var cookies = request.cookies;
-  if (cookies && cookies[tokenName] && cookies[tokenName].value) return request;
-  var signIn = "/apps/" + appId + "/sign-in";
-  if (uri === signIn) return request;
-  return {
-    statusCode: 302,
-    statusDescription: "Found",
-    headers: { location: { value: signIn }, "cache-control": { value: "no-store" } },
-  };
+  trust(request, host, appId);
+  if (uri === "/auth" || uri.indexOf("/auth/") === 0) return request;
+  if (!mine) return notFound();
+  var rest = m[2] || "/";
+  if (/^\\/(_immutable|_static)\\//.test(rest)) return request;
+  return appPage(request, appId, rest, "__Host-sk_token");
 }`;
 }
 

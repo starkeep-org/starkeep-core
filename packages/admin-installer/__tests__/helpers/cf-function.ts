@@ -25,7 +25,21 @@ export interface CfResponse {
 
 export type CfResult = CfRequest | CfResponse;
 
-export type CfHandler = (event: { request: CfRequest }) => Promise<CfResult> | CfResult;
+/** The part of `event.context` that a standard distribution's function reads. */
+export interface CfContext {
+  distributionDomainName: string;
+  distributionId: string;
+}
+
+export type CfHandler = (event: {
+  request: CfRequest;
+  context?: CfContext;
+}) => Promise<CfResult> | CfResult;
+
+/** The event context of the distribution named `domainName`. */
+export function cfContext(domainName: string): CfContext {
+  return { distributionDomainName: domainName, distributionId: `E${domainName.split(".")[0]!.toUpperCase()}` };
+}
 
 /** Evaluate `code` with a store holding `entries`, and return its handler. */
 export function loadFunction(
