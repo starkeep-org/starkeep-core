@@ -1,7 +1,8 @@
 /**
  * `@starkeep/app-client/browser` runs on the app's page, and the copy runs in
- * the worker. The page entry must not pull the sync engine, the SQLite
- * driver or Kysely into the page's bundle: the worker entry carries them.
+ * the worker. The page entry imports no other package, so the page's bundle
+ * carries no sync engine, SQLite driver, Kysely or protocol code: the worker
+ * entry carries them.
  * Re-exporting the node from the page entry once grew a page bundle that
  * needs about 5 KB to about 180 KB, because bundlers keep a package's module
  * code when the package does not declare itself free of side effects.
@@ -44,10 +45,8 @@ function packagesReached(entry: string): string[] {
 }
 
 describe("the browser page entry", () => {
-  it("reaches no sync engine, SQLite driver or Kysely", () => {
+  it("reaches no other package", () => {
     const reached = packagesReached(resolve(SRC, "browser/index.ts"));
-    expect(
-      reached.filter((p) => /sync-engine|storage-sqlite|kysely|shared-space-api/.test(p)),
-    ).toEqual([]);
+    expect(reached).toEqual([]);
   });
 });
