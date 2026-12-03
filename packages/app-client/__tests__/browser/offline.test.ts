@@ -158,6 +158,18 @@ describe("the offline copy", () => {
     expect(await c.signOut({ discardPending: true })).toEqual({ wiped: true, pending: 1 });
   });
 
+  it("leaves every tab off the copy after a follower's sign-out, and the next open opens it again (ACCESS-243)", async () => {
+    const leader = await client();
+    await until(() => leader.status === "offline-ready");
+    const follower = await client();
+    await until(() => follower.status === "offline-ready");
+    expect(await follower.signOut()).toEqual({ wiped: true, pending: 0 });
+    await until(() => leader.status === "online-only" && follower.status === "online-only");
+    // Neither tab opens the copy again on its own; the next page load does.
+    const next = await client();
+    await until(() => next.status === "offline-ready");
+  });
+
   it("stops syncing and says so when the member's session ends, and syncs again after a sign-in (ACCESS-240)", async () => {
     const c = await client();
     await until(() => c.status === "offline-ready");
