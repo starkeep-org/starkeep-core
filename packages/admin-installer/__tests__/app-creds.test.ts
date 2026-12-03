@@ -19,6 +19,8 @@ import {
   deleteAppVault,
   deleteSigningParameters,
   ensureAppCredsParameter,
+  getCloudFrontOriginParameter,
+  putCloudFrontOriginParameter,
   putCloudFrontSigningParameter,
 } from "../src/app-creds.js";
 
@@ -127,6 +129,7 @@ describe("deleteSigningParameters", () => {
     expect(ssm.commandCalls(DeleteParameterCommand).map((c) => c.args[0].input.Name)).toEqual([
       "/sk/app-creds/_cloudfront-signing",
       "/sk/app-creds/_delegation-signing",
+      "/sk/app-creds/_cloudfront-origin",
     ]);
   });
 
@@ -136,7 +139,45 @@ describe("deleteSigningParameters", () => {
       .rejectsOnce(new ParameterNotFound({ message: "gone", $metadata: {} }))
       .resolves({});
     await deleteSigningParameters(opts);
-    expect(ssm.commandCalls(DeleteParameterCommand)).toHaveLength(2);
+    expect(ssm.commandCalls(DeleteParameterCommand)).toHaveLength(3);
+  });
+});
+
+describe("the CloudFront origin secret (STA-95 PR 6)", () => {
+  const opts = { stackPrefix: "sk", region: "us-east-2", awsCreds };
+
+  it("writes a tagged SecureString beside the signing keys, and overwrites an existing one", async () => {
+    ssm
+      .on(PutParameterCommand)
+      .rejectsOnce(new ParameterAlreadyExists({ message: "exists", $metadata: {} }))
+      .resolves({});
+    expect(await putCloudFrontOriginParameter({ ...opts, originSecret: "s3cret" })).toBe(
+      "/sk/app-creds/_cloudfront-origin",
+    );
+    const [create, overwrite] = putInputs();
+    expect(create).toMatchObject({
+      Name: "/sk/app-creds/_cloudfront-origin",
+      Type: "SecureString",
+      Tags: [
+        { Key: "starkeep:appId", Value: "cloud-data-server" },
+        { Key: "starkeep:managed", Value: "true" },
+      ],
+    });
+    expect(JSON.parse(create!.Value!)).toEqual({ originSecret: "s3cret" });
+    expect(overwrite).toMatchObject({ Name: "/sk/app-creds/_cloudfront-origin", Overwrite: true });
+  });
+
+  it("reads the secret back, and answers null before a cloud data server install wrote it", async () => {
+    ssm
+      .on(GetParameterCommand)
+      .resolvesOnce({ Parameter: { Value: JSON.stringify({ originSecret: "s3cret" }) } })
+      .rejects(new ParameterNotFound({ message: "gone", $metadata: {} }));
+    expect(await getCloudFrontOriginParameter(opts)).toBe("s3cret");
+    expect(ssm.commandCalls(GetParameterCommand)[0]!.args[0].input).toEqual({
+      Name: "/sk/app-creds/_cloudfront-origin",
+      WithDecryption: true,
+    });
+    expect(await getCloudFrontOriginParameter(opts)).toBeNull();
   });
 });
 

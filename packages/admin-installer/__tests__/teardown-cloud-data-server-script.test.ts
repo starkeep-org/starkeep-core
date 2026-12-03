@@ -12,7 +12,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cloudFrontSigningParameterName, delegationSigningParameterName } from "../src/app-creds";
+import {
+  cloudFrontOriginParameterName,
+  cloudFrontSigningParameterName,
+  delegationSigningParameterName,
+} from "../src/app-creds";
 import {
   REGION,
   SCRIPT_TEST_TIMEOUT,
@@ -87,12 +91,14 @@ describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () =
     }
   });
 
-  it("deletes every signing SecureString the install writes", () => {
+  it("deletes every signing SecureString the install writes, and the origin secret (CLOUD-SETUP-190)", () => {
     const { status, output, account } = run(["--force"]);
     expect(status, output).toBe(0);
+    expect(output).toContain(`Origin secret: SSM ${cloudFrontOriginParameterName("sktest")}`);
     for (const name of [
       cloudFrontSigningParameterName("sktest"),
       delegationSigningParameterName("sktest"),
+      cloudFrontOriginParameterName("sktest"),
     ]) {
       expect(target.ssmParameters, name).toContain(name);
       expect(account.ssmParameters, name).not.toContain(name);
@@ -110,6 +116,11 @@ describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () =
     const { status, output } = run(["--force"], account);
     expect(status, output).toBe(1);
     expect(output).toContain(`could not delete ${name}: An error occurred (AccessDeniedException)`);
+  });
+
+  it("strips the own distributions' shared parts from config.json, which die with the stack", () => {
+    expect(installCli).toMatch(/^\s*ownDistributionParts: outputs\./m);
+    expect(staleKeys()).toContain("ownDistributionParts");
   });
 
   it("strips every authorizer id the install writes into config.json", () => {
@@ -194,6 +205,7 @@ describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () =
       "sktest-shared-file-path",
       "sktest-app-asset-host",
       "sktest-main-address-only",
+      "sktest-own-address-router",
     ]) {
       expect(output).toContain(`Function: ${fn} not found, skipping.`);
     }

@@ -31,6 +31,7 @@ import {
   appAssetHostFunctionCode,
   edgeRouterFunctionCode,
   mainAddressOnlyFunctionCode,
+  ownAddressRouterFunctionCode,
   sharedFilePathFunctionCode,
   sitePathsFunctionCode,
 } from "../src/builtin-programs/edge-functions";
@@ -346,6 +347,48 @@ describe("the own-address store and the host rules (STA-95)", () => {
     expect(assets.inputs.code).toBe(appAssetHostFunctionCode("own-addresses", opts));
     expect(router.inputs.name).toBe("starkeep-signed-out-redirect");
     expect(assets.inputs.name).toBe("starkeep-app-asset-host");
+  });
+});
+
+describe("what apps' own distributions share (STA-95 PR 6)", () => {
+  const router = () => created.find((r) => r.name === "own-address-router")!;
+
+  it("deploys the own-address router under the name teardown deletes, reading the store", () => {
+    expect(router().inputs.name).toBe("starkeep-own-address-router");
+    expect(router().inputs.runtime).toBe("cloudfront-js-2.0");
+    expect(router().inputs.publish).toBe(true);
+    expect(router().inputs.keyValueStoreAssociations).toEqual(["arn:fake:own-addresses"]);
+  });
+
+  it("forwards a retired distribution's navigations to the canonical host", () => {
+    expect(router().inputs.code).toBe(
+      ownAddressRouterFunctionCode("own-addresses", {
+        ownAddressDomain: "",
+        mainHost: `${distribution.name}.cloudfront.net`,
+      }),
+    );
+  });
+
+  it("runs the router on no behavior of the platform distribution", () => {
+    const arns = [defaultBehavior, ...orderedBehaviors].flatMap(
+      (b) =>
+        (b as CacheBehavior & { functionAssociations?: { functionArn: string }[] })
+          .functionAssociations ?? [],
+    );
+    expect(arns.map((a) => a.functionArn)).not.toContain("arn:fake:own-address-router");
+  });
+
+  it("exports the router, the OAC, the frame header policy and the origin secret", () => {
+    const gateway = (
+      distribution.inputs.origins as {
+        originId: string;
+        customHeaders?: { name: string; value: string }[];
+      }[]
+    ).find((o) => o.originId === "api-gateway")!;
+    expect(programOutputs.ownAddressRouterArn).toBe("arn:fake:own-address-router");
+    expect(programOutputs.cloudfrontOacId).toBe("starkeep-files-oac-id");
+    expect(programOutputs.frameOptionsPolicyId).toBe("starkeep-frame-options-id");
+    expect(programOutputs.cloudfrontOriginSecret).toBe(gateway.customHeaders![0]!.value);
   });
 });
 

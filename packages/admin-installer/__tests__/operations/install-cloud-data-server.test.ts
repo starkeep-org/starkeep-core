@@ -40,6 +40,7 @@ const OUTPUTS = {
   delegatedAuthorizerId: "a4",
   cloudAppsUserPoolClientId: "cloud-apps",
   mobileAppsUserPoolClientId: "mobile-apps",
+  ownDistributionParts: { routerArn: "arn:router", oacId: "oac1", frameOptionsPolicyId: "rhp1" },
 } as unknown as CloudDataServerInstallOutputs;
 
 function stubs(calls: string[], build = 0) {
@@ -81,6 +82,7 @@ describe("installCloudDataServerOp", () => {
       s3Bucket: "files",
       delegatedAuthorizerId: "a4",
       cloudAppsUserPoolClientId: "cloud-apps",
+      ownDistributionParts: { routerArn: "arn:router", oacId: "oac1", frameOptionsPolicyId: "rhp1" },
     });
     expect(t.progress()).toContain("Install complete.");
   });

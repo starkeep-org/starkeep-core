@@ -16,6 +16,7 @@
  *      Cognito JWT authorizer) that the per-app program shape can't express.
  */
 
+import type { OwnDistributionParts } from "./own-distribution";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
@@ -42,6 +43,7 @@ import { buildCloudDataServerProgram } from "./builtin-programs/cloud-data-serve
 import {
   deleteSigningParameters,
   putCloudFrontSigningParameter,
+  putCloudFrontOriginParameter,
   putDelegationSigningParameter,
   putDeploymentSettingsParameter,
 } from "./app-creds";
@@ -226,6 +228,8 @@ export interface CloudDataServerInstallOutputs {
   keptCertificate?: KeptCertificate;
   /** The CloudFront KeyValueStore that maps each app to its own address (STA-95). */
   ownAddressStoreArn: string;
+  /** What an app's own distribution shares with the platform's (STA-95 PR 6). */
+  ownDistributionParts: OwnDistributionParts;
   apiGatewayId: string;
   apiGatewayExecutionArn: string;
   authorizerId: string;
@@ -656,6 +660,11 @@ export async function installCloudDataServer(
     const delegatedAuthorizerId = String(outputs.delegatedAuthorizerId);
     const functionArn = String(outputs.functionArn);
     const ownAddressStoreArn = String(outputs.ownAddressStoreArn);
+    const ownDistributionParts: OwnDistributionParts = {
+      routerArn: String(outputs.ownAddressRouterArn),
+      oacId: String(outputs.cloudfrontOacId),
+      frameOptionsPolicyId: String(outputs.frameOptionsPolicyId),
+    };
     const region = String(outputs.region);
 
     // Step 4.4: Give the sign-in clients their full settings now that the
@@ -707,6 +716,17 @@ export async function installCloudDataServer(
     await putDelegationSigningParameter({
       stackPrefix: config.stackPrefix,
       privateKeyPem: String(outputs.delegationSigningPrivateKey),
+      region: config.region,
+      awsCreds: managerCreds,
+    });
+
+    // Step 4.5c: Persist CloudFront's origin secret the same way, where
+    // install-infra reads it to give an app's own distribution the origin
+    // header (STA-95 PR 6).
+    console.log("Persisting the CloudFront origin secret to SSM…");
+    await putCloudFrontOriginParameter({
+      stackPrefix: config.stackPrefix,
+      originSecret: String(outputs.cloudfrontOriginSecret),
       region: config.region,
       awsCreds: managerCreds,
     });
@@ -800,6 +820,7 @@ export async function installCloudDataServer(
       customDomain: plan.status ? { ...plan.status, aliasTarget: cloudfrontDomain } : undefined,
       keptCertificate: plan.kept,
       ownAddressStoreArn,
+      ownDistributionParts,
       apiGatewayId,
       apiGatewayExecutionArn,
       authorizerId,

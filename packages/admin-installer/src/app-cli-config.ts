@@ -4,6 +4,7 @@
  * CLIs own their console output and exit codes.
  */
 
+import type { OwnDistributionParts } from "./own-distribution";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { configPath } from "@starkeep/app-client";
@@ -68,6 +69,8 @@ export interface StarkeepCliConfig {
   auroraEndpoint?: string;
   /** The CloudFront KeyValueStore that maps each app to its own address (STA-95). */
   ownAddressStoreArn?: string;
+  /** What an app's own distribution shares with the platform's (STA-95 PR 6). */
+  ownDistributionParts?: OwnDistributionParts;
   appParentDirs?: string[];
   /**
    * How many Lambda invocations this account can have in flight at once.
@@ -330,6 +333,9 @@ export function cloudInstallInput(opts: {
       originAuthorizerId: config.originAuthorizerId,
       delegatedAuthorizerId: config.delegatedAuthorizerId,
       ...(config.ownAddressStoreArn ? { ownAddressStoreArn: config.ownAddressStoreArn } : {}),
+      ...(config.ownDistributionParts
+        ? { ownDistributionParts: config.ownDistributionParts }
+        : {}),
       ...deriveInstallerArns(config, accountId, region),
       ...(config.mobileAppsUserPoolClientId
         ? {

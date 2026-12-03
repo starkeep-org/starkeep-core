@@ -182,6 +182,7 @@ export function deployment(prefix: string): Account {
       `/${prefix}/app-creds/photos`,
       `/${prefix}/app-creds/_cloudfront-signing`,
       `/${prefix}/app-creds/_delegation-signing`,
+      `/${prefix}/app-creds/_cloudfront-origin`,
       `/${prefix}/platform/deployment-settings`,
     ],
     curReports: [`${prefix}-billing`],

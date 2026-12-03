@@ -32,6 +32,7 @@ import {
   edgeRouterFunctionCode,
   keyValueStoreIdOf,
   mainAddressOnlyFunctionCode,
+  ownAddressRouterFunctionCode,
   sharedFilePathFunctionCode,
   sitePathsFunctionCode,
 } from "./edge-functions";
@@ -1861,6 +1862,27 @@ export function buildCloudDataServerProgram(
         : distribution.domainName;
     const publicBaseUrl = pulumi.interpolate`https://${canonicalHost}`;
 
+    // The function on every behavior of every app's own distribution (STA-95
+    // PR 6; see ownAddressRouterFunctionCode). Each app's address stack
+    // associates it, so this stack's update changes every own distribution's
+    // rules at once. A retired distribution forwards to the canonical host.
+    // Teardown deletes it by name after the own distributions, which use it;
+    // the name MUST stay in step with OWN_ROUTER_FN_NAME in
+    // scripts/teardown-cloud-data-server.sh, and stays fixed so an update
+    // never replaces a function the address stacks name.
+    const ownAddressRouter = new aws.cloudfront.Function("own-address-router", {
+      name: `${ctx.stackPrefix}-own-address-router`,
+      runtime: "cloudfront-js-2.0",
+      comment: "Serves an app's own distribution, or forwards a retired one.",
+      publish: true,
+      keyValueStoreAssociations: [ownAddressStore.arn],
+      code: pulumi
+        .all([storeId, canonicalHost])
+        .apply(([id, mainHost]) =>
+          ownAddressRouterFunctionCode(id, { ...edgeOpts, mainHost }),
+        ),
+    });
+
     // CloudFront signing config → written to one SSM SecureString by the
     // installer (under Manager creds) AFTER this stack comes up, not here: the
     // CDS role that runs this program is read-only on SSM by design. The three
@@ -2120,6 +2142,16 @@ export function buildCloudDataServerProgram(
       // and the domain whose subdomains are own addresses ("" for none).
       ownAddressStoreArn: ownAddressStore.arn,
       ownAddressDomain,
+      // What each app's own distribution shares with this one (STA-95 PR 6):
+      // the router, the OAC that reads the app assets bucket, and the frame
+      // header policy. The installer keeps them in the cloud config.
+      ownAddressRouterArn: ownAddressRouter.arn,
+      cloudfrontOacId: filesOac.id,
+      frameOptionsPolicyId: frameOptionsPolicy.id,
+      // A secret output. The installer writes it into the
+      // `_cloudfront-origin` SecureString under Manager, where install-infra
+      // reads it for an app's own distribution.
+      cloudfrontOriginSecret: originSecret,
       cloudfrontSigningPrivateKey: signingKey.privateKeyPem,
       authorizerId: authorizer.id,
       // Per-app installs read this to attach `auth: "session"` routes. See

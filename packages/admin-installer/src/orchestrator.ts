@@ -18,6 +18,7 @@
  * express, and they bootstrap the shared step ledger rather than reading it.
  */
 
+import type { OwnDistributionParts } from "./own-distribution";
 import { createHash } from "node:crypto";
 import { handlerUsesAppAssetsBucket, type AppManifest } from "@starkeep/admin-manifest";
 import { roleChain, type AwsCredentials } from "./session";
@@ -143,6 +144,12 @@ export interface InstallerConfig {
    * then gives no app an own address.
    */
   ownAddressStoreArn?: string;
+  /**
+   * What an app's own distribution shares with the platform distribution
+   * (STA-95 PR 6). Absent for a cloud data server install that predates it,
+   * which then gives no app an own distribution.
+   */
+  ownDistributionParts?: OwnDistributionParts;
 }
 
 export interface InstallInput {

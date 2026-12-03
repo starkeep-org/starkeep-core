@@ -288,6 +288,7 @@ export const installCloudDataServerOp: Operation<
     publicBaseUrl: outputs.publicBaseUrl,
     cloudfrontDomain: outputs.cloudfrontDomain,
     ownAddressStoreArn: outputs.ownAddressStoreArn,
+    ownDistributionParts: outputs.ownDistributionParts,
     apiGatewayId: outputs.apiGatewayId,
     apiGatewayExecutionArn: outputs.apiGatewayExecutionArn,
     authorizerId: outputs.authorizerId,

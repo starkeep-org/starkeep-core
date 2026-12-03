@@ -293,19 +293,92 @@ export async function putDelegationSigningParameter(opts: {
   region: string;
   awsCreds: AwsCredentials;
 }): Promise<string> {
-  const ssm = makeSsmClient(opts.region, opts.awsCreds);
   const name = delegationSigningParameterName(opts.stackPrefix);
   // Shape MUST match loadDelegationSigningKey in the cloud-data-server handler.
-  const value = JSON.stringify({ privateKeyPem: opts.privateKeyPem });
-  const description =
-    "Delegation token signing key for outside clients. Created by admin-installer.";
+  await putPlatformSecureString({
+    ...opts,
+    name,
+    value: JSON.stringify({ privateKeyPem: opts.privateKeyPem }),
+    description: "Delegation token signing key for outside clients. Created by admin-installer.",
+  });
+  return name;
+}
+
+/**
+ * Name of the SecureString that holds CloudFront's origin secret (STA-95 PR
+ * 6): the value CloudFront adds to every request it forwards to the gateway.
+ * install-infra reads it to give an app's own distribution the same origin
+ * header as the platform distribution. Under `app-creds/*`, like the signing
+ * keys, so Manager's existing grant writes it and teardown's sweep deletes it.
+ */
+export function cloudFrontOriginParameterName(stackPrefix: string): string {
+  return `/${stackPrefix}/app-creds/_cloudfront-origin`;
+}
+
+/**
+ * Write CloudFront's origin secret, as the cloud data server stack exports
+ * it, under Manager at each cloud data server install. Idempotent.
+ */
+export async function putCloudFrontOriginParameter(opts: {
+  stackPrefix: string;
+  originSecret: string;
+  region: string;
+  awsCreds: AwsCredentials;
+}): Promise<string> {
+  const name = cloudFrontOriginParameterName(opts.stackPrefix);
+  await putPlatformSecureString({
+    ...opts,
+    name,
+    value: JSON.stringify({ originSecret: opts.originSecret }),
+    description:
+      "CloudFront's origin secret, for apps' own distributions. Created by admin-installer.",
+  });
+  return name;
+}
+
+/**
+ * Read CloudFront's origin secret, or null when no cloud data server install
+ * has written it yet.
+ */
+export async function getCloudFrontOriginParameter(opts: {
+  stackPrefix: string;
+  region: string;
+  awsCreds: AwsCredentials;
+}): Promise<string | null> {
+  const ssm = makeSsmClient(opts.region, opts.awsCreds);
+  try {
+    const result = await ssm.send(
+      new GetParameterCommand({
+        Name: cloudFrontOriginParameterName(opts.stackPrefix),
+        WithDecryption: true,
+      }),
+    );
+    const raw = result.Parameter?.Value;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { originSecret?: string };
+    return parsed.originSecret || null;
+  } catch (err) {
+    if (err instanceof ParameterNotFound) return null;
+    throw err;
+  }
+}
+
+/** Create a cloud-data-server SecureString, or overwrite it when it exists. */
+async function putPlatformSecureString(opts: {
+  name: string;
+  value: string;
+  description: string;
+  region: string;
+  awsCreds: AwsCredentials;
+}): Promise<void> {
+  const ssm = makeSsmClient(opts.region, opts.awsCreds);
   try {
     await ssm.send(
       new PutParameterCommand({
-        Name: name,
+        Name: opts.name,
         Type: "SecureString",
-        Value: value,
-        Description: description,
+        Value: opts.value,
+        Description: opts.description,
         Tags: [
           { Key: "starkeep:appId", Value: "cloud-data-server" },
           { Key: "starkeep:managed", Value: "true" },
@@ -316,21 +389,20 @@ export async function putDelegationSigningParameter(opts: {
     if (!(err instanceof ParameterAlreadyExists)) throw err;
     await ssm.send(
       new PutParameterCommand({
-        Name: name,
+        Name: opts.name,
         Type: "SecureString",
-        Value: value,
+        Value: opts.value,
         Overwrite: true,
-        Description: description,
+        Description: opts.description,
       }),
     );
   }
-  return name;
 }
 
 /**
- * Delete the two signing SecureStrings the cloud-data-server install writes
- * outside Pulumi: the CloudFront URL-signing key and the delegation signing
- * key. Idempotent. The uninstall calls it, as the teardown script does,
+ * Delete the SecureStrings the cloud-data-server install writes outside
+ * Pulumi: the CloudFront URL-signing key, the delegation signing key and
+ * CloudFront's origin secret. Idempotent. The uninstall calls it, as the teardown script does,
  * because nothing either key signs outlives the deployment.
  */
 export async function deleteSigningParameters(opts: {
@@ -342,6 +414,7 @@ export async function deleteSigningParameters(opts: {
   for (const name of [
     cloudFrontSigningParameterName(opts.stackPrefix),
     delegationSigningParameterName(opts.stackPrefix),
+    cloudFrontOriginParameterName(opts.stackPrefix),
   ]) {
     try {
       await ssm.send(new DeleteParameterCommand({ Name: name }));

@@ -446,6 +446,7 @@ echo "  CloudFront   : distribution $(list_or_none "$DIST_IDS"), with its OAC, c
 echo "  Certificates : $(list_or_none "$CERT_ARNS") (us-east-1), and a Route53-zone domain's records, its wildcard record included"
 echo "  Signing key  : SSM /${STACK_PREFIX}/app-creds/_cloudfront-signing"
 echo "  Delegation   : SSM /${STACK_PREFIX}/app-creds/_delegation-signing"
+echo "  Origin secret: SSM /${STACK_PREFIX}/app-creds/_cloudfront-origin"
 echo "  S3 buckets   : $FILES_BUCKET, $BILLING_BUCKET"
 echo "  CUR report   : $CUR_REPORT"
 echo "  IAM role     : $CDS_ROLE"
@@ -685,6 +686,9 @@ SITE_HEADERS_FN_NAME = f"{prefix}-site-headers"
 # names in cloud-data-server-program.ts.
 ASSET_HOST_FN_NAME = f"{prefix}-app-asset-host"
 MAIN_ONLY_FN_NAME = f"{prefix}-main-address-only"
+# The function every app's own distribution runs (STA-95 PR 6). Deletable only
+# after teardown-cloud-apps.sh deleted those distributions.
+OWN_ROUTER_FN_NAME = f"{prefix}-own-address-router"
 OWN_ADDRESS_STORE_NAME = f"{prefix}-own-addresses"
 FRAME_POLICY_NAME = f"{prefix}-frame-options"
 
@@ -858,6 +862,7 @@ for fn_name in (
     SITE_HEADERS_FN_NAME,
     ASSET_HOST_FN_NAME,
     MAIN_ONLY_FN_NAME,
+    OWN_ROUTER_FN_NAME,
 ):
     for attempt in range(6):
         try:
@@ -996,6 +1001,12 @@ step "Deleting delegation signing SecureString: /${STACK_PREFIX}/app-creds/_dele
 try_delete "/${STACK_PREFIX}/app-creds/_delegation-signing" \
   ssm delete-parameter --name "/${STACK_PREFIX}/app-creds/_delegation-signing"
 
+# CloudFront's origin secret, which apps' own distributions read (STA-95 PR 6).
+# The gateway that trusts it is gone.
+step "Deleting CloudFront origin secret SecureString: /${STACK_PREFIX}/app-creds/_cloudfront-origin"
+try_delete "/${STACK_PREFIX}/app-creds/_cloudfront-origin" \
+  ssm delete-parameter --name "/${STACK_PREFIX}/app-creds/_cloudfront-origin"
+
 # ── Step 5: S3 files bucket ───────────────────────────────────────────────────
 
 step "Emptying S3 files bucket: $FILES_BUCKET"
@@ -1063,8 +1074,10 @@ STALE = [
     "customDomainStatus",
     "customDomainAttempted",
     "customDomainKept",
-    # The own-address store dies with the distribution's stack.
+    # The own-address store dies with the distribution's stack, and so do
+    # the parts every own distribution shares.
     "ownAddressStoreArn",
+    "ownDistributionParts",
     "apiGatewayId",
     "apiGatewayExecutionArn",
     "authorizerId",
