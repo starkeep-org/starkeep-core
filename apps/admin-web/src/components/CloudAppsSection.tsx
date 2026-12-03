@@ -72,8 +72,11 @@ export function CloudAppsSection({
     surface: AppSurface;
     title: string;
     run: (address?: "own" | "shared") => void;
+    /** Whether the app is in the cloud already, so its card holds the address. */
+    installed: boolean;
   } | null>(null);
-  // The consent dialog's "Own address" setting, on by default (APP-LIFE-288).
+  // The consent dialog's "Own address" setting on a first install, on by
+  // default (APP-LIFE-288).
   const [ownAddressOn, setOwnAddressOn] = useState(true);
 
   // Resolve the browser-facing base URL from the persisted cloud config so each
@@ -102,6 +105,9 @@ export function CloudAppsSection({
 
   const listedIds = new Set((apps ?? []).map((a) => a.appId));
   const unlisted = apps === null ? [] : (registryRows ?? []).filter((r) => !listedIds.has(r.appId));
+  // The consent dialog offers the address only on a web app's first install.
+  const addressSetting =
+    pendingConsent?.surface === "web" && !pendingConsent.installed && ownDomain !== null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -216,6 +222,7 @@ export function CloudAppsSection({
                     title:
                       surface === "web" ? `Install ${name} in the cloud?` : `Register ${tileName}?`,
                     run,
+                    installed,
                   });
                 };
 
@@ -335,15 +342,16 @@ export function CloudAppsSection({
           surface={pendingConsent.surface}
           title={pendingConsent.title}
           onApprove={() => {
-            const { run, surface } = pendingConsent;
+            const { run } = pendingConsent;
             setPendingConsent(null);
             // Left on, the app follows the deployment's default, which is its
-            // own address here; a later domain change then moves it too.
-            run(surface === "web" && ownDomain && !ownAddressOn ? "shared" : undefined);
+            // own address here; a later domain change then moves it too. A
+            // redeploy keeps the recorded choice, which the card's action moves.
+            run(addressSetting && !ownAddressOn ? "shared" : undefined);
           }}
           onCancel={() => setPendingConsent(null)}
         >
-          {pendingConsent.surface === "web" && ownDomain && (
+          {addressSetting && (
             <label className="flex items-start gap-2 text-sm">
               <input
                 type="checkbox"
