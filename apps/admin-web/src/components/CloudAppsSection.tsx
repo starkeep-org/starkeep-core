@@ -189,7 +189,7 @@ export function CloudAppsSection({
             const moveAction: AppCardAction[] = move
               ? [
                   {
-                    label: move === "own" ? "Turn on own address" : "Turn off own address",
+                    label: move === "own" ? "Use own address" : "Use shared address",
                     onSelect: () =>
                       void handleInstall({
                         appId: entry.appId,
@@ -350,20 +350,14 @@ export function CloudAppsSection({
           onCancel={() => setPendingConsent(null)}
         >
           {addressSetting && (
-            <label className="flex items-start gap-2 text-sm">
+            <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
-                className="mt-1"
                 checked={ownAddressOn}
                 onChange={(e) => setOwnAddressOn(e.target.checked)}
               />
-              <span>
-                <span className="font-medium">
-                  Own address: {pendingConsent.entry.appId}.{ownDomain}
-                </span>
-                <span className="block text-muted-foreground">
-                  An own address keeps this app's browser data apart from other apps.
-                </span>
+              <span className="font-medium">
+                Own address: {pendingConsent.entry.appId}.{ownDomain}
               </span>
             </label>
           )}
