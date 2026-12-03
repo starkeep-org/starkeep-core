@@ -773,6 +773,25 @@ Scenario: [ACCESS-044] A member signed in to one cloud app still signs in to ano
 
 ```gherkin
 @cloud
+@intent:confirmed @coverage:partial
+Scenario Outline: [ACCESS-256] A member signed in to one cloud app signs in to a second app without the password while the managed login page remembers the member
+  Given a member signed in to Photos in a browser with the email and password, and holds no session for "dice"
+  And "dice" answers on <address>
+  When the member opens "dice" in the same browser and chooses Sign in
+  Then the browser returns to "dice" on <address>, signed in
+  And the member entered neither the email nor the password again
+
+  Examples:
+    | address                     |
+    | the cloud's shared address  |
+    | "dice"'s own address        |
+```
+
+- **Coverage:** `e2e-aws-custom-domain/src/custom-domain.test.ts` › "signs in to the app on a second host without the password while the managed login page remembers the member (ACCESS-256, shared address)" and "signs in to the app on its own address without the password while the managed login page remembers the member (ACCESS-256, own address)" (tier-3 AWS, cloud, real browser) have not run. The suite installs one app with pages, so the probe app on a second host stands in for the second app: the browser holds no session of it there, and every app signs in through the same cloud-apps client.
+- **Notes:** ACCESS-044 still holds: "dice" shows its sign-in page first. A sign-out through the platform ends the managed login page's session, so the next sign-in asks for the password (ACCESS-045).
+
+```gherkin
+@cloud
 @intent:confirmed
 Scenario: [ACCESS-186] An app developer cannot read another app's session cookies from the app's pages
   Given a member signed in to Photos and not to Probe on the same deployment
@@ -902,7 +921,7 @@ Scenario: [ACCESS-236] A member signs in to an app on its own address and return
   And the member stays signed in there after the session refreshes, and signs out there
 ```
 
-- **Coverage:** `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts` › "on an app's own address" › "exchanges the code on the main host with the sealed verifier and hands off to the app's host", "completes on the app's host with __Host- cookies at Path=/, and returns to the app" and "signs out through the main host and comes back to the app's host" (unit, cloud, with a stand-in token endpoint). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "signs in, refreshes and signs out on the own address, in a real browser (ACCESS-236)" (tier-3 AWS, cloud, real browser) asserts the return to the own address, the refresh and the app's sign-out, but the suite was not run at baseline. No test follows the platform's sign-out through the managed login page's logout and back to the own address.
+- **Coverage:** `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts` › "on an app's own address" › "exchanges the code on the main host with the sealed verifier and hands off to the app's host", "completes on the app's host with __Host- cookies at Path=/, and returns to the app" and "signs out through the main host and comes back to the app's host" (unit, cloud, with a stand-in token endpoint). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "signs in, refreshes and signs out on the own address, in a real browser (ACCESS-236)" (tier-3 AWS, cloud, real browser) asserts the return to the own address, the refresh and the app's sign-out, but the suite was not run at baseline. "signs out on the own address through the managed login page's logout, and the next sign-in asks for the password (ACCESS-236, ACCESS-045)" (tier-3 AWS, cloud, real browser) follows the platform's sign-out through the main host and the managed login page's logout back to the own address, and has not run.
 
 ```gherkin
 @cloud
