@@ -152,16 +152,17 @@ describe("the row API from the replica", () => {
 });
 
 describe("the shared-record routes from the replica", () => {
+  /** The app's installed access, as the session probe answers it. */
   const access = {
-    fileAccess: [{ types: ["image/jpeg"], access: "readwrite" as const, metadataWrite: true }],
-    labelKeys: [{ key: "faces" }],
+    grants: [{ typeId: "image/jpeg", access: "readwrite" as const }],
+    labelKeys: ["faces"],
   };
 
-  async function withRecord(withAccess: boolean) {
+  async function withRecord(withAccess: boolean, path = ":memory:") {
     const { createDataRecord, createHLCClock } = await import("@starkeep/protocol-primitives");
     const n = await createBrowserNode({
       driver: nodeSqliteDriver,
-      path: ":memory:",
+      path,
       appId: "dice",
       declaration: declaration as never,
       userId: "user-1",
@@ -239,10 +240,75 @@ describe("the shared-record routes from the replica", () => {
     await n.close();
   });
 
-  it("leaves the shared-record routes to the network when the app declares no access", async () => {
+  it("leaves the shared-record routes to the network until it knows the app's access", async () => {
     const { n } = await withRecord(false);
     expect(n.shared).toBeNull();
     expect(await answerFromReplica(n.view, req("GET", "data/records"), n.shared)).toBeNull();
+    expect(
+      await answerFromReplica(
+        n.view,
+        req("POST", "data/labels", { labels: [{ recordId: "r1", key: "faces" }] }),
+        n.shared,
+      ),
+    ).toBeNull();
     await n.close();
+  });
+
+  it("checks writes against the access it was last given, not an earlier one", async () => {
+    const { n, id } = await withRecord(true);
+    const label = () =>
+      answerFromReplica(
+        n.view,
+        req("POST", "data/labels", { labels: [{ recordId: id, key: "faces", value: "Ann" }] }),
+        n.shared,
+      );
+    expect((await label())?.status).toBe(200);
+    // The install now grants a read only, and no label key.
+    n.setAccess({ grants: [{ typeId: "image/jpeg", access: "read" }], labelKeys: [] });
+    expect((await label())?.status).toBe(400);
+    const meta = await answerFromReplica(
+      n.view,
+      req("POST", `data/records/${id}/metadata`, { typeId: "image/jpeg", metadata: { w: 1 } }),
+      n.shared,
+    );
+    expect(meta?.status).toBe(403);
+    expect(
+      (await answerFromReplica(n.view, req("DELETE", `data/records/${id}`), n.shared))?.status,
+    ).toBe(403);
+    // The record stays readable under the read grant.
+    expect(
+      (await answerFromReplica(n.view, req("GET", `data/records/${id}`), n.shared))?.status,
+    ).toBe(200);
+    await n.close();
+  });
+
+  it("keeps the last access it learned in the replica, for an open that learns none", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(join(tmpdir(), "browser-node-"));
+    try {
+      const path = join(dir, "replica.sqlite3");
+      const first = await withRecord(true, path);
+      await first.n.close();
+      const second = await createBrowserNode({
+        driver: nodeSqliteDriver,
+        path,
+        appId: "dice",
+        declaration: declaration as never,
+        userId: "user-1",
+      });
+      const answer = await answerFromReplica(
+        second.view,
+        req("POST", "data/labels", {
+          labels: [{ recordId: first.id, key: "faces", value: "Ann" }],
+        }),
+        second.shared,
+      );
+      expect(answer?.status).toBe(200);
+      await second.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

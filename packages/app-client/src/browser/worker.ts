@@ -17,7 +17,8 @@ import {
 import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
 import { answerFromReplica, writes, type OfflineAnswer, type OfflineRequest } from "./handler.js";
 import { deleteKey, exchangeHeaders, loadOrCreateKey, registerKey, saveKeyId } from "./key.js";
-import { createBrowserNode, DRIVE_CHANNEL, type BrowserNode, type OfflineAccess } from "./node.js";
+import { parseAppAccess } from "@starkeep/protocol-primitives";
+import { createBrowserNode, DRIVE_CHANNEL, type BrowserNode } from "./node.js";
 import { readFact, writeFact } from "./sql.js";
 
 /** What the page sends the worker. */
@@ -27,8 +28,12 @@ export type WorkerCommand =
       appId: string;
       userId: string;
       declaration: AppSyncableDeclaration;
-      /** The app's shared-record access; omitted, those routes go online. */
-      access?: OfflineAccess;
+      /**
+       * The session probe's answer, whose `grants` and `labelKeys` are the
+       * app's installed access. Without them, the copy uses the last access
+       * it learned, or sends the shared-record routes online.
+       */
+      access?: unknown;
       /** The page's origin, where both channels exchange. */
       cloudOrigin: string;
       /** The app's session routes, such as `/apps/dice/api/session`. */
@@ -38,6 +43,8 @@ export type WorkerCommand =
     }
   | { type: "request"; id: number; request: OfflineRequest }
   | { type: "sync"; id: number }
+  /** A newer probe answer: later writes are checked against its access. */
+  | { type: "access"; access: unknown }
   | { type: "wipe"; id: number; discardPending: boolean };
 
 /** What the worker answers. */
@@ -109,6 +116,7 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
     if (keyId === null) throw new Error("signed-out");
     await saveKeyId(cmd.appId, cmd.userId, key, keyId);
   }
+  const access = parseAppAccess(cmd.access);
   const node = await createBrowserNode({
     driver,
     path,
@@ -116,7 +124,7 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
     declaration: cmd.declaration,
     userId: cmd.userId,
     cloudOrigin: cmd.cloudOrigin,
-    ...(cmd.access ? { access: cmd.access } : {}),
+    ...(access ? { access } : {}),
     sign: (channel, signedPath, body) =>
       exchangeHeaders({ key, channel, appId: cmd.appId, path: signedPath, body }),
   });
@@ -186,6 +194,11 @@ self.onmessage = async (event: MessageEvent<WorkerCommand>) => {
       }
       case "sync":
         return post({ type: "synced", id: cmd.id, outcome: await syncOnce() });
+      case "access": {
+        const access = parseAppAccess(cmd.access);
+        if (open && access) open.node.setAccess(access);
+        return;
+      }
       case "wipe":
         return post({ type: "wiped", id: cmd.id, ...(await wipe(cmd.discardPending)) });
     }

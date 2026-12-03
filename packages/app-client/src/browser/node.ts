@@ -15,10 +15,12 @@
  * an app's own address serves only the app's own paths.
  */
 import {
-  buildAccessGrants,
   createHLCClock,
   DEFAULT_STAND_IN_STANDARDS,
   generateId,
+  grantsOfAppAccess,
+  parseAppAccess,
+  type AppAccess,
 } from "@starkeep/protocol-primitives";
 import {
   registerAppSyncableNamespace,
@@ -69,6 +71,9 @@ export const NO_FILES: ObjectStorageAdapter = {
   list: async () => ({ keys: [], objects: [], isTruncated: false }) as never,
 };
 
+/** The replica's fact holding the app's last known access. */
+const ACCESS_FACT = "app_access";
+
 const ELIDE_EVERY_FILE = {
   decide: () => ({ decision: "elide" as const, reason: "above-ceiling" as const }),
 };
@@ -79,21 +84,6 @@ export type ExchangeSigner = (
   path: string,
   body: string,
 ) => Promise<Record<string, string>>;
-
-/**
- * The app's access to shared records, as its manifest's `infraRequirements`
- * declares it: `fileAccess` and `labelKeys`. The install grants exactly these,
- * so the copy checks a write against them before the cloud does, and a write
- * the cloud would refuse never enters the upload queue.
- */
-export interface OfflineAccess {
-  fileAccess: ReadonlyArray<{
-    types: readonly string[];
-    access: "read" | "readwrite";
-    metadataWrite?: boolean;
-  }>;
-  labelKeys?: ReadonlyArray<{ key: string }>;
-}
 
 export interface BrowserNodeOptions {
   driver: SqliteDriver;
@@ -114,8 +104,12 @@ export interface BrowserNodeOptions {
   cloudOrigin?: string;
   sign?: ExchangeSigner;
   fetch?: typeof globalThis.fetch;
-  /** Omitted, the shared-record routes go to the data proxy. */
-  access?: OfflineAccess;
+  /**
+   * The app's installed grants and label keys, as the session probe answered
+   * them. The replica keeps the last one it learned; with none learned, the
+   * shared-record routes go to the data proxy.
+   */
+  access?: AppAccess;
 }
 
 export interface BrowserNode {
@@ -124,9 +118,11 @@ export interface BrowserNode {
   readonly view: AppSpecificOperations;
   /**
    * The shared-record routes over the replica, as the local data server
-   * answers them, or null when the app declared no access.
+   * answers them, or null while the node knows no access for the app.
    */
   readonly shared: SharedRecordRouteContext | null;
+  /** Check later writes against `access`, and keep it for the next open. */
+  setAccess(access: AppAccess): void;
   /** The app's own channel, or null without a cloud. */
   readonly appEngine: SyncEngine | null;
   /** Drive's channel, or null without a cloud. */
@@ -205,10 +201,25 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
   })({ subjectType: "app", subjectId: o.appId });
   if (!view) throw new Error(`${o.appId} declares no app-specific tables`);
 
+  let shared: SharedRecordRouteContext | null = null;
+  const setAccess = (access: AppAccess) => {
+    writeFact(raw, ACCESS_FACT, JSON.stringify(access));
+    shared = sharedRecordContext(adapter, clock, o.appId, access);
+  };
+  if (o.access) setAccess(o.access);
+  else {
+    const cached = readFact(raw, ACCESS_FACT);
+    const access = cached ? parseAppAccess(JSON.parse(cached)) : null;
+    if (access) shared = sharedRecordContext(adapter, clock, o.appId, access);
+  }
+
   return {
     adapter,
     view,
-    shared: o.access ? sharedRecordContext(adapter, clock, o.appId, o.access) : null,
+    get shared() {
+      return shared;
+    },
+    setAccess,
     appEngine,
     driveEngine,
     close: () => adapter.close(),
@@ -224,19 +235,10 @@ function sharedRecordContext(
   adapter: SqliteDatabaseAdapter,
   clock: ReturnType<typeof createHLCClock>,
   appId: string,
-  access: OfflineAccess,
+  access: AppAccess,
 ): SharedRecordRouteContext {
-  const grants = buildAccessGrants(
-    access.fileAccess.flatMap((entry) =>
-      entry.types.map((typeId) => ({
-        typeId,
-        access: entry.access,
-        metadataWrite: entry.metadataWrite ?? false,
-      })),
-    ),
-    { allAccess: false },
-  );
-  const keys = new Set((access.labelKeys ?? []).map((k) => k.key));
+  const grants = grantsOfAppAccess(access);
+  const keys = new Set(access.labelKeys);
   return {
     appId,
     grants: () => grants,
