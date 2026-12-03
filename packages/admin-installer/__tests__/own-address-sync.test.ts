@@ -4,9 +4,18 @@
  * reads the same values in edge-router.test.ts.
  */
 import { Readable } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const dns = vi.hoisted(() => ({
+  resolveCname: vi.fn<(name: string) => Promise<string[]>>(),
+  resolve4: vi.fn<(name: string) => Promise<string[]>>(),
+  reverse: vi.fn<(address: string) => Promise<string[]>>(),
+}));
+vi.mock("node:dns", () => ({ promises: dns }));
+
 import {
   effectiveOwnAddress,
+  servableOwnAddress,
   keyValueStore,
   forgetAppAddress,
   syncAllAddresses,
@@ -44,6 +53,19 @@ const ACTIVE = {
 };
 const onDomain: AddressDeployment = { customDomainStatus: ACTIVE };
 const cloudfrontOnly: AddressDeployment = {};
+/** An external domain whose wildcard name only DNS can confirm. */
+const onExternal: AddressDeployment = { customDomainStatus: { ...ACTIVE, mode: "external" } };
+
+/** A resolver error as `node:dns` rejects with it. */
+function dnsError(code: string): Error {
+  return Object.assign(new Error(`query ${code} dice.cloud.example.com`), { code });
+}
+
+beforeEach(() => {
+  dns.resolveCname.mockReset();
+  dns.resolve4.mockReset();
+  dns.reverse.mockReset();
+});
 
 describe("the effective address", () => {
   it("follows the default: own on a custom domain, shared without one", async () => {
@@ -76,6 +98,33 @@ describe("the effective address", () => {
       "dice.cloud.example.com",
     );
     expect(asked).toEqual(["dice.cloud.example.com", "dice.cloud.example.com"]);
+  });
+});
+
+describe("the DNS check on an external domain", () => {
+  it("refuses when the wildcard name has no record", async () => {
+    dns.resolveCname.mockRejectedValue(dnsError("ENODATA"));
+    dns.resolve4.mockRejectedValue(dnsError("ENOTFOUND"));
+    const servable = await servableOwnAddress("dice", onExternal);
+    expect(servable).toEqual({ refusal: expect.stringContaining("does not point at the cloud") });
+  });
+
+  it("reports a lookup that could not answer, rather than a name that does not point", async () => {
+    dns.resolveCname.mockRejectedValue(dnsError("ETIMEOUT"));
+    dns.resolve4.mockRejectedValue(dnsError("ETIMEOUT"));
+    const servable = await servableOwnAddress("dice", onExternal);
+    expect(servable).toEqual({
+      refusal: expect.stringContaining("Could not check that dice.cloud.example.com points"),
+      unchecked: true,
+    });
+    await expect(effectiveOwnAddress("dice", null, onExternal)).rejects.toThrow(
+      /Could not check/,
+    );
+  });
+
+  it("keeps a shared choice without asking DNS", async () => {
+    expect(await effectiveOwnAddress("dice", "shared", onExternal)).toBeNull();
+    expect(dns.resolveCname).not.toHaveBeenCalled();
   });
 });
 
@@ -116,7 +165,7 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
   it("moves apps that follow the default onto own addresses after a domain setup, and keeps chosen ones", async () => {
     const { store, map } = memoryStore();
     const recorded: Record<string, string | null> = {};
-    const moves = await syncAllAddresses({
+    const { moves } = await syncAllAddresses({
       apps,
       store,
       deployment: onDomain,
@@ -148,7 +197,7 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
       "app:chess": "shared",
     });
     const recorded: Record<string, string | null> = {};
-    const moves = await syncAllAddresses({
+    const { moves } = await syncAllAddresses({
       apps: onOwn,
       store,
       deployment: cloudfrontOnly,
@@ -168,6 +217,34 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
     ]);
   });
 
+  it("keeps every app's entry when DNS cannot answer, and names the apps", async () => {
+    dns.resolveCname.mockRejectedValue(dnsError("ESERVFAIL"));
+    dns.resolve4.mockRejectedValue(dnsError("ESERVFAIL"));
+    const onOwn = apps.map((a) =>
+      a.webApp && a.addressChoice !== "shared"
+        ? { ...a, ownAddress: `${a.appId}.cloud.example.com` }
+        : a,
+    );
+    const before = {
+      "app:dice": "dice.cloud.example.com",
+      "app:notes": "notes.cloud.example.com",
+      "app:chess": "shared",
+    };
+    const { store, map, writes } = memoryStore(before);
+    const result = await syncAllAddresses({
+      apps: onOwn,
+      store,
+      deployment: onExternal,
+      record: async () => {
+        throw new Error("nothing to record");
+      },
+    });
+    expect(Object.fromEntries(map)).toEqual(before);
+    expect(writes).toEqual([]);
+    expect(result.moves).toEqual([]);
+    expect(result.unchecked.map((u) => u.appId)).toEqual(["dice", "notes"]);
+  });
+
   it("records nothing and moves nothing when every app already answers where it should", async () => {
     const settled = apps.map((a) =>
       a.webApp && a.addressChoice !== "shared"
@@ -179,7 +256,7 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
       "app:notes": "notes.cloud.example.com",
       "app:chess": "shared",
     });
-    const moves = await syncAllAddresses({
+    const { moves } = await syncAllAddresses({
       apps: settled,
       store,
       deployment: onDomain,

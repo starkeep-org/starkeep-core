@@ -140,25 +140,65 @@ export function validateCustomDomain(domain: string): string {
  * `server-13-32-164-46.ord58.r.cloudfront.net` does.
  */
 export async function domainPointsAt(name: string, aliasTarget: string): Promise<boolean> {
+  try {
+    return await checkDomainPointsAt(name, aliasTarget);
+  } catch (err) {
+    if (err instanceof DnsLookupError) return false;
+    throw err;
+  }
+}
+
+/** A DNS lookup that did not answer, as on a timeout or a failing resolver. */
+export class DnsLookupError extends Error {
+  constructor(name: string, cause: unknown) {
+    const code = (cause as { code?: string })?.code;
+    super(`DNS did not answer for ${name}${code ? ` (${code})` : ""}`, { cause });
+    this.name = "DnsLookupError";
+  }
+}
+
+/** A resolver answer that the record does not exist: a definite "no". */
+function isNoRecord(err: unknown): boolean {
+  const code = (err as { code?: string })?.code;
+  return code === "ENOTFOUND" || code === "ENODATA";
+}
+
+/**
+ * {@link domainPointsAt}, but a lookup that did not answer throws
+ * {@link DnsLookupError} rather than answering false. An app's address
+ * must not move on a resolver's timeout (STA-95).
+ */
+export async function checkDomainPointsAt(name: string, aliasTarget: string): Promise<boolean> {
   const target = aliasTarget.toLowerCase().replace(/\.$/, "");
   try {
     const cnames = await dns.resolveCname(name);
     // A CNAME elsewhere, such as to an earlier distribution, is a mistake to
     // report, not a flattened record.
     return cnames.some((c) => c.toLowerCase().replace(/\.$/, "") === target);
-  } catch {
+  } catch (err) {
     // No CNAME: an alias or a flattened record may still answer.
+    if (!isNoRecord(err)) throw new DnsLookupError(name, err);
   }
+  let addresses: string[];
   try {
-    const addresses = await dns.resolve4(name);
-    if (addresses.length === 0) return false;
-    const reverse = await Promise.all(addresses.map((a) => dns.reverse(a)));
-    return reverse.every((names) =>
-      names.some((n) => n.toLowerCase().replace(/\.$/, "").endsWith(".cloudfront.net")),
-    );
-  } catch {
-    return false;
+    addresses = await dns.resolve4(name);
+  } catch (err) {
+    if (isNoRecord(err)) return false;
+    throw new DnsLookupError(name, err);
   }
+  if (addresses.length === 0) return false;
+  const reverse = await Promise.all(
+    addresses.map((a) =>
+      dns.reverse(a).catch((err: unknown) => {
+        // An address with no reverse name is not CloudFront's.
+        if (isNoRecord(err)) return [] as string[];
+        throw new DnsLookupError(a, err);
+      }),
+    ),
+  );
+  return reverse.every((names) =>
+    names.some((n) => n.toLowerCase().replace(/\.$/, "").endsWith(".cloudfront.net")),
+  );
 }
 
 /**
