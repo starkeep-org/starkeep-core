@@ -23,6 +23,7 @@ interface InstallableSqlite extends WasmSqlite {
     name: string;
     directory: string;
     preserveOnInitFailure?: boolean;
+    forceReinitIfPreviouslyFailed?: boolean;
   }): Promise<WasmSahPoolUtil>;
 }
 
@@ -61,7 +62,7 @@ export interface SahPool {
  * Rejects when the browser refuses the pool: on the main thread, in a context
  * without OPFS (some private windows), or while another context holds the same
  * directory. A refusal leaves the directory's files as they were, so the holder's
- * data survives a second opener.
+ * data survives a second opener, and a later call in the same context tries again.
  */
 export async function openSahPool(directory: string): Promise<SahPool> {
   const sqlite3 = (await loadSqliteWasm()) as InstallableSqlite;
@@ -71,6 +72,10 @@ export async function openSahPool(directory: string): Promise<SahPool> {
     name: `sahpool-${path.replace(/[^A-Za-z0-9]/g, "_")}`,
     directory: path,
     preserveOnInitFailure: true,
+    // The library remembers a refused install per VFS name and would refuse
+    // every later call in this context. Retrying is how a worker takes the pool
+    // once the previous holder releases it.
+    forceReinitIfPreviouslyFailed: true,
   });
   return {
     driver: createWasmSqliteDriver(sqlite3, { pool: util }),
