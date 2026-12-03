@@ -182,6 +182,16 @@ describe("the offline copy", () => {
     await until(() => next.status === "offline-ready");
   });
 
+  it("registers its key again when the cloud no longer knows it, and syncs with no other step (ACCESS-245)", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    await fetch("/__stand-in-cloud/forget-keys", { method: "POST" });
+    await insert(c, "later", 1);
+    expect(await c.sync()).toBe("complete");
+    expect(c.status).toBe("offline-ready");
+  });
+
   it("stops syncing and says so when the member's session ends, and syncs again after a sign-in (ACCESS-240)", async () => {
     const c = await client();
     await until(() => c.status === "offline-ready");
