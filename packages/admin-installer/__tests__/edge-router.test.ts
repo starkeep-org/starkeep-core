@@ -104,6 +104,65 @@ describe("on the cloud's main address", () => {
     expect((res as CfResponse).headers!.location!.value).toBe(`https://${DICE}/apps/dice/scores`);
   });
 
+  it("removes the cookies from an own-address app's requests there, so a shared-address page cannot use them (ACCESS-248)", async () => {
+    for (const host of [DOMAIN, CF_NAME]) {
+      for (const path of ["/apps/dice/api/scores", "/apps/d%69ce/api/scores", "/apps/dice/session/refresh"]) {
+        const r = cfRequest(path, {
+          host,
+          method: "POST",
+          dest: "empty",
+          mode: "cors",
+          site: "same-origin",
+          cookies: { sk_token: "t", sk_session: "s" },
+        });
+        expect(outcome(await router({ request: r })), `${host}${path}`).toBe("origin");
+        expect(r.cookies, `${host}${path}`).toEqual({});
+      }
+    }
+  });
+
+  it("keeps a bearer token on an own-address app's requests there", async () => {
+    const r = cfRequest("/apps/dice/data/records", {
+      host: DOMAIN,
+      headers: { authorization: "Bearer t" },
+      cookies: { sk_token: "t" },
+    });
+    expect(outcome(await router({ request: r }))).toBe("origin");
+    expect(r.headers.authorization!.value).toBe("Bearer t");
+    expect(r.cookies).toEqual({});
+  });
+
+  it("keeps the cookies on a shared-address app's requests", async () => {
+    const r = cfRequest("/apps/photos/api/albums", {
+      host: DOMAIN,
+      dest: "empty",
+      cookies: { sk_token: "t" },
+    });
+    expect(outcome(await router({ request: r }))).toBe("origin");
+    expect(r.cookies.sk_token!.value).toBe("t");
+  });
+
+  it("sends a sign-in for an own-address app to its own address, query kept (ACCESS-248)", async () => {
+    for (const host of [DOMAIN, CF_NAME]) {
+      const res = await router({
+        request: cfRequest("/auth/start", {
+          host,
+          ...navigate,
+          query: { app: "dice", return: "/apps/dice/scores" },
+        }),
+      });
+      expect(outcome(res), host).toBe(301);
+      expect((res as CfResponse).headers!.location!.value).toBe(
+        `https://${DICE}/auth/start?app=dice&return=/apps/dice/scores`,
+      );
+    }
+  });
+
+  it("starts a sign-in for a shared-address app on the main address", async () => {
+    const r = cfRequest("/auth/start", { host: DOMAIN, ...navigate, query: { app: "photos" } });
+    expect(outcome(await router({ request: r }))).toBe("origin");
+  });
+
   it("ignores an entry that names another host, as after a domain change", async () => {
     const stale = loadFunction(edgeRouterFunctionCode("s", opts), {
       [ownAddressKey("dice")]: "dice.old.example.com",
