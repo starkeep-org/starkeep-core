@@ -135,3 +135,67 @@ describe("POST /api/session/browser-key", () => {
     }
   });
 });
+
+describe("GET /api/session?include=access", () => {
+  const routes = createSessionRoutes({ appId: "memo" });
+  const ctx = { params: Promise.resolve({ action: [] as string[] }) };
+
+  function req(opts: { cookie?: string; query?: string } = {}): MinimalRequest {
+    const headers: Record<string, string> = {};
+    if (opts.cookie) headers.cookie = opts.cookie;
+    return {
+      method: "GET",
+      url: `${ORIGIN}/apps/memo/api/session${opts.query ?? "?include=access"}`,
+      headers: { get: (n) => headers[n.toLowerCase()] ?? null },
+      text: async () => "",
+      arrayBuffer: async () => new ArrayBuffer(0),
+    };
+  }
+
+  const installed = {
+    allAccess: false,
+    grants: [{ typeId: "image/jpeg", access: "readwrite" }],
+    labelKeys: ["faces"],
+  };
+
+  it("adds the app's installed grants and label keys, read under the member's token", async () => {
+    platformAnswer = () => Response.json(installed);
+    const res = await routes.GET(req({ cookie: `${TOKEN_COOKIE}=${idToken}` }), ctx);
+    expect(await res.json()).toEqual({
+      signedIn: true,
+      email: "a@example.com",
+      userId: "user-1",
+      grants: installed.grants,
+      labelKeys: installed.labelKeys,
+    });
+    const [call] = platformCalls;
+    expect(call!.url).toBe(`${BASE}/apps/memo/data/access`);
+    const headers = call!.init.headers as Record<string, string>;
+    expect(headers["X-Starkeep-User-Token"]).toBe(idToken);
+    expect(headers["X-Starkeep-App-Sig"]).toBeTruthy();
+  });
+
+  it("asks the platform nothing for a plain probe or a signed-out browser", async () => {
+    const plain = await routes.GET(req({ cookie: `${TOKEN_COOKIE}=${idToken}`, query: "" }), ctx);
+    expect(await plain.json()).toEqual({ signedIn: true, email: "a@example.com", userId: "user-1" });
+    expect(await (await routes.GET(req(), ctx)).json()).toEqual({ signedIn: false });
+    expect(platformCalls).toEqual([]);
+  });
+
+  it("answers the member without the fields when the platform does not answer them", async () => {
+    for (const answer of [
+      () => Response.json({ error: "down" }, { status: 503 }),
+      () => Response.json({ ...installed, allAccess: true }),
+      () => Response.json({ grants: "x" }),
+    ]) {
+      platformAnswer = answer;
+      const res = await routes.GET(req({ cookie: `${TOKEN_COOKIE}=${idToken}` }), ctx);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        signedIn: true,
+        email: "a@example.com",
+        userId: "user-1",
+      });
+    }
+  });
+});
