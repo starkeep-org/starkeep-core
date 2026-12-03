@@ -914,6 +914,21 @@ Scenario: [ACCESS-237] An app developer's page script gets nothing from another 
 
 ```gherkin
 @cloud
+@intent:confirmed @coverage:partial
+Scenario: [ACCESS-248] An app developer's page script on the cloud's shared address gets nothing from an app with its own address with the member's session
+  Given "dice" has its own address, and an app developer's app runs on the cloud's shared address
+  And a member signed in to "dice" on the cloud's main address before "dice" got its own address, and is signed in to the app developer's app
+  When the app developer's page script sends a request to "dice" on the cloud's main address, with the browser's cookies, for "dice"'s data
+  Then the request carries no session of the member's
+  And the script receives none of "dice"'s data
+  And a member who starts signing in to "dice" on the cloud's main address signs in on "dice"'s own address instead
+```
+
+- **Coverage:** `packages/admin-installer/__tests__/edge-router.test.ts` › "on the cloud's main address removes the cookies from an own-address app's requests there, so a shared-address page cannot use them (ACCESS-248)" and "sends a sign-in for an own-address app to its own address, query kept (ACCESS-248)" (unit). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "an app on its own address refuses the member's main-address cookie on a request from a shared-address page (ACCESS-248)" (tier-3 AWS, cloud) has not run. No test drives a real browser page.
+- **Notes:** Phones, devices and MCP clients send a bearer token rather than cookies, so they keep reaching "dice" on the cloud's main address.
+
+```gherkin
+@cloud
 @intent:confirmed
 Scenario: [ACCESS-238] An app developer's pages cannot read another app's offline copy or browser storage
   Given "dice" has its own address and keeps an offline copy in a member's browser

@@ -47,6 +47,17 @@
 // A navigation is any request whose `Sec-Fetch-Mode` is `navigate` or whose
 // `Sec-Fetch-Dest` loads a document, which covers frames as well as tabs.
 //
+// The passed requests lose every cookie (ACCESS-248). A member may hold
+// shared-mode `sk_token` and `sk_session` at `Path=/apps/<appId>` on the main
+// host, from before the app moved. Any shared-address app's script runs on
+// that host, so its `fetch(..., { credentials: "include" })` would carry them,
+// and the authorizer and the app would act on them. Only a bearer token
+// reaches an own-address app through a main address. For the same reason,
+// `/auth/start?app=<appId>` for such an app gets a 301 to the own address,
+// where the sign-in sets `__Host-` cookies (#251), so the main host never
+// gains new cookies for the app. The edge decodes the app id before the store
+// lookup, so `/apps/d%69ce/` cannot slip past it to the origin's decoded route.
+//
 // ACCESS-246 is undecided. FORWARD_FROM_OTHER_MAIN_NAMES applies the forward
 // on the cloudfront.net name as well as on the custom domain. Setting it to
 // false keeps visits on the cloudfront.net name on the shared address.
@@ -192,16 +203,26 @@ function notFound() {
     body: { encoding: "text", data: "Not found" },
   };
 }
-async function forward(request, host, appId) {
-  if (!isNavigation(request)) return null;
+async function movedApp(host, appId) {
   if (host !== DOMAIN && !FORWARD_FROM_OTHER_MAIN_NAMES) return null;
-  var own = await ownAddress(appId);
-  if (!own) return null;
+  try {
+    appId = decodeURIComponent(appId);
+  } catch (e) {
+    return null;
+  }
+  return ownAddress(appId);
+}
+function movedTo(own, request) {
   return {
     statusCode: 301,
     statusDescription: "Moved Permanently",
     headers: { location: { value: "https://" + own + request.uri + queryOf(request) }, "cache-control": { value: "no-store" } },
   };
+}
+async function forward(request, host, appId) {
+  if (!isNavigation(request)) return null;
+  var own = await movedApp(host, appId);
+  return own ? movedTo(own, request) : null;
 }
 `;
 }
@@ -230,12 +251,17 @@ async function handler(event) {
     if (uri === "/apps/starkeep-drive/sync/exchange" && request.method === "POST") return request;
     if (!m || m[1] !== own) return notFound();
   }
+  if (!own && uri === "/auth/start" && request.querystring && request.querystring.app) {
+    var signInAt = await movedApp(host, request.querystring.app.value);
+    if (signInAt) return movedTo(signInAt, request);
+  }
   if (!m) return request;
   var appId = m[1];
   var rest = m[2] || "/";
-  if (!own) {
-    var moved = await forward(request, host, appId);
-    if (moved) return moved;
+  var movedAt = own ? null : await movedApp(host, appId);
+  if (movedAt) {
+    if (isNavigation(request)) return movedTo(movedAt, request);
+    for (var c in request.cookies) delete request.cookies[c];
   }
   if (rest === "/" && uri !== "/apps/" + appId) {
     uri = "/apps/" + appId;
