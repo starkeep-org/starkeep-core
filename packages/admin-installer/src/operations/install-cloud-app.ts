@@ -134,6 +134,18 @@ export async function requireOwnAddress(
 }
 
 /**
+ * Refuse an own address for an app whose web app is only a public site
+ * (SITES-039). Such an app has no pages under `/apps/<appId>/`, and its site
+ * answers on the main address only, so an own address would serve nothing.
+ */
+export function refuseSiteOnlyOwnAddress(appId: string): never {
+  throw new OperationError(
+    "INVALID_INPUT",
+    `${appId} has only a public site, which answers on the main address.`,
+  );
+}
+
+/**
  * The records in the domain's Route53 zone that hide the own address `host`,
  * as text naming each one; see refuseHiddenOwnAddress. Empty for a domain
  * hosted elsewhere, and for a role that cannot read the zone's records.
@@ -434,6 +446,9 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
     }
   }
   const installsWeb = surfaces.includes("web");
+  // A site-only web app has no pages, so it always answers on the shared
+  // address, and its store entry says `shared` (SITES-039).
+  const installsPages = installsWeb && manifest.infraRequirements.compute.enabled;
   // Checked before anything deploys: a web app without an approved bundle
   // command has nothing to deploy.
   const build = installsWeb ? cloudBuildCommands(appDir, manifest) : null;
@@ -454,6 +469,7 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
   if (input.address && !installsWeb) {
     throw new OperationError("INVALID_INPUT", `An address needs ${appId}'s web app.`);
   }
+  if (input.address === "own" && installsWeb && !installsPages) refuseSiteOnlyOwnAddress(appId);
   const askedOwnAddress =
     input.address === "own" ? await requireOwnAddress(ctx, config, appId, installsWeb) : null;
   if (surfaces.includes("mobile") && !config.mobileAppsUserPoolClientId) {
@@ -492,11 +508,11 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
   const choice = input.address ?? state.address?.choice ?? null;
   const ownAddress =
     askedOwnAddress ??
-    (config.ownAddressStoreArn
+    (installsPages && config.ownAddressStoreArn
       ? await effectiveOwnAddress(appId, choice, addressDeployment(ctx, config))
       : null);
   if (ownAddress) await refuseHiddenOwnAddress(ctx, config, ownAddress, credentials);
-  if (installsWeb && choice === "own" && !ownAddress) {
+  if (installsPages && choice === "own" && !ownAddress) {
     emit({
       type: "progress",
       message:
