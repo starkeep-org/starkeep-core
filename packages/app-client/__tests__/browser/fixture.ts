@@ -24,6 +24,12 @@ export const DICE_ACCESS = {
   labelKeys: [{ key: "faces", description: "Who is in the photo" }],
 };
 
+/** The access the install granted, as the session probe answers it. */
+export const DICE_INSTALLED_ACCESS = {
+  grants: [{ typeId: "image/jpeg", access: "readwrite" }],
+  labelKeys: ["faces"],
+};
+
 export const DICE_MANIFEST = {
   id: "dice",
   name: "Dice",
