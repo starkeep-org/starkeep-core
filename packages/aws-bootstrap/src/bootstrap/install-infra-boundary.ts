@@ -209,6 +209,7 @@ export function installInfraBoundaryStatements(stackPrefix: string): IamStatemen
       ],
       Resource: "arn:aws:cloudfront::*:key-value-store/*",
     },
+    ...ownDistributionBoundaryStatements(stackPrefix),
     {
       // Pulumi's lambda.Function CreateFunction passes the app's per-app role
       // as the Lambda execution role. install-infra is the principal making
@@ -249,6 +250,72 @@ export function installInfraBoundaryStatements(stackPrefix: string): IamStatemen
         "iam:Upload*",
       ],
       Resource: "*",
+    },
+  ];
+}
+
+/**
+ * An app's own CloudFront distribution on a deployment without a custom
+ * domain (STA-95 PR 6). install-infra creates, updates and deletes it from the
+ * app's address stack, and reads CloudFront's origin secret for its gateway
+ * origin.
+ *
+ * Tags confine the power to this deployment's own distributions. A create
+ * must carry `starkeep:stackPrefix=<prefix>`, and every later call needs the
+ * distribution to carry it. The platform distribution carries no
+ * `starkeep:stackPrefix` tag, and it carries `starkeep:managed`, so the
+ * tag-on-create grant cannot claim it either. Each temp policy narrows the
+ * same statements to one app's `starkeep:ownAddressApp` tag.
+ *
+ * `CreateDistribution` names no resource type, so its statement names `*`.
+ * Pulumi creates a tagged distribution through `CreateDistributionWithTags`,
+ * which CloudFront authorizes as `CreateDistribution` plus `TagResource`.
+ */
+export function ownDistributionBoundaryStatements(stackPrefix: string): IamStatement[] {
+  const distributions = "arn:aws:cloudfront::*:distribution/*";
+  return [
+    {
+      Sid: "InstallInfraOwnDistributionCreate",
+      Effect: "Allow",
+      Action: "cloudfront:CreateDistribution",
+      Resource: "*",
+      Condition: { StringEquals: { "aws:RequestTag/starkeep:stackPrefix": stackPrefix } },
+    },
+    {
+      Sid: "InstallInfraOwnDistributionTagOnCreate",
+      Effect: "Allow",
+      Action: "cloudfront:TagResource",
+      Resource: distributions,
+      Condition: {
+        StringEquals: { "aws:RequestTag/starkeep:stackPrefix": stackPrefix },
+        Null: {
+          "aws:ResourceTag/starkeep:managed": "true",
+          "aws:ResourceTag/starkeep:stackPrefix": "true",
+        },
+      },
+    },
+    {
+      Sid: "InstallInfraOwnDistribution",
+      Effect: "Allow",
+      Action: [
+        "cloudfront:GetDistribution",
+        "cloudfront:GetDistributionConfig",
+        "cloudfront:UpdateDistribution",
+        "cloudfront:DeleteDistribution",
+        "cloudfront:TagResource",
+        "cloudfront:UntagResource",
+        "cloudfront:ListTagsForResource",
+      ],
+      Resource: distributions,
+      Condition: { StringEquals: { "aws:ResourceTag/starkeep:stackPrefix": stackPrefix } },
+    },
+    {
+      // The SecureString the cloud data server install writes under Manager.
+      // The passphrase statement's kms:Decrypt through SSM covers the decrypt.
+      Sid: "InstallInfraCloudFrontOriginSecret",
+      Effect: "Allow",
+      Action: "ssm:GetParameter",
+      Resource: `arn:aws:ssm:*:*:parameter/${stackPrefix}/app-creds/_cloudfront-origin`,
     },
   ];
 }

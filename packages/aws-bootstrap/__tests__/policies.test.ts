@@ -251,6 +251,37 @@ describe("install-infra boundary", () => {
     expect(cfnString(pass.Resource as CfnValue)).toBe(`arn:aws:iam::*:role/${PREFIX}-app-*`);
   });
 
+  it("creates a CloudFront distribution only with the deployment's tag, and touches only distributions that carry it (STA-95 PR 6)", () => {
+    expect(byId(statements, "InstallInfraOwnDistributionCreate")).toMatchObject({
+      Action: "cloudfront:CreateDistribution",
+      Resource: "*",
+      Condition: { StringEquals: { "aws:RequestTag/starkeep:stackPrefix": PREFIX } },
+    });
+    expect(byId(statements, "InstallInfraOwnDistributionTagOnCreate").Condition).toEqual({
+      StringEquals: { "aws:RequestTag/starkeep:stackPrefix": PREFIX },
+      Null: {
+        "aws:ResourceTag/starkeep:managed": "true",
+        "aws:ResourceTag/starkeep:stackPrefix": "true",
+      },
+    });
+    const manage = byId(statements, "InstallInfraOwnDistribution");
+    expect(manage.Resource).toBe("arn:aws:cloudfront::*:distribution/*");
+    expect(manage.Condition).toEqual({
+      StringEquals: { "aws:ResourceTag/starkeep:stackPrefix": PREFIX },
+    });
+    // Every other distribution grant carries a tag condition.
+    for (const s of statements.filter((x) => actionsOf([x]).some((a) => a.includes("Distribution")))) {
+      expect(s.Condition, s.Sid).toBeDefined();
+    }
+  });
+
+  it("reads CloudFront's origin secret and no other app credential", () => {
+    expect(byId(statements, "InstallInfraCloudFrontOriginSecret")).toMatchObject({
+      Action: "ssm:GetParameter",
+      Resource: `arn:aws:ssm:*:*:parameter/${PREFIX}/app-creds/_cloudfront-origin`,
+    });
+  });
+
   it("denies mutating IAM", () => expectDeniesMutatingIam(statements));
 });
 
