@@ -61,6 +61,8 @@ const TABLE: Row[] = [
   ["stand-in backlog", "GET", "/data/stand-ins/backlog", false, false],
   ["deployment settings", "GET", "/deployment/settings", false, false],
   ["trash listing", "GET", "/data/trash", false, false],
+  // The app's own server reads its access for a browser's copy (STA-95).
+  ["app access", "GET", "/data/access", false, false],
   ["health", "GET", "/health", false, false],
   ["an unknown route", "GET", "/data/something-new", false, false],
   ["a wrong method on a known path", "PUT", "/data/records", false, false],
