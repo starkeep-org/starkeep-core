@@ -891,13 +891,15 @@ Scenario: [ACCESS-246] A member who opens an app with its own address at the clo
 
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario: [ACCESS-236] A member signs in to an app on its own address and returns to the page they asked for
   Given "dice" has its own address, and a member holds no session for "dice"
   When the member opens a "dice" page, chooses Sign in, and enters the account's email and password on the managed login page
   Then the browser returns to the page the member asked for on "dice"'s own address
   And the member stays signed in there after the session refreshes, and signs out there
 ```
+
+- **Coverage:** `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts` › "on an app's own address" › "exchanges the code on the main host with the sealed verifier and hands off to the app's host", "completes on the app's host with __Host- cookies at Path=/, and returns to the app" and "signs out through the main host and comes back to the app's host" (unit, cloud, with a stand-in token endpoint). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "signs in, refreshes and signs out on the own address, in a real browser (ACCESS-236)" (tier-3 AWS, cloud, real browser) asserts the return to the own address, the refresh and the app's sign-out, but the suite was not run at baseline. No test follows the platform's sign-out through the managed login page's logout and back to the own address.
 
 ```gherkin
 @cloud
