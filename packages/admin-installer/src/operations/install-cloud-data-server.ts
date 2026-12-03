@@ -29,17 +29,19 @@ import {
   type PlatformDeployRecord,
 } from "../deployed-source";
 import { roleChain } from "../session";
+import type { InstallerAwsCredentials } from "../aws-env";
 import { assertNotBackward, comparisonNote, compareWithDeployed } from "./deploy-guard";
 import type { OperationContext } from "./context";
 import { withOwnAddressStore } from "../own-address-access";
 import {
   syncAllAddresses,
   type AddressMove,
+  type HiddenOwnAddress,
   type OwnAddressStore,
   type UncheckedApp,
 } from "../own-address-sync";
 import { createDsqlRegistry } from "../registry";
-import { addressDeployment } from "./install-cloud-app";
+import { addressDeployment, hiddenOwnAddressRecords } from "./install-cloud-app";
 
 export interface InstallCloudDataServerInput {
   /**
@@ -97,18 +99,20 @@ const SIGN_IN_REMEDY =
 /**
  * Bring every installed web app's address in line with the deployment that
  * just installed (`own-address-sync.ts`). A first install has no apps yet.
+ * An app whose own address a Route53 record hides stays on the shared
+ * address, and the result names it (APP-LIFE-301).
  */
 async function syncAppAddresses(
   ctx: OperationContext,
   config: InstallerFileConfig,
   opts: {
-    credentials: Parameters<typeof createDsqlRegistry>[0]["credentials"];
+    credentials: InstallerAwsCredentials;
     region: string;
     managerRoleArn: string;
     installInfraRoleArn: string;
   },
-): Promise<{ moves: AddressMove[]; unchecked: UncheckedApp[] }> {
-  const none = { moves: [], unchecked: [] };
+): Promise<{ moves: AddressMove[]; unchecked: UncheckedApp[]; hidden: HiddenOwnAddress[] }> {
+  const none = { moves: [], unchecked: [], hidden: [] };
   const storeArn = config.ownAddressStoreArn;
   if (!storeArn || !config.auroraEndpoint) return none;
   const registry = (ctx.overrides?.createDsqlRegistry ?? createDsqlRegistry)({
@@ -118,9 +122,7 @@ async function syncAppAddresses(
     credentials: opts.credentials,
   });
   try {
-    const appIds = (await registry.listInstalledApps())
-      .filter((a) => a.webApp)
-      .map((a) => a.appId);
+    const appIds = (await registry.listInstalledApps()).filter((a) => a.webApp).map((a) => a.appId);
     if (appIds.length === 0) return none;
     const sync = (store: OwnAddressStore) =>
       syncAllAddresses({
@@ -129,6 +131,7 @@ async function syncAppAddresses(
         deployment: addressDeployment(ctx, config),
         recorded: (appId) => registry.recordedAddress(appId),
         record: (appId, ownAddress) => registry.recordOwnAddress(appId, ownAddress),
+        hiddenBy: (host) => hiddenOwnAddressRecords(ctx, config, host, opts.credentials),
       });
     if (ctx.overrides?.ownAddressStore) return await sync(ctx.overrides.ownAddressStore);
     return await withOwnAddressStore(
@@ -316,8 +319,9 @@ export const installCloudDataServerOp: Operation<
   // apps that follow the default (APP-LIFE-294, APP-LIFE-295).
   let moves: AddressMove[];
   let unchecked: UncheckedApp[];
+  let hidden: HiddenOwnAddress[];
   try {
-    ({ moves, unchecked } = await syncAppAddresses(ctx, updated, {
+    ({ moves, unchecked, hidden } = await syncAppAddresses(ctx, updated, {
       credentials,
       region,
       managerRoleArn: arns.managerRoleArn,
@@ -379,15 +383,26 @@ export const installCloudDataServerOp: Operation<
   }
   emit({ type: "progress", message: lines.join("\n") });
 
-  // A DNS lookup that did not answer moves no app; the install is not done
-  // until a rerun checks those apps again.
+  // Work the update left undone fails it. A DNS lookup that did not answer
+  // moves no app, so a rerun checks those apps again. An app kept off a hidden
+  // own address names the record to remove (APP-LIFE-301).
+  const undone: string[] = [];
   if (unchecked.length > 0) {
-    throw new OperationError(
-      "INSTALL_FAILED",
+    undone.push(
       "The cloud data server is installed, but DNS did not answer for some apps' own addresses:\n" +
         unchecked.map((u) => `  ${u.appId} keeps its address. ${u.reason}`).join("\n") +
         "\nRun the install again.",
     );
+  }
+  for (const h of hidden) {
+    undone.push(
+      `The cloud data server is installed, but ${h.appId} stays on the shared address: ` +
+        `Route53 already has ${h.records.join(" and ")}, which hides ${h.host}. ` +
+        "Remove it, then update the cloud.",
+    );
+  }
+  if (undone.length > 0) {
+    throw new OperationError("INSTALL_FAILED", undone.join("\n"));
   }
 
   return {
