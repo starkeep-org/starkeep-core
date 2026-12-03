@@ -32,6 +32,8 @@ let setDbFactory: HandlerModule["__setDatabaseClientFactoryForTests"];
 
 /** `platform.browser_keys`, by key id. */
 let keys: Map<string, Record<string, unknown>>;
+/** Statements past the gate: anything but `platform.browser_keys`. */
+let pastGate: string[];
 
 beforeAll(async () => {
   process.env.STACK_PREFIX = "teststack";
@@ -54,6 +56,7 @@ function browserKeysQuery(
   values: unknown[] = [],
 ): { rows: Record<string, unknown>[] } {
   if (!text.includes('"platform"."browser_keys"')) {
+    pastGate.push(text);
     throw new Error("past the gate: the database was reached");
   }
   if (text.startsWith("insert")) {
@@ -95,6 +98,7 @@ function browserKeysQuery(
 
 beforeEach(() => {
   keys = new Map();
+  pastGate = [];
   setDbFactory({
     createClient: async () => ({
       async query(text: string, values?: unknown[]) {
@@ -287,18 +291,21 @@ describe("a browser's signed exchange", () => {
   it("passes the gate on the app's own channel", async () => {
     const { token, key } = await registered();
     const res = await exchange(key, token);
-    // Past the gate: the exchange reached the database.
+    // Past the gate: the exchange reached the database, and nothing else failed.
     expect(res.statusCode).toBe(500);
+    expect(pastGate).not.toEqual([]);
   });
 
   it("passes the gate on Drive's channel when the header names it", async () => {
     const { token, key } = await registered();
     expect((await exchange(key, token, { channel: "starkeep-drive" })).statusCode).toBe(500);
+    expect(pastGate).not.toEqual([]);
   });
 
   it("reads __Host-sk_token on an own address, and ignores the plain name there", async () => {
     const { token, key } = await registered();
     expect((await exchange(key, token, { hostMode: "own" })).statusCode).toBe(500);
+    expect(pastGate).not.toEqual([]);
     const planted = await exchange(key, token, { hostMode: "own", cookie: `sk_token=${token}` });
     expect(planted.statusCode).toBe(401);
   });
