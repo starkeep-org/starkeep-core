@@ -12,10 +12,12 @@
  * answers `null`, and the client sends it to the data proxy over the network.
  */
 import {
+  answerSharedRecordRoute,
   queryParamsFrom,
   refuseMisplacedConditions,
   rowWriteResponse,
   type AppSpecificOperations,
+  type SharedRecordRouteContext,
 } from "@starkeep/shared-space-api";
 
 export interface OfflineRequest {
@@ -43,13 +45,18 @@ function parseBody(text: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
-/** Answers a row API request, or null for a route the replica does not serve. */
+/**
+ * Answers a row API or shared-record request, or null for a route the replica
+ * does not serve. `shared` is null when the app declared no shared-record
+ * access, and those routes then go to the data proxy too.
+ */
 export async function answerFromReplica(
   view: AppSpecificOperations,
   req: OfflineRequest,
+  shared: SharedRecordRouteContext | null = null,
 ): Promise<OfflineAnswer | null> {
   const db = req.path.match(/^app-data\/db\/([^/]+)$/);
-  if (!db) return null;
+  if (!db) return shared ? answerShared(shared, req) : null;
   const table = decodeURIComponent(db[1]!);
   const method = req.method.toUpperCase();
   try {
@@ -102,6 +109,22 @@ export async function answerFromReplica(
     return { status: 405, body: { error: `${method} is not a row API method` } };
   } catch (err) {
     return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
+  }
+}
+
+/**
+ * The local data server's own implementation, over the replica. A malformed
+ * body is the caller's error, as the row API answers it.
+ */
+async function answerShared(
+  shared: SharedRecordRouteContext,
+  req: OfflineRequest,
+): Promise<OfflineAnswer | null> {
+  try {
+    return await answerSharedRecordRoute(shared, { ...req, readBody: async () => req.body });
+  } catch (err) {
+    if (err instanceof SyntaxError) return { status: 400, body: { error: err.message } };
+    throw err;
   }
 }
 

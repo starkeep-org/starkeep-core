@@ -14,7 +14,12 @@
  * `<base>/apps/<appId>/sync/exchange`, Drive's with the channel header, since
  * an app's own address serves only the app's own paths.
  */
-import { createHLCClock, generateId } from "@starkeep/protocol-primitives";
+import {
+  buildAccessGrants,
+  createHLCClock,
+  DEFAULT_STAND_IN_STANDARDS,
+  generateId,
+} from "@starkeep/protocol-primitives";
 import {
   registerAppSyncableNamespace,
   SqliteAppSyncableApplier,
@@ -23,7 +28,12 @@ import {
   type AppSyncableDeclaration,
   type SqliteDriver,
 } from "@starkeep/storage-sqlite";
-import { createAppSpecificFactory, type AppSpecificOperations } from "@starkeep/shared-space-api";
+import {
+  adapterRecordStore,
+  createAppSpecificFactory,
+  type AppSpecificOperations,
+  type SharedRecordRouteContext,
+} from "@starkeep/shared-space-api";
 import {
   createChannelSyncStateStore,
   createHttpSyncTransport,
@@ -70,6 +80,21 @@ export type ExchangeSigner = (
   body: string,
 ) => Promise<Record<string, string>>;
 
+/**
+ * The app's access to shared records, as its manifest's `infraRequirements`
+ * declares it: `fileAccess` and `labelKeys`. The install grants exactly these,
+ * so the copy checks a write against them before the cloud does, and a write
+ * the cloud would refuse never enters the upload queue.
+ */
+export interface OfflineAccess {
+  fileAccess: ReadonlyArray<{
+    types: readonly string[];
+    access: "read" | "readwrite";
+    metadataWrite?: boolean;
+  }>;
+  labelKeys?: ReadonlyArray<{ key: string }>;
+}
+
 export interface BrowserNodeOptions {
   driver: SqliteDriver;
   /** The replica's file in the pool. */
@@ -89,12 +114,19 @@ export interface BrowserNodeOptions {
   cloudOrigin?: string;
   sign?: ExchangeSigner;
   fetch?: typeof globalThis.fetch;
+  /** Omitted, the shared-record routes go to the data proxy. */
+  access?: OfflineAccess;
 }
 
 export interface BrowserNode {
   readonly adapter: SqliteDatabaseAdapter;
   /** The row API over the replica, as the data servers serve it. */
   readonly view: AppSpecificOperations;
+  /**
+   * The shared-record routes over the replica, as the local data server
+   * answers them, or null when the app declared no access.
+   */
+  readonly shared: SharedRecordRouteContext | null;
   /** The app's own channel, or null without a cloud. */
   readonly appEngine: SyncEngine | null;
   /** Drive's channel, or null without a cloud. */
@@ -176,8 +208,43 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
   return {
     adapter,
     view,
+    shared: o.access ? sharedRecordContext(adapter, clock, o.appId, o.access) : null,
     appEngine,
     driveEngine,
     close: () => adapter.close(),
+  };
+}
+
+/**
+ * The shared-record routes' view of the replica. The copy keeps no bytes, so
+ * every record answers `absent`, with no path and no URL; file reads go to the
+ * data proxy.
+ */
+function sharedRecordContext(
+  adapter: SqliteDatabaseAdapter,
+  clock: ReturnType<typeof createHLCClock>,
+  appId: string,
+  access: OfflineAccess,
+): SharedRecordRouteContext {
+  const grants = buildAccessGrants(
+    access.fileAccess.flatMap((entry) =>
+      entry.types.map((typeId) => ({
+        typeId,
+        access: entry.access,
+        metadataWrite: entry.metadataWrite ?? false,
+      })),
+    ),
+    { allAccess: false },
+  );
+  const keys = new Set((access.labelKeys ?? []).map((k) => k.key));
+  return {
+    appId,
+    grants: () => grants,
+    declaredLabelKeys: () => keys,
+    database: adapter,
+    records: adapterRecordStore(adapter, clock),
+    clock,
+    standards: () => DEFAULT_STAND_IN_STANDARDS,
+    files: { has: async () => false, resolvePath: async () => null },
   };
 }

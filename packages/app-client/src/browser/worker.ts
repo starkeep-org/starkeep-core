@@ -17,7 +17,7 @@ import {
 import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
 import { answerFromReplica, writes, type OfflineAnswer, type OfflineRequest } from "./handler.js";
 import { deleteKey, exchangeHeaders, loadOrCreateKey, registerKey, saveKeyId } from "./key.js";
-import { createBrowserNode, DRIVE_CHANNEL, type BrowserNode } from "./node.js";
+import { createBrowserNode, DRIVE_CHANNEL, type BrowserNode, type OfflineAccess } from "./node.js";
 import { readFact, writeFact } from "./sql.js";
 
 /** What the page sends the worker. */
@@ -27,6 +27,8 @@ export type WorkerCommand =
       appId: string;
       userId: string;
       declaration: AppSyncableDeclaration;
+      /** The app's shared-record access; omitted, those routes go online. */
+      access?: OfflineAccess;
       /** The page's origin, where both channels exchange. */
       cloudOrigin: string;
       /** The app's session routes, such as `/apps/dice/api/session`. */
@@ -114,6 +116,7 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
     declaration: cmd.declaration,
     userId: cmd.userId,
     cloudOrigin: cmd.cloudOrigin,
+    ...(cmd.access ? { access: cmd.access } : {}),
     sign: (channel, signedPath, body) =>
       exchangeHeaders({ key, channel, appId: cmd.appId, path: signedPath, body }),
   });
@@ -175,7 +178,7 @@ self.onmessage = async (event: MessageEvent<WorkerCommand>) => {
         return;
       case "request": {
         if (!open) return post({ type: "answer", id: cmd.id, answer: null });
-        const answer = await answerFromReplica(open.node.view, cmd.request);
+        const answer = await answerFromReplica(open.node.view, cmd.request, open.node.shared);
         if (answer && writes(cmd.request) && answer.status < 300) {
           setPending(open.node, pending(open.node) + 1);
         }

@@ -4,10 +4,12 @@
  * routes (STA-95). The browser dev server proxies `/apps` here.
  */
 import { createServer, request as httpRequest, type Server } from "node:http";
+import { createDataRecord, createHLCClock, type StarkeepId } from "@starkeep/protocol-primitives";
 import { startFakeCloud, type FakeCloud } from "../../../testkit/src/index.js";
 import { DICE_MANIFEST } from "./fixture.js";
 
 let cloud: FakeCloud;
+const seedClock = createHLCClock({ nodeId: "stand-in-cloud-seed" });
 let server: Server;
 
 export default async function setup() {
@@ -46,6 +48,35 @@ export default async function setup() {
     // No network: the connection drops, as a browser sees it offline.
     if (offline && url.pathname.endsWith("/sync/exchange")) {
       req.socket.destroy();
+      return;
+    }
+    // A shared photo in the cloud, as another device's upload leaves it.
+    if (url.pathname === "/__stand-in-cloud/record" && req.method === "POST") {
+      const hash = `h-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const record = createDataRecord(
+        {
+          type: "image/jpeg",
+          originAppId: "photos",
+          contentHash: hash,
+          objectStorageKey: `shared/image/aa/${hash}`,
+          sizeBytes: 10,
+          originalFilename: `${hash}.jpg`,
+        },
+        seedClock,
+      );
+      void cloud.adapter.put(record).then(() => json(200, { id: record.id }));
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/record" && req.method === "GET") {
+      const id = url.searchParams.get("id") as StarkeepId;
+      void (async () => {
+        const record = await cloud.adapter.get(id);
+        const labels = (await cloud.adapter.getLabelsByRecordIds([id])).get(id) ?? [];
+        json(200, {
+          deleted: !!record?.deletedAt,
+          labels: labels.filter((l) => !l.deletedAt).map((l) => `${l.key}=${l.value}`),
+        });
+      })();
       return;
     }
     if (url.pathname === "/__stand-in-cloud/exchanges") {

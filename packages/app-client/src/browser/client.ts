@@ -27,6 +27,7 @@
  */
 import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
 import type { OfflineAnswer, OfflineRequest } from "./handler.js";
+import type { OfflineAccess } from "./node.js";
 import type { SyncOutcome, WorkerCommand, WorkerEvent } from "./worker.js";
 
 export type OfflineStatus =
@@ -45,6 +46,12 @@ export interface OpenOfflineDataOptions {
   proxyPath: string;
   /** The app's tables, as its manifest's `appSpecificSyncable` declares them. */
   declaration: AppSyncableDeclaration;
+  /**
+   * The app's shared-record access, as its manifest's `infraRequirements`
+   * declares `fileAccess` and `labelKeys`. Given, the copy answers the
+   * shared-record routes; omitted, they go to the data proxy.
+   */
+  access?: OfflineAccess;
   /** The worker module, as `new URL("@starkeep/app-client/browser/worker", import.meta.url)`. */
   workerUrl: URL | string;
   /** Test seam: keep the copy in memory instead of the file system. */
@@ -225,6 +232,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       appId: options.appId,
       userId: userId!,
       declaration: options.declaration,
+      ...(options.access ? { access: options.access } : {}),
       cloudOrigin: location.origin,
       sessionBase: `${options.basePath}/api/session`,
       ...(options.memory ? { memory: true } : {}),
