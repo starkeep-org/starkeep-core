@@ -3142,8 +3142,10 @@ async function admitBrowserKey(req: {
     return { status: 403, message: "This request came from another site" };
   }
   const channelHeader = req.headers["x-starkeep-sync-channel"];
+  // Another app's channel is forbidden, as for a key under another app's
+  // mount (ACCESS-242).
   if (channelHeader !== undefined && channelHeader !== DRIVE_APP_ID) {
-    return { status: 400, message: "X-Starkeep-Sync-Channel names Drive's channel or nothing" };
+    return { status: 403, message: "X-Starkeep-Sync-Channel names Drive's channel or nothing" };
   }
   const channel = channelHeader ?? req.pathAppId;
 
@@ -3167,8 +3169,13 @@ async function admitBrowserKey(req: {
   const key = await loadBrowserKey(client, req.keyId, nowMs);
   // One answer for "no such key" and "someone else's key", so a caller
   // learns nothing about other members' keys.
-  if (!key || key.userId !== claims.sub || key.appId !== req.pathAppId) {
+  if (!key || key.userId !== claims.sub) {
     return { status: 401, message: "Unknown key for this session" };
+  }
+  // The member's own key, registered by another app: forbidden (ACCESS-242).
+  // The answer tells the member only about the member's own key.
+  if (key.appId !== req.pathAppId) {
+    return { status: 403, message: "This key belongs to another app" };
   }
   const tsMs = Number(req.headers["x-starkeep-app-ts"]);
   if (!Number.isFinite(tsMs) || Math.abs(nowMs - tsMs) > APP_SIG_MAX_SKEW_MS) {
