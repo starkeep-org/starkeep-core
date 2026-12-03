@@ -801,6 +801,39 @@ describe("an app's own address (STA-95)", () => {
     });
   });
 
+  describe("a site-only app (SITES-039)", () => {
+    const BLOG = {
+      ...app("blog", "Blog", { web: false, mobile: false }),
+    } as LocalAppEntry;
+    BLOG.manifest = {
+      ...BLOG.manifest,
+      infraRequirements: { compute: { enabled: false }, publicSite: { bundleDir: "site" } },
+    };
+
+    it("offers no own address in the install dialog", async () => {
+      cloudConfig.extra = ON_DOMAIN;
+      await renderWith([], [PHOTOS, BLOG]);
+      await userEvent
+        .setup()
+        .click(within(await tile("Blog")).getByRole("button", { name: "Install Blog in cloud" }));
+      await screen.findByRole("button", { name: "Approve & Install" });
+      expect(screen.queryByRole("checkbox", { name: /Own address/ })).toBeNull();
+      await approve();
+      await vi.waitFor(() => expect(installs).toHaveLength(1));
+      expect(installs[0]!.body.address).toBeUndefined();
+    });
+
+    it("offers no move to an own address on the card", async () => {
+      cloudConfig.extra = ON_DOMAIN;
+      await renderWith(
+        [{ appId: "blog", webApp: true, mobileApp: false, ownAddress: null, manifest: BLOG.manifest }],
+        [BLOG],
+      );
+      await within(await tile("Blog")).findByRole("link", { name: "Public site ↗" });
+      expect(await menuLabels("Blog")).toEqual(["Redeploy Blog"]);
+    });
+  });
+
   it("moves an app on the shared address to its own address once the cloud serves one", async () => {
     cloudConfig.extra = ON_DOMAIN;
     await renderWith([{ appId: "photos", webApp: true, mobileApp: false, ownAddress: null }]);

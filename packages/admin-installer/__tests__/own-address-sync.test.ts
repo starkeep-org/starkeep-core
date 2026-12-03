@@ -179,13 +179,20 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
     webApp: boolean;
     addressChoice: "own" | "shared" | null;
     ownAddress: string | null;
+    siteOnly?: true;
   }
   /** The sync's view of the registry: its web apps and their recorded rows. */
   const fromRows = (rows: AddressedApp[]) => ({
     appIds: rows.filter((r) => r.webApp).map((r) => r.appId),
     recorded: async (appId: string) => {
       const row = rows.find((r) => r.appId === appId);
-      return row ? { choice: row.addressChoice, ownAddress: row.ownAddress } : null;
+      return row
+        ? {
+            choice: row.addressChoice,
+            ownAddress: row.ownAddress,
+            ...(row.siteOnly ? { siteOnly: row.siteOnly } : {}),
+          }
+        : null;
     },
   });
   const apps: AddressedApp[] = [
@@ -216,6 +223,31 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
       notes: "notes.cloud.example.com",
     });
     expect(moves.map((m) => m.appId)).toEqual(["dice", "notes"]);
+  });
+
+  it("keeps a site-only app on the shared address, and moves one that dropped its compute there (SITES-039)", async () => {
+    const { store, map } = memoryStore({ "app:notes": "notes.cloud.example.com" });
+    const recorded: Record<string, string | null> = {};
+    const { moves } = await syncAllAddresses({
+      ...fromRows([
+        { appId: "blog", webApp: true, addressChoice: null, ownAddress: null, siteOnly: true },
+        {
+          appId: "notes",
+          webApp: true,
+          addressChoice: "own",
+          ownAddress: "notes.cloud.example.com",
+          siteOnly: true,
+        },
+      ]),
+      store,
+      deployment: onDomain,
+      record: async (appId, ownAddress) => {
+        recorded[appId] = ownAddress;
+      },
+    });
+    expect(Object.fromEntries(map)).toEqual({ "app:blog": "shared", "app:notes": "shared" });
+    expect(recorded).toEqual({ notes: null });
+    expect(moves).toEqual([{ appId: "notes", from: "notes.cloud.example.com", to: null }]);
   });
 
   it("moves every app back to the shared address after a domain removal, keeping the choices", async () => {
