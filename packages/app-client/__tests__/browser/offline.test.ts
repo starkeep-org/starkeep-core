@@ -11,7 +11,9 @@ import { DICE_DECLARATION, DICE_INSTALLED_ACCESS } from "./fixture.js";
 const workerUrl = new URL("../../src/browser/worker.ts", import.meta.url);
 const open: OfflineData[] = [];
 
-async function client(over: { accessRefreshMs?: number } = {}): Promise<OfflineData> {
+async function client(
+  over: { accessRefreshMs?: number; workerUrl?: URL } = {},
+): Promise<OfflineData> {
   const c = await openOfflineData({
     appId: "dice",
     basePath: "/apps/dice",
@@ -156,6 +158,25 @@ describe("the offline copy", () => {
     expect(await c.signOut()).toEqual({ wiped: false, pending: 1 });
     expect(c.status).toBe("offline-ready");
     expect(await c.signOut({ discardPending: true })).toEqual({ wiped: true, pending: 1 });
+  });
+
+  it("answers a sign-out whose deletion fails, and keeps the copy working (ACCESS-243)", async () => {
+    const c = await client({
+      workerUrl: new URL("./removal-refused-worker.ts", import.meta.url),
+    });
+    await until(() => c.status === "offline-ready");
+    await insert(c, "kept", 1);
+    expect(await c.signOut()).toEqual({ wiped: false, pending: 0 });
+    // The copy still answers, so the app may ask again.
+    expect(c.status).toBe("offline-ready");
+    expect(await ids(c)).toEqual(["kept"]);
+    expect(await c.sync()).toBe("complete");
+    c.close();
+    open.splice(open.indexOf(c), 1);
+    // A worker whose browser deletes the pool deletes the same copy.
+    const next = await client();
+    await until(() => next.status === "offline-ready");
+    expect(await next.signOut()).toEqual({ wiped: true, pending: 0 });
   });
 
   it("answers a tab opened with no network from the open copy (SYNC-069)", async () => {
