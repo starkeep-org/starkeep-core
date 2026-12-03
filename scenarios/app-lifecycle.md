@@ -2849,7 +2849,7 @@ A cloud app either shares the cloud's address with the other apps or gets an add
 
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-288] A cloud operator on a deployment with a custom domain installs an app on its own address unless the operator turns it off
   Given the cloud answers on the custom domain "cloud.example.com"
   When the cloud operator approves the cloud install of "dice" without changing the dialog's "Own address" setting
@@ -2861,7 +2861,7 @@ Scenario: [APP-LIFE-288] A cloud operator on a deployment with a custom domain i
 
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-289] A cloud operator on a deployment with only a cloudfront.net address installs an app on the shared address unless the operator turns on an own address
   Given the cloud answers only on its cloudfront.net address
   When the cloud operator approves the cloud install of "dice" without changing the dialog's "Own address" setting
@@ -2884,7 +2884,7 @@ Scenario: [APP-LIFE-290] A cloud operator on a deployment with only a cloudfront
 
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario Outline: [APP-LIFE-291] A cloud operator who installs from the terminal chooses the app's address with a flag
   Given the cloud <domain>
   When the cloud operator runs "starkeep install dice --cloud <flag>"
@@ -2902,7 +2902,7 @@ Scenario Outline: [APP-LIFE-291] A cloud operator who installs from the terminal
 
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-292] A cloud operator moves an installed app to its own address, and links to the app's pages follow
   Given "dice" is installed in the cloud on the shared address, and the cloud operator holds a bookmark of a "dice" page
   When the cloud operator turns on "Own address" on the app's page in the dashboard, or runs "starkeep update dice --cloud --own-address"
@@ -2971,7 +2971,7 @@ Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address
 
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-294] A cloud operator on a deployment with a custom domain finds apps installed earlier on their own addresses after the next platform update
   Given the cloud answers on "cloud.example.com"
   And "dice" was installed before own addresses existed, and the cloud operator never chose its address
@@ -2986,7 +2986,7 @@ Scenario: [APP-LIFE-294] A cloud operator on a deployment with a custom domain f
 
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain finds that apps follow the new default unless the operator chose their address
   Given "dice" uses the deployment's default address, and the cloud operator chose an own address for "notes" and the shared address for "chess"
   When the cloud operator sets up a custom domain, or removes it, and the update finishes
@@ -3607,7 +3607,7 @@ Scenario Outline: [APP-LIFE-298] A local operator cannot install an app whose id
 
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario Outline: [APP-LIFE-299] A cloud operator cannot install in the cloud an app whose id cannot be an address, or whose offline copy has nothing to hold
   Given an app's manifest <problem>
   When the cloud operator installs the app in the cloud
@@ -3622,6 +3622,7 @@ Scenario Outline: [APP-LIFE-299] A cloud operator cannot install in the cloud an
     | asks for an offline copy and declares no table that syncs       | the offline flag |
 ```
 
+- **Coverage:** `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts` › "installCloudAppOp reports MANIFEST_INVALID naming the id for an id that cannot be an address" (unit, cloud) covers the four id rows, and `packages/admin-manifest/__tests__/validate.test.ts` › "the app id, which becomes the first label of the app's own address" (unit) checks the rule. The offline-flag row has no test yet.
 - **Notes:** An app id becomes the first label of the app's own address, so an id must be a DNS label: lowercase letters, digits, and hyphens, at most 63 characters, starting and ending with a letter or digit. The rule also refuses the "@starkeep/" ids that APP-LIFE-175 and APP-LIFE-203 name.
 
 ```gherkin

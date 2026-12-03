@@ -1937,7 +1937,7 @@ An offline-ready app's copy in a browser syncs on the app's behalf with a key th
 
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario: [ACCESS-241] An app developer registers a browser's key for the signed-in member, and the browser's copy syncs
   Given a member is signed in to an app developer's offline-ready app in a browser
   When the app's client makes a key in the browser and registers it through the app's server half
@@ -1945,9 +1945,11 @@ Scenario: [ACCESS-241] An app developer registers a browser's key for the signed
   And registering the same key again succeeds without a second key
 ```
 
+- **Coverage:** `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts` › "registering a browser key" › "stores the key for the member and the app whose server signed" and "registers the same key again for the same member and app" (unit, cloud), and `packages/app-client/__tests__/browser-keys.test.ts` › "POST /api/session/browser-key" › "forwards the key with the signed-in member's token" (unit, cloud). `e2e-aws/src/journey.ts` › "a browser registers an offline-copy key for <app> and syncs both channels with it (STA-95)" (tier-3 AWS, cloud, real browser) registers a key and runs one exchange on each channel. No test syncs a browser's copy yet.
+
 ```gherkin
 @cloud
-@intent:confirmed
+@intent:confirmed @coverage:partial
 Scenario Outline: [ACCESS-242] An app developer gets no sync from a browser key without the member's session, from another app, or with a changed body
   Given an app developer's offline-ready app holds a registered browser key for a member
   When the app syncs with a key that <problem>
@@ -1962,6 +1964,8 @@ Scenario Outline: [ACCESS-242] An app developer gets no sync from a browser key 
     | signs a body other than the one sent     | not authenticated |
     | is used on another app's channel         | forbidden         |
 ```
+
+- **Coverage:** `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts` › "a browser's signed exchange" (unit, cloud): "refuses without a live session cookie", "refuses another member's session with this key", "forbids the member's key under another app's mount (ACCESS-242)", "refuses a stale timestamp and a body the key did not sign" and "forbids a channel header that names any app but Drive (ACCESS-242)". The refusals come before the exchange runs, and no test checks the browser's side.
 
 - **Notes:** An app's server that holds a member's session for that app cannot sync another app's data, because the other app's key lives only in the other app's browser storage.
 
