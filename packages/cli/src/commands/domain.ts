@@ -102,6 +102,8 @@ export interface DomainReport {
   next: DomainNext;
   /** The command for the next step, for a script; null when nothing is left to do. */
   nextCommand: string | null;
+  /** Why the check after an update could not run; absent when it ran or was not needed. */
+  checkError?: string;
 }
 
 /** The command that takes `next`; `apply` checks again before it updates. */
@@ -122,21 +124,26 @@ function nextCommandOf(next: DomainNext): string | null {
 /**
  * Read the domain's state and check it, as the signed-in admin. A domain no
  * install has acted on needs no check and no sign-in.
+ *
+ * `afterUpdate` reports a finished update: a failed check then leaves the
+ * report without it instead of failing the command, because the update the
+ * operator asked for is done (decision log, "coordinator triage of rev-256").
  */
-async function readReport(io: Io): Promise<DomainReport> {
+async function readReport(io: Io, { afterUpdate = false } = {}): Promise<DomainReport> {
   const config = readDomainConfig();
   const domain = config.customDomain ?? null;
   const status = config.customDomainStatus;
   let check: CustomDomainCheck | null = null;
+  let checkError: string | undefined;
   let apps: CloudApp[] | null = null;
   if (status) {
     const admin = await adminCredentialsOrSignIn(io);
     try {
       check = await checkCustomDomain(status, admin.credentials);
     } catch (err) {
-      throw new CliError(
-        `Could not check ${status.name}: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      const message = err instanceof Error ? err.message : String(err);
+      if (!afterUpdate) throw new CliError(`Could not check ${status.name}: ${message}`);
+      checkError = message;
     }
     if (servesOwnAddresses(status, check)) apps = await readCloudApps(io, { signIn: false });
   }
@@ -156,6 +163,7 @@ async function readReport(io: Io): Promise<DomainReport> {
     sharedAddressReason: applied || !status ? sharedAddressReason(status, check) : null,
     next,
     nextCommand: nextCommandOf(next),
+    ...(checkError !== undefined ? { checkError } : {}),
   };
 }
 
@@ -237,9 +245,21 @@ function printReport(io: Io, report: DomainReport): void {
   io.print(nextLine(report.next));
 }
 
-/** Show the domain's state and finish the command with it as the result. */
-async function reportAndFinish(io: Io, extra: Record<string, unknown> = {}): Promise<void> {
-  const report = await readReport(io);
+/**
+ * Show the domain's state and finish the command with it as the result.
+ * `afterUpdate` marks a finished update, which a failed check does not fail.
+ */
+async function reportAndFinish(
+  io: Io,
+  extra: Record<string, unknown> = {},
+  { afterUpdate = false } = {},
+): Promise<void> {
+  const report = await readReport(io, { afterUpdate });
+  if (report.checkError !== undefined) {
+    io.warn(
+      `The update finished, but the check of ${report.status!.name} failed (${report.checkError.replace(/\.$/, "")}).`,
+    );
+  }
   if (!io.json) printReport(io, report);
   io.event({ type: "result", ok: true, data: { ...extra, ...report } });
 }
@@ -391,7 +411,7 @@ export const cloudDomainSetCommand: Command = {
     patchConfig({ customDomain: domain });
     await runInstall(io, "starkeep cloud domain set");
     io.print();
-    await reportAndFinish(io, { changed: true });
+    await reportAndFinish(io, { changed: true }, { afterUpdate: true });
   },
 };
 
@@ -439,7 +459,7 @@ export const cloudDomainApplyCommand: Command = {
     if (!(await approve(io, "Update the cloud?", flag(args, "yes")))) return;
     await runInstall(io, "starkeep cloud domain apply");
     io.print();
-    await reportAndFinish(io, { applied: true });
+    await reportAndFinish(io, { applied: true }, { afterUpdate: true });
   },
 };
 
