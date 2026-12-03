@@ -486,6 +486,9 @@ importers:
       '@aws-sdk/client-acm':
         specifier: ^3.1163.0
         version: 3.1163.0
+      '@aws-sdk/client-cloudfront':
+        specifier: ^3.1164.0
+        version: 3.1164.0
       '@aws-sdk/client-cloudfront-keyvaluestore':
         specifier: ^3.1164.0
         version: 3.1164.0
@@ -6811,10 +6814,10 @@ snapshots:
 
   '@aws-sdk/client-cloudfront@3.1164.0':
     dependencies:
-      '@aws-sdk/core': 3.980.1
-      '@aws-sdk/credential-provider-node': 3.972.94
-      '@aws-sdk/types': 3.975.0
-      '@smithy/core': 3.39.0
+      '@aws-sdk/core': 3.981.2
+      '@aws-sdk/credential-provider-node': 3.972.100
+      '@aws-sdk/types': 3.975.1
+      '@smithy/core': 3.41.1
       '@smithy/fetch-http-handler': 5.8.1
       '@smithy/node-http-handler': 4.14.2
       '@smithy/types': 4.14.2

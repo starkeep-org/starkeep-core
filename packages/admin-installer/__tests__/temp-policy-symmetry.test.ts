@@ -19,6 +19,7 @@ import {
   buildTempInstallInfraPolicy,
   buildTempUninstallInfraPolicy,
   buildTempInstallCloudDataServerPolicy,
+  buildTempOwnDistributionPolicy,
   buildRuntimePolicy,
 } from "../src/temp-policies";
 import { uncoveredActions } from "../src/policy-subsumption";
@@ -76,6 +77,54 @@ describe("temp/runtime policies are subsumed by their boundaries", () => {
       // The temp policy names the deployment's one store, never every store.
       expect(statement?.Resource).toBe(store);
     }
+  });
+
+  it("temp-own-distribution, for one app and for the platform's sync, ⊆ install-infra boundary (STA-95 PR 6)", () => {
+    const store = "arn:aws:cloudfront::111122223333:key-value-store/abc";
+    for (const appId of [APP_ID, undefined]) {
+      expect(
+        uncovered(
+          buildTempOwnDistributionPolicy(STACK_PREFIX, appId, ACCOUNT_ID, REGION, store),
+          installInfraBoundaryStatements(STACK_PREFIX),
+        ),
+        String(appId),
+      ).toEqual([]);
+    }
+  });
+
+  it("fits an own-distribution install beside another install in install-infra's 10,240-character inline total", () => {
+    // IAM caps a role's inline policies at 10,240 characters in total. A
+    // second own-distribution install at the same time waits for room
+    // (attachOwnDistributionPolicy in own-distribution.ts).
+    const store = "arn:aws:cloudfront::111122223333:key-value-store/0123456789abcdef0123456789abcdef";
+    const prefix = "p".repeat(16);
+    const [own, other] = ["a".repeat(24), "b".repeat(24)];
+    const docs = [
+      buildTempInstallInfraPolicy(prefix, own, ACCOUNT_ID, REGION, store),
+      buildTempOwnDistributionPolicy(prefix, own, ACCOUNT_ID, REGION, store, {
+        besideInstall: true,
+      }),
+      buildTempInstallInfraPolicy(prefix, other, ACCOUNT_ID, REGION, store),
+    ];
+    const total = docs.reduce((n, doc) => n + doc.replace(/\s/g, "").length, 0);
+    expect(total).toBeLessThanOrEqual(10_240);
+  });
+
+  it("leaves out beside an install what the install's own policy grants", () => {
+    const store = "arn:aws:cloudfront::111122223333:key-value-store/abc";
+    const sids = (doc: string) =>
+      (JSON.parse(doc) as { Statement: { Sid: string }[] }).Statement.map((st) => st.Sid);
+    const beside = sids(
+      buildTempOwnDistributionPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION, store, {
+        besideInstall: true,
+      }),
+    );
+    expect(beside).toEqual([
+      "TempOwnDistributionOriginSecret",
+      "TempOwnDistributionCreate",
+      "TempOwnDistributionTagOnCreate",
+      "TempOwnDistribution",
+    ]);
   });
 
   it("temp-install-infra without the store grants nothing on it", () => {

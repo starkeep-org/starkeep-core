@@ -95,6 +95,138 @@ export function buildTempOwnAddressPolicy(storeArn: string): string {
 }
 
 /**
+ * Temp policy for the install-infra-role that runs apps' address stacks: an
+ * app's own CloudFront distribution on a deployment without a custom domain
+ * (STA-95 PR 6, `own-distribution.ts`). Attached as
+ * `temp-own-distribution-<holder>` beside the install's or uninstall's own
+ * temp policy, or alone for an address move or the platform's sync.
+ *
+ * It grants the address stacks' Pulumi state and passphrase, CloudFront's
+ * origin secret, the own-address store, and the distribution verbs. A create
+ * must carry the deployment's and the app's tags, and every later call needs
+ * the distribution to carry both, so a policy for one app reaches no other
+ * app's distribution and never the platform's. `appId` undefined, for the
+ * platform's sync, drops the app tag: the sync ensures every app's
+ * distribution, as its store grant already spans every key.
+ *
+ * `besideInstall` leaves out what the install's and uninstall's own temp
+ * policies already grant (the state, the passphrase and the store), because
+ * IAM caps a role's inline policies at 10,240 characters in total and two
+ * installs can run at once.
+ */
+export function buildTempOwnDistributionPolicy(
+  stackPrefix: string,
+  appId: string | undefined,
+  accountId: string,
+  region: string,
+  ownAddressStoreArn: string,
+  opts: { besideInstall?: boolean } = {},
+): string {
+  const pulumiStateBucket = `${stackPrefix}-pulumi-state-${accountId}-${region}`;
+  const requestTags: Record<string, string> = {
+    "aws:RequestTag/starkeep:stackPrefix": stackPrefix,
+  };
+  const resourceTags: Record<string, string> = {
+    "aws:ResourceTag/starkeep:stackPrefix": stackPrefix,
+  };
+  if (appId !== undefined) {
+    requestTags["aws:RequestTag/starkeep:ownAddressApp"] = appId;
+    resourceTags["aws:ResourceTag/starkeep:ownAddressApp"] = appId;
+  }
+  const originSecretArn = `arn:aws:ssm:*:${accountId}:parameter/${stackPrefix}/app-creds/_cloudfront-origin`;
+  const stackAccess = [
+    {
+      Sid: "TempOwnDistributionPulumiState",
+      Effect: "Allow",
+      Action: [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:ListBucket",
+        "s3:GetAccelerateConfiguration",
+      ],
+      Resource: [
+        `arn:aws:s3:::${pulumiStateBucket}`,
+        `arn:aws:s3:::${pulumiStateBucket}/.pulumi/`,
+        `arn:aws:s3:::${pulumiStateBucket}/.pulumi/*`,
+      ],
+    },
+    {
+      Sid: "TempOwnDistributionSsm",
+      Effect: "Allow",
+      Action: "ssm:GetParameter",
+      Resource: [
+        `arn:aws:ssm:*:${accountId}:parameter/${stackPrefix}/pulumi/passphrase`,
+        originSecretArn,
+      ],
+    },
+    {
+      Sid: "TempOwnDistributionSsmKmsDecrypt",
+      Effect: "Allow",
+      Action: "kms:Decrypt",
+      Resource: "*",
+      Condition: { StringLike: { "kms:ViaService": "ssm.*.amazonaws.com" } },
+    },
+  ];
+  return JSON.stringify({
+    Version: "2012-10-17",
+    Statement: [
+      ...(opts.besideInstall
+        ? [
+            {
+              Sid: "TempOwnDistributionOriginSecret",
+              Effect: "Allow",
+              Action: "ssm:GetParameter",
+              Resource: originSecretArn,
+            },
+          ]
+        : stackAccess),
+      {
+        // CreateDistribution names no resource type, so `*`.
+        Sid: "TempOwnDistributionCreate",
+        Effect: "Allow",
+        Action: "cloudfront:CreateDistribution",
+        Resource: "*",
+        Condition: { StringEquals: requestTags },
+      },
+      {
+        // Pulumi creates through CreateDistributionWithTags, which needs
+        // TagResource on a distribution that has no tags yet.
+        Sid: "TempOwnDistributionTagOnCreate",
+        Effect: "Allow",
+        Action: "cloudfront:TagResource",
+        Resource: `arn:aws:cloudfront::${accountId}:distribution/*`,
+        Condition: {
+          StringEquals: requestTags,
+          Null: {
+            "aws:ResourceTag/starkeep:managed": "true",
+            "aws:ResourceTag/starkeep:stackPrefix": "true",
+          },
+        },
+      },
+      {
+        Sid: "TempOwnDistribution",
+        Effect: "Allow",
+        Action: [
+          "cloudfront:GetDistribution",
+          "cloudfront:GetDistributionConfig",
+          "cloudfront:UpdateDistribution",
+          "cloudfront:DeleteDistribution",
+          "cloudfront:TagResource",
+          "cloudfront:UntagResource",
+          "cloudfront:ListTagsForResource",
+        ],
+        Resource: `arn:aws:cloudfront::${accountId}:distribution/*`,
+        Condition: { StringEquals: resourceTags },
+      },
+      ...(opts.besideInstall
+        ? []
+        : ownAddressStoreStatements("TempOwnDistributionStore", ownAddressStoreArn)),
+    ],
+  });
+}
+
+/**
  * Temp policy for the install-infra-role, scoped to a single app being
  * installed. Attached to ${stackPrefix}-install-infra-role under policy name
  * temp-install-infra-${appId} and detached as the install's last step, after
