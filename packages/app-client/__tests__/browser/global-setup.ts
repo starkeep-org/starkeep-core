@@ -6,7 +6,7 @@
 import { createServer, request as httpRequest, type Server } from "node:http";
 import { createDataRecord, createHLCClock, type StarkeepId } from "@starkeep/protocol-primitives";
 import { startFakeCloud, type FakeCloud } from "../../../testkit/src/index.js";
-import { DICE_MANIFEST } from "./fixture.js";
+import { DICE_INSTALLED_ACCESS, DICE_MANIFEST } from "./fixture.js";
 
 let cloud: FakeCloud;
 const seedClock = createHLCClock({ nodeId: "stand-in-cloud-seed" });
@@ -19,6 +19,9 @@ export default async function setup() {
   let keys = 0;
   let signedIn = true;
   let offline = false;
+  /** The app's installed access, as the probe answers it; null for none. */
+  let access: unknown = DICE_INSTALLED_ACCESS;
+  let proxied = 0;
   // Chosen by vitest.browser.config.ts, whose dev server proxies to it.
   const port = Number(process.env.STARKEEP_BROWSER_CLOUD_PORT);
   server = createServer((req, res) => {
@@ -44,6 +47,22 @@ export default async function setup() {
         json(200, { offline });
       });
       return;
+    }
+    if (url.pathname === "/__stand-in-cloud/access" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        access = (JSON.parse(body) as { access: unknown }).access;
+        json(200, { access });
+      });
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/proxied") return json(200, { proxied });
+    // The app's data proxy, which these tests reach only for a route the copy
+    // leaves online.
+    if (url.pathname.startsWith("/apps/dice/api/local-data/")) {
+      proxied++;
+      return json(503, { error: "the data proxy" });
     }
     // No network: the connection drops, as a browser sees it offline.
     if (offline && url.pathname.endsWith("/sync/exchange")) {
@@ -83,7 +102,9 @@ export default async function setup() {
       return json(200, { exchanges: cloud.exchangeLog });
     }
     if (url.pathname === "/apps/dice/api/session") {
-      return json(200, signedIn ? { signedIn: true, userId: "user-1" } : { signedIn: false });
+      if (!signedIn) return json(200, { signedIn: false });
+      const asked = url.searchParams.get("include") === "access" && access;
+      return json(200, { signedIn: true, userId: "user-1", ...(asked ? access : {}) });
     }
     if (url.pathname === "/apps/dice/api/session/browser-key" && req.method === "POST") {
       return signedIn

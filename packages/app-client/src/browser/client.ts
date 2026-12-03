@@ -1,9 +1,9 @@
 /**
  * `openOfflineData`: an app page's data client, online or offline (STA-95).
  *
- * The client answers the data proxy's row routes from the member's offline
- * copy and sends every other route to the data proxy, so an app keeps one
- * code path whether the network is up or not.
+ * The client answers the data proxy's row and shared-record routes from the
+ * member's offline copy and sends every other route to the data proxy, so an
+ * app keeps one code path whether the network is up or not.
  *
  * ## Tabs
  *
@@ -19,6 +19,17 @@
  * The leader runs a round on open, when the network comes back, two seconds
  * after a write, and every 60 seconds while a tab is visible.
  *
+ * ## Shared records
+ *
+ * The copy answers the shared-record routes once it knows the app's installed
+ * grants and label keys, which the session probe answers. The copy checks
+ * each write against them before it queues the write, so it queues nothing
+ * the cloud refuses, even when the app's bundled manifest asks for more than
+ * the install granted. The replica keeps the last answer. With no answer yet,
+ * the shared-record routes go to the data proxy. The leader asks the probe
+ * again every fifteen minutes, before a round; a narrower answer refuses later
+ * writes and leaves the ones already queued.
+ *
  * ## Fallback
  *
  * A browser that refuses the file system, as some private windows do, or a
@@ -27,7 +38,6 @@
  */
 import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
 import type { OfflineAnswer, OfflineRequest } from "./handler.js";
-import type { OfflineAccess } from "./node.js";
 import type { SyncOutcome, WorkerCommand, WorkerEvent } from "./worker.js";
 
 export type OfflineStatus =
@@ -46,16 +56,12 @@ export interface OpenOfflineDataOptions {
   proxyPath: string;
   /** The app's tables, as its manifest's `appSpecificSyncable` declares them. */
   declaration: AppSyncableDeclaration;
-  /**
-   * The app's shared-record access, as its manifest's `infraRequirements`
-   * declares `fileAccess` and `labelKeys`. Given, the copy answers the
-   * shared-record routes; omitted, they go to the data proxy.
-   */
-  access?: OfflineAccess;
   /** The worker module, as `new URL("@starkeep/app-client/browser/worker", import.meta.url)`. */
   workerUrl: URL | string;
   /** Test seam: keep the copy in memory instead of the file system. */
   memory?: boolean;
+  /** Test seam: how often the leader asks the probe for the app's access again. */
+  accessRefreshMs?: number;
   fetch?: typeof globalThis.fetch;
 }
 
@@ -84,6 +90,7 @@ export interface OfflineData {
 const ROUND_EVERY_MS = 60_000;
 const ROUND_AFTER_WRITE_MS = 2_000;
 const RELAY_TIMEOUT_MS = 5_000;
+const ACCESS_EVERY_MS = 15 * 60_000;
 
 type Relay =
   | { kind: "request"; id: string; request: OfflineRequest }
@@ -117,12 +124,23 @@ async function toOfflineRequest(path: string, init: RequestInit = {}): Promise<O
   };
 }
 
-/** The member signed in to the app, or null. */
-async function signedInUser(basePath: string, fetchImpl: typeof fetch): Promise<string | null> {
+/**
+ * The session probe's answer: the member signed in to the app, and the app's
+ * installed grants and label keys, which the worker reads from `access`. Null
+ * for no member.
+ */
+async function probeSession(
+  basePath: string,
+  fetchImpl: typeof fetch,
+): Promise<{ userId: string; access: unknown } | null> {
   try {
-    const res = await fetchImpl(`${basePath}/api/session`, { credentials: "same-origin" });
+    const res = await fetchImpl(`${basePath}/api/session?include=access`, {
+      credentials: "same-origin",
+    });
     const body = (await res.json()) as { signedIn?: boolean; userId?: unknown };
-    return body.signedIn && typeof body.userId === "string" ? body.userId : null;
+    return body.signedIn && typeof body.userId === "string"
+      ? { userId: body.userId, access: body }
+      : null;
   } catch {
     return null;
   }
@@ -158,8 +176,10 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     },
   };
 
-  const userId = await signedInUser(options.basePath, fetchImpl);
-  if (!userId || typeof navigator === "undefined" || !navigator.locks) return onlineOnly;
+  const session = await probeSession(options.basePath, fetchImpl);
+  if (!session || typeof navigator === "undefined" || !navigator.locks) return onlineOnly;
+  const { userId, access: firstAccess } = session;
+  let accessAskedAt = Date.now();
 
   const name = `starkeep-offline:${options.appId}:${userId}`;
   const channel = new BroadcastChannel(name);
@@ -195,8 +215,22 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     });
   }
 
+  /**
+   * Ask the probe for the app's access again, at most every fifteen minutes,
+   * so a copy that stays open learns a changed install.
+   */
+  async function refreshAccess(): Promise<void> {
+    if (Date.now() - accessAskedAt < (options.accessRefreshMs ?? ACCESS_EVERY_MS)) return;
+    accessAskedAt = Date.now();
+    const fresh = await probeSession(options.basePath, fetchImpl);
+    if (fresh?.userId === userId && worker) {
+      worker.postMessage({ type: "access", access: fresh.access } satisfies WorkerCommand);
+    }
+  }
+
   async function round(): Promise<SyncOutcome | "not-leader"> {
     if (!leader || !worker) return "not-leader";
+    await refreshAccess();
     const event = await ask({ type: "sync", id: nextId++ });
     const outcome = event.type === "synced" ? event.outcome : "failed";
     if (outcome === "signed-out") setStatus("signed-out");
@@ -232,7 +266,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       appId: options.appId,
       userId: userId!,
       declaration: options.declaration,
-      ...(options.access ? { access: options.access } : {}),
+      access: firstAccess,
       cloudOrigin: location.origin,
       sessionBase: `${options.basePath}/api/session`,
       ...(options.memory ? { memory: true } : {}),

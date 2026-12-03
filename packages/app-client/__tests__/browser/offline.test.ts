@@ -6,19 +6,19 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openOfflineData, type OfflineData } from "../../src/browser/client.js";
-import { DICE_ACCESS, DICE_DECLARATION } from "./fixture.js";
+import { DICE_DECLARATION, DICE_INSTALLED_ACCESS } from "./fixture.js";
 
 const workerUrl = new URL("../../src/browser/worker.ts", import.meta.url);
 const open: OfflineData[] = [];
 
-async function client(): Promise<OfflineData> {
+async function client(over: { accessRefreshMs?: number } = {}): Promise<OfflineData> {
   const c = await openOfflineData({
     appId: "dice",
     basePath: "/apps/dice",
     proxyPath: "api/local-data",
     declaration: DICE_DECLARATION as never,
-    access: DICE_ACCESS,
     workerUrl,
+    ...over,
   });
   open.push(c);
   return c;
@@ -74,7 +74,13 @@ beforeEach(() => {
   run = crypto.randomUUID().slice(0, 8);
 });
 
+/** What the session probe answers as the app's installed access; null for none. */
+async function installedAccess(access: unknown): Promise<void> {
+  await fetch("/__stand-in-cloud/access", { method: "POST", body: JSON.stringify({ access }) });
+}
+
 afterEach(async () => {
+  await installedAccess(DICE_INSTALLED_ACCESS);
   await signedIn(true);
   await offline(false);
   for (const c of open.splice(0)) {
@@ -169,6 +175,11 @@ describe("the shared-record routes from the copy", () => {
     return (await res.json()) as { deleted: boolean; labels: string[] };
   }
 
+  async function proxied(): Promise<number> {
+    return ((await (await fetch("/__stand-in-cloud/proxied")).json()) as { proxied: number })
+      .proxied;
+  }
+
   const post = (c: OfflineData, path: string, body: unknown) =>
     c.fetch(path, { method: "POST", body: JSON.stringify(body) });
 
@@ -215,6 +226,79 @@ describe("the shared-record routes from the copy", () => {
     const res = await post(c, "data/labels", { labels: [{ recordId, key: "tags", value: "x" }] });
     expect(res.status).toBe(400);
     expect(c.pendingChanges()).toBe(0);
+  });
+
+  it("checks a write against the install's access, not the manifest the app bundles (ACCESS-251)", async () => {
+    const recordId = await seeded();
+    // The app's bundled manifest declares "faces"; the install has not granted it yet.
+    await installedAccess({ grants: DICE_INSTALLED_ACCESS.grants, labelKeys: [] });
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    const res = await post(c, "data/labels", {
+      labels: [{ recordId, key: "faces", value: "Ann" }],
+    });
+    expect(res.status).toBe(400);
+    expect(c.pendingChanges()).toBe(0);
+    // The other channel's writes still reach the cloud.
+    expect((await insert(c, "row", 1)).status).toBe(200);
+    expect(await c.sync()).toBe("complete");
+    await until(() => c.pendingChanges() === 0);
+  });
+
+  it("sends shared-record calls to the data proxy until it knows the install's access (ACCESS-252)", async () => {
+    await installedAccess(null);
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    const before = await proxied();
+    const res = await post(c, "data/labels", { labels: [{ recordId: "r1", key: "faces" }] });
+    expect(res.status).toBe(503);
+    expect(await proxied()).toBe(before + 1);
+    expect(c.pendingChanges()).toBe(0);
+    // The app's own rows still answer from the copy.
+    expect((await insert(c, "row", 1)).status).toBe(200);
+    expect(await proxied()).toBe(before + 1);
+  });
+
+  it("keeps the access it learned for an open whose probe answers none (ACCESS-252)", async () => {
+    const recordId = await seeded();
+    const first = await client();
+    await until(() => first.status === "offline-ready");
+    expect(await first.sync()).toBe("complete");
+    first.close();
+    open.splice(open.indexOf(first), 1);
+    await installedAccess(null);
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    const res = await post(c, "data/labels", {
+      labels: [{ recordId, key: "faces", value: "Ann" }],
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("refuses later writes the narrowed access forbids, and keeps the queued ones (ACCESS-253)", async () => {
+    const recordId = await seeded();
+    const c = await client({ accessRefreshMs: 0 });
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    await offline(true);
+    const queued = await post(c, "data/labels", {
+      labels: [{ recordId, key: "faces", value: "Ann" }],
+    });
+    expect(queued.status).toBe(200);
+    await installedAccess({ grants: DICE_INSTALLED_ACCESS.grants, labelKeys: [] });
+    // The round asks the probe first; the exchange itself fails offline.
+    await c.sync();
+    const later = await post(c, "data/labels", {
+      labels: [{ recordId, key: "faces", value: "Bo" }],
+    });
+    expect(later.status).toBe(400);
+    expect(c.pendingChanges()).toBe(1);
+    const where = encodeURIComponent(JSON.stringify({ id: recordId }));
+    const list = (await (await c.fetch(`data/records?where=${where}&include=labels`)).json()) as {
+      records: Array<{ labels: Array<{ key: string; value: string }> }>;
+    };
+    expect(list.records[0]!.labels.map((l) => `${l.key}=${l.value}`)).toEqual(["faces=Ann"]);
   });
 
   it("deletes a shared record offline and the cloud takes the delete", async () => {
