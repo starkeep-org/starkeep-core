@@ -99,7 +99,7 @@ beforeEach(async () => {
     publicBaseUrl: async () => BASE,
     mainBaseUrl: async () => MAIN,
     ownAddress: async () => null,
-    isInstalled: async (appId) => appId === "photos" || appId === "memo",
+    isInstalled: async (appId) => appId === "photos" || appId === "probe",
     signingKey: async () => SIGNING_KEY,
     db: async () => handoffDb(),
     fetch: (async (url: string, init?: RequestInit) => {
@@ -165,10 +165,10 @@ describe("/auth/start", () => {
     for (const ret of [
       "https://evil.example.com/",
       "//evil.example.com/apps/photos/",
-      "/apps/memo/",
+      "/apps/probe/",
       "/apps/photos-evil/",
-      "/apps/photos/../memo/",
-      "/apps/photos/%2e%2e/memo/",
+      "/apps/photos/../probe/",
+      "/apps/photos/%2e%2e/probe/",
       "/apps/photos/\\evil",
       "/apps/photos//evil.example.com",
     ]) {
@@ -277,19 +277,19 @@ describe("/auth/callback", () => {
 
 describe("/auth/sign-out and /auth/signed-out", () => {
   it("clears the app's cookies and ends the managed login session", async () => {
-    const res = await get("/auth/sign-out", { app: "memo" });
+    const res = await get("/auth/sign-out", { app: "probe" });
     expect(res.statusCode).toBe(302);
     const location = new URL(res.headers.Location!);
     expect(`${location.origin}${location.pathname}`).toBe(`https://${DOMAIN}/logout`);
     expect(location.searchParams.get("client_id")).toBe(TEST_CLIENT_ID);
     expect(location.searchParams.get("logout_uri")).toBe(`${BASE}/auth/signed-out`);
-    const cleared = res.cookies!.filter((c) => c.includes("Path=/apps/memo;"));
+    const cleared = res.cookies!.filter((c) => c.includes("Path=/apps/probe;"));
     expect(cleared).toHaveLength(2);
     expect(cleared.every((c) => c.includes("Max-Age=0"))).toBe(true);
 
     const back = await get("/auth/signed-out", {}, jar(res));
     expect(back.statusCode).toBe(302);
-    expect(back.headers.Location).toBe("/apps/memo/");
+    expect(back.headers.Location).toBe("/apps/probe/");
   });
 
   it("says signed out when it does not know which app to return to", async () => {
@@ -335,7 +335,7 @@ describe("on an app's own address", () => {
   });
 
   it("refuses to start a sign-in for another app on this app's host", async () => {
-    const res = await on(PHOTOS, () => get("/auth/start", { app: "memo", return: "/apps/memo/" }));
+    const res = await on(PHOTOS, () => get("/auth/start", { app: "probe", return: "/apps/probe/" }));
     expect(res.statusCode).toBe(400);
     expect(res.cookies ?? []).toEqual([]);
   });
@@ -438,7 +438,7 @@ describe("on an app's own address", () => {
   it("refuses a code on another app's host", async () => {
     const { callback, nonceCookie } = await signInToCallback();
     const code = new URL(callback.headers.Location!).searchParams.get("code")!;
-    const res = await on({ appId: "memo", host: "memo.example.com" }, () =>
+    const res = await on({ appId: "probe", host: "probe.example.com" }, () =>
       get("/auth/complete", { code }, nonceCookie),
     );
     expect(res.statusCode).toBe(400);
@@ -503,7 +503,7 @@ describe("on an app's own address", () => {
   });
 
   it("refuses to sign out another app from this app's host", async () => {
-    const res = await on(PHOTOS, () => get("/auth/sign-out", { app: "memo" }));
+    const res = await on(PHOTOS, () => get("/auth/sign-out", { app: "probe" }));
     expect(res.statusCode).toBe(400);
   });
 });
