@@ -84,6 +84,23 @@ describe("setCloudAppAddressOp", () => {
     expect(recorded).toEqual({ choice: "shared", ownAddress: null });
   });
 
+  it("keeps the choice when the store write fails, so the next platform update applies it", async () => {
+    const { t, recorded } = setup({
+      app: { addressChoice: "own", ownAddress: "dice.cloud.example.com" },
+    });
+    t.ctx.overrides!.ownAddressStore = {
+      get: async () => "dice.cloud.example.com",
+      put: async () => {
+        throw new Error("store unavailable");
+      },
+      delete: async () => {},
+    };
+    await expect(
+      setCloudAppAddressOp(t.ctx, { appId: "dice", address: "shared" }, t.emit),
+    ).rejects.toThrow("store unavailable");
+    expect(recorded).toEqual({ choice: "shared" });
+  });
+
   it("returns an app to the default, which is its own address on a custom domain", async () => {
     const { t, recorded } = setup({ app: { addressChoice: "shared" } });
     await setCloudAppAddressOp(t.ctx, { appId: "dice", address: "default" }, t.emit);
