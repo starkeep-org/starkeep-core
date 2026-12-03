@@ -493,6 +493,17 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
               Check now
             </Button>
           )}
+          {status?.mode === "route53" && status.wildcardRecord && (
+            // `starkeep update` skips a cloud that already runs its checkout,
+            // so the section offers the update its note asks for.
+            <Button
+              className={ACTION_OCCASIONAL}
+              disabled={busy}
+              onClick={() => void act(async () => {})}
+            >
+              Update cloud
+            </Button>
+          )}
           <Button variant="outline" disabled={busy} onClick={() => setConfirmRemove(true)}>
             Remove
           </Button>
