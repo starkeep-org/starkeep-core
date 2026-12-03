@@ -18,6 +18,8 @@ export default async function setup() {
   const target = new URL(cloud.url);
   let keys = 0;
   let signedIn = true;
+  /** The member the session probe names. */
+  let member = "user-1";
   let offline = false;
   /** The app's installed access, as the probe answers it; null for none. */
   let access: unknown = DICE_INSTALLED_ACCESS;
@@ -40,6 +42,15 @@ export default async function setup() {
       req.on("end", () => {
         signedIn = (JSON.parse(body) as { signedIn: boolean }).signedIn;
         json(200, { signedIn });
+      });
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/member" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        member = (JSON.parse(body) as { userId: string }).userId;
+        json(200, { userId: member });
       });
       return;
     }
@@ -121,7 +132,7 @@ export default async function setup() {
     if (url.pathname === "/apps/dice/api/session") {
       if (!signedIn) return json(200, { signedIn: false });
       const asked = url.searchParams.get("include") === "access" && access;
-      return json(200, { signedIn: true, userId: "user-1", ...(asked ? access : {}) });
+      return json(200, { signedIn: true, userId: member, ...(asked ? access : {}) });
     }
     if (url.pathname === "/apps/dice/api/session/browser-key" && req.method === "POST") {
       return signedIn
