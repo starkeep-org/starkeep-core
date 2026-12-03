@@ -64,6 +64,7 @@ import {
   keyValueStore,
   writeAppAddress,
   type AddressChoice,
+  type OwnAddressStore,
 } from "./own-address-sync";
 import { setMobileAppCallback } from "./app-sign-in-clients";
 
@@ -475,6 +476,7 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   );
 
   let receipt: InstallReceipt | null = null;
+  let ownAddressStore: OwnAddressStore | undefined;
   if (web) {
     // install-infra owns the install-time AWS-provisioning grants (bundle
     // upload + Pulumi up). Attach the per-app temp policy on install-infra,
@@ -602,21 +604,10 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
       { alwaysRun: true },
     );
 
-    // After the compute stack: a stack from before PR 5 owned the entry, and
-    // its update deletes it. alwaysRun: an address change rewrites it.
-    const address = input.address;
-    if (address && config.ownAddressStoreArn) {
-      const storeArn = config.ownAddressStoreArn;
-      await runStep(
-        registry,
-        appId,
-        "install",
-        "write_own_address",
-        done,
-        () => writeAppAddress(keyValueStore(storeArn, infraCreds), appId, address.ownAddress),
-        { alwaysRun: true },
-      );
-    }
+    // The entry's write runs after `record_address` below, under this run's
+    // temp install-infra grant, which the install detaches last.
+    const storeArn = config.ownAddressStoreArn;
+    if (storeArn) ownAddressStore = keyValueStore(storeArn, infraCreds);
 
     // The app stopped using the bucket, so its files there are public paths
     // no manifest names any more. After the compute stack, because the old
@@ -641,19 +632,6 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
       );
     }
 
-    // alwaysRun: mirror the attach above — the policy is re-attached on every
-    // run, so it must be torn down on every run too (never left dangling on
-    // install-infra after the install completes). Idempotent: detach tolerates
-    // an already-absent policy.
-    await runStep(
-      registry,
-      appId,
-      "install",
-      "detach_temp_install_infra_policy",
-      done,
-      () => detachTempInstallInfraPolicy(config.stackPrefix, appId, managerCreds),
-      { alwaysRun: true },
-    );
   }
 
   // alwaysRun: the read-modify-write leaves every other app's callback alone,
@@ -695,6 +673,41 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
         await registry.recordAddressChoice(appId, address.choice);
         await registry.recordOwnAddress(appId, address.ownAddress);
       },
+      { alwaysRun: true },
+    );
+  }
+
+  // After the record, as `set-cloud-app-address` does: a failure in between
+  // leaves the registry ahead of the store, and a platform update applies
+  // the record, where a store ahead of the record would revert. After the
+  // compute stack too: a stack from before PR 5 owned the entry, and its
+  // update deletes it. alwaysRun: an address change rewrites it.
+  const store = ownAddressStore;
+  if (address && store) {
+    await runStep(
+      registry,
+      appId,
+      "install",
+      "write_own_address",
+      done,
+      () => writeAppAddress(store, appId, address.ownAddress),
+      { alwaysRun: true },
+    );
+  }
+
+  // Last, after the store write, which runs under this policy's grant.
+  // alwaysRun: mirror the attach above — the policy is re-attached on every
+  // run, so it must be torn down on every run too (never left dangling on
+  // install-infra after the install completes). Idempotent: detach tolerates
+  // an already-absent policy.
+  if (web) {
+    await runStep(
+      registry,
+      appId,
+      "install",
+      "detach_temp_install_infra_policy",
+      done,
+      () => detachTempInstallInfraPolicy(config.stackPrefix, appId, managerCreds),
       { alwaysRun: true },
     );
   }

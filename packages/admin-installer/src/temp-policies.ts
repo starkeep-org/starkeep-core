@@ -97,8 +97,8 @@ export function buildTempOwnAddressPolicy(storeArn: string): string {
 /**
  * Temp policy for the install-infra-role, scoped to a single app being
  * installed. Attached to ${stackPrefix}-install-infra-role under policy name
- * temp-install-infra-${appId} and detached after the compute-stack step
- * completes. The install-infra-role itself has zero standing power at steady
+ * temp-install-infra-${appId} and detached as the install's last step, after
+ * the compute stack and the own-address store write. The install-infra-role itself has zero standing power at steady
  * state; this is the ephemeral grant that lets it provision the app's
  * Lambda(s), log group(s), and API Gateway routes.
  *

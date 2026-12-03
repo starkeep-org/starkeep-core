@@ -235,8 +235,8 @@ const INSTALL_STEPS_WITH_COMPUTE = [
   "attach_temp_install_infra_policy",
   "upload_bundle",
   "install_compute_stack",
-  "detach_temp_install_infra_policy",
   "register_app",
+  "detach_temp_install_infra_policy",
 ];
 
 describe("install", () => {
@@ -1100,21 +1100,29 @@ describe("the web app's address (STA-95)", () => {
       ...(address ? { address } : {}),
     });
 
-  it("writes the store entry after the compute stack, under the install's grant, and records the address", async () => {
+  it("records the address, then writes the store entry after the compute stack, under the install's grant", async () => {
     await install({ choice: null, ownAddress: "photos.cloud.example.com" });
     expect(storeEntries.get("app:photos")).toBe("photos.cloud.example.com");
     expect(storeArns).toEqual([STORE]);
     const steps = doneSteps("install");
-    expect(steps.indexOf("write_own_address")).toBe(steps.indexOf("install_compute_stack") + 1);
-    expect(steps.indexOf("write_own_address")).toBeLessThan(
-      steps.indexOf("detach_temp_install_infra_policy"),
+    expect(steps.indexOf("write_own_address")).toBeGreaterThan(
+      steps.indexOf("install_compute_stack"),
     );
-    expect(steps.at(-1)).toBe("record_address");
+    expect(steps.indexOf("write_own_address")).toBe(steps.indexOf("record_address") + 1);
+    expect(steps.at(-1)).toBe("detach_temp_install_infra_policy");
     expect(fakeRegistry.recordAddressChoice).toHaveBeenCalledWith("photos", null);
     expect(fakeRegistry.recordOwnAddress).toHaveBeenCalledWith(
       "photos",
       "photos.cloud.example.com",
     );
+  });
+
+  it("writes no store entry when recording the address fails", async () => {
+    fakeRegistry.recordAddressChoice.mockRejectedValueOnce(new Error("registry down"));
+    await expect(install({ choice: null, ownAddress: "photos.cloud.example.com" })).rejects.toThrow(
+      /registry down/,
+    );
+    expect(storeEntries.size).toBe(0);
   });
 
   it("writes `shared` for an app on the shared address", async () => {
