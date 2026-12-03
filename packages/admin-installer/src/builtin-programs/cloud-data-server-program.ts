@@ -1522,9 +1522,9 @@ export function buildCloudDataServerProgram(
 
     // Pages refuse to show inside another site's frame (ACCESS-247). Each own
     // address is its own site, so a sibling app's page cannot lay its content
-    // over a signed-in app and steer a click. `override: false` keeps a
-    // stricter header the origin sends itself, such as the consent pages'
-    // DENY. Only the frame header: a policy that also set nosniff or HSTS
+    // over a signed-in app and steer a click. `override: false` keeps an
+    // `X-Frame-Options` header the origin sends itself, such as `DENY`. Only
+    // the frame header: a policy that also set nosniff or HSTS
     // would change how every app's responses load.
     const frameOptionsPolicy = new aws.cloudfront.ResponseHeadersPolicy(
       `${ctx.stackPrefix}-frame-options`,
