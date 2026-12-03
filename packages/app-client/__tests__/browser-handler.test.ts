@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { nodeSqliteDriver } from "@starkeep/storage-sqlite/node";
-import { answerFromReplica, createBrowserNode } from "../src/browser/index.js";
+import { answerFromReplica } from "../src/browser/handler.js";
+import { createBrowserNode } from "../src/browser/node.js";
 import type { OfflineRequest } from "../src/browser/handler.js";
 
 const declaration = {
