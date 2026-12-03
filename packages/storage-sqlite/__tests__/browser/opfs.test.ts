@@ -144,4 +144,17 @@ describe("an OPFS replica in a dedicated worker", () => {
     expect(reply.ok && reply.count).toBe(5);
   });
 
+  it("keeps two directories apart in one worker when their names differ only in punctuation", async () => {
+    const id = crypto.randomUUID();
+    const first = freshDirectory(`/storage-sqlite-test-a-${id}`);
+    const second = freshDirectory(`/storage-sqlite-test-a_${id}`);
+    const worker = spawn();
+
+    const wrote = await ask(worker, { cmd: "write", directory: first, rows: 3 });
+    expect(wrote.ok, wrote.ok ? "" : wrote.error).toBe(true);
+
+    const other = await ask(worker, { cmd: "open-pool", directory: second });
+    expect(other.ok, other.ok ? "" : other.error).toBe(true);
+    expect(other.ok && other.files).toEqual([]);
+  });
 });
