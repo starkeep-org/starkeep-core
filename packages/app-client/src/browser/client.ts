@@ -110,6 +110,8 @@ type Relay =
   | { kind: "status"; status: OfflineStatus }
   | { kind: "wrote" }
   | { kind: "visible" }
+  /** A tab that just opened asks the leader for its pending count and status. */
+  | { kind: "hello" }
   | { kind: "sign-out"; id: string; discardPending: boolean }
   | { kind: "signed-out"; id: string; wiped: boolean; pending: number }
   /** The leader deleted the copy: no tab opens it again until the next page load. */
@@ -353,6 +355,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       signOuts.clear();
     } else if (msg.kind === "visible") {
       lastVisible = Date.now();
+    } else if (msg.kind === "hello" && leader) {
+      channel.postMessage({ kind: "pending", pending } satisfies Relay);
+      channel.postMessage({ kind: "status", status } satisfies Relay);
     } else if (msg.kind === "sign-out" && leader) {
       const result = await wipe(msg.discardPending);
       channel.postMessage({ kind: "signed-out", id: msg.id, ...result } satisfies Relay);
@@ -419,8 +424,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       },
       () => {},
     );
-  // A follower learns the copy is open from the leader's first message; until
-  // then its calls go online.
+  // A follower learns the copy is open from the leader's answer; until then
+  // its calls go online.
+  channel.postMessage({ kind: "hello" } satisfies Relay);
 
   return {
     async fetch(path, init) {
