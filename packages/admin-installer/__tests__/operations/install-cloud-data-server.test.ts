@@ -321,7 +321,11 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     ...over,
   });
 
-  function run(apps: ReturnType<typeof app>[], customDomain?: typeof DOMAIN) {
+  function run(
+    apps: ReturnType<typeof app>[],
+    customDomain?: typeof DOMAIN,
+    domainPointsAt?: (host: string) => Promise<boolean>,
+  ) {
     const entries = new Map<string, string>();
     const recorded: Record<string, string | null> = {};
     const outputs = {
@@ -332,6 +336,7 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     const t = testContext(starkeepDirWith({ ...BOOTSTRAPPED, accountId: "999999999999" }), {
       ...stubs([]),
       installCloudDataServer: async () => outputs,
+      ...(domainPointsAt ? { domainPointsAt } : {}),
       ownAddressStore: {
         get: async (k: string) => entries.get(k),
         put: async (k: string, v: string) => void entries.set(k, v),
@@ -370,5 +375,24 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     expect(Object.fromEntries(entries)).toEqual({ "app:dice": "shared", "app:notes": "shared" });
     expect(recorded).toEqual({ dice: null, notes: null });
     expect(t.progress()).toContain("notes -> https://dnew.cloudfront.net/apps/notes");
+  });
+
+  it("keeps an app's address when DNS cannot answer, and fails naming the app", async () => {
+    const external = { ...DOMAIN, mode: "external" };
+    const { t, entries, recorded, done } = run(
+      [app("dice", { ownAddress: "dice.cloud.example.com" })],
+      external,
+      async () => {
+        throw new Error("queryCname ETIMEOUT dice.cloud.example.com");
+      },
+    );
+    entries.set("app:dice", "dice.cloud.example.com");
+    await expect(done).rejects.toMatchObject({
+      code: "INSTALL_FAILED",
+      message: expect.stringContaining("dice keeps its address"),
+    });
+    expect(Object.fromEntries(entries)).toEqual({ "app:dice": "dice.cloud.example.com" });
+    expect(recorded).toEqual({});
+    expect(t.progress()).toContain("Install complete.");
   });
 });
