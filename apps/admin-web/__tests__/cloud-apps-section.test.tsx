@@ -826,7 +826,15 @@ describe("an app's own address (STA-95)", () => {
     it("offers no move to an own address on the card", async () => {
       cloudConfig.extra = ON_DOMAIN;
       await renderWith(
-        [{ appId: "blog", webApp: true, mobileApp: false, ownAddress: null, manifest: BLOG.manifest }],
+        [
+          {
+            appId: "blog",
+            webApp: true,
+            mobileApp: false,
+            ownAddress: null,
+            manifest: BLOG.manifest,
+          },
+        ],
         [BLOG],
       );
       await within(await tile("Blog")).findByRole("link", { name: "Public site ↗" });
