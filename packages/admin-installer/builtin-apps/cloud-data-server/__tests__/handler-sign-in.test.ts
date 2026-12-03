@@ -409,6 +409,28 @@ describe("on an app's own address", () => {
     expect(handoffs.size).toBe(0);
   });
 
+  it("signs in on an own cloudfront.net name, handing off from the main host to that name (ACCESS-236)", async () => {
+    const OWN_CF = { appId: "photos", host: "d222photos.cloudfront.net" };
+    const start = await on(OWN_CF, () =>
+      get("/auth/start", { app: "photos", return: "/apps/photos/album/1" }),
+    );
+    const authorize = new URL(start.headers.Location!);
+    expect(authorize.searchParams.get("redirect_uri")).toBe(`${MAIN}/auth/callback`);
+    const callback = await get("/auth/callback", {
+      code: "the-code",
+      state: authorize.searchParams.get("state")!,
+    });
+    const complete = new URL(callback.headers.Location!);
+    expect(complete.origin).toBe("https://d222photos.cloudfront.net");
+    expect(complete.pathname).toBe("/auth/complete");
+    const res = await on(OWN_CF, () =>
+      get("/auth/complete", { code: complete.searchParams.get("code")! }, jar(start)),
+    );
+    expect(res.statusCode).toBe(302);
+    expect(res.headers.Location).toBe("/apps/photos/album/1");
+    expect(res.cookies!.some((c) => c.startsWith("__Host-sk_token="))).toBe(true);
+  });
+
   it("works once: a second use of the code signs nothing in", async () => {
     const { callback, nonceCookie } = await signInToCallback();
     const code = new URL(callback.headers.Location!).searchParams.get("code")!;
@@ -703,10 +725,58 @@ describe("ownAddressOfRequest", () => {
     ).toEqual({ appId: "photos", host: "photos.example.com" });
   });
 
+  it("reads the app of an own cloudfront.net name from the edge's own-app header", async () => {
+    const { ownAddressOfRequest } = await import("../src/api-handler.js");
+    const own = {
+      ...viaEdge,
+      "x-starkeep-viewer-host": "d222photos.cloudfront.net",
+      "x-starkeep-host-mode": "own",
+    };
+    for (const domain of ["d000main.cloudfront.net", "example.com"]) {
+      expect(ownAddressOfRequest({ ...own, "x-starkeep-own-app": "photos" }, { domain })).toEqual(
+        { appId: "photos", host: "d222photos.cloudfront.net" },
+      );
+    }
+    expect(ownAddressOfRequest(own, cfg)).toBe("unknown");
+    for (const appId of ["", "-x", "a.b", "Photos"]) {
+      expect(ownAddressOfRequest({ ...own, "x-starkeep-own-app": appId }, cfg), appId).toBe(
+        "unknown",
+      );
+    }
+  });
+
+  it("ignores the own-app header without the origin secret or the edge's own mark", async () => {
+    const { ownAddressOfRequest } = await import("../src/api-handler.js");
+    const forged = {
+      "x-starkeep-viewer-host": "d222photos.cloudfront.net",
+      "x-starkeep-own-app": "photos",
+    };
+    expect(ownAddressOfRequest({ ...forged, "x-starkeep-host-mode": "own" }, cfg)).toBeNull();
+    expect(
+      ownAddressOfRequest({ ...forged, ...viaEdge, "x-starkeep-host-mode": "shared" }, cfg),
+    ).toBeNull();
+  });
+
+  it("refuses an own-app header that disagrees with a host under the domain", async () => {
+    const { ownAddressOfRequest } = await import("../src/api-handler.js");
+    expect(
+      ownAddressOfRequest(
+        {
+          ...viaEdge,
+          "x-starkeep-viewer-host": "photos.example.com",
+          "x-starkeep-host-mode": "own",
+          "x-starkeep-own-app": "probe",
+        },
+        cfg,
+      ),
+    ).toBe("unknown");
+  });
+
   it("is unknown for a host the domain does not explain", async () => {
     const { ownAddressOfRequest } = await import("../src/api-handler.js");
     for (const host of [
       "photos.other.com",
+      "d222photos.cloudfront.net",
       "a.b.example.com",
       "example.com",
       "-x.example.com",

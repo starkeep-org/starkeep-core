@@ -1622,15 +1622,33 @@ export function viewerBaseUrl(
 }
 
 /**
+ * The header the edge sets to the app whose own address a request came
+ * through (STA-95 PR 6). MUST match OWN_APP_HEADER in admin-installer's
+ * edge-functions.ts.
+ */
+const OWN_APP_HEADER = "x-starkeep-own-app";
+
+/** One DNS label, as the manifest requires of an app id. */
+const APP_ID_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
+
+/** An app's own cloudfront.net distribution, which carries no app id in its name. */
+const OWN_DISTRIBUTION_HOST = /^d[a-z0-9]+\.cloudfront\.net$/;
+
+/**
  * The app's own address a request arrived on, null on a main address, and
- * `"unknown"` when the edge marked an own address that the signing config's
- * domain does not explain, as before an update writes the custom domain.
+ * `"unknown"` when the edge marked an own address that neither the signing
+ * config's domain nor the edge's own-app header explains, as before an update
+ * writes the custom domain.
  *
- * The edge sets the host-mode and viewer-host headers on every request it
- * forwards, so a browser cannot forge them. A direct caller of the gateway
- * can, so the headers count only beside CloudFront's origin secret: without
- * it, a request is on a main address, and a forged own address cannot draw a
- * sign-in handoff for an app the caller names.
+ * An own address under the domain names its app in its first label, and an
+ * own-app header that disagrees refuses the request. An app's own
+ * cloudfront.net distribution names no app, so the own-app header names it.
+ *
+ * The edge sets the host-mode, viewer-host and own-app headers on every
+ * request it forwards, so a browser cannot forge them. A direct caller of the
+ * gateway can, so the headers count only beside CloudFront's origin secret:
+ * without it, a request is on a main address, and a forged own address cannot
+ * draw a sign-in handoff for an app the caller names.
  */
 export function ownAddressOfRequest(
   headers: Record<string, string | undefined>,
@@ -1639,12 +1657,17 @@ export function ownAddressOfRequest(
   if (!cameThroughCloudFront(headers)) return null;
   if (hostModeOf(headers[HOST_MODE_HEADER]) !== "own") return null;
   const host = headers[VIEWER_HOST_HEADER]?.toLowerCase() ?? "";
+  const named = headers[OWN_APP_HEADER];
   const suffix = `.${cfg.domain.toLowerCase()}`;
-  if (!host.endsWith(suffix)) return "unknown";
-  const appId = host.slice(0, -suffix.length);
-  // One DNS label, as the manifest requires of an app id.
-  if (!/^(?!-)[a-z0-9-]{1,63}(?<!-)$/.test(appId)) return "unknown";
-  return { appId, host };
+  if (host.endsWith(suffix)) {
+    const appId = host.slice(0, -suffix.length);
+    if (!APP_ID_LABEL.test(appId) || (named !== undefined && named !== appId)) return "unknown";
+    return { appId, host };
+  }
+  if (OWN_DISTRIBUTION_HOST.test(host) && named !== undefined && APP_ID_LABEL.test(named)) {
+    return { appId: named, host };
+  }
+  return "unknown";
 }
 
 let cloudFrontConfigCache: { config: CloudFrontSigningConfig; fetchedAt: number } | null = null;
