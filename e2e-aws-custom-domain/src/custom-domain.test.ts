@@ -129,6 +129,12 @@ async function longestZoneFor(domain: string): Promise<ZoneRef | null> {
  * Each request can land on another edge server, and each server reads the
  * own-address store on its own clock, so one good answer says little about
  * the next request.
+ *
+ * Every attempt opens a new connection. Node's fetch keeps one connection
+ * open and sends the next request on it, and one connection reaches one edge
+ * server, so a streak on it proves only that server current. APP-LIFE-292's
+ * check failed that way: ten forwards in a row on one connection, then a
+ * request on another connection met a server that still held the old entry.
  */
 async function fetchEventually(
   url: string,
@@ -139,15 +145,19 @@ async function fetchEventually(
 ): Promise<Response> {
   let last: unknown;
   let streak = 0;
+  const headers = new Headers(init?.headers);
+  headers.set("connection", "close");
   for (let i = 0; i < attempts * consecutive; i++) {
     try {
-      const res = await fetch(url, init);
+      const res = await fetch(url, { ...init, headers });
       if (ok(res)) {
         if (++streak >= consecutive) return res;
         await new Promise((r) => setTimeout(r, 1_000));
         continue;
       }
-      last = new Error(`${res.status} from ${url}`);
+      last = new Error(
+        `${res.status} from ${url} at edge ${res.headers.get("x-amz-cf-pop") ?? "unknown"}`,
+      );
     } catch (err) {
       last = err;
     }
@@ -952,10 +962,23 @@ const EDGE_STEADY = 10;
           60,
           EDGE_STEADY,
         );
-        // Anything but a navigation to the app's pages finds nothing there.
-        const data = await browserFetch(`https://${own()}${gated}`, {
-          cookie: `__Host-sk_token=${idToken}`,
-        });
+        // Anything but a navigation to the app's pages finds nothing there. An
+        // edge server that still reads the old entry passes the request to the
+        // app, whose gate answers 401 without the session cookie, so the check
+        // waits for every server it reaches to read the new one.
+        const data = await fetchEventually(
+          `https://${own()}${gated}`,
+          {
+            headers: {
+              cookie: `__Host-sk_token=${idToken}`,
+              "sec-fetch-site": "same-origin",
+              "sec-fetch-dest": "empty",
+            },
+          },
+          (r) => r.status === 404,
+          60,
+          EDGE_STEADY,
+        );
         expect(data.status).toBe(404);
         // The main address stops forwarding once every edge location reads
         // the deleted entry.
