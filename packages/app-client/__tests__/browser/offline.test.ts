@@ -431,6 +431,26 @@ describe("the offline copy", () => {
     ]);
   });
 
+  it("has a visible follower tell the leader so every round, so a hidden leader keeps syncing (SYNC-068)", async () => {
+    // The leader runs rounds only while it heard of a visible tab within a
+    // round. A tab opened in front of the leader's tab fires no visibility
+    // change, so only a repeated message keeps the leader's rounds going.
+    const leader = await client({ roundEveryMs: 400 });
+    await until(() => leader.status === "offline-ready");
+    const follower = await client({ roundEveryMs: 400 });
+    await until(() => follower.status === "offline-ready");
+    const tabs = new BroadcastChannel("starkeep-offline:dice:user-1");
+    let heard = 0;
+    tabs.onmessage = (event: MessageEvent<{ kind?: string }>) => {
+      if (event.data.kind === "visible") heard++;
+    };
+    try {
+      await until(() => heard >= 2, 2_000);
+    } finally {
+      tabs.close();
+    }
+  });
+
   it("stays online-only for a member who is not signed in", async () => {
     await signedIn(false);
     const c = await client();
