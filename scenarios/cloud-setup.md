@@ -2014,7 +2014,7 @@ Scenario: [CLOUD-SETUP-103] A cloud operator sees an active external domain's CN
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-SETUP-104] A member signs in, stays signed in, and signs out on both the custom domain and the cloudfront.net address
+Scenario: [CLOUD-SETUP-104] A member signs in, stays signed in, and signs out of an app on the shared address on both the custom domain and the cloudfront.net address
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/signed-out-redirect.test.ts › "the viewer's host > reaches the sign-in routes, which return before any app-surface check"
   # Test: packages/admin-installer/__tests__/signed-out-redirect.test.ts › "the viewer's host > reaches an app page and the reserved data plane"
@@ -2023,8 +2023,7 @@ Scenario: [CLOUD-SETUP-104] A member signs in, stays signed in, and signs out on
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > sessions on both hosts, in a real browser > signs in, refreshes and signs out on the custom domain"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > sessions on both hosts, in a real browser > signs in, refreshes and signs out on the cloudfront.net name"
   # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
-  # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "signs in, refreshes and signs out on the custom domain" and "signs in, refreshes and signs out on the cloudfront.net name" (tier-3 AWS, cloud, real browser) assert every clause, but nobody has run the suite to confirm it passes.
-  # Note: Sessions stay per host: a member who moves from one host to the other signs in once more. Generic cloud-app sign-in belongs to users-and-access.md. CLOUD-SETUP-144 states the refusal of a refresh from another site.
+  # Note: Sessions stay per host: a member who moves from one host to the other signs in once more. Generic cloud-app sign-in belongs to users-and-access.md. CLOUD-SETUP-144 states the refusal of a refresh from another site. ACCESS-246 in users-and-access.md covers an app on its own address, whose pages the cloudfront.net address forwards there.
   Given the member's deployment answers on the custom domain "photos.example.com" and on its cloudfront.net address
   And a cloud app answers on the shared address
   When the member opens the app on the custom domain, or on the cloudfront.net address
@@ -2079,25 +2078,25 @@ Scenario: [CLOUD-SETUP-106] An app developer gets signed file links on the custo
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-SETUP-107] A cloud operator sets up, changes, or removes a custom domain without breaking the cloudfront.net address
+Scenario: [CLOUD-SETUP-107] A cloud operator sets up, changes, or removes a custom domain without breaking the cloudfront.net address of an app on the shared address
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › "Route53 mode > makes the custom domain canonical and keeps exporting the cloudfront.net name"
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "signingHosts > lists the cloudfront.net name once when no domain is attached"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > sessions on both hosts, in a real browser > signs in, refreshes and signs out on the cloudfront.net name"
   # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
-  # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "signs in, refreshes and signs out on the cloudfront.net name" (tier-3 AWS, cloud) covers one point in time, and nobody has run the suite to confirm it passes.
-  # Note: CLOUD-SETUP-145 states what a member sees.
-  Given links and sign-in sessions for apps on the shared address exist on the cloud's cloudfront.net address
+  # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "signs in, refreshes and signs out on the cloudfront.net name" (tier-3 AWS, cloud) covers one point in time, not the whole change.
+  # Note: CLOUD-SETUP-145 states what a member sees. An app that moves to its own address with the change gets forwarded from the cloudfront.net address instead (APP-LIFE-295, ACCESS-246).
+  Given links and sign-in sessions for an app that stays on the shared address exist on the cloud's cloudfront.net address
   When the cloud operator sets up, changes, or removes a custom domain
   Then sign-in and links on the cloudfront.net address keep working throughout, with no redirect
 ```
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-SETUP-145] A member keeps using links and sign-in on the cloudfront.net address while the custom domain changes
+Scenario: [CLOUD-SETUP-145] A member keeps using an app's links and sign-in on the cloudfront.net address while the custom domain changes, when the app stays on the shared address
   # Intent: confirmed
-  # Note: Split from CLOUD-SETUP-107 in the point-of-view pass. ACCESS-246 in users-and-access.md covers an app on its own address, whose pages the cloudfront.net address forwards there.
-  Given the member holds links and a sign-in for an app on the shared address, on the cloud's cloudfront.net address
+  # Note: Split from CLOUD-SETUP-107 in the point-of-view pass. ACCESS-246 in users-and-access.md covers an app on its own address, whose pages the cloudfront.net address forwards there. An app that moves to its own address with the change follows ACCESS-246 from then on (APP-LIFE-295).
+  Given the member holds links and a sign-in for an app that stays on the shared address, on the cloud's cloudfront.net address
   And the cloud's custom domain gets set up, changed, or removed
   When the member opens one of those links, or signs in on the cloudfront.net address, before, during, or after the change
   Then the link opens and the sign-in works on the cloudfront.net address, with no redirect
