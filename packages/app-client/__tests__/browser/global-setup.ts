@@ -38,7 +38,41 @@ export default async function setup() {
   let holdMs = 0;
   // Chosen by vitest.browser.config.ts, whose dev server proxies to it.
   const port = Number(process.env.STARKEEP_BROWSER_CLOUD_PORT);
+  /**
+   * Every exchange and key registration the stand-in saw, with its answer, so
+   * a failed test can print what the cloud did (follow-up 18). The fake
+   * cloud's own log holds only the exchanges it served.
+   */
+  const seen: Array<{
+    at: number;
+    path: string;
+    channel: string | null;
+    keyId: string | null;
+    answer: number | "dropped" | "open";
+  }> = [];
+  function record(req: IncomingMessage, res: ServerResponse): void {
+    const path = (req.url ?? "").split("?")[0]!;
+    if (!path.endsWith("/sync/exchange") && !path.endsWith("/browser-key")) return;
+    const header = (name: string) => {
+      const value = req.headers[name];
+      return typeof value === "string" ? value : null;
+    };
+    const entry: (typeof seen)[number] = {
+      at: Date.now(),
+      path,
+      channel: header("x-starkeep-sync-channel"),
+      keyId: header("x-starkeep-browser-key-id"),
+      answer: "open",
+    };
+    seen.push(entry);
+    if (seen.length > 1_000) seen.splice(0, seen.length - 1_000);
+    res.on("finish", () => (entry.answer = res.statusCode));
+    res.on("close", () => {
+      if (!res.writableFinished) entry.answer = "dropped";
+    });
+  }
   server = createServer((req, res) => {
+    record(req, res);
     if (holdMs > 0 && (req.url ?? "").split("?")[0]!.endsWith("/sync/exchange")) {
       // A page that gave up on the exchange closed the connection. Forwarding
       // its unread body would leave the fake cloud waiting for the body's end
@@ -156,7 +190,7 @@ export default async function setup() {
       return;
     }
     if (url.pathname === "/__stand-in-cloud/exchanges") {
-      return json(200, { exchanges: cloud.exchangeLog });
+      return json(200, { exchanges: cloud.exchangeLog, seen });
     }
     if (url.pathname === "/apps/dice/api/session") {
       if (!signedIn) return json(200, { signedIn: false });

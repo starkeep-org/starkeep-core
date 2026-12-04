@@ -11,6 +11,36 @@ import { DICE_DECLARATION, DICE_INSTALLED_ACCESS } from "./fixture.js";
 const workerUrl = new URL("../../src/browser/worker.ts", import.meta.url);
 const open: OfflineData[] = [];
 
+/**
+ * What each client and worker did during the current test, which a failed
+ * test prints beside the stand-in cloud's log (follow-up 18): the commands
+ * each worker got, its answers to opens, rounds and sign-outs, and each
+ * client's status and pending count.
+ */
+let diary: Array<{ ms: number; who: string; what: unknown }> = [];
+let testStart = Date.now();
+const note = (who: string, what: unknown) => diary.push({ ms: Date.now() - testStart, who, what });
+let workers = 0;
+
+class DiaryWorker extends Worker {
+  constructor(url: string | URL, options?: WorkerOptions) {
+    super(url, options);
+    const who = `worker ${++workers} (${String(url).split("/").pop()})`;
+    this.addEventListener("message", (event: MessageEvent<{ type?: string }>) => {
+      const type = event.data?.type;
+      if (type === "opened" || type === "failed" || type === "synced" || type === "wiped") {
+        note(who, event.data);
+      }
+    });
+    const post = this.postMessage.bind(this);
+    this.postMessage = ((message: { type?: string }) => {
+      if (message?.type !== "request") note(who, `asked: ${message?.type}`);
+      post(message);
+    }) as Worker["postMessage"];
+  }
+}
+globalThis.Worker = DiaryWorker;
+
 async function client(
   over: {
     accessRefreshMs?: number;
@@ -27,6 +57,9 @@ async function client(
     workerUrl,
     ...over,
   });
+  const who = `client ${open.length + 1}`;
+  note(who, { status: c.status });
+  c.onChange(() => note(who, { status: c.status, pending: c.pendingChanges() }));
   open.push(c);
   return c;
 }
@@ -82,8 +115,31 @@ async function member(userId: string): Promise<void> {
   await fetch("/__stand-in-cloud/member", { method: "POST", body: JSON.stringify({ userId }) });
 }
 
-beforeEach(() => {
+beforeEach((context) => {
   run = crypto.randomUUID().slice(0, 8);
+  diary = [];
+  testStart = Date.now();
+  const start = testStart;
+  // Runs after the afterEach hooks, so the diary also shows the clean-up.
+  context.onTestFailed(async () => {
+    const res = await fetch("/__stand-in-cloud/exchanges").catch(() => null);
+    const cloud = (await res?.json().catch(() => null)) as {
+      exchanges?: Array<{ at: number }>;
+      seen?: Array<{ at: number }>;
+    } | null;
+    const since = <T extends { at: number }>(list: T[] = []) =>
+      list.filter((e) => e.at >= start).map((e) => ({ ...e, at: e.at - start }));
+    const lines = (title: string, list: unknown[]) =>
+      [title, ...list.map((entry) => `  ${JSON.stringify(entry)}`)].join("\n");
+    console.error(
+      [
+        `Diagnostics for "${context.task.name}", in ms since the test started:`,
+        lines("Clients and workers:", diary),
+        lines("Stand-in cloud, exchanges and key registrations:", since(cloud?.seen)),
+        lines("Fake cloud, exchanges served:", since(cloud?.exchanges)),
+      ].join("\n"),
+    );
+  });
 });
 
 /** What the session probe answers as the app's installed access; null for none. */
@@ -105,6 +161,7 @@ async function holdExchanges(ms: number): Promise<void> {
 }
 
 afterEach(async () => {
+  note("test", "ended; clean-up starts");
   await holdExchanges(0);
   await refuseLabels(false);
   await installedAccess(DICE_INSTALLED_ACCESS);
