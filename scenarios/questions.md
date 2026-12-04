@@ -4,29 +4,29 @@ Questions about intended behaviour that the developer-operator has not yet decid
 
 ## Open
 
-### Q1. Should the example app report a refused session refresh as a failure?
+### Q1. What should a member see when a session refresh is refused?
 
 Scenarios: [APP-DEV-128] in [app-development.md](app-development.md)
 
-Recommendation: Report "Refresh session failed: <reason>" and show "signed out".
+Recommendation: The status line reports the failure, and the Connection table reads "signed out".
 
-### Q2. Should "Load sample data" leave alone a sample collection the member deleted?
+### Q2. Should "Load sample data" bring back a sample collection the member deleted?
 
 Scenarios: [APP-DEV-045] in [app-development.md](app-development.md)
 
-Recommendation: Keep the deletion; the status line counts the collections the load wrote.
+Recommendation: The load restores the whole sample set, deleted collections included.
 
-### Q3. Should "Notes per day" count each note on the local day it was saved, across a daylight-saving change?
+### Q3. On which day should "Notes per day" count a note saved before a daylight-saving change?
 
 Scenarios: [APP-DEV-129] in [app-development.md](app-development.md)
 
-Recommendation: Count each note by its own date's offset, from the browser's time zone name.
+Recommendation: Each note counts on the local day it was saved.
 
-### Q4. Should a member who runs a job that is off read the platform's refusal code, "Run digest failed: not-enabled"?
+### Q4. What should a member read after clicking "Run digest now" while the digest job is off?
 
 Scenarios: [APP-DEV-090] in [app-development.md](app-development.md)
 
-Recommendation: Keep "Run digest failed: not-enabled".
+Recommendation: Say that the digest is off and how to turn it on.
 
 ### Q5. What should a second digest run on the same day produce?
 
@@ -38,19 +38,19 @@ Recommendation: A second run on one day replaces that day's digest.
 
 Scenarios: [APP-DEV-110] in [app-development.md](app-development.md)
 
-Recommendation: Retry for seven days, then flag the file and say it has no bytes to read.
+Recommendation: Try for seven days, then flag the file and say it has no bytes to read.
 
-### Q7. Should the dashboard show "Offline" when the cloud answers its check with "503 Service Unavailable"?
+### Q7. What should the dashboard's cloud card show when the cloud is too busy to answer its check?
 
 Scenarios: [CLOUD-RUN-070] in [cloud-runtime.md](cloud-runtime.md)
 
 Recommendation: Show "Busy" for a 503, and keep "Offline" for no answer.
 
-### Q8. Should the dashboard's cloud card show "Running" while the cloud's database refuses every connection?
+### Q8. What should the dashboard's cloud card show while the cloud's database refuses every connection?
 
 Scenarios: [CLOUD-RUN-003] in [cloud-runtime.md](cloud-runtime.md)
 
-Recommendation: The check queries the database, and the card shows "Database unreachable" when it fails.
+Recommendation: The card shows "Database unreachable".
 
 ### Q9. Should the Costs table always list Lambda, S3 and Aurora DSQL, even at $0.00?
 
@@ -64,41 +64,41 @@ Scenarios: [CLOUD-RUN-009] in [cloud-runtime.md](cloud-runtime.md)
 
 Recommendation: Hide other services whose cost rounds to $0.00.
 
-### Q11. Should the cloud data server's function run with no reserved concurrency?
+### Q11. Should a cloud operator find a cap on how many copies of the data server run at once?
 
 Scenarios: [CLOUD-RUN-019] in [cloud-runtime.md](cloud-runtime.md)
 
-Recommendation: Keep no reserved concurrency; the gateway's rate limit caps a flood.
+Recommendation: No cap on the data server; the gateway's rate limit bounds a flood.
 
-### Q12. Should an app's first data request after its cloud install wait for the database, instead of the install waiting?
+### Q12. Right after an app's cloud install, should the app's first data request wait, or the install?
 
 Scenarios: [CLOUD-RUN-024] in [cloud-runtime.md](cloud-runtime.md)
 
-Recommendation: Keep the data server's retries for a new app's first request.
+Recommendation: The first request waits up to about twelve seconds with no error.
 
-### Q13. Should a row request that fails inside the cloud get a server error instead of a 400?
+### Q13. What should an app receive when its row request fails inside the cloud?
 
 Scenarios: [CLOUD-RUN-027] in [cloud-runtime.md](cloud-runtime.md)
 
-Recommendation: Internal failures get a logged 500; only wrong requests get a 400.
+Recommendation: Internal failures get a server error; only wrong requests get a 400.
 
-### Q14. Should the data server's "Handler error:" log line name the request's method, path and calling app?
+### Q14. What should the data server's "Handler error:" log line tell a cloud operator?
 
 Scenarios: [CLOUD-RUN-069] in [cloud-runtime.md](cloud-runtime.md)
 
-Recommendation: The "Handler error:" line names the method, the path and the calling app.
+Recommendation: The line names the method, the path and the calling app.
 
-### Q15. Is a log line enough when the cloud's signing parameter is damaged?
+### Q15. Where should a cloud operator learn that the cloud's signing parameter is damaged?
 
 Scenarios: [CLOUD-RUN-065] in [cloud-runtime.md](cloud-runtime.md)
 
-Recommendation: Keep the failure with the log line; a redeploy repairs the parameter.
+Recommendation: The log names the damage; a redeploy repairs it.
 
-### Q16. Should the cloud test suites refuse to start without a region, and suggest one that no live deployment uses?
+### Q16. Should a cloud test suite refuse to start without a region, and suggest one that no live deployment uses?
 
 Scenarios: [CLOUD-SETUP-136] in [cloud-setup.md](cloud-setup.md)
 
-Recommendation: Keep the guard; the suites need a region and suggest an unused one.
+Recommendation: The suites refuse to start without a region, and suggest a free one.
 
 ### Q17. Should a cloud test suite pointed at a live deployment's region warn and continue, or refuse?
 
@@ -110,123 +110,123 @@ Recommendation: Warn and continue.
 
 Scenarios: [CLOUD-SETUP-138] in [cloud-setup.md](cloud-setup.md)
 
-Recommendation: Keep the rule: a dedicated, delegated test zone and no name outside the run's own.
+Recommendation: A dedicated, delegated test zone, and no name outside the run's own.
 
-### Q19. Should `scripts/setup-e2e-dns-zone.sh` refuse a name delegated elsewhere, and refuse to delete a zone that still holds records?
+### Q19. Should the test-zone script refuse a name delegated elsewhere, and refuse to delete a zone that still holds records?
 
 Scenarios: [CLOUD-SETUP-139] in [cloud-setup.md](cloud-setup.md)
 
-Recommendation: Keep both refusals.
+Recommendation: Refuse both.
 
-### Q20. Should Drive's sharing switch look unchecked before the cloud operator signs in?
+### Q20. What should Drive's sharing switch show before the cloud operator signs in with cloud operator rights?
 
 Scenarios: [DRIVE-076] in [drive.md](drive.md)
 
 Recommendation: Show the switch's state as unknown until the sign-in.
 
-### Q21. Should Drive's card on a joined computer say where the sharing switch can be changed?
+### Q21. What should Drive's card tell a local operator on a joined computer about the sharing switch?
 
 Scenarios: [DRIVE-011] in [drive.md](drive.md)
 
 Recommendation: Say that only the computer that deployed the cloud can change the switch.
 
-### Q22. Should Drive say that the data server is not running, and name admin-web's Data Server card, instead of showing the fetch error?
+### Q22. What should Drive tell a member whose data server is stopped or has never run?
 
 Scenarios: [DRIVE-021] in [drive.md](drive.md)
 
 Recommendation: Say that the data server is not running, and name the Data Server card.
 
-### Q23. Should Drive show no cloud warning to a member who uses no cloud?
+### Q23. Should Drive warn about a cloud on a computer that uses none?
 
 Scenarios: [DRIVE-029] in [drive.md](drive.md)
 
 Recommendation: No cloud warning without a cloud.
 
-### Q24. Should Drive mark each file's cloud state as unknown while the cloud cannot be reached?
+### Q24. What should Drive show for each file's cloud state while the cloud cannot be reached?
 
 Scenarios: [DRIVE-030] in [drive.md](drive.md)
 
-Recommendation: Show the cloud state as unknown while the cloud is unreachable.
+Recommendation: Show the cloud state as unknown.
 
-### Q25. How should Drive treat a "Cloud only" file's name?
+### Q25. What should a member see on the name of a "Cloud only" file in Drive?
 
 Scenarios: [DRIVE-035] in [drive.md](drive.md)
 
-Recommendation: Explain on hover that the file has not reached this computer.
+Recommendation: The name opens the file from the cloud.
 
-### Q26. Should Drive download HTML and SVG files instead of opening them?
+### Q26. What should happen when a member opens an HTML or SVG file from Drive?
 
 Scenarios: [DRIVE-036] in [drive.md](drive.md)
 
 Recommendation: Download HTML and SVG files.
 
-### Q27. Should a member whose file's bytes cannot be fetched read why in plain words?
+### Q27. What should a member read when a file's bytes cannot be fetched?
 
 Scenarios: [DRIVE-037] in [drive.md](drive.md)
 
-Recommendation: Explain in plain words that the bytes are neither here nor fetchable.
+Recommendation: Explain in plain words that the bytes are neither here nor in the cloud.
 
-### Q28. What should Drive do when a restore is refused because another app restored the file first?
+### Q28. What should Drive do when a member restores a file that another app restored a moment earlier?
 
 Scenarios: [DRIVE-044] in [drive.md](drive.md)
 
-Recommendation: Treat an already-live file as restored and refresh the Trash.
+Recommendation: Treat the file as restored and refresh the Trash.
 
-### Q29. Should Drive's Links view say that public links need a cloud, on a computer without one?
+### Q29. What should Drive's Links view say on a computer without a cloud?
 
 Scenarios: [DRIVE-075] in [drive.md](drive.md)
 
 Recommendation: Say that public links need a cloud and this computer has none.
 
-### Q30. When sharing is turned off under an open Links view, should Drive say what to do and stop offering link changes?
+### Q30. What should Drive's Links view do when sharing was turned off while it was open?
 
 Scenarios: [DRIVE-074] in [drive.md](drive.md)
 
-Recommendation: Point to "Enable sharing" in admin-web and remove the link controls.
+Recommendation: Point to "Enable sharing" in admin-web, and remove the link controls.
 
-### Q31. Should a photo that no device has judged against the quality threshold need a network connection to view?
+### Q31. Should a member need a network connection to view a photo that no device has yet judged against the library's quality threshold?
 
 Scenarios: [RESIDENCY-142] in [residency-and-stand-ins.md](residency-and-stand-ins.md)
 
-Recommendation: Keep the photo network-only until a device judges it.
+Recommendation: The photo needs a network connection until a device judges it.
 
-### Q32. Should the scenarios keep stating what the platform's "keep out of the cloud" mark does, while no app can set it?
+### Q32. Should a photo carrying the platform's "keep out of the cloud" mark stay openable on its computer while the member's other devices cannot open its file?
 
 Scenarios: [RESIDENCY-011] in [residency-and-stand-ins.md](residency-and-stand-ins.md)
 
-Recommendation: Keep the scenario as the contract of the enforced mark.
+Recommendation: Keep the scenario; it states the mark's promise.
 
-### Q33. Should the data servers refuse an empty file?
+### Q33. Should a member be able to create an empty file?
 
 Scenarios: [SHARED-206] in [shared-data.md](shared-data.md)
 
-Recommendation: Keep refusing empty files.
+Recommendation: Empty files are files like any other.
 
-### Q34. Should an app be unable to rename or reparent a record in place?
+### Q34. Should apps be able to rename or move a member's file?
 
 Scenarios: [SHARED-016] in [shared-data.md](shared-data.md)
 
-Recommendation: Keep the rule; a rename feature needs its own plan.
+Recommendation: Apps can rename and move files; file the feature.
 
 ### Q35. Should the cloud refuse a thaw while 100 thaws are already in flight?
 
 Scenarios: [SHARED-137] in [shared-data.md](shared-data.md)
 
-Recommendation: Keep the limit of 100 thaws in flight.
+Recommendation: Refuse past 100 thaws in flight.
 
 ### Q36. Should a public link show at most 2,000 photos, and say when the album holds more?
 
 Scenarios: [SHARED-159] in [shared-data.md](shared-data.md)
 
-Recommendation: Keep the 2,000-photo cap with its notice.
+Recommendation: Page through every photo.
 
-### Q37. Should all of a computer's changes wait while it runs a newer app version than the cloud?
+### Q37. While a computer runs a newer app version than the cloud, which of its changes should wait?
 
 Scenarios: [SYNC-040] in [sync.md](sync.md)
 
-Recommendation: Keep halting the computer's changes until the cloud's app updates.
+Recommendation: Only the new table's rows wait.
 
-### Q38. Should "Check sync integrity" count records rather than spans of days?
+### Q38. What number should "Check sync integrity" report when the cloud lost records?
 
 Scenarios: [SYNC-052] in [sync.md](sync.md)
 
@@ -236,79 +236,79 @@ Recommendation: Report the number of missing records.
 
 Scenarios: [SYNC-054] in [sync.md](sync.md)
 
-Recommendation: Say the check skipped the app because its versions differ.
+Recommendation: Say that the check skipped the app because its versions differ.
 
-### Q40. Should "Check sync integrity" show "sync not configured" in red on a computer without a cloud?
+### Q40. What should "Check sync integrity" say on a computer without a cloud?
 
 Scenarios: [SYNC-057] in [sync.md](sync.md)
 
 Recommendation: Say in plain colour that there is no cloud to check against.
 
-### Q41. Should a channel's error in "Check sync integrity" read in plain words?
+### Q41. What should "Check sync integrity" say for an app installed on this computer but not in the cloud?
 
 Scenarios: [SYNC-058] in [sync.md](sync.md)
 
 Recommendation: Say that the app is not installed in the cloud.
 
-### Q42. Should originals reach the cloud oldest first?
+### Q42. In which order should a computer's originals reach the cloud?
 
 Scenarios: [BYTES-004] in [uploads-and-file-bytes.md](uploads-and-file-bytes.md)
 
-Recommendation: Keep oldest first.
+Recommendation: Oldest first, by the 2026-08-12 plan.
 
-### Q43. Should a member learn that a photo's original is gone when the phone lost it before uploading?
+### Q43. What should a member see when the phone lost a photo's original before uploading it?
 
 Scenarios: [BYTES-011] in [uploads-and-file-bytes.md](uploads-and-file-bytes.md)
 
 Recommendation: Show that the original is not available anywhere.
 
-### Q44. Should a computer notice and repair a file the cloud's storage lost after the upload?
+### Q44. Should a computer put back a file the cloud's storage lost after the upload?
 
 Scenarios: [BYTES-013] in [uploads-and-file-bytes.md](uploads-and-file-bytes.md)
 
-Recommendation: Keep repair on an app's request; restate the scenario.
+Recommendation: The computer puts the file back on its own.
 
 ### Q45. Should a computer upload a video larger than 5 GB?
 
 Scenarios: [BYTES-017] in [uploads-and-file-bytes.md](uploads-and-file-bytes.md)
 
-Recommendation: Upload large files in parts.
+Recommendation: Upload videos larger than 5 GB.
 
-### Q46. Should the Storage page say that the cloud's copy of a video looks damaged?
+### Q46. What should the Storage page tell a local operator when the cloud's copy of a video does not match the computer's?
 
 Scenarios: [BYTES-022] in [uploads-and-file-bytes.md](uploads-and-file-bytes.md)
 
 Recommendation: Say that the cloud's copy looks damaged.
 
-### Q47. Should the cloud check at most 512 files per request before handing out stand-in links?
+### Q47. Should an app that asks about more than 512 files at once get unchecked links for the rest?
 
 Scenarios: [BYTES-027] in [uploads-and-file-bytes.md](uploads-and-file-bytes.md)
 
-Recommendation: Keep the cap of 512 checked files per request.
+Recommendation: Check 512 files per request, and hand out the rest unchecked.
 
-### Q48. What limit should a one-request upload have on a computer?
+### Q48. Should a one-request upload have the same size limit on a computer as in the cloud?
 
 Scenarios: [BYTES-037] in [uploads-and-file-bytes.md](uploads-and-file-bytes.md)
 
-Recommendation: One limit everywhere that the cloud can take, such as 4 MB.
+Recommendation: One limit everywhere.
 
-### Q49. Should the cloud's refusal of a too-large one-request upload name the limit?
+### Q49. What should an app read when its one-request upload is too large for the cloud?
 
 Scenarios: [BYTES-038] in [uploads-and-file-bytes.md](uploads-and-file-bytes.md)
 
-Recommendation: The route's limit sits below the function's, and the error names it.
+Recommendation: The error names the cloud's limit.
 
-### Q50. Should a computer check a private file's content hash, as the cloud does?
+### Q50. Should a computer refuse a private file whose bytes do not match the content hash, as the cloud does?
 
 Scenarios: [BYTES-041] in [uploads-and-file-bytes.md](uploads-and-file-bytes.md)
 
-Recommendation: Check the hash on the computer and refuse a mismatch.
+Recommendation: Refuse a mismatch, as the cloud does.
 
 ### Q51. Should a photo carrying the platform's "keep out of the cloud" mark never reach the cloud's storage?
 
 Scenarios: [BYTES-052] in [uploads-and-file-bytes.md](uploads-and-file-bytes.md)
 
-Recommendation: Keep the scenario as the contract of the enforced mark.
+Recommendation: Keep the scenario; it states the mark's promise.
 
 ## Answered
 
