@@ -1993,6 +1993,8 @@ Scenario: [ACCESS-241] An app developer registers a browser's key for the signed
   # Test: packages/app-client/__tests__/browser-keys.test.ts › "POST /api/session/browser-key > refuses a signed-out browser and forwards nothing"
   # Test: packages/app-client/__tests__/browser-keys.test.ts › "POST /api/session/browser-key > refuses a page on another origin"
   # Test: packages/app-client/__tests__/browser-keys.test.ts › "POST /api/session/browser-key > refuses a body without a key"
+  # Test: packages/app-client/__tests__/browser-key-signature.test.ts › "the browser key's exchange headers > sign the app's own channel as the cloud verifies it, with no channel header"
+  # Test: packages/app-client/__tests__/browser-key-signature.test.ts › "the browser key's exchange headers > sign Drive's channel as the cloud verifies it, and name the channel"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a browser registers an offline-copy key for probe and syncs both channels with it (STA-95)"
   # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. The tier-3 journey registers a key in a real browser and runs one exchange on each channel. No test syncs a browser's copy of the member's rows yet.
