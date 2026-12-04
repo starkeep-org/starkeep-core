@@ -454,8 +454,9 @@ describe("the offline copy", () => {
     }
   });
 
-  it("gives up on an exchange the cloud does not answer, and keeps the change for the next round", async () => {
-    const c = await client({ workerUrl: new URL("./slow-cloud-worker.ts", import.meta.url) });
+  /** A round whose exchange the cloud holds past the worker's half-second limit. */
+  async function exchangeTimesOut(workerUrl: URL): Promise<void> {
+    const c = await client({ workerUrl });
     await until(() => c.status === "offline-ready");
     expect(await c.sync()).toBe("complete");
     await insert(c, "held", 1);
@@ -468,6 +469,14 @@ describe("the offline copy", () => {
     await holdExchanges(0);
     expect(await c.sync()).toBe("complete");
     await until(() => c.pendingChanges() === 0);
+  }
+
+  it("gives up on an exchange the cloud does not answer, and keeps the change for the next round", async () => {
+    await exchangeTimesOut(new URL("./slow-cloud-worker.ts", import.meta.url));
+  });
+
+  it("reports an exchange the cloud does not answer as offline in an engine that rejects it with an error of its own", async () => {
+    await exchangeTimesOut(new URL("./slow-cloud-own-abort-error-worker.ts", import.meta.url));
   });
 
   it("answers a call the worker had not answered when the client closes, from the data proxy", async () => {
