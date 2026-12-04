@@ -962,7 +962,7 @@ Scenario: [CLOUD-RUN-079] An app developer gets a hashed build file from the edg
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "the build-file behaviors (CLOUD-RUN-079) > serve an own-address app's files on its own address"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "the build-file behaviors (CLOUD-RUN-079) > answer 404 for another app's files on an own address"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. No test checks the edge cache's `x-cache` header on an own address.
   Given a cloud operator installed an app developer's app on its own address, and its page names a script under "_immutable/"
   And the script was loaded once through the app's own address
