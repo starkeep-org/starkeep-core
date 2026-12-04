@@ -4277,6 +4277,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › GET /data/access > answers the calling app's installed grants and declared label keys (STA-95)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "24db525c",
+    "date": "2026-12-04"
+  },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › GET /data/label-keys > returns every app's declared keys, unfiltered by the caller's grants": {
     "status": "passing",
     "tier": "unit",
@@ -5033,6 +5039,30 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
+  "packages/app-client/__tests__/browser-handler.test.ts › the row API from the replica > writes, patches, reads and deletes rows with the data servers' answers": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "24db525c",
+    "date": "2026-12-04"
+  },
+  "packages/app-client/__tests__/browser-handler.test.ts › the shared-record routes from the replica > checks writes against the access it was last given, not an earlier one": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "24db525c",
+    "date": "2026-12-04"
+  },
+  "packages/app-client/__tests__/browser-handler.test.ts › the shared-record routes from the replica > keeps the last access it learned in the replica, for an open that learns none": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "24db525c",
+    "date": "2026-12-04"
+  },
+  "packages/app-client/__tests__/browser-keys.test.ts › GET /api/session?include=access > adds the app's installed grants and label keys, read under the member's token": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "24db525c",
+    "date": "2026-12-04"
+  },
   "packages/app-client/__tests__/browser-keys.test.ts › POST /api/session/browser-key > forwards the key with the signed-in member's token": {
     "status": "passing",
     "tier": "unit",
@@ -5055,6 +5085,12 @@
     "status": "passing",
     "tier": "unit",
     "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/app-client/__tests__/integration/browser-node-sync.test.ts › two browser nodes of one member > write offline, sync, and converge on one merged result": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "24db525c",
     "date": "2026-12-04"
   },
   "packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › console URL helpers > builds the create-stack URL with an optional stack name": {
