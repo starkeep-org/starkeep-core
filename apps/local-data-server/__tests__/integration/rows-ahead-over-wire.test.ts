@@ -50,7 +50,10 @@ async function cloudHasFileFor(id: string): Promise<boolean> {
 
 beforeAll(async () => {
   cloud = await startFakeCloud();
-  const config = { apiGatewayUrl: cloud.url, pullIntervalMs: 600_000, pushDebounceMs: 50 };
+  // No push of its own: a local write's nudge would ship the row before the
+  // test sets the upload failures, and the first "sync now" would ship nothing.
+  // Every exchange here is a "sync now" the test asks for.
+  const config = { apiGatewayUrl: cloud.url, pullIntervalMs: 600_000, pushDebounceMs: 600_000 };
   serverA = await startLocalDataServer({ config });
   serverB = await startLocalDataServer({ config });
   driveA = await builtinAppCreds(serverA, "starkeep-drive");
