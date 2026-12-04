@@ -563,10 +563,10 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "apps/admin-web/__tests__/public-shares-section.test.tsx › PublicSharesSection > says what each link shows, and marks a link that serves an original": {
+  "apps/admin-web/__tests__/public-shares-section.test.tsx › PublicSharesSection > lists each link with its app, owner and expiry, and says when it serves an original": {
     "status": "passing",
     "tier": "unit",
-    "commit": "f754629c",
+    "commit": "4df3f7d6",
     "date": "2026-12-03"
   },
   "apps/admin-web/__tests__/same-origin.test.ts › the cross-site guard > refuses another site's POST to a route that mints the admin's credentials": {
@@ -2777,12 +2777,6 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › a visitor of a public share > sees a video's poster frame and playable stand-in, never the video itself": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › a visitor of a public share > sees nothing through a label on a child record": {
     "status": "passing",
     "tier": "integration",
@@ -3087,6 +3081,12 @@
     "status": "passing",
     "tier": "unit",
     "commit": "f754629c",
+    "date": "2026-12-03"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts › signPublicFileCloudFrontUrl > admits a video's original to play only while nothing lighter can, and never for Drive": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "4df3f7d6",
     "date": "2026-12-03"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts › signPublicFileCloudFrontUrl > admits nothing for a label share, a child record or another record": {
