@@ -2614,7 +2614,7 @@ Scenario: [SHARED-153] A visitor plays a video's stand-in, and not the original,
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a public share > sees a video's poster frame and playable stand-in, and not the video itself"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > stops receiving the original once a playable stand-in is in the cloud"
-  # Result: not run yet
+  # Result: passing since 2026-12-03 (integration, 73c5b49e)
   Given a member's album holds a video whose playable stand-in is in the cloud
   When a visitor opens the album's public link
   Then the visitor sees the video's poster frame and can play its stand-in
@@ -2628,7 +2628,7 @@ Scenario: [SHARED-212] A visitor of a Photos link plays a video's original while
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > plays the original from an album, with its type pinned"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > plays the original from a Photos record link, on the page and directly"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts › "signPublicFileCloudFrontUrl > admits a video's original to play only while nothing lighter can, and never for Drive"
-  # Result: not run yet
+  # Result: passing since 2026-12-03 (integration, 73c5b49e)
   # Note: A video in a format that browsers do not play shows its poster frame only. An original can carry the place where the video was recorded.
   Given a member made a public link in Photos that shows a video
   And the cloud holds the video's poster frame and original, and no playable stand-in
@@ -2643,7 +2643,7 @@ Scenario: [SHARED-213] A visitor of a Photos link sees only the poster frame of 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > sees only the poster when it is archived, and starts no thaw"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > sees only the poster when it is restoring, and starts no thaw"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > sees only the poster while the original is still on a device"
-  # Result: not run yet
+  # Result: passing since 2026-12-03 (integration, 73c5b49e)
   Given a member made a public link in Photos that shows a video with no playable stand-in
   And the video's original is archived, or has not finished uploading
   When a visitor opens the link
