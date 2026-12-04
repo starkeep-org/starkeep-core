@@ -483,7 +483,7 @@ Scenario: [APP-DEV-138] An app developer whose manifest does not ask for an offl
 ```gherkin
 @local
 Scenario: [APP-DEV-139] An app developer's offline data client on a member's computer works through the computer's data server with no network
-  # Intent: unclear Q52
+  # Intent: confirmed
   # Result: no test yet
   Given an app developer's offline-ready app runs on a member's computer
   And the computer has no network connection
