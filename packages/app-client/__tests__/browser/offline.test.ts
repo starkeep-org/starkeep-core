@@ -602,6 +602,15 @@ describe("the shared-record routes from the copy", () => {
     open.splice(open.indexOf(other), 1);
   });
 
+  it("shows a record another device added within a round, with no call from the app (SYNC-068)", async () => {
+    const c = await client({ roundEveryMs: 500 });
+    await until(() => c.status === "offline-ready");
+    // The open's round is done, so only a later round can bring the record.
+    expect(await c.sync()).toBe("complete");
+    const recordId = await seeded();
+    await until(async () => (await c.fetch(`data/records/${recordId}`)).status === 200, 5_000);
+  });
+
   it("deletes a shared record offline and the cloud takes the delete", async () => {
     const recordId = await seeded();
     const c = await client();

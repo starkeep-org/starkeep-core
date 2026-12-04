@@ -71,6 +71,8 @@ export interface OpenOfflineDataOptions {
   memory?: boolean;
   /** Test seam: how often the leader asks the probe for the app's access again. */
   accessRefreshMs?: number;
+  /** Test seam: how often the leader runs a round while a tab is visible. */
+  roundEveryMs?: number;
   fetch?: typeof globalThis.fetch;
 }
 
@@ -222,6 +224,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   const waiting = new Map<number, (event: WorkerEvent) => void>();
   const relayed = new Map<string, (answer: OfflineAnswer | null) => void>();
   const signOuts = new Map<string, (result: { wiped: boolean; pending: number }) => void>();
+  const roundEveryMs = options.roundEveryMs ?? ROUND_EVERY_MS;
   let lastVisible = Date.now();
   let roundTimer: ReturnType<typeof setTimeout> | null = null;
   let tick: ReturnType<typeof setInterval> | null = null;
@@ -325,8 +328,8 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     void round();
     tick = setInterval(() => {
       if (visible()) lastVisible = Date.now();
-      if (Date.now() - lastVisible <= ROUND_EVERY_MS + 5_000) void round();
-    }, ROUND_EVERY_MS);
+      if (Date.now() - lastVisible <= roundEveryMs + 5_000) void round();
+    }, roundEveryMs);
   }
 
   async function localAnswer(request: OfflineRequest): Promise<OfflineAnswer | null> {
