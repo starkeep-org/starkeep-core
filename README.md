@@ -21,13 +21,76 @@ Starkeep gives you superpowers for building, deploying, and running your persona
 
 # Why Starkeep
 
-Building apps has never been easier, but there are still some big challenges that Starkeep aims to solve:
+Starkeep gives your apps superpowers out of the box, manages and runs all your apps on a single deployment, all while keeping running costs in the cloud to a minimum.
 
-1. It's a pain to implement common features again and again for every app - things like file handling, cloud sync, user accounts and auth, local vs cloud deployment, cross-app interoperability, etc.
-2. Managing and organizing your apps can quickly get out of hand, especially if you're deploying using various cloud services.
-3. Keeping costs under control is challenging if you're building or running data intensive apps like a Photos app or a media server.
+Building on Starkeep means you can put your effort into what makes your app special. Starkeep handles the other features that many apps have in common, so you don't have to.
 
-Starkeep is a foundation for your apps that solves all these problems, so you can focus on the interesting parts of your apps.
+## 1. Run your app everywhere
+
+- **Starkeep enables your app to run on your computer, your phone and the cloud.** One request handler serves the web app in both places, and the mobile app syncs through Starkeep's built-in sync backend.
+- **Starkeep hosts your web app, so you don't have to set up a server.** Starkeep serves your bundle with correct caching, uses a CDN in the cloud and optionally answers under your own domain.
+
+## 2. Sync and offline use
+
+- **Starkeep syncs your data everywhere automatically.** Files and app data move between computers, phones and the cloud, and Starkeep resolves conflicts.
+- **Starkeep makes your app work offline.** Your app reads and writes data locally. Web apps work offline and resume syncing when your network comes back.
+- **Starkeep finishes file transfers after interruptions.** Other devices never see a broken link to a file still uploading.
+
+## 3. Storing and reading data
+
+- **Starkeep keeps your files in a synced object store with a simple index for maximum portability.** There's no proprietary filesystem lock-in. You can add folders that already exist on your computer without moving or copying any files.
+- **Starkeep gives your app its own database and query language.** App tables stay private to your app, and one query language covers filters, joins, paging and counts across your tables, records and labels.
+- **Starkeep tracks deletions and keeps a trash.** Your app asks what was deleted since its last check, without a deletion log of its own.
+- **Starkeep extracts metadata from your files.** Capture time, camera, location and image dimensions arrive without file parsing in your app.
+
+## 4. Identity and access
+
+- **Starkeep handles sign in, so your app never handles passwords or auth.** A hosted login page and ready-made session routes replace login code.
+- **Starkeep confines each app to the data it declares.** Both surfaces enforce your manifest's grants the same way, so a wrong grant fails in development.
+- **Starkeep keeps credentials out of your app's code.** A signing proxy signs your browser code's requests, and your mobile app signs with an attested key.
+- **Starkeep keeps each person's data separate.** One Starkeep cloud can serve a household, and your app doesn't need multi-user code.
+- **Starkeep lets AI assistants and scripts use your app with your permission.** You grant an MCP client or script read or read-write access, and Starkeep handles consent and revocation.
+
+## 5. Working across apps
+
+- **Starkeep lets your app use files from other apps.** Your app sees files of the types it declares, whichever app wrote them, so it starts with your existing data. The files outlive every app.
+- **Starkeep lets apps label each other's files.** Your app can label any record it can see and query records by other apps' labels.
+- **Starkeep lets apps reuse each other's derived files.** Thumbnails and other stand-ins link to their sources under shared standards, so one app's stand-ins serve every app.
+- **Starkeep shows all your files in Drive.** Your app doesn't need its own file browser.
+
+## 6. Installing and managing apps
+
+- **Starkeep provisions everything your app needs from its manifest.** You add your app's folder, and Starkeep creates its storage, tables, compute, routes and permissions. You don't need to write infrastructure code.
+- **Starkeep makes installs safe.** Starkeep shows an app's requested access before install and never runs an app's commands through a shell. A cloud install fails if the live app exposes data without credentials.
+- **Starkeep installs every app the same way.** First-party and third-party apps use one path, from the CLI or from Admin's app cards.
+- **Starkeep keeps your data when you uninstall an app.** A reinstall restores the data, and deleting it takes a separate, explicit step.
+- **Starkeep keeps your app's local server running.** Starkeep starts, stops and restarts the server and keeps its logs.
+- **Starkeep makes updates easy to ship.** You push to your app's repository, `starkeep update` pulls the change, and Starkeep flags installs that have fallen behind.
+
+## 7. Server-side work
+
+- **Starkeep runs background jobs.** A job runs on a schedule or on request after you turn it on. You don't need to build a scheduler.
+- **Starkeep stores your API keys and other secrets.** Only your app's jobs read them.
+- **Starkeep lets webhooks and scripts call your routes.** A route can require a bearer token instead of a browser session.
+
+## 8. Sharing and publishing
+
+- **Starkeep shares files through revocable links.** A link covers one file or one label, such as a photo album. You don't have to build a sharing service.
+- **Starkeep publishes static sites.** A CDN serves your app's prebuilt site, and you don't have to set up hosting.
+
+## 9. Building and testing your app
+
+- **Starkeep tests your app end to end.** One harness boots a local platform, and the other deploys a throwaway cloud and runs your app through install, sign-in, data and uninstall.
+- **Starkeep gives you a working starting point.** The example app calls every app-facing route on both surfaces.
+- **Starkeep catches mistakes before install.** A validator checks your manifest, and the installer checks your bundle.
+
+## 10. Serverless infrastructure on AWS
+
+- **Starkeep runs the cloud for your apps in your own AWS account.** Your cloud data stays in an account you control, and you don't pay a hosting provider.
+- **Starkeep keeps idle costs near zero.** S3, Lambda and Aurora DSQL bill only for use, so you typically pay only for S3 storage.
+- **Starkeep confines your app with IAM.** Your app's code never touches storage or the database directly and never holds admin power, even during its own install. A compromised app cannot escape its grants.
+- **Starkeep builds on standard AWS services.** You get AWS's durability, and AWS's own tools show your logs, storage and billing.
+- **Starkeep runs your code without servers or containers.** Your handlers run as Lambda functions, so you don't build images, patch an operating system or expose a host to attack.
 
 # What can I build on Starkeep?
 
