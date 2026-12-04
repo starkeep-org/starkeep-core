@@ -1,0 +1,98 @@
+/**
+ * The browser key's exchange signature (STA-95), checked the way the cloud
+ * data server checks it (`verifyBrowserSignature` in the cloud data server's
+ * `browser-keys.ts`): the public key as a base64 SubjectPublicKeyInfo, and an
+ * IEEE P1363 ECDSA P-256 signature over `mobileSignedMessage`. WebCrypto in
+ * Node signs as a browser's does.
+ */
+import { createPublicKey, verify } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { mobileSignedMessage } from "@starkeep/protocol-primitives";
+import { exchangeHeaders, type StoredBrowserKey } from "../src/browser/key.js";
+
+async function browserKey(): Promise<StoredBrowserKey> {
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, [
+    "sign",
+    "verify",
+  ]);
+  const spki = new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey));
+  return {
+    privateKey: pair.privateKey,
+    publicKey: Buffer.from(spki).toString("base64"),
+    keyId: "a".repeat(64),
+  };
+}
+
+function cloudAccepts(
+  key: StoredBrowserKey,
+  headers: Record<string, string>,
+  args: { channel: string; body: string },
+): boolean {
+  const message = mobileSignedMessage(
+    args.channel,
+    "POST",
+    "/sync/exchange",
+    Number(headers["X-Starkeep-App-Ts"]),
+    Buffer.from(args.body),
+  );
+  return verify(
+    "sha256",
+    message,
+    {
+      key: createPublicKey({
+        key: Buffer.from(key.publicKey, "base64"),
+        format: "der",
+        type: "spki",
+      }),
+      dsaEncoding: "ieee-p1363",
+    },
+    Buffer.from(headers["X-Starkeep-Key-Sig"]!, "base64"),
+  );
+}
+
+describe("the browser key's exchange headers", () => {
+  it("sign the app's own channel as the cloud verifies it, with no channel header", async () => {
+    const key = await browserKey();
+    const body = JSON.stringify({ watermarks: {}, records: [] });
+    const headers = await exchangeHeaders({
+      key,
+      channel: "dice",
+      appId: "dice",
+      path: "/sync/exchange",
+      body,
+      now: () => 1_700_000_000_000,
+    });
+    expect(headers).toMatchObject({
+      "X-Starkeep-Browser-Key-Id": key.keyId,
+      "X-Starkeep-App-Ts": "1700000000000",
+    });
+    expect(headers).not.toHaveProperty("X-Starkeep-Sync-Channel");
+    expect(cloudAccepts(key, headers, { channel: "dice", body })).toBe(true);
+    // The signature names the channel, so the cloud refuses it on Drive's.
+    expect(cloudAccepts(key, headers, { channel: "starkeep-drive", body })).toBe(false);
+  });
+
+  it("sign Drive's channel as the cloud verifies it, and name the channel", async () => {
+    const key = await browserKey();
+    const body = JSON.stringify({ watermarks: {}, labels: [] });
+    const headers = await exchangeHeaders({
+      key,
+      channel: "starkeep-drive",
+      appId: "dice",
+      path: "/sync/exchange",
+      body,
+    });
+    expect(headers["X-Starkeep-Sync-Channel"]).toBe("starkeep-drive");
+    expect(cloudAccepts(key, headers, { channel: "starkeep-drive", body })).toBe(true);
+    expect(cloudAccepts(key, headers, { channel: "starkeep-drive", body: `${body} ` })).toBe(
+      false,
+    );
+  });
+
+  it("refuse to sign with a key the cloud has not registered", async () => {
+    const key = { ...(await browserKey()), keyId: null };
+    await expect(
+      exchangeHeaders({ key, channel: "dice", appId: "dice", path: "/sync/exchange", body: "" }),
+    ).rejects.toThrow("not registered");
+  });
+});
