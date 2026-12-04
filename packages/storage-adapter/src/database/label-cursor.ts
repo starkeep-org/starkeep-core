@@ -15,7 +15,12 @@
  */
 
 import type { StarkeepId } from "@starkeep/protocol-primitives";
-import { decodeBase64Url, encodeBase64Url } from "./base64url.js";
+import {
+  base64UrlDecode,
+  base64UrlEncode,
+  utf8Decode,
+  utf8Encode,
+} from "@starkeep/protocol-primitives";
 
 /** Cursor for the sync-side scan over *all* label rows, tombstones included. */
 export interface LabelScanCursor {
@@ -32,14 +37,12 @@ export interface LabelScanCursor {
 }
 
 export function encodeLabelScanCursor(c: LabelScanCursor): string {
-  return encodeBase64Url(JSON.stringify([c.recordId, c.appId, c.key, c.value]));
+  return base64UrlEncode(utf8Encode(JSON.stringify([c.recordId, c.appId, c.key, c.value])));
 }
 
 export function decodeLabelScanCursor(token: string): LabelScanCursor | null {
   try {
-    const json = decodeBase64Url(token);
-    if (json === null) return null;
-    const parsed = JSON.parse(json) as unknown;
+    const parsed = JSON.parse(utf8Decode(base64UrlDecode(token))) as unknown;
     if (!Array.isArray(parsed) || parsed.length !== 4) return null;
     const [recordId, appId, key, value] = parsed as [unknown, unknown, unknown, unknown];
     if (
