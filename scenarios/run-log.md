@@ -13,3 +13,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-04 | c8e5303e | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5463/0/0 |
 | 2026-12-04 | c8e5303e | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5463/0/0 |
 | 2026-12-04 | c8e5303e | integration | `pnpm turbo run test:integration --continue --concurrency=2` | yes | 1035/0/0 |
+| 2026-12-04 | a775f2a0 | aws-custom-domain | `pnpm turbo run test:aws:custom-domain --continue` | yes | 38/1/1 |

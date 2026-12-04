@@ -2882,7 +2882,7 @@ Scenario: [APP-LIFE-288] A cloud operator on a deployment with a custom domain i
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > shows the own address turned on in the install dialog, and installs on the default (APP-LIFE-288)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > puts a first install on its own address by default on a custom domain (APP-LIFE-288)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > moves the probe app to its own address, the default on a custom domain (APP-LIFE-288, APP-LIFE-292)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "moves the probe app to its own address, the default on a custom domain (APP-LIFE-288, APP-LIFE-292)" (tier-3 AWS, cloud) covers the default through a move, not a first install.
   Given the cloud answers on the custom domain "cloud.example.com"
   When the cloud operator approves the cloud install of "dice" without changing the dialog's "Own address" setting
@@ -2945,7 +2945,7 @@ Scenario: [APP-LIFE-292] A cloud operator moves an installed app to its own addr
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > opens an app on its own address, and moves it back to the shared address (APP-LIFE-292)"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > forwards a navigation to a shared-address app's pages on its name to the main address (APP-LIFE-292)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > returns the probe app to the shared address, and the old address forwards a bookmark (APP-LIFE-292)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts` (unit, cloud), `packages/cli/__tests__/integration/cloud-commands.test.ts` › "moves a named app after its update" (integration, cloud), `apps/admin-web/__tests__/cloud-apps-section.test.tsx` › "opens an app on its own address, and moves it back to the shared address (APP-LIFE-292)" (unit, cloud), and `packages/admin-installer/__tests__/edge-router.test.ts` › "forwards a navigation to a shared-address app's pages on its name to the main address (APP-LIFE-292)" (unit, cloud). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "returns the probe app to the shared address, and the old address forwards a bookmark (APP-LIFE-292)" (tier-3 AWS, cloud).
   # Note: Moving an app back with "--shared-address" works the same way in the other direction (APP-LIFE-310). Settings that an app keeps in the browser itself, outside its offline copy, stay on the old address.
   Given "dice" is installed in the cloud on the shared address, and the cloud operator holds a bookmark of a "dice" page
@@ -2962,7 +2962,7 @@ Scenario: [APP-LIFE-310] A member who opens a bookmark of an app's old own addre
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > answers 404 on a shared-address app's name for anything but a navigation to its pages"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > answers 404 to a script's request with the cookies the member kept from the app's own address (APP-LIFE-292)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > returns the probe app to the shared address, and the old address forwards a bookmark (APP-LIFE-292)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Note: APP-LIFE-292 covers the move to an own address. APP-LIFE-293 covers a browser whose offline changes still wait on the old address.
   Given "dice" moved from its own address back to the shared address on "cloud.example.com"
   And a member who keeps no offline copy of "dice" holds a bookmark of "https://dice.cloud.example.com/apps/dice/scores?week=3"
@@ -3062,7 +3062,7 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > records nothing and moves nothing when every app already answers where it should"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > moves the probe app, which follows the default, to its own address under the second name (APP-LIFE-295)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > removes the domain and returns to the cloudfront.net name"
-  # Result: not run yet
+  # Result: failing since 2026-12-04 (aws-custom-domain, a775f2a0): test 9 fails: Error: cli-install-cloud-data-server --ephemeral exited with code 1
   # Coverage: partial. After a removal, an app with a chosen own address answers on the shared address until own cloudfront.net names exist (STA-95 PR 6).
   Given "dice" uses the deployment's default address, and the cloud operator chose an own address for "notes" and the shared address for "chess"
   When the cloud operator sets up a custom domain, or removes it, and the update finishes
