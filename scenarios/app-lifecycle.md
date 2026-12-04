@@ -21,8 +21,8 @@ Related files:
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-001] A local operator sees one app card for a registered folder that holds a manifest
+  # Intent: confirmed
   Given the local operator registered a folder in Discover apps
   And the folder holds a starkeep.manifest.json file and a subfolder that holds another manifest
   When the local operator opens the dashboard
@@ -32,8 +32,8 @@ Scenario: [APP-LIFE-001] A local operator sees one app card for a registered fol
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-002] A local operator sees a card for each direct subfolder that holds a manifest in a registered folder of apps
+  # Intent: confirmed
   Given the local operator registered a folder that holds no manifest of its own
   And the folder holds two subfolders with manifests, a node_modules folder with a manifest, a dot-folder with a manifest, and a manifest two levels down
   When the local operator opens the dashboard
@@ -43,8 +43,8 @@ Scenario: [APP-LIFE-002] A local operator sees a card for each direct subfolder 
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-003] A local operator sees which apps each registered folder contributed
+  # Intent: confirmed
   Given the local operator registered several folders
   When the local operator opens Discover apps
   Then each folder shows a line naming the apps it contributed, such as "Found Photos, Drive, and 2 more apps"
@@ -53,8 +53,8 @@ Scenario: [APP-LIFE-003] A local operator sees which apps each registered folder
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [APP-LIFE-004] A local operator sees why Discover apps skipped a folder
+  # Intent: confirmed
   Given the local operator registered a folder where <situation>
   When the local operator opens Discover apps
   Then the folder's status shows "<reason>"
@@ -71,8 +71,8 @@ Scenario Outline: [APP-LIFE-004] A local operator sees why Discover apps skipped
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-005] A local operator sees that an app written for a newer protocol needs a newer platform
+  # Intent: confirmed
   Given the local operator registered an app folder whose manifest needs a newer Starkeep protocol than this checkout speaks
   And the manifest also uses a field this checkout does not know
   When the local operator opens Discover apps
@@ -82,8 +82,8 @@ Scenario: [APP-LIFE-005] A local operator sees that an app written for a newer p
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-006] A local operator sees both folders reported, and no card, when two folders hold one app id
+  # Intent: confirmed
   Given the local operator has not installed the app "dice" on this computer
   And two registered folders each hold an app whose manifest id is "dice"
   When the local operator opens the dashboard
@@ -93,8 +93,8 @@ Scenario: [APP-LIFE-006] A local operator sees both folders reported, and no car
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-007] A local operator sees one card for an app that two registered folders reach
+  # Intent: confirmed
   Given the local operator registered an app's folder and also the folder that contains it
   When the local operator opens the dashboard
   Then the dashboard shows one card for the app
@@ -103,8 +103,9 @@ Scenario: [APP-LIFE-007] A local operator sees one card for an app that two regi
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-008] A local operator sees an alert icon on the Discover apps button while any folder has a problem
+  # Intent: confirmed
+  # Note: The modal rescans each time it opens, so a folder fixed on disk shows as fixed.
   Given one folder the local operator registered has a problem that Discover apps reports
   When the local operator looks at the dashboard header
   Then the Discover apps button shows an alert icon
@@ -112,12 +113,11 @@ Scenario: [APP-LIFE-008] A local operator sees an alert icon on the Discover app
   Then the alert icon is gone
 ```
 
-- **Notes:** The modal rescans each time it opens, so a folder fixed on disk shows as fixed.
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-009] A local operator who adds or removes a registered folder sees the dashboard's app cards update
+  # Intent: confirmed
+  # Note: An installed app keeps its card after its folder leaves the list. See APP-LIFE-046.
   Given the dashboard shows no card for an app in "~/starkeep-apps"
   When the local operator adds "~/starkeep-apps" in Discover apps
   Then the dashboard shows a card for each app in that folder without a reload
@@ -125,12 +125,10 @@ Scenario: [APP-LIFE-009] A local operator who adds or removes a registered folde
   Then the cards for that folder's apps that are not installed disappear
 ```
 
-- **Notes:** An installed app keeps its card after its folder leaves the list. See APP-LIFE-046.
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-010] A local operator who empties the folder list sees no apps and a message that says so
+  # Intent: confirmed
   Given the local operator removed every folder from Discover apps
   When the local operator opens Discover apps
   Then the dialog says "No directories — no apps will be discovered."
@@ -140,8 +138,12 @@ Scenario: [APP-LIFE-010] A local operator who empties the folder list sees no ap
 
 ```gherkin
 @local
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-213] A local operator who adds a discovery folder from the terminal sees the apps it contributed and why any folder in it was skipped
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "discovery folders > adds a folder and shows its apps and the skipped subfolder (APP-LIFE-213)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. No test checks admin-web's cards.
+  # Note: The skip reasons match the ones Discover apps shows (APP-LIFE-004).
   Given "~/starkeep-apps" holds the apps "dice" and "notes" and a subfolder whose manifest fails validation
   When the local operator runs "starkeep source add ~/starkeep-apps"
   Then the output shows "~/starkeep-apps" and, under it, a line for "dice" and a line for "notes", each with the app's name
@@ -149,13 +151,14 @@ Scenario: [APP-LIFE-213] A local operator who adds a discovery folder from the t
   And admin-web's dashboard shows cards for "dice" and "notes"
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "adds a folder and shows its apps and the skipped subfolder (APP-LIFE-213)" (integration, local). No test checks admin-web's cards.
-- **Notes:** the skip reasons match the ones Discover apps shows (APP-LIFE-004).
-
 ```gherkin
 @local
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-214] A local operator lists and removes discovery folders from the terminal
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "discovery folders > lists the folders with their apps (APP-LIFE-214)"
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "with the data server stopped > removes a discovery folder (APP-LIFE-214)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. No test checks Discover apps in admin-web.
   Given "~/starkeep-apps" is a discovery folder
   When the local operator runs "starkeep source list"
   Then the output shows each discovery folder with the apps it contributed
@@ -164,12 +167,12 @@ Scenario: [APP-LIFE-214] A local operator lists and removes discovery folders fr
   And Discover apps in admin-web no longer lists the folder
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "lists the folders with their apps (APP-LIFE-214)" and "removes a discovery folder (APP-LIFE-214)" (integration, local). No test checks Discover apps in admin-web.
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario Outline: [APP-LIFE-215] A local operator who names a folder that discovery cannot use is told why
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "discovery folders > refuses a path that is not a folder, or a folder it does not list (APP-LIFE-215)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   When the local operator runs "starkeep source <verb> <folder>"
   Then the output says "<message>"
   And the discovery folders stay as they were
@@ -180,25 +183,23 @@ Scenario Outline: [APP-LIFE-215] A local operator who names a folder that discov
     | remove | a folder that is not a discovery folder     | <folder> is not a discovery folder.    |
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "refuses a path that is not a folder, or a folder it does not list (APP-LIFE-215)" (integration, local).
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-216] A local operator with no discovery folders is told how to add one
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "discovery folders > says how to add a folder when there is none, and the list says there are no apps (APP-LIFE-216, APP-LIFE-229)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   Given the configuration lists no discovery folders
   When the local operator runs "starkeep source list"
   Then the output says "No discovery folders. Add one with `starkeep source add <dir>`."
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "says how to add a folder when there is none, and the list says there are no apps (APP-LIFE-216, APP-LIFE-229)" (integration, local).
-
 ### The example app
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-011] A local operator who opens Admin for the first time sees the Example App card
+  # Intent: confirmed
   Given the local operator has never run Admin on this computer, so no Admin config file exists
   When the local operator opens the dashboard
   Then Discover apps lists core's example-app folder
@@ -207,8 +208,8 @@ Scenario: [APP-LIFE-011] A local operator who opens Admin for the first time see
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-012] A local operator who hides the Example App removes its folder from Discover apps
+  # Intent: confirmed
   Given the dashboard shows the Example App card, and the example app is not installed
   When the local operator chooses Hide from the card's menu
   Then a confirmation asks to hide the Example App and names the folder to add in Discover apps to show it again
@@ -219,8 +220,8 @@ Scenario: [APP-LIFE-012] A local operator who hides the Example App removes its 
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [APP-LIFE-013] A local operator finds Hide only on the bundled example while it is not installed
+  # Intent: confirmed
   Given the dashboard shows <card>
   When the local operator opens the card's menu
   Then the menu <offers> Hide
@@ -235,8 +236,8 @@ Scenario Outline: [APP-LIFE-013] A local operator finds Hide only on the bundled
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-014] A local operator who hides an Example App installed only in the cloud still sees its cloud tile
+  # Intent: confirmed
   Given the example app is installed in the cloud and not on this computer
   When the local operator hides the Example App card
   Then the local Example App card disappears
@@ -249,8 +250,9 @@ Scenario: [APP-LIFE-014] A local operator who hides an Example App installed onl
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [APP-LIFE-015] A local operator sees each file category an app asks for, with its access, before a local install
+  # Intent: confirmed
+  # Note: Readwrite access includes metadata write in every environment. A manifest asks for metadata write separately only with read access. Implementation gap: the dialog shows "metadata: read" for a readwrite category without metadataWrite, and the local data server refuses metadata writes from such an app.
   Given an app's manifest grants <types> with <access> access<metadata>
   When the local operator clicks Install on the app's card
   Then the consent dialog lists the category "<category>"
@@ -266,12 +268,11 @@ Scenario Outline: [APP-LIFE-015] A local operator sees each file category an app
     | example/note                        | readwrite |                      | Example files         | read + write | read + write |
 ```
 
-- **Notes:** Readwrite access includes metadata write in every environment. A manifest asks for metadata write separately only with read access. Implementation gap: the dialog shows "metadata: read" for a readwrite category without metadataWrite, and the local data server refuses metadata writes from such an app.
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario Outline: [APP-LIFE-187] A cloud operator sees each file category an app asks for, with its access, before a cloud install
+  # Intent: confirmed
+  # Note: APP-LIFE-015 states the same dialog for a local install.
   Given an app's manifest grants <types> with <access> access<metadata>
   When the cloud operator clicks Install in cloud on the app's web tile
   Then the consent dialog lists the category "<category>"
@@ -287,12 +288,10 @@ Scenario Outline: [APP-LIFE-187] A cloud operator sees each file category an app
     | example/note                        | readwrite |                      | Example files         | read + write | read + write |
 ```
 
-- **Notes:** APP-LIFE-015 states the same dialog for a local install.
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-016] A local operator sees that an app with no file grants accesses no files, before a local install
+  # Intent: confirmed
   Given an app's manifest grants no file types
   When the local operator clicks Install on the app's card
   Then the consent dialog says "<app name> doesn't access any of your files."
@@ -301,8 +300,8 @@ Scenario: [APP-LIFE-016] A local operator sees that an app with no file grants a
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-188] A cloud operator sees that an app with no file grants accesses no files, before a cloud install
+  # Intent: confirmed
   Given an app's manifest grants no file types
   When the cloud operator clicks Install in cloud on the app's web tile
   Then the consent dialog says "<app name> doesn't access any of your files."
@@ -311,20 +310,20 @@ Scenario: [APP-LIFE-188] A cloud operator sees that an app with no file grants a
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-017] A local operator sees all-files access for the User-Data-Owner in the consent dialog
+  # Intent: confirmed
+  # Note: Only Drive may declare all-files access. See APP-LIFE-175 and drive.md.
   Given an app's manifest asks for access to all files as the User-Data-Owner
   When the local operator opens its consent dialog
   Then the dialog says the app is the User-Data-Owner with read and write access to all files, including unclassified ones
   And the dialog lists no per-category grants
 ```
 
-- **Notes:** Only Drive may declare all-files access. See APP-LIFE-175 and [drive.md](drive.md).
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [APP-LIFE-018] A local operator sees which content an app's public links can expose, before a local install
+  # Intent: confirmed
+  # Note: An app without public sharing shows no panel (`public-sharing-consent.test.ts` › "publicSharingConsent says nothing for an app without public sharing"). What a public link does belongs to shared-data.md.
   Given an app's manifest turns on public sharing and grants <grants>
   When the local operator opens its consent dialog for a local install
   Then a "Public links" panel says "<name> can create web links to your <content>. Anyone who has a valid link can view the content you share without signing in."
@@ -337,12 +336,10 @@ Scenario Outline: [APP-LIFE-018] A local operator sees which content an app's pu
     | no types                        | files                           |
 ```
 
-- **Notes:** An app without public sharing shows no panel (`public-sharing-consent.test.ts` › "publicSharingConsent says nothing for an app without public sharing"). What a public link does belongs to [shared-data.md](shared-data.md).
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario Outline: [APP-LIFE-189] A cloud operator sees which content an app's public links can expose, before a cloud install
+  # Intent: confirmed
   Given an app's manifest turns on public sharing and grants <grants>
   When the cloud operator opens its consent dialog for a cloud install
   Then a "Public links" panel says "<name> can create web links to your <content>. Anyone who has a valid link can view the content you share without signing in."
@@ -357,8 +354,9 @@ Scenario Outline: [APP-LIFE-189] A cloud operator sees which content an app's pu
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-019] A local operator sees an app's background jobs in the consent dialog, before a local install
+  # Intent: confirmed
+  # Note: What a job does belongs to app-data.md.
   Given an app's manifest declares a read job "digest" and a read-and-write job "tidy"
   When the local operator opens its consent dialog for a local install
   Then a "Background jobs" panel names each job with its description
@@ -366,12 +364,10 @@ Scenario: [APP-LIFE-019] A local operator sees an app's background jobs in the c
   And the panel says each user turns each job on separately, and the job runs in the cloud for that user only
 ```
 
-- **Notes:** What a job does belongs to [app-data.md](app-data.md).
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-190] A cloud operator sees an app's background jobs in the consent dialog, before a cloud install
+  # Intent: confirmed
   Given an app's manifest declares a read job "digest" and a read-and-write job "tidy"
   When the cloud operator opens its consent dialog for a cloud install
   Then a "Background jobs" panel names each job with its description
@@ -381,8 +377,8 @@ Scenario: [APP-LIFE-190] A cloud operator sees an app's background jobs in the c
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-020] A local operator sees the dependency command a local install runs, and its folder
+  # Intent: confirmed
   Given an app's folder holds a package.json and a pnpm-lock.yaml
   When the local operator opens the app's consent dialog for a local install
   Then the dialog says Install runs "pnpm install --frozen-lockfile" in the app's folder, which runs the app's own install scripts
@@ -390,8 +386,8 @@ Scenario: [APP-LIFE-020] A local operator sees the dependency command a local in
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-191] A cloud operator sees the dependency command a cloud web install runs, and its folder
+  # Intent: confirmed
   Given an app's folder holds a package.json and a pnpm-lock.yaml
   When the cloud operator opens the app's consent dialog for a cloud web install
   Then the dialog says Install runs "pnpm install --frozen-lockfile" in the app's folder, which runs the app's own install scripts
@@ -399,8 +395,8 @@ Scenario: [APP-LIFE-191] A cloud operator sees the dependency command a cloud we
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-021] A local operator sees that Install will not run a command off the approved list
+  # Intent: confirmed
   Given an app's manifest declares the install command "make install"
   When the local operator opens the app's consent dialog
   Then the dialog says Install will not run "make install", gives the reason, and names the folder to run it in by hand
@@ -408,8 +404,8 @@ Scenario: [APP-LIFE-021] A local operator sees that Install will not run a comma
 
 ```gherkin
 @mobile
-@intent:confirmed
 Scenario: [APP-LIFE-022] A cloud operator sees no dependency command in a mobile registration's dialog
+  # Intent: confirmed
   Given an app offers a mobile build and was never installed
   When the cloud operator clicks Register on the app's mobile tile
   Then the consent dialog shows the app's file access
@@ -419,8 +415,9 @@ Scenario: [APP-LIFE-022] A cloud operator sees no dependency command in a mobile
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-023] A local operator is asked for the archive quality once, when installing an app that reads photos or videos on this computer
+  # Intent: confirmed
+  # Note: What the setting does belongs to residency-and-stand-ins.md.
   Given the local operator never set the archive quality
   And the library holds no photo originals
   When the local operator clicks Install on an app that reads photos
@@ -432,23 +429,20 @@ Scenario: [APP-LIFE-023] A local operator is asked for the archive quality once,
   And an Install of an app that reads no photos or videos shows no quality step
 ```
 
-- **Notes:** What the setting does belongs to [residency-and-stand-ins.md](residency-and-stand-ins.md).
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-196] A cloud operator sees no archive-quality step in a cloud install's dialog
+  # Intent: confirmed
+  # Note: APP-LIFE-023 states the step in a local install's dialog.
   Given no one ever set the archive quality, and the library holds no photo originals
   When the cloud operator clicks Install in cloud on the web tile of an app that reads photos
   Then the consent dialog shows no "Quality kept when originals archive" step
 ```
 
-- **Notes:** APP-LIFE-023 states the step in a local install's dialog.
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-024] A local operator who cancels the consent dialog installs nothing
+  # Intent: confirmed
   Given the local operator opened the consent dialog from Install on an app's card
   When the local operator clicks Cancel
   Then the dialog closes
@@ -457,8 +451,8 @@ Scenario: [APP-LIFE-024] A local operator who cancels the consent dialog install
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-192] A cloud operator who cancels a cloud install's consent dialog installs nothing
+  # Intent: confirmed
   Given the cloud operator opened the consent dialog from Install in cloud on an app's web tile
   When the cloud operator clicks Cancel
   Then the dialog closes
@@ -469,8 +463,8 @@ Scenario: [APP-LIFE-192] A cloud operator who cancels a cloud install's consent 
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-025] A local operator cannot install an app whose manifest changed after the approval
+  # Intent: confirmed
   Given the local operator opened the consent dialog for an app
   And another terminal changed the app's manifest in its folder
   When the local operator clicks Approve & Install
@@ -481,8 +475,8 @@ Scenario: [APP-LIFE-025] A local operator cannot install an app whose manifest c
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-026] A cloud operator sees a cloud install refused when the app's manifest changed after the approval
+  # Intent: confirmed
   Given the cloud operator approved a cloud install of an app
   And another program changed the app's manifest in its folder before the deploy started
   When the cloud operator watches the install panel
@@ -493,8 +487,8 @@ Scenario: [APP-LIFE-026] A cloud operator sees a cloud install refused when the 
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [APP-LIFE-027] A local operator finds the same consent words in the terminal install and the dialog
+  # Intent: confirmed
   Given an app whose manifest has <content>
   When the local operator runs the terminal install for the app
   And the local operator opens the app's consent dialog in Admin
@@ -514,8 +508,8 @@ Scenario Outline: [APP-LIFE-027] A local operator finds the same consent words i
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-028] A local operator who installs an app on this computer finds it Installed, with its credentials file
+  # Intent: confirmed
   Given the local data server is running
   And the dashboard shows the card for an app that is not installed
   When the local operator clicks Install and then Approve & Install
@@ -525,8 +519,8 @@ Scenario: [APP-LIFE-028] A local operator who installs an app on this computer f
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-029] A local operator cannot install an app while the local data server is offline
+  # Intent: confirmed
   Given the local data server is stopped
   And the app's card still reads Not installed, rather than Status unknown
   When the local operator looks at the card of an app that is not installed
@@ -536,8 +530,8 @@ Scenario: [APP-LIFE-029] A local operator cannot install an app while the local 
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-030] A local operator sees the dependency command and its output during a local install
+  # Intent: confirmed
   Given an app's folder holds a package.json and a lockfile
   When the local operator approves the app's install
   Then a dialog titled "Installing <app>'s dependencies" names the command and streams its output
@@ -547,8 +541,8 @@ Scenario: [APP-LIFE-030] A local operator sees the dependency command and its ou
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-031] A local operator whose dependency command fails finds the app not installed
+  # Intent: confirmed
   Given an app's dependency install will fail
   When the local operator approves the app's install
   Then the dependency output stays open and ends with an error naming the command and its exit code
@@ -557,20 +551,19 @@ Scenario: [APP-LIFE-031] A local operator whose dependency command fails finds t
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-032] A local operator installs an app whose dependency command is refused, and sees a notice
+  # Intent: confirmed
+  # Note: Start then refuses the app until its dependencies resolve. See APP-LIFE-057.
   Given an app's manifest declares an install command off the approved list
   When the local operator approves the app's install
   Then the app installs and its card reads Installed
   And a "Dependencies not installed" notice names the command, the reason, and the folder to run it in before starting the app
 ```
 
-- **Notes:** Start then refuses the app until its dependencies resolve. See APP-LIFE-057.
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [APP-LIFE-033] A local operator sees the dependency command a local install picks from the app's folder
+  # Intent: confirmed
   Given an app's manifest declares no install command
   And the app's folder <layout>
   When the local operator opens the app's consent dialog for a local install
@@ -591,8 +584,8 @@ Scenario Outline: [APP-LIFE-033] A local operator sees the dependency command a 
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario Outline: [APP-LIFE-193] A cloud operator sees the dependency command a cloud web install picks from the app's folder
+  # Intent: confirmed
   Given an app's manifest declares no install command
   And the app's folder <layout>
   When the cloud operator opens the app's consent dialog for a cloud web install
@@ -613,8 +606,8 @@ Scenario Outline: [APP-LIFE-193] A cloud operator sees the dependency command a 
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [APP-LIFE-034] A local operator sees that a local install will not run an inferred command it cannot run safely
+  # Intent: confirmed
   Given an app's manifest declares no install command
   And the app's folder <layout>
   When the local operator opens the app's consent dialog for a local install
@@ -628,8 +621,8 @@ Scenario Outline: [APP-LIFE-034] A local operator sees that a local install will
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario Outline: [APP-LIFE-194] A cloud operator sees that a cloud web install will not run an inferred command it cannot run safely
+  # Intent: confirmed
   Given an app's manifest declares no install command
   And the app's folder <layout>
   When the cloud operator opens the app's consent dialog for a cloud web install
@@ -643,8 +636,8 @@ Scenario Outline: [APP-LIFE-194] A cloud operator sees that a cloud web install 
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [APP-LIFE-035] A local operator sees a local install refuse a declared install command off the approved list
+  # Intent: confirmed
   Given an app's manifest declares the install command <command>
   When the local operator opens the app's consent dialog for a local install
   Then the dialog says Install will not run the command and gives the reason "<reason>"
@@ -663,8 +656,8 @@ Scenario Outline: [APP-LIFE-035] A local operator sees a local install refuse a 
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario Outline: [APP-LIFE-195] A cloud operator sees a cloud web install refuse a declared install command off the approved list
+  # Intent: confirmed
   Given an app's manifest declares the install command <command>
   When the cloud operator opens the app's consent dialog for a cloud web install
   Then the dialog says Install will not run the command and gives the reason "<reason>"
@@ -683,8 +676,8 @@ Scenario Outline: [APP-LIFE-195] A cloud operator sees a cloud web install refus
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-036] A local operator whose install fails sees the install steps with the reason on top
+  # Intent: confirmed
   Given an app's install will fail at a schema step
   When the local operator approves the app's install
   Then a dialog titled "Install of <app> failed" opens
@@ -694,8 +687,9 @@ Scenario: [APP-LIFE-036] A local operator whose install fails sees the install s
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-037] A local operator sees the install and uninstall steps of an installed app
+  # Intent: confirmed
+  # Note: With the local data server stopped, the dialog shows "Could not reach local-data-server" (`install-status.test.ts` › "when the data server is not running answers 502 with the reason rather than throwing").
   Given an app is installed on this computer
   When the local operator chooses "Install steps…" from the card's menu
   Then a dialog lists each install and uninstall step with its status and time
@@ -703,12 +697,11 @@ Scenario: [APP-LIFE-037] A local operator sees the install and uninstall steps o
   And Refresh reloads the list
 ```
 
-- **Notes:** With the local data server stopped, the dialog shows "Could not reach local-data-server" (`install-status.test.ts` › "when the data server is not running answers 502 with the reason rather than throwing").
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-038] A local operator cannot install an app that needs a newer protocol
+  # Intent: confirmed
+  # Note: An app written for an older major version gets a message to install a version built for the current protocol (`protocol-check.test.ts` › "protocolRefusal says to update the app when the platform is on a later major version"). Discover apps usually reports the same app first. See APP-LIFE-005.
   Given an app's manifest needs a Starkeep protocol newer than this computer's local data server speaks
   When the local operator tries to install the app
   Then the install fails with a message that names the version the app needs and the version the local data server speaks
@@ -716,12 +709,10 @@ Scenario: [APP-LIFE-038] A local operator cannot install an app that needs a new
   And the app is not installed
 ```
 
-- **Notes:** An app written for an older major version gets a message to install a version built for the current protocol (`protocol-check.test.ts` › "protocolRefusal says to update the app when the platform is on a later major version"). Discover apps usually reports the same app first. See APP-LIFE-005.
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-039] A local operator cannot reinstall an app from its folder once the folder holds another app
+  # Intent: confirmed
   Given the app "dice" is installed from a folder
   And that folder now holds a manifest with another app id
   When the local operator reinstalls "dice"
@@ -731,8 +722,8 @@ Scenario: [APP-LIFE-039] A local operator cannot reinstall an app from its folde
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-040] A local operator sees an error when the local data server does not answer an install
+  # Intent: confirmed
   Given the local data server stopped after the dashboard loaded
   When the local operator approves an app's install
   Then the install fails with an error saying Admin could not reach the local data server
@@ -745,8 +736,8 @@ The `starkeep` command's conventions, such as `--json`, `--verbose`, and the exi
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-041] A local operator reads the consent words in the terminal install and installs only after a yes
+  # Intent: confirmed
   Given the local data server is running
   When the local operator runs "starkeep install dice --local" in a terminal
   Then the command prints "Install Dice?" and the same consent words as Admin's dialog
@@ -757,8 +748,8 @@ Scenario: [APP-LIFE-041] A local operator reads the consent words in the termina
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-042] A local operator who passes `--yes` installs without being asked
+  # Intent: confirmed
   Given the local data server is running
   When the local operator runs "starkeep install dice --local --yes"
   Then the command prints the consent words, installs the app's dependencies, and registers the app
@@ -768,8 +759,8 @@ Scenario: [APP-LIFE-042] A local operator who passes `--yes` installs without be
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-043] A local operator whose script runs the terminal install without `--yes` installs nothing
+  # Intent: confirmed
   Given the local operator runs commands from a script with no terminal attached
   When the local operator runs "starkeep install dice --local" from that script without "--yes"
   Then the command says "Approve and install? No terminal is attached to answer. Pass --yes to approve."
@@ -778,8 +769,8 @@ Scenario: [APP-LIFE-043] A local operator whose script runs the terminal install
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-044] A local operator gets an early refusal from the terminal install when the local data server does not answer
+  # Intent: confirmed
   Given the local data server is stopped
   When the local operator runs "starkeep install dice --local"
   Then the command says "The local data server at <address> is not answering. Run `starkeep start data-server`, then try again."
@@ -788,8 +779,8 @@ Scenario: [APP-LIFE-044] A local operator gets an early refusal from the termina
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [APP-LIFE-045] A local operator cannot install from the terminal a folder with no manifest or an invalid one
+  # Intent: confirmed
   When the local operator runs "starkeep install <folder> --local" on a folder with <problem>
   Then the command prints "<message>" and exits with status 1
   And nothing installs
@@ -802,8 +793,11 @@ Scenario Outline: [APP-LIFE-045] A local operator cannot install from the termin
 
 ```gherkin
 @local
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-217] A local operator who installs from the terminal is offered to start the app, or starts it with --start
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > shows the consent words, asks to start the app, and starts it (APP-LIFE-217)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. No test runs "--start".
   Given the local data server is running and "dice" is not running
   When the local operator runs "starkeep install dice --local" in a terminal and approves the consent
   Then after the install the command asks "Start Dice now? [y/N]"
@@ -812,12 +806,13 @@ Scenario: [APP-LIFE-217] A local operator who installs from the terminal is offe
   And "starkeep install dice --local --yes --start" installs and starts the app without asking
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "shows the consent words, asks to start the app, and starts it (APP-LIFE-217)" (integration, local). No test runs "--start".
-
 ```gherkin
 @local
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-218] A local operator who installs an app folder by its path can name the app by its id afterward
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > installs by path, adds the folder to discovery, and starts by id afterward (APP-LIFE-218)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. No test checks admin-web's card.
   Given "~/code/dice" holds an app that no discovery folder reaches
   When the local operator runs "starkeep install ~/code/dice --local --yes"
   Then the output says "Added <home>/code/dice to the discovery folders."
@@ -825,24 +820,24 @@ Scenario: [APP-LIFE-218] A local operator who installs an app folder by its path
   And admin-web's dashboard shows a card for "dice"
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "installs by path, adds the folder to discovery, and starts by id afterward (APP-LIFE-218)" (integration, local). No test checks admin-web's card.
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-219] A local operator who names an app that discovery does not find is told how to make it findable
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > names how to make an unknown app findable (APP-LIFE-219)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   Given no discovery folder holds an app with the id "dice"
   When the local operator runs "starkeep install dice --local"
   Then the command says 'No app "dice" in the discovery folders. Add its folder with `starkeep source add <dir>`, or install it by path.'
   And nothing installs
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "names how to make an unknown app findable (APP-LIFE-219)" (integration, local).
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-220] A local operator who installs a running app again from the terminal finds it running the new manifest
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > reinstalls a running app and starts it on the new folder (APP-LIFE-220)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   Given "dice" is installed and running on this computer
   And the folder's manifest changed since the install
   When the local operator runs "starkeep install dice --local --yes"
@@ -850,24 +845,25 @@ Scenario: [APP-LIFE-220] A local operator who installs a running app again from 
   And "dice" runs with the new manifest's behavior
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "reinstalls a running app and starts it on the new folder (APP-LIFE-220)" (integration, local).
-
 ```gherkin
 @local
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-221] A local operator installs several apps with one command
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > installs several apps, each after its consent words (APP-LIFE-221)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. No test checks admin-web's dashboard.
   Given the discovery folders hold "dice" and "notes"
   When the local operator runs "starkeep install dice notes --local --yes"
   Then the output shows the consent words for each app before its install
   And admin-web's dashboard shows both apps installed on this computer
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "installs several apps, each after its consent words (APP-LIFE-221)" (integration, local). No test checks admin-web's dashboard.
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-268] A local operator whose install of several apps stops at one learns which apps installed
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > names what installed and what did not when a later app fails"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   Given the discovery folders hold "dice", and "notes" cannot install
   When the local operator runs "starkeep install dice notes --local --yes"
   Then the output says why "notes" did not install
@@ -876,12 +872,13 @@ Scenario: [APP-LIFE-268] A local operator whose install of several apps stops at
   And a "--json" run ends with a result that names "dice" as installed and "notes" as not installed
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "names what installed and what did not when a later app fails" (integration, local).
-
 ```gherkin
 @local
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-222] A local operator whose dependency install fails finds the app not installed and the log that says why
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > leaves an app whose dependency install fails uninstalled, and names the log (APP-LIFE-222)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. The test reads the CLI's list, not admin-web's dashboard.
   Given "dice" is not installed on this computer, and its dependency install exits with an error
   When the local operator runs "starkeep install dice --local --yes"
   Then the command says "The dependency install failed (<command> exited <code>). See <log path>."
@@ -889,12 +886,13 @@ Scenario: [APP-LIFE-222] A local operator whose dependency install fails finds t
   And admin-web's dashboard shows "dice" not installed on this computer
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "leaves an app whose dependency install fails uninstalled, and names the log (APP-LIFE-222)" (integration, local). The test reads the CLI's list, not admin-web's dashboard.
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-286] A local operator installs an app whose dependency install is refused, and runs that command by hand
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > installs an app whose dependency install is refused, and leaves the command to the person (APP-LIFE-286)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Admin's dialog installs such an app the same way (APP-LIFE-035). With "--start", the install still succeeds, and the start fails while a dependency is missing.
   Given the app "handmade" names the install command "make install", which is off the approved list
   When the local operator runs "starkeep install <folder> --local" and approves
   Then the consent words say "Install will not run make install: make is not an approved package manager. Run it yourself in <folder>."
@@ -906,38 +904,39 @@ Scenario: [APP-LIFE-286] A local operator installs an app whose dependency insta
   Then the app runs
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "installs an app whose dependency install is refused, and leaves the command to the person (APP-LIFE-286)" (integration, local).
-- **Notes:** Admin's dialog installs such an app the same way (APP-LIFE-035). With "--start", the install still succeeds, and the start fails while a dependency is missing.
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-287] A local operator updates a running app whose dependency install is refused, and finds it running again
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > updates a running app whose dependency install is refused (APP-LIFE-287)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   Given the app "handmade" runs, its dependencies are installed, and it names the install command "make install"
   When the local operator runs "starkeep update handmade --local"
   Then the output warns that Install did not run `make install`, with the reason and the folder
   And the app runs again, and the command exits with status 0
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "updates a running app whose dependency install is refused (APP-LIFE-287)" (integration, local).
-
 ```gherkin
 @local
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-223] A local operator who starts a second operation on an app while one runs is told to wait for it
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "the app lock > refuses a second operation while a live process holds the app (APP-LIFE-223)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. The holder is a stand-in process, not a running install.
+  # Note: Admin-web's local install and uninstall take the same lock (APP-LIFE-267).
   Given the local operator's "starkeep install dice --local" is still running in one terminal
   When the local operator runs "starkeep uninstall dice --local" in another terminal
   Then the second command says "Another operation on dice is running (pid <pid>: starkeep install dice --local). Try again once it ends."
   And the first install finishes as if the second command never ran
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "refuses a second operation while a live process holds the app (APP-LIFE-223)" (integration, local). The holder is a stand-in process, not a running install.
-- **Notes:** admin-web's local install and uninstall take the same lock (APP-LIFE-267).
-
 ```gherkin
 @local
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-267] A local operator who installs or uninstalls in admin-web while a terminal operation runs on the app is told to wait for it
+  # Intent: confirmed
+  # Test: apps/admin-web/__tests__/app-lock.test.ts › "the app lock in admin-web > answers 409 and names the terminal command that holds the app, on uninstall"
+  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Coverage: partial. No test checks the dashboard's message.
   Given the local operator's "starkeep update dice" is still running in a terminal
   When the local operator uninstalls "dice" from its card in admin-web
   Then the dashboard says "Another operation on dice is running (pid <pid>: starkeep update dice). Try again once it ends."
@@ -945,30 +944,29 @@ Scenario: [APP-LIFE-267] A local operator who installs or uninstalls in admin-we
   And a terminal command on "dice" during an admin-web install or uninstall gets the same message, naming the admin-web operation
 ```
 
-- **Coverage:** `apps/admin-web/__tests__/app-lock.test.ts` › "answers 409 and names the terminal command that holds the app, on uninstall" (unit, local). No test checks the dashboard's message.
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-224] A local operator whose earlier command died mid-operation is not blocked by it
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "the app lock > takes over a lock whose holder died (APP-LIFE-224)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   Given a "starkeep install dice --local" run ended without finishing, such as when its terminal was killed
   When the local operator runs "starkeep install dice --local" again
   Then the install runs, with no message about another operation
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "takes over a lock whose holder died (APP-LIFE-224)" (integration, local).
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-244] A local operator who names no target for an install or an uninstall is told the target flags
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/main.test.ts › "bad usage exits 2 > install without a target flag (APP-LIFE-244)"
+  # Test: packages/cli/__tests__/main.test.ts › "bad usage exits 2 > uninstall without a target flag (APP-LIFE-244)"
+  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Note: "starkeep uninstall dice" says the same with "uninstall".
   When the local operator runs "starkeep install dice" with no target flag
   Then the command says "Name where to install: --local (this computer), --cloud (the cloud, every surface), --web or --mobile. Flags combine."
   And the command exits with status 2 and installs nothing
 ```
-
-- **Coverage:** `packages/cli/__tests__/main.test.ts` › "install without a target flag (APP-LIFE-244)" and "uninstall without a target flag (APP-LIFE-244)" (unit, local).
-- **Notes:** "starkeep uninstall dice" says the same with "uninstall".
 
 ## Installed apps on this computer
 
@@ -976,8 +974,8 @@ Scenario: [APP-LIFE-244] A local operator who names no target for an install or 
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-046] A local operator keeps an installed app's card, folder and approved manifest when the registered folders change
+  # Intent: confirmed
   Given the app "dice" is installed from "~/apps/dice"
   When the local operator removes "~/apps" from Discover apps
   Then the dashboard still shows the "dice" card as Installed, with the manifest the local operator approved
@@ -986,8 +984,8 @@ Scenario: [APP-LIFE-046] A local operator keeps an installed app's card, folder 
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-047] A local operator sees a conflict for another folder that holds an installed app's id
+  # Intent: confirmed
   Given the app "dice" is installed from "~/apps/dice"
   And the local operator registers another folder that holds an app with the id "dice"
   When the local operator opens Discover apps
@@ -997,8 +995,8 @@ Scenario: [APP-LIFE-047] A local operator sees a conflict for another folder tha
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-048] A local operator can uninstall, but not start, an app whose folder is gone
+  # Intent: confirmed
   Given the app "dice" is installed
   And the folder the local operator installed it from was deleted
   When the local operator opens the dashboard
@@ -1009,8 +1007,8 @@ Scenario: [APP-LIFE-048] A local operator can uninstall, but not start, an app w
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-049] A local operator sees an installed app keep its approved manifest when its folder holds an invalid one
+  # Intent: confirmed
   Given the app "dice" is installed
   And its folder's manifest now fails validation, or names another app id
   When the local operator opens the dashboard
@@ -1021,8 +1019,8 @@ Scenario: [APP-LIFE-049] A local operator sees an installed app keep its approve
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-050] A local operator learns that Start applies an installed app's changed manifest
+  # Intent: confirmed
   Given the app "dice" is installed
   And its folder now holds a valid but different manifest
   When the local operator opens the dashboard
@@ -1033,20 +1031,19 @@ Scenario: [APP-LIFE-050] A local operator learns that Start applies an installed
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-051] A local operator starts an app installed before Starkeep recorded install folders from the folder Discover apps finds
+  # Intent: confirmed
+  # Note: A reinstall pins the folder (`packages/admin-installer/__tests__/local-install.test.ts` › "the folder an app was installed from moves when a reinstall names a folder, and stays when it names none").
   Given an app was installed before Starkeep recorded each install's folder
   When the local operator opens the dashboard and clicks Start
   Then the card shows the app from the folder Discover apps finds
   And Start runs the app from that folder
 ```
 
-- **Notes:** A reinstall pins the folder (`packages/admin-installer/__tests__/local-install.test.ts` › "the folder an app was installed from moves when a reinstall names a folder, and stays when it names none").
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-052] A local operator sees Status unknown on every card while the local data server is offline
+  # Intent: confirmed
   Given the local data server is stopped
   When the local operator opens the dashboard
   Then every discovered app's card reads "Status unknown"
@@ -1057,8 +1054,8 @@ Scenario: [APP-LIFE-052] A local operator sees Status unknown on every card whil
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-053] A local operator sees an error when the app list fails to load
+  # Intent: confirmed
   Given Admin cannot load its app list
   When the local operator opens the dashboard
   Then the dashboard shows the failure
@@ -1069,8 +1066,11 @@ Scenario: [APP-LIFE-053] A local operator sees an error when the app list fails 
 
 ```gherkin
 @local
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-225] A local operator lists from the terminal every app discovery finds and each app's state on this computer
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "list and info > shows each app's id, folder and local state (APP-LIFE-225)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. The stand-in apps keep no data, so no test shows "kept data".
   Given discovery finds "dice", "notes", and "todo"
   And "dice" runs, "notes" is installed and stopped, and "todo" is not installed
   When the local operator runs "starkeep list"
@@ -1078,47 +1078,48 @@ Scenario: [APP-LIFE-225] A local operator lists from the terminal every app disc
   And an app that was uninstalled with its data kept shows "kept data"
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "shows each app's id, folder and local state (APP-LIFE-225)" (integration, local). The stand-in apps keep no data, so no test shows "kept data".
-
 ```gherkin
 @local
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-226] A local operator sees in the list which installed apps' folders changed since their install was approved
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "list and info > marks an installed app whose folder changed since the install (APP-LIFE-226)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. The "(folder missing)" and "(folder invalid)" notes have no test.
+  # Note: A folder that lost its manifest shows "(folder missing)", and one whose manifest fails validation shows "(folder invalid)".
   Given "dice" is installed on this computer
   And the manifest in its folder changed since the install was approved
   When the local operator runs "starkeep list"
   Then the row for "dice" ends with "(folder changed)"
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "marks an installed app whose folder changed since the install (APP-LIFE-226)" (integration, local). The "(folder missing)" and "(folder invalid)" notes have no test.
-- **Notes:** a folder that lost its manifest shows "(folder missing)", and one whose manifest fails validation shows "(folder invalid)".
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-228] A local operator sees each app's local state as unknown in the list while the data server is stopped
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "with the data server stopped > shows each app's local state as unknown (APP-LIFE-228)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   Given the local data server is stopped
   When the local operator runs "starkeep list"
   Then each app's row shows "unknown" in the LOCAL column
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "shows each app's local state as unknown (APP-LIFE-228)" (integration, local).
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-229] A local operator with no apps is told how to add a discovery folder
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "discovery folders > says how to add a folder when there is none, and the list says there are no apps (APP-LIFE-216, APP-LIFE-229)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   Given discovery finds no apps and none is installed
   When the local operator runs "starkeep list"
   Then the output says "No apps. Add a folder with `starkeep source add <dir>`."
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "says how to add a folder when there is none, and the list says there are no apps (APP-LIFE-216, APP-LIFE-229)" (integration, local).
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-230] A local operator reads one app's description, source, state, and consent words from the terminal
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "list and info > shows one app's description, source, state and consent words (APP-LIFE-230)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   Given "dice" is installed and running on this computer
   When the local operator runs "starkeep info dice"
   Then the output shows the app's name, id, version, and description
@@ -1126,16 +1127,14 @@ Scenario: [APP-LIFE-230] A local operator reads one app's description, source, s
   And the output shows the consent words of the manifest the local operator approved
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "shows one app's description, source, state and consent words (APP-LIFE-230)" (integration, local).
-
 ## Starting and stopping apps on this computer
 
 ### Start and Stop
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-054] A local operator starts an app from the folder it was installed from, and opens it
+  # Intent: confirmed
   Given the app "dice" is installed from "~/apps/dice"
   And another registered folder holds a copy of "dice"
   When the local operator clicks Start dice
@@ -1146,8 +1145,9 @@ Scenario: [APP-LIFE-054] A local operator starts an app from the folder it was i
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-055] A local operator who stops an app finds it shut down
+  # Intent: confirmed
+  # Note: Stop refuses to signal another program that holds the app's port (`daemon.test.ts` › "the ps guard on port-based stop refuses to signal a non-dev-server process occupying the recorded port").
   Given the app "dice" is running
   When the local operator chooses Stop from the card's menu
   Then the card shows "Stopping…" and then offers Start dice
@@ -1155,24 +1155,21 @@ Scenario: [APP-LIFE-055] A local operator who stops an app finds it shut down
   And an app that ignores the polite stop request is stopped forcibly after a grace period
 ```
 
-- **Notes:** Stop refuses to signal another program that holds the app's port (`daemon.test.ts` › "the ps guard on port-based stop refuses to signal a non-dev-server process occupying the recorded port").
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-056] A local operator sees the log of an app that dies at startup
+  # Intent: confirmed
+  # Note: An app that starts but never comes online within 20 seconds shows "<app> did not come online within 20s" (`apps/admin-web/src/components/LocalAppsSection.tsx`). No test covers that message.
   Given an app crashes as soon as it starts, or its run command does not exist
   When the local operator clicks Start
   Then the dashboard shows an error that includes the end of the app's log or the spawn error
   And the card offers Start again
 ```
 
-- **Notes:** An app that starts but never comes online within 20 seconds shows "<app> did not come online within 20s" (`apps/admin-web/src/components/LocalAppsSection.tsx`). No test covers that message.
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-057] A local operator cannot start an app whose dependencies do not resolve
+  # Intent: confirmed
   Given an installed app declares packages that its folder cannot resolve
   When the local operator clicks Start
   Then the dashboard shows an error that names the missing packages and the install command to run, and where
@@ -1181,8 +1178,8 @@ Scenario: [APP-LIFE-057] A local operator cannot start an app whose dependencies
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-058] A local operator cannot start an app with no run command
+  # Intent: confirmed
   Given an installed app's manifest has no localRun block
   When the local operator clicks Start
   Then the dashboard shows that the app has no localRun block and cannot be started from Admin
@@ -1190,8 +1187,8 @@ Scenario: [APP-LIFE-058] A local operator cannot start an app with no run comman
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-059] A local operator cannot start a second copy of an app that already runs
+  # Intent: confirmed
   Given the app "dice" already runs at "http://localhost:20124", for example started from another tab
   When the local operator clicks Start dice in a tab whose status is stale
   Then the dashboard shows "'dice' is already running at http://localhost:20124."
@@ -1201,8 +1198,9 @@ Scenario: [APP-LIFE-059] A local operator cannot start a second copy of an app t
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-060] A local operator cannot start an app whose folder is gone, and learns how to recover
+  # Intent: confirmed
+  # Note: Implementation gap: the start route's refusal message still says uninstalling deletes the data (`apps/admin-web/src/routes/exec-daemon.ts`).
   Given the app "dice" is installed
   And the folder it was installed from no longer holds a manifest, and a tab whose status is stale still offers Start
   When the local operator clicks Start dice
@@ -1211,12 +1209,10 @@ Scenario: [APP-LIFE-060] A local operator cannot start an app whose folder is go
   And the message says uninstalling keeps the app's data on this computer
 ```
 
-- **Notes:** Implementation gap: the start route's refusal message still says uninstalling deletes the data (`apps/admin-web/src/routes/exec-daemon.ts`).
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-061] A local operator sees Open disabled, with the reason, for a running app that reports no port
+  # Intent: confirmed
   Given an app runs but Admin found no port for it
   When the local operator looks at the app's card
   Then the Open button is disabled
@@ -1225,8 +1221,12 @@ Scenario: [APP-LIFE-061] A local operator sees Open disabled, with the reason, f
 
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-227] A local operator who starts an app from the terminal gets it back at the next start, until the local operator stops it by name
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > stops everything in reverse order and brings the same set back (LDS-107, LDS-105, APP-LIFE-227)"
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > clears the mark when an app stops by name (APP-LIFE-227)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Starting several names starts the data server first, then Drive, then the apps by id.
   Given "dice" is installed on this computer
   When the local operator runs "starkeep start dice"
   Then the output says "Started dice on http://localhost:<port>."
@@ -1236,13 +1236,12 @@ Scenario: [APP-LIFE-227] A local operator who starts an app from the terminal ge
   And the next "starkeep start" leaves "dice" stopped
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "stops everything in reverse order and brings the same set back (LDS-107, LDS-105, APP-LIFE-227)" and "clears the mark when an app stops by name (APP-LIFE-227)" (integration, local).
-- **Notes:** starting several names starts the data server first, then Drive, then the apps by id.
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-265] A local operator who starts an app that is not installed on this computer is told to install it first
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > refuses to start an app this computer has not installed (APP-LIFE-265)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   Given discovery finds "dice", and "dice" is not installed on this computer
   When the local operator runs "starkeep start dice"
   Then the output says "dice is not installed on this computer. Run `starkeep install dice --local`."
@@ -1250,26 +1249,24 @@ Scenario: [APP-LIFE-265] A local operator who starts an app that is not installe
   And the command exits with status 1
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "refuses to start an app this computer has not installed (APP-LIFE-265)" (integration, local).
-
 ### Ports
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-062] A local operator finds an app on the same port, with its browser storage, after a restart
+  # Intent: confirmed
+  # Note: An app's first port is a hash of its id inside the range (`app-ports.test.ts` › "appPort gives an app the hash of its id first, inside the range"). An update keeps the port. See APP-LIFE-076.
   Given the local operator started "dice" and it runs on a port
   When the local operator stops "dice" and starts it again, right away or later
   Then "dice" runs on the same port
   And the data "dice" kept in the browser is still there
 ```
 
-- **Notes:** An app's first port is a hash of its id inside the range (`app-ports.test.ts` › "appPort gives an app the hash of its id first, inside the range"). An update keeps the port. See APP-LIFE-076.
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-063] A local operator who reinstalls an app finds it on its old port, with its browser storage
+  # Intent: confirmed
+  # Note: Best effort: each app's first port comes from its app id, and the app moves to the next free port when another program or app holds that one. Implementation gap: a reinstall retires the old port forever and gives the app a new one, so its browser storage stays behind.
   Given "dice" ran on a port, and the local operator uninstalled and installed it again
   And no other program or app took that port in the meantime
   When the local operator starts "dice"
@@ -1277,12 +1274,11 @@ Scenario: [APP-LIFE-063] A local operator who reinstalls an app finds it on its 
   And "dice" finds the browser storage it had before, as its kept data comes back (APP-LIFE-142)
 ```
 
-- **Notes:** Best effort: each app's first port comes from its app id, and the app moves to the next free port when another program or app holds that one. Implementation gap: a reinstall retires the old port forever and gives the app a new one, so its browser storage stays behind.
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-064] A local operator whose app's port is held sees an alert that offers another port
+  # Intent: confirmed
+  # Note: Any other failed Start shows a plain error with no port choice (`start-port-in-use.test.tsx` › "Start when the app's port is in use shows any other failed Start as a plain error, with no port choice").
   Given another program holds the port "dice" last ran on
   When the local operator clicks Start dice
   Then an alert says "dice cannot start" because its port is in use, and asks whether dice already runs at "http://localhost:<port>", with a link
@@ -1290,12 +1286,10 @@ Scenario: [APP-LIFE-064] A local operator whose app's port is held sees an alert
   And the alert says that on another port, dice starts with empty browser storage
 ```
 
-- **Notes:** Any other failed Start shows a plain error with no port choice (`start-port-in-use.test.tsx` › "Start when the app's port is in use shows any other failed Start as a plain error, with no port choice").
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-065] A local operator who chooses another port finds the app running on a new port
+  # Intent: confirmed
   Given the port-in-use alert for "dice" is showing
   When the local operator clicks Choose another port
   Then the alert clears
@@ -1305,8 +1299,8 @@ Scenario: [APP-LIFE-065] A local operator who chooses another port finds the app
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-066] A local operator finds apps on ports inside the configured range, never on ones browsers refuse
+  # Intent: confirmed
   Given Admin runs with a custom app port range
   When the local operator starts several apps for the first time
   Then each app gets a port inside the range
@@ -1316,8 +1310,8 @@ Scenario: [APP-LIFE-066] A local operator finds apps on ports inside the configu
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-067] A local operator whose port range is malformed cannot start an app for the first time, and sees the variable named
+  # Intent: confirmed
   Given Admin runs with an app port range variable that is reversed, privileged, too high, or not two numbers
   When the local operator starts an app for the first time
   Then the start fails with a message that names the variable
@@ -1328,14 +1322,13 @@ Scenario: [APP-LIFE-067] A local operator whose port range is malformed cannot s
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-068] A local operator who starts two apps at once finds them on two different ports
+  # Intent: confirmed
+  # Note: A second local data server instance's copy of an app runs on a different port. That behavior belongs to local-data-server.md.
   Given two installed apps have never started
   When the local operator starts both at the same moment
   Then each app runs on its own port
 ```
-
-- **Notes:** A second local data server instance's copy of an app runs on a different port. That behavior belongs to [local-data-server.md](local-data-server.md).
 
 ## Updating apps
 
@@ -1343,8 +1336,8 @@ Scenario: [APP-LIFE-068] A local operator who starts two apps at once finds them
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-069] A local operator who starts an app whose folder changed can update and start it in one step
+  # Intent: confirmed
   Given "dice" is installed on this computer and stopped
   And the manifest in its pinned folder changed since the install
   When the local operator clicks Start dice
@@ -1357,8 +1350,8 @@ Scenario: [APP-LIFE-069] A local operator who starts an app whose folder changed
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-070] A local operator sees file access and public links in the update dialog only when the change affects them
+  # Intent: confirmed
   Given the manifest in an installed app's folder changed
   When the local operator opens the update dialog
   Then the dialog lists the app's file access only when the change alters the file access, the types, or all-files access
@@ -1368,8 +1361,9 @@ Scenario: [APP-LIFE-070] A local operator sees file access and public links in t
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-071] A local operator who unchecks the local update sees a version-skew warning and starts the approved manifest
+  # Intent: confirmed
+  # Note: The effects of version skew on sync belong to sync.md.
   Given the update dialog for "dice" is open from Start
   When the local operator unchecks "Update Dice on this computer"
   Then the dialog says "Running different app versions might affect syncing behavior."
@@ -1379,12 +1373,10 @@ Scenario: [APP-LIFE-071] A local operator who unchecks the local update sees a v
   And the card still says Start applies the folder's change
 ```
 
-- **Notes:** The effects of version skew on sync belong to [sync.md](sync.md).
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-072] A local operator who cancels the update dialog changes nothing
+  # Intent: confirmed
   Given the update dialog for "dice" is open from Start
   When the local operator clicks Cancel
   Then the dialog closes
@@ -1393,8 +1385,9 @@ Scenario: [APP-LIFE-072] A local operator who cancels the update dialog changes 
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-073] A local operator whose reinstall fails finds the app stopped, with the failure shown
+  # Intent: confirmed
+  # Note: When the failure is that the folder changed again after the approval, the dashboard re-reads the app list so the card shows the newer change (`pinned-app-card.test.tsx` › "Start with a changed folder manifest re-reads the app list when the folder changed after the approval").
   Given the update dialog for "dice" is open from Start
   And the reinstall will fail
   When the local operator clicks Update & Start
@@ -1402,12 +1395,10 @@ Scenario: [APP-LIFE-073] A local operator whose reinstall fails finds the app st
   And "dice" stays stopped
 ```
 
-- **Notes:** When the failure is that the folder changed again after the approval, the dashboard re-reads the app list so the card shows the newer change (`pinned-app-card.test.tsx` › "Start with a changed folder manifest re-reads the app list when the folder changed after the approval").
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-074] A local operator whose app is current starts it at once
+  # Intent: confirmed
   Given the manifest in an installed app's folder matches the approved manifest
   And the cloud install, if any, is current
   When the local operator clicks Start
@@ -1417,8 +1408,8 @@ Scenario: [APP-LIFE-074] A local operator whose app is current starts it at once
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-075] A local operator who reinstalls a running app finds it stopped, and the next Start runs the new manifest
+  # Intent: confirmed
   Given "dice" runs on this computer
   When the local operator reinstalls "dice"
   Then the card reads Stopped
@@ -1427,8 +1418,8 @@ Scenario: [APP-LIFE-075] A local operator who reinstalls a running app finds it 
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-076] An app developer whose app updates keeps its credentials, port and rows, and gets the newly declared tables and indexes
+  # Intent: confirmed
   Given the app developer's app "dice" is installed on this computer, holds rows, and has run on a port
   And its new manifest declares one more table and one more index
   When the app developer updates "dice" from Admin and starts it
@@ -1439,8 +1430,8 @@ Scenario: [APP-LIFE-076] An app developer whose app updates keeps its credential
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-077] An app developer whose update asks for less file access finds the app's access narrowed at once
+  # Intent: confirmed
   Given the app developer's app "dice" reads photos and documents
   And its new manifest asks only for photos
   When the app developer updates "dice" from Admin
@@ -1450,8 +1441,10 @@ Scenario: [APP-LIFE-077] An app developer whose update asks for less file access
 
 ```gherkin
 @local
-@intent:confirmed @suboptimal
 Scenario: [APP-LIFE-078] An app developer whose update changes a column's declared type finds the stored type unchanged
+  # Intent: confirmed
+  # Suboptimal: An update is not a migration. A changed column type that crosses a storage class needs an uninstall, a data deletion, and a reinstall.
+  # Note: Row semantics belong to app-data.md.
   Given the app developer's app "dice" declares a column as text and holds rows
   And its new manifest declares the column as a number
   When the app developer updates "dice" from Admin
@@ -1459,15 +1452,12 @@ Scenario: [APP-LIFE-078] An app developer whose update changes a column's declar
   And "dice" reads the column with its old storage type
 ```
 
-- **Suboptimal:** an update is not a migration. A changed column type that crosses a storage class needs an uninstall, a data deletion, and a reinstall.
-- **Notes:** Row semantics belong to [app-data.md](app-data.md).
-
 ### Updating the cloud and this computer together
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-079] A local operator whose app is behind in both places finds the local app reinstalled and started after the cloud deploy
+  # Intent: confirmed
   Given "dice" is installed on this computer and in the cloud
   And its folder's manifest changed since both installs
   When the local operator clicks Start dice
@@ -1478,8 +1468,9 @@ Scenario: [APP-LIFE-079] A local operator whose app is behind in both places fin
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-209] A cloud operator whose app is behind in both places deploys the cloud first from the update dialog
+  # Intent: confirmed
+  # Note: APP-LIFE-079 states the local reinstall that follows the cloud deploy.
   Given "dice" is installed on this computer and in the cloud
   And its folder's manifest changed since both installs
   When the cloud operator clicks Start dice
@@ -1489,12 +1480,11 @@ Scenario: [APP-LIFE-209] A cloud operator whose app is behind in both places dep
   Then the install panel streams the cloud deploy
 ```
 
-- **Notes:** APP-LIFE-079 states the local reinstall that follows the cloud deploy.
-
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-080] A local operator who unchecks the cloud update sees a version-skew warning and updates only this computer
+  # Intent: confirmed
+  # Note: The effects of version skew on sync belong to sync.md.
   Given the update dialog for "dice" checks both installs
   When the local operator unchecks "Update Dice in the cloud"
   Then the dialog says "Running different app versions might affect syncing behavior."
@@ -1503,12 +1493,10 @@ Scenario: [APP-LIFE-080] A local operator who unchecks the cloud update sees a v
   And "dice" runs on this computer with the changed manifest
 ```
 
-- **Notes:** The effects of version skew on sync belong to [sync.md](sync.md).
-
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-081] A local operator whose cloud deploy fails finds the update stopped before the local reinstall
+  # Intent: confirmed
   Given the update dialog for "dice" checks both installs
   And the cloud deploy will fail
   When the local operator clicks Update & Start
@@ -1518,8 +1506,8 @@ Scenario: [APP-LIFE-081] A local operator whose cloud deploy fails finds the upd
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-082] A cloud operator whose cloud install alone is behind updates it from Start
+  # Intent: confirmed
   Given "dice" on this computer matches its folder
   And the cloud install of "dice" is behind its folder
   When the cloud operator clicks Start dice
@@ -1530,8 +1518,8 @@ Scenario: [APP-LIFE-082] A cloud operator whose cloud install alone is behind up
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-210] A local operator whose cloud install alone is behind finds the app started on this computer after the cloud update
+  # Intent: confirmed
   Given "dice" on this computer matches its folder
   And the cloud install of "dice" is behind its folder
   When the local operator clicks Start dice and then Update & Start
@@ -1540,8 +1528,8 @@ Scenario: [APP-LIFE-210] A local operator whose cloud install alone is behind fi
 
 ```gherkin
 @cloud @mobile
-@intent:confirmed
 Scenario: [APP-LIFE-083] A cloud operator finds a cloud web app behind on changed code alone, but never a mobile-only registration
+  # Intent: confirmed
   Given the manifest in an app's folder matches the cloud install
   And the app's code in the folder changed since the cloud deploy
   When the cloud operator clicks Start on the app
@@ -1551,8 +1539,8 @@ Scenario: [APP-LIFE-083] A cloud operator finds a cloud web app behind on change
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-084] A local operator without a cloud sign-in sees the cloud choice disabled, with the reason and a warning
+  # Intent: confirmed
   Given "dice" is installed in the cloud, and its folder changed
   And no account with cloud operator rights is signed in to the cloud in Admin
   When the local operator clicks Start dice
@@ -1563,8 +1551,8 @@ Scenario: [APP-LIFE-084] A local operator without a cloud sign-in sees the cloud
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [APP-LIFE-085] A local operator who starts a changed local-only app sees only the local update while the cloud registry is unread
+  # Intent: confirmed
   Given "dice" targets only this computer, and its folder changed
   And the cloud registry is <state>
   When the local operator clicks Start dice
@@ -1580,8 +1568,8 @@ Scenario Outline: [APP-LIFE-085] A local operator who starts a changed local-onl
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-086] A local operator who redeploys finds a local app that ran before running again, and a stopped app still stopped
+  # Intent: confirmed
   Given "dice" is behind on this computer and in the cloud
   When the local operator clicks Redeploy on the cloud tile and approves both updates
   Then "dice" runs again on this computer if it ran before the update
@@ -1590,8 +1578,8 @@ Scenario: [APP-LIFE-086] A local operator who redeploys finds a local app that r
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-087] A cloud operator who redeploys with only the local install behind is offered the cloud redeploy, checked, and it runs first
+  # Intent: confirmed
   Given the cloud install of "dice" matches its folder
   And the local install of "dice" is behind
   When the cloud operator clicks Redeploy on the cloud tile
@@ -1603,8 +1591,9 @@ Scenario: [APP-LIFE-087] A cloud operator who redeploys with only the local inst
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-211] A local operator who redeploys with only the local install behind finds the local update offered, and it runs after the cloud redeploy
+  # Intent: confirmed
+  # Note: Unchecking the local install redeploys the cloud alone (`app-update.test.tsx` › "redeploys the cloud alone when the operator unchecks the local install"). For a mobile-only cloud install, the choice reads "Re-register Dice Mobile".
   Given the cloud install of "dice" matches its folder
   And the local install of "dice" is behind
   When the local operator clicks Redeploy on the cloud tile
@@ -1613,12 +1602,10 @@ Scenario: [APP-LIFE-211] A local operator who redeploys with only the local inst
   Then the local update runs after the cloud redeploy
 ```
 
-- **Notes:** Unchecking the local install redeploys the cloud alone (`app-update.test.tsx` › "redeploys the cloud alone when the operator unchecks the local install"). For a mobile-only cloud install, the choice reads "Re-register Dice Mobile".
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-088] A cloud operator who unchecks every install in the Redeploy dialog finds Update disabled
+  # Intent: confirmed
   Given the update dialog is open from Redeploy
   When the cloud operator unchecks every install
   Then the Update button is disabled
@@ -1626,8 +1613,23 @@ Scenario: [APP-LIFE-088] A cloud operator who unchecks every install in the Rede
 
 ```gherkin
 @cloud
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-089] A cloud operator sees a pending cloud update only when the deployed manifest or code differs from the folder
+  # Intent: confirmed
+  # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > is current when the folder holds the deployed manifest and code, whatever the key order"
+  # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > is behind when the folder holds another manifest"
+  # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > with handlers whose platform variables the install filled > is current, since the filled values are the deployment's own"
+  # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > with handlers whose platform variables the install filled > is behind when the deployment's value changed since the deploy, such as a new public address"
+  # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > with handlers whose platform variables the install filled > is behind when the folder sets a platform variable itself"
+  # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > with handlers whose platform variables the install filled > is behind when another variable changed"
+  # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > is behind when the row predates the recorded manifest, since a redeploy records one"
+  # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > has code behind when the folder holds other code"
+  # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > has code behind when the row predates the recorded fingerprint"
+  # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > never has code behind without a web app, whose code the cloud does not run"
+  # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > cannot tell the code for a folder without a fingerprint"
+  # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > cannot tell anything when no folder holds a valid manifest for the app"
+  # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > reads a dirty folder as current after its deploy, and after the commit that follows"
+  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Coverage: partial. The tests check the comparison, and no test opens the dashboard's cloud tile.
   Given "dice" is installed in the cloud
   When the cloud operator opens the dashboard
   Then the cloud tile shows no pending update when the folder holds the deployed manifest in another key order
@@ -1638,12 +1640,10 @@ Scenario: [APP-LIFE-089] A cloud operator sees a pending cloud update only when 
   And the cloud tile shows a pending update when the cloud install predates the recorded manifest
 ```
 
-- **Coverage:** `apps/admin-web/__tests__/cloud-apps-list.test.ts` › "whether a row is behind its app's folder" (unit, local). The tests check the comparison, and no test opens the dashboard's cloud tile.
-
 ```gherkin
 @cloud @mobile
-@intent:confirmed
 Scenario: [APP-LIFE-090] A cloud operator is asked for consent again on a redeploy or a second surface only when the folder's manifest asks for more access
+  # Intent: confirmed
   Given "dice" is installed in the cloud
   When the cloud operator redeploys "dice", or registers its second surface
   Then no consent dialog opens when the folder's manifest asks for the same access as the deployed one
@@ -1654,8 +1654,8 @@ Scenario: [APP-LIFE-090] A cloud operator is asked for consent again on a redepl
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-091] A local operator who runs upgrade-app.sh --diff sees what is stale, and nothing changes
+  # Intent: confirmed
   Given the local data server runs and several apps are installed
   When the local operator runs "scripts/upgrade-app.sh --diff dice", or "--diff" with no app
   Then the output lists, for each named app or every installed app, each manifest field whose stored value differs from the folder, with "was" and "now"
@@ -1665,8 +1665,9 @@ Scenario: [APP-LIFE-091] A local operator who runs upgrade-app.sh --diff sees wh
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-092] A local operator who runs upgrade-app.sh reapplies an installed app's manifest and sees what moved
+  # Intent: confirmed
+  # Note: An app whose manifest did not change reads "already current". An app that is not installed is refused with "install it from admin-web first".
   Given "dice" is installed and its folder's manifest changed
   When the local operator runs "scripts/upgrade-app.sh dice"
   Then the output names each field that moved
@@ -1674,12 +1675,10 @@ Scenario: [APP-LIFE-092] A local operator who runs upgrade-app.sh reapplies an i
   And the output says that a column type crossing a storage class was not applied
 ```
 
-- **Notes:** An app whose manifest did not change reads "already current". An app that is not installed is refused with "install it from admin-web first".
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-093] A local operator cannot run upgrade-app.sh while the local data server does not answer
+  # Intent: confirmed
   Given the local data server is not running
   When the local operator runs "scripts/upgrade-app.sh dice"
   Then the command says the local data server is not answering and to start it first
@@ -1688,8 +1687,9 @@ Scenario: [APP-LIFE-093] A local operator cannot run upgrade-app.sh while the lo
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-094] A local operator cannot upgrade an app that two folders hold when Starkeep never recorded its install folder
+  # Intent: confirmed
+  # Note: A pinned app whose folder now holds another app's id is refused the same way.
   Given "dice" was installed before Starkeep recorded each install's folder
   And two registered folders each hold an app with the id "dice"
   When the local operator runs "scripts/upgrade-app.sh dice"
@@ -1697,28 +1697,29 @@ Scenario: [APP-LIFE-094] A local operator cannot upgrade an app that two folders
   And the command exits with an error and changes no app
 ```
 
-- **Notes:** A pinned app whose folder now holds another app's id is refused the same way.
-
 ### Updating from the terminal
 
 `starkeep update` gets new code with `git pull --ff-only` and applies it. The local operator names what to update: one or more apps, `--apps` for every installed app, `--platform` for the platform (LDS-122), or `--all` for both. The update applies an app's new code in the cloud first, then on this computer. `--local` or `--cloud` limits the update to one place. `--to <commit>` moves the repository to the named commit instead of to its upstream, which also returns an app or the platform to an older version. The rules keep the local operator's own work in an app's repository safe.
 
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-277] A local operator who runs update without naming what to update is shown the choices, and nothing changes
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > asks for usage, and changes nothing, when the update names nothing (APP-LIFE-277)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   When the local operator runs "starkeep update"
   Then the output says "Name what to update:" and lists app names, "--apps", "--platform", "--all", and "--bootstrap", each with what it updates
   And no repository moves, and no app or service restarts
   And the command exits with the bad-usage status
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "asks for usage, and changes nothing, when the update names nothing (APP-LIFE-277)" (integration, local).
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-235] A local operator who updates from the terminal pulls each installed app's repository and applies the new code
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > pulls, applies, and restarts a running app on the new code (APP-LIFE-235, APP-LIFE-241)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: "--apps" updates every installed app the same way. "--all" starts with the platform, then updates every installed app (LDS-127).
   Given "dice" is installed on this computer from a git repository whose branch is behind its upstream
   When the local operator runs "starkeep update dice"
   Then the output says "Fetching <repository>…" and then "Pulled <repository>: <old commit> → <new commit>."
@@ -1727,13 +1728,12 @@ Scenario: [APP-LIFE-235] A local operator who updates from the terminal pulls ea
   And "dice" then runs the new code on this computer
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "pulls, applies, and restarts a running app on the new code (APP-LIFE-235, APP-LIFE-241)" (integration, local).
-- **Notes:** "--apps" updates every installed app the same way. "--all" starts with the platform, then updates every installed app (LDS-127).
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-236] A local operator whose apps are current is told each is up to date
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > says each repository and app is up to date, and restarts nothing (APP-LIFE-236)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   Given "dice" and "notes" are installed, each repository matches its upstream, and each manifest matches its install
   When the local operator runs "starkeep update dice notes"
   Then the output says "<repository> is up to date with <upstream>." for each repository
@@ -1741,12 +1741,13 @@ Scenario: [APP-LIFE-236] A local operator whose apps are current is told each is
   And no app restarts
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "says each repository and app is up to date, and restarts nothing (APP-LIFE-236)" (integration, local).
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-237] A local operator whose app repository holds uncommitted changes keeps them, and no repository changes
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > keeps a repository with uncommitted changes, and moves no repository (APP-LIFE-237)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Untracked files do not refuse the update. Git itself refuses a pull that would overwrite one.
   Given "dice" and "notes" are installed from two repositories, and the "notes" repository holds uncommitted changes to tracked files
   When the local operator runs "starkeep update --apps"
   Then the output says "<notes repository> has uncommitted changes to tracked files:", lists the files, and says "Commit or stash them, then run the update again."
@@ -1754,25 +1755,25 @@ Scenario: [APP-LIFE-237] A local operator whose app repository holds uncommitted
   And the command exits with status 1
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "keeps a repository with uncommitted changes, and moves no repository (APP-LIFE-237)" (integration, local).
-- **Notes:** untracked files do not refuse the update. Git itself refuses a pull that would overwrite one.
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-238] A local operator whose branch has diverged from its upstream is told to rebase or merge by hand
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > refuses a branch that diverged from its upstream (APP-LIFE-238)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   Given the "dice" repository holds a local commit, and its upstream holds a new commit
   When the local operator runs "starkeep update dice"
   Then the output says "<repository> has diverged from <upstream>: 1 local commit(s) and 1 new upstream commit(s). Rebase or merge by hand, then run the update again."
   And the local operator finds the local commit still on the branch, with no merge commit
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "refuses a branch that diverged from its upstream (APP-LIFE-238)" (integration, local).
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-239] A local operator whose app folder is outside git updates the app from the folder as it is
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > updates an app outside git from its folder as it is (APP-LIFE-239)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: "starkeep install dice --local" applies a folder as it is, without a pull, whether or not the folder is in git.
   Given "dice" is installed from a folder outside any git repository
   And the folder's manifest changed since the install, and asks for no different access
   When the local operator runs "starkeep update dice"
@@ -1780,25 +1781,25 @@ Scenario: [APP-LIFE-239] A local operator whose app folder is outside git update
   And the output says "Applied dice's new manifest." and "Updated dice."
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "updates an app outside git from its folder as it is (APP-LIFE-239)" (integration, local).
-- **Notes:** "starkeep install dice --local" applies a folder as it is, without a pull, whether or not the folder is in git.
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-269] A local operator whose app repository has no upstream updates the app from the folder as it is
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > applies a repository with no upstream from the folder as it is (APP-LIFE-269)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   Given "dice" is installed from a git repository whose branch tracks no upstream
   When the local operator runs "starkeep update dice"
   Then the output says "<repository>: the branch has no upstream, so there is nothing to fetch."
   And the command applies the folder as it is, as for a folder outside git
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "applies a repository with no upstream from the folder as it is (APP-LIFE-269)" (integration, local).
-
 ```gherkin
 @local
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-270] A local operator whose installed app's folder lost its manifest or holds another app is told the update skipped it
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > skips an app whose folder lost its manifest, and updates the rest (APP-LIFE-270)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. A folder that holds another app has no test.
   Given "dice" is installed, and its folder now holds no manifest, or holds the manifest of the app "notes"
   When the local operator runs "starkeep update --apps"
   Then the output warns "dice: <folder> no longer holds a manifest. Skipped." or 'dice: <folder> now holds the app "notes". Skipped.'
@@ -1806,36 +1807,37 @@ Scenario: [APP-LIFE-270] A local operator whose installed app's folder lost its 
   And the other apps update as usual
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "skips an app whose folder lost its manifest, and updates the rest (APP-LIFE-270)" (integration, local). A folder that holds another app has no test.
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-271] A local operator who names a built-in service in an update is told it updates with the platform
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > says a built-in service updates with the platform"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   When the local operator runs "starkeep update drive"
   Then the output says "drive is built in and updates with the platform."
   And the command exits with status 1
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "says a built-in service updates with the platform" (integration, local).
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-272] A local operator who declines one app's new access keeps every app that shares its repository on the old version
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > keeps every app in a repository on the old version when one declines (APP-LIFE-272)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: A pull moves the whole repository, so a declined app holds back every app beside it.
   Given "dice" and "notes" are installed from one repository, and its upstream gives "dice" a manifest that asks for different access
   When the local operator runs "starkeep update --apps" and answers no for "dice"
   Then the output says "Not updated: dice." and "Not updated: notes, which shares a repository with an app you declined."
   And the repository stays at the commit it held before
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "keeps every app in a repository on the old version when one declines (APP-LIFE-272)" (integration, local).
-- **Notes:** a pull moves the whole repository, so a declined app holds back every app beside it.
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-240] A local operator is asked before an update pulls different access, and a no leaves the app as it was
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > asks before it pulls new access, and a no leaves the folder, the grant and the app (APP-LIFE-240)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: "--yes" approves the new access without asking. A run with no terminal and no "--yes" stops with status 3 before any pull (CLI-024). The command reads the new manifest from the fetched upstream, so the question comes before any change. `starkeep update dice --to <older commit>` asks the same question when the older version asks for different access.
   Given the "dice" repository's upstream holds a manifest that asks for different access
   When the local operator runs "starkeep update dice" in a terminal
   Then the output says "dice's new version asks for different access:" with the new consent words
@@ -1846,25 +1848,30 @@ Scenario: [APP-LIFE-240] A local operator is asked before an update pulls differ
   And a later restart of "dice" still runs the old code
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "asks before it pulls new access, and a no leaves the folder, the grant and the app (APP-LIFE-240)" (integration, local).
-- **Notes:** "--yes" approves the new access without asking. A run with no terminal and no "--yes" stops with status 3 before any pull (CLI-024). The command reads the new manifest from the fetched upstream, so the question comes before any change. `starkeep update dice --to <older commit>` asks the same question when the older version asks for different access.
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-241] A local operator whose app runs during an update finds it running again on the new code
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > pulls, applies, and restarts a running app on the new code (APP-LIFE-235, APP-LIFE-241)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   Given "dice" runs on this computer, and its repository is behind its upstream
   When the local operator runs "starkeep update dice"
   Then the output says "Stopping dice…", then shows the approved dependency install, then says "Started dice on http://localhost:<port>."
   And "dice" runs the new code
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "pulls, applies, and restarts a running app on the new code (APP-LIFE-235, APP-LIFE-241)" (integration, local).
-
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-242] A cloud operator returns an app to an older commit, here and in the cloud
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > returns an app to an older commit, asking again for its access, and a later update goes forward (APP-LIFE-242)"
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > returns an app to an older commit in the cloud without --force, naming the commits the guard may drop (APP-LIFE-242)"
+  # Test: packages/admin-installer/__tests__/operations/deploy-guard.test.ts › "compareWithDeployed > passes a move back along the branch when the held commits carry the cloud's patches (APP-LIFE-242, CLOUD-SETUP-168)"
+  # Test: packages/admin-installer/__tests__/operations/deploy-guard.test.ts › "compareWithDeployed > still refuses commits from elsewhere after a move, whatever the branch held (APP-LIFE-262)"
+  # Test: packages/cli/__tests__/update-fetch.test.ts › "--to > moves back to an older commit, and the branch keeps its upstream (APP-LIFE-242)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "returns an app to an older commit in the cloud without --force, naming the commits the guard may drop (APP-LIFE-242)" (integration, local, with a stand-in for the cloud run).
+  # Note: The update moves the branch with `git reset --keep`, so the branch keeps its upstream. The named commit may also sit between the current commit and the upstream, which updates only part of the way. An older manifest that asks for different access gets the same question as an upgrade (APP-LIFE-258), and uncommitted changes refuse the move as they refuse a pull (APP-LIFE-237). The backward-deploy guard compares the cloud's commits with the commit before the move and with the upstream, so dropping this branch's own commits needs no "--force". A cloud install that runs commits from elsewhere still needs "--force" (APP-LIFE-262). An update that stops partway, because git refused a later repository's pull, names "starkeep update <app> --to <old commit>" for each repository it already pulled.
   Given "dice" is installed on this computer and in the cloud
   And an update pulled the "dice" repository from an older commit to a newer one, and deployed the newer one in both places
   When the cloud operator runs "starkeep update dice --to <older commit>"
@@ -1874,13 +1881,14 @@ Scenario: [APP-LIFE-242] A cloud operator returns an app to an older commit, her
   And a later "starkeep update dice" pulls the repository forward to its upstream again
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "returns an app to an older commit, asking again for its access, and a later update goes forward (APP-LIFE-242)" (integration, local); `packages/cli/__tests__/integration/cloud-commands.test.ts` › "returns an app to an older commit in the cloud without --force, naming the commits the guard may drop (APP-LIFE-242)" (integration, local, with a stand-in for the cloud run); `packages/admin-installer/__tests__/operations/deploy-guard.test.ts` › "compareWithDeployed passes a move back along the branch when the held commits carry the cloud's patches (APP-LIFE-242, CLOUD-SETUP-168)" and "still refuses commits from elsewhere after a move, whatever the branch held (APP-LIFE-262)" (unit); `packages/cli/__tests__/update-fetch.test.ts` › "--to moves back to an older commit, and the branch keeps its upstream (APP-LIFE-242)" (unit).
-- **Notes:** the update moves the branch with `git reset --keep`, so the branch keeps its upstream. The named commit may also sit between the current commit and the upstream, which updates only part of the way. An older manifest that asks for different access gets the same question as an upgrade (APP-LIFE-258), and uncommitted changes refuse the move as they refuse a pull (APP-LIFE-237). The backward-deploy guard compares the cloud's commits with the commit before the move and with the upstream, so dropping this branch's own commits needs no "--force". A cloud install that runs commits from elsewhere still needs "--force" (APP-LIFE-262). An update that stops partway, because git refused a later repository's pull, names "starkeep update <app> --to <old commit>" for each repository it already pulled.
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-243] A local operator who names a commit off the branch's line is refused, and nothing moves
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > refuses a commit off the branch's line, and moves nothing (APP-LIFE-243)"
+  # Test: packages/cli/__tests__/update-fetch.test.ts › "--to > refuses a commit on neither the branch nor its upstream, and moves nothing (APP-LIFE-243)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: A commit on another branch would move this branch to code that its upstream lacks, so the update refuses instead.
   Given the "dice" repository's branch and its upstream both lack the commit <commit>
   When the local operator runs "starkeep update dice --to <commit>"
   Then the output says "<commit> is not on <branch> or its upstream. Check out the branch that holds it, then run the update again."
@@ -1888,13 +1896,13 @@ Scenario: [APP-LIFE-243] A local operator who names a commit off the branch's li
   And the command exits with status 1
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "refuses a commit off the branch's line, and moves nothing (APP-LIFE-243)" (integration, local); `packages/cli/__tests__/update-fetch.test.ts` › "--to refuses a commit on neither the branch nor its upstream, and moves nothing (APP-LIFE-243)" (unit).
-- **Notes:** a commit on another branch would move this branch to code that its upstream lacks, so the update refuses instead.
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-280] A local operator whose move back would drop commits no remote holds is refused, unless they pass --drop-unpushed
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-fetch.test.ts › "--to > refuses a move that drops commits no remote holds, and --drop-unpushed moves anyway (APP-LIFE-280)"
+  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Note: The same rule applies to "starkeep update --platform --to <commit>". A commit that a remote holds stays recoverable from that remote, so only commits no remote holds count.
   Given the "dice" repository's branch holds commits after <commit> that no remote holds
   When the local operator runs "starkeep update dice --to <commit>"
   Then the output says "<repository> holds <count> commit(s) after <commit> that no remote holds:", lists each commit's short id and subject, and says "Push them first, or pass --drop-unpushed to move anyway."
@@ -1905,38 +1913,40 @@ Scenario: [APP-LIFE-280] A local operator whose move back would drop commits no 
   And the output says "Dropped <count> commit(s) that no remote holds from <branch>. `git reflog` still lists them."
 ```
 
-- **Coverage:** `packages/cli/__tests__/update-fetch.test.ts` › "--to refuses a move that drops commits no remote holds, and --drop-unpushed moves anyway (APP-LIFE-280)" (unit).
-- **Notes:** the same rule applies to "starkeep update --platform --to <commit>". A commit that a remote holds stays recoverable from that remote, so only commits no remote holds count.
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-279] A local operator who names a commit for more than one repository is told --to takes one repository
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > refuses --to across more than one repository, and moves nothing (APP-LIFE-279)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   When the local operator runs "starkeep update --apps --to <commit>", "starkeep update --all --to <commit>", or names apps from two repositories with "--to"
   Then the output says "--to names a commit in one repository. Name --platform, or apps that share one repository."
   And no repository moves
   And the command exits with the bad-usage status
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "refuses --to across more than one repository, and moves nothing (APP-LIFE-279)" (integration, local).
-
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-256] A cloud operator whose app runs in both places updates the cloud first, then this computer
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > updates the cloud first, then this computer (APP-LIFE-256)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "updates the cloud first, then this computer (APP-LIFE-256)" (integration, local, with a stand-in for the cloud run).
+  # Note: A member's device that runs a newer version than the cloud can stall its uploads until the cloud catches up, so the cloud goes first.
   Given "dice" is installed on this computer and in the cloud, and its repository is behind its upstream
   When the cloud operator runs "starkeep update dice"
   Then the output says "Updating dice in the cloud (<surfaces>)…" and shows the cloud deploy
   And only after the cloud deploy ends does the output show this computer's update, ending with "Updated dice."
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "updates the cloud first, then this computer (APP-LIFE-256)" (integration, local, with a stand-in for the cloud run).
-- **Notes:** a member's device that runs a newer version than the cloud can stall its uploads until the cloud catches up, so the cloud goes first.
-
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-278] A local operator whose local-only update leaves an app's cloud install behind is told how to update the cloud
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > warns after a local-only update that the cloud runs older code, through an open session only (APP-LIFE-278)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "warns after a local-only update that the cloud runs older code, through an open session only (APP-LIFE-278)" (integration, local, with a stand-in for the cloud read).
+  # Note: A local operator can pass "--local" in the belief that the cloud already runs the new code. The warning catches that mistake. The warning reads the cloud only through a session that is already open, so a local-only update never signs in.
   Given "dice" is installed on this computer and in the cloud, and its repository is behind its upstream
   And the local operator holds an open admin session on this computer
   When the local operator runs "starkeep update dice --local"
@@ -1945,13 +1955,14 @@ Scenario: [APP-LIFE-278] A local operator whose local-only update leaves an app'
   And without an admin session, the update neither warns nor opens a sign-in page
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "warns after a local-only update that the cloud runs older code, through an open session only (APP-LIFE-278)" (integration, local, with a stand-in for the cloud read).
-- **Notes:** A local operator can pass "--local" in the belief that the cloud already runs the new code. The warning catches that mistake. The warning reads the cloud only through a session that is already open, so a local-only update never signs in.
-
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-281] A local operator whose local-only return leaves an app's cloud install on other code is told how to return the cloud too
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > warns after a local-only return that the cloud runs other code, and names the cloud's own return (APP-LIFE-281)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "warns after a local-only return that the cloud runs other code, and names the cloud's own return (APP-LIFE-281)" (integration, local, with a stand-in for the cloud read).
+  # Note: After a return, the cloud may run newer code than this computer, which re-sends rows without stopping uploads (findings-app-table-version-skew-2026-11-13). The warning of APP-LIFE-278 would name the wrong risk, and its `starkeep update dice --cloud` would pull the folder forward again.
   Given "dice" is installed on this computer and in the cloud, and both run the newest commit
   And the local operator holds an open admin session on this computer
   When the local operator runs "starkeep update dice --local --to <older commit>"
@@ -1960,25 +1971,27 @@ Scenario: [APP-LIFE-281] A local operator whose local-only return leaves an app'
   And the cloud keeps running what it ran
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "warns after a local-only return that the cloud runs other code, and names the cloud's own return (APP-LIFE-281)" (integration, local, with a stand-in for the cloud read).
-- **Notes:** after a return, the cloud may run newer code than this computer, which re-sends rows without stopping uploads (findings-app-table-version-skew-2026-11-13). The warning of APP-LIFE-278 would name the wrong risk, and its `starkeep update dice --cloud` would pull the folder forward again.
-
 ```gherkin
 @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-257] A cloud operator whose cloud install already runs the folder's code is spared a redeploy
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > spares a cloud install that already runs the folder (APP-LIFE-257)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "spares a cloud install that already runs the folder (APP-LIFE-257)" (integration, local, with a stand-in for the cloud run).
   Given the "dice" repository matches its upstream, and the cloud's install of "dice" holds the folder's manifest and web code
   When the cloud operator runs "starkeep update dice --cloud"
   Then the output says "dice: the cloud already runs this folder."
   And no cloud deploy starts
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "spares a cloud install that already runs the folder (APP-LIFE-257)" (integration, local, with a stand-in for the cloud run).
-
 ```gherkin
 @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-282] A cloud operator redeploys a cloud app that already runs the folder's code
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update --redeploy-apps > redeploys a cloud install that already runs the folder (APP-LIFE-282)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "redeploys a cloud install that already runs the folder (APP-LIFE-282)" (integration, local, with a stand-in for the cloud run). The cloud run's own tests and tier 3 cover the pages loading after a cloud app deploy.
+  # Note: A platform change can require every cloud app to redeploy, such as the move of each web app's `/_immutable/` and `/_static/` files to the app assets bucket. The flag is the way to redeploy apps whose code did not change.
   Given the "dice" repository matches its upstream, and the cloud's install of "dice" holds the folder's manifest and web code
   When the cloud operator runs "starkeep update dice --cloud --redeploy-apps"
   Then the output says "Updating dice in the cloud (web)…"
@@ -1986,25 +1999,25 @@ Scenario: [APP-LIFE-282] A cloud operator redeploys a cloud app that already run
   And dice's pages load in the cloud afterwards
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "redeploys a cloud install that already runs the folder (APP-LIFE-282)" (integration, local, with a stand-in for the cloud run). The cloud run's own tests and tier 3 cover the pages loading after a cloud app deploy.
-- **Notes:** a platform change can require every cloud app to redeploy, such as the move of each web app's `/_immutable/` and `/_static/` files to the app assets bucket. The flag is the way to redeploy apps whose code did not change.
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-283] A local operator restarts a running app that already runs the folder's code
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update --redeploy-apps > restarts a running app whose folder did not change (APP-LIFE-283)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   Given "dice" runs on this computer, and its folder matches its upstream
   When the local operator runs "starkeep update dice --local --redeploy-apps"
   Then the output says dice stopped and started again
   And "dice" runs on this computer afterwards
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "restarts a running app whose folder did not change (APP-LIFE-283)" (integration, local).
-
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-284] A cloud operator who updates everything with --redeploy-apps deploys each app once, after the platform
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update --redeploy-apps > deploys each app once, after the platform, and restarts both here (APP-LIFE-284)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "deploys each app once, after the platform, and restarts both here (APP-LIFE-284)" (integration, local, with stand-ins for the cloud run and the platform's steps). The test's second app is "todo".
   Given "dice" and "notes" run in the cloud and on this computer
   And the upstream of dice's repository holds a newer commit, and notes' folder matches its upstream
   When the cloud operator runs "starkeep update --all --redeploy-apps"
@@ -2014,24 +2027,26 @@ Scenario: [APP-LIFE-284] A cloud operator who updates everything with --redeploy
   And both apps restart on this computer
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "deploys each app once, after the platform, and restarts both here (APP-LIFE-284)" (integration, local, with stand-ins for the cloud run and the platform's steps). The test's second app is "todo".
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-285] A local operator who redeploys apps never adds a place an app lacks
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update --redeploy-apps > never installs an app in a place it lacks (APP-LIFE-285)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Coverage before the migration: The test's app is "todo".
   Given "dice" is installed on this computer only
   When the local operator runs "starkeep update dice --redeploy-apps"
   Then dice restarts on this computer if it ran
   And nothing installs dice in the cloud
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "never installs an app in a place it lacks (APP-LIFE-285)" (integration, local). The test's app is "todo".
-
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-258] A cloud operator who declines an update's new access leaves the folder and both places on the old version
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > asks before the pull when the cloud gets new access, and a no leaves both places and the folder (APP-LIFE-258)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "asks before the pull when the cloud gets new access, and a no leaves both places and the folder (APP-LIFE-258)" (integration, local, with a stand-in for the cloud run).
   Given "dice" is installed on this computer and in the cloud
   And the upstream of its repository holds a "dice" manifest that asks for different access
   When the cloud operator runs "starkeep update dice" in a terminal
@@ -2042,48 +2057,54 @@ Scenario: [APP-LIFE-258] A cloud operator who declines an update's new access le
   And the folder, this computer and the cloud all keep the old version
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "asks before the pull when the cloud gets new access, and a no leaves both places and the folder (APP-LIFE-258)" (integration, local, with a stand-in for the cloud run).
-
 ```gherkin
 @cloud @mobile
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-259] A cloud operator's update redeploys only the surfaces an app already has in the cloud
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > redeploys only the surfaces the app has in the cloud (APP-LIFE-259)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. `packages/cli/__tests__/integration/cloud-commands.test.ts` › "redeploys only the surfaces the app has in the cloud (APP-LIFE-259)" (integration, local, with a stand-in for the cloud run). No test checks the dashboard's mobile tile.
   Given "dice" has a web app in the cloud and no mobile app, and its manifest offers both
   When the cloud operator runs "starkeep update dice --cloud"
   Then the output says "Updating dice in the cloud (web)…"
   And the dashboard's Dice Mobile tile still reads Not registered
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "redeploys only the surfaces the app has in the cloud (APP-LIFE-259)" (integration, local, with a stand-in for the cloud run). No test checks the dashboard's mobile tile.
-
 ```gherkin
 @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-260] A cloud operator who updates a cloud app that no discovery folder holds is told to add its folder
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > names the folder a cloud-only app needs (APP-LIFE-260)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "names the folder a cloud-only app needs (APP-LIFE-260)" (integration, local, with a stand-in for the cloud run).
   Given "dice" is installed in the cloud, and no discovery folder on this computer holds it
   When the cloud operator runs "starkeep update dice --cloud"
   Then the command says "dice is installed in the cloud, but no discovery folder holds it. Add its folder with `starkeep source add <dir>`."
   And no cloud deploy starts
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "names the folder a cloud-only app needs (APP-LIFE-260)" (integration, local, with a stand-in for the cloud run).
-
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-261] A cloud operator updates only the cloud, or only this computer
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > updates only the cloud with --cloud, and only this computer with --local (APP-LIFE-261)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. `packages/cli/__tests__/integration/cloud-commands.test.ts` › "updates only the cloud with --cloud, and only this computer with --local (APP-LIFE-261)" (integration, local, with a stand-in for the cloud run). The test checks which runs start, and no test checks the code the cloud then runs.
   Given "dice" is installed on this computer and in the cloud, and its folder holds new code
   When the cloud operator runs "starkeep update dice --cloud"
   Then the cloud runs the new code, and this computer's install stays as it was
   And "starkeep update dice --local" updates this computer and leaves the cloud alone
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "updates only the cloud with --cloud, and only this computer with --local (APP-LIFE-261)" (integration, local, with a stand-in for the cloud run). The test checks which runs start, and no test checks the code the cloud then runs.
-
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-262] A cloud operator cannot deploy an app folder that lacks commits the cloud install runs, and nothing deploys
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp > the backward-deploy guard > reports DEPLOY_BACKWARD before it builds when the cloud runs a commit the folder lacks"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp > the backward-deploy guard > deploys a folder that holds the recorded commit"
+  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Coverage: partial. No test runs the command against a live cloud.
+  # Note: The check compares patches, so a folder whose branch holds the commits under new ids after a rebase-merge passes. A rebase that resolved a conflict inside a commit changed that commit's patch, so the check counts the commit as missing, and the deploy needs "--force". CLOUD-SETUP-164 states the same check for the cloud data server.
   Given "dice" was last installed in the cloud from a feature branch
   And the "dice" folder on this computer is on a branch that lacks the feature branch's commits
   When the cloud operator runs "starkeep install dice --cloud" or "starkeep update dice --cloud"
@@ -2093,26 +2114,28 @@ Scenario: [APP-LIFE-262] A cloud operator cannot deploy an app folder that lacks
   And the cloud operator finds the cloud's "dice" still running the feature branch's code
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts` › "the backward-deploy guard reports DEPLOY_BACKWARD before it builds when the cloud runs a commit the folder lacks" and "deploys a folder that holds the recorded commit" (unit). No test runs the command against a live cloud.
-- **Notes:** the check compares patches, so a folder whose branch holds the commits under new ids after a rebase-merge passes. A rebase that resolved a conflict inside a commit changed that commit's patch, so the check counts the commit as missing, and the deploy needs "--force". CLOUD-SETUP-164 states the same check for the cloud data server.
-
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-263] A cloud operator who passes --force deploys the folder anyway and is warned
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp > the backward-deploy guard > deploys anyway with allowBackward, and says so"
+  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Note: "starkeep update --cloud --force" passes the same flag to each cloud app it redeploys.
   Given "dice" in the cloud runs commits its folder on this computer lacks
   When the cloud operator runs "starkeep install dice --cloud --force"
   Then the output says "Warning: the cloud runs changes to dice that this folder lacks, and this deploy removes them (forced)."
   And the cloud's "dice" then runs the folder's code
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts` › "the backward-deploy guard deploys anyway with allowBackward, and says so" (unit).
-- **Notes:** "starkeep update --cloud --force" passes the same flag to each cloud app it redeploys.
-
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-264] A cloud operator reads from the terminal which commit an app's cloud install built from
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "an app that ships a mobile build > records the commit of the folder the install builds from, and whether it had changes"
+  # Test: packages/admin-installer/__tests__/integration/registry-pglite.test.ts › "the recorded source commit > records each install's commit and whether it had changes, and reads it back"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. `packages/admin-installer/__tests__/orchestrator.test.ts` › "records the commit of the folder the install builds from, and whether it had changes" (unit) and `packages/admin-installer/__tests__/integration/registry-pglite.test.ts` › "the recorded source commit records each install's commit and whether it had changes, and reads it back" (integration) cover the record. No test runs "starkeep info" against a cloud.
+  # Note: Every cloud install records its folder's commit, whatever its surfaces. A folder outside git records none, and the line says "no recorded commit".
   Given the cloud operator is signed in as the admin on this computer
   And "dice" runs in the cloud with a web app, last installed from a folder with uncommitted changes
   When the cloud operator runs "starkeep info dice"
@@ -2120,13 +2143,15 @@ Scenario: [APP-LIFE-264] A cloud operator reads from the terminal which commit a
   And without an admin session, the line says "unknown (sign in with `starkeep login --admin`)" and no browser opens
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/orchestrator.test.ts` › "records the commit of the folder the install builds from, and whether it had changes" (unit) and `packages/admin-installer/__tests__/integration/registry-pglite.test.ts` › "the recorded source commit records each install's commit and whether it had changes, and reads it back" (integration) cover the record. No test runs "starkeep info" against a cloud.
-- **Notes:** every cloud install records its folder's commit, whatever its surfaces. A folder outside git records none, and the line says "no recorded commit".
-
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-276] A cloud operator whose repository holds several apps learns which of the cloud's missing commits change the app being deployed
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/operations/deploy-guard.test.ts › "compareWithDeployed > marks the missing commits that change the app's folder, in a repository that holds several apps (APP-LIFE-276)"
+  # Test: packages/admin-installer/__tests__/operations/deploy-guard.test.ts › "compareWithDeployed > says when none of the missing commits change the app's folder"
+  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Coverage: partial. No test runs the command against a live cloud.
+  # Note: The check still counts every commit of the repository, because nothing maps an app to the packages its build uses, and a check that missed a shared package would remove deployed work silently. The marks let the cloud operator judge "--force" quickly.
   Given one repository holds the platform and the app "example-app"
   And "example-app" was last installed in the cloud from a feature branch whose commits change only the platform
   When the cloud operator runs "starkeep install example-app --cloud" from the repository's main branch
@@ -2135,13 +2160,15 @@ Scenario: [APP-LIFE-276] A cloud operator whose repository holds several apps le
   And the message names "--force", so the cloud operator can deploy anyway
 ```
 
-- **Coverage:** `packages/admin-installer/__tests__/operations/deploy-guard.test.ts` › "compareWithDeployed marks the missing commits that change the app's folder, in a repository that holds several apps (APP-LIFE-276)" and "says when none of the missing commits change the app's folder" (unit). No test runs the command against a live cloud.
-- **Notes:** the check still counts every commit of the repository, because nothing maps an app to the packages its build uses, and a check that missed a shared package would remove deployed work silently. The marks let the cloud operator judge "--force" quickly.
-
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-274] A cloud operator whose cloud update fails learns that this computer stays on the old version
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > keeps this computer on the old version when the cloud deploy fails, and says so (APP-LIFE-274)"
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > names the return when the failed cloud update follows a pull (APP-LIFE-274)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "keeps this computer on the old version when the cloud deploy fails, and says so (APP-LIFE-274)" and "names the return when the failed cloud update follows a pull (APP-LIFE-274)" (integration, local, with a stand-in for the cloud run).
+  # Note: A run whose repository already matched its upstream pulls nothing, so its output leaves out the return line.
   Given "dice" is installed on this computer and in the cloud, and its repository is behind its upstream
   When the cloud operator runs "starkeep update dice --yes"
   And the cloud deploy of "dice" fails
@@ -2150,17 +2177,14 @@ Scenario: [APP-LIFE-274] A cloud operator whose cloud update fails learns that t
   And the command exits with status 1, and this computer's install of "dice" is unchanged
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "keeps this computer on the old version when the cloud deploy fails, and says so (APP-LIFE-274)" and "names the return when the failed cloud update follows a pull (APP-LIFE-274)" (integration, local, with a stand-in for the cloud run).
-- **Notes:** a run whose repository already matched its upstream pulls nothing, so its output leaves out the return line.
-
 ## Installing in the cloud
 
 ### From the dashboard
 
 ```gherkin
 @cloud @mobile
-@intent:confirmed
 Scenario: [APP-LIFE-095] A cloud operator sees a web tile and a mobile tile for each surface the manifest offers
+  # Intent: confirmed
   Given the cloud is set up
   And Discover apps finds an app with compute and an Android build, and an app with an Android build and no compute
   When the cloud operator opens the dashboard
@@ -2171,20 +2195,19 @@ Scenario: [APP-LIFE-095] A cloud operator sees a web tile and a mobile tile for 
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-096] A cloud operator who starts a first cloud install of an app never approved is asked for consent
+  # Intent: confirmed
+  # Note: The cloud dialog leaves out the local install's archive-quality step (APP-LIFE-023).
   Given an app was never installed on this computer or in the cloud
   When the cloud operator clicks Install in cloud on its web tile, or Register on its mobile tile
   Then the consent dialog opens with what the app asks for
   And nothing deploys until the cloud operator approves
 ```
 
-- **Notes:** The cloud dialog leaves out the local install's archive-quality step (APP-LIFE-023).
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-097] A cloud operator who installs in the cloud an app installed on this computer deploys its approved manifest without being asked
+  # Intent: confirmed
   Given "dice" is installed on this computer, and its folder matches the approved manifest
   When the cloud operator clicks Install Dice in cloud
   Then no consent dialog opens
@@ -2193,8 +2216,8 @@ Scenario: [APP-LIFE-097] A cloud operator who installs in the cloud an app insta
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-098] A cloud operator installs a cloud web app with no local install of it
+  # Intent: confirmed
   Given "dice" is not installed on this computer
   When the cloud operator approves the cloud install of "dice"
   Then the web tile reads Installed
@@ -2203,8 +2226,8 @@ Scenario: [APP-LIFE-098] A cloud operator installs a cloud web app with no local
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-099] A cloud operator watches the deploy stream, and the tile then reads Installed and opens the app
+  # Intent: confirmed
   Given the cloud operator approved the cloud install of "dice"
   When the cloud operator watches the install panel
   Then the install panel shows each line of the deploy's output as it arrives
@@ -2214,31 +2237,29 @@ Scenario: [APP-LIFE-099] A cloud operator watches the deploy stream, and the til
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-100] A member opens the installed cloud app and signs in with the deployment account
+  # Intent: confirmed
+  # Note: The sign-in steps belong to users-and-access.md (ACCESS-028, ACCESS-034).
   Given the cloud operator installed "dice" in the cloud
   When a member opens the app's cloud address
   Then the member signs in with the account the cloud operator invited, and sees the app
 ```
 
-- **Notes:** The sign-in steps belong to [users-and-access.md](users-and-access.md) (ACCESS-028, ACCESS-034).
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-101] A cloud operator whose cloud install failed can retry it
+  # Intent: confirmed
+  # Note: A refusal before the deploy starts, because the folder changed after the approval, offers no Retry (APP-LIFE-026).
   Given a cloud install of "dice" failed part-way
   When the cloud operator looks at the install panel
   Then the panel reads Failed and shows the deploy's error
   And the panel offers Retry, which runs the install again
 ```
 
-- **Notes:** A refusal before the deploy starts, because the folder changed after the approval, offers no Retry (APP-LIFE-026).
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-102] A cloud operator can run only one cloud install at a time, and a second request names the running install
+  # Intent: confirmed
   Given a cloud install of "dice" is running
   When the cloud operator looks at the other cloud tiles
   Then their actions are disabled, and hovering says "Another cloud install is running"
@@ -2248,8 +2269,8 @@ Scenario: [APP-LIFE-102] A cloud operator can run only one cloud install at a ti
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-103] A cloud operator finds a cloud install still running, with its output resumed, after the connection drops or Admin restarts
+  # Intent: confirmed
   Given a cloud install of "dice" is running
   When the cloud operator's browser loses its connection, or the cloud operator restarts Admin, and the cloud operator reopens the install panel
   Then the panel shows the install still running
@@ -2259,19 +2280,18 @@ Scenario: [APP-LIFE-103] A cloud operator finds a cloud install still running, w
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-104] A cloud operator whose AWS session expires during a cloud install is told to sign in again
+  # Intent: confirmed
+  # Note: The message also reaches a browser that reconnects after the run ended (`install-stream.test.ts` › "reports an expired session that ended the run while the browser was away").
   Given the cloud operator's AWS session expires during a cloud install
   When the cloud operator waits for the install to end
   Then the install panel says "Your AWS sign-in session was rejected (expired or invalid). Sign in again to retry."
 ```
 
-- **Notes:** The message also reaches a browser that reconnects after the run ended (`install-stream.test.ts` › "reports an expired session that ended the run while the browser was away").
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-105] A cloud operator cannot install in the cloud before setup, or without a sign-in with cloud operator rights
+  # Intent: confirmed
   Given the cloud is not set up
   When the cloud operator looks at a cloud tile
   Then its action is disabled, and hovering says "Set up cloud before installing apps"
@@ -2283,8 +2303,8 @@ Scenario: [APP-LIFE-105] A cloud operator cannot install in the cloud before set
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-106] A cloud operator must update a changed local app with Start or Redeploy before its first cloud install
+  # Intent: confirmed
   Given "dice" is installed on this computer, not in the cloud
   And its folder's manifest changed since the local install
   When the cloud operator looks at the Dice web tile
@@ -2293,8 +2313,8 @@ Scenario: [APP-LIFE-106] A cloud operator must update a changed local app with S
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-107] A cloud operator cannot install in the cloud an app whose folder holds no manifest or an invalid one
+  # Intent: confirmed
   Given the folder of an app installed on this computer now holds no manifest, or an invalid one
   When the cloud operator looks at the app's cloud tile
   Then the install action is disabled, and hovering says "Its source folder is not found" or "Its folder holds an invalid manifest. Fix the manifest first"
@@ -2303,8 +2323,8 @@ Scenario: [APP-LIFE-107] A cloud operator cannot install in the cloud an app who
 
 ```gherkin
 @cloud @mobile
-@intent:confirmed
 Scenario: [APP-LIFE-108] A cloud operator keeps the tiles of a cloud-installed app whose folder is not in Discover apps, with Redeploy disabled
+  # Intent: confirmed
   Given "dice" is installed in the cloud with a web app and a mobile registration
   And no registered folder holds "dice"
   When the cloud operator opens the dashboard
@@ -2315,8 +2335,9 @@ Scenario: [APP-LIFE-108] A cloud operator keeps the tiles of a cloud-installed a
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-109] A cloud operator sees a cloud app's status as unknown, with a way to sign in, while the cloud registry is unread
+  # Intent: confirmed
+  # Note: Implementation gap: the tile reads Not installed.
   Given "dice" is installed in the cloud
   And the cloud registry cannot be read, for example because no account with cloud operator rights is signed in
   When the cloud operator opens the dashboard
@@ -2324,24 +2345,21 @@ Scenario: [APP-LIFE-109] A cloud operator sees a cloud app's status as unknown, 
   And the tile offers a sign-in that shows the status
 ```
 
-- **Notes:** Implementation gap: the tile reads Not installed.
-
 ```gherkin
 @mobile
-@intent:confirmed
 Scenario: [APP-LIFE-110] A cloud operator who registers a mobile build sees its tile read Registered
+  # Intent: confirmed
+  # Note: A mobile-only registration deploys the data side with no compute (`orchestrator.test.ts` › "installs the mobile app with the whole data side and no compute"). Sign-in by the mobile build belongs to users-and-access.md (ACCESS-085).
   Given an app's manifest offers an Android build
   When the cloud operator clicks Register on its Mobile tile and approves the consent dialog
   Then the install panel reads Done
   And the Mobile tile reads Registered, with no primary action and Re-register in its menu
 ```
 
-- **Notes:** A mobile-only registration deploys the data side with no compute (`orchestrator.test.ts` › "installs the mobile app with the whole data side and no compute"). Sign-in by the mobile build belongs to [users-and-access.md](users-and-access.md) (ACCESS-085).
-
 ```gherkin
 @mobile
-@intent:confirmed
 Scenario: [APP-LIFE-111] A cloud operator cannot register a mobile build on a deployment without the mobile-apps client
+  # Intent: confirmed
   Given the cloud data server was installed before it created the mobile-apps sign-in client
   When the cloud operator registers an app's mobile build
   Then the install fails before any step with a message that says to reinstall the cloud data server first
@@ -2352,8 +2370,13 @@ Scenario: [APP-LIFE-111] A cloud operator cannot register a mobile build on a de
 
 ```gherkin
 @cloud @mobile
-@intent:confirmed @coverage:partial
 Scenario Outline: [APP-LIFE-112] A cloud operator who installs from the terminal gets the data side and the surfaces asked for
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "install with a cloud target > asks once and installs the surfaces --cloud names (APP-LIFE-112)"
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "install with a cloud target > asks once and installs the surfaces --web names (APP-LIFE-112)"
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "install with a cloud target > asks once and installs the surfaces --mobile names (APP-LIFE-112)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. `packages/cli/__tests__/integration/cloud-commands.test.ts` › "asks once and installs the surfaces %s names (APP-LIFE-112)" (integration, local, with a stand-in for the cloud run). The test checks the surfaces the run receives. No test runs `starkeep install --cloud` against AWS, and tier 3 still drives the operation through the `cli-*` scripts.
   Given an app's manifest offers a web app and an Android build
   When the cloud operator runs "starkeep install dice <flags>"
   Then the command installs the app's data side and <surfaces>
@@ -2365,24 +2388,25 @@ Scenario Outline: [APP-LIFE-112] A cloud operator who installs from the terminal
     | --mobile   | the mobile registration only, with no compute |
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "asks once and installs the surfaces %s names (APP-LIFE-112)" (integration, local, with a stand-in for the cloud run). The test checks the surfaces the run receives. No test runs `starkeep install --cloud` against AWS, and tier 3 still drives the operation through the `cli-*` scripts.
-
 ```gherkin
 @cloud
-@intent:confirmed @coverage:none
 Scenario: [APP-LIFE-113] A cloud operator sees the deployment and folder before a terminal cloud install acts, and the app's address when done
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Coverage before the migration: No test checks the cloud install's summary or its closing address through `starkeep install`.
   When the cloud operator runs "starkeep install dice --cloud"
   Then before any step the output shows the region, the stack prefix, the account, the app folder, and the surfaces it adds
   And after a web install the output says "Install complete. dice is available at:" and the address ending in "/apps/dice"
   And after a mobile-only registration the output names the Android package and its sign-in callback
 ```
 
-- **Coverage:** No test checks the cloud install's summary or its closing address through `starkeep install`.
-
 ```gherkin
 @cloud
-@intent:confirmed @coverage:none
 Scenario: [APP-LIFE-114] A cloud operator sees every manifest error and warning, and the terminal cloud install refuses
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Coverage before the migration: No test checks the list of errors and warnings, which the command does not print yet (see Notes).
+  # Note: Implementation gap: `starkeep install` checks the folder before the consent words and stops at the first error, as "The manifest in <folder> failed validation: <first error>", without the other errors or the warnings (`packages/cli/src/app-steps.ts` › `validFolder`).
   Given the app's manifest holds several errors and one warning
   When the cloud operator runs "starkeep install dice --cloud"
   Then the output says the manifest is not a valid app manifest and lists each error
@@ -2390,13 +2414,10 @@ Scenario: [APP-LIFE-114] A cloud operator sees every manifest error and warning,
   And the command exits with an error before deploying anything
 ```
 
-- **Coverage:** No test checks the list of errors and warnings, which the command does not print yet (see Notes).
-- **Notes:** Implementation gap: `starkeep install` checks the folder before the consent words and stops at the first error, as "The manifest in <folder> failed validation: <first error>", without the other errors or the warnings (`packages/cli/src/app-steps.ts` › `validFolder`).
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-115] A cloud operator cannot install an app that needs a newer protocol than the cloud data server
+  # Intent: confirmed
   Given the app's manifest needs a newer Starkeep protocol than the deployed cloud data server speaks
   When the cloud operator runs "starkeep install dice --cloud"
   Then the command names both versions and exits with an error before deploying anything
@@ -2404,8 +2425,8 @@ Scenario: [APP-LIFE-115] A cloud operator cannot install an app that needs a new
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-116] A cloud operator cannot install an app with an unapproved bundle command
+  # Intent: confirmed
   Given the app declares a bundle command off the approved list
   When the cloud operator runs "starkeep install dice --cloud"
   Then the command names the refused command and exits with an error
@@ -2414,8 +2435,8 @@ Scenario: [APP-LIFE-116] A cloud operator cannot install an app with an unapprov
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-117] A cloud operator cannot deploy a folder whose manifest no longer matches the approved digest
+  # Intent: confirmed
   Given the cloud operator approved a cloud install of "dice" in Admin or in the terminal
   And the folder's manifest changed after the approval, before the deploy began
   When the cloud operator watches the install's progress
@@ -2425,8 +2446,8 @@ Scenario: [APP-LIFE-117] A cloud operator cannot deploy a folder whose manifest 
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-118] A cloud operator whose bundle build writes no dist.zip sees the install stop
+  # Intent: confirmed
   Given the app's bundle command succeeds but writes no dist.zip
   When the cloud operator runs "starkeep install dice --cloud"
   Then the command says the bundle build did not produce a dist.zip, names the path, and exits with an error
@@ -2434,8 +2455,8 @@ Scenario: [APP-LIFE-118] A cloud operator whose bundle build writes no dist.zip 
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-119] A cloud operator cannot install an app with a built-in app id or an id the cloud cannot name resources with
+  # Intent: confirmed
   Given an app's manifest uses a built-in app's id, or an id the cloud cannot use in resource names
   When the cloud operator runs "starkeep install" for it with "--cloud"
   Then the command refuses before any install step
@@ -2444,8 +2465,8 @@ Scenario: [APP-LIFE-119] A cloud operator cannot install an app with a built-in 
 
 ```gherkin
 @cloud @mobile
-@intent:confirmed
 Scenario: [APP-LIFE-120] A cloud operator cannot install a surface the manifest does not offer
+  # Intent: confirmed
   Given an app's manifest declares no compute and no public site
   When the cloud operator runs "starkeep install notes --web"
   Then the command says "notes's manifest declares no compute and no public site, so it has no web app." and exits with an error
@@ -2454,20 +2475,20 @@ Scenario: [APP-LIFE-120] A cloud operator cannot install a surface the manifest 
 
 ```gherkin
 @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-121] A cloud operator without the cloud data server's settings is told to set up the cloud first
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/main.test.ts › "a cloud target before cloud setup > fails and names the setup command, before any consent or sign-in (APP-LIFE-121)"
+  # Result: passing since 2026-12-03 (unit, f754629c)
   Given this computer's configuration lacks the cloud data server's settings
   When the cloud operator runs "starkeep install dice --cloud"
   Then the command says "This computer has no cloud with a data server yet. Run `starkeep setup --cloud` first."
   And the command shows no consent words and deploys nothing
 ```
 
-- **Coverage:** `packages/cli/__tests__/main.test.ts` › "fails and names the setup command, before any consent or sign-in (APP-LIFE-121)" (unit, local).
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-122] A cloud operator reads the consent words and answers yes before a terminal cloud install acts
+  # Intent: confirmed
   Given "dice" was never approved on this computer or in the cloud
   When the cloud operator runs "starkeep install dice --cloud" in a terminal
   Then the command prints "Install Dice in the cloud?" and what "dice" asks for, in the consent dialog's words
@@ -2478,8 +2499,8 @@ Scenario: [APP-LIFE-122] A cloud operator reads the consent words and answers ye
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-123] A cloud operator who reruns a cloud install that failed part-way resumes from the failed step
+  # Intent: confirmed
   Given a cloud install of "dice" failed at one step
   When the cloud operator runs the install again
   Then the install picks up at the failed step, without repeating the steps that finished
@@ -2488,8 +2509,9 @@ Scenario: [APP-LIFE-123] A cloud operator who reruns a cloud install that failed
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-124] A member keeps using a cloud app at the same address, with no new sign-in, after the cloud operator reruns its install
+  # Intent: confirmed
+  # Note: The credential's role in request signing belongs to users-and-access.md.
   Given the member uses "dice" in the cloud on a browser and a device
   And the cloud operator ran the install of "dice" again with changed code
   When the member opens "dice" at its address
@@ -2497,12 +2519,13 @@ Scenario: [APP-LIFE-124] A member keeps using a cloud app at the same address, w
   And the member's device keeps syncing "dice" with no new sign-in
 ```
 
-- **Notes:** The credential's role in request signing belongs to [users-and-access.md](users-and-access.md).
-
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-245] A cloud operator installs an app on this computer and in the cloud with one command and one consent
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "install with a cloud target > installs in the cloud first, then on this computer, with one consent (APP-LIFE-245)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. `packages/cli/__tests__/integration/cloud-commands.test.ts` › "installs in the cloud first, then on this computer, with one consent (APP-LIFE-245)" (integration, local, with a stand-in for the cloud run). No test checks admin-web's dashboard.
   Given the local data server is running and the cloud is set up
   When the cloud operator runs "starkeep install dice --local --cloud" in a terminal
   Then the command shows the consent words once and asks "Approve and install? [y/N]"
@@ -2511,12 +2534,14 @@ Scenario: [APP-LIFE-245] A cloud operator installs an app on this computer and i
   And admin-web's dashboard shows "dice" installed on this computer and in the cloud
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "installs in the cloud first, then on this computer, with one consent (APP-LIFE-245)" (integration, local, with a stand-in for the cloud run). No test checks admin-web's dashboard.
-
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-273] A cloud operator whose combined install fails in the cloud finds this computer unchanged
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "install with a cloud target > leaves this computer as it was when the cloud step fails"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "leaves this computer as it was when the cloud step fails" (integration, local, with a stand-in for the cloud run).
+  # Note: The cloud goes first for the reason APP-LIFE-256 gives.
   Given the local data server is running and the cloud is set up
   When the cloud operator runs "starkeep install dice --local --cloud --yes"
   And the cloud deploy of "dice" fails
@@ -2524,13 +2549,13 @@ Scenario: [APP-LIFE-273] A cloud operator whose combined install fails in the cl
   And "dice" is not installed on this computer
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "leaves this computer as it was when the cloud step fails" (integration, local, with a stand-in for the cloud run).
-- **Notes:** the cloud goes first for the reason APP-LIFE-256 gives.
-
 ```gherkin
 @cloud
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-246] A cloud operator without an admin session who installs in the cloud from a terminal signs in on the way
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-sign-in.test.ts › "adminCredentialsOrSignIn at a terminal > signs in on the way, saying only that it does (APP-LIFE-246)"
+  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Coverage: partial. No test runs the install on through a sign-in.
   Given no admin session is open on this computer
   When the cloud operator runs "starkeep install dice --cloud" in a terminal and approves the consent
   Then the output says "Signing in as the admin first." and the sign-in page opens
@@ -2538,12 +2563,13 @@ Scenario: [APP-LIFE-246] A cloud operator without an admin session who installs 
   Then the install goes on, with no second command
 ```
 
-- **Coverage:** `packages/cli/__tests__/cloud-sign-in.test.ts` › "signs in on the way, saying only that it does (APP-LIFE-246)" (unit, local). No test runs the install on through a sign-in.
-
 ```gherkin
 @cloud
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-247] A cloud operator's script without an admin session is told to sign in first, with exit status 3
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-sign-in.test.ts › "adminCredentialsOrSignIn without a terminal > names the sign-in once when no session exists (APP-LIFE-247)"
+  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Coverage: partial. No test runs the install command without a session.
   Given no admin session is open on this computer
   And the cloud operator's script runs with no terminal attached
   When the script runs "starkeep install dice --cloud --yes"
@@ -2551,12 +2577,13 @@ Scenario: [APP-LIFE-247] A cloud operator's script without an admin session is t
   And the command exits with status 3 and deploys nothing
 ```
 
-- **Coverage:** `packages/cli/__tests__/cloud-sign-in.test.ts` › "names the sign-in once when no session exists (APP-LIFE-247)" (unit, local). No test runs the install command without a session.
-
 ```gherkin
 @cloud
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-248] A cloud operator whose terminal closes during a cloud install finds the install going on, and the next run follows it
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud with the lock free > says it followed a run that was already going (APP-LIFE-248)"
+  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Coverage: partial. No test closes a terminal mid-run.
   Given "starkeep install dice --cloud" is deploying
   When the cloud operator closes the terminal and runs "starkeep install dice --cloud" again before the deploy ends
   Then the new run shows the deploy's progress from its start, with no second deploy
@@ -2564,24 +2591,26 @@ Scenario: [APP-LIFE-248] A cloud operator whose terminal closes during a cloud i
   And the app answers at its address when the deploy ends
 ```
 
-- **Coverage:** `packages/cli/__tests__/cloud-run.test.ts` › "says it followed a run that was already going (APP-LIFE-248)" (unit, local). No test closes a terminal mid-run.
-
 ```gherkin
 @cloud
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-249] A cloud operator who starts a second cloud app operation while one runs is told to wait or follow the first in admin-web
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud with the lock free > refuses while another cloud operation runs, and names it (APP-LIFE-249)"
+  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Coverage: partial. No test checks that the first install finishes.
   Given a cloud install of "notes" is running, started from admin-web or another terminal
   When the cloud operator runs "starkeep install dice --cloud" and approves the consent
   Then the command says "Another cloud operation is running (notes (every surface)). Wait for it to end, or follow it in admin-web."
   And the install of "notes" finishes as if the second command never ran
 ```
 
-- **Coverage:** `packages/cli/__tests__/cloud-run.test.ts` › "refuses while another cloud operation runs, and names it (APP-LIFE-249)" (unit, local). No test checks that the first install finishes.
-
 ```gherkin
 @cloud
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-266] A cloud operator who starts the same cloud install in a second open terminal follows the first one's progress
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud with the app's lock held elsewhere > follows another terminal's run of the same operation to its end (APP-LIFE-266)"
+  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Coverage: partial. The test stands in for the run's log, so no test watches two processes.
   Given "starkeep install dice --cloud" is deploying in one terminal, and that terminal stays open
   When the cloud operator runs "starkeep install dice --cloud" in a second terminal
   Then the second terminal shows the deploy's progress from its start, with no second deploy
@@ -2589,12 +2618,13 @@ Scenario: [APP-LIFE-266] A cloud operator who starts the same cloud install in a
   And both terminals end with the deploy's outcome
 ```
 
-- **Coverage:** `packages/cli/__tests__/cloud-run.test.ts` › "follows another terminal's run of the same operation to its end (APP-LIFE-266)" (unit, local). The test stands in for the run's log, so no test watches two processes.
-
 ```gherkin
 @cloud
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-250] A cloud operator whose terminal cloud install fails sees the reason and the log that holds the whole run
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud with the lock free > shows the refusal and the whole log, with status 1 (APP-LIFE-250)"
+  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Coverage: partial. No test checks "--verbose" for a cloud run.
   Given AWS refuses a step of a cloud install of "dice"
   When the cloud operator runs "starkeep install dice --cloud --yes"
   Then the output shows the refusal and "The whole log: <log path>"
@@ -2602,25 +2632,26 @@ Scenario: [APP-LIFE-250] A cloud operator whose terminal cloud install fails see
   And "--verbose" shows the deploy's own output lines as the run goes
 ```
 
-- **Coverage:** `packages/cli/__tests__/cloud-run.test.ts` › "shows the refusal and the whole log, with status 1 (APP-LIFE-250)" (unit, local). No test checks "--verbose" for a cloud run.
-
 ```gherkin
 @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-251] A cloud operator whose sign-in expires during a terminal cloud install is told to sign in and run the command again
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud with the lock free > says to sign in and run the command again when the sign-in expired (APP-LIFE-251)"
+  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Note: Admin-web shows the same failure as APP-LIFE-104.
   Given the cloud operator's sign-in expires during "starkeep install dice --cloud"
   When the cloud operator waits for the install to end
   Then the output ends with the refusal and "Run `starkeep login --admin`, then run the command again."
   And the output names the log file
 ```
 
-- **Coverage:** `packages/cli/__tests__/cloud-run.test.ts` › "says to sign in and run the command again when the sign-in expired (APP-LIFE-251)" (unit, local).
-- **Notes:** admin-web shows the same failure as APP-LIFE-104.
-
 ```gherkin
 @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-252] A cloud operator sees each app's cloud surfaces in the list, and which cloud installs are behind the folder
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "the list's cloud column > shows each app's surfaces and which are behind, with a row for a cloud-only app (APP-LIFE-252)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "shows each app's surfaces and which are behind, with a row for a cloud-only app (APP-LIFE-252)" (integration, local, with a stand-in for the cloud run). `apps/admin-web/__tests__/cloud-apps-list.test.ts` covers the comparison behind "(behind)".
   Given the cloud operator is signed in as the admin on this computer
   And "dice" runs in the cloud with a web app and a mobile app, and its folder holds newer web code
   And "notes" is installed in the cloud with its data side only
@@ -2629,12 +2660,13 @@ Scenario: [APP-LIFE-252] A cloud operator sees each app's cloud surfaces in the 
   And an app installed only in the cloud gets a row of its own
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "shows each app's surfaces and which are behind, with a row for a cloud-only app (APP-LIFE-252)" (integration, local, with a stand-in for the cloud run). `apps/admin-web/__tests__/cloud-apps-list.test.ts` covers the comparison behind "(behind)".
-
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-253] A local operator without an admin session sees the cloud column as unknown, and no sign-in starts
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "the list without an admin session > shows ? in the cloud column and warns, with no sign-in (APP-LIFE-253)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. `packages/cli/__tests__/integration/cloud-commands.test.ts` › "shows ? in the cloud column and warns, with no sign-in (APP-LIFE-253)" (integration, local, with a stand-in for the cloud run). The stand-in replaces the cloud read, so no test checks that no browser opens.
   Given the computer's cloud is set up, and no admin session is open on this computer
   When the local operator runs "starkeep list"
   Then the CLOUD column shows "?" for each app
@@ -2642,35 +2674,37 @@ Scenario: [APP-LIFE-253] A local operator without an admin session sees the clou
   And no browser opens
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "shows ? in the cloud column and warns, with no sign-in (APP-LIFE-253)" (integration, local, with a stand-in for the cloud run). The stand-in replaces the cloud read, so no test checks that no browser opens.
-
 ```gherkin
 @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-254] A cloud operator who uninstalls an app the cloud does not hold is told so
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "uninstall with a cloud target > says an app the cloud does not hold is not installed there (APP-LIFE-254)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "says an app the cloud does not hold is not installed there (APP-LIFE-254)" (integration, local, with a stand-in for the cloud run).
   Given "dice" is not installed in the cloud
   When the cloud operator runs "starkeep uninstall dice --cloud"
   Then the command says "dice is not installed in the cloud."
   And the command exits with status 1
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "says an app the cloud does not hold is not installed there (APP-LIFE-254)" (integration, local, with a stand-in for the cloud run).
-
 ```gherkin
 @cloud @mobile
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-255] A cloud operator cannot delete a cloud app's data while removing only one surface
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/main.test.ts › "bad usage exits 2 > --delete-data with a single cloud surface, which keeps the data side (APP-LIFE-255)"
+  # Result: passing since 2026-12-03 (unit, f754629c)
   When the cloud operator runs "starkeep uninstall dice --web --delete-data"
   Then the command says "--delete-data in the cloud needs --cloud: --web and --mobile keep the data side."
   And the command exits with status 2, and "dice" keeps working in the cloud
 ```
 
-- **Coverage:** `packages/cli/__tests__/main.test.ts` › "--delete-data with a single cloud surface, which keeps the data side (APP-LIFE-255)" (unit, local).
-
 ```gherkin
 @local @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-275] A cloud operator who deletes an app's data in both places types its id once, and a mismatch removes nothing
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "uninstall with a cloud target > asks for the id before any change, and a mismatch removes nothing"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "asks for the id before any change, and a mismatch removes nothing" (integration, local, with a stand-in for the cloud run).
   Given "dice" is installed on this computer and in the cloud
   When the cloud operator runs "starkeep uninstall dice --local --cloud --delete-data" in a terminal
   Then the command asks "Type dice to delete its data on this computer and in the cloud:" before any change
@@ -2679,26 +2713,23 @@ Scenario: [APP-LIFE-275] A cloud operator who deletes an app's data in both plac
   And the command exits with status 1, and "dice" stays installed in both places
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "asks for the id before any change, and a mismatch removes nothing" (integration, local, with a stand-in for the cloud run).
-
 ### A web app's served files
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-125] A cloud operator who installs an app in the cloud finds its immutable and static files served from the app's address
+  # Intent: confirmed
+  # Note: Serving belongs to cloud-runtime.md.
   Given the app's bundle holds files under "_immutable/" and "_static/" and declares them as static asset paths
   When the cloud operator installs the app in the cloud
   Then those files load from the app's address
   And files under "_immutable/" come back marked immutable, and files under "_static/" come back marked to revalidate
 ```
 
-- **Notes:** Serving belongs to [cloud-runtime.md](cloud-runtime.md).
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-126] A member keeps loading a page opened before a redeploy
+  # Intent: confirmed
   Given the member opened the app's page
   And the cloud operator then redeployed the app with new file names
   When the member keeps using the open page
@@ -2707,30 +2738,28 @@ Scenario: [APP-LIFE-126] A member keeps loading a page opened before a redeploy
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-197] A cloud operator finds a deployment's files removed two redeploys later
+  # Intent: confirmed
+  # Note: APP-LIFE-126 states that a member's page from the previous deployment keeps loading.
   Given the cloud operator deployed an app, then redeployed it twice, each time with new file names
   When the cloud operator requests a file of the first deployment from the app's address
   Then the file no longer loads
 ```
 
-- **Notes:** APP-LIFE-126 states that a member's page from the previous deployment keeps loading.
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-127] A cloud operator cannot install an app whose function would serve a file too large to return
+  # Intent: confirmed
+  # Note: The install also refuses a bundle assets folder the zip lacks, a zip entry that is not a plain relative path, and two handlers that serve one file (`static-assets.test.ts` › "collectStaticAssets").
   Given the app's function would have to serve a file larger than a function response can carry
   When the cloud operator installs the app
   Then the install fails, names the file, and says to move it under "_static/" or "_immutable/"
 ```
 
-- **Notes:** The install also refuses a bundle assets folder the zip lacks, a zip entry that is not a plain relative path, and two handlers that serve one file (`static-assets.test.ts` › "collectStaticAssets").
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-128] A cloud operator who redeploys an app that stops serving files from storage finds its old files removed
+  # Intent: confirmed
   Given an app's earlier deployment published files for the edge
   When the cloud operator redeploys a version whose function serves every file
   Then the old files no longer load from the edge
@@ -2739,8 +2768,8 @@ Scenario: [APP-LIFE-128] A cloud operator who redeploys an app that stops servin
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-129] A cloud operator whose bootstrap stack predates the app assets bucket is told to update it
+  # Intent: confirmed
   Given the deployment's bootstrap stack predates the app assets bucket
   When the cloud operator installs an app with static files
   Then the install fails with a message that says to download the bootstrap template from Admin, update the bootstrap stack, and install again
@@ -2750,8 +2779,8 @@ Scenario: [APP-LIFE-129] A cloud operator whose bootstrap stack predates the app
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-130] A cloud operator sees in the install log every route reachable without sign-in and every outside-client route
+  # Intent: confirmed
   Given an app declares public paths and a route for an outside client
   When the cloud operator installs the app in the cloud
   Then the output lists each route reachable without sign-in, and the declaration it came from
@@ -2761,20 +2790,19 @@ Scenario: [APP-LIFE-130] A cloud operator sees in the install log every route re
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-131] A cloud operator whose app's data path answers without sign-in sees the install fail as EXPOSED, with the takedown command
+  # Intent: confirmed
+  # Note: A 401 or a 403 counts as a refusal. A 404, a 500, or no answer is not counted as an exposure (`post-install-probe.test.ts` › "what is not treated as exposure").
   Given an app's data path would answer a request that carries no sign-in
   When the cloud operator installs the app in the cloud
   Then the command says "dice is installed but EXPOSED. Take it down before doing anything else:" and prints "starkeep uninstall dice --web"
   And the command exits with an error
 ```
 
-- **Notes:** A 401 or a 403 counts as a refusal. A 404, a 500, or no answer is not counted as an exposure (`post-install-probe.test.ts` › "what is not treated as exposure").
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-132] A cloud operator sees a warning when a declared public path refuses, or a sign-in page does not answer
+  # Intent: confirmed
   Given the app declares a public path, or a sign-in page, that refuses a signed-out request
   When the cloud operator installs the app in the cloud
   Then the output prints "WARNING: <address> is declared public but answered <status>."
@@ -2783,8 +2811,8 @@ Scenario: [APP-LIFE-132] A cloud operator sees a warning when a declared public 
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-133] A cloud operator sees a warning, and the install completes, when the app root refuses its trailing-slash spelling
+  # Intent: confirmed
   Given the app root answers "/apps/dice" but refuses "/apps/dice/" without a sign-in
   When the cloud operator installs the app in the cloud
   Then the output warns about the trailing-slash spelling of the app root
@@ -2793,8 +2821,8 @@ Scenario: [APP-LIFE-133] A cloud operator sees a warning, and the install comple
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-134] A cloud operator sees a cold-start warning when the first request used half the handler's timeout
+  # Intent: confirmed
   Given the app root's first request takes more than half its handler's timeout
   When the cloud operator installs the app in the cloud
   Then the output warns that the handler's first request took "<seconds>s of its <timeout>s timeout"
@@ -2803,8 +2831,9 @@ Scenario: [APP-LIFE-134] A cloud operator sees a cold-start warning when the fir
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-135] A cloud operator sees the install fail when the first request used four fifths of the handler's timeout
+  # Intent: confirmed
+  # Note: `docs/authoring-an-app.md` › "7. Cloud compute + the bundle (cloud target only)" states the four-fifths failure. The install walkthrough in "Install in your cloud" lists only the warning, and the comment in `post-install-probe.test.ts` › "never fails the install on its own" calls exposure the only fatal signal. Both lag the command.
   Given the app root's first request takes more than four fifths of its handler's timeout
   When the cloud operator installs the app in the cloud
   Then the command says the app is installed but its handler spent most of its timeout on the first request
@@ -2812,12 +2841,10 @@ Scenario: [APP-LIFE-135] A cloud operator sees the install fail when the first r
   And the command exits with an error
 ```
 
-- **Notes:** `docs/authoring-an-app.md` › "7. Cloud compute + the bundle (cloud target only)" states the four-fifths failure. The install walkthrough in "Install in your cloud" lists only the warning, and the comment in `post-install-probe.test.ts` › "never fails the install on its own" calls exposure the only fatal signal. Both lag the command.
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-136] A cloud operator sees the install skip its checks when the config holds no live address
+  # Intent: confirmed
   Given the local Starkeep config holds no public address and no gateway address
   When the cloud operator installs a web app
   Then the output says it is skipping the post-install probe because there is no live address to ask
@@ -2825,8 +2852,8 @@ Scenario: [APP-LIFE-136] A cloud operator sees the install skip its checks when 
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-137] A cloud operator cannot install a route that claims a reserved path, or a gate the deployment lacks
+  # Intent: confirmed
   Given an app declares a route under a reserved platform path, or a route that needs a gate the deployment does not have
   When the cloud operator installs the app in the cloud
   Then the install fails and names the route
@@ -2839,8 +2866,8 @@ Scenario: [APP-LIFE-137] A cloud operator cannot install a route that claims a r
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-138] A local operator learns from the uninstall dialog that the app's data stays, and how to delete it
+  # Intent: confirmed
   Given "dice" is installed on this computer and stopped
   When the local operator chooses Uninstall on its card
   Then a dialog titled "Uninstall Dice?" says "Uninstall stops Dice and removes its access to your data."
@@ -2852,8 +2879,8 @@ Scenario: [APP-LIFE-138] A local operator learns from the uninstall dialog that 
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-139] A local operator who uninstalls an app finds it Not installed with Data kept, and its credentials file gone
+  # Intent: confirmed
   Given "dice" is installed on this computer and stopped
   When the local operator confirms the uninstall
   Then the card reads Not installed, with a "Data kept" badge
@@ -2862,8 +2889,8 @@ Scenario: [APP-LIFE-139] A local operator who uninstalls an app finds it Not ins
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-198] An app developer whose app was uninstalled finds its old credentials refused
+  # Intent: confirmed
   Given the app developer's app "dice" was installed on this computer and then uninstalled
   When "dice" reads or writes data with its old credentials
   Then the app's reads and writes are refused
@@ -2871,8 +2898,8 @@ Scenario: [APP-LIFE-198] An app developer whose app was uninstalled finds its ol
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-140] A local operator cannot uninstall an app while it runs
+  # Intent: confirmed
   Given "dice" runs on this computer
   When the local operator opens the card's menu
   Then Uninstall is disabled, and hovering says "Stop the app before uninstalling"
@@ -2880,19 +2907,18 @@ Scenario: [APP-LIFE-140] A local operator cannot uninstall an app while it runs
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-141] A local operator still finds an uninstalled app's shared records in Drive
+  # Intent: confirmed
+  # Note: The rules for the uninstalled app's labels belong to shared-data.md (SHARED-083, SHARED-084).
   Given "dice" wrote shared records that Drive shows
   When the local operator uninstalls "dice"
   Then Drive still shows the records
 ```
 
-- **Notes:** The rules for the uninstalled app's labels belong to [shared-data.md](shared-data.md) (SHARED-083, SHARED-084).
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-142] A local operator who reinstalls an app gets its kept data back, and the consent dialog says so with the counts
+  # Intent: confirmed
   Given an earlier uninstall of "dice" kept 12 rows on this computer
   When the local operator clicks Install on the "dice" card
   Then the consent dialog says "This install brings back Dice's kept data" and "An earlier uninstall kept 12 rows on this machine. Dice gets them back."
@@ -2903,8 +2929,8 @@ Scenario: [APP-LIFE-142] A local operator who reinstalls an app gets its kept da
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-143] A local operator who cancels the uninstall dialog uninstalls nothing
+  # Intent: confirmed
   Given the uninstall dialog for "dice" is open
   When the local operator clicks Cancel
   Then the card still reads Installed
@@ -2913,8 +2939,8 @@ Scenario: [APP-LIFE-143] A local operator who cancels the uninstall dialog unins
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-144] A local operator sees an error when the local data server does not answer an uninstall
+  # Intent: confirmed
   Given the local data server stopped answering after the dashboard loaded
   When the local operator confirms the uninstall of "dice"
   Then the dashboard shows the uninstall's error
@@ -2923,8 +2949,8 @@ Scenario: [APP-LIFE-144] A local operator sees an error when the local data serv
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-145] A local operator keeps a card with Delete data for kept data whose app folder is gone
+  # Intent: confirmed
   Given an uninstall of "dice" kept its data
   And no registered folder holds "dice" any more
   When the local operator opens the dashboard
@@ -2934,8 +2960,12 @@ Scenario: [APP-LIFE-145] A local operator keeps a card with Delete data for kept
 
 ```gherkin
 @local
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-231] A local operator who uninstalls from the terminal keeps the app's data on this computer
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "uninstall > keeps the data, shows it as kept, and drops the mark to run (APP-LIFE-231)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. The stand-in keeps no data, so no test shows "kept data".
+  # Note: A reinstall brings the kept rows back (APP-LIFE-142).
   Given "dice" is installed on this computer
   When the local operator runs "starkeep uninstall dice --local"
   Then the output says "Uninstalled dice. Its data stays on this computer."
@@ -2943,27 +2973,24 @@ Scenario: [APP-LIFE-231] A local operator who uninstalls from the terminal keeps
   And a later "starkeep start" with no names leaves "dice" stopped, even when it was marked to run
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "keeps the data, shows it as kept, and drops the mark to run (APP-LIFE-231)" (integration, local). The stand-in keeps no data, so no test shows "kept data".
-- **Notes:** a reinstall brings the kept rows back (APP-LIFE-142).
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-232] A local operator who uninstalls an app that is not installed here is told so
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "uninstall > says an app is not installed here (APP-LIFE-232)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   Given "dice" is not installed on this computer
   When the local operator runs "starkeep uninstall dice --local"
   Then the output says "dice is not installed on this computer."
   And the command exits with status 1
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "says an app is not installed here (APP-LIFE-232)" (integration, local).
-
 ### Deleting kept data on this computer
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-146] A local operator sees in Delete data the rows and files it removes, and whether the cloud holds a copy
+  # Intent: confirmed
   Given an uninstall of "dice" kept its data
   When the local operator chooses Delete data on the card
   Then the dialog says "This machine holds" the row count and the file count and size
@@ -2972,8 +2999,8 @@ Scenario: [APP-LIFE-146] A local operator sees in Delete data the rows and files
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-147] A local operator deletes kept data only after typing the app id
+  # Intent: confirmed
   Given the Delete data dialog for "dice" is open
   Then the Delete data button is disabled
   When the local operator types "dice"
@@ -2984,8 +3011,9 @@ Scenario: [APP-LIFE-147] A local operator deletes kept data only after typing th
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-148] A local operator learns that a reinstall downloads the cloud copy again, and it does
+  # Intent: confirmed
+  # Note: When this computer holds changes it had not synced, the dialog says "The cloud copy is missing recent changes" and that the deletion loses them. The download belongs to sync.md.
   Given this computer synced all of "dice"'s data to the cloud, and "dice" stays installed in the cloud
   When the local operator opens Delete data for "dice" on this computer
   Then the dialog says the cloud held all of the data at the last sync, and reinstalling downloads it again while Dice is installed in the cloud
@@ -2993,12 +3021,10 @@ Scenario: [APP-LIFE-148] A local operator learns that a reinstall downloads the 
   Then "dice" shows its data again after the next sync
 ```
 
-- **Notes:** When this computer holds changes it had not synced, the dialog says "The cloud copy is missing recent changes" and that the deletion loses them. The download belongs to [sync.md](sync.md).
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-149] A local operator without a cloud copy learns the deletion is permanent
+  # Intent: confirmed
   Given this computer never synced "dice"'s data to the cloud
   When the local operator opens Delete data for "dice"
   Then the dialog says "The deletion is permanent" and that no cloud copy can restore the data
@@ -3006,8 +3032,8 @@ Scenario: [APP-LIFE-149] A local operator without a cloud copy learns the deleti
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-150] A local operator cannot delete the data of an app that is installed
+  # Intent: confirmed
   Given "dice" is installed on this computer
   When the local operator opens the card's menu
   Then the menu offers no Delete data
@@ -3016,8 +3042,8 @@ Scenario: [APP-LIFE-150] A local operator cannot delete the data of an app that 
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-151] A local operator who deletes kept data finds the reinstalled app empty
+  # Intent: confirmed
   Given the local operator deleted the kept data of "dice", which had no cloud copy
   When the local operator installs and starts "dice"
   Then the consent dialog shows no kept-data note
@@ -3026,8 +3052,8 @@ Scenario: [APP-LIFE-151] A local operator who deletes kept data finds the reinst
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-152] A local operator whose deletion fails part-way keeps the Data kept card, and a retry finishes it
+  # Intent: confirmed
   Given a Delete data run for "dice" failed part-way
   When the local operator looks at the dashboard
   Then the dialog shows "Delete failed" with the error
@@ -3038,8 +3064,12 @@ Scenario: [APP-LIFE-152] A local operator whose deletion fails part-way keeps th
 
 ```gherkin
 @local
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-233] A local operator deletes an app's data from the terminal only after typing its id
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "uninstall > asks for the id before it changes anything, then uninstalls and deletes the data (APP-LIFE-233)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. The stand-in keeps no data, so the test sees the "kept no data" line.
+  # Note: "--yes" deletes without the question. The same flag deletes the data an earlier uninstall kept. An app that kept no data gets "dice kept no data on this computer." instead of the deletion line.
   Given "dice" is installed on this computer
   When the local operator runs "starkeep uninstall dice --local --delete-data" in a terminal
   Then the command asks "Type dice to delete its data on this computer:" before it changes anything
@@ -3048,13 +3078,12 @@ Scenario: [APP-LIFE-233] A local operator deletes an app's data from the termina
   And "starkeep list" shows "dice" as "not installed", with no kept data
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "asks for the id before it changes anything, then uninstalls and deletes the data (APP-LIFE-233)" (integration, local). The stand-in keeps no data, so the test sees the "kept no data" line.
-- **Notes:** "--yes" deletes without the question. The same flag deletes the data an earlier uninstall kept. An app that kept no data gets "dice kept no data on this computer." instead of the deletion line.
-
 ```gherkin
 @local
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-234] A local operator who types a different id changes nothing
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "uninstall > changes nothing when the typed id does not match (APP-LIFE-234)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
   Given "starkeep uninstall dice --local --delete-data" asks for the app id
   When the local operator types anything other than "dice"
   Then the output says "Nothing changed: the typed id did not match, so dice stays installed with its data."
@@ -3062,26 +3091,25 @@ Scenario: [APP-LIFE-234] A local operator who types a different id changes nothi
   And "starkeep list" still shows "dice" installed
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/local-scenarios.test.ts` › "changes nothing when the typed id does not match (APP-LIFE-234)" (integration, local).
-
 ### In the cloud
 
 ```gherkin
 @cloud
-@intent:confirmed @coverage:partial
 Scenario: [APP-LIFE-153] A cloud operator who uninstalls from the terminal removes the app, keeps its data, and learns how to delete it
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "uninstall with a cloud target > removes the app from the cloud and keeps its data (APP-LIFE-153)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Coverage: partial. `packages/cli/__tests__/integration/cloud-commands.test.ts` › "removes the app from the cloud and keeps its data (APP-LIFE-153)" (integration, local, with a stand-in for the cloud run). The test checks the run, and no test checks the operation's closing line through the command.
   Given "dice" is installed in the cloud
   When the cloud operator runs "starkeep uninstall dice --cloud"
   Then the output names the region, the stack prefix and the account before it acts
   And the output ends with "dice cloud uninstall complete. Its data stays in the cloud, and reinstalling dice gets it back. To delete it: starkeep uninstall dice --cloud --delete-data."
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "removes the app from the cloud and keeps its data (APP-LIFE-153)" (integration, local, with a stand-in for the cloud run). The test checks the run, and no test checks the operation's closing line through the command.
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-154] A member cannot reach a cloud app after its uninstall, and still finds its shared records in Drive
+  # Intent: confirmed
   Given the member used "dice" in the cloud and it wrote shared records
   And the cloud operator then uninstalled "dice" from the cloud
   When the member visits the app's address
@@ -3091,8 +3119,8 @@ Scenario: [APP-LIFE-154] A member cannot reach a cloud app after its uninstall, 
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-155] A member finds their rows again after the cloud operator reinstalls a cloud app
+  # Intent: confirmed
   Given the member held rows in "dice" in the cloud
   And the cloud operator uninstalled "dice", keeping its data, and later installed it again
   When the member opens "dice" in the cloud
@@ -3101,20 +3129,19 @@ Scenario: [APP-LIFE-155] A member finds their rows again after the cloud operato
 
 ```gherkin
 @cloud @mobile
-@intent:confirmed
 Scenario: [APP-LIFE-156] A cloud operator who removes one surface with --web or --mobile keeps the data side and the other surface
+  # Intent: confirmed
+  # Note: What the phone sees after its surface goes belongs to users-and-access.md (ACCESS-085, ACCESS-101).
   Given "dice" is installed in the cloud with a web app and a mobile registration
   When the cloud operator runs "starkeep uninstall dice --mobile"
   Then the output says "dice's mobile app removed; its data stays installed."
   And the dashboard's Dice Mobile tile reads Not registered
 ```
 
-- **Notes:** What the phone sees after its surface goes belongs to [users-and-access.md](users-and-access.md) (ACCESS-085, ACCESS-101).
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-199] A member keeps using a cloud web app with their data after the cloud operator removes its mobile surface
+  # Intent: confirmed
   Given the member uses "dice" in the cloud on the web
   And the cloud operator removed the mobile surface of "dice" with "starkeep uninstall dice --mobile"
   When the member opens "dice" on the web
@@ -3123,20 +3150,19 @@ Scenario: [APP-LIFE-199] A member keeps using a cloud web app with their data af
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-157] A cloud operator can uninstall a cloud app whose folder is gone, from the manifest the cloud recorded
+  # Intent: confirmed
+  # Note: A cloud install that predates the recorded manifest falls back to the source folder and says "The cloud registry holds no manifest for this app; using its source folder."
   Given "dice" is installed in the cloud
   And no folder on this computer holds "dice"
   When the cloud operator runs "starkeep uninstall dice --cloud"
   Then the uninstall completes from the manifest the cloud recorded at install
 ```
 
-- **Notes:** A cloud install that predates the recorded manifest falls back to the source folder and says "The cloud registry holds no manifest for this app; using its source folder."
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-158] A cloud operator whose deployment lacks the kept-data table gets a refusal before any uninstall step
+  # Intent: confirmed
   Given the cloud data server was deployed before uninstalls kept data
   When the cloud operator runs "starkeep uninstall dice --cloud"
   Then the command says the database has no kept-data table and to redeploy the cloud data server
@@ -3145,8 +3171,8 @@ Scenario: [APP-LIFE-158] A cloud operator whose deployment lacks the kept-data t
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-159] A cloud operator who uninstalls a reinstalled app removes everything again
+  # Intent: confirmed
   Given the cloud operator uninstalled "dice" from the cloud and installed it again
   When the cloud operator uninstalls "dice" a second time
   Then the app's address no longer reaches the app
@@ -3157,8 +3183,9 @@ Scenario: [APP-LIFE-159] A cloud operator who uninstalls a reinstalled app remov
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-160] A cloud operator deletes a cloud app's kept data only after typing the app id
+  # Intent: confirmed
+  # Note: When "dice" is still installed, the same command uninstalls it first and then shows what the deletion removes.
   Given the cloud keeps the data of an uninstalled "dice"
   When the cloud operator runs "starkeep uninstall dice --cloud --delete-data" in a terminal
   Then the output says "The cloud keeps Dice's data from an uninstall:" and lists each table's rows and the files
@@ -3168,12 +3195,10 @@ Scenario: [APP-LIFE-160] A cloud operator deletes a cloud app's kept data only a
   Then the output says "dice's cloud data deleted."
 ```
 
-- **Notes:** when "dice" is still installed, the same command uninstalls it first and then shows what the deletion removes.
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-161] A cloud operator who types a non-matching answer cancels the deletion, and nothing changes
+  # Intent: confirmed
   Given "starkeep uninstall dice --cloud --delete-data" asks for the app id
   When the cloud operator types anything other than "dice"
   Then the output says "Kept dice's cloud data: the typed id did not match."
@@ -3183,8 +3208,11 @@ Scenario: [APP-LIFE-161] A cloud operator who types a non-matching answer cancel
 
 ```gherkin
 @cloud
-@intent:confirmed @coverage:full
 Scenario: [APP-LIFE-162] A cloud operator can delete without a question only with --yes
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "uninstall with a cloud target > deletes cloud data without a terminal only with --yes (APP-LIFE-162)"
+  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "deletes cloud data without a terminal only with --yes (APP-LIFE-162)" (integration, local, with a stand-in for the cloud run).
   Given an admin session is open on this computer
   And the cloud operator's script runs with no terminal attached
   When the script runs "starkeep uninstall dice --cloud --delete-data" without "--yes"
@@ -3194,12 +3222,10 @@ Scenario: [APP-LIFE-162] A cloud operator can delete without a question only wit
   Then the data is deleted without a question
 ```
 
-- **Coverage:** `packages/cli/__tests__/integration/cloud-commands.test.ts` › "deletes cloud data without a terminal only with --yes (APP-LIFE-162)" (integration, local, with a stand-in for the cloud run).
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-163] A cloud operator cannot delete a cloud app's data while it is installed
+  # Intent: confirmed
   Given "dice" is installed in the cloud
   When the cloud operator runs "cli:delete-app-data dice"
   Then the command says "dice is installed in the cloud. Uninstall it (starkeep uninstall dice --cloud) before deleting its data."
@@ -3208,20 +3234,19 @@ Scenario: [APP-LIFE-163] A cloud operator cannot delete a cloud app's data while
 
 ```gherkin
 @cloud @local
-@intent:confirmed @suboptimal
 Scenario: [APP-LIFE-164] A cloud operator learns that devices that keep the data do not upload it again after a cloud deletion
+  # Intent: confirmed
+  # Suboptimal: The cloud copy stays partial until a device uploads its rows again. STA-96 tracks the fix.
   Given a computer still holds "dice"'s rows
   When the cloud operator deletes "dice"'s cloud data
   Then the output says devices that keep the app's data do not upload it again, and the cloud's copy stays partial
   And a later cloud reinstall of "dice" does not show the rows that computer holds
 ```
 
-- **Suboptimal:** the cloud copy stays partial until a device uploads its rows again. STA-96 tracks the fix.
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-165] A member finds none of their old rows in a cloud app reinstalled after its data was deleted
+  # Intent: confirmed
   Given the member held rows in "dice" in the cloud
   And the cloud operator uninstalled "dice", deleted its cloud data, and later installed it again
   When the member opens "dice" in the cloud
@@ -3232,20 +3257,19 @@ Scenario: [APP-LIFE-165] A member finds none of their old rows in a cloud app re
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-166] A cloud operator must give teardown-cloud-apps.sh --prefix and --region, is asked for them in a terminal, and fails unattended without them
+  # Intent: confirmed
+  # Note: The script never reads the prefix or the region from the config. It only mentions the config's prefix for reference.
   When the cloud operator runs "scripts/teardown-cloud-apps.sh" in a terminal without "--prefix" or "--region"
   Then the script asks for each missing value
   When the cloud operator runs it with "--yes", or with no terminal, and a value is missing
   Then the script says the value is required, prints its usage, and exits with an error before deleting anything
 ```
 
-- **Notes:** The script never reads the prefix or the region from the config. It only mentions the config's prefix for reference.
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-167] A cloud operator who runs a dry run sees the apps, functions and log groups listed, and nothing deleted
+  # Intent: confirmed
   When the cloud operator runs "scripts/teardown-cloud-apps.sh --dry-run --prefix sk1 --region us-east-2"
   Then the output lists each app, function and log group the teardown would delete
   And the output says whether the teardown would remove public sites and build files
@@ -3254,8 +3278,8 @@ Scenario: [APP-LIFE-167] A cloud operator who runs a dry run sees the apps, func
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-168] A cloud operator who tears down one deployment's apps leaves the other deployment and the built-in identities working
+  # Intent: confirmed
   Given the account holds two deployments with the prefixes "sk1" and "sk2"
   When the cloud operator runs the teardown with "--prefix sk1"
   Then the "sk1" apps no longer answer
@@ -3265,8 +3289,9 @@ Scenario: [APP-LIFE-168] A cloud operator who tears down one deployment's apps l
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-169] A cloud operator sees each teardown failure listed at the end, and a resource already gone counts as no failure
+  # Intent: confirmed
+  # Note: A lookup that fails fails the teardown, rather than reporting nothing to delete (`teardown-cloud-apps-script.test.ts` › "fails when a lookup fails, rather than reporting nothing to delete").
   Given one app's function cannot be deleted
   When the cloud operator runs the teardown
   Then the teardown still deletes the other apps' resources
@@ -3274,23 +3299,20 @@ Scenario: [APP-LIFE-169] A cloud operator sees each teardown failure listed at t
   And a resource that is already gone prints "Not found, skipping." and counts as no failure
 ```
 
-- **Notes:** A lookup that fails fails the teardown, rather than reporting nothing to delete (`teardown-cloud-apps-script.test.ts` › "fails when a lookup fails, rather than reporting nothing to delete").
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-170] A cloud operator who removes every cloud app sees each one uninstalled with its data kept
+  # Intent: confirmed
+  # Note: The full cloud teardown belongs to cloud-setup.md (CLOUD-SETUP-119). Implementation gap: the registry still lists each app as installed after the script, so the dashboard tiles can read Installed.
   Given members hold rows in cloud apps
   When the cloud operator runs "scripts/teardown-cloud-apps.sh"
   Then the dashboard shows each removed cloud app as uninstalled with its data kept, as an uninstall from the dashboard shows it
 ```
 
-- **Notes:** The full cloud teardown belongs to [cloud-setup.md](cloud-setup.md) (CLOUD-SETUP-119). Implementation gap: the registry still lists each app as installed after the script, so the dashboard tiles can read Installed.
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-186] A member finds their rows in a cloud app reinstalled after every cloud app was removed
+  # Intent: confirmed
   Given the member held rows in a cloud app
   And the cloud operator removed every cloud app with "scripts/teardown-cloud-apps.sh" and later installed the app again
   When the member opens the app in the cloud
@@ -3301,8 +3323,8 @@ Scenario: [APP-LIFE-186] A member finds their rows in a cloud app reinstalled af
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-171] A local operator sees one primary action on each local app card, and the rest in its menu
+  # Intent: confirmed
   When the local operator looks at an app card
   Then the card shows one primary button for its state, such as Install, Start, or Open
   And the card's menu holds the other actions, such as Stop, Uninstall, Install steps, or Delete data
@@ -3310,8 +3332,8 @@ Scenario: [APP-LIFE-171] A local operator sees one primary action on each local 
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-200] A cloud operator sees one primary action on each cloud tile, and the rest in its menu
+  # Intent: confirmed
   When the cloud operator looks at a cloud tile
   Then the tile shows one primary button for its state, such as Install in cloud or Open
   And the tile's menu holds the other actions, such as Redeploy
@@ -3319,8 +3341,8 @@ Scenario: [APP-LIFE-200] A cloud operator sees one primary action on each cloud 
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-172] A cloud operator follows a cloud install's output panel, with Running, Done or Failed
+  # Intent: confirmed
   Given the cloud operator started a cloud install from the dashboard
   When the cloud operator watches its output panel
   Then the panel shows "Running" while the command runs
@@ -3330,8 +3352,8 @@ Scenario: [APP-LIFE-172] A cloud operator follows a cloud install's output panel
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-201] A local operator follows a dependency install's output, with Running, Done or Failed
+  # Intent: confirmed
   Given an app's folder holds a package.json and a lockfile
   When the local operator approves the app's install on this computer
   Then the output shows "Running" while the dependency command runs
@@ -3341,8 +3363,8 @@ Scenario: [APP-LIFE-201] A local operator follows a dependency install's output,
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-173] A local operator sees a message in the Local section when it has no apps
+  # Intent: confirmed
   Given Discover apps finds no app
   When the local operator opens the dashboard
   Then the Local section says "No local apps found."
@@ -3350,8 +3372,8 @@ Scenario: [APP-LIFE-173] A local operator sees a message in the Local section wh
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-212] A cloud operator sees a message in the Cloud section when it has no apps
+  # Intent: confirmed
   Given Discover apps finds no app
   When the cloud operator opens the dashboard
   Then the Cloud section says "No cloud apps found."
@@ -3363,8 +3385,8 @@ These errors show in Discover apps (APP-LIFE-004), in the terminal installs (APP
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-174] A local operator cannot install an app with a misspelled or stray manifest key, and sees its path and the field it resembles
+  # Intent: confirmed
   Given an app's manifest holds "compute.handlers.0.timout" instead of "timeout"
   When the local operator installs the app on this computer
   Then the install is refused with "compute.handlers.0: unknown key "timout" (did you mean "timeout"?)"
@@ -3373,8 +3395,8 @@ Scenario: [APP-LIFE-174] A local operator cannot install an app with a misspelle
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-202] A cloud operator cannot install in the cloud an app with a misspelled or stray manifest key, and sees its path and the field it resembles
+  # Intent: confirmed
   Given an app's manifest holds "compute.handlers.0.timout" instead of "timeout"
   When the cloud operator installs the app in the cloud
   Then the install is refused with "compute.handlers.0: unknown key "timout" (did you mean "timeout"?)"
@@ -3383,8 +3405,8 @@ Scenario: [APP-LIFE-202] A cloud operator cannot install in the cloud an app wit
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [APP-LIFE-175] A local operator cannot install an app that sets a privilege flag outside the apps it belongs to
+  # Intent: confirmed
   Given an app's manifest <declares>
   When the local operator installs the app on this computer
   Then the install is refused with an error naming the field
@@ -3399,8 +3421,8 @@ Scenario Outline: [APP-LIFE-175] A local operator cannot install an app that set
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario Outline: [APP-LIFE-203] A cloud operator cannot install in the cloud an app that sets a privilege flag outside the apps it belongs to
+  # Intent: confirmed
   Given an app's manifest <declares>
   When the cloud operator installs the app in the cloud
   Then the install is refused with an error naming the field
@@ -3414,8 +3436,8 @@ Scenario Outline: [APP-LIFE-203] A cloud operator cannot install in the cloud an
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [APP-LIFE-176] A local operator cannot install an app whose table declarations break a rule
+  # Intent: confirmed
   Given an app's manifest declares a table where <problem>
   When the local operator installs the app on this computer
   Then the install is refused with an error naming the table or column
@@ -3434,8 +3456,8 @@ Scenario Outline: [APP-LIFE-176] A local operator cannot install an app whose ta
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario Outline: [APP-LIFE-204] A cloud operator cannot install in the cloud an app whose table declarations break a rule
+  # Intent: confirmed
   Given an app's manifest declares a table where <problem>
   When the cloud operator installs the app in the cloud
   Then the install is refused with an error naming the table or column
@@ -3454,8 +3476,8 @@ Scenario Outline: [APP-LIFE-204] A cloud operator cannot install in the cloud an
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [APP-LIFE-177] A local operator cannot install an app whose file access types break a rule
+  # Intent: confirmed
   Given an app's manifest asks for file access where <problem>
   When the local operator installs the app on this computer
   Then the install is refused with an error naming the type or the entry
@@ -3471,8 +3493,8 @@ Scenario Outline: [APP-LIFE-177] A local operator cannot install an app whose fi
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario Outline: [APP-LIFE-205] A cloud operator cannot install in the cloud an app whose file access types break a rule
+  # Intent: confirmed
   Given an app's manifest asks for file access where <problem>
   When the cloud operator installs the app in the cloud
   Then the install is refused with an error naming the type or the entry
@@ -3488,8 +3510,8 @@ Scenario Outline: [APP-LIFE-205] A cloud operator cannot install in the cloud an
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [APP-LIFE-178] A local operator cannot install an app whose compute, targets or localRun break a rule
+  # Intent: confirmed
   Given an app's manifest <problem>
   When the local operator installs the app on this computer
   Then the install is refused with an error naming the field
@@ -3504,8 +3526,8 @@ Scenario Outline: [APP-LIFE-178] A local operator cannot install an app whose co
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario Outline: [APP-LIFE-206] A cloud operator cannot install in the cloud an app whose compute, targets or localRun break a rule
+  # Intent: confirmed
   Given an app's manifest <problem>
   When the cloud operator installs the app in the cloud
   Then the install is refused with an error naming the field
@@ -3520,8 +3542,8 @@ Scenario Outline: [APP-LIFE-206] A cloud operator cannot install in the cloud an
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [APP-LIFE-179] A local operator cannot install an app whose label keys break a rule
+  # Intent: confirmed
   Given an app's manifest declares label keys where <problem>
   When the local operator installs the app on this computer
   Then the install is refused with an error naming the key
@@ -3537,8 +3559,8 @@ Scenario Outline: [APP-LIFE-179] A local operator cannot install an app whose la
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario Outline: [APP-LIFE-207] A cloud operator cannot install in the cloud an app whose label keys break a rule
+  # Intent: confirmed
   Given an app's manifest declares label keys where <problem>
   When the cloud operator installs the app in the cloud
   Then the install is refused with an error naming the key
@@ -3554,8 +3576,8 @@ Scenario Outline: [APP-LIFE-207] A cloud operator cannot install in the cloud an
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario Outline: [APP-LIFE-180] A cloud operator cannot install an app whose anonymous routes or public paths break a rule
+  # Intent: confirmed
   Given an app's manifest <problem>
   When the cloud operator installs the app in the cloud
   Then the install is refused with an error that names the handler or path and what to use instead
@@ -3576,8 +3598,8 @@ Scenario Outline: [APP-LIFE-180] A cloud operator cannot install an app whose an
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario Outline: [APP-LIFE-181] A cloud operator cannot install an app whose static asset paths or bundle assets folder break a rule
+  # Intent: confirmed
   Given an app's manifest <problem>
   When the cloud operator installs the app in the cloud
   Then the install is refused with an error naming the path or the folder
@@ -3593,8 +3615,8 @@ Scenario Outline: [APP-LIFE-181] A cloud operator cannot install an app whose st
 
 ```gherkin
 @mobile
-@intent:confirmed
 Scenario Outline: [APP-LIFE-182] A cloud operator cannot register a mobile build that breaks a rule
+  # Intent: confirmed
   Given an app's manifest declares an Android build where <problem>
   When the cloud operator registers the app's mobile build
   Then the registration is refused with an error naming the field
@@ -3610,8 +3632,9 @@ Scenario Outline: [APP-LIFE-182] A cloud operator cannot register a mobile build
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario Outline: [APP-LIFE-183] A cloud operator cannot install an app whose background jobs break a rule
+  # Intent: confirmed
+  # Note: What a job does once installed belongs to app-data.md.
   Given an app's manifest declares jobs where <problem>
   When the cloud operator installs the app in the cloud
   Then the install is refused with an error naming the job
@@ -3628,12 +3651,10 @@ Scenario Outline: [APP-LIFE-183] A cloud operator cannot install an app whose ba
     | the manifest's protocolMinVersion is below 1.1.0                 |
 ```
 
-- **Notes:** What a job does once installed belongs to [app-data.md](app-data.md).
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [APP-LIFE-184] A local operator cannot install an app whose protocolMinVersion is not major.minor.patch
+  # Intent: confirmed
   Given an app's manifest sets protocolMinVersion to "1.1"
   When the local operator installs the app on this computer
   Then the install is refused with an error naming protocolMinVersion
@@ -3641,8 +3662,8 @@ Scenario: [APP-LIFE-184] A local operator cannot install an app whose protocolMi
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-208] A cloud operator cannot install in the cloud an app whose protocolMinVersion is not major.minor.patch
+  # Intent: confirmed
   Given an app's manifest sets protocolMinVersion to "1.1"
   When the cloud operator installs the app in the cloud
   Then the install is refused with an error naming protocolMinVersion
@@ -3650,8 +3671,8 @@ Scenario: [APP-LIFE-208] A cloud operator cannot install in the cloud an app who
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [APP-LIFE-185] A local operator sees a warning for a redundant metadataWrite, and the install goes on
+  # Intent: confirmed
   Given an app's manifest asks for "readwrite" file access and also sets metadataWrite
   When the local operator installs the app on this computer from the terminal
   Then the output warns that metadataWrite is redundant when access is "readwrite"

@@ -1,0 +1,10 @@
+# Run log
+
+One line per test run, newest last. A run that changed no mark still gets a line. `pnpm scenario-marks` appends the lines. The result column counts passed, failed and skipped tests.
+
+| Date | Commit | Tier | Command | Conclusive | Result |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-03 | f754629c | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5126/0/0 |
+| 2026-12-03 | f754629c | integration | `pnpm turbo run test:integration --continue --concurrency=2` | yes | 1020/0/0 |
+| 2026-12-03 | f754629c | e2e | `pnpm turbo run test:e2e --continue --env-mode=loose` | yes | 45/0/0 |
+| 2026-12-03 | f754629c | example-app-e2e | `pnpm --dir example-app run test:e2e` | yes | 30/0/11 |
