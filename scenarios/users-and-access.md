@@ -940,7 +940,7 @@ Scenario Outline: [ACCESS-249] A member who follows a sign-in link that this bro
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > refuses a code from another browser's sign-in, and spends it (ACCESS-249)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > refuses a code on another app's host (ACCESS-249)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts` › "on an app's own address" › "refuses a code from another browser's sign-in, and spends it (ACCESS-249)" and "refuses a code on another app's host (ACCESS-249)" (unit, cloud, with stand-ins for the edge's own-address marking and the hand-off table). No test drives the refusal through the edge or a real browser.
   # Note: The member's own sign-in link stays tied to the browser that started it, so a person who sends a member a hand-off link cannot sign the member in as that person.
   Given "dice" and "notes" each have their own address, and a member holds no session for either
@@ -960,7 +960,7 @@ Scenario Outline: [ACCESS-250] A member whose sign-in on an app's own address to
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > refuses an expired state (ACCESS-250)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > refuses a code after its 60 seconds (ACCESS-250)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts` › "on an app's own address" › "refuses an expired state (ACCESS-250)" and "refuses a code after its 60 seconds (ACCESS-250)" (unit, cloud, with stand-ins for the clock, the edge's own-address marking and the hand-off table). No test drives the refusal through the edge or a real browser.
   Given "dice" has its own address, and a member started signing in to "dice" there
   When <delay>
@@ -2012,7 +2012,7 @@ Scenario Outline: [ACCESS-242] An app developer gets no sync from a browser key 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > forbids the member's key under another app's mount (ACCESS-242)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > refuses a stale timestamp and a body the key did not sign"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > forbids a channel header that names any app but Drive (ACCESS-242)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts` › "a browser's signed exchange" (unit, cloud): "refuses without a live session cookie", "refuses another member's session with this key", "forbids the member's key under another app's mount (ACCESS-242)", "refuses a stale timestamp and a body the key did not sign" and "forbids a channel header that names any app but Drive (ACCESS-242)". The refusals come before the exchange runs, and no test checks the browser's side.
   # Note: An app's server that holds a member's session for that app cannot sync another app's data, because the other app's key lives only in the other app's browser storage.
   Given an app developer's offline-ready app holds a registered browser key for a member
