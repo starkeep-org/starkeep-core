@@ -49,7 +49,7 @@ export type WorkerCommand =
       cloudOrigin: string;
       /** The app's session routes, such as `/apps/dice/api/session`. */
       sessionBase: string;
-      /** Test seam: keep the replica in memory. A refused pool leaves the client `online-only`. */
+      /** Test seam: keep the replica in memory. */
       memory?: boolean;
     }
   | { type: "request"; id: number; request: OfflineRequest }
@@ -61,7 +61,11 @@ export type WorkerCommand =
 /** What the worker answers. */
 export type WorkerEvent =
   | { type: "opened"; storage: "persistent" | "memory" }
-  | { type: "failed"; error: string }
+  /**
+   * The open failed. `storage`: the browser refused the file system on every
+   * try, as some private windows do.
+   */
+  | { type: "failed"; error: string; reason?: "storage" }
   | { type: "answer"; id: number; answer: OfflineAnswer | null }
   | { type: "synced"; id: number; outcome: SyncOutcome }
   /**
@@ -109,6 +113,9 @@ export interface OfflineCopySeams {
  */
 const EXCHANGE_TIMEOUT_MS = 60_000;
 
+/** The browser refused the origin-private file system on every try. */
+class StorageRefused extends Error {}
+
 let open: Open | null = null;
 let syncing: Promise<SyncOutcome> | null = null;
 let openPool: PoolOpener = openSahPool;
@@ -145,7 +152,9 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
         pool = await openPool(directory);
         break;
       } catch (err) {
-        if (attempt >= 30) throw err;
+        if (attempt >= 30) {
+          throw new StorageRefused(err instanceof Error ? err.message : String(err));
+        }
         await new Promise((r) => setTimeout(r, 100));
       }
     }
@@ -320,7 +329,11 @@ async function onCommand(event: MessageEvent<WorkerCommand>): Promise<void> {
     }
   } catch (err) {
     if (cmd.type === "open") {
-      return post({ type: "failed", error: err instanceof Error ? err.message : String(err) });
+      return post({
+        type: "failed",
+        error: err instanceof Error ? err.message : String(err),
+        ...(err instanceof StorageRefused ? { reason: "storage" as const } : {}),
+      });
     }
     // Every command with an id gets its answer, or the page waits forever.
     if (cmd.type === "request") return post({ type: "answer", id: cmd.id, answer: null });
