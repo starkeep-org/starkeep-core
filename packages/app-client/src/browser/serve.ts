@@ -248,7 +248,11 @@ async function wipe(discardPending: boolean): Promise<WipeResult> {
   } catch (err) {
     // Answer, or the page's sign-out never returns.
     open = null;
-    return { wiped: false, pending: left, failed: err instanceof Error ? err.message : String(err) };
+    return {
+      wiped: false,
+      pending: left,
+      failed: err instanceof Error ? err.message : String(err),
+    };
   }
 }
 

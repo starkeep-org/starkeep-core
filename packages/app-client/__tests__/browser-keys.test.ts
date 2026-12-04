@@ -177,7 +177,11 @@ describe("GET /api/session?include=access", () => {
 
   it("asks the platform nothing for a plain probe or a signed-out browser", async () => {
     const plain = await routes.GET(req({ cookie: `${TOKEN_COOKIE}=${idToken}`, query: "" }), ctx);
-    expect(await plain.json()).toEqual({ signedIn: true, email: "a@example.com", userId: "user-1" });
+    expect(await plain.json()).toEqual({
+      signedIn: true,
+      email: "a@example.com",
+      userId: "user-1",
+    });
     expect(await (await routes.GET(req(), ctx)).json()).toEqual({ signedIn: false });
     expect(platformCalls).toEqual([]);
   });
