@@ -440,6 +440,12 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   };
   if (typeof window !== "undefined") window.addEventListener("online", onOnline);
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+  // A visible follower tells the leader so twice a round, so a leader whose
+  // own tab is hidden keeps its rounds going. A tab that opens in front fires
+  // no visibility change.
+  const beat = setInterval(() => {
+    if (!leader && visible()) channel.postMessage({ kind: "visible" } satisfies Relay);
+  }, roundEveryMs / 2);
 
   // The lock's callback runs when this tab becomes the leader, now or after
   // the current leader closes, and holds the lock until close.
@@ -511,6 +517,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       closed = true;
       if (roundTimer) clearTimeout(roundTimer);
       if (tick) clearInterval(tick);
+      clearInterval(beat);
       if (typeof window !== "undefined") window.removeEventListener("online", onOnline);
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", onVisibility);
