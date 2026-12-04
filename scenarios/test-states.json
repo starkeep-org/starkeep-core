@@ -2777,6 +2777,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › a visitor of a public share > sees a video's poster frame and playable stand-in, and not the video itself": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "73c5b49e",
+    "date": "2026-12-03"
+  },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › a visitor of a public share > sees nothing through a label on a child record": {
     "status": "passing",
     "tier": "integration",
@@ -2793,6 +2799,42 @@
     "status": "passing",
     "tier": "integration",
     "commit": "f754629c",
+    "date": "2026-12-03"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › a visitor of a share holding a video with no playable stand-in > plays the original from a Photos record link, on the page and directly": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "73c5b49e",
+    "date": "2026-12-03"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › a visitor of a share holding a video with no playable stand-in > plays the original from an album, with its type pinned": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "73c5b49e",
+    "date": "2026-12-03"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › a visitor of a share holding a video with no playable stand-in > sees only the poster when it is archived, and starts no thaw": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "73c5b49e",
+    "date": "2026-12-03"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › a visitor of a share holding a video with no playable stand-in > sees only the poster when it is restoring, and starts no thaw": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "73c5b49e",
+    "date": "2026-12-03"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › a visitor of a share holding a video with no playable stand-in > sees only the poster while the original is still on a device": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "73c5b49e",
+    "date": "2026-12-03"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › a visitor of a share holding a video with no playable stand-in > stops receiving the original once a playable stand-in is in the cloud": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "73c5b49e",
     "date": "2026-12-03"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › the owner's public-share routes > default to a 30-day lifetime, and allow never": {
