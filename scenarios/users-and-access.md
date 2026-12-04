@@ -2032,6 +2032,18 @@ Scenario Outline: [ACCESS-242] An app developer gets no sync from a browser key 
 
 ```gherkin
 @cloud
+Scenario: [ACCESS-258] An app developer whose installed app does not ask for an offline copy cannot sync a browser's copy
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The cloud reads the manifest that the cloud operator approved at install, not the one the app's page bundles.
+  Given an app developer's installed manifest does not ask for an offline copy
+  When the app's server registers a browser key for a signed-in member
+  Then the registration fails as forbidden, with an error that names the missing offline copy
+  And no exchange that the browser signs reaches the member's data
+```
+
+```gherkin
+@cloud
 Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no copy of the member's data in that browser
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > deletes the copy on sign-out, so the next open starts empty (ACCESS-243)"
@@ -2095,7 +2107,7 @@ Scenario: [ACCESS-240] A member whose session ended lands on the sign-in page on
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > stops syncing and says so when the member's session ends, and syncs again after a sign-in (ACCESS-240)"
   # Result: not run yet
-  # Coverage: partial. No test drives the landing on the sign-in page, which PR 9's shell adds.
+  # Coverage: partial. No test drives the landing on the sign-in page.
   # Note: An app page that the browser stored for offline use opens before the app learns that the session ended. A session that ended does not delete the copy. Only a sign-out does (ACCESS-243).
   Given a member's session for an offline-ready app ended
   And the member made changes in the app's copy afterwards
