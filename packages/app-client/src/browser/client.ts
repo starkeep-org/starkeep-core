@@ -370,6 +370,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     const msg = event.data;
     if (msg.kind === "request" && leader) {
       const answer = await localAnswer(msg.request);
+      // A close() while the worker held the call closed the channel, and a
+      // post would throw; the other tab's call goes online after its timeout.
+      if (closed) return;
       channel.postMessage({ kind: "answer", id: msg.id, answer } satisfies Relay);
     } else if (msg.kind === "answer") {
       relayed.get(msg.id)?.(msg.answer);
@@ -393,6 +396,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       channel.postMessage({ kind: "status", status } satisfies Relay);
     } else if (msg.kind === "sign-out" && leader) {
       const result = await wipe(msg.discardPending);
+      if (closed) return;
       channel.postMessage({ kind: "signed-out", id: msg.id, ...result } satisfies Relay);
     } else if (msg.kind === "signed-out") {
       signOuts.get(msg.id)?.({ wiped: msg.wiped, pending: msg.pending });
