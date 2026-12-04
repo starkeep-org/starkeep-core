@@ -963,7 +963,7 @@ Scenario: [CLOUD-SETUP-155] A cloud operator sets up the cloud with a custom dom
   # Intent: confirmed
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > saves --domain in the form the install compares against (CLOUD-SETUP-155)"
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > refuses a --domain that `starkeep cloud domain set` refuses, before any phase (CLOUD-SETUP-155)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `packages/cli/__tests__/setup-cloud.test.ts` › "saves --domain in the form the install compares against (CLOUD-SETUP-155)" and "refuses a --domain that `starkeep cloud domain set` refuses, before any phase (CLOUD-SETUP-155)" (unit, local) check the last clause. No test reads the install's summary.
   # Note: A later run with "--domain" installs the cloud data server again with the new domain, and an empty "--domain" removes it. "starkeep cloud domain" covers every later step, as CLOUD-SETUP-179 to CLOUD-SETUP-187 state. The domain's own steps belong to "Custom domain".
   When the cloud operator runs "starkeep setup --cloud" with a region, a name, an email, and "--domain photos.example.com"
@@ -1901,7 +1901,7 @@ Scenario: [CLOUD-SETUP-097] A cloud operator setting up a domain hosted elsewher
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "ensureExternalCertificate > requests a tagged certificate in us-east-1 and returns its validation record"
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "planCustomDomain > attaches nothing while the external certificate awaits validation"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "external mode, certificate pending > shows the validation record and the CNAME together"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "external mode, certificate pending shows the validation record and the CNAME together" (unit, local) checks the three records, the wildcard CNAME among them. No test checks the section's instruction or the copy buttons.
   Given the DNS of "photos.example.org" lives at another provider
   When the cloud operator approves "photos.example.org" in the Set up dialog and waits for the first update to finish
@@ -1999,10 +1999,9 @@ Scenario: [CLOUD-SETUP-102] A cloud operator who reruns the update while the cer
 Scenario: [CLOUD-SETUP-103] A cloud operator sees an active external domain's CNAME and a warning that a reinstall changes the value
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Remove, for an attached external domain > asks to delete the domain's CNAME and its wildcard CNAME, and keep the validation record"
-  # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Remove > names the Route53 record it deletes and the one it keeps, and removes only once approved"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Remove > lists the provider's records for an external domain, and breaks no link before it is active"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Remove > names the Route53 records it deletes and the one it keeps, and removes only once approved"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Remove, for an attached external domain asks to delete the domain's CNAME and its wildcard CNAME, and keep the validation record" (unit, local) opens the section on an active external domain and finds "Remove". No test checks the section's sentences, the CNAME record, or "Check now".
   Given a domain hosted elsewhere is the cloud's address
   When the cloud operator opens the Custom Domain section
@@ -2131,7 +2130,7 @@ Scenario: [CLOUD-SETUP-177] A cloud operator whose Route53 zone already holds a 
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the effective address > names the record that keeps the wildcard name out (CLOUD-SETUP-177)"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Route53 mode while someone else's record holds the wildcard name (CLOUD-SETUP-177) > names the record and says apps use the shared address until it goes"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Route53 mode while someone else's record holds the wildcard name (CLOUD-SETUP-177) > offers Update cloud, which runs the install that picks up the record's removal"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. No test runs the update against a real zone.
   # Note: A new domain setup still stops at such a record (CLOUD-SETUP-096).
   Given "photos.example.com" became the cloud's address through the account's Route53 zone before apps could have own addresses
@@ -2153,7 +2152,7 @@ Scenario: [CLOUD-SETUP-176] A cloud operator with a domain hosted elsewhere find
   # Test: apps/admin-web/__tests__/custom-domain-route.test.ts › "POST /check > checks the wildcard name through a name under the domain that no app owns"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > refuses an external domain until the wildcard name points at the cloud (CLOUD-SETUP-176)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > installs on an external domain once the wildcard name points at the cloud"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. No test follows a real external domain.
   # Note: The certificate's one validation record covers the domain and its wildcard name, so the cloud operator adds no second validation record.
   Given a domain hosted elsewhere, "photos.example.org", is the cloud's address
@@ -2188,9 +2187,8 @@ Scenario: [CLOUD-SETUP-108] A cloud operator who changes to a second domain find
 Scenario: [CLOUD-SETUP-109] A cloud operator removing an active domain is warned that links sent with the domain stop working
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Remove > names the Route53 records it deletes and the one it keeps, and removes only once approved"
-  # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Remove > names the Route53 record it deletes and the one it keeps, and removes only once approved"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Remove > lists the provider's records for an external domain, and breaks no link before it is active"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Remove names the Route53 records it deletes and the one it keeps, and removes only once approved" (unit, local) checks the broken-links warning and that nothing changes until "Remove"; "Remove lists the provider's records for an external domain, and breaks no link before it is active" (unit, local) checks that "Keep it" closes the dialog. No test checks the sentence that cloudfront.net links keep working.
   Given "photos.example.com" is the cloud's address
   When the cloud operator clicks "Remove"
@@ -2223,7 +2221,7 @@ Scenario: [CLOUD-SETUP-110] A cloud operator who removes a Route53 domain finds 
 Scenario: [CLOUD-SETUP-111] A cloud operator removing an external domain is told which provider record to delete and which validation record to keep
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Remove, for an attached external domain > asks to delete the domain's CNAME and its wildcard CNAME, and keep the validation record"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Remove, for an attached external domain asks to delete the domain's CNAME and its wildcard CNAME, and keep the validation record" (unit, local) checks both records. No test checks the sentence that the update changes no DNS records.
   Given a domain hosted elsewhere is the cloud's address
   When the cloud operator clicks "Remove"
@@ -2318,7 +2316,7 @@ Scenario: [CLOUD-SETUP-178] A cloud operator whose domain awaits only an update 
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "an active domain whose apps wait only on an update (CLOUD-SETUP-178) > says the certificate for the wildcard name is not issued yet, and offers no update"
   # Test: apps/admin-web/__tests__/custom-domain-route.test.ts › "POST /check > reads the state of the certificate that adds the wildcard name to a domain from before own addresses (CLOUD-SETUP-178)"
   # Test: packages/admin-installer/__tests__/custom-domain-check.test.ts › "checkCustomDomain > reports the best state among certificates that add the wildcard name to a domain from before own addresses (CLOUD-SETUP-178)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. No test runs the update against a real domain from before own addresses.
   Given "photos.example.com" is the cloud's address
   And either the account's Route53 zone held someone else's record at "*.photos.example.com" at the last update, or the domain is hosted elsewhere and its certificate for "*.photos.example.com" was not issued at the last update
@@ -2362,7 +2360,7 @@ Scenario: [CLOUD-SETUP-180] A cloud operator sets up a domain from the terminal 
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain set (CLOUD-SETUP-180) > lists the terminal's steps for a domain hosted elsewhere, and exits 0 with the records once the first update is done (CLOUD-SETUP-181)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "setUpWords > names the three records a Route53 setup adds, and what stops it (CLOUD-SETUP-090)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "setUpWords > lists the steps at the DNS provider, naming each surface's own controls (CLOUD-SETUP-091, CLOUD-SETUP-180)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. The tests stand in for the install, so no test checks that the update's output reaches the terminal.
   # Note: The terminal's steps for a domain hosted elsewhere name "starkeep cloud domain" for the records and the check, and "starkeep cloud domain apply" for the second update, where Admin's steps name its buttons.
   When the cloud operator runs "starkeep cloud domain set photos.example.com"
@@ -2378,7 +2376,7 @@ Scenario: [CLOUD-SETUP-180] A cloud operator sets up a domain from the terminal 
 Scenario: [CLOUD-SETUP-181] A cloud operator's script that sets up a domain hosted elsewhere learns that the domain awaits records at the DNS provider
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain set (CLOUD-SETUP-180) > lists the terminal's steps for a domain hosted elsewhere, and exits 0 with the records once the first update is done (CLOUD-SETUP-181)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Note: Option 1, decided by the maintainer on 2026-12-02. The result's `nextCommand` names the next command for a script.
   Given the DNS of "photos.example.org" lives at another provider
   When the cloud operator runs "starkeep cloud domain set photos.example.org --yes --json" and the first update finishes
@@ -2398,7 +2396,7 @@ Scenario Outline: [CLOUD-SETUP-182] A cloud operator cannot set up from the term
   # Test: packages/admin-installer/__tests__/custom-domain-check.test.ts › "customDomainSetRefusal (CLOUD-SETUP-182) > names the domains the next install must still clean up when they push the grants over"
   # Test: packages/admin-installer/__tests__/custom-domain-check.test.ts › "customDomainSetRefusal (CLOUD-SETUP-182) > skips the quota without a stack prefix or a region"
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > refuses a --domain that `starkeep cloud domain set` refuses, before any phase (CLOUD-SETUP-155)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `packages/cli/__tests__/cloud-domain.test.ts` › "starkeep cloud domain set refusals (CLOUD-SETUP-182)" (unit, local) drives the wildcard and failed-attempt rows; `packages/admin-installer/__tests__/custom-domain-check.test.ts` › "customDomainSetRefusal (CLOUD-SETUP-182)" (unit) checks the quota row's words; No test drives the quota row through the command.
   # Note: "starkeep setup --cloud --domain" refuses the same domains with the same messages.
   Given <situation>
@@ -2432,7 +2430,7 @@ Scenario: [CLOUD-SETUP-183] A cloud operator finishes a domain from the terminal
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "customDomainNext > applies once the certificate for the wildcard name is issued, or to request one (CLOUD-SETUP-178)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "customDomainNext > waits for someone else's wildcard record to go, and applies once it has or cannot be read (CLOUD-SETUP-177)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "customDomainNext > waits for the wildcard name of an external domain, then moves apps that await their own addresses (CLOUD-SETUP-176)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Note: With a domain that awaits nothing, "apply" says that nothing is left to apply and exits with status 0. After a removal that did not finish, "apply" runs the update without a check. After the cloud operator removes someone else's record at the wildcard name, "apply" first checks that the record is gone, when the admin's sign-in can read the zone's records.
   Given a domain hosted elsewhere awaits certificate validation or DNS, or the cloud's certificate for its wildcard name awaits validation
   When the cloud operator runs "starkeep cloud domain apply" before the check passes
@@ -2454,7 +2452,7 @@ Scenario: [CLOUD-SETUP-184] A cloud operator removes the domain from the termina
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "removeWords > names one A record while someone else's record holds the wildcard name (CLOUD-SETUP-177)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "removeWords > lists the provider records to delete and the validation record to keep for an external domain (CLOUD-SETUP-111)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "removeWords > breaks no link and deletes the certificate for a domain that never went live (CLOUD-SETUP-112)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Note: A saved domain that no update applied is cleared without an update, as CLOUD-SETUP-115 states, unless an earlier domain is still attached.
   Given "photos.example.com" is the cloud's address
   When the cloud operator runs "starkeep cloud domain remove"
@@ -2470,7 +2468,7 @@ Scenario: [CLOUD-SETUP-185] A cloud operator whose checkout differs from the clo
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain set (CLOUD-SETUP-180) > says the update deploys this checkout too, and refuses a cloud that runs commits the checkout lacks (CLOUD-SETUP-185)"
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain set (CLOUD-SETUP-180) > refuses a cloud that runs commits this checkout lacks, before anything is saved (CLOUD-SETUP-185)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Note: Option 1, decided by the maintainer on 2026-12-02. Drive keeps its version until the next "starkeep update --platform".
   Given this checkout holds commits the cloud's cloud data server does not run
   When the cloud operator runs "starkeep cloud domain set", "apply", or "remove"
@@ -2504,7 +2502,7 @@ Scenario: [CLOUD-SETUP-186] A cloud operator who sets up a domain that already h
 Scenario: [CLOUD-SETUP-187] A cloud operator sees the custom domain among what the cloud runs
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud status (CLOUD-SETUP-187) > names the domain and the step it awaits"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `packages/cli/__tests__/cloud-domain.test.ts` › "starkeep cloud status (CLOUD-SETUP-187) names the domain and the step it awaits" (unit, local) checks the line's words. No test runs `starkeep cloud status` with a domain.
   Given the cloud has a custom domain
   When the cloud operator runs "starkeep cloud status"
@@ -2517,7 +2515,7 @@ Scenario: [CLOUD-SETUP-188] A cloud operator whose domain update finished but wh
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain set (CLOUD-SETUP-180) > prints the state without the check and exits 0 when the check after the update cannot read ACM (CLOUD-SETUP-188)"
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain apply (CLOUD-SETUP-183) > prints the state without the check and exits 0 when the check after the update cannot read ACM (CLOUD-SETUP-188)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Note: Decided by the coordinator on 2026-12-03, from the owner's rule that a skipped check the operator did not ask for keeps exit status 0. With `--json`, the result's `check` is null and `checkError` holds the reason. Before an update, "apply" still exits with status 1 when the check fails, because the check decides whether the update runs.
   Given the cloud operator ran "starkeep cloud domain set photos.example.com" or "starkeep cloud domain apply", and the update finished
   When the check that follows the update cannot read the certificate
@@ -2531,7 +2529,7 @@ Scenario: [CLOUD-SETUP-188] A cloud operator whose domain update finished but wh
 Scenario: [CLOUD-SETUP-189] A cloud operator whose domain update fails keeps the saved domain and is told to apply it
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain set (CLOUD-SETUP-180) > keeps the saved domain when the update fails, and `cloud domain` then names apply (CLOUD-SETUP-189)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Note: No step rolls back. The next "apply" reruns the update from the saved domain. Until an update succeeds, "set" refuses another domain, as CLOUD-SETUP-182 states.
   Given the cloud operator ran "starkeep cloud domain set photos.example.com" and approved
   When the update fails
