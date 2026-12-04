@@ -291,13 +291,21 @@ Scenario Outline: [APP-LIFE-187] A cloud operator sees each file category an app
 
 ```gherkin
 @cloud
-Scenario: [APP-LIFE-297] A cloud operator sees that an offline-ready app keeps a copy of members' data in their browsers, before a cloud install
+Scenario Outline: [APP-LIFE-297] A cloud operator sees that an offline-ready app keeps a copy of members' data in their browsers, before a cloud install
   # Intent: confirmed
   # Result: no test yet
+  # Note: "starkeep install <app> --cloud" prints the same lines under "Offline copy:" (APP-LIFE-122). A local install shows none, because a page on a member's computer keeps no copy (APP-DEV-139).
   Given an app's manifest asks for an offline copy
+  And <address>
   When the cloud operator clicks Install in cloud on the app's web tile
   Then the consent dialog says "Keeps a copy of your data for this app in each browser you use it in, so it works offline."
-  And when the dialog's "Own address" setting is off, the dialog adds "Other apps on the shared address can read this copy."
+  And the dialog <shared line>
+
+  Examples:
+    | address                                                                 | shared line                                                  |
+    | the dialog's "Own address" setting is on                                | says nothing about other apps                                |
+    | the dialog's "Own address" setting is off                               | adds "Other apps on the shared address can read this copy."  |
+    | the cloud offers no own address, so the app runs on the shared address  | adds "Other apps on the shared address can read this copy."  |
 ```
 
 ```gherkin
@@ -2221,10 +2229,24 @@ Scenario: [APP-LIFE-096] A cloud operator who starts a first cloud install of an
 @cloud
 Scenario: [APP-LIFE-097] A cloud operator who installs in the cloud an app installed on this computer deploys its approved manifest without being asked
   # Intent: confirmed
+  # Note: APP-LIFE-311 states the case of an offline-ready app.
   Given "dice" is installed on this computer, and its folder matches the approved manifest
   When the cloud operator clicks Install Dice in cloud
   Then no consent dialog opens
   And the install panel starts the deploy of the manifest approved for the local install
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-311] A cloud operator who installs in the cloud an offline-ready app approved on this computer reads the offline lines first
+  # Intent: unclear F13
+  # Result: no test yet
+  # Note: APP-LIFE-097 states the rule for every other app: a local approval covers the cloud install.
+  Given "dice" asks for an offline copy, is installed on this computer, and its folder matches the approved manifest
+  And "dice" has never been installed in the cloud
+  When the cloud operator clicks Install Dice in cloud
+  Then the consent dialog opens with the offline lines of APP-LIFE-297
+  And the deploy starts only after the cloud operator approves
 ```
 
 ```gherkin
@@ -2978,6 +3000,17 @@ Scenario: [APP-LIFE-310] A member who opens a bookmark of an app's old own addre
 
 ```gherkin
 @cloud
+Scenario: [APP-LIFE-312] A cloud operator who moves an offline-ready app to the shared address learns first that other apps can read members' copies
+  # Intent: unclear F14
+  # Result: no test yet
+  Given "dice" asks for an offline copy and has its own address
+  When the cloud operator chooses "Use shared address" for "dice" in the dashboard, or runs "starkeep update dice --cloud --shared-address"
+  Then the dashboard or the command says "Other apps on the shared address can read this copy." and asks before the move
+  And "dice" moves only after the cloud operator agrees, or "--yes" was given
+```
+
+```gherkin
+@cloud
 Scenario: [APP-LIFE-302] A cloud operator returns an app to the deployment's default address after choosing one
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a cloud app's return to the default address (APP-LIFE-302) > returns a named app to the deployment's default after its update"
@@ -3038,6 +3071,56 @@ Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address
   When the member opens the app's old address with the network up, within 30 days of the move
   Then the browser shows "Moving <app name> to its new address" while the changes reach the cloud
   And the browser then lands on the same page at the new address, where the app shows the changes
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-313] A member who opens a moved app's old address with no network keeps working in the copy there
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The changes move at the member's next visit to the old address with the network up, within 30 days of the move (APP-LIFE-293).
+  Given a member used an offline-ready app on its old address before the cloud operator moved the app
+  When the member opens the old address with no network
+  Then the app's pages load with the rows and records the member had there
+  And the changes the member makes wait in that copy
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-314] A member whose changes cannot leave a moved app's old address yet can try again, and keeps the changes
+  # Intent: unclear F4
+  # Result: no test yet
+  Given a member made changes in an offline-ready app's copy on its old address that had not reached the cloud
+  And the cloud operator moved the app within the last 30 days
+  When the member opens the old address, and the cloud refuses the changes or does not answer
+  Then the browser shows "Your changes could not move yet." and "Try again"
+  And the changes stay in the browser's copy on the old address
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-315] A member whose session on a moved app's old address ended signs in there, and the changes then reach the cloud
+  # Intent: unclear F4, F12
+  # Result: no test yet
+  Given a member made changes in an offline-ready app's copy that had not reached the cloud
+  And the member's session for the app on the old address ended
+  And the cloud operator moved the app within the last 30 days
+  When the member opens the app's old address with the network up
+  Then the browser shows "Sign in to move your changes." and "Sign in"
+  And after the member signs in, the browser shows "Moving <app name> to its new address" while the changes reach the cloud
+  And the browser then lands on the same page at the new address, where the app shows the changes
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-316] A member whose browser kept a moved app's pages for offline use, with no waiting changes, lands on the new address
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Without this, the browser would keep showing the old address's stored pages after the move.
+  Given a member opened an offline-ready app online before the cloud operator moved the app, and every change reached the cloud
+  When the member opens the app's old address with the network up
+  Then the browser lands on the same page at the new address within a few seconds
+  And the browser keeps no copy of the member's data on the old address
 ```
 
 ```gherkin
