@@ -154,25 +154,42 @@ async function toOfflineRequest(path: string, init: RequestInit = {}): Promise<O
   };
 }
 
+/** How long the session probe waits before the client counts the cloud unreachable. */
+const PROBE_TIMEOUT_MS = 5_000;
+
 /**
- * The session probe's answer: the member signed in to the app, and the app's
- * installed grants and label keys, which the worker reads from `access`. Null
- * for no member.
+ * What the session probe learned. `member`: the member signed in to the app,
+ * with the answer the worker reads the app's installed grants and label keys
+ * from. `signed-out`: the app's server answered that no member is signed in.
+ * `unreachable`: no answer the client can read, as with no network, a server
+ * error, or the edge's plain-text 404 on an address the app left.
  */
-async function probeSession(
+export type Probe =
+  | { kind: "member"; userId: string; access: unknown }
+  | { kind: "signed-out" }
+  | { kind: "unreachable" };
+
+/** Ask the app's session probe, for at most five seconds. */
+export async function probeSession(
   basePath: string,
   fetchImpl: typeof fetch,
-): Promise<{ userId: string; access: unknown } | null> {
+  timeoutMs: number = PROBE_TIMEOUT_MS,
+): Promise<Probe> {
   try {
     const res = await fetchImpl(`${basePath}/api/session?include=access`, {
       credentials: "same-origin",
+      signal: AbortSignal.timeout(timeoutMs),
     });
-    const body = (await res.json()) as { signedIn?: boolean; userId?: unknown };
-    return body.signedIn && typeof body.userId === "string"
-      ? { userId: body.userId, access: body }
-      : null;
+    if (res.status === 401) return { kind: "signed-out" };
+    if (res.status !== 200) return { kind: "unreachable" };
+    const body = (await res.json()) as { signedIn?: unknown; userId?: unknown } | null;
+    if (body?.signedIn === false) return { kind: "signed-out" };
+    if (body?.signedIn === true && typeof body.userId === "string") {
+      return { kind: "member", userId: body.userId, access: body };
+    }
+    return { kind: "unreachable" };
   } catch {
-    return null;
+    return { kind: "unreachable" };
   }
 }
 
@@ -206,8 +223,11 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     },
   };
 
-  const session = await probeSession(options.basePath, fetchImpl);
-  if (!session || typeof navigator === "undefined" || !navigator.locks) return onlineOnly;
+  const probe = await probeSession(options.basePath, fetchImpl);
+  if (probe.kind !== "member" || typeof navigator === "undefined" || !navigator.locks) {
+    return onlineOnly;
+  }
+  const session = probe;
   const { userId } = session;
   /** The probe's latest answer, which a new worker opens with. */
   let access = session.access;
@@ -274,7 +294,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     if (Date.now() - accessAskedAt < (options.accessRefreshMs ?? ACCESS_EVERY_MS)) return;
     accessAskedAt = Date.now();
     const fresh = await probeSession(options.basePath, fetchImpl);
-    if (fresh?.userId === userId && worker) {
+    if (fresh.kind === "member" && fresh.userId === userId && worker) {
       access = fresh.access;
       worker.postMessage({ type: "access", access } satisfies WorkerCommand);
     }
