@@ -397,8 +397,11 @@ describe("the offline copy", () => {
       ((await navigator.locks.query()).held ?? []).some(
         (l) => l.name === "starkeep-offline:dice:user-1",
       );
-    const first = await client();
+    // The pool opens a second after the worker starts, so a close 300 ms
+    // after the lock lands while the leader waits for its worker's open.
+    const first = await client({ workerUrl: new URL("./slow-open-worker.ts", import.meta.url) });
     await until(lockHeld);
+    await new Promise((r) => setTimeout(r, 300));
     first.close();
     open.splice(open.indexOf(first), 1);
     const next = await client();
