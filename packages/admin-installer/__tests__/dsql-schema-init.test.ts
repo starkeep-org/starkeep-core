@@ -317,6 +317,44 @@ describe("delegation tables", () => {
   });
 });
 
+describe("sign-in handoffs", () => {
+  it("declares platform.sign_in_handoffs, granted to PUBLIC", async () => {
+    const statements = await init();
+    expect(find(statements, 'create schema if not exists "platform"')).toBeDefined();
+    expect(statements).toContain("GRANT USAGE ON SCHEMA platform TO PUBLIC");
+    const create = find(statements, 'create table if not exists "platform"."sign_in_handoffs"')!;
+    for (const column of ["id", "payload_ciphertext", "created_at_ms", "expires_at_ms"]) {
+      expect(create).toMatch(new RegExp(`"${column}"`));
+    }
+    expect(statements).toContain(
+      "GRANT SELECT, INSERT, UPDATE, DELETE ON platform.sign_in_handoffs TO PUBLIC",
+    );
+  });
+});
+
+describe("browser keys", () => {
+  it("declares platform.browser_keys, granted to PUBLIC and indexed by member and app", async () => {
+    const statements = await init();
+    expect(find(statements, 'create schema if not exists "platform"')).toBeDefined();
+    expect(statements).toContain("GRANT USAGE ON SCHEMA platform TO PUBLIC");
+    const create = find(statements, 'create table if not exists "platform"."browser_keys"')!;
+    for (const column of [
+      "key_id",
+      "user_id",
+      "app_id",
+      "public_key",
+      "created_at_ms",
+      "last_used_at_ms",
+    ]) {
+      expect(create).toMatch(new RegExp(`"${column}"`));
+    }
+    expect(statements).toContain(
+      "GRANT SELECT, INSERT, UPDATE, DELETE ON platform.browser_keys TO PUBLIC",
+    );
+    expect(find(statements, "idx_platform_browser_keys_user")).toMatch(/\(user_id, app_id\)/);
+  });
+});
+
 describe("shared.app_registry surfaces", () => {
   it("declares web_app and mobile_app, false by default, in CREATE TABLE", async () => {
     const create = find(await init(), 'create table if not exists "shared"."app_registry"')!;

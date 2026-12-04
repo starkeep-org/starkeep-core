@@ -2879,7 +2879,11 @@ A cloud app either shares the cloud's address with the other apps or gets an add
 @cloud
 Scenario: [APP-LIFE-288] A cloud operator on a deployment with a custom domain installs an app on its own address unless the operator turns it off
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > shows the own address turned on in the install dialog, and installs on the default (APP-LIFE-288)"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > puts a first install on its own address by default on a custom domain (APP-LIFE-288)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > moves the probe app to its own address, the default on a custom domain (APP-LIFE-288, APP-LIFE-292)"
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
+  # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "moves the probe app to its own address, the default on a custom domain (APP-LIFE-288, APP-LIFE-292)" (tier-3 AWS, cloud) covers the default through a move, not a first install.
   Given the cloud answers on the custom domain "cloud.example.com"
   When the cloud operator approves the cloud install of "dice" without changing the dialog's "Own address" setting
   Then the dialog showed "Own address: dice.cloud.example.com" turned on
@@ -2890,7 +2894,10 @@ Scenario: [APP-LIFE-288] A cloud operator on a deployment with a custom domain i
 @cloud
 Scenario: [APP-LIFE-289] A cloud operator on a deployment with only a cloudfront.net address installs an app on the shared address unless the operator turns on an own address
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > puts a first install on the shared address by default without a custom domain (APP-LIFE-289)"
+  # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > shows no own-address setting on a cloud without a custom domain (APP-LIFE-289)"
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
+  # Coverage: partial. `apps/admin-web/__tests__/cloud-apps-section.test.tsx` › "shows no own-address setting on a cloud without a custom domain (APP-LIFE-289)" (unit, cloud): the dialog shows no setting until own cloudfront.net names exist (STA-95 PR 6), so the "turned off" line is not shown yet.
   Given the cloud answers only on its cloudfront.net address
   When the cloud operator approves the cloud install of "dice" without changing the dialog's "Own address" setting
   Then the dialog showed "Own address" turned off, with the line "An own address keeps this app's browser data apart from other apps. It adds about three minutes to install and uninstall, and the address is a cloudfront.net name."
@@ -2913,7 +2920,11 @@ Scenario: [APP-LIFE-290] A cloud operator on a deployment with only a cloudfront
 @cloud
 Scenario Outline: [APP-LIFE-291] A cloud operator who installs from the terminal chooses the app's address with a flag
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a cloud app's address (APP-LIFE-291, APP-LIFE-292) > passes --own-address to the cloud install"
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a cloud app's address (APP-LIFE-291, APP-LIFE-292) > passes --shared-address to the cloud install"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > keeps the app on the shared address when the operator asks (APP-LIFE-291)"
+  # Result: passing since 2026-12-04 (integration, c8e5303e)
+  # Coverage: partial. `packages/cli/__tests__/integration/cloud-commands.test.ts` › "passes %s to the cloud install" (integration, cloud) and `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts` › "keeps the app on the shared address when the operator asks (APP-LIFE-291)" (unit, cloud) cover the first three rows. The fourth row needs own cloudfront.net names (STA-95 PR 6).
   Given the cloud <domain>
   When the cloud operator runs "starkeep install dice --cloud <flag>"
   Then the output's closing address is <address>
@@ -2930,8 +2941,13 @@ Scenario Outline: [APP-LIFE-291] A cloud operator who installs from the terminal
 @cloud
 Scenario: [APP-LIFE-292] A cloud operator moves an installed app to its own address, and links to the app's pages follow
   # Intent: confirmed
-  # Result: no test yet
-  # Note: Moving an app back with "--shared-address" works the same way in the other direction. Settings that an app keeps in the browser itself, outside its offline copy, stay on the old address.
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a cloud app's address (APP-LIFE-291, APP-LIFE-292) > moves a named app after its update"
+  # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > opens an app on its own address, and moves it back to the shared address (APP-LIFE-292)"
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > forwards a navigation to a shared-address app's pages on its name to the main address (APP-LIFE-292)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > returns the probe app to the shared address, and the old address forwards a bookmark (APP-LIFE-292)"
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
+  # Coverage: partial. `packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts` (unit, cloud), `packages/cli/__tests__/integration/cloud-commands.test.ts` › "moves a named app after its update" (integration, cloud), `apps/admin-web/__tests__/cloud-apps-section.test.tsx` › "opens an app on its own address, and moves it back to the shared address (APP-LIFE-292)" (unit, cloud), and `packages/admin-installer/__tests__/edge-router.test.ts` › "forwards a navigation to a shared-address app's pages on its name to the main address (APP-LIFE-292)" (unit, cloud). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "returns the probe app to the shared address, and the old address forwards a bookmark (APP-LIFE-292)" (tier-3 AWS, cloud).
+  # Note: Moving an app back with "--shared-address" works the same way in the other direction (APP-LIFE-310). Settings that an app keeps in the browser itself, outside its offline copy, stay on the old address.
   Given "dice" is installed in the cloud on the shared address, and the cloud operator holds a bookmark of a "dice" page
   When the cloud operator turns on "Own address" on the app's page in the dashboard, or runs "starkeep update dice --cloud --own-address"
   Then the bookmark opens the same page on "dice"'s own address
@@ -2940,8 +2956,76 @@ Scenario: [APP-LIFE-292] A cloud operator moves an installed app to its own addr
 
 ```gherkin
 @cloud
-Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address reach the cloud after the app moves to a new address
+Scenario: [APP-LIFE-310] A member who opens a bookmark of an app's old own address after the app moved back lands on the shared address
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > forwards a navigation to a shared-address app's pages on its name to the main address (APP-LIFE-292)"
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > answers 404 on a shared-address app's name for anything but a navigation to its pages"
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > answers 404 to a script's request with the cookies the member kept from the app's own address (APP-LIFE-292)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > returns the probe app to the shared address, and the old address forwards a bookmark (APP-LIFE-292)"
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
+  # Note: APP-LIFE-292 covers the move to an own address. APP-LIFE-293 covers a browser whose offline changes still wait on the old address.
+  Given "dice" moved from its own address back to the shared address on "cloud.example.com"
+  And a member who keeps no offline copy of "dice" holds a bookmark of "https://dice.cloud.example.com/apps/dice/scores?week=3"
+  When the member opens the bookmark
+  Then the browser lands on "https://cloud.example.com/apps/dice/scores?week=3"
+  And every other request from the browser to "https://dice.cloud.example.com/" finds nothing, whatever cookies the browser kept there
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-302] A cloud operator returns an app to the deployment's default address after choosing one
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a cloud app's return to the default address (APP-LIFE-302) > returns a named app to the deployment's default after its update"
+  # Test: packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › "setCloudAppAddressOp > returns an app to the default, which is its own address on a custom domain"
+  # Result: passing since 2026-12-04 (integration, c8e5303e)
+  # Coverage: partial. `packages/cli/__tests__/integration/cloud-commands.test.ts` › "a cloud app's return to the default address (APP-LIFE-302)" (integration, cloud) checks the run the flag starts; No tier-3 test drives the flag.
+  # Note: The flag takes the same checks as "--own-address" when the default is an own address, so a Route53 record that hides the address refuses the move (APP-LIFE-300). Admin's cloud app menu offers no return to the default yet. "--own-address", "--shared-address" and "--default-address" exclude each other.
+  Given the cloud operator chose the shared address for "dice" on a cloud whose default is an own address
+  When the cloud operator runs "starkeep update dice --cloud --default-address"
+  Then "dice" follows the deployment's default again and answers on "dice"'s own address
+  And a later domain setup or removal moves "dice" with the default, as APP-LIFE-295 states
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-300] A cloud operator cannot put an app on its own address while a Route53 record the cloud did not create holds that name
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > refuses an own address that a Route53 record at <appId>.<domain> hides, before anything deploys"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > refuses a default own address that a Route53 record hides"
+  # Test: packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › "setCloudAppAddressOp > refuses a move to an own address that a Route53 record at <appId>.<domain> hides"
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
+  # Coverage: partial. No tier-3 test writes such a record.
+  # Note: A record at the app's own name outranks the domain's wildcard record, so the shared address's redirect would send members to whatever the record names. An install on the shared address goes ahead. Before the bootstrap update that lets the admin read the zone's records, the install skips the lookup. A domain hosted elsewhere is checked by whether the name points at the cloud instead (CLOUD-SETUP-176). A platform update that would move the app to its own address checks the same record, as APP-LIFE-301 states.
+  Given the custom domain "cloud.example.com" lives in the account's Route53 zone, and the zone holds a CNAME at "dice.cloud.example.com" that the cloud did not create
+  When the cloud operator installs "dice" in the cloud on its own address, or moves "dice" to its own address
+  Then the install or the move is refused with a message that names the record and says to remove it
+  And nothing deploys, and "dice" keeps the address it had
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-301] A cloud operator whose platform update would move an app onto an own address that a Route53 record hides is told which record to remove
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > keeps an app off an own address that a Route53 record hides, moves the others, and fails naming the app (APP-LIFE-301)"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > moves apps without the lookup when the admin's role cannot read the zone's records"
+  # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps an app off an own address that a record hides, and names it, while the others move (APP-LIFE-301)"
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
+  # Coverage: partial. No test drives the second update after the record is gone, and no tier-3 test writes such a record.
+  # Note: Decided on 2026-12-03 (decision log, "STA-141 (#256) · fix-256 · own-address sync and hidden records"). The update fails because it leaves the move it owes undone, and the cloud data server stays installed. An app already on its own address keeps it, and the update does not look its name up. An app on an own address under a domain the update removed moves to the shared address. Before the bootstrap update that lets the admin read the zone's records, the update skips the lookup.
+  Given the custom domain "cloud.example.com" lives in the account's Route53 zone, and the zone holds a CNAME at "dice.cloud.example.com" that the cloud did not create
+  And "dice" follows the default address or chose its own address, and does not answer on "dice.cloud.example.com" yet
+  When the cloud operator updates the platform, or sets up or applies the custom domain, and the update moves apps to their own addresses
+  Then "dice" answers on the shared address, and the other apps move as APP-LIFE-294 and APP-LIFE-295 state
+  And the update fails with a message that the cloud data server is installed, names "dice" and the record, and says to remove the record and update the cloud
+  When the cloud operator removes the record and updates the cloud again
+  Then "dice" moves to "dice.cloud.example.com"
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address reach the cloud after the app moves to a new address
+  # Intent: unclear Q55
+  # Out of scope: 2026-12-04. The test lands with PR 9, the offline shell on #254's branch, because no app keeps an offline copy before PR 9.
   # Result: no test yet
   # Note: After 30 days the old address forwards at once, and changes still waiting there are lost.
   Given a member made changes in an offline-ready app's copy that had not reached the cloud
@@ -2955,7 +3039,9 @@ Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address
 @cloud
 Scenario: [APP-LIFE-294] A cloud operator on a deployment with a custom domain finds apps installed earlier on their own addresses after the next platform update
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default onto own addresses once the domain is active, and names them"
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
+  # Coverage: partial. `packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts` › "moves apps that follow the default onto own addresses once the domain is active, and names them" (unit, cloud).
   # Note: Each member signs in to "dice" once more on the new address, as APP-LIFE-292 states for a move.
   Given the cloud answers on "cloud.example.com"
   And "dice" was installed before own addresses existed, and the cloud operator never chose its address
@@ -2968,7 +3054,17 @@ Scenario: [APP-LIFE-294] A cloud operator on a deployment with a custom domain f
 @cloud
 Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain finds that apps follow the new default unless the operator chose their address
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default onto own addresses after a domain setup, and keeps chosen ones"
+  # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps a site-only app on the shared address, and moves one that dropped its compute there (SITES-039)"
+  # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > moves every app back to the shared address after a domain removal, keeping the choices"
+  # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps every app's entry when DNS cannot answer, and names the apps"
+  # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > decides on the choice recorded when it writes, not when it started"
+  # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps an app off an own address that a record hides, and names it, while the others move (APP-LIFE-301)"
+  # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > records nothing and moves nothing when every app already answers where it should"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > moves the probe app, which follows the default, to its own address under the second name (APP-LIFE-295)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > removes the domain and returns to the cloudfront.net name"
+  # Result: passing since 2026-12-04 (aws-custom-domain, a3c4ad07)
+  # Coverage: partial. After a removal, an app with a chosen own address answers on the shared address until own cloudfront.net names exist (STA-95 PR 6).
   Given "dice" uses the deployment's default address, and the cloud operator chose an own address for "notes" and the shared address for "chess"
   When the cloud operator sets up a custom domain, or removes it, and the update finishes
   Then "dice" moves to the new default: its own address under the domain after a setup, the shared cloudfront.net address after a removal
@@ -3565,7 +3661,9 @@ Scenario Outline: [APP-LIFE-203] A cloud operator cannot install in the cloud an
 @local
 Scenario Outline: [APP-LIFE-298] A local operator cannot install an app whose id cannot be an address, or whose offline copy has nothing to hold
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/operations/install-local-app.test.ts › "installLocalAppOp > reports MANIFEST_INVALID naming the id for an id that cannot be an address"
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
+  # Coverage: partial. `packages/admin-installer/__tests__/operations/install-local-app.test.ts` › "installLocalAppOp reports MANIFEST_INVALID naming the id for an id that cannot be an address" (unit, local) covers the four id rows. The offline-flag row has no test yet.
   Given an app's manifest <problem>
   When the local operator installs the app on this computer
   Then the install is refused with an error naming <field>
@@ -3583,7 +3681,23 @@ Scenario Outline: [APP-LIFE-298] A local operator cannot install an app whose id
 @cloud
 Scenario Outline: [APP-LIFE-299] A cloud operator cannot install in the cloud an app whose id cannot be an address, or whose offline copy has nothing to hold
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp > reports MANIFEST_INVALID naming the id for an id that cannot be an address"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > refuses Dice_Game, with a capital letter and an underscore, naming the id"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > refuses dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd, with 64 characters, naming the id"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > refuses -dice, with a leading hyphen, naming the id"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > refuses dice-, with a trailing hyphen, naming the id"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > refuses dice.game, with a dot, naming the id"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > refuses the reserved id www, naming the id"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > refuses the reserved id auth, naming the id"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > refuses the reserved id api, naming the id"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > refuses the reserved id apps, naming the id"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > accepts dice"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > accepts ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > accepts starkeep-drive"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > accepts a1"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > accepts 9lives"
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
+  # Coverage: partial. `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts` › "installCloudAppOp reports MANIFEST_INVALID naming the id for an id that cannot be an address" (unit, cloud) covers the four id rows, and `packages/admin-manifest/__tests__/validate.test.ts` › "the app id, which becomes the first label of the app's own address" (unit) checks the rule. The offline-flag row has no test yet.
   # Note: An app id becomes the first label of the app's own address, so an id must be a DNS label: lowercase letters, digits, and hyphens, at most 63 characters, starting and ending with a letter or digit. The rule also refuses the "@starkeep/" ids that APP-LIFE-175 and APP-LIFE-203 name.
   Given an app's manifest <problem>
   When the cloud operator installs the app in the cloud

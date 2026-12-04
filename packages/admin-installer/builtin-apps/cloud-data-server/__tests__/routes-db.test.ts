@@ -2939,6 +2939,26 @@ describe("GET /files/{key}/presign — the sync download path", () => {
     expect(url).not.toContain("X-Amz-Signature");
   });
 
+  // SHARED-214: an own address answers no `shared/*` path, so a page there
+  // must get a URL on the main address, whatever host the request came from.
+  it("signs on the main address for a request from an app's own address", async () => {
+    setDbFactory(fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "read" }]));
+    s3Mock.on(HeadObjectCommand).resolves({});
+    const event = signedEvent({
+      appId: "app1",
+      method: "GET",
+      subPath: `/files/${sharedImageKey}/presign`,
+    });
+    event.headers = {
+      ...event.headers,
+      "x-starkeep-viewer-host": "app1.cloud.example.com",
+      "x-starkeep-host-mode": "own",
+    };
+    const res = await handler(event, context);
+    expect(res.statusCode).toBe(200);
+    expect(new URL(String(bodyOf(res)["url"])).host).toBe(CF_DOMAIN);
+  });
+
   // CloudFront never serves apps/*, so app-syncable bytes must stay on S3
   // presign. Routing them through the distribution would need a second origin
   // and a second grant model for no benefit — they are not shared data.

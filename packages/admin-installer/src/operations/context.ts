@@ -20,13 +20,15 @@ import type {
   uninstallDrive,
 } from "../builtin-installs";
 import type { deleteAppDataCloud } from "../cloud-app-data";
-import type { createDsqlRegistry } from "../registry";
+import type { createDsqlRegistry, RecordedAddress } from "../registry";
+import type { OwnAddressStore } from "../own-address-sync";
 import type { ensurePulumiPassphrase } from "../pulumi-passphrase";
 import type { probeAnonymousSurface } from "../post-install-probe";
 import type { probePublicSite } from "../public-site-probe";
 import type { installLocalApp } from "../local-app-install";
 import type { AppDataCountsDsql } from "../dsql-ddl";
 import type { RunCommand } from "./steps";
+import type { findForeignRecords } from "../custom-domain";
 import type { PlatformDeployRecord, SourceCommit } from "../deployed-source";
 
 /**
@@ -49,6 +51,10 @@ export interface OperationOverrides {
   ensurePulumiPassphrase?: typeof ensurePulumiPassphrase;
   probeAnonymousSurface?: typeof probeAnonymousSurface;
   probePublicSite?: typeof probePublicSite;
+  /** Whether public DNS sends a name to the distribution (custom-domain.ts). */
+  domainPointsAt?: (name: string, aliasTarget: string) => Promise<boolean>;
+  /** The Route53 records at a name that the cloud did not create (custom-domain.ts). */
+  findForeignRecords?: typeof findForeignRecords;
   installLocalApp?: typeof installLocalApp;
   /**
    * The cloud data server's deployed record, read and written through
@@ -60,6 +66,10 @@ export interface OperationOverrides {
   };
   /** The commit an app's last cloud install recorded, from the registry. */
   deployedAppSource?: (appId: string) => Promise<SourceCommit | null>;
+  /** An app's recorded address, from the registry. */
+  recordedAddress?: (appId: string) => Promise<RecordedAddress | null>;
+  /** The edge's own-address store. Tests pass an in-memory one. */
+  ownAddressStore?: OwnAddressStore;
   /** The checkout the platform deploys from. Tests pass a fixture repository. */
   platformCheckout?: string;
   /**

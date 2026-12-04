@@ -31,6 +31,8 @@ const RESERVED_SUBPATHS = new Set([
   // An app's job list and "run now", and its users' credential vault.
   "jobs",
   "vault",
+  // Where an app's server registers a browser's offline-copy key.
+  "browser",
 ]);
 
 /**

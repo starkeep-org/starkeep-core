@@ -48,6 +48,7 @@ import {
 import { configureAppSignInClients, findOrCreateAppSignInClients } from "./app-sign-in-clients";
 import {
   assertNoForeignRecords,
+  findForeignRecords,
   deleteUnusedCertificates,
   domainPointsAt,
   ensureExternalCertificate,
@@ -169,6 +170,13 @@ export interface CloudDataServerInstallConfig {
    */
   activeExternalDomain?: string;
   /**
+   * A Route53 domain the last install left active. An update keeps it live
+   * when `*.<domain>` holds a record the stack did not create, and leaves
+   * apps on the shared address (CLOUD-SETUP-177); a new setup refuses such a
+   * record instead (CLOUD-SETUP-096).
+   */
+  activeRoute53Domain?: string;
+  /**
    * The distribution's cloudfront.net name from the last install. An external
    * domain becomes canonical only once public DNS sends it there, and the
    * check runs before `pulumi up` reports the name again.
@@ -216,6 +224,8 @@ export interface CloudDataServerInstallOutputs {
   customDomain?: CustomDomainStatus;
   /** The certificate the distribution keeps with no alias, if any. */
   keptCertificate?: KeptCertificate;
+  /** The CloudFront KeyValueStore that maps each app to its own address (STA-95). */
+  ownAddressStoreArn: string;
   apiGatewayId: string;
   apiGatewayExecutionArn: string;
   authorizerId: string;
@@ -510,10 +520,28 @@ export async function installCloudDataServer(
     let externalCertificate: Awaited<ReturnType<typeof ensureExternalCertificate>> | undefined;
     let zone: Awaited<ReturnType<typeof findHostedZone>> = null;
     let pointsAtDistribution = false;
+    let wildcardRecord: string | undefined;
     if (customDomainName) {
       zone = await findHostedZone(customDomainName, appCreds);
       if (zone) {
         console.log(`Custom domain ${customDomainName}: Route53 zone ${zone.name} (${zone.id}).`);
+        if (config.activeRoute53Domain === customDomainName) {
+          const foreign = await findForeignRecords({
+            name: `*.${customDomainName}`,
+            hostedZoneId: zone.id,
+            ownedAliasTargets: config.cloudfrontDomain ? [config.cloudfrontDomain] : [],
+            creds: appCreds,
+          });
+          if (foreign.length > 0) {
+            wildcardRecord = foreign.join(" and ");
+            console.warn(
+              `Route53 already has ${wildcardRecord}, which the cloud did not create. ` +
+                `Leaving it in place; apps stay on the shared address. To give them their ` +
+                "own addresses, remove it, then run `starkeep cloud domain apply` or press " +
+                "Update cloud in admin-web's Custom Domain section.",
+            );
+          }
+        }
       } else {
         externalCertificate = await ensureExternalCertificate({
           stackPrefix: config.stackPrefix,
@@ -550,6 +578,7 @@ export async function installCloudDataServer(
       certificate: externalCertificate,
       pointsAtDistribution,
       held,
+      wildcardRecord,
     });
     if (plan.kept) {
       console.log(
@@ -596,13 +625,20 @@ export async function installCloudDataServer(
       // own distribution, from state or from the last install, owns any alias
       // to it.
       preflight: route53Domain
-        ? (resources) =>
-            assertNoForeignRecords({
-              name: route53Domain.name,
-              hostedZoneId: route53Domain.hostedZoneId,
-              ownedAliasTargets: ownDistributionDomains(resources, config.cloudfrontDomain),
-              creds: appCreds,
-            })
+        ? async (resources) => {
+            // The domain and its wildcard name, which apps' own addresses
+            // use, unless a record someone else made there keeps it out.
+            const names = [route53Domain.name];
+            if (route53Domain.wildcard !== false) names.push(`*.${route53Domain.name}`);
+            for (const name of names) {
+              await assertNoForeignRecords({
+                name,
+                hostedZoneId: route53Domain.hostedZoneId,
+                ownedAliasTargets: ownDistributionDomains(resources, config.cloudfrontDomain),
+                creds: appCreds,
+              });
+            }
+          }
         : undefined,
       preCleanupOrphans: makeCloudDataServerOrphanCleaner(config, appCreds),
     });
@@ -619,6 +655,7 @@ export async function installCloudDataServer(
     const originAuthorizerId = String(outputs.originAuthorizerId);
     const delegatedAuthorizerId = String(outputs.delegatedAuthorizerId);
     const functionArn = String(outputs.functionArn);
+    const ownAddressStoreArn = String(outputs.ownAddressStoreArn);
     const region = String(outputs.region);
 
     // Step 4.4: Give the sign-in clients their full settings now that the
@@ -722,6 +759,9 @@ export async function installCloudDataServer(
       await deleteUnusedCertificates({
         keepArns: [
           externalCertificate?.certificateArn,
+          // The certificate without the wildcard name, still attached while
+          // its replacement validates.
+          externalCertificate?.fallbackArn,
           outputs.customDomainCertificateArn as string | undefined,
           plan.kept?.certificateArn,
         ],
@@ -759,6 +799,7 @@ export async function installCloudDataServer(
       cloudfrontDomain,
       customDomain: plan.status ? { ...plan.status, aliasTarget: cloudfrontDomain } : undefined,
       keptCertificate: plan.kept,
+      ownAddressStoreArn,
       apiGatewayId,
       apiGatewayExecutionArn,
       authorizerId,

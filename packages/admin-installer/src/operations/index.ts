@@ -9,6 +9,7 @@ import { installCloudAppOp } from "./install-cloud-app";
 import { installCloudDataServerOp } from "./install-cloud-data-server";
 import { installDriveOp } from "./install-drive";
 import { installLocalAppOp } from "./install-local-app";
+import { setCloudAppAddressOp } from "./set-cloud-app-address";
 import { uninstallCloudAppOp } from "./uninstall-cloud-app";
 import { uninstallCloudDataServerOp } from "./uninstall-cloud-data-server";
 
@@ -17,6 +18,7 @@ export const OPERATIONS = {
   "install-drive": installDriveOp,
   "install-cloud-app": installCloudAppOp,
   "install-local-app": installLocalAppOp,
+  "set-cloud-app-address": setCloudAppAddressOp,
   "uninstall-cloud-app": uninstallCloudAppOp,
   "uninstall-cloud-data-server": uninstallCloudDataServerOp,
   "delete-app-data": deleteAppDataOp,
@@ -41,5 +43,6 @@ export type {
   InstallCloudDataServerResult,
 } from "./install-cloud-data-server";
 export type { UninstallCloudAppInput } from "./uninstall-cloud-app";
+export type { SetCloudAppAddressInput, SetCloudAppAddressResult } from "./set-cloud-app-address";
 export type { DeleteAppDataInput, DeleteAppDataResult } from "./delete-app-data";
 export type { InstallLocalAppInput } from "./install-local-app";

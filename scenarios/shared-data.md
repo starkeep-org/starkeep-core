@@ -1453,8 +1453,10 @@ Scenario: [SHARED-088] An app gets a time-limited URL for a record's file and th
 @cloud
 Scenario: [SHARED-214] An app's page on the app's own address loads a record's file from its file URL
   # Intent: confirmed
-  # Result: no test yet
-  # Note: An own address answers no `/shared/` path (CLOUD-RUN-078 in cloud-runtime.md). app-lifecycle.md owns the choice of address.
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "GET /files/{key}/presign — the sync download path > signs on the main address for a request from an app's own address"
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
+  # Coverage: partial. No test loads the bytes from a page on an own address.
+  # Note: A signed file link opens on the cloud's main address only (CLOUD-RUN-080 in cloud-runtime.md). app-lifecycle.md owns the choice of address.
   Given a member's library holds a photo that an app on its own address can read
   When the app asks for the photo's file URL
   Then the app's page on its own address loads the photo's bytes from the URL without further sign-in
@@ -2383,8 +2385,8 @@ Scenario: [SHARED-139] A visitor is told an app's link does not exist once an up
 @cloud
 Scenario: [SHARED-203] A visitor is told an app's links do not exist once the app is no longer installed
   # Intent: confirmed
-  # Test: packages/admin-installer/__tests__/dsql-ddl.test.ts › "uninstall DDL > deletes the app's public shares, its capability, its delegations, their OAuth rows and its job enrollments"
-  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Test: packages/admin-installer/__tests__/dsql-ddl.test.ts › "uninstall DDL > deletes the app's public shares, its capability, its delegations, their OAuth rows, its job enrollments and its browser keys"
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. No test opens a link after an uninstall.
   Given Photos made public links to two albums
   And Photos is no longer installed in the cloud

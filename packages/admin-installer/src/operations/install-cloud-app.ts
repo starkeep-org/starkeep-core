@@ -23,7 +23,8 @@ import { validateManifest, type AppManifest } from "@starkeep/admin-manifest";
 import { formatAnonymousRouteReport } from "../anonymous-route-report";
 import { appDirFor, cloudBuildCommands, cloudInstallInput } from "../app-cli-config";
 import { unattendedArgs, type CommandResolution } from "../approved-commands";
-import { withoutAwsVariables } from "../aws-env";
+import { withoutAwsVariables, type InstallerAwsCredentials } from "../aws-env";
+import { findForeignRecords, isAccessDenied } from "../custom-domain";
 import { manifestDigest } from "../manifest-approval";
 import { installApp, manifestSurfaces, type AppSurface } from "../orchestrator";
 import { formatProbeReport, probeAnonymousSurface } from "../post-install-probe";
@@ -44,9 +45,15 @@ import {
 import type { Emit } from "./events";
 import { OperationError } from "./errors";
 import { runCommand } from "./steps";
-import { createDsqlRegistry } from "../registry";
+import { createDsqlRegistry, type RecordedAddress } from "../registry";
 import type { SourceCommit } from "../deployed-source";
 import { assertNotBackward, comparisonNote, compareWithDeployed } from "./deploy-guard";
+import {
+  effectiveOwnAddress,
+  servableOwnAddress,
+  type AddressChoice,
+  type AddressDeployment,
+} from "../own-address-sync";
 
 export interface InstallCloudAppInput {
   appId: string;
@@ -70,6 +77,14 @@ export interface InstallCloudAppInput {
    * `starkeep update --to` passes the commit before the move and the upstream.
    */
   heldCommits?: string[];
+  /**
+   * The web app's address (STA-95): `own` for `<appId>.<domain>`, `shared`
+   * for the cloud's shared address. `own` needs an active custom domain with
+   * its wildcard name, and in external mode a wildcard name that points at
+   * the cloud. Omitted, a reinstall keeps the recorded choice, and a first
+   * install follows the deployment's default (`own-address-sync.ts`).
+   */
+  address?: AddressChoice;
 }
 
 export interface InstallCloudAppResult {
@@ -79,6 +94,106 @@ export interface InstallCloudAppResult {
   url?: string;
   /** Where the public site answers, when the install added one. */
   siteUrl?: string;
+  /** The own address the web app answers on, when it has one. */
+  ownAddress?: string;
+}
+
+/** What the deployment can serve, as `own-address-sync.ts` needs it. */
+export function addressDeployment(
+  ctx: OperationContext,
+  config: InstallerFileConfig,
+): AddressDeployment {
+  return {
+    ...(config.customDomainStatus ? { customDomainStatus: config.customDomainStatus } : {}),
+    ...(ctx.overrides?.domainPointsAt ? { pointsAt: ctx.overrides.domainPointsAt } : {}),
+  };
+}
+
+/**
+ * The app's own address, or a REFUSED error saying why the deployment cannot
+ * serve one yet. Checked before anything deploys.
+ */
+export async function requireOwnAddress(
+  ctx: OperationContext,
+  config: InstallerFileConfig,
+  appId: string,
+  installsWeb: boolean,
+): Promise<string> {
+  if (!installsWeb) {
+    throw new OperationError("INVALID_INPUT", `An own address needs ${appId}'s web app.`);
+  }
+  if (!config.ownAddressStoreArn) {
+    throw new OperationError(
+      "REFUSED",
+      "This cloud data server predates own addresses. Update the cloud first.",
+    );
+  }
+  const servable = await servableOwnAddress(appId, addressDeployment(ctx, config));
+  if ("refusal" in servable) throw new OperationError("REFUSED", servable.refusal);
+  return servable.host;
+}
+
+/**
+ * Refuse an own address for an app whose web app is only a public site
+ * (SITES-039). Such an app has no pages under `/apps/<appId>/`, and its site
+ * answers on the main address only, so an own address would serve nothing.
+ */
+export function refuseSiteOnlyOwnAddress(appId: string): never {
+  throw new OperationError(
+    "INVALID_INPUT",
+    `${appId} has only a public site, which answers on the main address.`,
+  );
+}
+
+/**
+ * The records in the domain's Route53 zone that hide the own address `host`,
+ * as text naming each one; see refuseHiddenOwnAddress. Empty for a domain
+ * hosted elsewhere, and for a role that cannot read the zone's records.
+ */
+export async function hiddenOwnAddressRecords(
+  ctx: OperationContext,
+  config: Pick<InstallerFileConfig, "customDomainStatus">,
+  host: string,
+  credentials: InstallerAwsCredentials,
+): Promise<string[]> {
+  const status = config.customDomainStatus;
+  if (status?.mode !== "route53" || !status.hostedZoneId) return [];
+  const find = ctx.overrides?.findForeignRecords ?? findForeignRecords;
+  try {
+    return await find({
+      name: host,
+      hostedZoneId: status.hostedZoneId,
+      ownedAliasTargets: [status.aliasTarget],
+      creds: credentials,
+    });
+  } catch (err) {
+    if (isAccessDenied(err)) return [];
+    throw err;
+  }
+}
+
+/**
+ * Refuses an own address that an explicit record in the domain's Route53 zone
+ * hides. Such a record outranks the wildcard record, so the main address's
+ * redirect would send members to whatever it names. The cloud never writes a
+ * record at `<appId>.<domain>`, so any A, AAAA or CNAME there is someone
+ * else's. A role from before the bootstrap update that grants the read skips
+ * the lookup. An external domain's DNS lives elsewhere; `servableOwnAddress`
+ * checks that the name points at the cloud instead.
+ */
+export async function refuseHiddenOwnAddress(
+  ctx: OperationContext,
+  config: InstallerFileConfig,
+  host: string,
+  credentials: InstallerAwsCredentials,
+): Promise<void> {
+  const records = await hiddenOwnAddressRecords(ctx, config, host, credentials);
+  if (records.length > 0) {
+    throw new OperationError(
+      "REFUSED",
+      `Route53 already has ${records.join(" and ")}, which hides ${host}. Remove it first.`,
+    );
+  }
 }
 
 /** The protocol version the cloud data server reports, or null for one that reports none. */
@@ -221,17 +336,26 @@ function fillPlatformEnv(
   }
 }
 
-/** The commit the app's last cloud install recorded. */
-async function deployedAppSource(
+/** The commit the app's last cloud install recorded, and the app's recorded address. */
+async function deployedAppState(
   ctx: OperationContext,
   appId: string,
   registryOptions: Parameters<typeof createDsqlRegistry>[0],
-): Promise<SourceCommit | null> {
-  if (ctx.overrides?.deployedAppSource) return ctx.overrides.deployedAppSource(appId);
-  const create = ctx.overrides?.createDsqlRegistry ?? createDsqlRegistry;
+): Promise<{ source: SourceCommit | null; address: RecordedAddress | null }> {
+  const o = ctx.overrides;
+  if (o?.deployedAppSource || o?.recordedAddress) {
+    return {
+      source: o.deployedAppSource ? await o.deployedAppSource(appId) : null,
+      address: o.recordedAddress ? await o.recordedAddress(appId) : null,
+    };
+  }
+  const create = o?.createDsqlRegistry ?? createDsqlRegistry;
   const registry = create(registryOptions);
   try {
-    return await registry.deployedSource(appId);
+    return {
+      source: await registry.deployedSource(appId),
+      address: await registry.recordedAddress(appId),
+    };
   } finally {
     await registry.close();
   }
@@ -322,6 +446,9 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
     }
   }
   const installsWeb = surfaces.includes("web");
+  // A site-only web app has no pages, so it always answers on the shared
+  // address, and its store entry says `shared` (SITES-039).
+  const installsPages = installsWeb && manifest.infraRequirements.compute.enabled;
   // Checked before anything deploys: a web app without an approved bundle
   // command has nothing to deploy.
   const build = installsWeb ? cloudBuildCommands(appDir, manifest) : null;
@@ -333,6 +460,18 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
         "Reinstall the cloud data server first; it creates the client cloud apps sign in with.",
     );
   }
+  if (input.address !== undefined && input.address !== "own" && input.address !== "shared") {
+    throw new OperationError(
+      "INVALID_INPUT",
+      `Unknown address "${String(input.address)}": use own or shared.`,
+    );
+  }
+  if (input.address && !installsWeb) {
+    throw new OperationError("INVALID_INPUT", `An address needs ${appId}'s web app.`);
+  }
+  if (input.address === "own" && installsWeb && !installsPages) refuseSiteOnlyOwnAddress(appId);
+  const askedOwnAddress =
+    input.address === "own" ? await requireOwnAddress(ctx, config, appId, installsWeb) : null;
   if (surfaces.includes("mobile") && !config.mobileAppsUserPoolClientId) {
     throw new OperationError(
       "CONFIG_INCOMPLETE",
@@ -357,12 +496,30 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
   });
 
   // Before anything deploys: does the cloud run patches this folder lacks?
-  const deployed = await deployedAppSource(ctx, appId, {
+  const state = await deployedAppState(ctx, appId, {
     hostname: config.auroraEndpoint!,
     region,
     stackPrefix: config.stackPrefix,
     credentials,
   });
+  const deployed = state.source;
+  // Omitted, the recorded choice holds, and a first install follows the
+  // default. A deployment from before the store serves no own address.
+  const choice = input.address ?? state.address?.choice ?? null;
+  const ownAddress =
+    askedOwnAddress ??
+    (installsPages && config.ownAddressStoreArn
+      ? await effectiveOwnAddress(appId, choice, addressDeployment(ctx, config))
+      : null);
+  if (ownAddress) await refuseHiddenOwnAddress(ctx, config, ownAddress, credentials);
+  if (installsPages && choice === "own" && !ownAddress) {
+    emit({
+      type: "progress",
+      message:
+        `Warning: ${appId} keeps its own-address setting, but this cloud cannot serve an own ` +
+        "address now, so it answers on the shared address.",
+    });
+  }
   const comparison = compareWithDeployed(appDir, deployed, { held: input.heldCommits });
   const note = comparisonNote(comparison, `${appId} in the cloud`);
   if (note) emit({ type: "progress", message: note });
@@ -408,6 +565,7 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
       region,
       accountId,
       registryCredentials: credentials,
+      ...(installsWeb ? { address: { choice, ownAddress } } : {}),
     }),
   );
 
@@ -499,9 +657,15 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
   }
   // No trailing slash: the app root is registered as `ANY /apps/<appId>`, and
   // only that spelling works on a deployment with no distribution.
-  const url = `${base}/apps/${appId}`;
+  const url = `${ownAddress ? `https://${ownAddress}` : base}/apps/${appId}`;
   const lines = [`Install complete. ${appId} is available at:`, `  ${url}`];
   if (siteUrl) lines.push("Its public site is at:", `  ${siteUrl}`);
   emit({ type: "progress", message: lines.join("\n") });
-  return { appId, surfaces, url, ...(siteUrl ? { siteUrl } : {}) };
+  return {
+    appId,
+    surfaces,
+    url,
+    ...(siteUrl ? { siteUrl } : {}),
+    ...(ownAddress ? { ownAddress } : {}),
+  };
 };

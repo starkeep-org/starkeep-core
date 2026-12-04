@@ -27,7 +27,13 @@ import { join } from "node:path";
 import * as pulumi from "@pulumi/pulumi";
 import { buildCloudDataServerProgram } from "../src/builtin-programs/cloud-data-server-program";
 import type { CloudDataServerProgramContext } from "../src/builtin-programs/cloud-data-server-program";
-import { SHARED_FILE_PATH_FUNCTION_CODE } from "../src/builtin-programs/shared-file-path-function";
+import {
+  appAssetHostFunctionCode,
+  edgeRouterFunctionCode,
+  mainAddressOnlyFunctionCode,
+  sharedFilePathFunctionCode,
+  sitePathsFunctionCode,
+} from "../src/builtin-programs/edge-functions";
 import { SITE_HEADERS_FUNCTION_CODE } from "../src/builtin-programs/site-headers-function";
 import { SITE_PATHS_FUNCTION_CODE } from "../src/builtin-programs/site-paths-function";
 
@@ -247,7 +253,7 @@ describe("/sites/* — public sites", () => {
     const code = (name: string) =>
       created.find((r) => r.type.endsWith("cloudfront/function:Function") && r.name === name)
         ?.inputs.code;
-    expect(code("site-paths")).toBe(SITE_PATHS_FUNCTION_CODE);
+    expect(code("site-paths")).toBe(sitePathsFunctionCode({ ownAddressDomain: "" }));
     expect(code("site-headers")).toBe(SITE_HEADERS_FUNCTION_CODE);
     expect(behavior.functionAssociations).toEqual([
       { eventType: "viewer-request", functionArn: "arn:fake:site-paths" },
@@ -296,12 +302,73 @@ describe("/public-shares/* — anonymous public-share items pages", () => {
     expect(params.cookiesConfig.cookieBehavior).toBe("none");
   });
 
-  it("requires no signature and runs no signed-out redirect", () => {
+  it("requires no signature and runs no signed-out redirect, only the own-address refusal", () => {
     const behavior = behaviorFor("/public-shares/*") as CacheBehavior & {
       functionAssociations?: unknown[];
     };
     expect(behavior.trustedKeyGroups ?? []).toEqual([]);
-    expect(behavior.functionAssociations ?? []).toEqual([]);
+    expect(behavior.functionAssociations).toEqual([
+      { eventType: "viewer-request", functionArn: "arn:fake:main-address-only" },
+    ]);
+    const fn = created.find((r) => r.name === "main-address-only");
+    expect(fn?.inputs.code).toBe(mainAddressOnlyFunctionCode({ ownAddressDomain: "" }));
+  });
+});
+
+describe("the own-address store and the host rules (STA-95)", () => {
+  const store = () =>
+    created.find((r) => r.type.endsWith("cloudfront/keyValueStore:KeyValueStore"));
+
+  it("creates one store under the name teardown deletes", () => {
+    expect(store()?.inputs.name).toBe("starkeep-own-addresses");
+    expect(programOutputs.ownAddressStoreArn).toBe("arn:fake:own-addresses");
+  });
+
+  it("runs the router on the default behavior and the asset check on both build-file behaviors", () => {
+    expect(
+      (defaultBehavior as CacheBehavior & { functionAssociations: unknown[] }).functionAssociations,
+    ).toEqual([{ eventType: "viewer-request", functionArn: "arn:fake:signed-out-redirect" }]);
+    for (const pattern of ["/apps/*/_immutable/*", "/apps/*/_static/*"]) {
+      const b = behaviorFor(pattern) as CacheBehavior & { functionAssociations: unknown[] };
+      expect(b.functionAssociations, pattern).toEqual([
+        { eventType: "viewer-request", functionArn: "arn:fake:app-asset-host" },
+      ]);
+    }
+  });
+
+  it("associates the store with the two functions that read it, and deploys their built sources", () => {
+    const opts = { ownAddressDomain: "" };
+    const router = created.find((r) => r.name === "signed-out-redirect")!;
+    const assets = created.find((r) => r.name === "app-asset-host")!;
+    expect(router.inputs.keyValueStoreAssociations).toEqual(["arn:fake:own-addresses"]);
+    expect(assets.inputs.keyValueStoreAssociations).toEqual(["arn:fake:own-addresses"]);
+    expect(router.inputs.code).toBe(edgeRouterFunctionCode("own-addresses", opts));
+    expect(assets.inputs.code).toBe(appAssetHostFunctionCode("own-addresses", opts));
+    expect(router.inputs.name).toBe("starkeep-signed-out-redirect");
+    expect(assets.inputs.name).toBe("starkeep-app-asset-host");
+  });
+});
+
+describe("the frame header (ACCESS-247)", () => {
+  const policy = () =>
+    created.find((r) => r.type.endsWith("cloudfront/responseHeadersPolicy:ResponseHeadersPolicy"));
+
+  it("tells browsers to show a page only inside a frame from its own address, and keeps a stricter header the origin sends", () => {
+    expect(policy()?.inputs.name).toBe("starkeep-frame-options");
+    expect(policy()?.inputs.securityHeadersConfig).toEqual({
+      frameOptions: { frameOption: "SAMEORIGIN", override: false },
+    });
+  });
+
+  it("sets it on every behavior that can answer a page, and not on the signed file bytes", () => {
+    const id = "starkeep-frame-options-id";
+    const withPolicy = (b: CacheBehavior | undefined) =>
+      (b as CacheBehavior & { responseHeadersPolicyId?: string }).responseHeadersPolicyId;
+    expect(withPolicy(defaultBehavior)).toBe(id);
+    for (const pattern of ["/apps/*/_immutable/*", "/apps/*/_static/*", "/public-shares/*"]) {
+      expect(withPolicy(behaviorFor(pattern)), pattern).toBe(id);
+    }
+    expect(withPolicy(behaviorFor("shared/*"))).toBeUndefined();
   });
 });
 
@@ -353,7 +420,7 @@ describe("shared/* — Part B signed shared bytes", () => {
     const fn = created.find(
       (r) => r.type.endsWith("cloudfront/function:Function") && r.name === "shared-file-path",
     );
-    expect(fn?.inputs.code).toBe(SHARED_FILE_PATH_FUNCTION_CODE);
+    expect(fn?.inputs.code).toBe(sharedFilePathFunctionCode({ ownAddressDomain: "" }));
     expect(behavior.functionAssociations).toEqual([
       { eventType: "viewer-request", functionArn: "arn:fake:shared-file-path" },
     ]);
@@ -472,9 +539,13 @@ describe("the origin split between CloudFront and the execute-api hostname", () 
     const authorizers = byType("apigatewayv2/authorizer:Authorizer");
     // A session decision cached for a CloudFront request must not answer for
     // the same cookie sent straight to the execute-api hostname.
+    // Nor for the same cookie on another kind of host, or from another site's
+    // page: the decision depends on both (STA-95).
     expect(authorizers.find((a) => a.name === "session-cookie")!.inputs.identitySources).toEqual([
       "$request.header.Cookie",
       "$request.header.x-starkeep-origin",
+      "$request.header.x-starkeep-host-mode",
+      "$request.header.x-starkeep-fetch-context",
     ]);
     const origin = authorizers.find((a) => a.name === "origin-header")!;
     expect(origin.inputs.identitySources).toEqual(["$request.header.x-starkeep-origin"]);

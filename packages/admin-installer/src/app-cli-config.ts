@@ -66,6 +66,8 @@ export interface StarkeepCliConfig {
   delegatedAuthorizerId?: string;
   s3Bucket?: string;
   auroraEndpoint?: string;
+  /** The CloudFront KeyValueStore that maps each app to its own address (STA-95). */
+  ownAddressStoreArn?: string;
   appParentDirs?: string[];
   /**
    * How many Lambda invocations this account can have in flight at once.
@@ -295,6 +297,8 @@ export function cloudInstallInput(opts: {
   region: string;
   accountId: string;
   registryCredentials: RegistryCredentials;
+  /** The web app's address, from the install operation's decision. */
+  address?: InstallInput["address"];
 }): InstallInput {
   const { config, region, accountId } = opts;
   const { apiGatewayId, authorizerId, s3Bucket, auroraEndpoint } = config;
@@ -312,6 +316,7 @@ export function cloudInstallInput(opts: {
     ...(opts.zipBuffer ? { zipBuffer: opts.zipBuffer } : {}),
     version: opts.manifest.version,
     registryCredentials: opts.registryCredentials,
+    ...(opts.address ? { address: opts.address } : {}),
     config: {
       stackPrefix: config.stackPrefix,
       region,
@@ -324,6 +329,7 @@ export function cloudInstallInput(opts: {
       sessionAuthorizerId: config.sessionAuthorizerId,
       originAuthorizerId: config.originAuthorizerId,
       delegatedAuthorizerId: config.delegatedAuthorizerId,
+      ...(config.ownAddressStoreArn ? { ownAddressStoreArn: config.ownAddressStoreArn } : {}),
       ...deriveInstallerArns(config, accountId, region),
       ...(config.mobileAppsUserPoolClientId
         ? {

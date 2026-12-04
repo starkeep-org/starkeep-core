@@ -1903,6 +1903,108 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       );
 
       browserSteps(
+        `a browser registers an offline-copy key for ${app.appId} and syncs both channels with it (STA-95)`,
+        async () => {
+          // A browser's offline copy signs its exchanges with a WebCrypto key
+          // that the app's server registered for the signed-in member. The
+          // page does all of it, as the offline client will: the key never
+          // leaves the browser, and the session cookie rides along.
+          const appUrl = `${config.publicBaseUrl}/apps/${app.appId}/`;
+          const browser = await chromium.launch();
+          let problemReport: () => string = () => "";
+          try {
+            const page = await browser.newPage();
+            problemReport = watchPageProblems(page);
+            await signInWithBrowser({
+              page,
+              appUrl,
+              email: admin.email,
+              password: admin.password,
+              signedInControl: app.browser!.signedInControl,
+              problemReport,
+            });
+            const result = await page.evaluate(async (appId) => {
+              const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+              const pair = await crypto.subtle.generateKey(
+                { name: "ECDSA", namedCurve: "P-256" },
+                false,
+                ["sign", "verify"],
+              );
+              const spki = new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey));
+              const reg = await fetch(`/apps/${appId}/api/session/browser-key`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ publicKey: b64(spki) }),
+              });
+              const regText = await reg.text();
+              const keyId = reg.ok ? (JSON.parse(regText) as { keyId: string }).keyId : "";
+              async function exchange(channel: string) {
+                const body = JSON.stringify({ watermarks: {}, limit: 1 });
+                const ts = Date.now();
+                const message = new TextEncoder().encode(
+                  `${channel}:POST:/sync/exchange:${ts}:${body}`,
+                );
+                const sig = new Uint8Array(
+                  await crypto.subtle.sign(
+                    { name: "ECDSA", hash: "SHA-256" },
+                    pair.privateKey,
+                    message,
+                  ),
+                );
+                const headers: Record<string, string> = {
+                  "Content-Type": "application/json",
+                  "X-Starkeep-Browser-Key-Id": keyId,
+                  "X-Starkeep-Key-Sig": b64(sig),
+                  "X-Starkeep-App-Ts": String(ts),
+                };
+                if (channel === "starkeep-drive") headers["X-Starkeep-Sync-Channel"] = channel;
+                const res = await fetch(`/apps/${appId}/sync/exchange`, {
+                  method: "POST",
+                  headers,
+                  body,
+                });
+                const text = await res.text();
+                let watermarks = false;
+                try {
+                  watermarks = "responderWatermarks" in (JSON.parse(text) as object);
+                } catch {
+                  // Not JSON: the report shows the start of the text.
+                }
+                return { status: res.status, text: text.slice(0, 300), watermarks };
+              }
+              const own = await exchange(appId);
+              const drive = await exchange("starkeep-drive");
+              const out = await fetch(`/apps/${appId}/api/session/sign-out`, { method: "POST" });
+              const afterSignOut = await exchange(appId);
+              return {
+                reg: { status: reg.status, text: regText.slice(0, 300) },
+                own,
+                drive,
+                signOut: out.status,
+                afterSignOut,
+              };
+            }, app.appId);
+            const report = `${JSON.stringify(result)}${problemReport()}`;
+            expect(result.reg.status, report).toBe(200);
+            expect(result.own.status, report).toBe(200);
+            expect(result.drive.status, report).toBe(200);
+            expect(result.own.watermarks, report).toBe(true);
+            expect(result.drive.watermarks, report).toBe(true);
+            expect(result.signOut, report).toBe(200);
+            // Signing out clears the cookie, and the key stops with it.
+            expect(result.afterSignOut.status, report).toBe(401);
+          } catch (err) {
+            throw new Error(
+              `${err instanceof Error ? err.message : String(err)}${problemReport()}`,
+              { cause: err },
+            );
+          } finally {
+            await browser.close();
+          }
+        },
+      );
+
+      browserSteps(
         "cloud-origin browser upload syncs down to the local data server (record, then bytes on demand)",
         async () => {
           // The reverse direction of the earlier ship test. The browser upload above

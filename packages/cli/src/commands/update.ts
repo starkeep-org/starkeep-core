@@ -41,6 +41,7 @@ import { manifestDigest } from "@starkeep/admin-installer/manifest-approval";
 import type { AppSurface } from "@starkeep/admin-installer/operations";
 import { cloudInstalled, readCloudApps, runCloud } from "../cloud";
 import { flag, stringFlag, type Command, type ParsedArgs } from "../command";
+import { MOVE_ADDRESS_FLAGS, moveAddressOf } from "./apps";
 import { CliError, EXIT_FAILED, ReportedFailure, usageError } from "../errors";
 import { requireTerminal, type Io } from "../io";
 import {
@@ -960,7 +961,7 @@ export const updateCommand: Command = {
   name: "update",
   summary: "Get new code for the platform or installed apps, and apply it",
   usage:
-    "(<app>... | --apps | --platform | --all | --bootstrap)... [--local | --cloud] [--to <commit> [--drop-unpushed]] [--redeploy-apps] [--yes] [--force]",
+    "(<app>... | --apps | --platform | --all | --bootstrap)... [--local | --cloud] [--to <commit> [--drop-unpushed]] [--redeploy-apps] [--own-address | --shared-address | --default-address] [--yes] [--force]",
   lane: "update",
   flags: {
     apps: { type: "boolean", description: "Update every installed app." },
@@ -1000,6 +1001,7 @@ export const updateCommand: Command = {
       description:
         "Redeploy each app's cloud surfaces and restart it here, even when nothing changed.",
     },
+    ...MOVE_ADDRESS_FLAGS,
   },
   details:
     "Name what to update: apps, --apps, --platform, --all (the platform and every app), or\n" +
@@ -1026,12 +1028,21 @@ export const updateCommand: Command = {
     "--to <commit> moves one repository, the platform's or the named apps', to a commit on its\n" +
     "branch or its upstream, such as the commit before a pull, and applies it as an update does.\n" +
     "A move that would drop commits no remote holds needs --drop-unpushed.\n" +
+    "\n" +
+    "--own-address or --shared-address moves the named apps' cloud web apps to that address after\n" +
+    "the update, and --default-address returns them to the cloud's default, which follows the\n" +
+    "custom domain. Links to the old address open the same page at the new one, and members sign\n" +
+    "in once more there.\n" +
     "`starkeep install <app> --local` applies a folder as it is, without a pull.",
   async run(io, args) {
     const what = whatOf(args);
     const to = stringFlag(args, "to") ?? null;
     const only = { local: flag(args, "local"), cloud: flag(args, "cloud") };
     const scope: Scope = only.local || only.cloud ? only : { local: true, cloud: true };
+    const address = moveAddressOf(args, scope.cloud);
+    if (address && what.names.length === 0) {
+      throw usageError(`Name the apps to move with --${address}-address.`);
+    }
     let platform: PlatformOutcome | undefined;
     let bootstrap: string | undefined;
     if (what.platform) {
@@ -1063,6 +1074,31 @@ export const updateCommand: Command = {
       return;
     }
     const apps = await updateApps(io, args, what, scope, to);
-    io.event({ type: "result", ok: true, data: { platform, bootstrap, ...apps } });
+    const moved = address ? await moveApps(io, what.names, address) : undefined;
+    io.event({
+      type: "result",
+      ok: true,
+      data: { platform, bootstrap, ...apps, ...(moved ? { moved } : {}) },
+    });
   },
 };
+
+/** Move each named app's cloud web app to `address` (APP-LIFE-292, APP-LIFE-302). */
+async function moveApps(
+  io: Io,
+  appIds: readonly string[],
+  address: "own" | "shared" | "default",
+): Promise<string[]> {
+  const moved: string[] = [];
+  for (const appId of appIds) {
+    await runCloud(io, {
+      name: "set-cloud-app-address",
+      input: { appId, address },
+      owner: `${appId} (address)`,
+      lock: `app-${appId}`,
+      command: `starkeep update ${appId} --cloud --${address}-address`,
+    });
+    moved.push(appId);
+  }
+  return moved;
+}

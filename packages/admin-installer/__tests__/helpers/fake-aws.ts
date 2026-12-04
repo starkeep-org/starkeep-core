@@ -413,7 +413,9 @@ switch (service + " " + op) {
   case "cloudfront list-public-keys": out({ PublicKeyList: { Items: [] } });
   case "cloudfront list-origin-access-controls": out({ OriginAccessControlList: { Items: [] } });
   case "cloudfront list-cache-policies": out({ CachePolicyList: { Items: [] } });
+  case "cloudfront list-response-headers-policies": out({ ResponseHeadersPolicyList: { Items: [] } });
   case "cloudfront describe-function": fail("NoSuchFunctionExists", "The function does not exist");
+  case "cloudfront describe-key-value-store": fail("EntityNotFound", "The key value store does not exist");
 
   case "acm list-certificates":
     out({ CertificateSummaryList: st.certificates.map((c) => ({ CertificateArn: c.CertificateArn })) });

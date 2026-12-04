@@ -40,6 +40,11 @@ import {
   readConfigSeeded,
   regionFromUserPoolId,
 } from "@starkeep/operator/config";
+import {
+  customDomainSetRefusal,
+  validateCustomDomain,
+  type CustomDomainConfigFields,
+} from "@starkeep/admin-installer/custom-domain";
 import { PLATFORM_RUN_OWNERS } from "@starkeep/operator/operation-runs";
 import { localDataServerUrlFromEnv } from "@starkeep/operator/urls";
 import { CliError, usageError } from "../errors";
@@ -213,12 +218,37 @@ async function ensureBootstrap(
   done.push("outputs-recorded");
 }
 
+/**
+ * `--domain` in the form the install compares against, or "" to remove the
+ * domain. Refuses what `starkeep cloud domain set` refuses, with the same
+ * words, before any phase runs (CLOUD-SETUP-155, CLOUD-SETUP-182).
+ */
+export function checkedSetupDomain(options: CloudSetupOptions): string | undefined {
+  if (options.domain === undefined || options.domain.trim() === "") return options.domain;
+  let domain: string;
+  try {
+    domain = validateCustomDomain(options.domain);
+  } catch (err) {
+    throw usageError(err instanceof Error ? err.message : String(err));
+  }
+  const config = readConfigSeeded() as CustomDomainConfigFields & {
+    stackPrefix?: string;
+    userPoolId?: string;
+  };
+  const stackPrefix = options.prefix ?? config.stackPrefix ?? "starkeep";
+  const region = config.userPoolId ? regionFromUserPoolId(config.userPoolId) : options.region;
+  const refusal = customDomainSetRefusal({ ...config, stackPrefix }, domain, region);
+  if (refusal) throw new CliError(refusal, 1, "REFUSED");
+  return domain;
+}
+
 export async function setupCloud(
   io: Io,
   options: CloudSetupOptions,
   deps: CloudSetupDeps,
 ): Promise<{ phases: Phase[] }> {
   const done: Phase[] = [];
+  const domain = checkedSetupDomain(options);
   await ensureBootstrap(io, options, deps, done);
   const config = readConfigSeeded();
   if (typeof config.deploymentName !== "string") {
@@ -240,7 +270,7 @@ export async function setupCloud(
     done.push("admin-signed-in");
   }
 
-  if (options.domain !== undefined) patchConfig({ customDomain: options.domain || null });
+  if (domain !== undefined) patchConfig({ customDomain: domain || null });
 
   // Phase 5. A recorded install is done, unless the domain changed.
   const now = readConfigSeeded();

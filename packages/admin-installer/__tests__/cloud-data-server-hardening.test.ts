@@ -584,6 +584,7 @@ describe("device sign-in wiring", () => {
     for (const routeKey of [
       "GET /auth/start",
       "GET /auth/callback",
+      "GET /auth/complete",
       "GET /auth/sign-out",
       "GET /auth/signed-out",
       "POST /apps/{appId}/mobile/keys",
@@ -659,7 +660,7 @@ describe("scheduled jobs", () => {
     });
   });
 
-  it("routes the platform's job path, the job routes, the job consent pages and the vault to the broker", async () => {
+  it("routes the platform's job path, the job routes, the job consent pages, the vault and browser-key registration to the broker", async () => {
     await buildProgram(false);
     const keys = byTypeSuffix("apigatewayv2/route:Route").map((r) => r.inputs.routeKey);
     for (const key of [
@@ -672,6 +673,7 @@ describe("scheduled jobs", () => {
       "POST /connections/jobs/{id}/revoke",
       "ANY /apps/{appId}/vault",
       "ANY /apps/{appId}/vault/{proxy+}",
+      "POST /apps/{appId}/browser/keys",
     ]) {
       expect(keys).toContain(key);
     }

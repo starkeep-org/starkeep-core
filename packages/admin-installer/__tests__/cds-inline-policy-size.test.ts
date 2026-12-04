@@ -47,16 +47,23 @@ describe("cloud-data-server role inline policies", () => {
     );
   });
 
-  it("fit with one 253-character domain, the longest DNS allows", () => {
-    const domain = domainOf(253);
-    expect(domain).toHaveLength(253);
+  // The wildcard name's record grant (STA-95) costs a domain's length again,
+  // so the quota now caps one domain below DNS's 253 characters. A longer one
+  // gets the "too long" refusal (CLOUD-SETUP-089).
+  it("fit with one 240-character domain", () => {
+    const domain = domainOf(240);
+    expect(domain).toHaveLength(240);
     expect(customDomainPolicyFits(LONGEST_PREFIX, LONGEST_REGION, [domain])).toBe(true);
   });
 
-  it("fit during a change between two domains totalling 250 characters", () => {
-    const first = domainOf(125, "a");
-    const second = domainOf(125, "b");
-    expect(first.length + second.length).toBe(250);
+  it("refuse one 241-character domain, so the installer must check", () => {
+    expect(customDomainPolicyFits(LONGEST_PREFIX, LONGEST_REGION, [domainOf(241)])).toBe(false);
+  });
+
+  it("fit during a change between two domains totalling 234 characters", () => {
+    const first = domainOf(117, "a");
+    const second = domainOf(117, "b");
+    expect(first.length + second.length).toBe(234);
     expect(customDomainPolicyFits(LONGEST_PREFIX, LONGEST_REGION, [first, second])).toBe(true);
   });
 

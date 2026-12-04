@@ -12,16 +12,18 @@
  */
 import type { MinimalRequest } from "../data-proxy.js";
 import {
-  SESSION_COOKIE,
   clearCookies,
   cookiePath,
   mintIdToken,
   poolConfig,
   readCookie,
+  requestHostMode,
+  sessionCookieName,
   signOutAddress,
   tokenCookie,
 } from "./session.js";
 import { refreshTokens } from "./cognito.js";
+import { registerBrowserKey } from "../browser-keys.js";
 import { verifyIdToken } from "./verify.js";
 
 export interface SessionRouteOptions {
@@ -112,7 +114,8 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
     const cfg = poolConfig();
     if (!cfg) return json({ error: "This deployment has no user pool configured" }, 503);
 
-    const refreshToken = readCookie(req, SESSION_COOKIE);
+    const mode = requestHostMode(req);
+    const refreshToken = readCookie(req, sessionCookieName(mode));
     if (!refreshToken) return json({ error: "Not authenticated" }, 401);
 
     let minted;
@@ -121,13 +124,13 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
     } catch {
       // The refresh token is spent. Clear both cookies so the browser stops
       // presenting a credential that will keep failing.
-      return json({ error: "Session expired" }, 401, clearCookies(appId));
+      return json({ error: "Session expired" }, 401, clearCookies(appId, mode));
     }
     const claims = await verifyIdToken(minted.idToken, cfg);
-    if (!claims) return json({ error: "Session expired" }, 401, clearCookies(appId));
+    if (!claims) return json({ error: "Session expired" }, 401, clearCookies(appId, mode));
 
     return json({ signedIn: true, email: claims.email }, 200, [
-      tokenCookie(appId, minted.idToken, minted.expiresIn),
+      tokenCookie(appId, minted.idToken, minted.expiresIn, mode),
     ]);
   }
 
@@ -138,8 +141,12 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
    * token — AdminUserGlobalSignOut is the tool for that, and it is an operator
    * action rather than something a page should be able to trigger.
    */
-  function signOut(): Response {
-    return json({ signedIn: false, signOutUrl: signOutAddress(appId) }, 200, clearCookies(appId));
+  function signOut(req: MinimalRequest): Response {
+    return json(
+      { signedIn: false, signOutUrl: signOutAddress(appId) },
+      200,
+      clearCookies(appId, requestHostMode(req)),
+    );
   }
 
   async function probe(req: MinimalRequest): Promise<Response> {
@@ -169,6 +176,30 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
     );
   }
 
+  /**
+   * Registers the key a browser's offline copy of the app signs its sync
+   * exchanges with (STA-95), for the signed-in member. The body is
+   * `{ publicKey }`, a base64 SubjectPublicKeyInfo. The page cannot read its
+   * own `HttpOnly` token, so the route forwards the key under the app's
+   * signature and the member's token.
+   */
+  async function browserKey(req: MinimalRequest): Promise<Response> {
+    let publicKey: unknown;
+    try {
+      publicKey = (JSON.parse(await req.text()) as { publicKey?: unknown } | null)?.publicKey;
+    } catch {
+      return json({ error: "Body is not valid JSON" }, 400);
+    }
+    if (typeof publicKey !== "string") return json({ error: "publicKey is required" }, 400);
+    const minted = await mintIdToken(req, appId);
+    if (!minted) return json({ error: "Not authenticated" }, 401);
+    const result = await registerBrowserKey(appId, { userToken: minted.token, publicKey });
+    const cookies = minted.setCookie ? [minted.setCookie] : [];
+    return result.ok
+      ? json({ keyId: result.keyId }, 200, cookies)
+      : json({ error: result.error }, result.status, cookies);
+  }
+
   async function action(ctx: RouteContext): Promise<string> {
     return ((await ctx.params).action ?? []).join("/");
   }
@@ -180,7 +211,9 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
         case "refresh":
           return refresh(req);
         case "sign-out":
-          return signOut();
+          return signOut(req);
+        case "browser-key":
+          return browserKey(req);
         default:
           return json({ error: "Unknown session action" }, 404);
       }

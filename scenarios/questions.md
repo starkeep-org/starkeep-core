@@ -310,6 +310,36 @@ Scenarios: [BYTES-052] in [uploads-and-file-bytes.md](uploads-and-file-bytes.md)
 
 Recommendation: Keep the scenario; it states the mark's promise.
 
+### Q54. How soon should a browser's offline copy stop syncing after a cloud operator disables the member or signs the member out of all devices?
+
+Scenarios: [ACCESS-244] in [users-and-access.md](users-and-access.md)
+
+Recommendation: Keep ACCESS-244's fifteen minutes, with a cloud-apps ID token that lasts fifteen minutes.
+
+### Q55. Should a member's offline changes made on an app's old address reach the cloud after the app moves to a new address?
+
+Scenarios: [APP-LIFE-293] in [app-lifecycle.md](app-lifecycle.md)
+
+Recommendation: Keep APP-LIFE-293; for 30 days after a move, the edge lets the old copy's sync exchange carry the member's session when the request carries a browser key.
+
+### Q56. Should a redeploy succeed for an app that already answers on its own address after a new DNS record hides that address?
+
+Scenarios: none
+
+Recommendation: The redeploy succeeds, as the platform update does, because the record breaks the address whether or not the redeploy runs.
+
+### Q57. What should a request for an app on the cloud's main address get when the edge cannot read the app's address?
+
+Scenarios: none
+
+Recommendation: The request passes without the own-address rules, and the docs say so, because failing closed takes down every app on the main address.
+
+### Q58. Does the "Update cloud" button in the custom-domain section's note look right, for a domain whose wildcard record belonged to someone else?
+
+Scenarios: none
+
+Recommendation: Keep the button as built, in the custom-domain section of admin-web.
+
 ## Answered
 
 ### Q52. What should an offline-ready app's data client do on a member's computer?

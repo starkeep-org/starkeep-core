@@ -18,12 +18,63 @@ import {
   type SignInResponse,
 } from "../src/sign-in-routes.js";
 import { installUserTokenFixture, mintTestUserToken, TEST_CLIENT_ID } from "./user-token.js";
+import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
+import { delegationSigningKeyFromPem } from "../src/delegation-tokens.js";
+import { __resetHandoffSweepForTests } from "../src/sign-in-routes.js";
+import { makeDelegationKeyPem } from "./delegation-key.js";
 
 const ssmMock = mockClient(SSMClient);
 const DOMAIN = "teststack-123.auth.us-east-1.amazoncognito.com";
 const BASE = "https://d1.cloudfront.net";
 
+const SIGNING_KEY = delegationSigningKeyFromPem(makeDelegationKeyPem().privateKeyPem);
+const MAIN = "https://example.com";
+
 let deps: SignInRouteDeps;
+
+/** The handoff table, as rows by id. */
+let handoffs: Map<string, Record<string, unknown>>;
+
+/** Just enough of DSQL for the three statements `sign-in-handoffs.ts` sends. */
+function handoffDb(): DatabaseClient {
+  return {
+    async query(text: string, values: unknown[] = []) {
+      if (text.startsWith('insert into "platform"."sign_in_handoffs"')) {
+        const cols = /\(([^)]*)\) values/
+          .exec(text)![1]!
+          .split(", ")
+          .map((c) => c.replace(/"/g, ""));
+        const row = Object.fromEntries(cols.map((c, i) => [c, values[i]]));
+        handoffs.set(String(row.id), row);
+        return { rows: [] };
+      }
+      if (text.includes('where "id" = $1')) {
+        const row = handoffs.get(String(values[0]));
+        handoffs.delete(String(values[0]));
+        // `pg` answers bigints as strings.
+        return {
+          rows: row
+            ? [
+                {
+                  ...row,
+                  created_at_ms: String(row.created_at_ms),
+                  expires_at_ms: String(row.expires_at_ms),
+                },
+              ]
+            : [],
+        };
+      }
+      if (text.includes('where "expires_at_ms" <= $1')) {
+        for (const [id, row] of handoffs) {
+          if (Number(row.expires_at_ms) <= Number(values[0])) handoffs.delete(id);
+        }
+        return { rows: [] };
+      }
+      throw new Error(`unexpected statement: ${text}`);
+    },
+    async end() {},
+  };
+}
 let tokenRequests: Array<{ url: string; body: URLSearchParams }>;
 let tokenAnswer: () => Response;
 
@@ -42,9 +93,15 @@ beforeEach(async () => {
       JSON.stringify({ id_token: idToken, refresh_token: "refresh-1", expires_in: 3600 }),
       { status: 200 },
     );
+  handoffs = new Map();
+  __resetHandoffSweepForTests();
   deps = {
     publicBaseUrl: async () => BASE,
-    isInstalled: async (appId) => appId === "photos" || appId === "memo",
+    mainBaseUrl: async () => MAIN,
+    ownAddress: async () => null,
+    isInstalled: async (appId) => appId === "photos" || appId === "probe",
+    signingKey: async () => SIGNING_KEY,
+    db: async () => handoffDb(),
     fetch: (async (url: string, init?: RequestInit) => {
       tokenRequests.push({ url, body: new URLSearchParams(String(init?.body)) });
       return tokenAnswer();
@@ -108,10 +165,10 @@ describe("/auth/start", () => {
     for (const ret of [
       "https://evil.example.com/",
       "//evil.example.com/apps/photos/",
-      "/apps/memo/",
+      "/apps/probe/",
       "/apps/photos-evil/",
-      "/apps/photos/../memo/",
-      "/apps/photos/%2e%2e/memo/",
+      "/apps/photos/../probe/",
+      "/apps/photos/%2e%2e/probe/",
       "/apps/photos/\\evil",
       "/apps/photos//evil.example.com",
     ]) {
@@ -220,25 +277,247 @@ describe("/auth/callback", () => {
 
 describe("/auth/sign-out and /auth/signed-out", () => {
   it("clears the app's cookies and ends the managed login session", async () => {
-    const res = await get("/auth/sign-out", { app: "memo" });
+    const res = await get("/auth/sign-out", { app: "probe" });
     expect(res.statusCode).toBe(302);
     const location = new URL(res.headers.Location!);
     expect(`${location.origin}${location.pathname}`).toBe(`https://${DOMAIN}/logout`);
     expect(location.searchParams.get("client_id")).toBe(TEST_CLIENT_ID);
     expect(location.searchParams.get("logout_uri")).toBe(`${BASE}/auth/signed-out`);
-    const cleared = res.cookies!.filter((c) => c.includes("Path=/apps/memo;"));
+    const cleared = res.cookies!.filter((c) => c.includes("Path=/apps/probe;"));
     expect(cleared).toHaveLength(2);
     expect(cleared.every((c) => c.includes("Max-Age=0"))).toBe(true);
 
     const back = await get("/auth/signed-out", {}, jar(res));
     expect(back.statusCode).toBe(302);
-    expect(back.headers.Location).toBe("/apps/memo/");
+    expect(back.headers.Location).toBe("/apps/probe/");
   });
 
   it("says signed out when it does not know which app to return to", async () => {
     const res = await get("/auth/signed-out");
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain("signed out");
+  });
+});
+
+describe("on an app's own address", () => {
+  const PHOTOS = { appId: "photos", host: "photos.example.com" };
+
+  /** Run `fn` with requests arriving on `own`, as the edge marks them. */
+  function on<T>(own: Awaited<ReturnType<SignInRouteDeps["ownAddress"]>>, fn: () => Promise<T>) {
+    const before = deps.ownAddress;
+    deps.ownAddress = async () => own;
+    return fn().finally(() => {
+      deps.ownAddress = before;
+    });
+  }
+
+  /** `/auth/start` on the app's host, then the managed login page's return to the main host. */
+  async function signInToCallback(ret = "/apps/photos/album/1") {
+    const start = await on(PHOTOS, () => get("/auth/start", { app: "photos", return: ret }));
+    expect(start.statusCode).toBe(302);
+    const authorize = new URL(start.headers.Location!);
+    const state = authorize.searchParams.get("state")!;
+    const callback = await get("/auth/callback", { code: "the-code", state });
+    return { start, authorize, state, callback, nonceCookie: jar(start) };
+  }
+
+  it("starts on the app's host with the main host's callback, a sealed state and a __Host- nonce", async () => {
+    const { start, authorize, state } = await signInToCallback();
+    expect(authorize.searchParams.get("redirect_uri")).toBe(`${MAIN}/auth/callback`);
+    // The state carries the verifier sealed, so nothing in it reads in the clear.
+    expect(state.startsWith("o1.")).toBe(true);
+    expect(state).not.toContain("photos");
+    const nonce = start.cookies!.find((c) => c.startsWith("__Host-sk_sign_in="))!;
+    expect(nonce).toContain("Path=/;");
+    expect(nonce).toContain("Secure");
+    expect(nonce).toContain("HttpOnly");
+    expect(start.cookies!.some((c) => c.startsWith("sk_sign_in="))).toBe(false);
+  });
+
+  it("refuses to start a sign-in for another app on this app's host", async () => {
+    const res = await on(PHOTOS, () =>
+      get("/auth/start", { app: "probe", return: "/apps/probe/" }),
+    );
+    expect(res.statusCode).toBe(400);
+    expect(res.cookies ?? []).toEqual([]);
+  });
+
+  it("answers 503 on a host the broker cannot place", async () => {
+    const res = await on("unknown", () =>
+      get("/auth/start", { app: "photos", return: "/apps/photos/" }),
+    );
+    expect(res.statusCode).toBe(503);
+  });
+
+  it("exchanges the code on the main host with the sealed verifier and hands off to the app's host", async () => {
+    const { authorize, callback } = await signInToCallback();
+    expect(callback.statusCode).toBe(302);
+    const complete = new URL(callback.headers.Location!);
+    expect(complete.origin).toBe("https://photos.example.com");
+    expect(complete.pathname).toBe("/auth/complete");
+    expect(callback.headers["Referrer-Policy"]).toBe("no-referrer");
+    // The main host sets no session cookie of its own.
+    expect(callback.cookies ?? []).toEqual([]);
+    const [exchange] = tokenRequests;
+    expect(exchange!.body.get("redirect_uri")).toBe(`${MAIN}/auth/callback`);
+    expect(pkceChallenge(exchange!.body.get("code_verifier")!)).toBe(
+      authorize.searchParams.get("code_challenge"),
+    );
+    // The row holds the code's hash and a sealed session, never the code or a token.
+    const [row] = [...handoffs.values()];
+    const code = complete.searchParams.get("code")!;
+    expect(row!.id).not.toBe(code);
+    expect(String(row!.payload_ciphertext)).not.toContain("refresh-1");
+  });
+
+  it("refuses a state that does not open, and exchanges nothing", async () => {
+    const { state } = await signInToCallback();
+    tokenRequests = [];
+    const tampered = `${state.slice(0, -2)}${state.endsWith("A") ? "B" : "A"}A`;
+    expect((await get("/auth/callback", { code: "c", state: tampered })).statusCode).toBe(400);
+    const other = delegationSigningKeyFromPem(makeDelegationKeyPem().privateKeyPem);
+    deps.signingKey = async () => other;
+    expect((await get("/auth/callback", { code: "c", state })).statusCode).toBe(400);
+    expect(tokenRequests).toEqual([]);
+  });
+
+  it("refuses an expired state (ACCESS-250)", async () => {
+    const t0 = Date.now();
+    deps.now = () => t0;
+    const start = await on(PHOTOS, () =>
+      get("/auth/start", { app: "photos", return: "/apps/photos/" }),
+    );
+    const state = new URL(start.headers.Location!).searchParams.get("state")!;
+    deps.now = () => t0 + 601_000;
+    const res = await get("/auth/callback", { code: "c", state });
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toContain("expired");
+    expect(res.body).toContain("Start it again.");
+    expect(tokenRequests).toEqual([]);
+  });
+
+  it("completes on the app's host with __Host- cookies at Path=/, and returns to the app", async () => {
+    const { callback, nonceCookie } = await signInToCallback();
+    const code = new URL(callback.headers.Location!).searchParams.get("code")!;
+    const res = await on(PHOTOS, () => get("/auth/complete", { code }, nonceCookie));
+    expect(res.statusCode).toBe(302);
+    expect(res.headers.Location).toBe("/apps/photos/album/1");
+    const session = res.cookies!.find((c) => c.startsWith("__Host-sk_session="))!;
+    const token = res.cookies!.find((c) => c.startsWith("__Host-sk_token="))!;
+    expect(session).toContain("refresh-1");
+    expect(session).toContain("Path=/;");
+    expect(token).toContain("Path=/;");
+    expect(res.cookies!.find((c) => c.startsWith("__Host-sk_sign_in="))).toContain("Max-Age=0");
+    expect(handoffs.size).toBe(0);
+  });
+
+  it("works once: a second use of the code signs nothing in", async () => {
+    const { callback, nonceCookie } = await signInToCallback();
+    const code = new URL(callback.headers.Location!).searchParams.get("code")!;
+    await on(PHOTOS, () => get("/auth/complete", { code }, nonceCookie));
+    const again = await on(PHOTOS, () => get("/auth/complete", { code }, nonceCookie));
+    expect(again.statusCode).toBe(400);
+    expect(
+      again.cookies!.some((c) => c.startsWith("__Host-sk_session=") && !c.includes("Max-Age=0")),
+    ).toBe(false);
+  });
+
+  it("refuses a code from another browser's sign-in, and spends it (ACCESS-249)", async () => {
+    // Another person's sign-in produced this code; this browser started its own.
+    const theirs = await signInToCallback();
+    const code = new URL(theirs.callback.headers.Location!).searchParams.get("code")!;
+    const mine = await on(PHOTOS, () =>
+      get("/auth/start", { app: "photos", return: "/apps/photos/" }),
+    );
+    const res = await on(PHOTOS, () => get("/auth/complete", { code }, jar(mine)));
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toContain("does not match the one this browser started");
+    expect(
+      res.cookies!.some((c) => c.startsWith("__Host-sk_session=") && !c.includes("Max-Age=0")),
+    ).toBe(false);
+    // Nor does it work without the nonce cookie at all, or afterwards.
+    const none = await on(PHOTOS, () => get("/auth/complete", { code }));
+    expect(none.statusCode).toBe(400);
+    expect(handoffs.size).toBe(0);
+  });
+
+  it("refuses a code on another app's host (ACCESS-249)", async () => {
+    const { callback, nonceCookie } = await signInToCallback();
+    const code = new URL(callback.headers.Location!).searchParams.get("code")!;
+    const res = await on({ appId: "probe", host: "probe.example.com" }, () =>
+      get("/auth/complete", { code }, nonceCookie),
+    );
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toContain("does not match the one this browser started");
+    expect(
+      res.cookies!.some((c) => c.startsWith("__Host-sk_session=") && !c.includes("Max-Age=0")),
+    ).toBe(false);
+    expect(handoffs.size).toBe(0);
+  });
+
+  it("refuses /auth/complete on a main address", async () => {
+    const { callback, nonceCookie } = await signInToCallback();
+    const code = new URL(callback.headers.Location!).searchParams.get("code")!;
+    expect((await get("/auth/complete", { code }, nonceCookie)).statusCode).toBe(400);
+  });
+
+  it("refuses a code after its 60 seconds (ACCESS-250)", async () => {
+    const t0 = Date.now();
+    deps.now = () => t0;
+    const { callback, nonceCookie } = await signInToCallback();
+    const code = new URL(callback.headers.Location!).searchParams.get("code")!;
+    deps.now = () => t0 + 61_000;
+    const res = await on(PHOTOS, () => get("/auth/complete", { code }, nonceCookie));
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toContain("expired");
+    expect(res.body).toContain("Start it again.");
+    expect(
+      res.cookies!.some((c) => c.startsWith("__Host-sk_session=") && !c.includes("Max-Age=0")),
+    ).toBe(false);
+  });
+
+  it("sweeps handoffs that nobody completed", async () => {
+    const t0 = Date.now();
+    deps.now = () => t0;
+    await signInToCallback();
+    expect(handoffs.size).toBe(1);
+    deps.now = () => t0 + 120_000;
+    await signInToCallback();
+    expect(handoffs.size).toBe(1);
+  });
+
+  it("signs out through the main host and comes back to the app's host", async () => {
+    const res = await on(PHOTOS, () => get("/auth/sign-out", { app: "photos" }));
+    expect(res.statusCode).toBe(302);
+    const hop = new URL(res.headers.Location!);
+    expect(`${hop.origin}${hop.pathname}`).toBe(`${MAIN}/auth/sign-out`);
+    const cleared = res.cookies!.filter(
+      (c) => c.startsWith("__Host-sk_session=") || c.startsWith("__Host-sk_token="),
+    );
+    expect(cleared).toHaveLength(2);
+    expect(cleared.every((c) => c.includes("Max-Age=0") && c.includes("Path=/;"))).toBe(true);
+
+    const main = await get("/auth/sign-out", Object.fromEntries(hop.searchParams));
+    const logout = new URL(main.headers.Location!);
+    expect(`${logout.origin}${logout.pathname}`).toBe(`https://${DOMAIN}/logout`);
+    expect(logout.searchParams.get("logout_uri")).toBe(`${BASE}/auth/signed-out`);
+
+    const back = await get("/auth/signed-out", {}, jar(main));
+    expect(back.statusCode).toBe(302);
+    expect(back.headers.Location).toBe("https://photos.example.com/apps/photos/");
+  });
+
+  it("refuses a sign-out return it did not seal", async () => {
+    const res = await get("/auth/sign-out", { return: "o1.forged" });
+    expect(res.statusCode).toBe(400);
+    const back = await get("/auth/signed-out", {}, "sk_sign_out=o1.forged");
+    expect(back.statusCode).toBe(200);
+    expect(back.headers.Location).toBeUndefined();
+  });
+
+  it("refuses to sign out another app from this app's host", async () => {
+    const res = await on(PHOTOS, () => get("/auth/sign-out", { app: "probe" }));
+    expect(res.statusCode).toBe(400);
   });
 });
 
@@ -260,6 +539,7 @@ describe("through the broker's handler", () => {
     process.env.STACK_PREFIX = "teststack";
     process.env.CLOUDFRONT_SIGNING_PARAM = "/teststack/app-creds/cloudfront-signing";
     process.env.HMAC_CACHE_TTL_MS = "0";
+    process.env.STARKEEP_ORIGIN_SECRET = "o".repeat(40);
   });
 
   beforeEach(() => {
@@ -368,5 +648,79 @@ describe("through the broker's handler", () => {
     it("uses the canonical host for a request that skipped CloudFront", async () => {
       expect(await redirectUriFor({})).toBe("https://photos.example.com/auth/callback");
     });
+
+    it("sends a sign-in on an own address to the canonical host's callback", async () => {
+      const { __setDelegationSigningKeyForTests } = await import("../src/api-handler.js");
+      __setDelegationSigningKeyForTests(SIGNING_KEY);
+      expect(
+        await redirectUriFor({
+          "x-starkeep-origin": process.env.STARKEEP_ORIGIN_SECRET!,
+          "x-starkeep-viewer-host": "photos.photos.example.com",
+          "x-starkeep-host-mode": "own",
+        }),
+      ).toBe("https://photos.example.com/auth/callback");
+    });
+  });
+});
+
+describe("ownAddressOfRequest", () => {
+  const cfg = { domain: "example.com" };
+  const SECRET = "o".repeat(40);
+  /** What CloudFront adds to every request it forwards. */
+  const viaEdge = { "x-starkeep-origin": SECRET };
+
+  beforeAll(() => {
+    process.env.STARKEEP_ORIGIN_SECRET = SECRET;
+  });
+
+  it("is null for a request that skipped CloudFront, whatever its own mark", async () => {
+    const { ownAddressOfRequest } = await import("../src/api-handler.js");
+    const own = { "x-starkeep-viewer-host": "photos.example.com", "x-starkeep-host-mode": "own" };
+    expect(ownAddressOfRequest(own, cfg)).toBeNull();
+    expect(ownAddressOfRequest({ ...own, "x-starkeep-origin": "w".repeat(40) }, cfg)).toBeNull();
+  });
+
+  it("is null without the edge's own mark, whatever the host", async () => {
+    const { ownAddressOfRequest } = await import("../src/api-handler.js");
+    expect(ownAddressOfRequest({ "x-starkeep-viewer-host": "photos.example.com" }, cfg)).toBeNull();
+    expect(
+      ownAddressOfRequest(
+        { "x-starkeep-viewer-host": "photos.example.com", "x-starkeep-host-mode": "shared" },
+        cfg,
+      ),
+    ).toBeNull();
+  });
+
+  it("reads the app from a one-label subdomain of the custom domain", async () => {
+    const { ownAddressOfRequest } = await import("../src/api-handler.js");
+    expect(
+      ownAddressOfRequest(
+        {
+          ...viaEdge,
+          "x-starkeep-viewer-host": "Photos.Example.com",
+          "x-starkeep-host-mode": "own",
+        },
+        cfg,
+      ),
+    ).toEqual({ appId: "photos", host: "photos.example.com" });
+  });
+
+  it("is unknown for a host the domain does not explain", async () => {
+    const { ownAddressOfRequest } = await import("../src/api-handler.js");
+    for (const host of [
+      "photos.other.com",
+      "a.b.example.com",
+      "example.com",
+      "-x.example.com",
+      "",
+    ]) {
+      expect(
+        ownAddressOfRequest(
+          { ...viaEdge, "x-starkeep-viewer-host": host, "x-starkeep-host-mode": "own" },
+          cfg,
+        ),
+        host,
+      ).toBe("unknown");
+    }
   });
 });

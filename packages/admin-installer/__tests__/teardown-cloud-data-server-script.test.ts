@@ -186,11 +186,33 @@ describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () =
     );
   });
 
-  it("looks up both viewer-request functions, whose names are account-global", () => {
+  it("looks up every viewer-request function, the own-address store and the frame header policy, whose names are account-global", () => {
     const { status, output } = run(["--force"], mergeAccounts(live, target));
     expect(status, output).toBe(0);
-    expect(output).toContain("Function: sktest-signed-out-redirect not found, skipping.");
-    expect(output).toContain("Function: sktest-shared-file-path not found, skipping.");
+    for (const fn of [
+      "sktest-signed-out-redirect",
+      "sktest-shared-file-path",
+      "sktest-app-asset-host",
+      "sktest-main-address-only",
+    ]) {
+      expect(output).toContain(`Function: ${fn} not found, skipping.`);
+    }
+    expect(output).toContain("Key value store: sktest-own-addresses not found, skipping.");
+    expect(output).toContain("Response headers policy sktest-frame-options: not found, skipping.");
+  });
+
+  it("reports a failed lookup of the own-address store rather than skipping it", () => {
+    const account = mergeAccounts(live, target);
+    account.errors.push({
+      match: "cloudfront describe-key-value-store",
+      error:
+        "An error occurred (AccessDenied) when calling the DescribeKeyValueStore operation: denied",
+    });
+    const { status, output } = run(["--force"], account);
+    expect(status, output).toBe(1);
+    expect(output).toContain(
+      "key value store lookup (sktest-own-addresses): An error occurred (AccessDenied)",
+    );
   });
 
   it("keeps a protected cluster without --force, and that is not a failure", () => {

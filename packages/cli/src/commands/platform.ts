@@ -320,7 +320,7 @@ export async function updateBootstrap(
  * The deploy guard's refusal, for a cloud data server that runs commits this
  * checkout lacks, apart from the ones `held` carries.
  */
-function refuseBackward(platform: PlatformComparison, held: string[]): void {
+export function refuseBackward(platform: PlatformComparison, held: string[]): void {
   if (platform.kind !== "ahead" && platform.kind !== "diverged") return;
   const missing = withoutHeld(
     repoRoot(),

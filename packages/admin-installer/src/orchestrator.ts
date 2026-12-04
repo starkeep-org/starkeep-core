@@ -62,6 +62,13 @@ import {
   type InstallReceipt,
 } from "./compute-stack";
 import { createDsqlRegistry, type AppSurface, type Registry } from "./registry";
+import {
+  forgetAppAddress,
+  keyValueStore,
+  writeAppAddress,
+  type AddressChoice,
+  type OwnAddressStore,
+} from "./own-address-sync";
 import { setMobileAppCallback } from "./app-sign-in-clients";
 
 /**
@@ -130,6 +137,12 @@ export interface InstallerConfig {
    * install predates the client.
    */
   mobileSignIn?: { userPoolId: string; mobileAppsClientId: string };
+  /**
+   * The CloudFront KeyValueStore that maps apps to their own addresses
+   * (STA-95). Absent for a cloud data server install that predates it, which
+   * then gives no app an own address.
+   */
+  ownAddressStoreArn?: string;
 }
 
 export interface InstallInput {
@@ -172,6 +185,15 @@ export interface InstallInput {
    * commit.
    */
   sourceDir?: string;
+  /**
+   * The web app's address (STA-95, `own-address-sync.ts`): the cloud
+   * operator's choice, null for the default, and the own address the app
+   * answers on, such as `dice.cloud.example.com`, null for the shared
+   * address. The install writes the edge's store entry and records both. The
+   * caller checks that the deployment can serve the own address. Omitted, as
+   * for an install without the web app, the address stays as recorded.
+   */
+  address?: { choice: AddressChoice | null; ownAddress: string | null };
 }
 
 export interface RegistryCredentials {
@@ -486,6 +508,7 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   );
 
   let receipt: InstallReceipt | null = null;
+  let ownAddressStore: OwnAddressStore | undefined;
   if (web) {
     // install-infra owns the install-time AWS-provisioning grants (bundle
     // upload + Pulumi up). Attach the per-app temp policy on install-infra,
@@ -511,6 +534,7 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
           config.accountId,
           config.region,
           managerCreds,
+          config.ownAddressStoreArn,
         ),
       { alwaysRun: true },
     );
@@ -622,6 +646,11 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
       );
     }
 
+    // The entry's write runs after `record_address` below, under this run's
+    // temp install-infra grant, which the install detaches last.
+    const storeArn = config.ownAddressStoreArn;
+    if (storeArn) ownAddressStore = keyValueStore(storeArn, infraCreds);
+
     // The app does not use the bucket, so any files there are public paths no
     // manifest names any more. After the compute stack, because the old
     // Lambda's shell names them until the new one replaces it. alwaysRun: the
@@ -652,20 +681,6 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
     if (removesCompute) {
       await tearDownCompute(appId, config, installStep, infraCreds, { keepSite: true });
     }
-
-    // alwaysRun: mirror the attach above — the policy is re-attached on every
-    // run, so it must be torn down on every run too (never left dangling on
-    // install-infra after the install completes). Idempotent: detach tolerates
-    // an already-absent policy.
-    await runStep(
-      registry,
-      appId,
-      "install",
-      "detach_temp_install_infra_policy",
-      done,
-      () => detachTempInstallInfraPolicy(config.stackPrefix, appId, managerCreds),
-      { alwaysRun: true },
-    );
   }
 
   // An install that leaves the web surface alone opens the bracket itself, for
@@ -746,6 +761,57 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
     () => registry.registerApp(manifest, appId, surfaces, webSourceHash, source),
     { alwaysRun: true },
   );
+
+  const address = surfaces.includes("web") ? input.address : undefined;
+  if (address) {
+    await runStep(
+      registry,
+      appId,
+      "install",
+      "record_address",
+      done,
+      async () => {
+        await registry.recordAddressChoice(appId, address.choice);
+        await registry.recordOwnAddress(appId, address.ownAddress);
+      },
+      { alwaysRun: true },
+    );
+  }
+
+  // After the record, as `set-cloud-app-address` does: a failure in between
+  // leaves the registry ahead of the store, and a platform update applies
+  // the record, where a store ahead of the record would revert. After the
+  // compute stack too: a stack from before PR 5 owned the entry, and its
+  // update deletes it. alwaysRun: an address change rewrites it.
+  const store = ownAddressStore;
+  if (address && store) {
+    await runStep(
+      registry,
+      appId,
+      "install",
+      "write_own_address",
+      done,
+      () => writeAppAddress(store, appId, address.ownAddress),
+      { alwaysRun: true },
+    );
+  }
+
+  // Last, after the store write, which runs under this policy's grant.
+  // alwaysRun: mirror the attach above — the policy is re-attached on every
+  // run, so it must be torn down on every run too (never left dangling on
+  // install-infra after the install completes). Idempotent: detach tolerates
+  // an already-absent policy.
+  if (web) {
+    await runStep(
+      registry,
+      appId,
+      "install",
+      "detach_temp_install_infra_policy",
+      done,
+      () => detachTempInstallInfraPolicy(config.stackPrefix, appId, managerCreds),
+      { alwaysRun: true },
+    );
+  }
 
   return { appRoleArn, receipt };
 }
@@ -902,9 +968,11 @@ async function removeSurfacesInner(
       );
     }
   }
-  await runStep(registry, appId, "uninstall", "remove_surfaces", done, () =>
-    registry.removeSurfaces(appId, surfaces),
-  );
+  await runStep(registry, appId, "uninstall", "remove_surfaces", done, async () => {
+    await registry.removeSurfaces(appId, surfaces);
+    // The choice stays, so reinstalling the web app puts it back where it was.
+    if (surfaces.includes("web")) await registry.recordOwnAddress(appId, null);
+  });
   // The uninstall ledger would skip tearing down a compute stack installed
   // again later, and once the web app is gone the install ledger would skip
   // re-creating the exec role. While the web app stays, the install ledger
@@ -935,6 +1003,7 @@ async function removeComputeSteps(
       config.accountId,
       config.region,
       managerCreds,
+      config.ownAddressStoreArn,
     ),
   );
 
@@ -944,6 +1013,16 @@ async function removeComputeSteps(
   ]);
 
   await tearDownCompute(appId, config, step, infraCreds);
+
+  // After the compute stack: a stack from before PR 5 owned the entry, and
+  // its destroy deletes it. Uninstall only; an install whose manifest drops
+  // compute keeps the app's recorded address.
+  const storeArn = config.ownAddressStoreArn;
+  if (storeArn) {
+    await step("forget_own_address", () =>
+      forgetAppAddress(keyValueStore(storeArn, infraCreds), appId),
+    );
+  }
 
   await step("detach_temp_uninstall_infra_policy", () =>
     detachTempUninstallInfraPolicy(config.stackPrefix, appId, managerCreds),

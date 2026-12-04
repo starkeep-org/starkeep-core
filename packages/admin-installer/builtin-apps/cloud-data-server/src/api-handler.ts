@@ -77,6 +77,7 @@ import {
   DEPLOYMENT_SETTINGS_ROUTE,
   AUTH_CONFIG_ROUTE,
   MOBILE_KEYS_ROUTE,
+  BROWSER_KEYS_ROUTE,
   isConnectPath,
   DATA_GROUP,
   stampFor,
@@ -213,7 +214,20 @@ import {
   type DelegationSigningKey,
 } from "./delegation-tokens.js";
 import { checkDelegationUser } from "./delegation-user-check.js";
-import { carriesOriginHeader } from "./origin-header.js";
+import { cameThroughCloudFront, carriesOriginHeader } from "./origin-header.js";
+import {
+  HOST_MODE_HEADER,
+  hostModeOf,
+  tokenCookieName,
+} from "@starkeep/app-client/session-cookies";
+import { fromAnotherSite, readCookie } from "./session-authorizer.js";
+import {
+  loadBrowserKey,
+  registerBrowserKey,
+  touchBrowserKey,
+  verifyBrowserSignature,
+  type BrowserKeyRecord,
+} from "./browser-keys.js";
 import {
   appMayPublish,
   deleteOwnedShare,
@@ -248,7 +262,7 @@ import {
   type PublicShareServes,
   type PublicShareSource,
 } from "./public-shares.js";
-import { handleSignInRoute, isSignInRoute } from "./sign-in-routes.js";
+import { handleSignInRoute, isSignInRoute, type OwnAddress } from "./sign-in-routes.js";
 import {
   loadMobileKey,
   registerMobileKey,
@@ -1606,6 +1620,32 @@ export function viewerBaseUrl(
   const host = headers[VIEWER_HOST_HEADER]?.toLowerCase();
   const hosts = cfg.hosts ?? [cfg.domain];
   return `https://${host && hosts.includes(host) ? host : cfg.domain}`;
+}
+
+/**
+ * The app's own address a request arrived on, null on a main address, and
+ * `"unknown"` when the edge marked an own address that the signing config's
+ * domain does not explain, as before an update writes the custom domain.
+ *
+ * The edge sets the host-mode and viewer-host headers on every request it
+ * forwards, so a browser cannot forge them. A direct caller of the gateway
+ * can, so the headers count only beside CloudFront's origin secret: without
+ * it, a request is on a main address, and a forged own address cannot draw a
+ * sign-in handoff for an app the caller names.
+ */
+export function ownAddressOfRequest(
+  headers: Record<string, string | undefined>,
+  cfg: Pick<CloudFrontSigningConfig, "domain">,
+): OwnAddress | null | "unknown" {
+  if (!cameThroughCloudFront(headers)) return null;
+  if (hostModeOf(headers[HOST_MODE_HEADER]) !== "own") return null;
+  const host = headers[VIEWER_HOST_HEADER]?.toLowerCase() ?? "";
+  const suffix = `.${cfg.domain.toLowerCase()}`;
+  if (!host.endsWith(suffix)) return "unknown";
+  const appId = host.slice(0, -suffix.length);
+  // One DNS label, as the manifest requires of an app id.
+  if (!/^(?!-)[a-z0-9-]{1,63}(?<!-)$/.test(appId)) return "unknown";
+  return { appId, host };
 }
 
 let cloudFrontConfigCache: { config: CloudFrontSigningConfig; fetchedAt: number } | null = null;
@@ -3067,6 +3107,111 @@ function eventKindOf(eventName: string): AvailabilityEventKind | null {
 }
 
 /**
+ * Admit a browser's exchange signed with a registered browser key (STA-95),
+ * or say why not. The member comes from the app's session cookie, never from
+ * a header; the key must belong to that member and to the app whose mount
+ * the request names. Returns the channel the exchange runs on: the app's own,
+ * or Drive's when `X-Starkeep-Sync-Channel` names it.
+ *
+ * The cookie's name depends on the host mode the edge set, which the broker
+ * trusts only on a request that carries the origin secret, so the branch
+ * refuses every request that skipped CloudFront.
+ */
+async function admitBrowserKey(req: {
+  keyId: string;
+  pathAppId: string;
+  method: string;
+  subPath: string;
+  headers: Record<string, string | undefined>;
+  cookieHeader: string | undefined;
+  body: Buffer;
+  accountId: string;
+  toClose: Array<() => Promise<void>>;
+}): Promise<
+  { userId: string; key: BrowserKeyRecord; channel: string } | { status: number; message: string }
+> {
+  if (req.method !== "POST" || req.subPath !== "/sync/exchange") {
+    return { status: 403, message: "A browser key signs sync exchanges only" };
+  }
+  if (!cameThroughCloudFront(req.headers)) {
+    return {
+      status: 403,
+      message: "A browser key is accepted through the cloud's own address only",
+    };
+  }
+  if (fromAnotherSite(req.headers["sec-fetch-site"], req.headers["sec-fetch-mode"], req.method)) {
+    return { status: 403, message: "This request came from another site" };
+  }
+  const channelHeader = req.headers["x-starkeep-sync-channel"];
+  // Another app's channel is forbidden, as for a key under another app's
+  // mount (ACCESS-242).
+  if (channelHeader !== undefined && channelHeader !== DRIVE_APP_ID) {
+    return { status: 403, message: "X-Starkeep-Sync-Channel names Drive's channel or nothing" };
+  }
+  const channel = channelHeader ?? req.pathAppId;
+
+  const pool = userPoolConfig();
+  if (!pool) return { status: 503, message: "End-user verification unavailable" };
+  const token = readCookie(
+    req.cookieHeader,
+    tokenCookieName(hostModeOf(req.headers[HOST_MODE_HEADER])),
+  );
+  const claims = token ? await verifyUserToken(token, pool) : null;
+  if (!claims) return { status: 401, message: "Not signed in" };
+  if (!USER_SEGMENT_PATTERN.test(claims.sub)) {
+    return { status: 401, message: "This request names no user" };
+  }
+  if (!groupsMayUseData(claims.groups)) {
+    return { status: 403, message: "This account has no data library on this cloud" };
+  }
+
+  const client = await platformClient(req.accountId, req.toClose);
+  const nowMs = Date.now();
+  const key = await loadBrowserKey(client, req.keyId, nowMs);
+  // One answer for "no such key" and "someone else's key", so a caller
+  // learns nothing about other members' keys.
+  if (!key || key.userId !== claims.sub) {
+    return { status: 401, message: "Unknown key for this session" };
+  }
+  // The member's own key, registered by another app: forbidden (ACCESS-242).
+  // The answer tells the member only about the member's own key.
+  if (key.appId !== req.pathAppId) {
+    return { status: 403, message: "This key belongs to another app" };
+  }
+  const tsMs = Number(req.headers["x-starkeep-app-ts"]);
+  if (!Number.isFinite(tsMs) || Math.abs(nowMs - tsMs) > APP_SIG_MAX_SKEW_MS) {
+    return { status: 401, message: "Stale or invalid signature timestamp" };
+  }
+  const signature = req.headers["x-starkeep-key-sig"];
+  if (
+    !signature ||
+    !verifyBrowserSignature(key, {
+      channel,
+      method: req.method,
+      subPath: req.subPath,
+      timestampMs: tsMs,
+      body: req.body,
+      signature,
+    })
+  ) {
+    return { status: 401, message: "Invalid key signature" };
+  }
+  const writeRefusal = deviceWriteRefusal(req.method, req.subPath, req.body);
+  if (writeRefusal) return { status: 403, message: writeRefusal };
+  if (channel !== DRIVE_APP_ID) {
+    const appChannelRefusal = appChannelPushRefusal(req.method, req.subPath, req.body);
+    if (appChannelRefusal) return { status: 403, message: appChannelRefusal };
+  }
+  try {
+    await touchBrowserKey(client, key, nowMs);
+  } catch (err) {
+    // A missed touch only shortens the key's idle clock by an hour.
+    console.warn("[browser-key] renewing the key's idle clock failed:", err);
+  }
+  return { userId: claims.sub, key, channel };
+}
+
+/**
  * The delegated branch's admission checks (plan-headless-delegated-access-
  * 2026-11-13.md, "The delegated branch in the data server"):
  *
@@ -3432,7 +3577,12 @@ async function handleEvent(
         {
           publicBaseUrl: async () =>
             viewerBaseUrl(event.headers ?? {}, await loadCloudFrontSigningConfig()),
+          mainBaseUrl: async () => `https://${(await loadCloudFrontSigningConfig()).domain}`,
+          ownAddress: async () =>
+            ownAddressOfRequest(event.headers ?? {}, await loadCloudFrontSigningConfig()),
           isInstalled: async (appId) => (await loadAppHmacSecret(appId)) !== null,
+          signingKey: loadDelegationSigningKey,
+          db: () => platformClient(getAccountId(context.invokedFunctionArn), toClose),
         },
       );
     }
@@ -3469,7 +3619,11 @@ async function handleEvent(
     // All other routes require /apps/{appId}/...
     const parsed = parseAppPath(rawPath);
     if (!parsed) return clientErr("Not found", 404);
-    const { appId, subPath } = parsed;
+    const { subPath } = parsed;
+    // The channel the request acts on. Only the browser branch below changes
+    // it: a browser's exchange on Drive's channel names the app's own mount,
+    // where its session cookie lives, and the branch moves it to Drive's.
+    let appId = parsed.appId;
 
     // /apps/<appId>/_starkeep/... belongs to the platform: the dispatcher
     // runs a job there by invoking the app's function directly. The gateway
@@ -3541,15 +3695,23 @@ async function handleEvent(
     // back: a mobile app whose key is refused must not get a second chance on
     // another branch.
     const mobileKeyId = normalizedHeaders["x-starkeep-key-id"];
+    // A browser's offline copy (STA-95): a browser key, with the member's
+    // session cookie. Taken after the mobile branch and never falls back.
+    const browserKeyId = normalizedHeaders["x-starkeep-browser-key-id"];
     // An outside client's delegation, carried by the app's own server beside
     // the app's signature. Taken before every other branch and never falls
     // back: a refused delegation must not get a second chance as a device or
     // as the app's own session.
     const delegationToken = normalizedHeaders["x-starkeep-delegation"];
     const signedInDevice =
-      !mobileKeyId && !!userTokenHeader && !normalizedHeaders["x-starkeep-app-sig"];
+      !mobileKeyId &&
+      browserKeyId === undefined &&
+      !!userTokenHeader &&
+      !normalizedHeaders["x-starkeep-app-sig"];
     /** The attested key a mobile request signed with; its app's grants apply. */
     let mobileKey: MobileKeyRecord | null = null;
+    /** The browser key an offline copy's exchange signed with; its app's grants apply. */
+    let browserKey: BrowserKeyRecord | null = null;
     /**
      * The user the request acts for: the token's `sub`. Null only for the
      * app-scoped health check, which needs no token.
@@ -3640,6 +3802,32 @@ async function handleEvent(
       }
       subjectUserId = claims.sub;
       mobileKey = record;
+    } else if (browserKeyId !== undefined) {
+      // A browser's offline copy of an app (STA-95). The session cookie says
+      // who; the registered key says which app, and the app's manifest grants
+      // then bound what the exchange may do.
+      //
+      // The request names the app's own mount, because the browser sends the
+      // app's cookie only there: on the shared address the cookie lives at
+      // `/apps/<appId>`. `X-Starkeep-Sync-Channel: starkeep-drive` moves the
+      // exchange to Drive's channel, scoped to the app's types as for a phone;
+      // without it the exchange runs on the app's own channel. The signature
+      // names the channel, so a signed request cannot be moved to the other.
+      const refusal = await admitBrowserKey({
+        keyId: browserKeyId,
+        pathAppId: appId,
+        method,
+        subPath,
+        headers: normalizedHeaders,
+        cookieHeader: signInCookieHeader(event),
+        body: bodyBytes,
+        accountId: getAccountId(context.invokedFunctionArn),
+        toClose,
+      });
+      if ("status" in refusal) return clientErr(refusal.message, refusal.status);
+      subjectUserId = refusal.userId;
+      browserKey = refusal.key;
+      appId = refusal.channel;
     } else if (signedInDevice) {
       // A signed-in desktop or phone: an ID token alone, with no app signature.
       //
@@ -3802,6 +3990,30 @@ async function handleEvent(
           };
     }
 
+    // POST /apps/{appId}/browser/keys — the app's server registers the key a
+    // browser's offline copy of the app will sign its exchanges with, for the
+    // signed-in member (STA-95). The row lives in the platform's table, so the
+    // route runs before any app role is assumed. See browser-keys.ts.
+    if (method === "POST" && subPath === BROWSER_KEYS_ROUTE) {
+      if (!serverForUser) {
+        return clientErr("Only the app's own server, for its signed-in user, registers a key", 403);
+      }
+      if (appId === DRIVE_APP_ID) return clientErr("Not found", 404);
+      let parsedBody: unknown;
+      try {
+        parsedBody = JSON.parse(bodyBytes.toString("utf8"));
+      } catch {
+        return clientErr("Body is not valid JSON", 400);
+      }
+      const result = await registerBrowserKey(await platformClient(accountId, toClose), {
+        userId: subjectUserId,
+        appId,
+        body: parsedBody,
+        nowMs: Date.now(),
+      });
+      return result.ok ? ok({ keyId: result.keyId }) : clientErr(result.message, result.status);
+    }
+
     // /apps/{appId}/vault and /apps/{appId}/vault/{name} — the user's
     // credential vault for this app. The vault lives in SSM under this
     // function's own grant and touches no data-plane table, so it runs before
@@ -3882,10 +4094,9 @@ async function handleEvent(
     if (mobileKey && !(await mobileAppRegistered(grantClient, mobileKey.appId))) {
       return clientErr(`${mobileKey.appId}'s mobile app is no longer registered`, 403);
     }
-    const grants: AccessGrants = await loadAccessGrants(
-      grantClient,
-      mobileKey ? mobileKey.appId : appId,
-    );
+    // A browser key likewise acts with its own app's grants on either channel.
+    const keyAppId = mobileKey?.appId ?? browserKey?.appId ?? null;
+    const grants: AccessGrants = await loadAccessGrants(grantClient, keyAppId ?? appId);
     const clock: HLCClock = await makeCloudClock(grantClient, subject.userId);
 
     // The deployment's settings, read by the request that needs them through
@@ -6324,14 +6535,17 @@ async function handleEvent(
       // cloud agree. Its pushes are checked first and refused whole.
       // On the app's own channel, the gate has already refused any push
       // carrying shared rows (`appChannelPushRefusal`).
+      //
+      // A browser key's exchange gets the same narrowing and checks: its app's
+      // types on Drive's channel, its app's rows on its own.
       let exchangeDb: DatabaseAdapter = db;
-      if (mobileKey && appId === DRIVE_APP_ID) {
+      if (keyAppId !== null && appId === DRIVE_APP_ID) {
         const refusal = await mobilePushRefusal(
           body,
           {
-            appId: mobileKey.appId,
+            appId: keyAppId,
             grants,
-            declaredKeys: await loadDeclaredLabelKeys(grantClient, mobileKey.appId),
+            declaredKeys: await loadDeclaredLabelKeys(grantClient, keyAppId),
           },
           async (ids) => {
             const q = ownerScopedCompiler(subject.userId)
@@ -6466,9 +6680,11 @@ async function handleEvent(
           appId,
           caller: mobileKey
             ? { mobile: mobileKey.appId, user: subject.userId }
-            : signedInDevice
-              ? { device: subject.userId }
-              : { app: appId },
+            : browserKey
+              ? { browser: browserKey.appId, user: subject.userId }
+              : signedInDevice
+                ? { device: subject.userId }
+                : { app: appId },
           in: {
             records: body.records?.length ?? 0,
             labels: body.labels?.length ?? 0,

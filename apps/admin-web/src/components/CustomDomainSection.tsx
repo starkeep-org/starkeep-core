@@ -32,10 +32,88 @@ import { operatorSession } from "@/lib/operator-session";
 import { readCloudConfig, type CloudConfig } from "@/lib/cloud-config";
 import { runInstallStream } from "@/lib/install-stream-client";
 import { ACTION_OCCASIONAL } from "@/lib/action-colors";
+import {
+  certificateSentence,
+  customDomainNext,
+  pointsSentence,
+  recordsToAdd,
+  removeWords,
+  setUpWords,
+  wildcardCertificateSentence,
+  wildcardPointsSentence,
+  wildcardRecordSentence,
+  type DomainTextBlock,
+} from "@starkeep/admin-installer/custom-domain-text";
 
+/** What "Check now" found; see the route's `checkCustomDomain`. */
 interface Check {
   certificateStatus?: string;
   pointsAtDistribution: boolean;
+  /** Whether `*.<domain>` points at the cloud; absent from an older server. */
+  wildcardPointsAtDistribution?: boolean;
+  /** The certificate that adds `*.<domain>` to a domain from before own addresses. */
+  wildcardCertificateStatus?: string;
+  /** Someone else's record at `*.<domain>` now, null once it is gone. */
+  wildcardRecordNow?: string | null;
+}
+
+/** Text with names in backticks, the names shown in a fixed-width font. */
+function Marked({ text }: { text: string }) {
+  return (
+    <>
+      {text.split("`").map((part, i) =>
+        i % 2 === 1 ? (
+          <span key={i} className="font-mono break-all text-foreground">
+            {part}
+          </span>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
+/**
+ * The shared words of a dialog (`custom-domain-text.ts`), which the terminal
+ * prints too.
+ */
+function DomainText({ blocks }: { blocks: DomainTextBlock[] }) {
+  return (
+    <div className="flex flex-col gap-2 text-sm text-muted-foreground">
+      {blocks.map((block, i) => {
+        if (block.kind === "paragraph") {
+          return (
+            <p key={i}>
+              <Marked text={block.text} />
+            </p>
+          );
+        }
+        const items = block.items.map((item, j) => (
+          <li key={j}>{block.records ? item : <Marked text={item} />}</li>
+        ));
+        if (block.ordered) {
+          return (
+            <ol key={i} className="flex list-decimal flex-col gap-1 pl-5">
+              {items}
+            </ol>
+          );
+        }
+        return (
+          <ul
+            key={i}
+            className={
+              block.records
+                ? "flex flex-col gap-1 font-mono break-all text-foreground"
+                : "flex flex-col gap-1"
+            }
+          >
+            {items}
+          </ul>
+        );
+      })}
+    </div>
+  );
 }
 
 /**
@@ -281,11 +359,22 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
   const applied = !!domain && status?.name === domain;
   const issued = check?.certificateStatus === "ISSUED";
   const pointed = check?.pointsAtDistribution === true;
-  const cnameReport =
-    check &&
-    (pointed
-      ? `${domain} points at the cloud.`
-      : `${domain} does not point at the cloud yet. DNS changes can take a while to spread.`);
+  const cnameReport = check && domain && pointsSentence(domain, pointed);
+  // Apps' own addresses resolve through the wildcard name (STA-95). Finish
+  // does not wait for it: every app answers on the shared address meanwhile.
+  const wildcardReport =
+    check && domain && ` ${wildcardPointsSentence(domain, !!check.wildcardPointsAtDistribution)}`;
+  const records = recordsToAdd(applied ? status : undefined).map((r) => (
+    <RecordLine key={r.name} name={r.name} type={r.type} value={r.value} />
+  ));
+  // An active domain whose apps wait only on an update for their own
+  // addresses (CLOUD-SETUP-178): the section offers the update.
+  const next = customDomainNext({ domain, status, check: check ?? undefined });
+  const updateForApps = status?.status === "active" && next.kind === "apply" && (
+    <Button className={ACTION_OCCASIONAL} disabled={busy} onClick={() => void act(async () => {})}>
+      Update cloud
+    </Button>
+  );
 
   let body: React.ReactNode;
   if (!domain && status) {
@@ -366,24 +455,23 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
       </form>
     );
   } else if (status?.status === "pending-validation") {
-    const record = status.validationRecord;
     body = (
       <>
         <p className="text-sm">
-          Add these two records at your DNS provider for <span className="font-mono">{domain}</span>
-          , then press "Check now". The first proves you own the domain, and the certificate usually
-          issues within minutes of it appearing. The second points the domain at the cloud.
+          Add these records at your DNS provider for <span className="font-mono">{domain}</span>,
+          then press "Check now". The first proves you own the domain, and the certificate usually
+          issues within minutes of it appearing. The second points the domain at the cloud. The
+          third points every name under the domain at the cloud, which gives each app its own
+          address.
         </p>
-        {record && <RecordLine name={record.name} type={record.type} value={record.value} />}
-        <RecordLine name={domain} type="CNAME" value={status.aliasTarget} />
+        {records}
         {check && (
           <div className="text-sm" role="status">
+            <p>{certificateSentence(check.certificateStatus)}</p>
             <p>
-              {issued
-                ? "The certificate is issued."
-                : `The certificate is not issued yet (${check.certificateStatus ?? "unknown"}).`}
+              {cnameReport}
+              {wildcardReport}
             </p>
-            <p>{cnameReport}</p>
             {issued && pointed && <p>Press "Finish" to attach the domain.</p>}
           </div>
         )}
@@ -410,12 +498,13 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
         <p className="text-sm">
           The cloud is ready to answer on <span className="font-mono">{domain}</span>, but the
           domain does not point at the cloud yet, so links keep the cloud's cloudfront.net address.
-          Add this record at your DNS provider, then press "Check now".
+          Add these records at your DNS provider, then press "Check now".
         </p>
-        <RecordLine name={domain} type="CNAME" value={status.aliasTarget} />
+        {records}
         {check && (
           <p className="text-sm" role="status">
             {cnameReport}
+            {wildcardReport}
             {pointed && ' Press "Finish" to make it the cloud\'s address.'}
           </p>
         )}
@@ -442,17 +531,31 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
         <p className="text-sm">
           The cloud answers on <span className="font-mono">{domain}</span>.
         </p>
+        {status?.mode === "route53" && status.wildcardRecord && (
+          // CLOUD-SETUP-177: a record someone else made keeps the wildcard
+          // name, and with it every app's own address, out.
+          <p className="text-sm text-muted-foreground" role="status">
+            <Marked text={wildcardRecordSentence(status.wildcardRecord)} />
+          </p>
+        )}
         {status?.mode === "external" && (
           <>
             <p className="text-sm text-muted-foreground">
-              Point the domain at the cloud with this record at your DNS provider. A reinstall of
-              the cloud changes the value.
+              Point the domain and every name under it at the cloud with these records at your DNS
+              provider. A reinstall of the cloud changes the value.
             </p>
-            <RecordLine name={domain} type="CNAME" value={status.aliasTarget} />
+            {records}
             {check && (
-              <p className="text-sm" role="status">
-                {cnameReport}
-              </p>
+              <div className="text-sm" role="status">
+                <p>
+                  {cnameReport}
+                  {wildcardReport}
+                </p>
+                {check.wildcardCertificateStatus && (
+                  // A domain from before own addresses (CLOUD-SETUP-178).
+                  <p>{wildcardCertificateSentence(domain, check.wildcardCertificateStatus)}</p>
+                )}
+              </div>
             )}
           </>
         )}
@@ -462,6 +565,7 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
               Check now
             </Button>
           )}
+          {updateForApps}
           <Button variant="outline" disabled={busy} onClick={() => setConfirmRemove(true)}>
             Remove
           </Button>
@@ -492,60 +596,8 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
           <DialogHeader>
             <DialogTitle>Set up {confirmSetUp?.domain}</DialogTitle>
           </DialogHeader>
-          {confirmSetUp?.zone ? (
-            <div className="flex flex-col gap-2 text-sm text-muted-foreground">
-              <p>
-                The domain's DNS lives in the Route53 zone {confirmSetUp.zone} in this AWS account.
-                The cloud update requests a certificate for {confirmSetUp.domain} and adds two
-                records to that zone:
-              </p>
-              <ul className="flex flex-col gap-1">
-                <li>
-                  <span className="font-mono break-all text-foreground">
-                    A {confirmSetUp.domain}
-                  </span>{" "}
-                  points the domain at the cloud.
-                </li>
-                <li>
-                  <span className="font-mono break-all text-foreground">
-                    CNAME _&lt;code&gt;.{confirmSetUp.domain}
-                  </span>{" "}
-                  proves ownership to the certificate authority.
-                </li>
-              </ul>
-              <p>
-                The update changes no other record, and stops if {confirmSetUp.domain} already has
-                an A, AAAA or CNAME record. Removing the domain later deletes the A record. The
-                CNAME record stays until another domain replaces the certificate or the cloud is
-                removed.
-              </p>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-2 text-sm text-muted-foreground">
-              <p>
-                The DNS of {confirmSetUp?.domain} lives outside this AWS account. You add its
-                records at your DNS provider, in these steps:
-              </p>
-              <ol className="flex list-decimal flex-col gap-1 pl-5">
-                <li>
-                  "Set up" runs a cloud update that requests a certificate for{" "}
-                  {confirmSetUp?.domain}. The update changes no DNS records.
-                </li>
-                <li>
-                  This section then shows two records to add at your DNS provider. One proves you
-                  own the domain, and the other points the domain at the cloud. The first record
-                  exists only once the certificate is requested.
-                </li>
-                <li>
-                  "Check now" confirms that the certificate is issued and the domain resolves.
-                </li>
-                <li>
-                  "Finish" runs a second cloud update, which attaches the domain. Links then use{" "}
-                  {confirmSetUp?.domain}.
-                </li>
-              </ol>
-              <p>The cloud's cloudfront.net address keeps working throughout.</p>
-            </div>
+          {confirmSetUp && (
+            <DomainText blocks={setUpWords(confirmSetUp.domain, confirmSetUp.zone, "admin")} />
           )}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setConfirmSetUp(null)}>
@@ -572,61 +624,7 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
           <DialogHeader>
             <DialogTitle>Remove {domain}</DialogTitle>
           </DialogHeader>
-          <div className="flex flex-col gap-2 text-sm text-muted-foreground">
-            {status?.status === "active" ? (
-              <p>
-                The cloud stops answering on {domain}, and every link sent with {domain} stops
-                working. Links on the cloud's cloudfront.net address keep working.
-              </p>
-            ) : (
-              <p>Links never used {domain}, so no link stops working.</p>
-            )}
-            {status?.status === "pending-validation" ? (
-              <>
-                <p>
-                  The cloud update deletes the certificate requested for {domain}, which the cloud
-                  never used, and changes no DNS records. Afterwards, delete these records at your
-                  DNS provider if you added them:
-                </p>
-                <ul className="flex flex-col gap-1 font-mono break-all text-foreground">
-                  {status.validationRecord && <li>CNAME {status.validationRecord.name}</li>}
-                  <li>CNAME {domain}</li>
-                </ul>
-              </>
-            ) : status?.mode === "route53" ? (
-              <p>
-                The cloud update deletes the A record at {domain} from the domain's Route53 zone in
-                this AWS account. The CNAME record at _&lt;code&gt;.{domain} stays, so the
-                certificate keeps renewing. The update changes no other record.
-              </p>
-            ) : (
-              <>
-                <p>
-                  The cloud update changes no DNS records. Afterwards, delete this record at your
-                  DNS provider:
-                </p>
-                <ul className="flex flex-col gap-1 font-mono break-all text-foreground">
-                  <li>CNAME {domain}</li>
-                </ul>
-                {status?.validationRecord && (
-                  <p>
-                    Keep the record{" "}
-                    <span className="font-mono break-all text-foreground">
-                      CNAME {status.validationRecord.name}
-                    </span>
-                    , so the certificate keeps renewing.
-                  </p>
-                )}
-              </>
-            )}
-            {status?.status !== "pending-validation" && (
-              <p>
-                The domain's certificate stays on the cloud, unused and at no cost. Setting up{" "}
-                {domain} again reuses it. Setting up another domain, or removing the cloud, deletes
-                it.
-              </p>
-            )}
-          </div>
+          {domain && <DomainText blocks={removeWords(domain, status)} />}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setConfirmRemove(false)}>
               Keep it

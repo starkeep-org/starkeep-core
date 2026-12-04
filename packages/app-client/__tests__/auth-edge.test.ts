@@ -17,8 +17,12 @@ const gate = createOriginGate({
   basePath: "/apps/memo",
 });
 
-function req(path: string, init: { cookie?: string; dest?: string; method?: string } = {}) {
+function req(
+  path: string,
+  init: { cookie?: string; dest?: string; method?: string; hostMode?: string } = {},
+) {
   const headers: Record<string, string> = {};
+  if (init.hostMode) headers["x-starkeep-host-mode"] = init.hostMode;
   if (init.cookie) headers.cookie = init.cookie;
   if (init.dest) headers["sec-fetch-dest"] = init.dest;
   return new Request(`https://cdn.example.com${path}`, {
@@ -102,5 +106,26 @@ describe("createOriginGate", () => {
     expect(rootGate(req("/decks", { dest: "document" }))?.headers.get("location")).toBe(
       "https://cdn.example.com/sign-in",
     );
+  });
+});
+
+describe("createOriginGate on an app's own address", () => {
+  it("lets a request with __Host-sk_session through to the real gate", () => {
+    expect(
+      gate(req("/apps/memo/api/x", { cookie: "__Host-sk_session=abc", hostMode: "own" })),
+    ).toBeUndefined();
+  });
+
+  it("sends a document request with only a plain sk_session to sign-in, as it could be planted", () => {
+    const res = gate(
+      req("/apps/memo/deck/1", { cookie: "sk_session=abc", dest: "document", hostMode: "own" }),
+    );
+    expect(res?.status).toBe(302);
+  });
+
+  it("ignores a __Host- cookie on the shared address", () => {
+    expect(
+      gate(req("/apps/memo/api/x", { cookie: "__Host-sk_session=abc", dest: "empty" }))?.status,
+    ).toBe(401);
   });
 });

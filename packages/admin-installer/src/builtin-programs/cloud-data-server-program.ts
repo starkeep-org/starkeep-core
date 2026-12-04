@@ -25,9 +25,17 @@
 import { createHmac } from "node:crypto";
 import * as aws from "@pulumi/aws";
 import { appAssetsBucketName } from "../static-assets";
-import { SHARED_FILE_PATH_FUNCTION_CODE } from "./shared-file-path-function";
+import {
+  FETCH_CONTEXT_HEADER,
+  HOST_MODE_HEADER,
+  appAssetHostFunctionCode,
+  edgeRouterFunctionCode,
+  keyValueStoreIdOf,
+  mainAddressOnlyFunctionCode,
+  sharedFilePathFunctionCode,
+  sitePathsFunctionCode,
+} from "./edge-functions";
 import { SITE_HEADERS_FUNCTION_CODE } from "./site-headers-function";
-import { SITE_PATHS_FUNCTION_CODE } from "./site-paths-function";
 import * as pulumi from "@pulumi/pulumi";
 import * as tls from "@pulumi/tls";
 import {
@@ -36,9 +44,11 @@ import {
   AUTH_CONFIG_ROUTE,
   AUTH_START_ROUTE,
   AUTH_CALLBACK_ROUTE,
+  AUTH_COMPLETE_ROUTE,
   AUTH_SIGN_OUT_ROUTE,
   AUTH_SIGNED_OUT_ROUTE,
   MOBILE_KEYS_ROUTE,
+  BROWSER_KEYS_ROUTE,
   CONNECT_ROUTE,
   CONNECT_APPROVE_ROUTE,
   CONNECT_AUTHORIZE_APPROVE_ROUTE,
@@ -182,7 +192,18 @@ export interface CloudDataServerProgramContext {
 }
 
 export type CloudDataServerCustomDomain = (
-  | { name: string; mode: "route53"; hostedZoneId: string }
+  | {
+      name: string;
+      mode: "route53";
+      hostedZoneId: string;
+      /**
+       * False when `*.<name>` already holds a record the stack did not create
+       * on a domain that went live before own addresses (CLOUD-SETUP-177): the
+       * distribution then claims no wildcard alias, the stack writes no
+       * wildcard record, and every app stays on the shared address.
+       */
+      wildcard?: boolean;
+    }
   | {
       name: string;
       mode: "external";
@@ -193,6 +214,12 @@ export type CloudDataServerCustomDomain = (
        * URL and the signing domain keep the cloudfront.net name.
        */
       canonical: boolean;
+      /**
+       * Whether the certificate also names `*.<name>`, which the wildcard
+       * alias and apps' own addresses need (STA-95). A certificate issued
+       * before own addresses names the domain alone.
+       */
+      wildcard: boolean;
     }
 ) & {
   /**
@@ -573,6 +600,11 @@ export function buildCloudDataServerProgram(
       // SSM SecureString holding the delegation signing key's PEM. Name
       // only, as above.
       DELEGATION_SIGNING_PARAM: delegationSigningParamName,
+      // CloudFront's origin header (STA-95). A browser key's exchange reads
+      // the edge's host-mode header to find the session cookie, and trusts it
+      // only on a request that carries this value. Both functions already hold
+      // the delegation key it derives from.
+      STARKEEP_ORIGIN_SECRET: originSecret,
       // Forwarded only when the installer process sets it (the Tier-3
       // e2e suite does, to shorten the broker's HMAC secret cache).
       // Absent in real installs → broker keeps its 5-min default.
@@ -887,8 +919,17 @@ export function buildCloudDataServerProgram(
       // The origin header too, so the gateway refuses a request that skipped
       // CloudFront before invoking anything, and a decision cached for a
       // CloudFront request never answers for the same cookie sent straight to
-      // the execute-api hostname.
-      identitySources: ["$request.header.Cookie", `$request.header.${ORIGIN_HEADER}`],
+      // the execute-api hostname. The host mode and the fetch context, which
+      // the edge sets on every request, because the decision depends on them:
+      // which cookie name counts, and whether a page on another site sent the
+      // request (STA-95). A cached allow must never answer for the same cookie
+      // on another kind of host or from another site.
+      identitySources: [
+        "$request.header.Cookie",
+        `$request.header.${ORIGIN_HEADER}`,
+        `$request.header.${HOST_MODE_HEADER}`,
+        `$request.header.${FETCH_CONTEXT_HEADER}`,
+      ],
       // Caches the decision per distinct Cookie header, so a signed-in session
       // costs one authorizer invocation per window rather than one per request
       // — which matters against an account concurrency limit of ten.
@@ -1063,6 +1104,8 @@ export function buildCloudDataServerProgram(
     for (const [name, path] of [
       ["route-auth-start", AUTH_START_ROUTE],
       ["route-auth-callback", AUTH_CALLBACK_ROUTE],
+      // Where a sign-in to an app on its own address finishes (STA-95).
+      ["route-auth-complete", AUTH_COMPLETE_ROUTE],
       ["route-auth-sign-out", AUTH_SIGN_OUT_ROUTE],
       ["route-auth-signed-out", AUTH_SIGNED_OUT_ROUTE],
     ] as const) {
@@ -1160,6 +1203,15 @@ export function buildCloudDataServerProgram(
     new aws.apigatewayv2.Route("route-mobile-keys", {
       apiId: api.id,
       routeKey: `POST /apps/{appId}${MOBILE_KEYS_ROUTE}`,
+      target: pulumi.interpolate`integrations/${integration.id}`,
+    });
+
+    // An app's server registers a browser's offline-copy key here, for its
+    // signed-in member (STA-95). The handler checks the app's signature and
+    // the member's token.
+    new aws.apigatewayv2.Route("route-browser-keys", {
+      apiId: api.id,
+      routeKey: `POST /apps/{appId}${BROWSER_KEYS_ROUTE}`,
       target: pulumi.interpolate`integrations/${integration.id}`,
     });
 
@@ -1294,151 +1346,96 @@ export function buildCloudDataServerProgram(
       .apply((p) => p.id!);
 
     // -----------------------------------------------------------------------
-    // Viewer-request redirect for signed-out document loads
+    // Viewer-request functions and the own-address store
     // -----------------------------------------------------------------------
     //
-    // AN OPTIMIZATION, NOT A SECURITY BOUNDARY — the same caveat as the
-    // distribution it hangs off. It enforces nothing: the API Gateway origin
-    // stays directly reachable, and anyone who wants to skip this can. What it
-    // buys is that a crawler, a scanner, or a signed-out person clicking a
-    // bookmark does not spend a Lambda invocation to be told to sign in. On an
-    // account with a concurrency limit of ten, that is the difference between
-    // a slow page and five 503s.
+    // The sources and the reasoning behind each rule live in edge-functions.ts:
+    // the headers the origin trusts, the host rules for apps on their own
+    // addresses (STA-95), and the signed-out redirect. The redirect is AN
+    // OPTIMIZATION, NOT A SECURITY BOUNDARY; the host rules decide which pages
+    // a browser can load on which host, which is what isolates an app's
+    // browser storage. CloudFront still authenticates no one.
     //
-    // It also canonicalizes the app root, which the route table cannot express
-    // in both of its spellings. See the two comments in the source below; each
-    // one records a way the deployment answered `{"message":"Forbidden"}` to a
-    // path the manifest declared public.
+    // Viewer-request is the only stage available: CloudFront invokes no
+    // viewer-response function when the origin answers 400 or above, so a
+    // refusal that reaches the origin cannot be softened here, and
+    // distribution-wide `customErrorResponses` cannot read the path or
+    // `sec-fetch-dest`. The app's own fetch layer recovers a refusal that got
+    // through (photos/src/lib/data-client.ts).
     //
-    // Viewer-request is the only stage available for any of this, so a refusal
-    // that reaches the origin cannot be softened here. CloudFront does not
-    // invoke a viewer-response function when the origin answers 400 or above
-    // ("Restrictions on all edge functions" — HTTP status codes), which is
-    // every status worth rewriting. Turning the gateway's refusal into a
-    // sign-in page at the response stage therefore needs Lambda@Edge on origin
-    // response, and distribution-wide `customErrorResponses` is not a
-    // substitute: it cannot read the path or `sec-fetch-dest`, so it would
-    // hand a signed-in device an HTML page in place of its 401 and break the
-    // shared-file signed URLs' 403 as well. What recovers a refusal that got
-    // through is the app's own fetch layer, which retries once against
-    // /api/session/refresh and sends the browser to sign-in when the session
-    // is genuinely spent (photos/src/lib/data-client.ts).
-    //
-    // The exclusions below are correctness requirements, not preferences.
+    // An own address exists only once the certificate covers `*.<domain>`, so
+    // the functions learn the domain only then.
+    const attached = ctx.customDomain?.detached ? undefined : ctx.customDomain;
+    const ownAddressDomain =
+      attached && (attached.mode === "route53" ? attached.wildcard !== false : attached.wildcard)
+        ? attached.name
+        : "";
+    const edgeOpts = { ownAddressDomain };
+
+    // The own-address map: `app:<appId>` → the app's own host. Each app's
+    // compute stack writes its own entry (pulumi-program.ts), so an install
+    // changes no function. Teardown deletes the store by name, after the
+    // functions that read it; the name MUST stay in step with
+    // OWN_ADDRESS_STORE_NAME in scripts/teardown-cloud-data-server.sh.
+    const ownAddressStore = new aws.cloudfront.KeyValueStore("own-addresses", {
+      name: `${ctx.stackPrefix}-own-addresses`,
+      comment: "Maps each app with an own address to its host. Written by app installs.",
+    });
+    const storeId = ownAddressStore.arn.apply(keyValueStoreIdOf);
+
+    // The default behavior's function. Its name predates the host rules and
+    // stays, so an update changes the function in place.
     const signedOutRedirect = new aws.cloudfront.Function("signed-out-redirect", {
       name: `${ctx.stackPrefix}-signed-out-redirect`,
       runtime: "cloudfront-js-2.0",
-      comment: "Sends sessionless document loads to the app's sign-in page. Not a gate.",
+      comment: "Host rules, the origin's trusted headers, and the signed-out redirect.",
       publish: true,
-      code: `function handler(event) {
-  var request = event.request;
-  var uri = request.uri;
-
-  // The host the viewer asked for, which the origin never sees: the origin
-  // request policy forwards every header but Host. The broker keeps a sign-in
-  // on the name the visit began on. Set before any early return, so /auth/*
-  // carries it too, and overwritten so a viewer cannot supply its own. The
-  // broker trusts it only as a choice among the deployment's own names. MUST
-  // match VIEWER_HOST_HEADER in the cloud-data-server's api-handler.
-  request.headers["x-starkeep-viewer-host"] = { value: request.headers.host ? request.headers.host.value : "" };
-
-  // Only /apps/<appId>/... is an app surface. Anything else — the broker's own
-  // routes, shared file bytes — is not something to redirect.
-  var m = uri.match(/^\\/apps\\/([^/]+)(\\/.*)?$/);
-  if (!m) return request;
-  var appId = m[1];
-  var rest = m[2] || "/";
-
-  // Canonicalize the app root. The manifest declares "/" public and that
-  // becomes the route key "ANY /apps/<appId>" with no trailing slash, because
-  // API Gateway v2 refuses "ANY /apps/<appId>/" outright — "Part of the given
-  // route key path is empty". The gateway does not treat the two spellings as
-  // one route either, so "/apps/<appId>/" falls through to the session-gated
-  // "ANY /apps/<appId>/{proxy+}" and a root the manifest declared public
-  // answers 403 to a typed URL, to a bookmark, and to admin-web's own "Open"
-  // link. Rewriting rather than redirecting keeps the query string without
-  // rebuilding it and costs no extra round trip. Only the root is
-  // canonicalized: an app that sets Next's trailingSlash would redirect
-  // /x -> /x/ while this redirected back, so deeper paths are left alone.
-  if (rest === "/" && uri !== "/apps/" + appId) {
-    uri = "/apps/" + appId;
-    request.uri = uri;
-  }
-
-  // The reserved data plane. A signed-in device sends its token on these and
-  // holds no cookie, so redirecting them would break device sync outright.
-  if (/^\\/(data|files|sync|app-data|health)(\\/|$)/.test(rest)) return request;
-  // Sign-in needs the pool ids before it can render.
-  if (rest === "/starkeep-runtime-config") return request;
-  // An app's public-share viewer, reserved at /p/ in every app. A visitor
-  // holds a link, never a session, and must reach the viewer rather than the
-  // owner's sign-in page.
-  if (rest.indexOf("/p/") === 0) return request;
-
-  // Only a navigation. An expired XHR must get the origin's 401, not an HTML
-  // sign-in page it will try to parse as JSON.
-  var dest = request.headers["sec-fetch-dest"];
-  if (!dest || dest.value !== "document") return request;
-
-  // request.cookies, not request.headers.cookie. CloudFront Functions parse the
-  // Cookie header into this object and do not surface it in headers, so reading
-  // the header finds nothing — for everyone, always — and every document
-  // navigation redirects to sign-in whether or not the viewer has a session.
-  // That makes the app unreachable in a browser rather than merely
-  // unoptimized, which is the opposite of what a "not a gate" redirect is for.
-  //
-  // sk_token, not sk_session: the credential the gateway authorizer actually
-  // verifies. The two have very different lifetimes — sk_session carries the
-  // Cognito refresh token and lasts weeks, sk_token carries a minted ID token
-  // and lasts about an hour — so passing a request through on sk_session puts
-  // every signed-in browser into a dead end an hour after its last load. The
-  // authorizer finds no sk_token, and API Gateway answers
-  // {"message":"Forbidden"} with no way back, because /api/session/refresh
-  // recovers exactly this state but only runs once the app shell has loaded,
-  // and the shell never loads on a gated path. Redirecting instead lands the
-  // browser on the public sign-in page, which reaches the refresh route and
-  // mints a fresh sk_token from sk_session without asking for a password.
-  var cookies = request.cookies;
-  if (cookies && cookies["sk_token"] && cookies["sk_token"].value) return request;
-
-  var signIn = "/apps/" + appId + "/sign-in";
-  if (uri === signIn) return request;
-
-  return {
-    statusCode: 302,
-    statusDescription: "Found",
-    headers: {
-      location: { value: signIn },
-      // Per-viewer answer that depends on a cookie — never a shared cache entry.
-      "cache-control": { value: "no-store" },
-    },
-  };
-}`,
+      keyValueStoreAssociations: [ownAddressStore.arn],
+      code: storeId.apply((id) => edgeRouterFunctionCode(id, edgeOpts)),
     });
 
-    // Viewer-request shard insertion for shared file URLs. Signed URLs leave
-    // out the key's shard so ad blockers never see a `/ad/` segment (STA-118).
-    // The security argument lives beside the source in
-    // shared-file-path-function.ts. The `shared/*` behavior is the only one
-    // that runs this function. Teardown deletes it by name, so the name must
-    // stay in step with SHARED_PATH_FN_NAME in
-    // scripts/teardown-cloud-data-server.sh.
+    // The build-file behaviors' function: an own address serves only its own
+    // app's files (CLOUD-RUN-079). It reads no cookie, so the behaviors keep
+    // their cache.
+    const appAssetHost = new aws.cloudfront.Function("app-asset-host", {
+      name: `${ctx.stackPrefix}-app-asset-host`,
+      runtime: "cloudfront-js-2.0",
+      comment: "Serves an own address only its own app's build files.",
+      publish: true,
+      keyValueStoreAssociations: [ownAddressStore.arn],
+      code: storeId.apply((id) => appAssetHostFunctionCode(id, edgeOpts)),
+    });
+
+    // The public-share pages' function: they are HTML, so no own address
+    // serves them.
+    const mainAddressOnly = new aws.cloudfront.Function("main-address-only", {
+      name: `${ctx.stackPrefix}-main-address-only`,
+      runtime: "cloudfront-js-2.0",
+      comment: "Refuses the public-share pages on every own address.",
+      publish: true,
+      code: mainAddressOnlyFunctionCode(edgeOpts),
+    });
+
+    // Viewer-request shard insertion for shared file URLs (STA-118), which
+    // also refuses every own address. The `shared/*` behavior is the only one
+    // that runs this function.
     const sharedFilePath = new aws.cloudfront.Function("shared-file-path", {
       name: `${ctx.stackPrefix}-shared-file-path`,
       runtime: "cloudfront-js-2.0",
       comment: "Inserts the key's shard into a shard-less shared file URL.",
       publish: true,
-      code: SHARED_FILE_PATH_FUNCTION_CODE,
+      code: sharedFilePathFunctionCode(edgeOpts),
     });
 
     // Public sites: maps /sites/<appId>/<path> to the site's object in the
-    // app assets bucket. See site-paths-function.ts.
+    // app assets bucket, and refuses every own address (CLOUD-RUN-078). See
+    // site-paths-function.ts and edge-functions.ts.
     const sitePaths = new aws.cloudfront.Function("site-paths", {
       name: `${ctx.stackPrefix}-site-paths`,
       runtime: "cloudfront-js-2.0",
       comment: "Maps a public site's addresses to its files in the app assets bucket.",
       publish: true,
-      code: SITE_PATHS_FUNCTION_CODE,
+      code: sitePathsFunctionCode(edgeOpts),
     });
     // Public sites: keeps their scripts out of members' apps. See
     // site-headers-function.ts. Teardown deletes both by name.
@@ -1560,6 +1557,23 @@ export function buildCloudDataServerProgram(
       },
     );
 
+    // Pages refuse to show inside another site's frame (ACCESS-247). Each own
+    // address is its own site, so a sibling app's page cannot lay its content
+    // over a signed-in app and steer a click. `override: false` keeps an
+    // `X-Frame-Options` header the origin sends itself, such as `DENY`. Only
+    // the frame header: a policy that also set nosniff or HSTS
+    // would change how every app's responses load.
+    const frameOptionsPolicy = new aws.cloudfront.ResponseHeadersPolicy(
+      `${ctx.stackPrefix}-frame-options`,
+      {
+        name: `${ctx.stackPrefix}-frame-options`,
+        comment: "Pages show only inside frames from their own address",
+        securityHeadersConfig: {
+          frameOptions: { frameOption: "SAMEORIGIN", override: false },
+        },
+      },
+    );
+
     const filesOriginId = "shared-files-s3";
     // Each web app's /_immutable/ and /_static/ build output. The bootstrap
     // stack owns this bucket and its policy, which admits CloudFront on those
@@ -1587,6 +1601,12 @@ export function buildCloudDataServerProgram(
         `${ctx.stackPrefix}-custom-domain-cert`,
         {
           domainName: customDomain.name,
+          // The wildcard alias, and with it every app's own address (STA-95).
+          // ACM asks for one validation record for both names. A certificate
+          // made before this names the domain alone, so an update replaces it:
+          // the new one is created and attached before the old one leaves,
+          // and the installer's cleanup deletes the old one.
+          subjectAlternativeNames: [`*.${customDomain.name}`],
           validationMethod: "DNS",
           tags: {
             "starkeep:managed": "true",
@@ -1634,7 +1654,11 @@ export function buildCloudDataServerProgram(
       enabled: true,
       comment: `${ctx.stackPrefix} platform CDN`,
       // The distribution keeps answering on its cloudfront.net name too.
-      aliases: customDomain && !customDomain.detached ? [customDomain.name] : [],
+      // `*.<domain>` once the certificate covers it, for apps' own addresses.
+      aliases:
+        customDomain && !customDomain.detached
+          ? [customDomain.name, ...(ownAddressDomain ? [`*.${ownAddressDomain}`] : [])]
+          : [],
       origins: [
         {
           originId: gatewayOriginId,
@@ -1685,6 +1709,8 @@ export function buildCloudDataServerProgram(
           cachedMethods: ["GET", "HEAD"],
           cachePolicyId: cachingOptimizedId,
           compress: true,
+          responseHeadersPolicyId: frameOptionsPolicy.id,
+          functionAssociations: [{ eventType: "viewer-request", functionArn: appAssetHost.arn }],
         },
         {
           // The reserved prefix for build output with stable names, such as
@@ -1700,6 +1726,8 @@ export function buildCloudDataServerProgram(
           cachedMethods: ["GET", "HEAD"],
           cachePolicyId: cachingOptimizedId,
           compress: true,
+          responseHeadersPolicyId: frameOptionsPolicy.id,
+          functionAssociations: [{ eventType: "viewer-request", functionArn: appAssetHost.arn }],
         },
         {
           // Public sites. Anonymous by design, like the two build-output
@@ -1740,7 +1768,8 @@ export function buildCloudDataServerProgram(
         {
           // Public-share items pages. Anonymous by design: no trusted key
           // group and no signed-out redirect, which would send a visitor to
-          // a sign-in page they have no account for.
+          // a sign-in page they have no account for. The function refuses
+          // them on every own address, as they are pages.
           pathPattern: "/public-shares/*",
           targetOriginId: gatewayOriginId,
           viewerProtocolPolicy: "redirect-to-https",
@@ -1748,6 +1777,8 @@ export function buildCloudDataServerProgram(
           cachedMethods: ["GET", "HEAD"],
           cachePolicyId: publicSharesCachePolicy.id,
           compress: true,
+          responseHeadersPolicyId: frameOptionsPolicy.id,
+          functionAssociations: [{ eventType: "viewer-request", functionArn: mainAddressOnly.arn }],
         },
       ],
       defaultCacheBehavior: {
@@ -1763,7 +1794,8 @@ export function buildCloudDataServerProgram(
         compress: true,
         // Default behavior only. Never on the immutable-asset behaviors,
         // which forward no cookies — the function would see every request as
-        // signed out — and must keep their cache.
+        // signed out — and must keep their cache. They run app-asset-host.
+        responseHeadersPolicyId: frameOptionsPolicy.id,
         functionAssociations: [{ eventType: "viewer-request", functionArn: signedOutRedirect.arn }],
       },
       restrictions: {
@@ -1800,6 +1832,23 @@ export function buildCloudDataServerProgram(
           },
         ],
       });
+      // The wildcard name, which apps' own addresses resolve through
+      // (CLOUD-SETUP-095, CLOUD-SETUP-175). The same preflight covers it. A
+      // record someone else made there keeps it out (CLOUD-SETUP-177).
+      if (ownAddressDomain) {
+        new aws.route53.Record(`${ctx.stackPrefix}-custom-domain-wildcard-a`, {
+          zoneId,
+          name: `*.${customDomain.name}`,
+          type: "A",
+          aliases: [
+            {
+              name: distribution.domainName,
+              zoneId: distribution.hostedZoneId,
+              evaluateTargetHealth: false,
+            },
+          ],
+        });
+      }
     }
 
     // The canonical host: the custom domain once it is attached and DNS sends
@@ -2067,6 +2116,10 @@ export function buildCloudDataServerProgram(
       cloudfrontDomain: distribution.domainName,
       // The Route53-mode certificate, which the installer's cleanup must keep.
       customDomainCertificateArn,
+      // The own-address store, which app installs write their entries into,
+      // and the domain whose subdomains are own addresses ("" for none).
+      ownAddressStoreArn: ownAddressStore.arn,
+      ownAddressDomain,
       cloudfrontSigningPrivateKey: signingKey.privateKeyPem,
       authorizerId: authorizer.id,
       // Per-app installs read this to attach `auth: "session"` routes. See

@@ -16,10 +16,13 @@
  * resources; the preconditions and postconditions below are two of them.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { get as httpsGet } from "node:https";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import {
   CliFailure,
@@ -42,6 +45,7 @@ import {
   type AdminCredentials,
   type AdminSession,
   type Browser,
+  type Page,
   type TestStackConfig,
 } from "@starkeep/e2e-aws";
 import {
@@ -118,26 +122,90 @@ async function longestZoneFor(domain: string): Promise<ZoneRef | null> {
   return (await zoneNamed(domain)) ?? (await parentZoneOf(domain));
 }
 
-/** Retry a fetch through DNS propagation and CloudFront deployment. */
+/**
+ * Retry a fetch through DNS propagation and CloudFront deployment.
+ *
+ * `consecutive` asks for that many good answers in a row, a second apart.
+ * Each request can land on another edge server, and each server reads the
+ * own-address store on its own clock, so one good answer says little about
+ * the next request.
+ *
+ * Every attempt opens a new connection. Node's fetch keeps one connection
+ * open and sends the next request on it, and one connection reaches one edge
+ * server, so a streak on it proves only that server current. APP-LIFE-292's
+ * check failed that way: ten forwards in a row on one connection, then a
+ * request on another connection met a server that still held the old entry.
+ */
 async function fetchEventually(
   url: string,
   init?: RequestInit,
   ok: (r: Response) => boolean = (r) => r.status < 500,
   attempts = 60,
+  consecutive = 1,
 ): Promise<Response> {
   let last: unknown;
-  for (let i = 0; i < attempts; i++) {
+  let streak = 0;
+  const headers = new Headers(init?.headers);
+  headers.set("connection", "close");
+  for (let i = 0; i < attempts * consecutive; i++) {
     try {
-      const res = await fetch(url, init);
-      if (ok(res)) return res;
-      last = new Error(`${res.status} from ${url}`);
+      const res = await fetch(url, { ...init, headers });
+      if (ok(res)) {
+        if (++streak >= consecutive) return res;
+        await new Promise((r) => setTimeout(r, 1_000));
+        continue;
+      }
+      last = new Error(
+        `${res.status} from ${url} at edge ${res.headers.get("x-amz-cf-pop") ?? "unknown"}`,
+      );
     } catch (err) {
       last = err;
     }
+    streak = 0;
     await new Promise((r) => setTimeout(r, 10_000));
   }
   throw new Error(`${url} never answered as expected: ${String(last)}`);
 }
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+
+/**
+ * Run the `starkeep` CLI against the test stack's state directory, as the
+ * admin whose session the suite saved there. The terminal's AWS credentials
+ * stay out: every command here runs in the admin lane. No command here runs
+ * an install, which would take the stack's ephemeral flag away.
+ */
+function runStarkeep(
+  dataDir: string,
+  args: string[],
+): Promise<{ code: number; output: string; result: Record<string, any> | null }> {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("AWS_")),
+  ) as NodeJS.ProcessEnv;
+  console.log(`\n[custom-domain] starkeep ${args.join(" ")}`);
+  return new Promise((done, fail) => {
+    const chunks: Buffer[] = [];
+    const child = spawn(process.execPath, [join(REPO_ROOT, "scripts", "starkeep.mjs"), ...args], {
+      cwd: REPO_ROOT,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...env, STARKEEP_DIR: dataDir },
+    });
+    child.stdout.on("data", (c: Buffer) => chunks.push(c));
+    child.stderr.on("data", (c: Buffer) => chunks.push(c));
+    child.on("error", fail);
+    child.on("close", (code) => {
+      const output = Buffer.concat(chunks).toString("utf-8");
+      const last = output
+        .split("\n")
+        .filter((l) => l.startsWith('{"type":"result"'))
+        .at(-1);
+      done({ code: code ?? 1, output, result: last ? JSON.parse(last) : null });
+    });
+  });
+}
+
+/** Good answers in a row before an address move counts as reaching the edge. */
+const EDGE_STEADY = 10;
 
 // The title stays the same on every run, because scenarios cite these tests by
 // full name. The zone, prefix and run go to the log instead.
@@ -250,6 +318,17 @@ async function fetchEventually(
       expect(atName.map((r) => r.Type)).toEqual(["A"]);
       expect(normalizeName(atName[0]!.AliasTarget?.DNSName ?? "")).toBe(config.cloudfrontDomain);
 
+      // The wildcard name, which apps' own addresses resolve through
+      // (CLOUD-SETUP-095), and a certificate that covers it.
+      const wildcard = recordsAtOrUnder(await recordSets(zone.id), domain).filter(
+        (r) => normalizeName(r.Name ?? "") === `*.${domain}`,
+      );
+      expect(wildcard.map((r) => r.Type)).toEqual(["A"]);
+      expect(normalizeName(wildcard[0]!.AliasTarget?.DNSName ?? "")).toBe(config.cloudfrontDomain);
+      const serving = await distributionServing(config.cloudfrontDomain!);
+      expect(serving.aliases).toEqual(expect.arrayContaining([domain, `*.${domain}`]));
+      expect(config.customDomainStatus?.wildcard).toBe(true);
+
       const res = await fetchEventually(`https://${domain}/apps/${probeApp.appId}`);
       expect((res.headers.get("via") ?? "").toLowerCase()).toContain("cloudfront");
     }
@@ -341,8 +420,80 @@ async function fetchEventually(
       expect(signing.hosts).toEqual([FIRST, config.cloudfrontDomain]);
     });
 
-    it("installs the probe app in the cloud", async () => {
-      await runInstallCli("cli-install-app", [probeApp.appId], paths, session);
+    it("shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179)", async () => {
+      // Public DNS may take a moment to answer for the new records.
+      let last: Awaited<ReturnType<typeof runStarkeep>> | undefined;
+      for (let attempt = 0; attempt < 12; attempt++) {
+        last = await runStarkeep(paths.dataDir, ["cloud", "domain", "--json"]);
+        const check = last.result?.data?.check;
+        if (check?.pointsAtDistribution && check?.wildcardPointsAtDistribution) break;
+        await new Promise((r) => setTimeout(r, 10_000));
+      }
+      expect(last!.code, last!.output).toBe(0);
+      expect(last!.result).toMatchObject({
+        ok: true,
+        data: {
+          domain: FIRST,
+          status: { name: FIRST, mode: "route53", status: "active", wildcard: true },
+          check: { pointsAtDistribution: true, wildcardPointsAtDistribution: true },
+          ownAddresses: true,
+          records: [],
+        },
+      });
+    });
+
+    it("refuses through the CLI a domain that holds a record the stack did not write, before saving it (CLOUD-SETUP-186)", async () => {
+      const foreign = {
+        Name: `${SECOND}.`,
+        Type: "A" as const,
+        TTL: 60,
+        ResourceRecords: [{ Value: FOREIGN_ADDRESS }],
+      };
+      await writer.create(foreign);
+      try {
+        // No --yes: a sign-in without the record read would stop at the
+        // question with status 3, never at an install.
+        const { code, output } = await runStarkeep(paths.dataDir, [
+          "cloud",
+          "domain",
+          "set",
+          SECOND,
+        ]);
+        expect(output).toContain(`A ${SECOND} (${FOREIGN_ADDRESS})`);
+        expect(code, output).toBe(1);
+        expect((readConfig(paths) as Config).customDomain).toBe(FIRST);
+      } finally {
+        await writer.delete(foreign);
+      }
+    });
+
+    it("installs Drive and the probe app in the cloud", async () => {
+      // Drive first: the broker reads the app registry and the OAuth metadata
+      // as Drive, so a stack no journey run kept warm needs it too.
+      await runInstallCli("cli-install-drive", [], paths, session);
+      // On the shared address, which the sessions below sign in on. The
+      // app's own address comes in step 5 (APP-LIFE-291's --shared-address).
+      await runInstallCli("cli-install-app", [probeApp.appId, "--shared-address"], paths, session);
+      // On a kept stack the probe app may already be installed and following
+      // the default, so the domain attach above moved it to its own address.
+      // The reinstall writes `shared` back; wait until every edge server reads
+      // it, on both names, before the sessions below sign in there.
+      for (const host of [FIRST, config.cloudfrontDomain!]) {
+        await fetchEventually(
+          `https://${host}/apps/${probeApp.appId}/`,
+          {
+            redirect: "manual",
+            headers: {
+              "sec-fetch-site": "none",
+              "sec-fetch-mode": "navigate",
+              "sec-fetch-dest": "document",
+            },
+          },
+          (r) => r.status !== 301,
+          60,
+          EDGE_STEADY,
+        );
+      }
     });
 
     // ---- 4. Sessions on both hosts ------------------------------------------
@@ -435,6 +586,10 @@ async function fetchEventually(
 
     // ---- 5. Signed bytes on the custom host ---------------------------------
 
+    // A signed file link from the main address, which the own-address steps
+    // move onto the app's own address (CLOUD-RUN-080).
+    let signedFileUrl = "";
+
     it("mints signed URLs on the custom host, and the edge enforces them", async () => {
       const secret = await new SSMClient({ region: REGION }).send(
         new GetParameterCommand({
@@ -464,6 +619,7 @@ async function fetchEventually(
       const { url } = (await minted.json()) as { url: string };
       const signed = new URL(url);
       expect(signed.host).toBe(FIRST);
+      signedFileUrl = url;
 
       const res = await fetchEventually(url, undefined, (r) => r.status === 200);
       expect(Buffer.from(await res.arrayBuffer()).equals(bytes)).toBe(true);
@@ -478,6 +634,471 @@ async function fetchEventually(
       expect((await fetch(`https://${FIRST}${signed.pathname}`)).status).toBe(403);
     });
 
+    // ---- 5b. An app's own address (STA-95) ---------------------------------
+    //
+    // The probe app moves to its own address for these steps and back to the
+    // shared address after them, so the steps above and below keep running
+    // it on the shared address. The edge checks sign in through the cloud-apps
+    // client and send the cookies themselves; the browser step then signs in
+    // for real, through the main host's callback and the handoff back.
+
+    describe("an app on its own address", () => {
+      const own = () => `${probeApp.appId}.${FIRST}`;
+      const page = "/apps/" + probeApp.appId;
+      /** A path behind the session authorizer, which no public path names. */
+      const gated = `${page}/own-address-check`;
+      let idToken: string;
+
+      /**
+       * A GET as a browser sends it, with the fetch metadata the edge and the
+       * session authorizer read. Through `node:https`, not `fetch`: Node's
+       * fetch sets `Sec-Fetch-Mode: cors` whatever the caller passes, which
+       * turns every navigation into a script's request.
+       */
+      function browserFetch(
+        url: string,
+        opts: { cookie?: string; site?: string; mode?: string; dest?: string } = {},
+      ): Promise<Response> {
+        return new Promise((resolve, reject) => {
+          const req = httpsGet(
+            url,
+            {
+              headers: {
+                ...(opts.cookie ? { cookie: opts.cookie } : {}),
+                "sec-fetch-site": opts.site ?? "same-origin",
+                "sec-fetch-mode": opts.mode ?? "cors",
+                "sec-fetch-dest": opts.dest ?? "empty",
+              },
+            },
+            (res) => {
+              res.resume();
+              res.on("end", () => {
+                const headers = new Headers();
+                for (const [name, value] of Object.entries(res.headers)) {
+                  if (value !== undefined) {
+                    headers.set(name, Array.isArray(value) ? value.join(", ") : value);
+                  }
+                }
+                resolve(new Response(null, { status: res.statusCode ?? 0, headers }));
+              });
+            },
+          );
+          req.on("error", reject);
+        });
+      }
+
+      /**
+       * One browser for ACCESS-256 and the platform's sign-out. Its managed
+       * login session carries from one step to the next, as a member's does.
+       */
+      let remembered: Awaited<ReturnType<Browser["newContext"]>> | undefined;
+      let rememberedBrowser: Browser | undefined;
+      afterAll(async () => {
+        await rememberedBrowser?.close();
+      });
+
+      /** The browser the earlier ACCESS-256 step signed in with. */
+      function rememberedContext() {
+        if (!remembered) throw new Error("the ACCESS-256 step on the shared address did not run");
+        return remembered;
+      }
+
+      /**
+       * Open the app's page on a host where the browser holds no session of
+       * the app, choose Sign in, and report what came first: the app signed
+       * in, or the managed login page asking for the email or the password.
+       */
+      async function signInAgain(
+        tab: Page,
+        appUrl: string,
+      ): Promise<"signed in" | "asked" | "neither"> {
+        await tab.goto(appUrl, { waitUntil: "load" });
+        await tab.getByRole("button", { name: "Sign in" }).click({ timeout: 30_000 });
+        const settle = (what: "signed in" | "asked", wait: Promise<void>) =>
+          wait.then(
+            () => what,
+            () => "neither" as const,
+          );
+        return await Promise.race([
+          settle(
+            "signed in",
+            tab
+              .getByRole("button", { name: probeApp.browser!.signedInControl })
+              .waitFor({ state: "visible", timeout: 120_000 }),
+          ),
+          settle(
+            "asked",
+            tab
+              .locator('input[type="password"], input[name="username"], input[type="email"]')
+              .first()
+              .waitFor({ state: "visible", timeout: 120_000 }),
+          ),
+        ]);
+      }
+
+      it("moves the probe app to its own address, the default on a custom domain (APP-LIFE-288, APP-LIFE-292)", async () => {
+        // Back to the default, which is the own address here. Nothing deploys.
+        const output = await runInstallCli(
+          "cli-set-app-address",
+          [probeApp.appId, "default"],
+          paths,
+          session,
+        );
+        expect(output).toContain(`https://${own()}${page}`);
+        ({ idToken } = await cloudAppTokens(config, admin.email, admin.password));
+        // The store entry and the wildcard record take a moment to reach the edge.
+        await fetchEventually(
+          `https://${own()}${gated}`,
+          { headers: { cookie: `__Host-sk_token=${idToken}` } },
+          (r) => r.status !== 404 && r.status !== 403,
+          60,
+          EDGE_STEADY,
+        );
+        // Each edge server reads the store on its own clock, so the main
+        // address's forward can lag the own address by a while.
+        await fetchEventually(
+          `https://${FIRST}${page}/`,
+          {
+            redirect: "manual",
+            headers: {
+              "sec-fetch-site": "none",
+              "sec-fetch-mode": "navigate",
+              "sec-fetch-dest": "document",
+            },
+          },
+          (r) => r.status === 301,
+          60,
+          EDGE_STEADY,
+        );
+      });
+
+      it("forwards a navigation on the main address to the app's own address (ACCESS-235)", async () => {
+        const res = await browserFetch(`https://${FIRST}${page}/scores?week=3`, {
+          site: "none",
+          mode: "navigate",
+          dest: "document",
+        });
+        expect(res.status).toBe(301);
+        expect(res.headers.get("location")).toBe(`https://${own()}${page}/scores?week=3`);
+      });
+
+      it("forwards a navigation on the cloudfront.net name to the app's own address (ACCESS-246)", async () => {
+        const res = await fetchEventually(
+          `https://${config.cloudfrontDomain!}${page}/scores?week=3`,
+          {
+            redirect: "manual",
+            headers: {
+              "sec-fetch-site": "none",
+              "sec-fetch-mode": "navigate",
+              "sec-fetch-dest": "document",
+            },
+          },
+          (r) => r.status === 301,
+        );
+        expect(res.headers.get("location")).toBe(`https://${own()}${page}/scores?week=3`);
+      });
+
+      it("finds nothing on the own address but the app's own pages (CLOUD-RUN-078, CLOUD-RUN-079)", async () => {
+        for (const path of [
+          "/apps/photos/",
+          "/",
+          "/public-shares/none/items",
+          "/sites/blog/",
+          "/apps/photos/_immutable/app.js",
+        ]) {
+          const res = await browserFetch(`https://${own()}${path}`, {
+            mode: "navigate",
+            dest: "document",
+          });
+          expect(res.status, path).toBe(404);
+        }
+        const unowned = await browserFetch(`https://chess.${FIRST}/apps/chess/`, {
+          mode: "navigate",
+          dest: "document",
+        });
+        expect(unowned.status).toBe(404);
+      });
+
+      it("refuses the member's cookie on a request from a sibling app's page (ACCESS-237)", async () => {
+        const cookie = `__Host-sk_token=${idToken}`;
+        const fromSibling = await browserFetch(`https://${own()}${gated}`, {
+          cookie,
+          site: "same-site",
+          mode: "cors",
+        });
+        expect(fromSibling.status).toBe(403);
+        // The same cookie from the app's own page passes the authorizer.
+        const fromOwnPage = await browserFetch(`https://${own()}${gated}`, { cookie });
+        expect(fromOwnPage.status).not.toBe(403);
+        // A followed link still opens the app signed in.
+        const followed = await browserFetch(`https://${own()}${gated}`, {
+          cookie,
+          site: "same-site",
+          mode: "navigate",
+          dest: "document",
+        });
+        expect(followed.status).not.toBe(403);
+      });
+
+      it("refuses the member's main-address cookie on a request from a shared-address page (ACCESS-248)", async () => {
+        const fromSharedPage = await browserFetch(`https://${FIRST}${gated}`, {
+          cookie: `sk_token=${idToken}`,
+        });
+        // The edge removes the cookie; the gateway answers 401 for a missing
+        // identity source and the authorizer 403 for an empty one.
+        expect([401, 403]).toContain(fromSharedPage.status);
+        const signIn = await browserFetch(
+          `https://${FIRST}/auth/start?app=${probeApp.appId}&return=${page}/`,
+          { site: "none", mode: "navigate", dest: "document" },
+        );
+        expect(signIn.status).toBe(301);
+        expect(signIn.headers.get("location")).toBe(
+          `https://${own()}/auth/start?app=${probeApp.appId}&return=${page}/`,
+        );
+      });
+
+      it("ignores a plain sk_token on the own address, as a planted cookie would be (ACCESS-239)", async () => {
+        const planted = await browserFetch(`https://${own()}${gated}`, {
+          cookie: `sk_token=${idToken}`,
+        });
+        expect(planted.status).toBe(403);
+        const navigation = await browserFetch(`https://${own()}${page}/scores`, {
+          cookie: `sk_token=${idToken}`,
+          mode: "navigate",
+          dest: "document",
+        });
+        expect(navigation.status).toBe(302);
+        expect(navigation.headers.get("location")).toBe(`${page}/sign-in`);
+      });
+
+      it("refuses a signed file link on the own address with access denied (CLOUD-RUN-080)", async () => {
+        expect(signedFileUrl).not.toBe("");
+        const signed = new URL(signedFileUrl);
+        const res = await browserFetch(`https://${own()}${signed.pathname}${signed.search}`, {
+          mode: "navigate",
+          dest: "document",
+        });
+        expect(res.status).toBe(403);
+      });
+
+      it("tells the browser to show the app's pages in no frame from another address (ACCESS-247)", async () => {
+        const res = await browserFetch(`https://${own()}${page}/`, {
+          cookie: `__Host-sk_token=${idToken}`,
+          mode: "navigate",
+          dest: "document",
+        });
+        expect(res.status).toBeLessThan(400);
+        expect(res.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+      });
+
+      it("signs in, refreshes and signs out on the own address, in a real browser (ACCESS-236)", async () => {
+        const appUrl = `https://${own()}${page}/`;
+        const browser = await chromium.launch();
+        const context = await browser.newContext();
+        const tab = await context.newPage();
+        const problems = watchPageProblems(tab);
+        try {
+          await tab.goto(appUrl, { waitUntil: "load" });
+          expect(new URL(tab.url()).host).toBe(own());
+          await tab.getByRole("button", { name: "Sign in" }).waitFor({ timeout: 30_000 });
+
+          // The managed login page returns to the main host's callback, which
+          // hands the session back to the own address under a one-time code.
+          await signInWithBrowser({
+            page: tab,
+            appUrl,
+            email: admin.email,
+            password: admin.password,
+            signedInControl: probeApp.browser!.signedInControl,
+            problemReport: problems,
+          });
+          expect(new URL(tab.url()).host).toBe(own());
+          const cookies = await context.cookies();
+          const onOwn = cookies.filter((c) => c.domain === own()).map((c) => c.name);
+          expect(onOwn).toEqual(expect.arrayContaining(["__Host-sk_session", "__Host-sk_token"]));
+          // The main host keeps no session of the app.
+          expect(cookies.some((c) => c.domain === FIRST && c.name.startsWith("sk_session"))).toBe(
+            false,
+          );
+
+          await context.clearCookies({ name: "__Host-sk_token" });
+          const refreshed = await tab.evaluate(
+            async (path) => (await fetch(path, { method: "POST" })).status,
+            `${page}/api/session/refresh`,
+          );
+          expect(refreshed, problems()).toBe(200);
+          expect((await context.cookies()).some((c) => c.name === "__Host-sk_token")).toBe(true);
+
+          const signedOut = await tab.evaluate(
+            async (path) => (await fetch(path, { method: "POST" })).status,
+            `${page}/api/session/sign-out`,
+          );
+          expect(signedOut, problems()).toBe(200);
+          expect(
+            (await context.cookies()).some(
+              (c) => c.domain === own() && c.name === "__Host-sk_session",
+            ),
+          ).toBe(false);
+        } finally {
+          await context.close();
+          await browser.close();
+        }
+      });
+
+      it("returns the probe app to the shared address, and the old address forwards a bookmark (APP-LIFE-292)", async () => {
+        await runInstallCli("cli-set-app-address", [probeApp.appId, "shared"], paths, session);
+        const bookmark = `${page}/scores?week=3`;
+        await fetchEventually(
+          `https://${own()}${bookmark}`,
+          {
+            redirect: "manual",
+            headers: {
+              "sec-fetch-site": "none",
+              "sec-fetch-mode": "navigate",
+              "sec-fetch-dest": "document",
+            },
+          },
+          (r) => r.status === 301 && r.headers.get("location") === `https://${FIRST}${bookmark}`,
+          60,
+          EDGE_STEADY,
+        );
+        // Anything but a navigation to the app's pages finds nothing there. An
+        // edge server that still reads the old entry passes the request to the
+        // app, whose gate answers 401 without the session cookie, so the check
+        // waits for every server it reaches to read the new one.
+        const data = await fetchEventually(
+          `https://${own()}${gated}`,
+          {
+            headers: {
+              cookie: `__Host-sk_token=${idToken}`,
+              "sec-fetch-site": "same-origin",
+              "sec-fetch-dest": "empty",
+            },
+          },
+          (r) => r.status === 404,
+          60,
+          EDGE_STEADY,
+        );
+        expect(data.status).toBe(404);
+        // The main address stops forwarding once every edge location reads
+        // the deleted entry.
+        const res = await fetchEventually(
+          `https://${FIRST}${page}/`,
+          {
+            redirect: "manual",
+            headers: {
+              cookie: `sk_token=${idToken}`,
+              "sec-fetch-site": "none",
+              "sec-fetch-mode": "navigate",
+              "sec-fetch-dest": "document",
+            },
+          },
+          (r) => r.status !== 301,
+          60,
+          EDGE_STEADY,
+        );
+        expect(res.status).not.toBe(301);
+      });
+
+      it("signs in to the app on a second host without the password while the managed login page remembers the member (ACCESS-256, shared address)", async () => {
+        // The suite installs one app with pages. The probe app on a second
+        // host stands in for a second app: the browser holds no session of
+        // it there, and every app signs in through the same cloud-apps client.
+        const navigation = {
+          redirect: "manual" as const,
+          headers: {
+            "sec-fetch-site": "none",
+            "sec-fetch-mode": "navigate",
+            "sec-fetch-dest": "document",
+          },
+        };
+        for (const host of [FIRST, config.cloudfrontDomain!]) {
+          await fetchEventually(
+            `https://${host}${page}/`,
+            navigation,
+            (r) => r.status !== 301,
+            60,
+            EDGE_STEADY,
+          );
+        }
+        rememberedBrowser = await chromium.launch();
+        remembered = await rememberedBrowser.newContext();
+        const tab = await remembered.newPage();
+        const problems = watchPageProblems(tab);
+        await signInWithBrowser({
+          page: tab,
+          appUrl: `https://${FIRST}${page}/`,
+          email: admin.email,
+          password: admin.password,
+          signedInControl: probeApp.browser!.signedInControl,
+          problemReport: problems,
+        });
+
+        const second = config.cloudfrontDomain!;
+        expect(await signInAgain(tab, `https://${second}${page}/`), problems()).toBe("signed in");
+        expect(new URL(tab.url()).host).toBe(second);
+        await tab.close();
+      });
+
+      it("puts the probe app back on the default, so a domain change moves it (APP-LIFE-295)", async () => {
+        await runInstallCli("cli-set-app-address", [probeApp.appId, "default"], paths, session);
+        await fetchEventually(
+          `https://${own()}${gated}`,
+          { headers: { cookie: `__Host-sk_token=${idToken}` } },
+          (r) => r.status !== 404 && r.status !== 403,
+          60,
+          EDGE_STEADY,
+        );
+      });
+
+      it("signs in to the app on its own address without the password while the managed login page remembers the member (ACCESS-256, own address)", async () => {
+        const tab = await rememberedContext().newPage();
+        const problems = watchPageProblems(tab);
+        expect(await signInAgain(tab, `https://${own()}${page}/`), problems()).toBe("signed in");
+        expect(new URL(tab.url()).host).toBe(own());
+        const onOwn = (await rememberedContext().cookies())
+          .filter((c) => c.domain === own())
+          .map((c) => c.name);
+        expect(onOwn).toEqual(expect.arrayContaining(["__Host-sk_session", "__Host-sk_token"]));
+        await tab.close();
+      });
+
+      it("signs out on the own address through the managed login page's logout, and the next sign-in asks for the password (ACCESS-236, ACCESS-045)", async () => {
+        const context = rememberedContext();
+        const tab = await context.newPage();
+        const problems = watchPageProblems(tab);
+        const hops: string[] = [];
+        tab.on("request", (r) => {
+          if (r.isNavigationRequest() && r.frame() === tab.mainFrame()) hops.push(r.url());
+        });
+        await tab.goto(`https://${own()}/auth/sign-out?app=${probeApp.appId}`, {
+          waitUntil: "load",
+        });
+        await tab.waitForURL((u) => u.host === own() && u.pathname.startsWith(`${page}/`), {
+          timeout: 60_000,
+        });
+        // Through the main host, the managed login page's logout, and the
+        // main host's return, then back to the own address.
+        const hosts = hops.map((u) => `${new URL(u).host}${new URL(u).pathname}`);
+        expect(hosts, `${hops.join("\n")}${problems()}`).toEqual(
+          expect.arrayContaining([
+            `${own()}/auth/sign-out`,
+            `${FIRST}/auth/sign-out`,
+            expect.stringMatching(/\.amazoncognito\.com\/logout$/),
+            `${FIRST}/auth/signed-out`,
+          ]),
+        );
+        expect(
+          (await context.cookies()).some(
+            (c) => c.domain === own() && c.name === "__Host-sk_session",
+          ),
+        ).toBe(false);
+        // The managed login page forgot the member too.
+        expect(await signInAgain(tab, `https://${own()}${page}/`), problems()).toBe("asked");
+        await tab.close();
+      });
+    });
+
     // ---- 6. Change ----------------------------------------------------------
 
     it("changes to the second name and deletes everything of the first", async () => {
@@ -485,6 +1106,17 @@ async function fetchEventually(
       await installCloudDataServer();
       await expectAttached(SECOND);
       await expectGone(FIRST);
+    });
+
+    it("moves the probe app, which follows the default, to its own address under the second name (APP-LIFE-295)", async () => {
+      const { idToken } = await cloudAppTokens(config, admin.email, admin.password);
+      await fetchEventually(
+        `https://${probeApp.appId}.${SECOND}/apps/${probeApp.appId}/own-address-check`,
+        { headers: { cookie: `__Host-sk_token=${idToken}` } },
+        (r) => r.status !== 404 && r.status !== 403,
+        60,
+        EDGE_STEADY,
+      );
     });
 
     // ---- 7. Removal ---------------------------------------------------------
@@ -495,6 +1127,22 @@ async function fetchEventually(
       expect(config.customDomainStatus).toBeUndefined();
       expect(config.publicBaseUrl).toBe(`https://${config.cloudfrontDomain}`);
       await expectKept(SECOND);
+      // The probe app followed the default back to the shared address, so
+      // the cloudfront.net name serves its pages instead of forwarding them.
+      await fetchEventually(
+        `https://${config.cloudfrontDomain}/apps/${probeApp.appId}/`,
+        {
+          redirect: "manual",
+          headers: {
+            "sec-fetch-site": "none",
+            "sec-fetch-mode": "navigate",
+            "sec-fetch-dest": "document",
+          },
+        },
+        (r) => r.status !== 301 && r.status < 500,
+        60,
+        EDGE_STEADY,
+      );
     });
 
     // ---- 8. Teardown with a domain attached ---------------------------------

@@ -19,6 +19,7 @@ import {
   userPool,
   UserInputError,
   UserRefusal,
+  type CloudDatabase,
   type Group,
   type UserPool,
 } from "@starkeep/operator/users";
@@ -31,11 +32,20 @@ export {
   type UserView,
 } from "@starkeep/operator/users";
 
-function userPoolId(): string {
-  const config = readStarkeepConfig() as { userPoolId?: string };
+function cloudConfig(): { poolId: string; database?: CloudDatabase } {
+  const config = readStarkeepConfig() as {
+    userPoolId?: string;
+    auroraEndpoint?: string;
+    stackPrefix?: string;
+  };
   if (!config.userPoolId)
     throw new Error("~/.starkeep/config.json has no userPoolId — complete the cloud setup first");
-  return config.userPoolId;
+  return {
+    poolId: config.userPoolId,
+    ...(config.auroraEndpoint && config.stackPrefix
+      ? { database: { hostname: config.auroraEndpoint, stackPrefix: config.stackPrefix } }
+      : {}),
+  };
 }
 
 /**
@@ -49,7 +59,8 @@ async function acting(
   const admin = await requireAdmin();
   if (admin instanceof Response) return admin;
   try {
-    const pool = userPool(admin, userPoolId());
+    const { poolId, database } = cloudConfig();
+    const pool = userPool(admin, poolId, database);
     const extra = (await act(pool)) ?? {};
     return Response.json({ users: await listUsers(pool), ...extra });
   } catch (err) {

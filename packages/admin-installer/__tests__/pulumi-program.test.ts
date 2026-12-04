@@ -84,8 +84,11 @@ function manifestWithHandlers(handlers: Partial<AppComputeHandler>[]): AppManife
   });
 }
 
-async function run(manifest: AppManifest): Promise<Record<string, unknown>> {
-  const outputs = await buildPulumiProgram(manifest, ctx)();
+async function run(
+  manifest: AppManifest,
+  over: Partial<ComputeContext> = {},
+): Promise<Record<string, unknown>> {
+  const outputs = await buildPulumiProgram(manifest, { ...ctx, ...over })();
   // Force resolution of every output so all resource registrations settle.
   for (const value of Object.values(outputs)) {
     if (pulumi.Output.isInstance(value)) {
@@ -184,6 +187,7 @@ describe("route prefix rewriting", () => {
       "_starkeep",
       "jobs",
       "vault",
+      "browser",
     ]) {
       await expect(
         run(manifestWithHandlers([{ name: "h", routes: [`GET /${reserved}/x`] }])),
@@ -489,5 +493,14 @@ describe("lambda wiring", () => {
     const lg = created.find((r) => r.type === "aws:cloudwatch/logGroup:LogGroup");
     expect(lg!.inputs.name).toBe("/aws/lambda/starkeep-app-photos-api");
     expect(lg!.inputs.retentionInDays).toBe(14);
+  });
+});
+
+describe("the app's own address (STA-95)", () => {
+  it("leaves the edge's store entry to the installer (own-address-sync.ts)", async () => {
+    await run(manifestWithHandlers([{ auth: "jwt" }]));
+    expect(
+      created.filter((r) => r.type === "aws:cloudfront/keyvaluestoreKey:KeyvaluestoreKey"),
+    ).toEqual([]);
   });
 });

@@ -57,10 +57,48 @@ export function buildTempInstallDdlPolicy(stackPrefix: string): string {
 }
 
 /**
+ * The own-address store's entries (STA-95, `own-address-sync.ts`): an app's
+ * install writes the app's entry, an uninstall of its web app deletes it, and
+ * a platform update rewrites every app's entry.
+ * The store's data plane is `cloudfront-keyvaluestore`, a service of its own,
+ * and it offers no condition that holds a write to one key, so the grant names
+ * the deployment's one store. Absent, as for a cloud data server install that
+ * predates the store, the policy grants nothing on it.
+ */
+function ownAddressStoreStatements(sid: string, storeArn: string | undefined): object[] {
+  if (!storeArn) return [];
+  return [
+    {
+      Sid: sid,
+      Effect: "Allow",
+      Action: [
+        "cloudfront-keyvaluestore:DescribeKeyValueStore",
+        "cloudfront-keyvaluestore:GetKey",
+        "cloudfront-keyvaluestore:PutKey",
+        "cloudfront-keyvaluestore:DeleteKey",
+      ],
+      Resource: storeArn,
+    },
+  ];
+}
+
+/**
+ * Temp policy for the install-infra-role that holds only the own-address
+ * store grant, for an address change or a platform update, which write the
+ * store without deploying anything (`own-address-access.ts`).
+ */
+export function buildTempOwnAddressPolicy(storeArn: string): string {
+  return JSON.stringify({
+    Version: "2012-10-17",
+    Statement: ownAddressStoreStatements("TempOwnAddressStore", storeArn),
+  });
+}
+
+/**
  * Temp policy for the install-infra-role, scoped to a single app being
  * installed. Attached to ${stackPrefix}-install-infra-role under policy name
- * temp-install-infra-${appId} and detached after the compute-stack step
- * completes. The install-infra-role itself has zero standing power at steady
+ * temp-install-infra-${appId} and detached as the install's last step, after
+ * the compute stack and the own-address store write. The install-infra-role itself has zero standing power at steady
  * state; this is the ephemeral grant that lets it provision the app's
  * Lambda(s), log group(s), and API Gateway routes.
  *
@@ -73,6 +111,7 @@ export function buildTempInstallInfraPolicy(
   appId: string,
   accountId: string,
   region: string,
+  ownAddressStoreArn?: string,
 ): string {
   const pulumiStateBucket = `${stackPrefix}-pulumi-state-${accountId}-${region}`;
   return JSON.stringify({
@@ -260,6 +299,7 @@ export function buildTempInstallInfraPolicy(
           StringEquals: { "iam:PassedToService": "lambda.amazonaws.com" },
         },
       },
+      ...ownAddressStoreStatements("TempInstallInfraOwnAddress", ownAddressStoreArn),
     ],
   });
 }
@@ -270,6 +310,7 @@ export function buildTempUninstallInfraPolicy(
   appId: string,
   accountId: string,
   region: string,
+  ownAddressStoreArn?: string,
 ): string {
   const pulumiStateBucket = `${stackPrefix}-pulumi-state-${accountId}-${region}`;
   return JSON.stringify({
@@ -403,6 +444,7 @@ export function buildTempUninstallInfraPolicy(
           "arn:aws:apigateway:*::/tags/*",
         ],
       },
+      ...ownAddressStoreStatements("TempUninstallInfraOwnAddress", ownAddressStoreArn),
     ],
   });
 }
@@ -752,8 +794,11 @@ export function buildTempInstallCloudDataServerPolicy(
           //
           // Origin Access Control (S3 origin lockdown).
           "cloudfront:*OriginAccessControl",
-          // Custom cache policy for the shared/* behavior.
-          "cloudfront:*CachePolicy",
+          // The distribution's own policies: the cache policies for shared/*
+          // and /public-shares/*, and the frame header on page behaviors
+          // (ACCESS-247). One pattern for both types keeps the role inside
+          // its inline-policy quota.
+          "cloudfront:*Policy",
           // URL-signing public key + key group.
           "cloudfront:*PublicKey",
           "cloudfront:*KeyGroup",
@@ -762,6 +807,9 @@ export function buildTempInstallCloudDataServerPolicy(
           // require), Update, Publish (the resource sets publish: true),
           // Delete, and Test, which runs a function and changes nothing.
           "cloudfront:*Function",
+          // The own-address store the edge functions read (STA-95): Create,
+          // Describe, Update and Delete.
+          "cloudfront:*KeyValueStore",
         ],
         Resource: "*",
       },
@@ -796,9 +844,12 @@ export function buildTempInstallCloudDataServerPolicy(
  * domain's records. One statement set serves both DNS modes, because the
  * installer learns the mode only after this policy is attached.
  *
- * Record writes are held to the domains' own names: the domain itself, for the
- * alias records, and `_*.<domain>`, the shape of ACM's validation record. Route53
- * compares lowercase names without the trailing dot.
+ * Record writes are held to the domains' own names: the domain itself and its
+ * wildcard name, for the alias records (STA-95), and `_*.<domain>`, the shape
+ * of ACM's validation record. Route53 compares lowercase names without the
+ * trailing dot, with the wildcard's `*` escaped as `\052`. The wildcard entry
+ * lowers the longest domain the role's inline quota allows; see
+ * customDomainPolicyFits.
  */
 function customDomainStatements(
   stackPrefix: string,
@@ -850,8 +901,9 @@ function customDomainStatements(
             Resource: "arn:aws:route53:::hostedzone/*",
             Condition: {
               "ForAllValues:StringLike": {
+                // Route53 normalizes the wildcard name's `*` to `\052`.
                 "route53:ChangeResourceRecordSetsNormalizedRecordNames": customDomains.flatMap(
-                  (d) => [d, `_*.${d}`],
+                  (d) => [d, `\\052.${d}`, `_*.${d}`],
                 ),
               },
             },

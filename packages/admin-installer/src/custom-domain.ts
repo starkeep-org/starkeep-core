@@ -32,7 +32,9 @@ import {
 import type { AwsCredentials } from "./session";
 import type { CloudDataServerCustomDomain } from "./builtin-programs/cloud-data-server-program";
 
-export { customDomainPolicyFits } from "./iam";
+import { customDomainPolicyFits } from "./iam";
+
+export { customDomainPolicyFits };
 
 export type CustomDomainMode = "route53" | "external";
 
@@ -62,6 +64,21 @@ export interface CustomDomainStatus {
   hostedZoneId?: string;
   /** The distribution's own name, which the domain's CNAME points at. */
   aliasTarget: string;
+  /**
+   * Whether the attached certificate names `*.<name>` too, so the
+   * distribution answers on the wildcard name and apps can have their own
+   * addresses (STA-95). Route53 mode always does. In external mode an
+   * earlier certificate names the domain alone and stays attached until its
+   * replacement issues.
+   */
+  wildcard?: boolean;
+  /**
+   * The record at `*.<name>` that the stack did not create, such as
+   * "CNAME *.photos.example.com (other.example.net)", on a Route53 domain that
+   * went live before own addresses. The update then leaves the record alone
+   * and every app on the shared address (CLOUD-SETUP-177).
+   */
+  wildcardRecord?: string;
 }
 
 /**
@@ -132,25 +149,74 @@ export function validateCustomDomain(domain: string): string {
  * `server-13-32-164-46.ord58.r.cloudfront.net` does.
  */
 export async function domainPointsAt(name: string, aliasTarget: string): Promise<boolean> {
+  try {
+    return await checkDomainPointsAt(name, aliasTarget);
+  } catch (err) {
+    if (err instanceof DnsLookupError) return false;
+    throw err;
+  }
+}
+
+/** A DNS lookup that did not answer, as on a timeout or a failing resolver. */
+export class DnsLookupError extends Error {
+  constructor(name: string, cause: unknown) {
+    const code = (cause as { code?: string })?.code;
+    super(`DNS did not answer for ${name}${code ? ` (${code})` : ""}`, { cause });
+    this.name = "DnsLookupError";
+  }
+}
+
+/** A resolver answer that the record does not exist: a definite "no". */
+function isNoRecord(err: unknown): boolean {
+  const code = (err as { code?: string })?.code;
+  return code === "ENOTFOUND" || code === "ENODATA";
+}
+
+/**
+ * {@link domainPointsAt}, but a lookup that did not answer throws
+ * {@link DnsLookupError} rather than answering false. An app's address
+ * must not move on a resolver's timeout (STA-95).
+ */
+export async function checkDomainPointsAt(name: string, aliasTarget: string): Promise<boolean> {
   const target = aliasTarget.toLowerCase().replace(/\.$/, "");
   try {
     const cnames = await dns.resolveCname(name);
     // A CNAME elsewhere, such as to an earlier distribution, is a mistake to
     // report, not a flattened record.
     return cnames.some((c) => c.toLowerCase().replace(/\.$/, "") === target);
-  } catch {
+  } catch (err) {
     // No CNAME: an alias or a flattened record may still answer.
+    if (!isNoRecord(err)) throw new DnsLookupError(name, err);
   }
+  let addresses: string[];
   try {
-    const addresses = await dns.resolve4(name);
-    if (addresses.length === 0) return false;
-    const reverse = await Promise.all(addresses.map((a) => dns.reverse(a)));
-    return reverse.every((names) =>
-      names.some((n) => n.toLowerCase().replace(/\.$/, "").endsWith(".cloudfront.net")),
-    );
-  } catch {
-    return false;
+    addresses = await dns.resolve4(name);
+  } catch (err) {
+    if (isNoRecord(err)) return false;
+    throw new DnsLookupError(name, err);
   }
+  if (addresses.length === 0) return false;
+  const reverse = await Promise.all(
+    addresses.map((a) =>
+      dns.reverse(a).catch((err: unknown) => {
+        // An address with no reverse name is not CloudFront's.
+        if (isNoRecord(err)) return [] as string[];
+        throw new DnsLookupError(a, err);
+      }),
+    ),
+  );
+  return reverse.every((names) =>
+    names.some((n) => n.toLowerCase().replace(/\.$/, "").endsWith(".cloudfront.net")),
+  );
+}
+
+/**
+ * The domain whose one-label subdomains are apps' own addresses, or undefined
+ * while the deployment can serve none: no active custom domain, or a
+ * certificate that does not cover the wildcard name yet (STA-95).
+ */
+export function ownAddressDomain(status: CustomDomainStatus | undefined): string | undefined {
+  return status?.status === "active" && status.wildcard ? status.name : undefined;
 }
 
 /** What one install does with the custom domain, decided before `pulumi up`. */
@@ -204,10 +270,15 @@ export function certificateOnDistribution(
 export function planCustomDomain(opts: {
   name?: string;
   zone: { id: string; name: string } | null;
-  certificate?: { certificateArn: string; issued: boolean; validationRecord?: ValidationRecord };
+  certificate?: ExternalCertificate;
   pointsAtDistribution: boolean;
   /** The certificate on the distribution before this run, from certificateOnDistribution. */
   held?: KeptCertificate;
+  /**
+   * A record someone else made at `*.<name>` on a Route53 domain that was
+   * already active, which keeps the wildcard name out (CLOUD-SETUP-177).
+   */
+  wildcardRecord?: string;
 }): CustomDomainPlan {
   const { name, zone, certificate, held } = opts;
   const keep = (status?: CustomDomainPlan["status"]): CustomDomainPlan => {
@@ -237,6 +308,7 @@ export function planCustomDomain(opts: {
         mode: "external",
         certificateArn: held.certificateArn,
         canonical: false,
+        wildcard: false,
         detached: true,
       },
       canonical: false,
@@ -247,25 +319,56 @@ export function planCustomDomain(opts: {
 
   if (!name) return keep();
   if (zone) {
+    const wildcardRecord = opts.wildcardRecord;
     return {
-      program: { name, mode: "route53", hostedZoneId: zone.id },
+      program: {
+        name,
+        mode: "route53",
+        hostedZoneId: zone.id,
+        ...(wildcardRecord ? { wildcard: false } : {}),
+      },
       canonical: true,
-      status: { name, mode: "route53", status: "active", hostedZoneId: zone.id },
+      status: {
+        name,
+        mode: "route53",
+        status: "active",
+        hostedZoneId: zone.id,
+        wildcard: !wildcardRecord,
+        ...(wildcardRecord ? { wildcardRecord } : {}),
+      },
     };
   }
   if (!certificate) throw new Error(`No certificate for external-mode domain ${name}.`);
+  // The certificate with the wildcard name once ACM issues it, and until then
+  // an issued one without it, so a domain already live stays live while its
+  // replacement validates.
+  const attach = certificate.issued
+    ? { arn: certificate.certificateArn, wildcard: true }
+    : certificate.fallbackArn
+      ? { arn: certificate.fallbackArn, wildcard: false }
+      : undefined;
   const external = {
     name,
     mode: "external" as const,
     validationRecord: certificate.validationRecord,
-    certificateArn: certificate.certificateArn,
+    certificateArn: attach?.arn ?? certificate.certificateArn,
   };
-  if (!certificate.issued) return keep({ ...external, status: "pending-validation" });
+  if (!attach) return keep({ ...external, status: "pending-validation" });
   const canonical = opts.pointsAtDistribution;
   return {
-    program: { name, mode: "external", certificateArn: certificate.certificateArn, canonical },
+    program: {
+      name,
+      mode: "external",
+      certificateArn: attach.arn,
+      canonical,
+      wildcard: attach.wildcard,
+    },
     canonical,
-    status: { ...external, status: canonical ? "active" : "awaiting-dns" },
+    status: {
+      ...external,
+      status: canonical ? "active" : "awaiting-dns",
+      wildcard: attach.wildcard,
+    },
   };
 }
 
@@ -330,6 +433,52 @@ export function pendingAttemptRefusal(attempted: string): string {
 }
 
 /**
+ * Why `domain` cannot be set now, or null: a failed attempt at another domain
+ * still waits for its cleanup, or the next install's grants would not fit.
+ * Admin's save and `starkeep cloud domain set` both ask, so they refuse alike
+ * (CLOUD-SETUP-089, CLOUD-SETUP-116, CLOUD-SETUP-182).
+ *
+ * The next install's grants name this domain, the one the last install acted
+ * on, one an unfinished install attempted, and the one whose certificate the
+ * distribution keeps. IAM caps the role's inline policies together, so a
+ * domain that would overflow the cap fails here rather than at the install's
+ * PutRolePolicy. The refusal names the other domains when they, not this one
+ * alone, push the grants over: the install must still delete their records.
+ * `region` is the deployment's; without a stack prefix the quota goes unchecked.
+ */
+export function customDomainSetRefusal(
+  config: CustomDomainConfigFields & { stackPrefix?: string },
+  domain: string,
+  region: string | undefined,
+): string | null {
+  const attempted = pendingAttemptBlocking(config, domain);
+  if (attempted) return pendingAttemptRefusal(attempted);
+  if (!config.stackPrefix || !region) return null;
+  const fits = (domains: string[]) => customDomainPolicyFits(config.stackPrefix!, region, domains);
+  const others = [
+    ...new Set(
+      [
+        config.customDomainStatus?.name,
+        config.customDomainAttempted,
+        config.customDomainKept?.name,
+      ].filter((d): d is string => !!d && d !== domain),
+    ),
+  ];
+  if (fits([domain, ...others])) return null;
+  if (others.length > 0 && fits([domain])) {
+    return (
+      `${domain} does not fit beside ${others.join(" and ")}: the next install must still ` +
+      `delete ${others.length > 1 ? "their" : "its"} records and certificate, and the ` +
+      "permissions for all of them would not fit IAM's inline-policy quota. Choose a shorter domain."
+    );
+  }
+  return (
+    `${domain} is too long: the install's permissions for it would not fit IAM's ` +
+    "inline-policy quota. Choose a shorter domain."
+  );
+}
+
+/**
  * The config's custom-domain fields after one step of an install:
  *
  * - `starting`, written before the install touches AWS: the domain the run
@@ -384,6 +533,7 @@ export function customDomainInstallInput(config: {
   attemptedCustomDomain?: string;
   heldCertificate?: KeptCertificate;
   activeExternalDomain?: string;
+  activeRoute53Domain?: string;
   cloudfrontDomain?: string;
 } {
   const status = config.customDomainStatus;
@@ -398,11 +548,13 @@ export function customDomainInstallInput(config: {
       status.aliasTarget === config.cloudfrontDomain
         ? status.name
         : undefined,
+    activeRoute53Domain:
+      status?.mode === "route53" && status.status === "active" ? status.name : undefined,
     cloudfrontDomain: config.cloudfrontDomain,
   };
 }
 
-function credentialsOf(creds: AwsCredentials) {
+function credentialsOf(creds: Omit<AwsCredentials, "expiration">) {
   return {
     accessKeyId: creds.accessKeyId,
     secretAccessKey: creds.secretAccessKey,
@@ -507,7 +659,7 @@ export async function findForeignRecords(opts: {
   name: string;
   hostedZoneId: string;
   ownedAliasTargets: readonly string[];
-  creds: AwsCredentials;
+  creds: Omit<AwsCredentials, "expiration">;
 }): Promise<string[]> {
   const route53 = new Route53Client({
     region: "us-east-1",
@@ -515,7 +667,10 @@ export async function findForeignRecords(opts: {
   });
   const owned = new Set(opts.ownedAliasTargets.map(normalizeRecordName));
   const atName: ResourceRecordSet[] = [];
-  let start: { name?: string; type?: string; identifier?: string } = { name: `${opts.name}.` };
+  // Route53 lists a wildcard name in its escaped form.
+  let start: { name?: string; type?: string; identifier?: string } = {
+    name: `${opts.name.replace(/^\*\./, "\\052.")}.`,
+  };
   for (;;) {
     const page = await route53.send(
       new ListResourceRecordSetsCommand({
@@ -579,6 +734,21 @@ export interface TaggedCertificate {
   status: string;
   /** Requested by the installer for an external-DNS domain, not by Pulumi. */
   external: boolean;
+  /** Whether the certificate also names `*.<domain>`. */
+  wildcard: boolean;
+}
+
+/** The external-mode certificate an install attaches, from ensureExternalCertificate. */
+export interface ExternalCertificate {
+  /** The certificate that names the domain and `*.<domain>`. */
+  certificateArn: string;
+  issued: boolean;
+  validationRecord?: ValidationRecord;
+  /**
+   * An issued certificate for the domain alone, from before own addresses,
+   * which stays attached until `certificateArn` issues.
+   */
+  fallbackArn?: string;
 }
 
 /**
@@ -607,11 +777,15 @@ async function findTaggedCertificates(
       );
       const held = new Map((listed.Tags ?? []).map((t) => [t.Key, t.Value]));
       if (Object.entries(tags).every(([k, v]) => held.get(k) === v)) {
+        const domain = summary.DomainName.toLowerCase();
         found.push({
           arn: summary.CertificateArn,
-          domain: summary.DomainName.toLowerCase(),
+          domain,
           status: summary.Status ?? "",
           external: held.get(TAG_MODE) === "external",
+          wildcard: (summary.SubjectAlternativeNameSummaries ?? []).some(
+            (n) => n.toLowerCase() === `*.${domain}`,
+          ),
         });
       }
     }
@@ -660,13 +834,19 @@ const DEAD_STATUSES = new Set<string>([
 ]);
 
 /**
- * Find or request the external-mode certificate for `domain`, and report
- * whether ACM has issued it.
+ * Find or request the external-mode certificate for `domain` and `*.<domain>`,
+ * and report whether ACM has issued it.
  *
  * A certificate that can no longer issue (validation timed out after 72 hours,
  * say) is deleted and requested again, so a rerun recovers by itself. ACM fills
  * in the validation record a few seconds after a request, so the function waits
  * for the record before it returns.
+ *
+ * A certificate issued before own addresses names the domain alone. While the
+ * wildcard certificate waits on validation, the function keeps that one and
+ * returns it as `fallbackArn`, so the install keeps the domain attached. ACM
+ * gives both names the same validation record, which the operator already
+ * added, so the replacement usually issues within minutes.
  */
 export async function ensureExternalCertificate(opts: {
   stackPrefix: string;
@@ -674,10 +854,15 @@ export async function ensureExternalCertificate(opts: {
   /** This install's listing, from listDeploymentCertificates. */
   certificates: readonly TaggedCertificate[];
   creds: AwsCredentials;
-}): Promise<{ certificateArn: string; issued: boolean; validationRecord?: ValidationRecord }> {
+}): Promise<ExternalCertificate> {
   const acm = acmClient(opts.creds);
   const tags = externalTags(opts.stackPrefix);
-  const mine = opts.certificates.filter((c) => c.external && c.domain === opts.domain);
+  const forDomain = opts.certificates.filter((c) => c.external && c.domain === opts.domain);
+  // A live certificate without the wildcard name is never this run's choice.
+  // An issued one stays attached as the fallback, and the run's cleanup
+  // deletes it, or a pending one, once nothing holds it.
+  const mine = forDomain.filter((c) => c.wildcard || DEAD_STATUSES.has(c.status));
+  const fallback = forDomain.find((c) => !c.wildcard && c.status === CertificateStatus.ISSUED);
 
   // An issued certificate first: it is the one most likely attached, and the
   // one this run keeps among duplicates.
@@ -713,6 +898,7 @@ export async function ensureExternalCertificate(opts: {
     const requested = await acm.send(
       new RequestCertificateCommand({
         DomainName: opts.domain,
+        SubjectAlternativeNames: [`*.${opts.domain}`],
         ValidationMethod: "DNS",
         // No IdempotencyToken: a fixed token hands back, for an hour, the
         // certificate the loop above may just have deleted. ACM applies the
@@ -732,7 +918,12 @@ export async function ensureExternalCertificate(opts: {
       return { certificateArn: arn, issued: true, validationRecord: toValidationRecord(record) };
     }
     if (record?.Name && record.Value) {
-      return { certificateArn: arn, issued: false, validationRecord: toValidationRecord(record) };
+      return {
+        certificateArn: arn,
+        issued: false,
+        validationRecord: toValidationRecord(record),
+        ...(fallback ? { fallbackArn: fallback.arn } : {}),
+      };
     }
     if (attempt >= 15) {
       throw new Error(`ACM gave certificate ${arn} no validation record after 30 seconds.`);
@@ -788,4 +979,148 @@ export async function deleteUnusedCertificates(opts: {
       );
     }
   }
+}
+
+/** A refusal from IAM, as when the admin's role predates a grant. */
+export function isAccessDenied(err: unknown): boolean {
+  const e = err as { name?: string; Code?: string; $metadata?: { httpStatusCode?: number } };
+  return (
+    e?.name === "AccessDenied" ||
+    e?.name === "AccessDeniedException" ||
+    e?.Code === "AccessDenied" ||
+    e?.$metadata?.httpStatusCode === 403
+  );
+}
+
+/**
+ * The records at the domain and its wildcard name that would stop the setup
+ * of a Route53 domain, as text naming each one; or null when the admin's role
+ * cannot read the zone's records, as before the bootstrap update that grants
+ * it. An alias to `cloudfrontDomain`, this deployment's own distribution,
+ * belongs to the stack. Admin's Set up and `starkeep cloud domain set` ask
+ * before they save, so a record never costs a failed install
+ * (CLOUD-SETUP-186); the install's own preflight still refuses it
+ * (CLOUD-SETUP-096).
+ */
+export async function setUpBlockers(opts: {
+  domain: string;
+  hostedZoneId: string;
+  cloudfrontDomain?: string;
+  creds: AwsCredentials;
+}): Promise<string[] | null> {
+  const owned = opts.cloudfrontDomain ? [opts.cloudfrontDomain] : [];
+  try {
+    const found: string[] = [];
+    for (const name of [opts.domain, `*.${opts.domain}`]) {
+      found.push(
+        ...(await findForeignRecords({
+          name,
+          hostedZoneId: opts.hostedZoneId,
+          ownedAliasTargets: owned,
+          creds: opts.creds,
+        })),
+      );
+    }
+    return found;
+  } catch (err) {
+    if (isAccessDenied(err)) return null;
+    throw err;
+  }
+}
+
+/** The refusal for records that stop a setup; see setUpBlockers. */
+export function setUpBlockersRefusal(domain: string, records: readonly string[]): string {
+  return (
+    `Route53 already has ${records.join(" and ")}, which the cloud did not create. ` +
+    `Remove ${records.length > 1 ? "them" : "it"}, then set up ${domain}.`
+  );
+}
+
+/** What "Check now" and `starkeep cloud domain` find about the domain the last install acted on. */
+export interface CustomDomainCheck {
+  /** ACM's status for an external-DNS domain's certificate, e.g. ISSUED. */
+  certificateStatus?: string;
+  /** Whether public DNS sends the domain to the distribution. */
+  pointsAtDistribution: boolean;
+  /**
+   * Whether public DNS sends the wildcard name to the distribution, which
+   * apps' own addresses need (CLOUD-SETUP-176).
+   */
+  wildcardPointsAtDistribution: boolean;
+  /**
+   * For an external domain that went live before own addresses, the status of
+   * the certificate that adds the wildcard name, which the last install left
+   * unattached (CLOUD-SETUP-178). Absent when no such certificate is found.
+   */
+  wildcardCertificateStatus?: string;
+  /**
+   * For a Route53 domain whose wildcard name someone else's record held at
+   * the last install (CLOUD-SETUP-177): the record now, null once it is
+   * gone, or absent when the admin's role cannot read the zone's records.
+   */
+  wildcardRecordNow?: string | null;
+}
+
+/** A name under the domain that no app owns, which only a wildcard record answers. */
+const WILDCARD_PROBE_LABEL = "starkeep-wildcard-check";
+
+/** The order in which a certificate's status best describes the domain's prospects. */
+const STATUS_RANK = ["ISSUED", "PENDING_VALIDATION"];
+
+/**
+ * Check the domain the last install acted on, as the signed-in admin: the
+ * external certificate's state in ACM, whether public DNS sends the domain
+ * and its wildcard name to the distribution, and what still keeps apps off
+ * their own addresses. Throws when ACM cannot be read.
+ */
+export async function checkCustomDomain(
+  status: CustomDomainStatus,
+  creds: AwsCredentials,
+): Promise<CustomDomainCheck> {
+  const [pointsAtDistribution, wildcardPointsAtDistribution] = await Promise.all([
+    domainPointsAt(status.name, status.aliasTarget),
+    domainPointsAt(`${WILDCARD_PROBE_LABEL}.${status.name}`, status.aliasTarget),
+  ]);
+  const result: CustomDomainCheck = { pointsAtDistribution, wildcardPointsAtDistribution };
+  const acm = acmClient(creds);
+  if (status.certificateArn) {
+    const described = await acm.send(
+      new DescribeCertificateCommand({ CertificateArn: status.certificateArn }),
+    );
+    result.certificateStatus = described.Certificate?.Status;
+  }
+  if (status.mode === "external" && status.status !== "pending-validation" && !status.wildcard) {
+    // The install looks the replacement up by this deployment's tags, which
+    // the admin's role cannot read. A certificate for the domain that names
+    // the wildcard name too is the replacement, or one just like it.
+    const found: string[] = [];
+    for await (const page of paginateListCertificates(
+      { client: acm },
+      { CertificateStatuses: Object.values(CertificateStatus) },
+    )) {
+      for (const c of page.CertificateSummaryList ?? []) {
+        if (c.DomainName?.toLowerCase() !== status.name || !c.Status) continue;
+        const names = (c.SubjectAlternativeNameSummaries ?? []).map((n) => n.toLowerCase());
+        if (names.includes(`*.${status.name}`)) found.push(c.Status);
+      }
+    }
+    const best = [...found].sort(
+      (a, b) => (STATUS_RANK.indexOf(a) + 1 || 99) - (STATUS_RANK.indexOf(b) + 1 || 99),
+    )[0];
+    if (best) result.wildcardCertificateStatus = best;
+  }
+  if (status.mode === "route53" && status.wildcardRecord && status.hostedZoneId) {
+    try {
+      const foreign = await findForeignRecords({
+        name: `*.${status.name}`,
+        hostedZoneId: status.hostedZoneId,
+        ownedAliasTargets: [status.aliasTarget],
+        creds,
+      });
+      result.wildcardRecordNow = foreign.length > 0 ? foreign.join(" and ") : null;
+    } catch (err) {
+      if (!isAccessDenied(err)) throw err;
+    }
+  }
+  return result;
 }

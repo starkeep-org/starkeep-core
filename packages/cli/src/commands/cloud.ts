@@ -43,6 +43,7 @@ import {
   type CloudReadOptions,
 } from "../cloud";
 import { flag, stringFlag, type Command } from "../command";
+import { domainStatusLine } from "./domain-state";
 import { CliError, usageError } from "../errors";
 import type { Io } from "../io";
 
@@ -390,7 +391,8 @@ function appLine(app: CloudApp): string {
       : []),
     ...(behind ? ["behind the folder"] : []),
   ];
-  return `${commit}${notes.length > 0 ? `; ${notes.join(", ")}` : ", current"}`;
+  const address = app.ownAddress ? `; on its own address, ${app.ownAddress}` : "";
+  return `${commit}${notes.length > 0 ? `; ${notes.join(", ")}` : ", current"}${address}`;
 }
 
 export interface CloudState {
@@ -424,7 +426,8 @@ export const cloudStatusCommand: Command = {
   details:
     "Shows the bootstrap stack against this checkout's template (with this terminal's AWS\n" +
     "credentials, when it has them for the account), the commit the cloud data server and each\n" +
-    "cloud app were deployed from, and whether a redeploy would add or remove commits.",
+    "cloud app were deployed from, whether a redeploy would add or remove commits, the custom\n" +
+    "domain and the step it awaits, and each app's own address when it has one.",
   async run(io) {
     if (!cloudInstalled()) {
       throw new CliError("This computer has no cloud. Run `starkeep setup --cloud` first.");
@@ -445,12 +448,14 @@ export const cloudStatusCommand: Command = {
           bootstrap,
           cloudDataServer: { ...cloud.platform, line: platformLine(cloud.platform) },
           drive: cloud.drive,
+          customDomain: domainStatusLine(),
           apps: apps.map((a) => ({
             appId: a.appId,
             sourceCommit: a.sourceCommit,
             sourceDirty: a.sourceDirty,
             behind: a.behind,
             codeBehind: a.codeBehind,
+            ownAddress: a.ownAddress,
             line: appLine(a),
           })),
         },
@@ -462,6 +467,7 @@ export const cloudStatusCommand: Command = {
     io.print(
       `DRIVE              ${cloud.drive === null ? "not installed" : cloud.drive ? "current" : "behind this checkout"}`,
     );
+    io.print(`CUSTOM DOMAIN      ${domainStatusLine()}`);
     if (apps.length > 0) {
       io.print();
       io.print("APPS");

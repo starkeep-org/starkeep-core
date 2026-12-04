@@ -11,20 +11,25 @@
  *          install acts on it.
  * - POST /check — no body; the signed-in admin's session. Reads whether ACM
  *          has issued an external-DNS domain's certificate, as admin-app, and
- *          whether the domain resolves to the distribution yet.
+ *          whether the domain and its wildcard name resolve to the
+ *          distribution yet (`checkCustomDomain`).
  * - POST /zone — `{ domain }`. Checks the domain as PUT does, then
  *          finds the Route53 zone in this account the install would write to,
  *          as admin-app, so "Set up" can show the records before it saves.
+ *          Refuses a record in that zone the cloud did not create.
+ *
+ * `starkeep cloud domain` calls the same functions, so the terminal and the
+ * section answer alike.
  */
 
-import { ACMClient, DescribeCertificateCommand } from "@aws-sdk/client-acm";
 import {
-  customDomainPolicyFits,
-  domainPointsAt,
+  checkCustomDomain,
+  customDomainSetRefusal,
   findHostedZone,
-  pendingAttemptBlocking,
-  pendingAttemptRefusal,
+  setUpBlockers,
+  setUpBlockersRefusal,
   validateCustomDomain,
+  type CustomDomainCheck,
   type CustomDomainConfigFields,
 } from "@starkeep/admin-installer/custom-domain";
 import { regionFromUserPoolId } from "../lib/cloud-config";
@@ -32,6 +37,8 @@ import { readStarkeepConfig } from "@starkeep/operator/config";
 import { crossSiteRefusal, fromOwnPage } from "../lib/same-origin";
 import { requireAdmin } from "../lib/admin-auth";
 import * as config from "./config";
+
+export type { CustomDomainCheck };
 
 export async function PUT(req: Request): Promise<Response> {
   if (!fromOwnPage(req)) return crossSiteRefusal();
@@ -67,52 +74,20 @@ export async function PUT(req: Request): Promise<Response> {
   );
 }
 
-type DomainConfig = CustomDomainConfigFields & { stackPrefix?: string; userPoolId?: string };
+type DomainConfig = CustomDomainConfigFields & {
+  stackPrefix?: string;
+  userPoolId?: string;
+  cloudfrontDomain?: string;
+};
 
 /**
- * Why `domain` cannot be set now, or null: a failed attempt at another domain
- * still waits for its cleanup, or the next install's grants would not fit.
+ * Why `domain` cannot be set now, or null. `starkeep cloud domain set` asks
+ * the same function, so both refuse alike.
  */
 function setRefusal(domain: string): string | null {
   const config = readStarkeepConfig() as DomainConfig;
-  const attempted = pendingAttemptBlocking(config, domain);
-  if (attempted) return pendingAttemptRefusal(attempted);
-  return quotaRefusal(config, domain);
-}
-
-/**
- * The next install's grants name this domain, the one the last install acted
- * on, one an unfinished install attempted, and the one whose certificate the
- * distribution keeps. IAM caps the role's inline policies together, so a
- * domain that would overflow the cap fails here rather than at the install's
- * PutRolePolicy. The refusal names the other domains when they, not this one
- * alone, push the grants over: the install must still delete their records.
- */
-function quotaRefusal(config: DomainConfig, domain: string): string | null {
-  if (!config.stackPrefix || !config.userPoolId) return null;
-  const region = regionFromUserPoolId(config.userPoolId);
-  const fits = (domains: string[]) => customDomainPolicyFits(config.stackPrefix!, region, domains);
-  const others = [
-    ...new Set(
-      [
-        config.customDomainStatus?.name,
-        config.customDomainAttempted,
-        config.customDomainKept?.name,
-      ].filter((d): d is string => !!d && d !== domain),
-    ),
-  ];
-  if (fits([domain, ...others])) return null;
-  if (others.length > 0 && fits([domain])) {
-    return (
-      `${domain} does not fit beside ${others.join(" and ")}: the next install must still ` +
-      `delete ${others.length > 1 ? "their" : "its"} records and certificate, and the ` +
-      "permissions for all of them would not fit IAM's inline-policy quota. Choose a shorter domain."
-    );
-  }
-  return (
-    `${domain} is too long: the install's permissions for it would not fit IAM's ` +
-    "inline-policy quota. Choose a shorter domain."
-  );
+  const region = config.userPoolId ? regionFromUserPoolId(config.userPoolId) : undefined;
+  return customDomainSetRefusal(config, domain, region);
 }
 
 /** The request's JSON body, or null when it is missing or malformed. */
@@ -154,6 +129,20 @@ export async function ZONE(req: Request): Promise<Response> {
   if (refusal) return Response.json({ error: refusal }, { status: 400 });
   try {
     const zone = await findHostedZone(domain, admin.credentials);
+    if (zone) {
+      // A record the cloud did not create stops the setup before anything is
+      // saved (CLOUD-SETUP-186). A role from before the read grant skips the
+      // check, and the install's preflight still refuses the record.
+      const blockers = await setUpBlockers({
+        domain,
+        hostedZoneId: zone.id,
+        cloudfrontDomain: (readStarkeepConfig() as DomainConfig).cloudfrontDomain,
+        creds: admin.credentials,
+      });
+      if (blockers && blockers.length > 0) {
+        return Response.json({ error: setUpBlockersRefusal(domain, blockers) }, { status: 400 });
+      }
+    }
     return Response.json({ domain, zone: zone?.name ?? null } satisfies CustomDomainZone);
   } catch (err) {
     return Response.json(
@@ -165,18 +154,10 @@ export async function ZONE(req: Request): Promise<Response> {
   }
 }
 
-export interface CustomDomainCheck {
-  /** ACM's status for an external-DNS domain's certificate, e.g. ISSUED. */
-  certificateStatus?: string;
-  /** Whether public DNS sends the domain to the distribution. */
-  pointsAtDistribution: boolean;
-}
-
 export async function CHECK(req: Request): Promise<Response> {
   if (!fromOwnPage(req)) return crossSiteRefusal();
   const admin = await requireAdmin();
   if (admin instanceof Response) return admin;
-  const credentials = admin.stsCredentials;
   const status = (readStarkeepConfig() as CustomDomainConfigFields).customDomainStatus;
   if (!status) {
     return Response.json(
@@ -184,31 +165,12 @@ export async function CHECK(req: Request): Promise<Response> {
       { status: 400 },
     );
   }
-
-  const result: CustomDomainCheck = {
-    pointsAtDistribution: await domainPointsAt(status.name, status.aliasTarget),
-  };
-  if (status.certificateArn) {
-    // CloudFront takes certificates only from us-east-1.
-    const acm = new ACMClient({
-      region: "us-east-1",
-      credentials: {
-        accessKeyId: credentials.accessKeyId,
-        secretAccessKey: credentials.secretAccessKey,
-        sessionToken: credentials.sessionToken,
-      },
-    });
-    try {
-      const described = await acm.send(
-        new DescribeCertificateCommand({ CertificateArn: status.certificateArn }),
-      );
-      result.certificateStatus = described.Certificate?.Status;
-    } catch (err) {
-      return Response.json(
-        { error: `Could not read the certificate: ${err instanceof Error ? err.message : err}` },
-        { status: 502 },
-      );
-    }
+  try {
+    return Response.json(await checkCustomDomain(status, admin.credentials));
+  } catch (err) {
+    return Response.json(
+      { error: `Could not read the certificate: ${err instanceof Error ? err.message : err}` },
+      { status: 502 },
+    );
   }
-  return Response.json(result);
 }

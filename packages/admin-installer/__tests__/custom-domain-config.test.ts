@@ -95,7 +95,7 @@ describe("a config holding only an attempted domain", () => {
       records?.Condition?.["ForAllValues:StringLike"]?.[
         "route53:ChangeResourceRecordSetsNormalizedRecordNames"
       ],
-    ).toEqual(["failed.example.com", "_*.failed.example.com"]);
+    ).toEqual(["failed.example.com", "\\052.failed.example.com", "_*.failed.example.com"]);
   });
 });
 
@@ -205,8 +205,28 @@ describe("customDomainInstallInput", () => {
       previousCustomDomain: "old.example.com",
       attemptedCustomDomain: "failed.example.com",
       heldCertificate: { name: "old.example.com", mode: "route53", hostedZoneId: undefined },
+      activeRoute53Domain: "old.example.com",
       cloudfrontDomain: "d1.cloudfront.net",
     });
+  });
+
+  it("names an active Route53 domain, whose update keeps someone else's wildcard record (CLOUD-SETUP-177)", () => {
+    expect(customDomainInstallInput({ customDomainStatus: STATUS }).activeRoute53Domain).toBe(
+      "old.example.com",
+    );
+    // A domain that never went live is a setup, which refuses such a record
+    // (CLOUD-SETUP-096).
+    expect(customDomainInstallInput({}).activeRoute53Domain).toBeUndefined();
+    expect(
+      customDomainInstallInput({
+        customDomainStatus: {
+          name: "photos.example.com",
+          mode: "external",
+          status: "active",
+          aliasTarget: "d1.cloudfront.net",
+        },
+      }).activeRoute53Domain,
+    ).toBeUndefined();
   });
 
   it("names an active external domain only while the distribution is the one it points at", () => {

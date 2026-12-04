@@ -96,13 +96,21 @@ export function adminAppPolicyStatements(stackPrefix: string): IamStatement[] {
       Condition: { StringEquals: { "aws:RequestedRegion": "us-east-1" } },
     },
     {
-      // Admin-web's "Set up" on a custom domain: finds whether the domain's
-      // zone lives in this account, as the install will, so the operator sees
-      // the records the install adds before approving them. Zone metadata
-      // only; no record reads or writes.
+      // A custom domain's "Set up", in Admin and `starkeep cloud domain set`:
+      // finds whether the domain's zone lives in this account, as the install
+      // will, so the operator sees the records the install adds before
+      // approving them. Reads the zone's records too, so a record the cloud
+      // did not create stops the setup before anything is saved
+      // (CLOUD-SETUP-186), and an app's own address that a record at
+      // <appId>.<domain> would hide is refused (APP-LIFE-300). Reads only; no
+      // record writes.
       Sid: "AdminAppReadHostedZones",
       Effect: "Allow",
-      Action: ["route53:ListHostedZones", "route53:GetHostedZone"],
+      Action: [
+        "route53:ListHostedZones",
+        "route53:GetHostedZone",
+        "route53:ListResourceRecordSets",
+      ],
       Resource: "*",
     },
     {

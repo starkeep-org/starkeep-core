@@ -10,7 +10,11 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { mockClient } from "aws-sdk-client-mock";
-import { ACMClient, DescribeCertificateCommand } from "@aws-sdk/client-acm";
+import {
+  ACMClient,
+  DescribeCertificateCommand,
+  ListCertificatesCommand,
+} from "@aws-sdk/client-acm";
 import { MAX_STACK_PREFIX_LENGTH } from "@starkeep/aws-bootstrap";
 import { jsonRequest, makeDataDir, writeAdminConfig } from "./helpers";
 import { signInFake, signOutFake } from "./fake-admin-session";
@@ -25,10 +29,17 @@ const dnsMock = {
 };
 vi.mock("node:dns", () => ({ promises: dnsMock }));
 
+/** A DNS error shaped like Node's: the `code` names the answer, as in `queryCname ENODATA`. */
+function dnsError(code: "ENODATA" | "ENOTFOUND"): NodeJS.ErrnoException {
+  return Object.assign(new Error(`query ${code}`), { code });
+}
+
 const findHostedZone = vi.fn();
+const setUpBlockers = vi.fn();
 vi.mock("@starkeep/admin-installer/custom-domain", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@starkeep/admin-installer/custom-domain")>()),
   findHostedZone,
+  setUpBlockers,
 }));
 
 const acm = mockClient(ACMClient);
@@ -44,7 +55,10 @@ beforeAll(async () => {
 
 beforeEach(() => {
   acm.reset();
+  acm.on(ListCertificatesCommand).resolves({ CertificateSummaryList: [] });
   findHostedZone.mockReset();
+  setUpBlockers.mockReset();
+  setUpBlockers.mockResolvedValue([]);
   dnsMock.resolveCname.mockReset();
   dnsMock.resolve4.mockReset();
   dnsMock.reverse.mockReset();
@@ -75,8 +89,9 @@ describe("PUT", () => {
   it("refuses a domain whose grants would overflow the role's policy quota", async () => {
     // A change of domain names both, and two names this long cannot fit
     // beside the longest stack prefix, which the policies name throughout.
+    // 220 characters: one fits, beside the wildcard name's grant (STA-95).
     const long = (c: string) =>
-      `${c.repeat(63)}.${c.repeat(63)}.${c.repeat(63)}.${c.repeat(57)}.com`;
+      `${c.repeat(63)}.${c.repeat(63)}.${c.repeat(63)}.${c.repeat(24)}.com`;
     writeAdminConfig(dataDir, {
       stackPrefix: "x".repeat(MAX_STACK_PREFIX_LENGTH),
       userPoolId: "us-east-2_x",
@@ -179,12 +194,16 @@ describe("POST /check", () => {
   it("reads the certificate's status in us-east-1 with the operator's credentials", async () => {
     writeAdminConfig(dataDir, { stackPrefix: "sk", customDomainStatus: status });
     acm.on(DescribeCertificateCommand).resolves({ Certificate: { Status: "ISSUED" } });
-    dnsMock.resolveCname.mockRejectedValue(new Error("ENODATA"));
-    dnsMock.resolve4.mockRejectedValue(new Error("ENOTFOUND"));
+    dnsMock.resolveCname.mockRejectedValue(dnsError("ENODATA"));
+    dnsMock.resolve4.mockRejectedValue(dnsError("ENOTFOUND"));
 
     const res = await route.CHECK(jsonRequest("/api/custom-domain/check", {}));
 
-    expect(await res.json()).toEqual({ certificateStatus: "ISSUED", pointsAtDistribution: false });
+    expect(await res.json()).toEqual({
+      certificateStatus: "ISSUED",
+      pointsAtDistribution: false,
+      wildcardPointsAtDistribution: false,
+    });
     const call = acm.commandCalls(DescribeCertificateCommand)[0]!;
     expect(call.args[0].input).toEqual({ CertificateArn: status.certificateArn });
     expect(await call.thisValue.config.region()).toBe("us-east-1");
@@ -204,13 +223,30 @@ describe("POST /check", () => {
     );
   });
 
+  it("checks the wildcard name through a name under the domain that no app owns", async () => {
+    writeAdminConfig(dataDir, {
+      stackPrefix: "sk",
+      customDomainStatus: { ...status, status: "active" },
+    });
+    acm.on(DescribeCertificateCommand).resolves({ Certificate: { Status: "ISSUED" } });
+    dnsMock.resolveCname.mockImplementation(async (name: string) =>
+      name === "starkeep-wildcard-check.photos.example.com" ? ["d1.cloudfront.net."] : [],
+    );
+
+    const res = await route.CHECK(jsonRequest("/api/custom-domain/check", {}));
+    expect(await res.json()).toMatchObject({
+      pointsAtDistribution: false,
+      wildcardPointsAtDistribution: true,
+    });
+  });
+
   it("accepts a flattened record whose addresses are CloudFront edges", async () => {
     writeAdminConfig(dataDir, {
       stackPrefix: "sk",
       customDomainStatus: { ...status, status: "active" },
     });
     acm.on(DescribeCertificateCommand).resolves({ Certificate: { Status: "ISSUED" } });
-    dnsMock.resolveCname.mockRejectedValue(new Error("ENODATA"));
+    dnsMock.resolveCname.mockRejectedValue(dnsError("ENODATA"));
     dnsMock.resolve4.mockResolvedValue(["13.32.164.46"]);
     dnsMock.reverse.mockResolvedValue(["server-13-32-164-46.ord58.r.cloudfront.net."]);
 
@@ -218,6 +254,38 @@ describe("POST /check", () => {
     expect(((await res.json()) as { pointsAtDistribution: boolean }).pointsAtDistribution).toBe(
       true,
     );
+  });
+
+  it("reads the state of the certificate that adds the wildcard name to a domain from before own addresses (CLOUD-SETUP-178)", async () => {
+    writeAdminConfig(dataDir, {
+      stackPrefix: "sk",
+      customDomainStatus: { ...status, status: "active", wildcard: false },
+    });
+    acm.on(DescribeCertificateCommand).resolves({ Certificate: { Status: "ISSUED" } });
+    acm.on(ListCertificatesCommand).resolves({
+      CertificateSummaryList: [
+        { CertificateArn: "old", DomainName: "photos.example.com", Status: "ISSUED" },
+        {
+          CertificateArn: "new",
+          DomainName: "photos.example.com",
+          Status: "PENDING_VALIDATION",
+          SubjectAlternativeNameSummaries: ["photos.example.com", "*.photos.example.com"],
+        },
+        {
+          CertificateArn: "other",
+          DomainName: "pics.example.com",
+          Status: "ISSUED",
+          SubjectAlternativeNameSummaries: ["pics.example.com", "*.pics.example.com"],
+        },
+      ],
+    });
+    dnsMock.resolveCname.mockResolvedValue(["d1.cloudfront.net."]);
+
+    const res = await route.CHECK(jsonRequest("/api/custom-domain/check", {}));
+    expect(await res.json()).toMatchObject({
+      certificateStatus: "ISSUED",
+      wildcardCertificateStatus: "PENDING_VALIDATION",
+    });
   });
 
   it("refuses another site's page", async () => {
@@ -244,6 +312,39 @@ describe("POST /zone", () => {
       "photos.example.com",
       expect.objectContaining({ accessKeyId: "AKIAFAKEADMIN", sessionToken: "fake-session-token" }),
     );
+  });
+
+  it("refuses a record in the zone that the cloud did not create, before anything is saved (CLOUD-SETUP-186)", async () => {
+    writeAdminConfig(dataDir, {
+      stackPrefix: "sk",
+      userPoolId: "us-east-2_x",
+      cloudfrontDomain: "d1.cloudfront.net",
+    });
+    findHostedZone.mockResolvedValue({ id: "Z1", name: "example.com" });
+    setUpBlockers.mockResolvedValue(["CNAME *.photos.example.com (other.example.net)"]);
+    const res = await zone("photos.example.com");
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe(
+      "Route53 already has CNAME *.photos.example.com (other.example.net), which the cloud " +
+        "did not create. Remove it, then set up photos.example.com.",
+    );
+    expect(setUpBlockers).toHaveBeenCalledWith(
+      expect.objectContaining({
+        domain: "photos.example.com",
+        hostedZoneId: "Z1",
+        cloudfrontDomain: "d1.cloudfront.net",
+      }),
+    );
+    expect(onDisk().customDomain).toBeUndefined();
+  });
+
+  it("names the zone when the admin's role cannot read its records yet", async () => {
+    findHostedZone.mockResolvedValue({ id: "Z1", name: "example.com" });
+    setUpBlockers.mockResolvedValue(null);
+    expect(await (await zone("photos.example.com")).json()).toEqual({
+      domain: "photos.example.com",
+      zone: "example.com",
+    });
   });
 
   it("reports no zone for a domain hosted elsewhere", async () => {

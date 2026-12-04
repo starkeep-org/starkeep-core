@@ -163,6 +163,8 @@ describe("Route53 mode", () => {
     expect(cert!.inputs).toMatchObject({
       domainName: "aaron.starkeep.app",
       validationMethod: "DNS",
+      // The wildcard name, which apps' own addresses need (CLOUD-SETUP-175).
+      subjectAlternativeNames: ["*.aaron.starkeep.app"],
     });
     expect(cert!.inputs.tags).toMatchObject({ "starkeep:stackPrefix": "starkeep" });
   });
@@ -187,7 +189,7 @@ describe("Route53 mode", () => {
 
   it("attaches the validated certificate, so the distribution waits for issuance", () => {
     expect(ofType(r, "acm/certificateValidation:CertificateValidation")).toHaveLength(1);
-    expect(r.distribution.inputs.aliases).toEqual(["aaron.starkeep.app"]);
+    expect(r.distribution.inputs.aliases).toEqual(["aaron.starkeep.app", "*.aaron.starkeep.app"]);
     expect(r.distribution.inputs.viewerCertificate).toMatchObject({
       sslSupportMethod: "sni-only",
       minimumProtocolVersion: "TLSv1.2_2021",
@@ -200,16 +202,29 @@ describe("Route53 mode", () => {
     ).toMatch(/#validated$/);
   });
 
-  it("points one A alias record at the distribution, and writes no AAAA", () => {
+  it("points A alias records for the domain and its wildcard name at the distribution, and writes no AAAA", () => {
     // The distribution has IPv6 off; an AAAA alias would answer with
     // addresses that serve nothing.
     const aliases = ofType(r, "route53/record:Record").filter((x) => x.inputs.aliases);
-    expect(aliases.map((a) => a.inputs.type)).toEqual(["A"]);
-    expect(aliases[0]!.inputs).toMatchObject({ zoneId: "ZONE1", name: "aaron.starkeep.app" });
-    expect(aliases[0]!.inputs.allowOverwrite).toBeUndefined();
-    expect(aliases[0]!.inputs.aliases).toEqual([
-      { name: "d1.cloudfront.net", zoneId: "Z2FDTNDATAQYW2", evaluateTargetHealth: false },
+    expect(aliases.map((a) => [a.inputs.type, a.inputs.name])).toEqual([
+      ["A", "aaron.starkeep.app"],
+      ["A", "*.aaron.starkeep.app"],
     ]);
+    for (const alias of aliases) {
+      expect(alias.inputs).toMatchObject({ zoneId: "ZONE1" });
+      expect(alias.inputs.allowOverwrite).toBeUndefined();
+      expect(alias.inputs.aliases).toEqual([
+        { name: "d1.cloudfront.net", zoneId: "Z2FDTNDATAQYW2", evaluateTargetHealth: false },
+      ]);
+    }
+  });
+
+  it("tells the edge functions which domain's subdomains are own addresses", () => {
+    expect(r.outputs.ownAddressDomain).toBe("aaron.starkeep.app");
+    const router = r.created.find((c) => c.name === "signed-out-redirect")!;
+    expect(String(router.inputs.code)).toContain('var DOMAIN = "aaron.starkeep.app";');
+    const shared = r.created.find((c) => c.name === "shared-file-path")!;
+    expect(String(shared.inputs.code)).toContain('var DOMAIN = "aaron.starkeep.app";');
   });
 
   it("makes the custom domain canonical and keeps exporting the cloudfront.net name", () => {
@@ -228,6 +243,7 @@ describe("external mode", () => {
       mode: "external",
       certificateArn: arn,
       canonical: true,
+      wildcard: true,
     });
   });
 
@@ -236,7 +252,7 @@ describe("external mode", () => {
     expect(ofType(r, "acm/certificateValidation:CertificateValidation")).toHaveLength(0);
     expect(ofType(r, "route53/record:Record")).toHaveLength(0);
     expect(r.outputs.customDomainCertificateArn).toBeUndefined();
-    expect(r.distribution.inputs.aliases).toEqual(["photos.example.com"]);
+    expect(r.distribution.inputs.aliases).toEqual(["photos.example.com", "*.photos.example.com"]);
     expect(r.distribution.inputs.viewerCertificate).toMatchObject({ acmCertificateArn: arn });
   });
 
@@ -256,11 +272,12 @@ describe("external mode before DNS points at the distribution", () => {
       mode: "external",
       certificateArn: arn,
       canonical: false,
+      wildcard: true,
     });
   });
 
   it("still attaches the alias and the certificate", () => {
-    expect(r.distribution.inputs.aliases).toEqual(["photos.example.com"]);
+    expect(r.distribution.inputs.aliases).toEqual(["photos.example.com", "*.photos.example.com"]);
     expect(r.distribution.inputs.viewerCertificate).toMatchObject({ acmCertificateArn: arn });
   });
 
@@ -289,6 +306,7 @@ describe("a kept certificate after a removal", () => {
       mode: "external",
       certificateArn: "arn:aws:acm:us-east-1:111122223333:certificate/external",
       canonical: false,
+      wildcard: false,
       detached: true,
     });
   });
@@ -319,6 +337,57 @@ describe("a kept certificate after a removal", () => {
       expect(ofType(r, "route53/record:Record").filter((x) => x.inputs.aliases)).toEqual([]);
       expect(r.outputs.publicBaseUrl).toBe("https://d1.cloudfront.net");
       expect(r.outputs.cloudfrontSigningDomain).toBe("d1.cloudfront.net");
+      expect(r.outputs.ownAddressDomain).toBe("");
     }
+  });
+});
+
+describe("external mode on a certificate that predates own addresses", () => {
+  let r: Run;
+  beforeAll(async () => {
+    r = await run({
+      name: "photos.example.com",
+      mode: "external",
+      certificateArn: "arn:aws:acm:us-east-1:111122223333:certificate/old",
+      canonical: true,
+      wildcard: false,
+    });
+  });
+
+  it("keeps the domain but adds no wildcard alias, which the certificate cannot serve", () => {
+    expect(r.distribution.inputs.aliases).toEqual(["photos.example.com"]);
+  });
+
+  it("gives the edge no own-address domain, so every app stays on the shared address", () => {
+    expect(r.outputs.ownAddressDomain).toBe("");
+    const router = r.created.find((c) => c.name === "signed-out-redirect")!;
+    expect(String(router.inputs.code)).toContain('var DOMAIN = "";');
+  });
+});
+
+describe("Route53 mode while someone else's record holds the wildcard name (CLOUD-SETUP-177)", () => {
+  let r: Run;
+  beforeAll(async () => {
+    r = await run({
+      name: "aaron.starkeep.app",
+      mode: "route53",
+      hostedZoneId: "ZONE1",
+      wildcard: false,
+    });
+  });
+
+  it("keeps the domain live with its own A alias, and claims no wildcard alias", () => {
+    expect(r.distribution.inputs.aliases).toEqual(["aaron.starkeep.app"]);
+    const aliases = ofType(r, "route53/record:Record").filter((x) => x.inputs.aliases);
+    expect(aliases.map((a) => [a.inputs.type, a.inputs.name])).toEqual([
+      ["A", "aaron.starkeep.app"],
+    ]);
+    expect(r.outputs.publicBaseUrl).toBe("https://aaron.starkeep.app");
+  });
+
+  it("gives the edge no own-address domain, so every app stays on the shared address", () => {
+    expect(r.outputs.ownAddressDomain).toBe("");
+    const router = r.created.find((c) => c.name === "signed-out-redirect")!;
+    expect(String(router.inputs.code)).toContain('var DOMAIN = "";');
   });
 });

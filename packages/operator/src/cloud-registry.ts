@@ -8,62 +8,23 @@
  * rather than through admin-installer's registry, because that one pulls in
  * Pulumi, which admin-web's dev server cannot hold.
  */
-import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import { sourceFingerprint } from "@starkeep/admin-installer/app-discovery";
 import {
   platformEnvValues,
   withoutFilledPlatformEnv,
   type PlatformEnvSource,
 } from "@starkeep/admin-installer/platform-env";
-import {
-  DummyDriver,
-  Kysely,
-  PostgresAdapter,
-  PostgresIntrospector,
-  PostgresQueryCompiler,
-} from "kysely";
 import pg from "pg";
 import { appFolders, sameManifest } from "./apps";
 
-/** Compile-only Kysely: the compiled `$1`-style SQL runs through a pg pool. */
-export const compiler = new Kysely<Record<string, Record<string, unknown>>>({
-  dialect: {
-    createAdapter: () => new PostgresAdapter(),
-    createDriver: () => new DummyDriver(),
-    createIntrospector: (db) => new PostgresIntrospector(db),
-    createQueryCompiler: () => new PostgresQueryCompiler(),
-  },
-});
+import { compiler } from "./installer-db";
 
-export function installerPgUser(stackPrefix: string): string {
-  return `${stackPrefix}_installer`.toLowerCase().replace(/-/g, "_");
-}
-
-export interface InstallerPoolOptions {
-  hostname: string;
-  region: string;
-  stackPrefix: string;
-  credentials: { accessKeyId: string; secretAccessKey: string; sessionToken: string };
-}
-
-/** A one-connection pool on the cloud cluster as the installer role. The caller ends it. */
-export async function installerPool(options: InstallerPoolOptions): Promise<pg.Pool> {
-  const signer = new DsqlSigner({
-    hostname: options.hostname,
-    region: options.region,
-    credentials: options.credentials,
-  });
-  const token = await signer.getDbConnectAuthToken();
-  return new pg.Pool({
-    host: options.hostname,
-    port: 5432,
-    database: "postgres",
-    user: installerPgUser(options.stackPrefix),
-    password: token,
-    ssl: { rejectUnauthorized: true },
-    max: 1,
-  });
-}
+export {
+  compiler,
+  installerPgUser,
+  installerPool,
+  type InstallerPoolOptions,
+} from "./installer-db";
 
 /** One registry row as the database returns it. */
 export interface RegistryDbRow {
@@ -79,6 +40,9 @@ export interface RegistryDbRow {
   /** Absent on a cluster whose schema predates the source columns. */
   source_commit?: string | null;
   source_dirty?: boolean | null;
+  /** Absent on a cluster whose schema predates the address columns (STA-95). */
+  address_choice?: string | null;
+  own_address?: string | null;
 }
 
 function parseManifest(text: string | null): Record<string, unknown> | null {
@@ -115,6 +79,13 @@ export function registryApp(r: RegistryDbRow) {
     sourceCommit: r.source_commit ?? null,
     /** Whether that folder had uncommitted changes. */
     sourceDirty: r.source_dirty === true,
+    /** The cloud operator's address choice, or null for the deployment's default. */
+    addressChoice:
+      r.address_choice === "own" || r.address_choice === "shared"
+        ? (r.address_choice as "own" | "shared")
+        : null,
+    /** The own address the web app answers on, or null on the shared address. */
+    ownAddress: r.own_address ?? null,
   };
 }
 

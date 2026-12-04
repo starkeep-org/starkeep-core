@@ -556,6 +556,11 @@ async function applySharedSchema(opts: SchemaInitOptions): Promise<void> {
       // compare them with the folder's checkout.
       .addColumn("source_commit", "text")
       .addColumn("source_dirty", "boolean")
+      // The cloud operator's address choice for the web app, `own` or
+      // `shared`, null for the deployment's default; and the own address the
+      // app answers on now, null on the shared address (own-address-sync.ts).
+      .addColumn("address_choice", "text")
+      .addColumn("own_address", "text")
       .execute();
     await sql
       .raw(`GRANT INSERT, UPDATE, DELETE, SELECT ON shared.app_registry TO "${installer}"`)
@@ -589,6 +594,12 @@ async function applySharedSchema(opts: SchemaInitOptions): Promise<void> {
     await sql
       .raw(`ALTER TABLE shared.app_registry ADD COLUMN IF NOT EXISTS source_dirty boolean`)
       .execute(db);
+    // TEMPORARY, as above: adds the address columns (STA-95).
+    for (const column of ["address_choice", "own_address"]) {
+      await sql
+        .raw(`ALTER TABLE shared.app_registry ADD COLUMN IF NOT EXISTS ${column} text`)
+        .execute(db);
+    }
     const registry = db as unknown as Kysely<Record<string, Record<string, unknown>>>;
     await registry
       .updateTable("shared.app_registry")
@@ -1004,6 +1015,64 @@ async function applySharedSchema(opts: SchemaInitOptions): Promise<void> {
       db,
       `CREATE INDEX ASYNC IF NOT EXISTS idx_delegation_jobs_user
          ON delegation.jobs (user_id, app_id)`,
+    );
+
+    // platform — the platform's own records about sign-ins, outside the user
+    // cut.
+    //
+    // A sign-in handoff (STA-95): a session on its way from the main host's
+    // `/auth/callback` to an app's own address, kept 60 seconds under a
+    // single-use code. The broker reads and writes rows as Starkeep Drive.
+    // DSQL has no row-level security, so every role may touch the table, as
+    // with the delegation tables. A row holds nothing a reader can use: the id
+    // is the SHA-256 of a code only the browser holds, and the session is
+    // sealed under a key only the broker derives. See `sign-in-handoffs.ts`
+    // in the cloud-data-server.
+    await db.schema.createSchema("platform").ifNotExists().execute();
+    await sql.raw(`GRANT USAGE ON SCHEMA platform TO PUBLIC`).execute(db);
+    await db.schema
+      .createTable("platform.sign_in_handoffs")
+      .ifNotExists()
+      .addColumn("id", "text", (c) => c.notNull().primaryKey())
+      .addColumn("payload_ciphertext", "text", (c) => c.notNull())
+      .addColumn("created_at_ms", "bigint", (c) => c.notNull())
+      .addColumn("expires_at_ms", "bigint", (c) => c.notNull())
+      .execute();
+    await sql
+      .raw(`GRANT SELECT, INSERT, UPDATE, DELETE ON platform.sign_in_handoffs TO PUBLIC`)
+      .execute(db);
+
+    // A browser key (STA-95): the public half of the key an offline-ready
+    // app's browser copy signs its exchanges with, bound to one member and
+    // one app. The broker finds a key by the id a request names before the
+    // row names a user, as with a delegation, so the table sits outside the
+    // owner-scope compiler and the broker compares `user_id` and `app_id`
+    // with the request. The broker reads and writes rows as Starkeep Drive;
+    // the installer deletes an app's rows on uninstall, and admin-web and the
+    // CLI delete a member's rows on "Disable", "Sign out all devices" and
+    // removal from `starkeep-users`. DSQL has no row-level security, so every
+    // role may touch the table, as with the delegation tables. The rows hold
+    // public keys only. See `browser-keys.ts` in the cloud-data-server.
+    await db.schema
+      .createTable("platform.browser_keys")
+      .ifNotExists()
+      .addColumn("key_id", "text", (c) => c.notNull().primaryKey())
+      .addColumn("user_id", "text", (c) => c.notNull())
+      .addColumn("app_id", "text", (c) => c.notNull())
+      // SubjectPublicKeyInfo, DER, base64.
+      .addColumn("public_key", "text", (c) => c.notNull())
+      .addColumn("created_at_ms", "bigint", (c) => c.notNull())
+      .addColumn("last_used_at_ms", "bigint", (c) => c.notNull())
+      .execute();
+    await sql
+      .raw(`GRANT SELECT, INSERT, UPDATE, DELETE ON platform.browser_keys TO PUBLIC`)
+      .execute(db);
+    // A member's keys, for the deletes on "Disable" and the registration's
+    // sweep of expired keys.
+    await ensureIndex(
+      db,
+      `CREATE INDEX ASYNC IF NOT EXISTS idx_platform_browser_keys_user
+         ON platform.browser_keys (user_id, app_id)`,
     );
 
     // DSQL-side IAM-to-PG mapping for the cloud install registry. The
