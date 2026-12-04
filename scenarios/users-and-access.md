@@ -990,7 +990,7 @@ Scenario: [ACCESS-237] An app developer's page script gets nothing from another 
 ```gherkin
 @cloud
 Scenario: [ACCESS-248] An app developer's page script on the cloud's shared address gets nothing from an app with its own address with the member's session
-  # Intent: unclear F2
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on the cloud's main address > removes the cookies from an own-address app's requests there, so a shared-address page cannot use them (ACCESS-248)"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on the cloud's main address > sends a sign-in for an own-address app to its own address, query kept (ACCESS-248)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > refuses the member's main-address cookie on a request from a shared-address page (ACCESS-248)"
