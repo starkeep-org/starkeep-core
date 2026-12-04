@@ -2,7 +2,8 @@
  * The browser key an offline copy signs its sync exchanges with (STA-95).
  *
  * A non-extractable ECDSA P-256 key, kept in IndexedDB under the app and the
- * member. The page registers the public half once, through the app's
+ * member. The worker registers the public half in the copy's first round
+ * with the network, through the app's
  * `POST <basePath>/api/session/browser-key`, which forwards it to the data
  * server under the app's signature and the member's token. Every exchange then
  * carries the key's id, a timestamp and a signature over
@@ -70,29 +71,61 @@ export async function deleteKey(appId: string, userId: string): Promise<void> {
   await withStore("readwrite", (s) => s.delete(slot(appId, userId)));
 }
 
+/** What a key registration ended with. */
+export type Registration =
+  | { status: "registered"; keyId: string }
+  /** The app's server answered 401 or 403: the member's session ended. */
+  | { status: "signed-out" }
+  /**
+   * No answer from the app's server: a network error, none within the time
+   * limit, or a server error, as a gateway answers when the server behind it
+   * does not. The next round tries again.
+   */
+  | { status: "offline" };
+
 /**
- * Register the key through the app's session route. Answers the key's id, or
- * null when the member is signed out.
+ * How long a registration waits for the app's server. The cloud's gateway
+ * ends a request after 30 seconds, so a request still open then crossed a
+ * network that dropped it. Without a limit, a hung registration holds the
+ * round, and a sign-out waits on it.
+ */
+export const REGISTER_TIMEOUT_MS = 30_000;
+
+/**
+ * Register the key through the app's session route. Throws for any other
+ * failure, such as a server error, naming the status.
  */
 export async function registerKey(
   sessionBase: string,
   key: StoredBrowserKey,
   fetchImpl: typeof fetch = fetch,
-): Promise<string | null> {
-  const res = await fetchImpl(`${sessionBase}/browser-key`, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ publicKey: key.publicKey }),
-  });
-  if (res.status === 401 || res.status === 403) return null;
-  const body = (await res.json().catch(() => null)) as { keyId?: unknown; error?: unknown } | null;
+  timeoutMs: number = REGISTER_TIMEOUT_MS,
+): Promise<Registration> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  let res: Response;
+  let body: { keyId?: unknown; error?: unknown } | null;
+  try {
+    res = await fetchImpl(`${sessionBase}/browser-key`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ publicKey: key.publicKey }),
+      signal,
+    });
+    if (res.status === 401 || res.status === 403) return { status: "signed-out" };
+    if (res.status >= 500) return { status: "offline" };
+    body = (await res.json().catch(() => null)) as typeof body;
+  } catch (err) {
+    // Each engine rejects a fetch its signal ended with its own error.
+    if (signal.aborted || err instanceof TypeError) return { status: "offline" };
+    throw err;
+  }
   if (!res.ok || typeof body?.keyId !== "string") {
     throw new Error(
       `browser key registration failed: ${res.status} ${typeof body?.error === "string" ? body.error : ""}`.trim(),
     );
   }
-  return body.keyId;
+  return { status: "registered", keyId: body.keyId };
 }
 
 /**

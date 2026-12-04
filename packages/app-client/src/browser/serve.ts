@@ -23,6 +23,7 @@ import {
   deleteKey,
   exchangeHeaders,
   loadOrCreateKey,
+  REGISTER_TIMEOUT_MS,
   registerKey,
   saveKeyId,
   type StoredBrowserKey,
@@ -103,6 +104,8 @@ export interface OfflineCopySeams {
   openPool?: PoolOpener;
   /** Test seam: how long an exchange may wait for the cloud's answer. */
   exchangeTimeoutMs?: number;
+  /** Test seam: how long a key registration may wait for the app's server. */
+  registerTimeoutMs?: number;
 }
 
 /**
@@ -120,6 +123,7 @@ let open: Open | null = null;
 let syncing: Promise<SyncOutcome> | null = null;
 let openPool: PoolOpener = openSahPool;
 let exchangeTimeoutMs = EXCHANGE_TIMEOUT_MS;
+let registerTimeoutMs = REGISTER_TIMEOUT_MS;
 
 function post(event: WorkerEvent): void {
   (self as unknown as Worker).postMessage(event);
@@ -162,12 +166,8 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
     remove = () => pool.remove();
   }
   const path = storage === "memory" ? ":memory:" : "/replica.sqlite3";
+  // The first round registers the key, so a copy opens with no network.
   const key = await loadOrCreateKey(cmd.appId, cmd.userId);
-  if (!key.keyId) {
-    const keyId = await registerKey(cmd.sessionBase, key);
-    if (keyId === null) throw new Error("signed-out");
-    await saveKeyId(cmd.appId, cmd.userId, key, keyId);
-  }
   const access = parseAppAccess(cmd.access);
   const node = await createBrowserNode({
     driver,
@@ -219,20 +219,15 @@ function outcomeOf(err: unknown): SyncOutcome {
 }
 
 /**
- * Register the key again after the cloud answered 401, as it does for a key
- * no exchange used for 30 days (ACCESS-245). Registering a key the cloud
- * still holds renews it. Answers whether the cloud took the key; a signed-out
- * member's registration is refused.
+ * Register the key, and remember its id. A signed-out member's registration
+ * is refused; one with no answer within the limit counts as offline, so a
+ * hung registration never reads as a sign-out.
  */
-async function reregister(current: Open): Promise<boolean> {
-  try {
-    const keyId = await registerKey(current.sessionBase, current.key);
-    if (keyId === null) return false;
-    await saveKeyId(current.appId, current.userId, current.key, keyId);
-    return true;
-  } catch {
-    return false;
-  }
+async function register(current: Open): Promise<"registered" | "signed-out" | "offline"> {
+  const result = await registerKey(current.sessionBase, current.key, fetch, registerTimeoutMs);
+  if (result.status !== "registered") return result.status;
+  await saveKeyId(current.appId, current.userId, current.key, result.keyId);
+  return "registered";
 }
 
 /** One round on both channels: the app's rows, then Drive's records. */
@@ -244,6 +239,12 @@ async function syncOnce(): Promise<SyncOutcome> {
   const before = pending(node);
   const round = async (): Promise<SyncOutcome> => {
     try {
+      // A key with no id registers first, as on the first round of a copy
+      // opened with no network.
+      if (!current.key.keyId) {
+        const registered = await register(current);
+        if (registered !== "registered") return registered;
+      }
       const app = await node.appEngine!.sync();
       const drive = await node.driveEngine!.sync();
       // Writes made during the round stay counted.
@@ -255,8 +256,14 @@ async function syncOnce(): Promise<SyncOutcome> {
   };
   syncing = (async () => {
     try {
+      const fresh = !current.key.keyId;
       const outcome = await round();
-      if (outcome !== "signed-out" || !(await reregister(current))) return outcome;
+      // The cloud forgets a key no exchange used for 30 days (ACCESS-245), and
+      // answers 401; registering it again renews it. A key this round just
+      // registered, or failed to, needs no second try.
+      if (outcome !== "signed-out" || fresh) return outcome;
+      const again = await register(current).catch(outcomeOf);
+      if (again !== "registered") return again;
       return await round();
     } finally {
       syncing = null;
@@ -299,6 +306,7 @@ async function wipe(discardPending: boolean): Promise<WipeResult> {
 export function serveOfflineCopy(seams: OfflineCopySeams = {}): void {
   openPool = seams.openPool ?? openSahPool;
   exchangeTimeoutMs = seams.exchangeTimeoutMs ?? EXCHANGE_TIMEOUT_MS;
+  registerTimeoutMs = seams.registerTimeoutMs ?? REGISTER_TIMEOUT_MS;
   self.onmessage = onCommand;
 }
 

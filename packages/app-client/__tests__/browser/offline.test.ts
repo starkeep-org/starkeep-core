@@ -155,6 +155,20 @@ async function refuseLabels(refuse: boolean): Promise<void> {
   });
 }
 
+/** How long the cloud holds each key registration before it answers; 0 answers at once. */
+async function holdKeys(ms: number): Promise<void> {
+  await fetch("/__stand-in-cloud/hold-keys", { method: "POST", body: JSON.stringify({ ms }) });
+}
+
+/** What the stand-in cloud saw since `since`: exchanges and key registrations, with answers. */
+async function seen(
+  since: number,
+): Promise<Array<{ at: number; path: string; answer: number | string }>> {
+  const res = await fetch("/__stand-in-cloud/exchanges");
+  const body = (await res.json()) as { seen: Array<{ at: number; path: string; answer: number }> };
+  return body.seen.filter((e) => e.at >= since);
+}
+
 /** How long the cloud holds each exchange before it answers; 0 answers at once. */
 async function holdExchanges(ms: number): Promise<void> {
   await fetch("/__stand-in-cloud/hold-exchanges", { method: "POST", body: JSON.stringify({ ms }) });
@@ -163,6 +177,7 @@ async function holdExchanges(ms: number): Promise<void> {
 afterEach(async () => {
   note("test", "ended; clean-up starts");
   await holdExchanges(0);
+  await holdKeys(0);
   await refuseLabels(false);
   await installedAccess(DICE_INSTALLED_ACCESS);
   await signedIn(true);
@@ -340,6 +355,52 @@ describe("the offline copy", () => {
     expect(await c.sync()).toBe("complete");
     await fetch("/__stand-in-cloud/forget-keys", { method: "POST" });
     await insert(c, "later", 1);
+    expect(await c.sync()).toBe("complete");
+    expect(c.status).toBe("offline-ready");
+  });
+
+  it("opens a new member's copy with no network, and registers its key in the first round with the network", async () => {
+    // A member this browser has never seen has no key yet.
+    await member(`new-${run}`);
+    await offline(true);
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("offline");
+    expect((await insert(c, "first", 1)).status).toBe(200);
+    expect(c.status).toBe("offline-ready");
+    const back = Date.now();
+    await offline(false);
+    expect(await c.sync()).toBe("complete");
+    await until(() => c.pendingChanges() === 0);
+    const after = await seen(back);
+    expect(after[0]).toMatchObject({ path: "/apps/dice/api/session/browser-key", answer: 200 });
+    expect(after.some((e) => e.path.endsWith("/sync/exchange") && e.answer === 200)).toBe(true);
+  });
+
+  it("gives up on a key registration the cloud does not answer, as offline, and registers in a later round", async () => {
+    await member(`new-${run}`);
+    await holdKeys(5_000);
+    const c = await client({ workerUrl: new URL("./slow-cloud-worker.ts", import.meta.url) });
+    await until(() => c.status === "offline-ready");
+    const started = Date.now();
+    expect(await c.sync()).toBe("offline");
+    expect(Date.now() - started).toBeLessThan(4_000);
+    expect(c.status).toBe("offline-ready");
+    await holdKeys(0);
+    expect(await c.sync()).toBe("complete");
+  });
+
+  it("reports signed-out when the cloud refuses the first round's key registration (ACCESS-240)", async () => {
+    await member(`new-${run}`);
+    // The registration reaches the cloud after the session ends.
+    await holdKeys(1_000);
+    const c = await client();
+    await signedIn(false);
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("signed-out");
+    expect(c.status).toBe("signed-out");
+    await signedIn(true);
+    await holdKeys(0);
     expect(await c.sync()).toBe("complete");
     expect(c.status).toBe("offline-ready");
   });
