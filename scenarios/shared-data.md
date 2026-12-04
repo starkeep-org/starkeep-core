@@ -3003,7 +3003,7 @@ Scenario: [SHARED-177] A visitor may still see a stopped link's album for up to 
 Scenario: [SHARED-178] A cloud operator sees every public link in the deployment, with its app, what it shows, its owner, and its expiry
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/public-shares-section.test.tsx › "PublicSharesSection > lists each link with its app, owner and expiry, and says when it serves an original"
-  # Result: not run yet
+  # Result: passing since 2026-12-03 (unit, 4df3f7d6)
   Given members made public links in Photos and Drive
   When the cloud operator opens the Public Links section of admin-web
   Then the section lists every link with its app, its title, its owner, and its expiry
