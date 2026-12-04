@@ -1,161 +1,265 @@
-# Behavior scenarios
+# Behaviour scenarios
 
-The files in this folder specify Starkeep's behavior as Gherkin scenarios, written from the user's point of view. The scenarios are the canonical statement of what the system should do. Code and tests implement the scenarios. A scenario may also record how well tests cover the behavior.
+Standard version: 1
 
-This README defines the conventions for every Starkeep repository that keeps a `scenarios/` folder. Other repositories link here instead of restating the rules.
+The files in this folder specify Starkeep's intended behaviour as Gherkin scenarios, written from the user's point of view. Code and tests implement the scenarios. Other Starkeep repositories that keep a `scenarios/` folder link here instead of restating the rules.
 
-## Problems the scenarios solve
-
-1. Intended behavior otherwise lives only in code, tests, and design notes, and nobody can see where those sources disagree.
-2. Nobody can see which behaviors automated tests cover, at which tier, and in which environment. Coverage tags answer this question for the scenarios that carry them.
-3. Behaviors whose correct outcome is unsettled need a visible marker until the developer-operator decides them.
-4. Behaviors accepted for now but worth improving need a visible marker too.
-
-## Development rule
-
-A behavior change starts here.
-
-1. Write or update the scenarios that own the behavior before writing code.
-2. The author, typically an AI agent, triages each scenario by intent, as the "Intent rubric" section describes. The developer-operator, the person who directs the agent, decides every `@intent:unclear` scenario before any code gets written. No `@intent:unclear` tag remains on them.
-3. The implementing pull request adds automated tests that bring every added or changed scenario to `@coverage:full`, and adds or updates the coverage tag and **Coverage:** line.
+This README has two parts. The project part lists this project's files, actors, tags, test tiers, review kinds, project lines and tooling. Section "The standard" holds the common rules of the `write-scenarios` standard. Edit only the project part. A new version of the standard replaces section "The standard" whole and changes the version line above.
 
 ## Files
 
-| File                                                     | ID prefix      | Covers                                                                                                                    |
-| -------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| [cloud-setup.md](cloud-setup.md)                         | `CLOUD-SETUP-` | Bootstrapping a deployment in AWS, the cloud setup wizard, the first cloud operator account, custom domains, and teardown |
-| [app-lifecycle.md](app-lifecycle.md)                     | `APP-LIFE-`    | Finding, installing, starting, stopping, upgrading, and uninstalling apps, locally and in the cloud                       |
-| [users-and-access.md](users-and-access.md)               | `ACCESS-`      | Roles, invitations, sign-in on every surface, device pairing, user-sharing, delegated access, and OAuth clients           |
-| [local-data-server.md](local-data-server.md)             | `LDS-`         | The local data server on a computer: starting, stopping, watched folders, and running several instances                   |
-| [shared-data.md](shared-data.md)                         | `SHARED-`      | Shared records, types, labels, deletion and trash, and public links                                                       |
-| [residency-and-stand-ins.md](residency-and-stand-ins.md) | `RESIDENCY-`   | Which file bytes each device keeps, stand-ins, and freeing up space                                                       |
-| [app-data.md](app-data.md)                               | `APP-DATA-`    | App tables, rows, queries and joins, snapshots, scheduled jobs, and the credential vault                                  |
-| [sync.md](sync.md)                                       | `SYNC-`        | Keeping records and rows the same across a member's devices and the cloud                                                 |
-| [uploads-and-file-bytes.md](uploads-and-file-bytes.md)   | `BYTES-`       | Moving file bytes between devices and the cloud: upload order, large files, and files awaiting upload                     |
-| [cloud-runtime.md](cloud-runtime.md)                     | `CLOUD-RUN-`   | What a cloud operator sees of the running cloud: app hosting, load, errors, and cost                                      |
-| [public-sites.md](public-sites.md)                       | `SITES-`       | Public websites that cloud apps publish for anyone to read without signing in                                             |
-| [drive.md](drive.md)                                     | `DRIVE-`       | The Drive app                                                                                                             |
-| [app-development.md](app-development.md)                 | `APP-DEV-`     | Building a Starkeep app: the app client, the SDK, the test kit, and the example app                                       |
-| [command-line.md](command-line.md)                       | `CLI-`         | Getting the `starkeep` command, setting up a computer with it, and the conventions every command shares                   |
+| File                                                     | ID prefixes   | Covers                                                                                                                    |
+| -------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| [cloud-setup.md](cloud-setup.md)                         | `CLOUD-SETUP` | Bootstrapping a deployment in AWS, the cloud setup wizard, the first cloud operator account, custom domains, and teardown |
+| [app-lifecycle.md](app-lifecycle.md)                     | `APP-LIFE`    | Finding, installing, starting, stopping, upgrading, and uninstalling apps, locally and in the cloud                       |
+| [users-and-access.md](users-and-access.md)               | `ACCESS`      | Roles, invitations, sign-in on every surface, device pairing, user-sharing, delegated access, and OAuth clients           |
+| [local-data-server.md](local-data-server.md)             | `LDS`         | The local data server on a computer: starting, stopping, watched folders, and running several instances                   |
+| [shared-data.md](shared-data.md)                         | `SHARED`      | Shared records, types, labels, deletion and trash, and public links                                                       |
+| [residency-and-stand-ins.md](residency-and-stand-ins.md) | `RESIDENCY`   | Which file bytes each device keeps, stand-ins, and freeing up space                                                       |
+| [app-data.md](app-data.md)                               | `APP-DATA`    | App tables, rows, queries and joins, snapshots, scheduled jobs, and the credential vault                                  |
+| [sync.md](sync.md)                                       | `SYNC`        | Keeping records and rows the same across a member's devices and the cloud                                                 |
+| [uploads-and-file-bytes.md](uploads-and-file-bytes.md)   | `BYTES`       | Moving file bytes between devices and the cloud: upload order, large files, and files awaiting upload                     |
+| [cloud-runtime.md](cloud-runtime.md)                     | `CLOUD-RUN`   | What a cloud operator sees of the running cloud: app hosting, load, errors, and cost                                      |
+| [public-sites.md](public-sites.md)                       | `SITES`       | Public websites that cloud apps publish for anyone to read without signing in                                             |
+| [drive.md](drive.md)                                     | `DRIVE`       | The Drive app                                                                                                             |
+| [app-development.md](app-development.md)                 | `APP-DEV`     | Building a Starkeep app: the app client, the SDK, the test kit, and the example app                                       |
+| [command-line.md](command-line.md)                       | `CLI`         | Getting the `starkeep` command, setting up a computer with it, and the conventions every command shares                   |
 
-## Scenario shape
+IDs carry three digits, such as `SYNC-014`.
 
-Each scenario sits under a `##` or `###` heading in one fenced `gherkin` block, followed by annotation lines.
-
-````markdown
-### Offline edits
-
-```gherkin
-@local @mobile
-@intent:confirmed @coverage:partial
-Scenario: [SYNC-014] An edit made offline appears on the other device after reconnecting
-  Given a member has Photos open on a laptop and on a phone signed into the same deployment
-  And the phone has no network connection
-  When the member renames an album on the phone
-  And the phone reconnects
-  Then the laptop shows the new album name within one sync cycle
-```
-
-- **Coverage:** unit test only; no end-to-end test drives the phone-to-laptop path.
-- **Notes:** free-form comments from anyone.
-````
-
-### Annotation lines
-
-- **Coverage:** optional, and present only with a coverage tag. The line names the covering test file and test name, the tier, and the environment the test exercises. Tiers are unit (`test`), integration (`test:integration`), tier-2 end-to-end (`test:e2e` and the apps' Playwright suites), and tier-3 AWS (`test:aws`).
-- **Suboptimal:** present only with the `@suboptimal` tag. The line states what to revisit.
-- **Manual review:** present only with the `@manual-review` tag. The line states what the developer-operator wants to review.
-- **Notes:** optional free-form comments. A note may cite an STA issue that tracks implementation work.
-
-Annotation lines cite only paths inside the repositories. Private notes outside the repositories appear as "developer-operator design notes".
-
-## Tags
-
-| Tag                           | Meaning                                                                                                            |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `@local`, `@cloud`, `@mobile` | The environments where the behavior applies: a member's computer, the cloud deployment, or a phone                 |
-| `@intent:confirmed`           | The author is confident, or the developer-operator decided, that the scenario states the intended correct behavior |
-| `@intent:unclear`             | The author lacks that confidence, and the developer-operator has not yet decided                                   |
-| `@coverage:full`              | A passing test drives the scenario's path at a fitting tier and asserts every `Then` clause                        |
-| `@coverage:partial`           | Tests cover only some `Then` clauses, only some environments, or only isolated parts of a multi-step flow          |
-| `@coverage:none`              | No passing test exercises the behavior                                                                             |
-| `@suboptimal`                 | The developer-operator accepts the behavior for now and wants to revisit it                                        |
-| `@manual-review`              | The developer-operator wants to review the behavior by hand later, beyond its intent decision                      |
-
-Every scenario carries exactly one intent tag, `@intent:confirmed` or `@intent:unclear`. A scenario goes without one only briefly, while its author first writes it.
-
-The coverage tags are optional. A scenario carries at most one.
-
-No tag marks a scenario as wrong. A wrong scenario gets corrected, not tagged.
-
-The developer-operator can add `@suboptimal`, `@manual-review`, or a **Notes:** line to any scenario at any time.
-
-## Point of view
-
-Every scenario reads from the point of view of one user: a member, a cloud operator, a local operator, an app developer, or a visitor. That user is the scenario's actor. The title and every step speak from the actor's point of view.
-
-- The title states the actor's outcome. A title never makes a system part its subject. Write "A member cannot see another member's photos", not "The data server refuses reads under another member's segment".
-- `Given` steps describe the situation as the actor knows it, such as which apps the member installed, which devices the member signed in, or which files the member added.
-- `When` steps describe what the actor does. A `When` step never describes the system's own action. Write "the cloud operator runs the install", not "the installer reads the manifest".
-- `Then` steps always describe an outcome the actor can observe. The outcome belongs to the actor, never to the system.
-
-What the actor observes depends on the role:
+## Actors
 
 | Actor           | Observes                                                                                |
 | --------------- | --------------------------------------------------------------------------------------- |
-| member, visitor | what appears on screen, in a browser, on a phone, or later in their files               |
-| cloud operator  | admin-web's cloud sections, command output, the AWS console, and the running deployment |
-| local operator  | admin-web's local sections, command output, and the computer's files                    |
-| app developer   | what the app receives from the platform or shows its own user                           |
-
-Only app developer scenarios state what an app receives. A scenario whose actor is a member or an operator never ends in "the app receives a forbidden answer". The scenario states what the member sees instead, such as an empty library or the app's error message. A behavior that matters to both roles gets one scenario per role.
-
-The title, `Given`, and `When` steps should stay in the actor's terms too.
-
-`Given` and `When` steps may reference an internal system concept only when no user-level description can express the situation. Examples include a sync cycle, a stand-in, or an expired token. The step names the concept in plain words, and the scenario still ends in an outcome the user can observe. When a behavior seems to have only an internal outcome, the scenario follows the behavior to the later point where the user notices it. For example, data kept after an uninstall shows up when the member reinstalls the app and finds the photos still present.
+| member, visitor | What appears on screen, in a browser, on a phone, or later in their files               |
+| cloud operator  | Admin-web's cloud sections, command output, the AWS console, and the running deployment |
+| local operator  | Admin-web's local sections, command output, and the computer's files                    |
+| app developer   | What the app receives from the platform or shows its own user                           |
 
 Scenarios name actors by role only. The roles describe what a person does in one scenario. One person often holds several roles, sometimes at the same moment, such as a person who installs an app on a computer and in the cloud from one dialog.
 
 - **member:** a person who uses Starkeep apps on a computer, on a phone, or in the cloud. A member needs an account only for cloud apps and sync.
 - **cloud operator:** a person who manages the deployment's users, cloud apps, and cloud infrastructure, and who runs scripts that affect the cloud. Bootstrap, the cloud setup wizard, cloud installs, custom domains, costs, and cloud teardown belong to the cloud operator.
 - **local operator:** a person with access to a computer's Starkeep install. The local operator runs admin-web's local sections, manages that computer's data server, apps, watched folders, and storage, joins the computer to a cloud, and runs scripts with local effect.
-- **app developer:** a person who builds an app on Starkeep.
+- **app developer:** a person who builds an app on Starkeep. The app developer is the only actor for contract scenarios, which state what an app receives from the platform.
 - **visitor:** a person outside the deployment, such as someone who opens a member's public link.
 
-A phone has no local operator. Every action on a phone happens inside an app, so phone scenarios belong to the member.
+Rules for Starkeep's actors:
 
-Name the actor by where the action takes effect, not by the tool. Admin-web serves both operators: its cloud sections need a sign-in with cloud operator rights, and its local sections need no sign-in. A scenario whose action takes effect both on a computer and in the cloud splits into one scenario per operator.
+- Only app developer scenarios state what an app receives. A scenario whose actor is a member or an operator never ends in "the app receives a forbidden answer". The scenario states what the member sees instead, such as an empty library or the app's error message.
+- A phone has no local operator. Every action on a phone happens inside an app, so phone scenarios belong to the member.
+- Name the actor by where the action takes effect, not by the tool. Admin-web serves both operators: its cloud sections need a sign-in with cloud operator rights, and its local sections need no sign-in. A scenario whose action takes effect both on a computer and in the cloud splits into one scenario per operator.
+- User accounts exist only in the cloud. When an outcome depends on an account's rights or on the AWS account's credentials, a `Given` states them, such as "the local operator holds an account that can use apps but has no cloud operator rights" or "the cloud operator holds the AWS account's credentials".
+- The roles' names deliberately differ from the implementation's names. The cloud operator corresponds to the `starkeep-admins` group and the Admin app IAM role, and a member's account corresponds to the `starkeep-users` group. Scenarios never name those groups or roles. "Admin" in a scenario names only the Admin app or quoted copy, never an actor.
 
-User accounts exist only in the cloud. When an outcome depends on an account's rights or on the AWS account's credentials, a `Given` states them, such as "the local operator holds an account that can use apps but has no cloud operator rights" or "the cloud operator holds the AWS account's credentials". The roles' names deliberately differ from the implementation's names. The cloud operator corresponds to the `starkeep-admins` group and the Admin app IAM role, and a member's account corresponds to the `starkeep-users` group. Scenarios never name those groups or roles. "Admin" in a scenario names only the Admin app or quoted copy, never an actor.
+## Tags
 
-Scenarios never name a real person.
+| Tag       | Meaning                                        |
+| --------- | ---------------------------------------------- |
+| `@local`  | The behaviour applies on a member's computer.  |
+| `@cloud`  | The behaviour applies in the cloud deployment. |
+| `@mobile` | The behaviour applies on a phone.              |
 
-## Intended behavior as the standard
+## Test tiers
 
-Every scenario states what the system should do. Current behavior usually matches the intent, and the scenario then describes current behavior. Code and tests serve as strong evidence of intent, but the intent remains the standard.
+| Tier                    | Command                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| `unit`                  | `pnpm test`                                                                      |
+| `integration`           | `pnpm test:integration`                                                          |
+| `e2e`                   | `pnpm test:e2e`, the tier-2 end-to-end suites                                    |
+| `example-app-e2e`       | `pnpm --dir example-app test:e2e`, the example app's end-to-end suite            |
+| `example-app-e2e-cloud` | `pnpm --dir example-app test:e2e:cloud`, the same suite against a deployed cloud |
+| `aws`                   | `pnpm test:aws`, the tier-3 journey on a real AWS account                        |
+| `aws-custom-domain`     | `pnpm test:aws:custom-domain`, the live custom-domain suite                      |
 
-- When code, tests, and design notes agree, the scenario states that behavior.
-- When the code contradicts clear intent, the scenario states the intended behavior, and the gap gets tracked as implementation work.
-- When the correct behavior is in doubt, the scenario states the author's best judgment of correct behavior and carries `@intent:unclear`. A scenario never states behavior its author believes wrong.
+## Review kinds
+
+| Kind    | Meaning                                                                           |
+| ------- | --------------------------------------------------------------------------------- |
+| `owner` | The developer-operator confirmed that the scenario states the intended behaviour. |
+
+The developer-operator is the person who directs the agents that write scenarios and code, and who owns Starkeep's intended behaviour.
+
+## Project lines
+
+| Line | Meaning |
+| ---- | ------- |
+
+Starkeep adds no project lines.
+
+## Defects
+
+STA issues in the project's issue tracker, with IDs such as `STA-143`.
+
+## Tooling
+
+- Check: `node .claude/skills/write-scenarios/scripts/check-scenarios.mjs scenarios`, with the `write-scenarios` skill linked into `.claude/skills/`.
+- Marks: `pnpm scenario-marks <tier>` runs the tier with JSON reports and rewrites the result lines. `pnpm scenario-marks <tier> --reports <file>...` reads saved reports instead. The tool keeps every cited test's latest state in `test-states.json` and logs each run in `run-log.md`. A failing mark names the failing tests by their position among the scenario's `# Test:` lines.
+- The marks tool lists every `# Test:` line whose file ran but whose test reported no result. Such a line names a renamed or removed test; correct it in the same change.
+- After an inconclusive run, discard the tool's changes and log the run with `pnpm scenario-marks <tier> --inconclusive "<reason>"`.
+
+## Development rule
+
+A behaviour change starts here.
+
+1. Write or update the scenarios that own the behaviour before writing code.
+2. The author, typically an AI agent, judges each scenario's intent by section "Intent rubric". The developer-operator decides every unclear scenario before any code gets written, so no `# Intent: unclear` line remains on the scenarios the change implements.
+3. The implementing pull request adds tests for every added or changed scenario, cites them on `# Test:` lines, and runs the marks tool for each tier the tests belong to. A scenario whose tests leave a `Then` clause, an environment or a step unasserted carries a `# Coverage: partial.` line.
+
+## Links and notes
+
+- Scenarios in app repositories may link to core scenarios by ID. Core scenarios may mention Photos, Drive, and the example app.
+- Metadata lines cite only paths inside the repositories. Private notes outside the repositories appear as "developer-operator design notes".
+
+## The standard
+
+### Problems the standard solves
+
+1. Intended behaviour otherwise lives only in code, tests and design notes, and nobody sees where those sources disagree.
+2. Readers cannot tell which behaviours are settled, which wait for a decision, and which are accepted for now but meant to change.
+3. Readers cannot tell which tests decide a scenario and what those tests showed on their latest run.
+4. Agents and people write the same facts in different syntaxes, so tools and reviewers miss them.
+
+### Scenario shape
+
+Area files hold the scenarios in fenced `gherkin` blocks under `##` or `###` headings. A block may hold one scenario or a whole section.
+
+```gherkin
+@cloud @mobile
+Scenario: [SYNC-14] An album renamed offline shows the new name on the laptop after the phone reconnects
+  # Intent: confirmed
+  # Reviewed: owner, 2026-11-20
+  # Suboptimal: The laptop waits a full sync cycle; a push would show the change at once.
+  # Test: packages/sync/__tests__/offline.test.ts › "a rename made offline reaches the other device"
+  # Result: passing since 2026-11-18 (unit, a1b2c3d)
+  # Coverage: partial. No end-to-end test drives the phone-to-laptop path.
+  # Note: Free-form context.
+  Given a member has Photos open on a laptop and on a phone
+  And the phone has no network connection
+  When the member renames an album on the phone
+  And the phone reconnects
+  Then the laptop shows the new album name within one sync cycle
+```
+
+### IDs
+
+- Every scenario title starts with its ID in brackets: `Scenario: [<PREFIX>-<n>] <title>`. A prefix consists of upper-case letters, digits and hyphens, and starts with a letter.
+- Each area file owns the prefixes that the project part's files table lists for the file.
+- IDs never change once committed. A removed scenario's ID is never reused.
+
+### Tags
+
+Tags mark categories without values, such as environments. The project part's tags table defines every tag. The standard reserves no tag. Metadata with a value goes on a metadata line, never into a tag.
+
+### Metadata lines
+
+Metadata lines are comment lines between the `Scenario:` line and the first step. They appear in the order of this table. Each line is optional unless the table marks it required. Lines marked repeatable may appear several times.
+
+| Line                                                        | Meaning                                                                                                                                 |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `# Intent: confirmed` or `# Intent: unclear <question IDs>` | Required. Whether the intended behaviour is settled. An unclear line names one or more open questions, separated by commas.             |
+| `# Reviewed: <kind>, <date>`                                | Repeatable. A review the scenario passed. The project part's review kinds table lists the kinds. Only with `confirmed`.                 |
+| `# Suboptimal: <what to revisit>`                           | Behaviour accepted for now and meant to change. Only with `confirmed`.                                                                  |
+| `# Review: <what to review>`                                | Someone wants to look at the behaviour, code or tests again, with no defect and no doubt about intent.                                  |
+| `# Out of scope: <date>. <reason>`                          | The owner left the behaviour out of scope. The tests stay. Gates ignore the scenario.                                                   |
+| `# Test: <repository path> › "<full test name>"`            | Repeatable. A test that decides the scenario. Several tests decide the scenario together.                                               |
+| `# Result: <mark>`                                          | Required once the scenario has a test line. Also states `no test yet`.                                                                  |
+| `# Fails with: <test>: <failure>`                           | Repeatable. The failure that the unmarked run of known failures recorded.                                                               |
+| `# Coverage: partial. <what no test asserts>`               | The tests leave some `Then` clause, environment or step unasserted. An absent coverage line means the tests assert every `Then` clause. |
+| `# Note: <context>`                                         | Repeatable. Anything else.                                                                                                              |
+| Project lines                                               | Lines the project part defines. Project lines come last.                                                                                |
+
+Rules for metadata lines:
+
+- A date has the form `YYYY-MM-DD`.
+- A test line cites a path from the repository root and the full test name, including the names of enclosing groups, joined as the test runner reports them.
+- An edit to a scenario's title or steps removes the scenario's review lines, because each review covered the old wording. An edit to metadata lines keeps them.
+- An unclear question ID resolves in `questions.md`. While a change is still unmerged, an ID may resolve in a question list outside the repository, such as a feature pipeline's owner review. A merged scenario cites only questions in `questions.md`.
+- Metadata lines never appear above the `Scenario:` line or between steps.
+
+### Result marks
+
+| Mark                                                                      | Meaning                                                                             |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `passing since <date> (<tier>, <commit>)`                                 | Every cited test passed in its latest conclusive run.                               |
+| `failing since <date> (<tier>, <commit>): fails as expected, <defect ID>` | A cited test fails because of a known defect, and runs as an expected failure.      |
+| `failing since <date> (<tier>, <commit>): <reason>`                       | A cited test fails, and no known defect explains the failure.                       |
+| `not run yet`                                                             | The scenario has tests, and no conclusive run covered them since they last changed. |
+| `no test yet`                                                             | No test decides the scenario yet. The scenario has no test lines.                   |
+
+The date and commit name the run that first showed the current state. The tier names the tier of that run, from the project part's test tiers table. A defect ID is `D<n>` from `defects.md`, or a ticket ID when the project part names a tracker.
+
+Rules for marks:
+
+- A run writes a new mark only when the scenario's state changes. A run that shows the same state leaves the mark, with its date and commit, as it stands.
+- An inconclusive run changes no mark. A run is inconclusive when a test times out under load, the environment fails, or the run stops early.
+- An edit that changes a test line, or changes what a cited test asserts, resets the mark to `not run yet`.
+- A test that fails because of a known defect runs as an expected failure, and a comment in the test names the defect. A separate run with the expected-failure markers turned off writes each actual failure on a `# Fails with:` line, so readers see whether the failure still matches the defect.
+- The project's marks tool writes the marks after every run, when the project part names a tool. Without a tool, whoever runs the tests writes the marks by these rules. Authors write `not run yet` and `no test yet` by hand.
+- Every run, conclusive or not, gets an entry in `run-log.md`, when the project records marks.
+
+### Scenario outlines
+
+A `Scenario Outline` carries one ID, one intent line and one result mark for all its rows. A failing mark names the failing rows in its reason.
+
+### Removed scenarios
+
+A scenario whose behaviour no longer applies, or has no outcome for any actor, gets deleted. The commit that deletes the scenario names its ID. Tests the scenario cited stay as further tests, or go with the behaviour they tested. Git history keeps the removed scenario.
+
+### Point of view
+
+- The project part lists the actors and what each actor observes.
+- Every scenario has one actor. The title and every step speak from the actor's side.
+- The title states the actor's outcome and never makes a system part its subject. Write "A member cannot see another member's photos", not "The server refuses reads under another member's segment".
+- `Given` steps describe the situation as the actor knows it. `When` steps describe what the actor does, never what the system does by itself.
+- Every `Then` step states an outcome the actor observes. When a behaviour seems to have only an internal outcome, the scenario follows the behaviour to the later point where the actor notices it.
+- `Given` and `When` steps name an internal concept only when no description in the actor's terms can express the situation, and then in plain words.
+- Another system counts as an actor only in contract scenarios, such as an app developer's view of a platform's interface.
+- A behaviour that matters to two actors gets one scenario per actor.
+- Scenarios name actors by role and never name a real person.
+
+### Intended behaviour
+
+Every scenario states what the product should do.
+
+- When code, tests and design notes agree, the scenario states that behaviour.
+- When the code contradicts clear intent, the scenario states the intended behaviour. The gap becomes a failing test and a defect.
+- When the correct behaviour is in doubt, the scenario states the author's best judgment, with `# Intent: unclear` and a question. A scenario never states behaviour its author believes wrong.
+- No scenario describes a feature that nobody has started.
 
 ### Intent rubric
 
-The author judges intent holistically, primarily by the user's interest: the question is what makes sense for the user. Code, comments, tests, and design notes inform the judgment, but any of them can be wrong, so none of them settles intent alone. A test that pins an odd-looking outcome does not make the outcome correct, and the absence of a design document does not make an obvious outcome doubtful.
+The author judges intent by the user's interest: what makes sense for the user. Code, comments, tests and design notes inform the judgment, but none of them settles intent alone. A test that pins an odd outcome does not make the outcome correct. A missing design document does not make an obvious outcome doubtful.
 
-A scenario earns `@intent:confirmed` when the author is confident that the scenario describes intended correct behavior. Without that confidence, the scenario carries `@intent:unclear`, and the author presents it to the developer-operator for review. The developer-operator may adjust this process for particular cases.
+A scenario earns `# Intent: confirmed` when the author is confident that the scenario states intended correct behaviour, or when the owner decided the behaviour. Otherwise the scenario is unclear, and the author raises a question for the owner.
 
-### Coverage rubric
+### Granularity and ownership
 
-Coverage tags are optional. The initial catalog left most scenarios ungraded, and a scenario without a coverage tag makes no claim about its tests. Coverage tags get added as pull requests touch the behaviors.
+- One scenario covers one distinct outcome for the actor. Error paths an actor can reach get their own scenarios.
+- A `Scenario Outline` groups input variations that share one outcome.
+- When the outcome or its tests differ by environment, the behaviour splits into one scenario per environment.
+- Each behaviour lives in exactly one area file. Other files link to the owning scenario by ID instead of restating the scenario.
 
-Coverage requires a passing test. A failing test, a test marked `.skip`, and a test marked `it.fails` cover nothing. Coverage measures tests against the scenario's intended behavior, so a test that asserts a different outcome covers nothing either.
+### Files in the scenario folder
 
-## Granularity
+| File           | Content                                                                                                                                                                                                                                |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `README.md`    | This README: the project part and the standard                                                                                                                                                                                         |
+| `<area>.md`    | The scenarios of one area                                                                                                                                                                                                              |
+| `questions.md` | Open questions with their scenario IDs and the recommended answer, then answered questions with the answer and its date. The owner review document, outside the repository, holds each question's context, options and full scenarios. |
+| `defects.md`   | Current defects with their scenarios, unless the project part names a ticket tracker                                                                                                                                                   |
+| `run-log.md`   | Every test run, conclusive or not, when the project records marks                                                                                                                                                                      |
 
-One scenario covers one distinct outcome for the user. Error paths that a user can reach get their own scenarios. A `Scenario Outline` groups input variations that share one outcome, so validation rules do not explode into dozens of near-identical scenarios. When the outcome or its coverage differs by environment, the behavior splits into one scenario per environment.
+Each question in `questions.md` has a heading `### <ID>. <question>` under `## Open` or `## Answered`. Each defect in `defects.md` has a heading `### <ID>. <title>`.
 
-## IDs, ownership, and cross-repository links
+### Checker
 
-- Each file owns an ID prefix. IDs never change once committed, and a removed scenario's ID is never reused.
-- Each behavior lives in exactly one file. Other files link to the owning scenario by ID instead of restating the scenario.
-- Scenarios in app repositories may link to core scenarios by ID. Core scenarios may mention Photos, Drive, and the example app.
+The `write-scenarios` skill's checker validates every area file in the folder:
+
+- the README's version line and its tables
+- ID form, uniqueness across the folder, and each prefix's owning file
+- the required lines, the line order, and the syntax of every line and mark
+- tags, tiers, review kinds and project lines against the project part
+- that every cited test file exists
+
+With `--questions`, the checker also requires every unclear scenario to cite an open question in `questions.md`.

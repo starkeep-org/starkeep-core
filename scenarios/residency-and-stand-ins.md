@@ -18,8 +18,8 @@ Related files:
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-001] A member opens documents, audio, and every other file no stand-in can replace on every device, offline
+  # Intent: confirmed
   Given a member's library holds a Markdown document, an MP3 recording, and a PDF
   And the member's phone keeps photo previews only up to 1280 pixels
   And the member's phone finished syncing
@@ -30,8 +30,8 @@ Scenario: [RESIDENCY-001] A member opens documents, audio, and every other file 
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-002] A member sees a video's poster frame on every device, offline, whatever the device's ceiling
+  # Intent: confirmed
   Given a member's library holds a video with a poster frame that an app made
   And the device's video ceiling is none
   And the member's device finished syncing
@@ -41,8 +41,8 @@ Scenario: [RESIDENCY-002] A member sees a video's poster frame on every device, 
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-003] An app opens its own private files on every computer it syncs to, offline
+  # Intent: confirmed
   Given an app keeps a file among its own rows, such as an attachment
   And the app runs on two of a member's computers
   When the app on the second computer opens the attachment with no network connection, after the computer synced the app's rows
@@ -53,8 +53,8 @@ Scenario: [RESIDENCY-003] An app opens its own private files on every computer i
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-004] A member views every photo at up to 2560 pixels on a computer, offline, by default
+  # Intent: confirmed
   Given a member's library holds photos with stand-ins at 320, 640, 1280, and 2560 pixels
   And nobody changed the computer's ceilings
   And the member's computer finished syncing
@@ -64,8 +64,8 @@ Scenario: [RESIDENCY-004] A member views every photo at up to 2560 pixels on a c
 
 ```gherkin
 @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-005] A member views every photo at up to 1280 pixels on a phone, offline, by default
+  # Intent: confirmed
   Given a member's library holds photos with stand-ins at 320, 640, 1280, and 2560 pixels
   And nobody changed the phone's ceilings
   And the member's phone finished syncing
@@ -76,8 +76,8 @@ Scenario: [RESIDENCY-005] A member views every photo at up to 1280 pixels on a p
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-006] A member sees every video's poster frame offline by default, and playing a video needs the network
+  # Intent: confirmed
   Given a member's library holds videos with poster frames and 2000 kbps stand-ins
   And nobody changed the device's ceilings
   And the member's device finished syncing
@@ -88,8 +88,8 @@ Scenario: [RESIDENCY-006] A member sees every video's poster frame offline by de
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-007] A member views a large photo at full size only with a network connection
+  # Intent: confirmed
   Given a member's library holds a 6000-pixel photo with a 2560-pixel stand-in and a 4272-pixel canonical stand-in
   And the member's device keeps photo stand-ins up to 2560 pixels
   And the member's device finished syncing
@@ -100,8 +100,8 @@ Scenario: [RESIDENCY-007] A member views a large photo at full size only with a 
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-008] A member views a small photo at full size offline when the photo fits the device's ceiling
+  # Intent: confirmed
   Given a member's library holds a 1600-pixel photo of 800 KB, which serves as its own canonical stand-in
   And the member's device keeps photo stand-ins up to 2560 pixels
   And the member's device finished syncing
@@ -111,8 +111,8 @@ Scenario: [RESIDENCY-008] A member views a small photo at full size offline when
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-009] A member views a photo whose pixel size no app has reported only with a network connection
+  # Intent: confirmed
   Given a member's library holds a small photo whose pixel size no app has reported
   And the member's device keeps photo stand-ins up to 2560 pixels
   And the member's device finished syncing
@@ -123,8 +123,8 @@ Scenario: [RESIDENCY-009] A member views a photo whose pixel size no app has rep
 
 ```gherkin
 @local @mobile
-@intent:unclear
 Scenario: [RESIDENCY-142] A member views a photo that still awaits the library's quality threshold only with a network connection
+  # Intent: unclear Q31
   Given a member's library holds a 3 MB photo of 2000 pixels that no device has yet judged against the library's quality threshold
   And the member's device keeps photo stand-ins up to 2560 pixels
   And the member's device finished syncing
@@ -135,8 +135,8 @@ Scenario: [RESIDENCY-142] A member views a photo that still awaits the library's
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-010] A member sees a photo listed with its previews on a device that skipped its original
+  # Intent: confirmed
   Given a member's library holds a 6000-pixel photo above the device's ceiling
   And the member's device synced several times
   When the member browses the library on the device
@@ -146,8 +146,9 @@ Scenario: [RESIDENCY-010] A member sees a photo listed with its previews on a de
 
 ```gherkin
 @local @mobile
-@intent:unclear
 Scenario: [RESIDENCY-011] A member keeps a photo marked to stay out of the cloud on the computer that holds it
+  # Intent: unclear Q32
+  # Note: The cloud's refusal of the bytes belongs to uploads-and-file-bytes.md. No app and no page can set the platform's mark today, because only the platform writes into its own label namespace.
   Given a photo on a member's computer carries the platform's mark that keeps its bytes out of the cloud
   And the member's computer finished syncing
   When the member opens the photo on that computer
@@ -155,12 +156,10 @@ Scenario: [RESIDENCY-011] A member keeps a photo marked to stay out of the cloud
   And the member's other devices list the photo but cannot open its file
 ```
 
-- **Notes:** The cloud's refusal of the bytes belongs to [uploads-and-file-bytes.md](uploads-and-file-bytes.md). No app and no page can set the platform's mark today, because only the platform writes into its own label namespace.
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-012] A member opens on another device a photo that an app labelled "no-cloud" in its own namespace
+  # Intent: confirmed
   Given a member uses an app that labels a photo with a "no-cloud" key in the app's own label namespace
   And the member's computer finished syncing
   When the member opens the photo on another device
@@ -169,22 +168,21 @@ Scenario: [RESIDENCY-012] A member opens on another device a photo that an app l
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-013] A member still receives every file when the computer fails once to decide about one of them
+  # Intent: confirmed
+  # Note: Other sync robustness cases belong to sync.md.
   Given a member's computer failed once, during a sync, while deciding whether to keep one file's bytes
   When the member looks on the computer for the files from that sync
   Then the member finds every other file from the same sync on the computer
   And the member finds the file itself on the computer after a later sync
 ```
 
-- **Notes:** Other sync robustness cases belong to [sync.md](sync.md).
-
 ### Opening a file that is not on the device
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-014] A member who opens an original once opens it offline from then on
+  # Intent: confirmed
   Given the member's computer lists a 6000-pixel photo whose original sits only in the cloud
   When the member opens the photo's original in an app
   Then the original opens
@@ -193,8 +191,8 @@ Scenario: [RESIDENCY-014] A member who opens an original once opens it offline f
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-144] A local operator finds an original that a member opened once counted among the originals here
+  # Intent: confirmed
   Given the computer listed a 6000-pixel photo whose original sat only in the cloud
   And a member opened the photo's original in an app
   When the local operator opens the Storage page
@@ -203,8 +201,8 @@ Scenario: [RESIDENCY-144] A local operator finds an original that a member opene
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-015] An app that asks for a photo at the canonical size can load it offline afterwards
+  # Intent: confirmed
   Given an app runs on a member's computer that lacks a photo's canonical stand-in
   When the app asks for the photo at the canonical size
   Then the app receives a URL that loads the canonical stand-in
@@ -213,20 +211,20 @@ Scenario: [RESIDENCY-015] An app that asks for a photo at the canonical size can
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-016] An app that asks for many file URLs at once can load every one of them offline afterwards
+  # Intent: confirmed
+  # Note: The shape of the URL answers belongs to shared-data.md, SHARED-088 and SHARED-093.
   Given an app runs on a member's computer that lacks three photos' originals
   When the app asks for the three originals' file URLs in one request
   Then the app receives a URL for each original
   And the same request later returns three working URLs with no network connection
 ```
 
-- **Notes:** The shape of the URL answers belongs to [shared-data.md](shared-data.md), SHARED-088 and SHARED-093.
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-017] A member whose original could not come from the cloud opens it once the cloud recovers
+  # Intent: confirmed
+  # Note: The gateway error the app receives belongs to shared-data.md, SHARED-092.
   Given a member's computer lists a photo whose original sits only in the cloud
   And the cloud cannot hand over the original's bytes
   When the member opens the photo's original in an app
@@ -234,12 +232,10 @@ Scenario: [RESIDENCY-017] A member whose original could not come from the cloud 
   And opening it again after the cloud recovers shows the original
 ```
 
-- **Notes:** The gateway error the app receives belongs to [shared-data.md](shared-data.md), SHARED-092.
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-018] An app learns that a stand-in is not on the computer when the cloud cannot hand it over
+  # Intent: confirmed
   Given an app runs on a member's computer that lacks a photo's canonical stand-in
   And the cloud cannot hand over the stand-in's bytes
   When the app asks for the photo at the canonical size
@@ -249,8 +245,8 @@ Scenario: [RESIDENCY-018] An app learns that a stand-in is not on the computer w
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-019] An app still gets the other URLs in a batch when the cloud cannot hand over one file
+  # Intent: confirmed
   Given an app runs on a member's computer that holds a photo's 1280-pixel stand-in but lacks the photo's original
   And the cloud cannot hand over the original's bytes
   When the app asks for the stand-in's and the original's file URLs in one request
@@ -262,8 +258,9 @@ Scenario: [RESIDENCY-019] An app still gets the other URLs in a batch when the c
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-021] An app sees where each size of a photo sits: on this computer, in the cloud, or not made yet
+  # Intent: confirmed
+  # Note: A size whose bytes have not reached the cloud yet belongs to uploads-and-file-bytes.md.
   Given an app runs on a member's computer that keeps photo stand-ins up to 2560 pixels
   And the member's library holds a 6000-pixel photo with stand-ins at 1280 and 2560 pixels and a canonical stand-in
   When the app lists the photo
@@ -272,14 +269,12 @@ Scenario: [RESIDENCY-021] An app sees where each size of a photo sits: on this c
   And the description marks 320 and 640 as not made yet
 ```
 
-- **Notes:** A size whose bytes have not reached the cloud yet belongs to [uploads-and-file-bytes.md](uploads-and-file-bytes.md).
-
 ### Changing what a device keeps
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-022] A member views the newly covered sizes offline after a computer's ceiling goes up and the data server restarts
+  # Intent: confirmed
   Given a member's computer kept photo stand-ins up to 1280 pixels
   And the library holds 2560-pixel stand-ins that the computer skipped
   And the computer's photo ceiling then went up to 2560 px on the Storage page, and the data server restarted to apply it
@@ -289,8 +284,8 @@ Scenario: [RESIDENCY-022] A member views the newly covered sizes offline after a
 
 ```gherkin
 @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-023] A member who raises a phone's ceiling views the newly covered sizes offline without restarting Photos
+  # Intent: confirmed
   Given a member's phone keeps photo stand-ins up to 1280 pixels
   And the library holds 2560-pixel stand-ins that the phone skipped
   When the member raises the phone's photo ceiling to 2560 pixels
@@ -299,8 +294,8 @@ Scenario: [RESIDENCY-023] A member who raises a phone's ceiling views the newly 
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-024] A member keeps every file after a device's ceiling goes down, until "Free up space" runs
+  # Intent: confirmed
   Given a member's device holds 2560-pixel stand-ins under a 2560-pixel ceiling
   And the device's photo ceiling then went down to 1280 pixels
   When the member views the photos with no network connection
@@ -310,8 +305,8 @@ Scenario: [RESIDENCY-024] A member keeps every file after a device's ceiling goe
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-025] A member opens every original offline on a computer that keeps originals, while larger stand-ins still wait
+  # Intent: confirmed
   Given "Keep originals here" is on for a member's computer that keeps photo stand-ins up to 2560 pixels
   And the member's computer finished syncing
   When the member opens the photo and video originals on the computer with no network connection
@@ -321,8 +316,8 @@ Scenario: [RESIDENCY-025] A member opens every original offline on a computer th
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-026] A member never loses a file from a device except through "Free up space", however full the device gets
+  # Intent: confirmed
   Given a member's device holds originals that the member opened, and its disk is nearly full
   When the member keeps using the device for a week
   Then every original the member opened still opens on the device with no network connection
@@ -330,8 +325,8 @@ Scenario: [RESIDENCY-026] A member never loses a file from a device except throu
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-027] A member finds a freed original off the device until opening it again
+  # Intent: confirmed
   Given "Free up space" freed one of a member's originals from the device
   When the member keeps using the device for a week
   Then opening the original offline does not work
@@ -340,8 +335,8 @@ Scenario: [RESIDENCY-027] A member finds a freed original off the device until o
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-028] A member gets back previews that went missing from a computer without the member asking
+  # Intent: confirmed
   Given a member's computer held 2560-pixel stand-ins within its ceiling
   And some of those stand-ins' bytes disappeared from the computer's data folder
   And the computer's data server then started again
@@ -351,8 +346,9 @@ Scenario: [RESIDENCY-028] A member gets back previews that went missing from a c
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-139] A member finds a photo that left a watched folder off the computer until opening it, even when the computer keeps originals
+  # Intent: confirmed
+  # Note: What the library shows for the departed file belongs to local-data-server.md, LDS-053.
   Given a member deleted a photo from a watched folder after its cloud copy was proved
   And "Keep originals here" is on for the member's computer
   When the member keeps using the computer for a week
@@ -360,16 +356,14 @@ Scenario: [RESIDENCY-139] A member finds a photo that left a watched folder off 
   And opening it with a network connection shows the photo
 ```
 
-- **Notes:** What the library shows for the departed file belongs to [local-data-server.md](local-data-server.md), LDS-053.
-
 ## Freeing up space
 
 "Free up space" is the one path that removes a file from a device. On a computer the local operator runs it from the Storage page, and on a phone the member runs it from Photos. The admin-web controls themselves sit under "The admin-web Storage page" below.
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-030] A local operator who frees space loses the largest originals first, and no more than the amount asked for needs
+  # Intent: confirmed
   Given a member's device holds photo originals of 4 GB, 2 GB, 1 GB, and 500 MB, each with a proved cloud copy
   When the local operator frees 5 GB from originals
   Then the 4 GB and 2 GB originals no longer open offline
@@ -379,8 +373,8 @@ Scenario: [RESIDENCY-030] A local operator who frees space loses the largest ori
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-031] A member keeps every stand-in when space is freed from originals
+  # Intent: confirmed
   Given a member's device holds photo originals and canonical stand-ins above its ceiling, all with proved cloud copies
   And a "Free up space" run then freed more space from originals than the originals hold
   When the member opens the photos on the device with no network connection
@@ -390,8 +384,8 @@ Scenario: [RESIDENCY-031] A member keeps every stand-in when space is freed from
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-032] A member loses stand-ins above the ceiling, the canonical one included, but none within it, when space is freed in the wider scope
+  # Intent: confirmed
   Given a member's device keeps photo stand-ins up to 1280 pixels
   And the device holds a photo's 640-pixel, 2560-pixel, and canonical stand-ins, all with proved cloud copies
   And a "Free up space" run then freed space from originals and sizes above the ceiling
@@ -402,8 +396,8 @@ Scenario: [RESIDENCY-032] A member loses stand-ins above the ceiling, the canoni
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-033] A member keeps documents, derived files, and small photos that stand in for themselves when space is freed
+  # Intent: confirmed
   Given a member's device holds a PDF, a video's poster frame, and an 800 KB photo that stands in for itself
   And a "Free up space" run then freed space in the wider scope
   When the member opens the three files on the device with no network connection
@@ -412,8 +406,8 @@ Scenario: [RESIDENCY-033] A member keeps documents, derived files, and small pho
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-034] A local operator frees a photo that stands in for itself above the ceiling once its own cloud copy is proved
+  # Intent: confirmed
   Given the computer keeps photo stand-ins up to 1280 pixels
   And the computer holds a 3000-pixel photo that stands in for itself, with a proved cloud copy
   When the local operator frees space from originals
@@ -423,8 +417,8 @@ Scenario: [RESIDENCY-034] A local operator frees a photo that stands in for itse
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-035] A local operator keeps a file whose original or canonical stand-in the cloud cannot yet be shown to hold
+  # Intent: confirmed
   Given a member's device holds a 6000-pixel original whose canonical stand-in has not finished uploading
   When the local operator frees space from originals
   Then the original still opens on the device with no network connection
@@ -433,8 +427,9 @@ Scenario: [RESIDENCY-035] A local operator keeps a file whose original or canoni
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-036] A local operator keeps an original that has no canonical stand-in yet, however safe its own cloud copy is
+  # Intent: confirmed
+  # Note: Implementation gap: admin-web's report line counts this file under "Kept 1 that the cloud could not yet be shown to hold.", which misstates the reason, because the cloud does hold the original.
   Given the computer holds a 6000-pixel original that no app has made a canonical stand-in for
   And the cloud holds a verified copy of the original
   When the local operator frees space from originals
@@ -442,12 +437,10 @@ Scenario: [RESIDENCY-036] A local operator keeps an original that has no canonic
   And the report counts it among the files kept
 ```
 
-- **Notes:** Implementation gap: admin-web's report line counts this file under "Kept 1 that the cloud could not yet be shown to hold.", which misstates the reason, because the cloud does hold the original.
-
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-038] A local operator who asks for an estimate learns what freeing space would remove, and loses nothing
+  # Intent: confirmed
   Given a member's device holds originals with proved cloud copies
   When the local operator asks for an estimate of freeing 5 GB
   Then the estimate names how much it would free and from how many files
@@ -456,8 +449,8 @@ Scenario: [RESIDENCY-038] A local operator who asks for an estimate learns what 
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-039] A local operator frees an original that a member imported on the device
+  # Intent: confirmed
   Given a member imported a 6000-pixel photo on the device, and the photo uploaded with its canonical stand-in
   When the local operator frees space from originals
   Then the report counts the imported original among the files freed
@@ -466,20 +459,19 @@ Scenario: [RESIDENCY-039] A local operator frees an original that a member impor
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-040] A local operator never loses files in a watched folder or the camera roll to freeing space
+  # Intent: confirmed
+  # Note: What the library does when the local operator deletes a file from a watched folder belongs to local-data-server.md, LDS-053 and LDS-054.
   Given a member's device lists a large photo whose bytes live in a watched folder on a computer or in a phone's camera roll
   When the local operator frees space from originals
   Then the photo's file stays where a member put it
   And the report does not count the photo among the files freed
 ```
 
-- **Notes:** What the library does when the local operator deletes a file from a watched folder belongs to [local-data-server.md](local-data-server.md), LDS-053 and LDS-054.
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-041] A local operator who keeps originals on a computer frees no original
+  # Intent: confirmed
   Given the local operator turned on "Keep originals here" for the computer, which holds originals with proved cloud copies
   When the local operator frees space from originals
   Then every original still opens on the computer with no network connection
@@ -488,8 +480,8 @@ Scenario: [RESIDENCY-041] A local operator who keeps originals on a computer fre
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-042] A member opens a freed original again from the cloud, intact
+  # Intent: confirmed
   Given "Free up space" freed a photo original from a member's computer after the cloud's copies were proved
   When the member opens the original in an app
   Then the original shows with the same bytes that were imported
@@ -504,8 +496,8 @@ A stand-in is a smaller copy of a photo or a video that an app makes and the pla
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-044] An app makes a smaller photo stand-in at a standard size, and the stand-in carries its role and size
+  # Intent: confirmed
   Given an app holds a readwrite grant on photos
   And the library holds a 6000-pixel JPEG original
   When the app registers a 640-pixel AVIF as a smaller stand-in for the original
@@ -515,8 +507,8 @@ Scenario: [RESIDENCY-044] An app makes a smaller photo stand-in at a standard si
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-045] An app makes the canonical stand-in at the library's threshold
+  # Intent: confirmed
   Given an app holds a readwrite grant on photos
   And the library holds a 6000-pixel JPEG original under the default threshold of 4272 pixels
   When the app registers a 4272-pixel AVIF as the original's canonical stand-in
@@ -525,8 +517,8 @@ Scenario: [RESIDENCY-045] An app makes the canonical stand-in at the library's t
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-046] An app makes a canonical stand-in for a video below the threshold at the video's own bitrate
+  # Intent: confirmed
   Given an app holds a readwrite grant on videos
   And the library holds a 3000 kbps video original larger than 1 MiB, under the default threshold of 4800 kbps
   When the app registers a 3000 kbps WebM as the video's canonical stand-in
@@ -535,8 +527,8 @@ Scenario: [RESIDENCY-046] An app makes a canonical stand-in for a video below th
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-047] An app records an original's reported size with the first stand-in
+  # Intent: confirmed
   Given an app holds a readwrite grant on photos
   And the library holds a JPEG original whose pixel size nobody has reported
   When the app registers a 320-pixel stand-in and reports the original's size as 5000 pixels with it
@@ -546,8 +538,8 @@ Scenario: [RESIDENCY-047] An app records an original's reported size with the fi
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario Outline: [RESIDENCY-048] An app whose stand-in breaks the standards is refused, and nothing is written
+  # Intent: confirmed
   Given an app holds a readwrite grant on photos and on documents
   And the library holds a 6000-pixel JPEG original with a 4272-pixel canonical stand-in
   When the app registers <stand-in>
@@ -566,8 +558,8 @@ Scenario Outline: [RESIDENCY-048] An app whose stand-in breaks the standards is 
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario Outline: [RESIDENCY-049] An app cannot give a photo that stands in for itself a canonical stand-in or a stand-in at or above its own size
+  # Intent: confirmed
   Given an app holds a readwrite grant on photos
   And the library holds a 2000-pixel JPEG original, which stands in for itself
   When the app registers <stand-in> for the original
@@ -581,8 +573,8 @@ Scenario Outline: [RESIDENCY-049] An app cannot give a photo that stands in for 
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-050] An app cannot register a stand-in for an original with no reported size until the app reports one
+  # Intent: confirmed
   Given an app holds a readwrite grant on photos
   And the library holds a JPEG original whose pixel size nobody has reported
   When the app registers a 640-pixel stand-in without reporting the original's size
@@ -592,8 +584,8 @@ Scenario: [RESIDENCY-050] An app cannot register a stand-in for an original with
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-051] An app that reports an original's size differently from the recorded size is refused as a conflict
+  # Intent: confirmed
   Given an app holds a readwrite grant on photos
   And the library holds a JPEG original recorded at 6000 pixels
   When the app registers a 640-pixel stand-in and reports the original's size as 5000 pixels
@@ -603,8 +595,8 @@ Scenario: [RESIDENCY-051] An app that reports an original's size differently fro
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario Outline: [RESIDENCY-052] An app that registers a stand-in for an original it cannot see gets not found
+  # Intent: confirmed
   Given an app holds a readwrite grant on photos only
   When the app registers a 640-pixel stand-in for <original>
   Then the app's write fails as not found
@@ -618,8 +610,8 @@ Scenario Outline: [RESIDENCY-052] An app that registers a stand-in for an origin
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-053] An app whose canonical stand-in is no smaller than its original gets no new record, and the original then stands in for itself
+  # Intent: confirmed
   Given an app holds a readwrite grant on videos
   And the library holds a 3000 kbps video original
   When the app registers a 3000 kbps WebM canonical stand-in whose file is as large as the original
@@ -629,8 +621,8 @@ Scenario: [RESIDENCY-053] An app whose canonical stand-in is no smaller than its
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [RESIDENCY-054] An app cannot write per-category metadata on a stand-in
+  # Intent: confirmed
   Given an app holds a readwrite grant on photos
   And the library holds a photo original with a 640-pixel stand-in
   When the app writes metadata on the stand-in <path>
@@ -646,8 +638,8 @@ Scenario Outline: [RESIDENCY-054] An app cannot write per-category metadata on a
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-055] An app whose second stand-in takes a filled slot is refused, and learns which stand-in holds the slot
+  # Intent: confirmed
   Given an app holds a readwrite grant on photos
   And the library holds a photo original with a 640-pixel stand-in
   When the app registers a different 640-pixel stand-in for the same original
@@ -657,8 +649,8 @@ Scenario: [RESIDENCY-055] An app whose second stand-in takes a filled slot is re
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-056] An app that sends the same stand-in again gets the existing one back rather than a conflict
+  # Intent: confirmed
   Given an app registered a 640-pixel stand-in for a photo original
   When the app registers the same bytes as the same stand-in again
   Then the app receives the existing stand-in, marked as a duplicate
@@ -670,8 +662,8 @@ Scenario: [RESIDENCY-056] An app that sends the same stand-in again gets the exi
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-058] An app reports a photo or video original's own size when it registers the original
+  # Intent: confirmed
   Given an app holds a readwrite grant on photos
   When the app registers a JPEG original and reports its size as 6000 pixels
   Then the app reads the original back with the size 6000
@@ -679,8 +671,8 @@ Scenario: [RESIDENCY-058] An app reports a photo or video original's own size wh
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario Outline: [RESIDENCY-138] An app cannot report a size on a derived record or on a file outside photos and videos
+  # Intent: confirmed
   Given an app holds readwrite grants on photos and on documents
   When the app registers <record> and reports a size for it
   Then the app's write fails with the refusal code "<code>"
@@ -693,8 +685,8 @@ Scenario Outline: [RESIDENCY-138] An app cannot report a size on a derived recor
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-059] An app reports an original's size after the fact, once
+  # Intent: confirmed
   Given an app holds a readwrite grant on photos
   And the library holds a JPEG original whose pixel size nobody has reported
   When the app reports the original's size as 300 pixels
@@ -705,8 +697,8 @@ Scenario: [RESIDENCY-059] An app reports an original's size after the fact, once
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-060] An app that reports a size late lets a small photo from a watched folder stand in for itself
+  # Intent: confirmed
   Given the library holds a small 200-pixel photo that a member added through a watched folder, with no size
   When an app reports the photo's size as 200 pixels
   Then the app reads the photo's size description with the status "self-canonical" and the top size 200
@@ -714,8 +706,8 @@ Scenario: [RESIDENCY-060] An app that reports a size late lets a small photo fro
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-061] An app that registers a second copy of the same bytes with a different size is refused as a conflict
+  # Intent: confirmed
   Given an app registered a JPEG original reported at 6000 pixels
   When the app registers the same bytes under the same name and reports 5000 pixels
   Then the app's write fails as a conflict
@@ -724,8 +716,8 @@ Scenario: [RESIDENCY-061] An app that registers a second copy of the same bytes 
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-062] An app finds that an original takes the library's threshold when the original's size is first recorded
+  # Intent: confirmed
   Given the library's photo threshold is the default of 4272 pixels
   And an app registers a JPEG original without a size
   When the app later reports the original's size as 5000 pixels
@@ -734,8 +726,8 @@ Scenario: [RESIDENCY-062] An app finds that an original takes the library's thre
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-063] An app waits one sync to register stand-ins on a computer that has never read the library's settings
+  # Intent: confirmed
   Given an app runs on a computer that syncs with a cloud but has never read the library's settings
   And the app registers a 6000-pixel JPEG original
   When the app registers a 640-pixel stand-in for the original before the computer syncs
@@ -748,8 +740,8 @@ Scenario: [RESIDENCY-063] An app waits one sync to register stand-ins on a compu
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-064] An app lists one item per original, with the original's stand-ins folded in
+  # Intent: confirmed
   Given the library holds a photo original with 640-pixel and canonical stand-ins
   When an app lists the library's photos
   Then the app receives one item for the photo
@@ -758,8 +750,8 @@ Scenario: [RESIDENCY-064] An app lists one item per original, with the original'
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario Outline: [RESIDENCY-065] An app that asks for stand-ins sees them as their own rows
+  # Intent: confirmed
   Given the library holds a photo original with 640-pixel and canonical stand-ins
   When an app lists the library's photos <asking>
   Then the app receives the original and both stand-ins as separate items
@@ -772,8 +764,8 @@ Scenario Outline: [RESIDENCY-065] An app that asks for stand-ins sees them as th
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-066] An app still sees derived records that are not stand-ins in its listing
+  # Intent: confirmed
   Given the library holds a photo original with a 640-pixel stand-in and an app's own thumbnail as a derived record
   When an app lists the library's photos
   Then the app receives the original and the thumbnail
@@ -782,8 +774,8 @@ Scenario: [RESIDENCY-066] An app still sees derived records that are not stand-i
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-067] An app counts one item per original unless it asks to count stand-ins
+  # Intent: confirmed
   Given the library holds two photo originals, each with two stand-ins
   When an app counts the library's photos
   Then the app receives a count of 2
@@ -792,8 +784,8 @@ Scenario: [RESIDENCY-067] An app counts one item per original unless it asks to 
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-068] An app sees every standard size and the canonical stand-in in each original's size description
+  # Intent: confirmed
   Given the library holds a 6000-pixel photo original with only a 640-pixel stand-in
   When an app lists the photo
   Then the app receives a size description with 320, 640, 1280, 2560, and the canonical size 4272
@@ -802,8 +794,8 @@ Scenario: [RESIDENCY-068] An app sees every standard size and the canonical stan
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-069] An app sees a photo that stands in for itself answer its own top size
+  # Intent: confirmed
   Given the library holds a 2000-pixel photo original, which stands in for itself
   When an app lists the photo
   Then the app receives a size description whose top size is 2000, served by the original itself
@@ -811,8 +803,8 @@ Scenario: [RESIDENCY-069] An app sees a photo that stands in for itself answer i
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-070] An app sees only the existing stand-ins for an original with no reported size
+  # Intent: confirmed
   Given the library holds a photo original with no reported size and one 320-pixel stand-in from an older import
   When an app lists the photo
   Then the app receives a size description that lists only the 320-pixel stand-in
@@ -820,20 +812,19 @@ Scenario: [RESIDENCY-070] An app sees only the existing stand-ins for an origina
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-071] An app that asks for URLs gets one for each size it can load now
+  # Intent: confirmed
+  # Note: A size whose bytes have not reached the cloud yet belongs to uploads-and-file-bytes.md.
   Given the library holds a photo original with 640-pixel and 2560-pixel stand-ins
   When an app lists the photo and asks for stand-in URLs
   Then the app receives a URL on each size the app can load now
   And the app receives no URL on a size that is not made yet
 ```
 
-- **Notes:** A size whose bytes have not reached the cloud yet belongs to [uploads-and-file-bytes.md](uploads-and-file-bytes.md).
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-072] An app reads the same size description on a single photo as on a listing
+  # Intent: confirmed
   Given the library holds a photo original with 640-pixel and canonical stand-ins
   When an app reads the photo by id
   Then the app receives the same size description the listing carries
@@ -843,8 +834,8 @@ Scenario: [RESIDENCY-072] An app reads the same size description on a single pho
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-073] An app reads a photo at a standard size and learns which stand-in it got
+  # Intent: confirmed
   Given the library holds a 6000-pixel photo original with a 1280-pixel stand-in
   When an app asks for the photo at 1280 pixels
   Then the app receives a URL that loads the 1280-pixel stand-in
@@ -853,8 +844,8 @@ Scenario: [RESIDENCY-073] An app reads a photo at a standard size and learns whi
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario Outline: [RESIDENCY-074] An app that asks for the canonical size, or any larger size, gets the canonical stand-in
+  # Intent: confirmed
   Given the library holds a 6000-pixel photo original with a 4272-pixel canonical stand-in
   When an app asks for the photo at <size>
   Then the app receives a URL that loads the canonical stand-in
@@ -868,8 +859,8 @@ Scenario Outline: [RESIDENCY-074] An app that asks for the canonical size, or an
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-075] An app that asks for the canonical size of a photo that stands in for itself gets the photo itself
+  # Intent: confirmed
   Given the library holds a 2000-pixel photo original, which stands in for itself
   When an app asks for the photo at the canonical size
   Then the app receives a URL that loads the original
@@ -877,8 +868,8 @@ Scenario: [RESIDENCY-075] An app that asks for the canonical size of a photo tha
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-076] An app that asks for a size nobody made yet gets not found, with the size description
+  # Intent: confirmed
   Given the library holds a 6000-pixel photo original with no 640-pixel stand-in
   When an app asks for the photo at 640 pixels
   Then the app receives a not-found answer with the error "SizeNotProduced"
@@ -887,8 +878,8 @@ Scenario: [RESIDENCY-076] An app that asks for a size nobody made yet gets not f
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario Outline: [RESIDENCY-077] An app that asks for a size the standards do not have, or asks a stand-in for a size, is refused
+  # Intent: confirmed
   Given the library holds a 6000-pixel photo original with a 640-pixel stand-in
   When an app asks <request>
   Then the app's request fails as a bad request with the error "<error>"
@@ -902,8 +893,8 @@ Scenario Outline: [RESIDENCY-077] An app that asks for a size the standards do n
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-078] An app that asks for a size of an original with no reported size gets not found
+  # Intent: confirmed
   Given the library holds a photo original with no reported size
   When an app asks for the photo at 640 pixels
   Then the app receives a not-found answer with the error "FidelityUnknown"
@@ -915,8 +906,8 @@ Scenario: [RESIDENCY-078] An app that asks for a size of an original with no rep
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-080] An app on another computer reads a stand-in with its role, its size, and the original's size
+  # Intent: confirmed
   Given an app on a member's first computer registered a 640-pixel stand-in and reported the original's size as 6000 pixels
   When the app on the second computer reads the photo after both computers synced
   Then the app receives the stand-in with the role "smaller" and the size 640
@@ -925,8 +916,8 @@ Scenario: [RESIDENCY-080] An app on another computer reads a stand-in with its r
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-081] An app sees one canonical stand-in everywhere after two offline computers each made one
+  # Intent: confirmed
   Given an app on each of a member's two computers made a canonical stand-in for the same photo while offline
   When the app on each computer and in the cloud lists the photo's stand-ins after both computers synced
   Then every listing holds the same single canonical stand-in, the one the cloud received first
@@ -935,8 +926,8 @@ Scenario: [RESIDENCY-081] An app sees one canonical stand-in everywhere after tw
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-082] An app sees one smaller stand-in at a size everywhere after two offline computers each made one
+  # Intent: confirmed
   Given an app on each of a member's two computers made a 640-pixel stand-in for the same photo while offline
   When the app on each computer and in the cloud lists the photo's stand-ins after both computers synced
   Then every listing holds the same single 640-pixel stand-in, the one the cloud received first
@@ -944,8 +935,9 @@ Scenario: [RESIDENCY-082] An app sees one smaller stand-in at a size everywhere 
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-083] An app never sees a losing stand-in from a computer that received the winner first
+  # Intent: confirmed
+  # Note: RESIDENCY-084 (later syncs send nothing more after two computers converge) is folded into RESIDENCY-081 and RESIDENCY-082, because nobody observes a quiet sync except as everything staying the same.
   Given an app on a member's second computer made a canonical stand-in for a photo while offline
   And the cloud already holds another canonical stand-in for the photo
   When the app lists the photo's stand-ins on the second computer and on the member's other devices after the second computer synced
@@ -953,16 +945,14 @@ Scenario: [RESIDENCY-083] An app never sees a losing stand-in from a computer th
   And the app on the member's other devices never lists the second computer's own stand-in
 ```
 
-- **Notes:** RESIDENCY-084 (later syncs send nothing more after two computers converge) is folded into RESIDENCY-081 and RESIDENCY-082, because nobody observes a quiet sync except as everything staying the same.
-
 ## Archiving originals
 
 The cloud marks an original for deep archive by tagging its file with `starkeep:intent=archive` and `starkeep:ladder=complete`. A lifecycle rule on the files bucket then moves a tagged file to Deep Archive after a seven-day hold. The cloud operator sees the tags and the storage class in the AWS console. Reading and thawing archived records belong to [shared-data.md](shared-data.md), SHARED-130 to SHARED-137.
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-085] A cloud operator finds a large original tagged for deep archive once its canonical stand-in reaches the cloud
+  # Intent: confirmed
   Given a member's library in the cloud operator's deployment holds a 6000-pixel photo original of 8 MB
   And the photo's canonical stand-in has reached the cloud
   When the cloud operator inspects the original's file in the files bucket
@@ -971,8 +961,8 @@ Scenario: [RESIDENCY-085] A cloud operator finds a large original tagged for dee
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-086] A cloud operator finds an original tagged when its canonical stand-in's file arrives after the stand-in's record
+  # Intent: confirmed
   Given a member's library holds a 6000-pixel photo original whose canonical stand-in was recorded before its file uploaded
   And the cloud operator found no archive tags on the original's file while the stand-in's file was still uploading
   When the cloud operator inspects the original's file after the stand-in's file reaches the cloud
@@ -981,8 +971,8 @@ Scenario: [RESIDENCY-086] A cloud operator finds an original tagged when its can
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-087] A cloud operator finds no archive tags on an original that has only smaller stand-ins
+  # Intent: confirmed
   Given a member's library holds a 6000-pixel photo original with 640-pixel and 2560-pixel stand-ins in the cloud
   When the cloud operator inspects the original's file in the files bucket
   Then the cloud operator finds no archive tags on it
@@ -990,8 +980,8 @@ Scenario: [RESIDENCY-087] A cloud operator finds no archive tags on an original 
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-088] An app with only a read grant labels a photo do-not-archive without declaring the label
+  # Intent: confirmed
   Given an app holds a read grant on photos
   And the app's manifest declares no label keys
   When the app labels a photo original "do-not-archive" in its own namespace
@@ -1001,8 +991,8 @@ Scenario: [RESIDENCY-088] An app with only a read grant labels a photo do-not-ar
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-089] A cloud operator finds the archive tags gone once an app labels a waiting original do-not-archive
+  # Intent: confirmed
   Given a member's photo original carried both archive tags and had not moved to Deep Archive yet
   And an app then labelled the original "do-not-archive"
   When the cloud operator inspects the original's file in the files bucket
@@ -1011,20 +1001,19 @@ Scenario: [RESIDENCY-089] A cloud operator finds the archive tags gone once an a
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-140] A cloud operator finds an original already in Deep Archive left there when an app labels it do-not-archive
+  # Intent: confirmed
+  # Note: Bringing the file back is the member's thaw: see SHARED-133 and SHARED-134 in shared-data.md. While deep archiving stays paused (RESIDENCY-136), only a file that moved before the pause can be in this state.
   Given a member's photo original has moved to Deep Archive
   And an app then labelled the original "do-not-archive"
   When the cloud operator inspects the original's file in the files bucket
   Then the cloud operator finds the file still in the Deep Archive storage class
 ```
 
-- **Notes:** Bringing the file back is the member's thaw: see SHARED-133 and SHARED-134 in [shared-data.md](shared-data.md). While deep archiving stays paused (RESIDENCY-136), only a file that moved before the pause can be in this state.
-
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario Outline: [RESIDENCY-090] A cloud operator finds the archive tags gone when a member deletes an original, and back when the member restores it
+  # Intent: confirmed
   Given a member's photo original carried both archive tags and had not moved to Deep Archive yet
   And the member then <action>
   When the cloud operator inspects the original's file in the files bucket
@@ -1038,8 +1027,8 @@ Scenario Outline: [RESIDENCY-090] A cloud operator finds the archive tags gone w
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-091] A cloud operator finds a shared file untagged unless every live record on it is ready to archive
+  # Intent: confirmed
   Given a member's library holds the same bytes as two photo originals under two names
   And only one of the two originals has a canonical stand-in in the cloud
   When the cloud operator inspects the shared file in the files bucket
@@ -1048,8 +1037,8 @@ Scenario: [RESIDENCY-091] A cloud operator finds a shared file untagged unless e
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario Outline: [RESIDENCY-092] A cloud operator never finds archive tags on a file that stands in for itself or sits under the size floor
+  # Intent: confirmed
   Given a member's library holds <original> with a canonical stand-in in the cloud where one applies
   When the cloud operator inspects the original's file in the files bucket
   Then the cloud operator finds no archive tags on it
@@ -1064,22 +1053,21 @@ Scenario Outline: [RESIDENCY-092] A cloud operator never finds archive tags on a
 
 ```gherkin
 @cloud
-@intent:confirmed @suboptimal
 Scenario: [RESIDENCY-136] A cloud operator finds tagged originals still in instant storage while deep archiving is paused
+  # Intent: confirmed
+  # Suboptimal: Deep archiving is paused while the platform's data layout settles. Re-enable the lifecycle rule, and then every tagged original older than the hold moves to Deep Archive at the next evaluation.
   Given a member's photo original has carried both archive tags for more than seven days
   When the cloud operator inspects the original's file in the files bucket
   Then the cloud operator finds the file still in the Intelligent-Tiering storage class
   And the cloud operator finds the bucket's archive lifecycle rule disabled
 ```
 
-- **Suboptimal:** Deep archiving is paused while the platform's data layout settles. Re-enable the lifecycle rule, and then every tagged original older than the hold moves to Deep Archive at the next evaluation.
-
 ## The stand-in backlog
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-093] An app lists the originals waiting for a canonical stand-in, and each drops off once one exists
+  # Intent: confirmed
   Given an app holds a read grant on photos
   And the library holds two 6000-pixel photo originals with no canonical stand-in
   When the app lists the backlog of originals missing a canonical stand-in
@@ -1089,8 +1077,8 @@ Scenario: [RESIDENCY-093] An app lists the originals waiting for a canonical sta
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-094] An app lists the originals nobody has reported a size for
+  # Intent: confirmed
   Given an app holds a read grant on photos
   And the library holds a photo original with no reported size and another with a reported size
   When the app lists the backlog of originals missing a size
@@ -1099,8 +1087,8 @@ Scenario: [RESIDENCY-094] An app lists the originals nobody has reported a size 
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-141] An app sees only backlog originals of types it can read
+  # Intent: confirmed
   Given an app holds a read grant on photos only
   And the library holds a photo original and a video original, neither with a canonical stand-in
   When the app lists the backlog of originals missing a canonical stand-in
@@ -1110,8 +1098,8 @@ Scenario: [RESIDENCY-141] An app sees only backlog originals of types it can rea
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-095] An app that asks for an unknown backlog kind is refused
+  # Intent: confirmed
   Given an app holds a read grant on photos
   When the app lists the backlog of kind "missing-thumbnail"
   Then the app's request fails as a bad request saying "kind must be one of missing-canonical, missing-fidelity"
@@ -1125,8 +1113,8 @@ The deployment's settings hold the library's quality thresholds, the video resol
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-096] An app gets the platform defaults for new originals at once while nobody has set the library's settings
+  # Intent: confirmed
   Given nobody has set the library's settings
   And an app runs on a computer that has just joined the cloud
   When the app registers a 6000-pixel JPEG original before the computer's first sync
@@ -1135,8 +1123,8 @@ Scenario: [RESIDENCY-096] An app gets the platform defaults for new originals at
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-097] An app on every device takes a changed threshold for new originals within two minutes
+  # Intent: confirmed
   Given the cloud operator changed the library's photo threshold from 4272 to 6000 pixels
   And an app runs on another computer on the same cloud
   When the app registers a 7000-pixel JPEG original two minutes later
@@ -1145,8 +1133,8 @@ Scenario: [RESIDENCY-097] An app on every device takes a changed threshold for n
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-098] An app keeps the last threshold the device read when a later read fails
+  # Intent: confirmed
   Given the library's photo threshold is 6000 pixels, and the device read it once
   And the device's later reads of the library's settings fail
   When an app on the device registers a 7000-pixel JPEG original
@@ -1155,8 +1143,8 @@ Scenario: [RESIDENCY-098] An app keeps the last threshold the device read when a
 
 ```gherkin
 @local @mobile
-@intent:confirmed
 Scenario: [RESIDENCY-099] An app on a device that restarted offline still gets the last threshold the device read
+  # Intent: confirmed
   Given the library's photo threshold is 6000 pixels, and the device read it before it went offline
   And the device restarted with no network connection
   When an app on the device registers a 7000-pixel JPEG original
@@ -1165,8 +1153,8 @@ Scenario: [RESIDENCY-099] An app on a device that restarted offline still gets t
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-100] An app waits for the cloud to register stand-ins when the library's settings hold a value this computer rejects
+  # Intent: confirmed
   Given the library's settings in the cloud hold a photo threshold of 100 pixels, below the allowed range
   And an app runs on a computer that has never read a usable copy of the settings
   When the app registers a 6000-pixel JPEG original and then a 640-pixel stand-in for it
@@ -1176,8 +1164,8 @@ Scenario: [RESIDENCY-100] An app waits for the cloud to register stand-ins when 
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-101] An app gets the chosen threshold from settings that a newer build wrote with fields this build does not know
+  # Intent: confirmed
   Given the library's settings hold a photo threshold of 6000 pixels and a field this build does not know
   When an app registers a 7000-pixel JPEG original
   Then the app reads 6000 as the original's canonical size
@@ -1185,8 +1173,8 @@ Scenario: [RESIDENCY-101] An app gets the chosen threshold from settings that a 
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-137] An app's new originals keep the cloud operator's threshold even when the cloud cannot read the library's settings
+  # Intent: confirmed
   Given the cloud operator set the library's photo threshold to 6000 pixels
   And the cloud cannot read the library's settings, and has not read them since it started
   When an app registers a 7000-pixel JPEG original in the cloud
@@ -1198,8 +1186,8 @@ Scenario: [RESIDENCY-137] An app's new originals keep the cloud operator's thres
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-103] A cloud operator on a computer with a cloud saves a quality change only while signed in
+  # Intent: confirmed
   Given the cloud operator's computer syncs with a cloud
   And the cloud operator is not signed in to admin-web
   When the cloud operator changes the photo threshold on the Storage page and clicks Save
@@ -1209,8 +1197,8 @@ Scenario: [RESIDENCY-103] A cloud operator on a computer with a cloud saves a qu
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-104] A cloud operator sees a saved quality change on the cloud operator's own computer at once
+  # Intent: confirmed
   Given the cloud operator's computer syncs with a cloud, and the cloud operator is signed in to admin-web
   When the cloud operator saves a photo threshold of 6000 px on the Storage page
   Then reloading the Storage page right away shows 6000 px
@@ -1218,8 +1206,8 @@ Scenario: [RESIDENCY-104] A cloud operator sees a saved quality change on the cl
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-105] A local operator on a computer with no cloud saves a quality change on that computer
+  # Intent: confirmed
   Given the computer has no cloud
   When the local operator saves a photo threshold of 6000 px on the Storage page
   Then the section shows "Saved. Every device picks it up at its next sync."
@@ -1228,8 +1216,8 @@ Scenario: [RESIDENCY-105] A local operator on a computer with no cloud saves a q
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-106] A cloud operator who changes one setting finds every other setting as it was
+  # Intent: confirmed
   Given the library's photo threshold is 6000 pixels and its trash window is 90 days
   When the cloud operator sets "Keep deleted items for" to 14 days on the Storage page and saves
   Then reloading the Storage page shows the photo threshold still at 6000 px
@@ -1238,8 +1226,8 @@ Scenario: [RESIDENCY-106] A cloud operator who changes one setting finds every o
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-109] A cloud operator sees why a quality change could not reach the cloud
+  # Intent: confirmed
   Given the cloud operator's computer syncs with a cloud, and the cloud operator is signed in to admin-web
   And the cloud operator's AWS credentials cannot take on the role that writes the library's settings
   When the cloud operator saves a photo threshold of 6000 px on the Storage page
@@ -1249,8 +1237,8 @@ Scenario: [RESIDENCY-109] A cloud operator sees why a quality change could not r
 
 ```gherkin
 @local @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-110] An app finds that existing originals keep their threshold after a change, while new originals take the new one
+  # Intent: confirmed
   Given an app registered a 7000-pixel JPEG original while the photo threshold was 4272 pixels
   And the cloud operator then changed the photo threshold to 6000 pixels
   When the app registers another 7000-pixel JPEG original
@@ -1262,8 +1250,8 @@ Scenario: [RESIDENCY-110] An app finds that existing originals keep their thresh
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-134] A cloud operator finds the computer's own settings carried into the cloud after the first deploy
+  # Intent: confirmed
   Given the cloud operator's computer has no cloud yet, and its library's photo threshold is 6000 pixels
   When the cloud operator deploys the cloud from that computer
   Then the deploy output says "Seeded the deployment's settings from this machine's values."
@@ -1272,8 +1260,8 @@ Scenario: [RESIDENCY-134] A cloud operator finds the computer's own settings car
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-143] A cloud operator finds the deployment's settings left as a cloud operator saved them after a later deploy
+  # Intent: confirmed
   Given the cloud operator deployed the cloud from a computer whose library's photo threshold was 6000 pixels
   And a cloud operator later saved a photo threshold of 8192 px on the Storage page
   When the cloud operator deploys again from that computer
@@ -1283,8 +1271,8 @@ Scenario: [RESIDENCY-143] A cloud operator finds the deployment's settings left 
 
 ```gherkin
 @cloud
-@intent:confirmed
 Scenario: [RESIDENCY-135] A cloud operator whose computer's settings do not check out sees the deploy skip the seeding and say why
+  # Intent: confirmed
   Given the cloud operator's computer holds library settings that do not check out
   When the cloud operator deploys the cloud from that computer
   Then the deploy output says "Not seeding the deployment's settings:" followed by the problems
@@ -1300,8 +1288,8 @@ A local operator opens the Storage page from the Data Server card's menu in admi
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-111] A cloud operator sees the photo and video thresholds, with the default marked and a custom value offered
+  # Intent: confirmed
   Given the cloud operator opens the Storage page
   When the cloud operator opens the threshold menus in "Quality kept when originals archive"
   Then the Photos menu offers 2560, 3200, 4272, 5120, 6000, and 8192 px, with "4272 px (default)", and "Custom…"
@@ -1311,8 +1299,8 @@ Scenario: [RESIDENCY-111] A cloud operator sees the photo and video thresholds, 
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [RESIDENCY-112] A cloud operator cannot save a custom threshold out of range
+  # Intent: confirmed
   Given the cloud operator chose "Custom…" for <category> on the Storage page
   When the cloud operator types <value>
   Then the section shows "<message>"
@@ -1327,8 +1315,8 @@ Scenario Outline: [RESIDENCY-112] A cloud operator cannot save a custom threshol
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [RESIDENCY-113] A cloud operator sees how many originals of each kind the library holds and how much they weigh
+  # Intent: confirmed
   Given the library holds <holding>
   When the cloud operator opens the Storage page
   Then the section shows "<line>" under Photos
@@ -1341,8 +1329,8 @@ Scenario Outline: [RESIDENCY-113] A cloud operator sees how many originals of ea
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-114] A cloud operator saves a threshold change at once while the library holds no originals of that kind
+  # Intent: confirmed
   Given the library holds no photo originals
   When the cloud operator chooses 6000 px for Photos and clicks Save
   Then the section shows "Saved. Every device picks it up at its next sync."
@@ -1351,8 +1339,8 @@ Scenario: [RESIDENCY-114] A cloud operator saves a threshold change at once whil
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-115] A cloud operator who changes a threshold over existing originals first learns that those originals keep their current copies
+  # Intent: confirmed
   Given the library holds photo originals
   When the cloud operator chooses 6000 px for Photos and clicks Save
   Then a dialog titled "Change the quality kept when originals archive?" says "Photos already in the library keep their current archived-quality copies. The new value applies to originals added from now on."
@@ -1361,8 +1349,8 @@ Scenario: [RESIDENCY-115] A cloud operator who changes a threshold over existing
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-116] A cloud operator saves a video resolution change without that explanation, because it changes no original
+  # Intent: confirmed
   Given the library holds video originals
   When the cloud operator changes the archived-quality resolution for Videos to 1440p and clicks Save
   Then the section shows "Saved. Every device picks it up at its next sync."
@@ -1375,8 +1363,8 @@ Scenario: [RESIDENCY-116] A cloud operator saves a video resolution change witho
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-119] A local operator who accepts the quality step's defaults leaves the library on the platform defaults
+  # Intent: confirmed
   Given the computer has no cloud
   And the local operator installs a photo app while the library holds no photo originals and nobody set the quality
   When the local operator clicks Approve & Install without changing the quality step
@@ -1386,8 +1374,8 @@ Scenario: [RESIDENCY-119] A local operator who accepts the quality step's defaul
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-120] A cloud operator who sets the quality in the install step finds it the library's quality on every computer
+  # Intent: confirmed
   Given the cloud operator's computer syncs with a cloud, and the cloud operator is signed in to admin-web
   And the cloud operator installs a photo app while the library holds no photo originals and nobody set the quality
   When the cloud operator chooses 6000 px in the quality step and clicks Approve & Install
@@ -1399,8 +1387,9 @@ Scenario: [RESIDENCY-120] A cloud operator who sets the quality in the install s
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-121] A local operator sees this computer's ceilings, what it holds against them, and the backlog
+  # Intent: confirmed
+  # Note: A backlog count that stopped at its scanning limit reads "at least" before the number.
   Given the computer holds 2 GiB of photo originals and 500 MiB of photo stand-ins
   And the library holds 40 originals waiting for a canonical stand-in and 3 with no reported size
   When the local operator opens the Storage page
@@ -1408,12 +1397,10 @@ Scenario: [RESIDENCY-121] A local operator sees this computer's ceilings, what i
   And the "Backlog" list shows "40 waiting for a canonical stand-in" and "3 with no reported fidelity"
 ```
 
-- **Notes:** A backlog count that stopped at its scanning limit reads "at least" before the number.
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-122] A local operator chooses a ceiling of none, a standard size, or the canonical size, for photos and videos only
+  # Intent: confirmed
   Given the local operator opens the Storage page
   When the local operator opens the ceiling menus
   Then the Photos menu offers "none — on demand only", 320, 640, 1280, 2560 px, and "4272 px (canonical)"
@@ -1423,20 +1410,19 @@ Scenario: [RESIDENCY-122] A local operator chooses a ceiling of none, a standard
 
 ```gherkin
 @local
-@intent:confirmed @suboptimal
 Scenario: [RESIDENCY-123] A local operator who saves ceilings sees the data server restart to apply them
+  # Intent: confirmed
+  # Suboptimal: Apply new ceilings and "Keep originals here" without restarting the data server, by rebuilding the residency rules in place and rescanning.
   Given the local operator changed the Photos ceiling on the Storage page
   When the local operator clicks "Save ceilings"
   Then the section shows "Saved. The data server restarts to apply them."
   And the apps on the computer pause for a few seconds while the data server restarts
 ```
 
-- **Suboptimal:** Apply new ceilings and "Keep originals here" without restarting the data server, by rebuilding the residency rules in place and rescanning.
-
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-125] A local operator who turns on "Keep originals here" sees roughly how much will download, and saves only that setting
+  # Intent: confirmed
   Given the library's photo and video originals weigh 3 GiB more than the computer holds
   When the local operator ticks "Keep every original on this machine"
   Then the section shows "About 3 GiB of originals to download."
@@ -1445,8 +1431,8 @@ Scenario: [RESIDENCY-125] A local operator who turns on "Keep originals here" se
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-126] A local operator whose data server is not running sees why the Storage page shows no settings
+  # Intent: confirmed
   Given the local data server is not running
   When the local operator opens the Storage page
   Then the quality section shows "The local data server isn't running, so the library's settings can't be shown yet."
@@ -1457,8 +1443,8 @@ Scenario: [RESIDENCY-126] A local operator whose data server is not running sees
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-127] A local operator frees space only from an estimate, and the page reports what each step freed and kept
+  # Intent: confirmed
   Given the computer syncs with a cloud
   When the local operator opens "Free up space"
   Then the "Free up space" button is disabled
@@ -1468,8 +1454,8 @@ Scenario: [RESIDENCY-127] A local operator frees space only from an estimate, an
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario Outline: [RESIDENCY-128] A local operator who changes the amount or the scope must estimate again
+  # Intent: confirmed
   Given the local operator estimated freeing 10 GiB from originals
   When the local operator changes <field>
   Then the estimate line disappears
@@ -1483,8 +1469,8 @@ Scenario Outline: [RESIDENCY-128] A local operator who changes the amount or the
 
 ```gherkin
 @local
-@intent:confirmed
 Scenario: [RESIDENCY-129] A local operator on a computer with no cloud learns that nothing can be shown safe to remove
+  # Intent: confirmed
   Given the computer has no cloud
   When the local operator clicks Estimate in "Free up space"
   Then the page shows "This machine is not connected to a cloud, so nothing can be shown to be safe to remove."

@@ -15,4 +15,4 @@ Always write plans, designs, and other long-form output to a file. Never leave s
 Use the Typescript LSP proactively as needed.
 Use Kysely when writing new SQL or modifying existing SQL.
 
-The Gherkin scenarios in `scenarios/` specify Starkeep's intended behavior from the user's point of view. These scenarios must be maintained as changes are made.
+The Gherkin scenarios in `scenarios/` specify Starkeep's intended behavior from the user's point of view. These scenarios must be maintained as changes are made. Follow `scenarios/README.md` and the `write-scenarios` skill when writing or changing a scenario. Run a test tier through `pnpm scenario-marks <tier>` when a scenario cites its tests, so the scenarios' result lines stay current.
