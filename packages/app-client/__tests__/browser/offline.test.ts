@@ -12,7 +12,12 @@ const workerUrl = new URL("../../src/browser/worker.ts", import.meta.url);
 const open: OfflineData[] = [];
 
 async function client(
-  over: { accessRefreshMs?: number; workerUrl?: URL } = {},
+  over: {
+    accessRefreshMs?: number;
+    roundEveryMs?: number;
+    workerUrl?: URL;
+    fetch?: typeof globalThis.fetch;
+  } = {},
 ): Promise<OfflineData> {
   const c = await openOfflineData({
     appId: "dice",
@@ -399,6 +404,31 @@ describe("the offline copy", () => {
     const next = await client();
     await until(() => next.status === "offline-ready");
     expect(first.status).toBe("online-only");
+  });
+
+  it("sends a call the copy does not answer to the data proxy with its body unread, as an upload", async () => {
+    const proxied: Array<{ url: string; unread: boolean }> = [];
+    const c = await client({
+      fetch: async (input, init) => {
+        const url = String(input);
+        if (!url.includes("/api/local-data/")) return fetch(input, init);
+        const body = init?.body;
+        proxied.push({ url, unread: body instanceof ReadableStream && !body.locked });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+    await until(() => c.status === "offline-ready");
+    const bytes = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([0xff, 0xd8, 0xff]));
+        controller.close();
+      },
+    });
+    const res = await c.fetch("data/files?type=image/jpeg", { method: "POST", body: bytes });
+    expect(res.status).toBe(200);
+    expect(proxied).toEqual([
+      { url: "/apps/dice/api/local-data/data/files?type=image/jpeg", unread: true },
+    ]);
   });
 
   it("stays online-only for a member who is not signed in", async () => {

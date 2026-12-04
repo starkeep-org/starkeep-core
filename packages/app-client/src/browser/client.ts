@@ -117,6 +117,14 @@ type Relay =
   /** The leader deleted the copy: no tab opens it again until the next page load. */
   | { kind: "wiped" };
 
+/**
+ * The paths the copy may answer: the row API and the shared-record API. The
+ * worker still answers null for a path here that it does not serve. A call to
+ * any other path, such as a file upload, goes to the data proxy with its body
+ * unread.
+ */
+const COPY_PATHS = /^\/*(app-data\/db\/[^/?#]+|data\/(records|labels))([/?#]|$)/;
+
 function toResponse(answer: OfflineAnswer): Response {
   return new Response(JSON.stringify(answer.body), {
     status: answer.status,
@@ -464,6 +472,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
 
   return {
     async fetch(path, init) {
+      if (!COPY_PATHS.test(path)) return online(path, init);
       const request = await toOfflineRequest(path, init);
       const answer = await localAnswer(request);
       return answer ? toResponse(answer) : online(path, init);
