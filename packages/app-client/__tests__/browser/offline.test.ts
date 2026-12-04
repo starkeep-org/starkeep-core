@@ -387,6 +387,20 @@ describe("the offline copy", () => {
     }
   });
 
+  it("lets the next client open the copy after one closed while it was opening", async () => {
+    const lockHeld = async () =>
+      ((await navigator.locks.query()).held ?? []).some(
+        (l) => l.name === "starkeep-offline:dice:user-1",
+      );
+    const first = await client();
+    await until(lockHeld);
+    first.close();
+    open.splice(open.indexOf(first), 1);
+    const next = await client();
+    await until(() => next.status === "offline-ready");
+    expect(first.status).toBe("online-only");
+  });
+
   it("stays online-only for a member who is not signed in", async () => {
     await signedIn(false);
     const c = await client();
