@@ -317,6 +317,76 @@ describe("the offline copy", () => {
     expect(await c.signOut()).toEqual({ wiped: true, pending: 0 });
   });
 
+  it("keeps offline changes across a close, and sends them at the next open with the network back (SYNC-066)", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    await offline(true);
+    await insert(c, "kept", 1);
+    expect(c.pendingChanges()).toBe(1);
+    c.close();
+    open.splice(open.indexOf(c), 1);
+    await offline(false);
+    const again = await client();
+    await until(() => again.status === "offline-ready");
+    expect(await ids(again)).toEqual(["kept"]);
+    // The open's round sends the change without a call from the app.
+    await until(() => again.pendingChanges() === 0);
+    expect(await again.signOut()).toEqual({ wiped: true, pending: 0 });
+    again.close();
+    open.splice(open.indexOf(again), 1);
+    const fresh = await client();
+    await until(() => fresh.status === "offline-ready");
+    await until(async () => (await ids(fresh)).includes("kept"));
+  });
+
+  it("gets the rows back from the cloud after the browser clears the copy (SYNC-071)", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    await insert(c, "synced", 1);
+    expect(await c.sync()).toBe("complete");
+    await until(() => c.pendingChanges() === 0);
+    c.close();
+    open.splice(open.indexOf(c), 1);
+    // The browser deletes the app's stored data, as under storage pressure.
+    // The closed worker releases its file handles after a moment.
+    const root = await navigator.storage.getDirectory();
+    await until(() =>
+      root.removeEntry("starkeep", { recursive: true }).then(
+        () => true,
+        () => false,
+      ),
+    );
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.deleteDatabase("starkeep-offline");
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+    const again = await client();
+    await until(() => again.status === "offline-ready");
+    await until(async () => (await ids(again)).includes("synced"));
+  });
+
+  it("reports whether the browser agreed to keep the copy (APP-DEV-135)", async () => {
+    const storage = navigator.storage as StorageManager & { persist: () => Promise<boolean> };
+    try {
+      for (const agreed of [true, false]) {
+        let asked = 0;
+        storage.persist = async () => {
+          asked++;
+          return agreed;
+        };
+        const c = await client();
+        await until(() => asked === 1 && c.status === "offline-ready");
+        expect(c.persisted).toBe(agreed);
+        c.close();
+        open.splice(open.indexOf(c), 1);
+      }
+    } finally {
+      // The browser's own answer, from the prototype.
+      delete (storage as { persist?: unknown }).persist;
+    }
+  });
+
   it("stays online-only for a member who is not signed in", async () => {
     await signedIn(false);
     const c = await client();
