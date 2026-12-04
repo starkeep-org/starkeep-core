@@ -30,3 +30,6 @@ packages/admin-installer/builtin-apps/cloud-data-server/dist.zip
 # Playwright output
 test-results/
 playwright-report/
+
+# Test reports that scripts/scenario-marks.mjs reads
+.scenario-reports/
