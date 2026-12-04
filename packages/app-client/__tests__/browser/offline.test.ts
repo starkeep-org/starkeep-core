@@ -369,7 +369,7 @@ describe("the offline copy", () => {
     // The tab takes the lock, retries the refused pool, and gives the lock up.
     await until(lockTaken);
     await until(async () => !(await lockTaken()));
-    expect(c.status).toBe("online-only");
+    expect(c.status).toBe("storage-unavailable");
     const before = await proxied();
     // The stand-in data proxy answers 503; what matters is that the call reached it.
     expect((await insert(c, "online", 1)).status).toBe(503);

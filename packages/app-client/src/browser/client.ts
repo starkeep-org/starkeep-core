@@ -34,9 +34,9 @@
  *
  * ## Fallback
  *
- * A browser that refuses the file system, as some private windows do, or a
- * member who is not signed in, leaves the client `online-only`: every call
- * goes to the data proxy.
+ * A browser that refuses the file system, as some private windows do, leaves
+ * the client `storage-unavailable`, and a member who is not signed in leaves
+ * it `online-only`. Either way every call goes to the data proxy.
  */
 import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
 import { wipeCount } from "./store.js";
@@ -48,6 +48,11 @@ export type OfflineStatus =
   | "offline-ready"
   /** Every call goes to the data proxy: no copy on this browser. */
   | "online-only"
+  /**
+   * Every call goes to the data proxy, because the browser refused offline
+   * storage, as some private windows do. A signed-out member never gets it.
+   */
+  | "storage-unavailable"
   /** The member's session ended; rounds fail until the member signs in again. */
   | "signed-out"
   /**
@@ -290,6 +295,11 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     roundTimer = setTimeout(() => void round(), ROUND_AFTER_WRITE_MS);
   }
 
+  /** Whether a tab holds the copy open, as far as this tab knows. */
+  function copyOpen(): boolean {
+    return status !== "online-only" && status !== "storage-unavailable";
+  }
+
   function visible(): boolean {
     return typeof document === "undefined" || document.visibilityState === "visible";
   }
@@ -328,7 +338,13 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       worker = null;
       if (!closed) {
         setStatus(
-          result.type === "failed" && result.error === "signed-out" ? "signed-out" : "online-only",
+          result.type !== "failed"
+            ? "online-only"
+            : result.reason === "storage"
+              ? "storage-unavailable"
+              : result.error === "signed-out"
+                ? "signed-out"
+                : "online-only",
         );
       }
       return;
@@ -351,7 +367,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     }
     // A follower relays while a leader holds the copy, whatever its rounds
     // last learned.
-    if (status === "online-only") return null;
+    if (!copyOpen()) return null;
     const id = crypto.randomUUID();
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
@@ -506,7 +522,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     async signOut(opts = {}) {
       const discardPending = opts.discardPending === true;
       if (leader) return wipe(discardPending);
-      if (status === "online-only") return { wiped: true, pending: 0 };
+      if (!copyOpen()) return { wiped: true, pending: 0 };
       const id = crypto.randomUUID();
       return new Promise((resolve) => {
         // With no leader to answer, as while the lock passes to another tab,
