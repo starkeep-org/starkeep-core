@@ -20,3 +20,7 @@ test-apps/probe/.write-assets.mjs
 # machine that has run `pnpm test:e2e:cloud` fails `pnpm format:check`, and
 # with it `pnpm release:publish`.
 example-app/e2e/.cloud-run/
+
+# scripts/scenario-marks.mjs appends a table row per test run; aligning the
+# table would rewrite every row on each run.
+scenarios/run-log.md

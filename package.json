@@ -6,6 +6,7 @@
     "preinstall": "node scripts/check-pnpm-on-path.mjs",
     "postinstall": "turbo run build && node scripts/starkeep.mjs --record-install",
     "starkeep": "node scripts/starkeep.mjs",
+    "scenario-marks": "node scripts/scenario-marks.mjs",
     "build": "turbo run build",
     "test": "turbo run test --concurrency=2",
     "test:integration": "turbo run test:integration --concurrency=2",
