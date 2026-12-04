@@ -488,7 +488,12 @@ describe("starkeep cloud domain apply (CLOUD-SETUP-183)", () => {
     const { code, out, err } = await run(["cloud", "domain", "apply", "--yes", "--json"]);
     expect(code).toBe(0);
     expect(state.runs).toHaveLength(1);
-    const result = JSON.parse(out.split("\n").filter((l) => l.startsWith("{")).at(-1)!);
+    const result = JSON.parse(
+      out
+        .split("\n")
+        .filter((l) => l.startsWith("{"))
+        .at(-1)!,
+    );
     expect(result).toMatchObject({
       ok: true,
       data: { applied: true, check: null, checkError: "Throttled", status: { status: "active" } },
