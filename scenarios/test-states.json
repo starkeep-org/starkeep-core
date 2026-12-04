@@ -1589,6 +1589,163 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > finds nothing on the own address but the app's own pages (CLOUD-RUN-078, CLOUD-RUN-079)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > forwards a navigation on the cloudfront.net name to the app's own address (ACCESS-246)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > forwards a navigation on the main address to the app's own address (ACCESS-235)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > ignores a plain sk_token on the own address, as a planted cookie would be (ACCESS-239)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > moves the probe app to its own address, the default on a custom domain (APP-LIFE-288, APP-LIFE-292)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > refuses a signed file link on the own address with access denied (CLOUD-RUN-080)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > refuses the member's cookie on a request from a sibling app's page (ACCESS-237)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > refuses the member's main-address cookie on a request from a shared-address page (ACCESS-248)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > returns the probe app to the shared address, and the old address forwards a bookmark (APP-LIFE-292)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > signs in to the app on a second host without the password while the managed login page remembers the member (ACCESS-256, shared address)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > signs in to the app on its own address without the password while the managed login page remembers the member (ACCESS-256, own address)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > signs in, refreshes and signs out on the own address, in a real browser (ACCESS-236)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > signs out on the own address through the managed login page's logout, and the next sign-in asks for the password (ACCESS-236, ACCESS-045)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > tells the browser to show the app's pages in no frame from another address (ACCESS-247)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > attaches the first name: certificate issued, one A alias, canonical": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > changes to the second name and deletes everything of the first": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > mints signed URLs on the custom host, and the edge enforces them": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > moves the probe app, which follows the default, to its own address under the second name (APP-LIFE-295)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > refuses a domain that already holds a record the stack did not write": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > refuses through the CLI a domain that holds a record the stack did not write, before saving it (CLOUD-SETUP-186)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > refuses to start anywhere but a dedicated, delegated test zone": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > removes the domain and returns to the cloudfront.net name": {
+    "status": "failing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04",
+    "message": "Error: cli-install-cloud-data-server --ephemeral exited with code 1"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > serves OAuth discovery on the custom domain, naming that host": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > sessions on both hosts, in a real browser > signs in, refreshes and signs out on the cloudfront.net name": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > sessions on both hosts, in a real browser > signs in, refreshes and signs out on the custom domain": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
   "e2e-aws-custom-domain/src/zone.unit.test.ts › TestZoneWriter > refuses a name outside the test zone before any request": {
     "status": "passing",
     "tier": "unit",

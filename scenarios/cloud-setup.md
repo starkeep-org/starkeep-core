@@ -1861,7 +1861,7 @@ Scenario: [CLOUD-SETUP-095] A cloud operator sees a domain in the account's Rout
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "planCustomDomain > takes Route53 mode for a zone in the account, canonical in the same run"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Route53 mode > shows no records to add"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > attaches the first name: certificate issued, one A alias, canonical"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "attaches the first name: certificate issued, one A alias, canonical" (tier-3 AWS, cloud) asserts each clause in real AWS, but nobody has run the suite to confirm it passes.
   # Note: The 2026-11-06 custom domain plan named A and AAAA alias records. The later developer-operator design notes (custom domain review fixes, 2026-11-06), section "Decisions", drop the AAAA record.
   Given the deployment's AWS account holds the Route53 zone for "photos.example.com"
@@ -1883,7 +1883,7 @@ Scenario: [CLOUD-SETUP-096] A cloud operator cannot set up a domain that already
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "assertNoForeignRecords > passes an alias to this deployment's own distribution, A or AAAA"
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "assertNoForeignRecords > makes no ACM call, so a refusal requests no certificate"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > refuses a domain that already holds a record the stack did not write"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "refuses a domain that already holds a record the stack did not write" (tier-3 AWS, cloud) drives the install, but nobody has run the suite to confirm it passes.
   Given the zone already holds an A, AAAA, or CNAME record, or an alias to another distribution, at "photos.example.com" or "*.photos.example.com"
   When the cloud operator sets up the domain and waits for the update
@@ -2022,7 +2022,7 @@ Scenario: [CLOUD-SETUP-104] A member signs in, stays signed in, and signs out on
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "signingHosts > keeps an attached domain that is not canonical yet, so sign-in works on it"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > sessions on both hosts, in a real browser > signs in, refreshes and signs out on the custom domain"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > sessions on both hosts, in a real browser > signs in, refreshes and signs out on the cloudfront.net name"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "signs in, refreshes and signs out on the custom domain" and "signs in, refreshes and signs out on the cloudfront.net name" (tier-3 AWS, cloud, real browser) assert every clause, but nobody has run the suite to confirm it passes.
   # Note: Sessions stay per host: a member who moves from one host to the other signs in once more. Generic cloud-app sign-in belongs to users-and-access.md. CLOUD-SETUP-144 states the refusal of a refresh from another site.
   Given the member's deployment answers on the custom domain "photos.example.com" and on its cloudfront.net address
@@ -2067,7 +2067,7 @@ Scenario: [CLOUD-SETUP-106] An app developer gets signed file links on the custo
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "signingHosts > lists the canonical custom domain first, then the cloudfront.net name"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > mints signed URLs on the custom host, and the edge enforces them"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "mints signed URLs on the custom host, and the edge enforces them" (tier-3 AWS, cloud) asserts each clause, but nobody has run the suite to confirm it passes.
   # Note: Signed links on the cloudfront.net address belong to shared-data.md (SHARED-088, SHARED-100).
   Given the app developer's cloud app runs on a cloud that answers on "photos.example.com"
@@ -2084,7 +2084,7 @@ Scenario: [CLOUD-SETUP-107] A cloud operator sets up, changes, or removes a cust
   # Test: packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › "Route53 mode > makes the custom domain canonical and keeps exporting the cloudfront.net name"
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "signingHosts > lists the cloudfront.net name once when no domain is attached"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > sessions on both hosts, in a real browser > signs in, refreshes and signs out on the cloudfront.net name"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "signs in, refreshes and signs out on the cloudfront.net name" (tier-3 AWS, cloud) covers one point in time, and nobody has run the suite to confirm it passes.
   # Note: CLOUD-SETUP-145 states what a member sees.
   Given links and sign-in sessions for apps on the shared address exist on the cloud's cloudfront.net address
@@ -2110,7 +2110,7 @@ Scenario: [CLOUD-SETUP-175] A cloud operator whose Route53 domain went live befo
   # Test: packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › "Route53 mode > requests the certificate in us-east-1, the only region CloudFront takes"
   # Test: packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › "Route53 mode > points A alias records for the domain and its wildcard name at the distribution, and writes no AAAA"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > attaches the first name: certificate issued, one A alias, canonical"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. The tier-3 suite checks the wildcard record and the certificate on a fresh attach. No test drives an update of a deployment that predates own addresses.
   Given "photos.example.com" became the cloud's address through the account's Route53 zone before apps could have own addresses
   When the cloud operator updates the platform
@@ -2174,7 +2174,7 @@ Scenario: [CLOUD-SETUP-108] A cloud operator who changes to a second domain find
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "deleteUnusedCertificates > deletes this deployment's certificates of both modes except those kept"
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "planCustomDomain with a certificate already on the distribution > swaps the held certificate out when a new domain attaches"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > changes to the second name and deletes everything of the first"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "changes to the second name and deletes everything of the first" (tier-3 AWS, cloud) asserts each clause, but nobody has run the suite to confirm it passes.
   Given "photos.example.com" is the cloud's address through the account's Route53 zone
   When the cloud operator sets up "pics.example.com" and waits for the update to finish
@@ -2206,7 +2206,7 @@ Scenario: [CLOUD-SETUP-110] A cloud operator who removes a Route53 domain finds 
   # Test: packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › "a kept certificate after a removal > keeps the Route53-mode certificate and its validation record, so ACM keeps renewing it"
   # Test: packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › "a kept certificate after a removal > writes no A record, and keeps the cloudfront.net name canonical"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > removes the domain and returns to the cloudfront.net name"
-  # Result: not run yet
+  # Result: failing since 2026-12-04 (aws-custom-domain, a775f2a0): test 5 fails: Error: cli-install-cloud-data-server --ephemeral exited with code 1
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "removes the domain and returns to the cloudfront.net name" (tier-3 AWS, cloud) asserts the AWS side, but nobody has run the suite to confirm it passes.
   # Note: The 2026-11-06 design notes planned to delete the certificate on removal. The 2026-11-07 notes reversed that, because ACM holds a certificate for up to an hour after CloudFront releases it.
   Given "photos.example.com" is the cloud's address through the account's Route53 zone
@@ -2340,7 +2340,7 @@ Scenario: [CLOUD-SETUP-179] A cloud operator sees the custom domain's state, the
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain (CLOUD-SETUP-179) > names the record that keeps apps on the shared address (CLOUD-SETUP-177)"
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain (CLOUD-SETUP-179) > refuses a word it does not know"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Note: Coverage before the migration: `packages/cli/__tests__/cloud-domain.test.ts` › "starkeep cloud domain (CLOUD-SETUP-179)" (unit, local) checks each state, the records, the check and the next command; `e2e-aws-custom-domain/src/custom-domain.test.ts` › "shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179)" (tier-3 AWS, cloud) runs the command against a real Route53 domain.
   # Note: With no custom domain, the output names the cloud's cloudfront.net address and "starkeep cloud domain set <domain>". With `--json`, the result holds the same facts.
   Given the cloud operator signed in as the admin on the deploying computer
@@ -2488,7 +2488,7 @@ Scenario: [CLOUD-SETUP-186] A cloud operator who sets up a domain that already h
   # Test: packages/admin-installer/__tests__/custom-domain-check.test.ts › "setUpBlockers (CLOUD-SETUP-186) > answers null when the admin's role cannot read the zone's records yet"
   # Test: packages/admin-installer/__tests__/custom-domain-check.test.ts › "setUpBlockers (CLOUD-SETUP-186) > throws any other failure"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > refuses through the CLI a domain that holds a record the stack did not write, before saving it (CLOUD-SETUP-186)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. No test checks the message in the section.
   # Note: Option 1, decided by the maintainer on 2026-12-02: the admin-app role reads the zone's records. Before the bootstrap update that grants the read, the commands skip the check and say so. The update itself still refuses such a record before it requests a certificate (CLOUD-SETUP-096).
   Given the account's Route53 zone holds a CNAME at "photos.example.com" or "*.photos.example.com" that the cloud did not create
@@ -2884,7 +2884,7 @@ Scenario: [CLOUD-SETUP-138] A cloud operator can run the custom-domain suite onl
   # Test: e2e-aws-custom-domain/src/zone.unit.test.ts › "foreignToSuite > accepts the apex NS and SOA records and any run's records"
   # Test: e2e-aws-custom-domain/src/zone.unit.test.ts › "foreignToSuite > names everything else, so a live zone is refused"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > refuses to start anywhere but a dedicated, delegated test zone"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "refuses to start anywhere but a dedicated, delegated test zone" (tier-3 AWS, cloud) checks the preconditions, but nobody has run the suite to confirm it passes.
   Given the cloud operator set STARKEEP_AWS_CUSTOM_DOMAIN_ZONE to a zone that does not exist, that public DNS does not delegate, or that holds records the suite did not write, or a live configuration uses the test prefix
   When the cloud operator starts the custom-domain suite
