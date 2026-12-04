@@ -422,7 +422,7 @@ Scenario: [SYNC-072] A member in a private window uses an offline-ready app onli
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps no copy and sends every call to the data proxy when the browser refuses the file system (APP-DEV-134, SYNC-072)"
   # Result: not run yet
-  # Coverage: partial. No test drives a page that the network drops, which PR 9's shell adds. The test worker refuses `navigator.storage.getDirectory()`, as Firefox's private windows do.
+  # Coverage: partial. No test drives a page that the network drops. The test worker refuses `navigator.storage.getDirectory()`, as Firefox's private windows do.
   Given a member's browser refuses offline storage, as some private windows do
   When the member opens an offline-ready app online
   Then the app shows the member's rows and records and saves the member's changes

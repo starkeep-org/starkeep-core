@@ -395,7 +395,7 @@ Scenario: [APP-DEV-029] An app developer whose cloud run fails finds the user an
 
 ## Offline storage in the browser
 
-An app developer makes a cloud app work offline in three steps. The manifest asks for an offline copy, the app's pages open the offline data client from `@starkeep/app-client/browser`, and the app registers the platform's shell service worker from `@starkeep/app-client/web`. [sync.md](sync.md) owns what a member sees when the copy syncs (SYNC-064 to SYNC-072).
+An app developer makes a cloud app work offline in three steps. The manifest asks for an offline copy, the app's pages open the offline data client from `@starkeep/app-client/browser`, and the app adds the platform's shell service worker: the bundle script writes it with `writeShellWorker` from `@starkeep/app-client/web`, and the pages register it with `registerShellWorker` from `@starkeep/app-client/browser`. [sync.md](sync.md) owns what a member sees when the copy syncs (SYNC-064 to SYNC-072).
 
 ```gherkin
 @cloud
@@ -433,10 +433,10 @@ Scenario: [APP-DEV-134] An app developer learns that a browser refuses offline s
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps no copy and sends every call to the data proxy when the browser refuses the file system (APP-DEV-134, SYNC-072)"
   # Result: not run yet
-  # Coverage: partial. The client reports `online-only`, the same status as a member who is not signed in, so no test asserts a separate "offline storage unavailable" report. The test worker refuses `navigator.storage.getDirectory()`, as Firefox's private windows do.
+  # Note: The test worker refuses `navigator.storage.getDirectory()`, as Firefox's private windows do.
   Given a member's browser refuses offline storage, as some private windows do
   When the app's page opens the offline data client
-  Then the client reports "offline storage unavailable"
+  Then the client reports "storage-unavailable", a status that a signed-out member never gets
   And the app's row and record calls go to the cloud and succeed while the network is up
 ```
 
@@ -501,6 +501,18 @@ Scenario: [APP-DEV-139] An app developer's offline data client on a member's com
   When the app's page opens the offline data client, and writes and queries rows
   Then each call succeeds against the rows the computer's data server holds
   And the client keeps no copy of the member's data in the browser
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DEV-140] An app developer learns that the member whose copy the browser holds must sign in again
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The app sends the member to its sign-in page on this status (ACCESS-240). A browser that holds no copy reports "online-only".
+  Given a member's session for an app developer's offline-ready app ended, and the browser holds the member's copy
+  When the app's page opens the offline data client with the network up
+  Then the client reports "signed-out"
+  And the app's calls go to the cloud until the member signs in again
 ```
 
 ## Checking the cloud bundle
