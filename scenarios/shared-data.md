@@ -2346,7 +2346,7 @@ Scenario: [SHARED-137] An app is refused a thaw while too many thaws are already
 
 ## Public links
 
-A public link lets a visitor see a member's records without signing in. A label link shows the stand-ins of every record that carries one label, such as a Photos album. A record link shows one record. Public links live in the cloud. A signed-in computer and a phone create and manage them through the cloud. The Photos share buttons belong to the Photos files in starkeep-apps, and Drive's share dialog belongs to [drive.md](drive.md). Unless a scenario names it, `public-shares-routes.test.ts` means `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts` (integration, cloud data server against a real database) and `public-share-signing.test.ts` means `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts` (unit, cloud).
+A public link lets a visitor see a member's records without signing in. A label link shows the stand-ins of every record that carries one label, such as a Photos album, and plays the original of a video that has no playable stand-in. A record link shows one record. Public links live in the cloud. A signed-in computer and a phone create and manage them through the cloud. The Photos share buttons belong to the Photos files in starkeep-apps, and Drive's share dialog belongs to [drive.md](drive.md). Unless a scenario names it, `public-shares-routes.test.ts` means `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts` (integration, cloud data server against a real database) and `public-share-signing.test.ts` means `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts` (unit, cloud).
 
 ### Allowing an app to publish
 
@@ -2605,14 +2605,14 @@ Scenario: [SHARED-151] An app finds a member's existing link by the record it sh
 
 ```gherkin
 @cloud
-Scenario: [SHARED-152] A visitor sees an album's stand-ins and nothing that names or reaches an original
+Scenario: [SHARED-152] A visitor of an album of photos sees their stand-ins and nothing that names or reaches an original
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a public share > sees the album's stand-in and nothing that names or reaches the original"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts › "signPublicShareCloudFrontUrl > signs a display child the page admitted"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts › "signPublicShareCloudFrontUrl > refuses a member's own key"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts › "signPublicShareCloudFrontUrl > refuses a key the page never returned"
   # Result: passing since 2026-12-03 (integration, f754629c)
-  Given a member made a public link to a Photos album
+  Given a member made a public link to a Photos album that holds photos
   When a visitor opens the link without signing in
   Then the visitor sees each photo's stand-ins
   And the page carries no record id, label, caption, date, or metadata beyond each photo's display size
@@ -2621,14 +2621,45 @@ Scenario: [SHARED-152] A visitor sees an album's stand-ins and nothing that name
 
 ```gherkin
 @cloud
-Scenario: [SHARED-153] A visitor sees a video's poster frame and playable stand-in, never the video itself
+Scenario: [SHARED-153] A visitor plays a video's stand-in, and not the original, once the stand-in is in the cloud
   # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a public share > sees a video's poster frame and playable stand-in, never the video itself"
-  # Result: passing since 2026-12-03 (integration, f754629c)
-  Given a member's album holds a video
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a public share > sees a video's poster frame and playable stand-in, and not the video itself"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > stops receiving the original once a playable stand-in is in the cloud"
+  # Result: not run yet
+  Given a member's album holds a video whose playable stand-in is in the cloud
   When a visitor opens the album's public link
   Then the visitor sees the video's poster frame and can play its stand-in
   And no URL on the page reaches the original video
+```
+
+```gherkin
+@cloud
+Scenario: [SHARED-212] A visitor of a Photos link plays a video's original while the video has no playable stand-in
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > plays the original from an album, with its type pinned"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > plays the original from a Photos record link, on the page and directly"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts › "signPublicFileCloudFrontUrl > admits a video's original to play only while nothing lighter can, and never for Drive"
+  # Result: not run yet
+  # Note: A video in a format that browsers do not play shows its poster frame only. An original can carry the place where the video was recorded.
+  Given a member made a public link in Photos that shows a video
+  And the cloud holds the video's poster frame and original, and no playable stand-in
+  When a visitor opens the link and plays the video
+  Then the video's original plays
+```
+
+```gherkin
+@cloud
+Scenario: [SHARED-213] A visitor of a Photos link sees only the poster frame of a video whose original cannot be read now
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > sees only the poster when it is archived, and starts no thaw"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > sees only the poster when it is restoring, and starts no thaw"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > sees only the poster while the original is still on a device"
+  # Result: not run yet
+  Given a member made a public link in Photos that shows a video with no playable stand-in
+  And the video's original is archived, or has not finished uploading
+  When a visitor opens the link
+  Then the visitor sees the video's poster frame and cannot play the video
+  And the visit starts no thaw
 ```
 
 ```gherkin
@@ -2735,7 +2766,7 @@ Scenario: [SHARED-161] A visitor of a Photos record link sees one photo's stand-
 
 ```gherkin
 @cloud
-Scenario: [SHARED-162] A visitor of a Photos record link never receives the original
+Scenario: [SHARED-162] A visitor of a Photos record link to a photo never receives the original
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a record share > from Photos is refused the original"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts › "signPublicFileCloudFrontUrl > admits a photo's original only when the share says original"
@@ -2982,14 +3013,14 @@ Scenario: [SHARED-177] A visitor may still see a stopped link's album for up to 
 @local
 Scenario: [SHARED-178] A cloud operator sees every public link in the deployment, with its app, what it shows, its owner, and its expiry
   # Intent: confirmed
-  # Test: apps/admin-web/__tests__/public-shares-section.test.tsx › "PublicSharesSection > says what each link shows, and marks a link that serves an original"
-  # Result: passing since 2026-12-03 (unit, f754629c)
-  # Coverage: partial. `apps/admin-web/__tests__/public-shares-section.test.tsx` › "PublicSharesSection says what each link shows, and marks a link that serves an original" (unit, local) covers the last two clauses.
+  # Test: apps/admin-web/__tests__/public-shares-section.test.tsx › "PublicSharesSection > lists each link with its app, owner and expiry, and says when it serves an original"
+  # Result: not run yet
   Given members made public links in Photos and Drive
   When the cloud operator opens the Public Links section of admin-web
   Then the section lists every link with its app, its title, its owner, and its expiry
   And each link says what it shows, such as an album's stand-ins or one file's original
-  And a link that serves an original is marked
+  And a link to one file's original says "original"
+  And a link from any app but Drive that serves stand-ins says that it also serves a video that has no playable copy
 ```
 
 ```gherkin
