@@ -137,6 +137,24 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/admin-web/__tests__/cloud-apps-section.test.tsx › an app's own address (STA-95) > opens an app on its own address, and moves it back to the shared address (APP-LIFE-292)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "apps/admin-web/__tests__/cloud-apps-section.test.tsx › an app's own address (STA-95) > shows no own-address setting on a cloud without a custom domain (APP-LIFE-289)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "apps/admin-web/__tests__/cloud-apps-section.test.tsx › an app's own address (STA-95) > shows the own address turned on in the install dialog, and installs on the default (APP-LIFE-288)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
   "apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › a deploy that fails > offers a retry and navigates nowhere": {
     "status": "passing",
     "tier": "unit",
@@ -329,6 +347,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/admin-web/__tests__/custom-domain-route.test.ts › POST /check > checks the wildcard name through a name under the domain that no app owns": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
   "apps/admin-web/__tests__/custom-domain-route.test.ts › POST /check > finds a CNAME to the distribution": {
     "status": "passing",
     "tier": "unit",
@@ -340,6 +364,12 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "apps/admin-web/__tests__/custom-domain-route.test.ts › POST /check > reads the state of the certificate that adds the wildcard name to a domain from before own addresses (CLOUD-SETUP-178)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
   "apps/admin-web/__tests__/custom-domain-route.test.ts › POST /check > says so when no install has acted on a domain": {
     "status": "passing",
@@ -358,6 +388,12 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "apps/admin-web/__tests__/custom-domain-route.test.ts › POST /zone > refuses a record in the zone that the cloud did not create, before anything is saved (CLOUD-SETUP-186)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
   "apps/admin-web/__tests__/custom-domain-route.test.ts › POST /zone > refuses an invalid name before it reads Route53": {
     "status": "passing",
@@ -407,23 +443,35 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "apps/admin-web/__tests__/custom-domain-section.test.tsx › Remove > names the Route53 record it deletes and the one it keeps, and removes only once approved": {
+  "apps/admin-web/__tests__/custom-domain-section.test.tsx › Remove > names the Route53 records it deletes and the one it keeps, and removes only once approved": {
     "status": "passing",
     "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
-  "apps/admin-web/__tests__/custom-domain-section.test.tsx › Remove, for an attached external domain > asks to delete the domain's CNAME and keep the validation record": {
+  "apps/admin-web/__tests__/custom-domain-section.test.tsx › Remove, for an attached external domain > asks to delete the domain's CNAME and its wildcard CNAME, and keep the validation record": {
     "status": "passing",
     "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
   "apps/admin-web/__tests__/custom-domain-section.test.tsx › Route53 mode > shows no records to add": {
     "status": "passing",
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "apps/admin-web/__tests__/custom-domain-section.test.tsx › Route53 mode while someone else's record holds the wildcard name (CLOUD-SETUP-177) > names the record and says apps use the shared address until it goes": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "apps/admin-web/__tests__/custom-domain-section.test.tsx › Route53 mode while someone else's record holds the wildcard name (CLOUD-SETUP-177) > offers Update cloud, which runs the install that picks up the record's removal": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
   "apps/admin-web/__tests__/custom-domain-section.test.tsx › Set up > Cancel saves nothing and runs no install": {
     "status": "passing",
@@ -466,6 +514,42 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "apps/admin-web/__tests__/custom-domain-section.test.tsx › an active domain whose apps wait only on an update (CLOUD-SETUP-178) > offers Update cloud while someone else's record held the wildcard name, and runs the install": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "apps/admin-web/__tests__/custom-domain-section.test.tsx › an active domain whose apps wait only on an update (CLOUD-SETUP-178) > offers no Update cloud for a Route53 domain that awaits nothing": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "apps/admin-web/__tests__/custom-domain-section.test.tsx › an active domain whose apps wait only on an update (CLOUD-SETUP-178) > says the certificate for the wildcard name is issued, and offers Update cloud": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "apps/admin-web/__tests__/custom-domain-section.test.tsx › an active domain whose apps wait only on an update (CLOUD-SETUP-178) > says the certificate for the wildcard name is not issued yet, and offers no update": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "apps/admin-web/__tests__/custom-domain-section.test.tsx › external mode, active, before the wildcard name points at the cloud (CLOUD-SETUP-176) > says the wildcard name points at the cloud once it does": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "apps/admin-web/__tests__/custom-domain-section.test.tsx › external mode, active, before the wildcard name points at the cloud (CLOUD-SETUP-176) > shows the wildcard CNAME and says apps get their own addresses once it points at the cloud": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
   "apps/admin-web/__tests__/custom-domain-section.test.tsx › external mode, awaiting DNS > says the CNAME is missing and shows it": {
     "status": "passing",
@@ -1775,11 +1859,11 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › Route53 mode > points one A alias record at the distribution, and writes no AAAA": {
+  "packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › Route53 mode > points A alias records for the domain and its wildcard name at the distribution, and writes no AAAA": {
     "status": "passing",
     "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
   "packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › Route53 mode > requests the certificate in us-east-1, the only region CloudFront takes": {
     "status": "passing",
@@ -1792,6 +1876,18 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › Route53 mode while someone else's record holds the wildcard name (CLOUD-SETUP-177) > gives the edge no own-address domain, so every app stays on the shared address": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › Route53 mode while someone else's record holds the wildcard name (CLOUD-SETUP-177) > keeps the domain live with its own A alias, and claims no wildcard alias": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
   "packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › a kept certificate after a removal > drops the alias but keeps the certificate on the distribution": {
     "status": "passing",
@@ -1853,11 +1949,89 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/cloudfront-distribution.test.ts › the frame header (ACCESS-247) > sets it on every behavior that can answer a page, and not on the signed file bytes": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/cloudfront-distribution.test.ts › the frame header (ACCESS-247) > tells browsers to show a page only inside a frame from its own address, and keeps a stricter header the origin sends": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-check.test.ts › checkCustomDomain > reports the best state among certificates that add the wildcard name to a domain from before own addresses (CLOUD-SETUP-178)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-check.test.ts › customDomainSetRefusal (CLOUD-SETUP-182) > allows a domain that fits, with nothing in its way": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-check.test.ts › customDomainSetRefusal (CLOUD-SETUP-182) > names the domains the next install must still clean up when they push the grants over": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-check.test.ts › customDomainSetRefusal (CLOUD-SETUP-182) > refuses a domain too long for the role's policy quota on its own": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-check.test.ts › customDomainSetRefusal (CLOUD-SETUP-182) > refuses a new domain while a failed attempt at another waits": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-check.test.ts › customDomainSetRefusal (CLOUD-SETUP-182) > skips the quota without a stack prefix or a region": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-check.test.ts › setUpBlockers (CLOUD-SETUP-186) > answers null when the admin's role cannot read the zone's records yet": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-check.test.ts › setUpBlockers (CLOUD-SETUP-186) > finds nothing in an empty zone": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-check.test.ts › setUpBlockers (CLOUD-SETUP-186) > names a record at the domain or its wildcard name that the cloud did not create": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-check.test.ts › setUpBlockers (CLOUD-SETUP-186) > throws any other failure": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
   "packages/admin-installer/__tests__/custom-domain-config.test.ts › customDomainInstallInput > holds the kept certificate after a removal, and keeps its domain in play": {
     "status": "passing",
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-installer/__tests__/custom-domain-config.test.ts › customDomainInstallInput > names an active Route53 domain, whose update keeps someone else's wildcard record (CLOUD-SETUP-177)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
   "packages/admin-installer/__tests__/custom-domain-config.test.ts › nextCustomDomainConfig > refuses to start on another domain while a failed attempt waits": {
     "status": "passing",
@@ -1925,6 +2099,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/custom-domain-plan.test.ts › planCustomDomain > takes Route53 mode without the wildcard name while someone else's record holds it (CLOUD-SETUP-177)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
   "packages/admin-installer/__tests__/custom-domain-plan.test.ts › planCustomDomain with a certificate already on the distribution > swaps the held certificate out when a new domain attaches": {
     "status": "passing",
     "tier": "unit",
@@ -1948,6 +2128,90 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-installer/__tests__/custom-domain-text.test.ts › customDomainNext > applies a domain awaiting DNS once it points at the cloud": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-text.test.ts › customDomainNext > applies a pending domain only once the certificate is issued and the domain points at the cloud (CLOUD-SETUP-183)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-text.test.ts › customDomainNext > applies a saved domain no update has acted on": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-text.test.ts › customDomainNext > applies once the certificate for the wildcard name is issued, or to request one (CLOUD-SETUP-178)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-text.test.ts › customDomainNext > names the setup with no domain, and finishing a removal that did not run": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-text.test.ts › customDomainNext > waits for someone else's wildcard record to go, and applies once it has or cannot be read (CLOUD-SETUP-177)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-text.test.ts › customDomainNext > waits for the wildcard name of an external domain, then moves apps that await their own addresses (CLOUD-SETUP-176)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-text.test.ts › removeWords > breaks no link and deletes the certificate for a domain that never went live (CLOUD-SETUP-112)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-text.test.ts › removeWords > lists the provider records to delete and the validation record to keep for an external domain (CLOUD-SETUP-111)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-text.test.ts › removeWords > names one A record while someone else's record holds the wildcard name (CLOUD-SETUP-177)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-text.test.ts › removeWords > names the A records a Route53 removal deletes, and the validation record it keeps (CLOUD-SETUP-110)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-text.test.ts › removeWords > warns that links on an active domain stop working (CLOUD-SETUP-109)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-text.test.ts › setUpWords > lists the steps at the DNS provider, naming each surface's own controls (CLOUD-SETUP-091, CLOUD-SETUP-180)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/custom-domain-text.test.ts › setUpWords > names the three records a Route53 setup adds, and what stops it (CLOUD-SETUP-090)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
   "packages/admin-installer/__tests__/custom-domain.test.ts › assertNoForeignRecords > makes no ACM call, so a refusal requests no certificate": {
     "status": "passing",
@@ -2069,11 +2333,83 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "packages/admin-installer/__tests__/dsql-ddl.test.ts › uninstall DDL > deletes the app's public shares, its capability, its delegations, their OAuth rows and its job enrollments": {
+  "packages/admin-installer/__tests__/dsql-ddl.test.ts › uninstall DDL > deletes the app's public shares, its capability, its delegations, their OAuth rows, its job enrollments and its browser keys": {
     "status": "passing",
     "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/edge-router.test.ts › on an app's own address (CLOUD-RUN-078) > answers 404 for another app's pages, the root, shared files and other platform paths": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/edge-router.test.ts › on an app's own address (CLOUD-RUN-078) > answers 404 on a name that no app owns, and on deeper names": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/edge-router.test.ts › on an app's own address (CLOUD-RUN-078) > answers 404 on a shared-address app's name for anything but a navigation to its pages": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/edge-router.test.ts › on an app's own address (CLOUD-RUN-078) > answers 404 to a script's request with the cookies the member kept from the app's own address (APP-LIFE-292)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/edge-router.test.ts › on an app's own address (CLOUD-RUN-078) > forwards a navigation to a shared-address app's pages on its name to the main address (APP-LIFE-292)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/edge-router.test.ts › on the cloud's main address > forwards a navigation on the cloudfront.net name as well (ACCESS-246)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/edge-router.test.ts › on the cloud's main address > forwards a navigation to an own-address app there, path and query kept (ACCESS-235)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/edge-router.test.ts › on the cloud's main address > removes the cookies from an own-address app's requests there, so a shared-address page cannot use them (ACCESS-248)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/edge-router.test.ts › on the cloud's main address > sends a sign-in for an own-address app to its own address, query kept (ACCESS-248)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/edge-router.test.ts › the build-file behaviors (CLOUD-RUN-079) > answer 404 for another app's files on an own address": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/edge-router.test.ts › the build-file behaviors (CLOUD-RUN-079) > serve an own-address app's files on its own address": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/edge-router.test.ts › the public sites > answer 404 on an own address, since a site's page must not run in an app's origin": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
   "packages/admin-installer/__tests__/integration/registry-pglite.test.ts › the recorded source commit > records each install's commit and whether it had changes, and reads it back": {
     "status": "passing",
@@ -2129,6 +2465,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp > reports MANIFEST_INVALID naming the id for an id that cannot be an address": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
   "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp > the backward-deploy guard > deploys a folder that holds the recorded commit": {
     "status": "passing",
     "tier": "unit",
@@ -2146,6 +2488,66 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > installs on an external domain once the wildcard name points at the cloud": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > keeps the app on the shared address when the operator asks (APP-LIFE-291)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > puts a first install on its own address by default on a custom domain (APP-LIFE-288)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > puts a first install on the shared address by default without a custom domain (APP-LIFE-289)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > refuses a default own address that a Route53 record hides": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > refuses an external domain until the wildcard name points at the cloud (CLOUD-SETUP-176)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > refuses an own address that a Route53 record at <appId>.<domain> hides, before anything deploys": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > keeps an app off an own address that a Route53 record hides, moves the others, and fails naming the app (APP-LIFE-301)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default onto own addresses once the domain is active, and names them": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > moves apps without the lookup when the admin's role cannot read the zone's records": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp's deployed record and backward-deploy guard > deploys anyway with allowBackward, says so, and records the new commit": {
     "status": "passing",
@@ -2170,6 +2572,30 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-installer/__tests__/operations/install-local-app.test.ts › installLocalAppOp > reports MANIFEST_INVALID naming the id for an id that cannot be an address": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › setCloudAppAddressOp > refuses a move to an own address that a Route53 record at <appId>.<domain> hides": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › setCloudAppAddressOp > refuses an own address for a site-only app, and writes nothing (SITES-039)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › setCloudAppAddressOp > returns an app to the default, which is its own address on a custom domain": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
   "packages/admin-installer/__tests__/orchestrator.test.ts › an app that ships a mobile build > records the commit of the folder the install builds from, and whether it had changes": {
     "status": "passing",
@@ -2302,6 +2728,54 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-installer/__tests__/own-address-sync.test.ts › the effective address > names the record that keeps the wildcard name out (CLOUD-SETUP-177)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/own-address-sync.test.ts › the platform's sync (APP-LIFE-294, APP-LIFE-295) > decides on the choice recorded when it writes, not when it started": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/own-address-sync.test.ts › the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps a site-only app on the shared address, and moves one that dropped its compute there (SITES-039)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/own-address-sync.test.ts › the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps an app off an own address that a record hides, and names it, while the others move (APP-LIFE-301)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/own-address-sync.test.ts › the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps every app's entry when DNS cannot answer, and names the apps": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/own-address-sync.test.ts › the platform's sync (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default onto own addresses after a domain setup, and keeps chosen ones": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/own-address-sync.test.ts › the platform's sync (APP-LIFE-294, APP-LIFE-295) > moves every app back to the shared address after a domain removal, keeping the choices": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/own-address-sync.test.ts › the platform's sync (APP-LIFE-294, APP-LIFE-295) > records nothing and moves nothing when every app already answers where it should": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
   "packages/admin-installer/__tests__/public-site-probe.test.ts › probePublicSite > reports the site's address and that it answered": {
     "status": "passing",
@@ -2621,6 +3095,84 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser's signed exchange > forbids a channel header that names any app but Drive (ACCESS-242)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser's signed exchange > forbids the member's key under another app's mount (ACCESS-242)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser's signed exchange > refuses a stale timestamp and a body the key did not sign": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser's signed exchange > refuses another member's session with this key": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser's signed exchange > refuses without a live session cookie": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › registering a browser key > refuses a key that another member or another app holds": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › registering a browser key > refuses a key that is not an ECDSA P-256 public key": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › registering a browser key > refuses a member outside starkeep-users": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › registering a browser key > refuses a request without the app's signature": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › registering a browser key > registers no key for Drive": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › registering a browser key > registers the same key again for the same member and app": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › registering a browser key > stores the key for the member and the app whose server signed": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › registering a browser key > sweeps the member's expired keys for the app": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a signed request > passes the gate for its attested app's public links": {
     "status": "passing",
     "tier": "unit",
@@ -2632,6 +3184,48 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › on an app's own address > completes on the app's host with __Host- cookies at Path=/, and returns to the app": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › on an app's own address > exchanges the code on the main host with the sealed verifier and hands off to the app's host": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › on an app's own address > refuses a code after its 60 seconds (ACCESS-250)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › on an app's own address > refuses a code from another browser's sign-in, and spends it (ACCESS-249)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › on an app's own address > refuses a code on another app's host (ACCESS-249)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › on an app's own address > refuses an expired state (ACCESS-250)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › on an app's own address > signs out through the main host and comes back to the app's host": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › a record share > answers archived for an original that archived after its link was made": {
     "status": "passing",
@@ -3143,6 +3737,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › GET /files/{key}/presign — the sync download path > signs on the main address for a request from an app's own address": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › OCC retry on record read-modify-write > answers no PUT on a record: a rename would break its content-addressed id": {
     "status": "passing",
     "tier": "unit",
@@ -3401,6 +4001,24 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › a request from another site's page (ACCESS-237) > is refused when a sibling app's page sends it with the member's cookie": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › a request from another site's page (ACCESS-237) > passes as a followed link, which writes nothing and whose answer the page cannot read": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › on an app's own address (STA-95) > refuses a plain sk_token, which another app's page could plant on the parent domain": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › DELETE /data/records/:id > refuses the canonical stand-in alone while its original is live": {
     "status": "passing",
     "tier": "unit",
@@ -3484,6 +4102,126 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-manifest/__tests__/validate.test.ts › the app id, which becomes the first label of the app's own address > accepts 9lives": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-manifest/__tests__/validate.test.ts › the app id, which becomes the first label of the app's own address > accepts a1": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-manifest/__tests__/validate.test.ts › the app id, which becomes the first label of the app's own address > accepts ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-manifest/__tests__/validate.test.ts › the app id, which becomes the first label of the app's own address > accepts dice": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-manifest/__tests__/validate.test.ts › the app id, which becomes the first label of the app's own address > accepts starkeep-drive": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-manifest/__tests__/validate.test.ts › the app id, which becomes the first label of the app's own address > refuses -dice, with a leading hyphen, naming the id": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-manifest/__tests__/validate.test.ts › the app id, which becomes the first label of the app's own address > refuses Dice_Game, with a capital letter and an underscore, naming the id": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-manifest/__tests__/validate.test.ts › the app id, which becomes the first label of the app's own address > refuses dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd, with 64 characters, naming the id": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-manifest/__tests__/validate.test.ts › the app id, which becomes the first label of the app's own address > refuses dice-, with a trailing hyphen, naming the id": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-manifest/__tests__/validate.test.ts › the app id, which becomes the first label of the app's own address > refuses dice.game, with a dot, naming the id": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-manifest/__tests__/validate.test.ts › the app id, which becomes the first label of the app's own address > refuses the reserved id api, naming the id": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-manifest/__tests__/validate.test.ts › the app id, which becomes the first label of the app's own address > refuses the reserved id apps, naming the id": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-manifest/__tests__/validate.test.ts › the app id, which becomes the first label of the app's own address > refuses the reserved id auth, naming the id": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/admin-manifest/__tests__/validate.test.ts › the app id, which becomes the first label of the app's own address > refuses the reserved id www, naming the id": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/app-client/__tests__/auth-session.test.ts › an app on its own address > acts as the member, not the planter, when both a planted and a real cookie arrive": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/app-client/__tests__/auth-session.test.ts › an app on its own address > ignores a plain sk_token on the app's own address, as another app's page could plant it": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/app-client/__tests__/browser-keys.test.ts › POST /api/session/browser-key > forwards the key with the signed-in member's token": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/app-client/__tests__/browser-keys.test.ts › POST /api/session/browser-key > refuses a body without a key": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/app-client/__tests__/browser-keys.test.ts › POST /api/session/browser-key > refuses a page on another origin": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/app-client/__tests__/browser-keys.test.ts › POST /api/session/browser-key > refuses a signed-out browser and forwards nothing": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
   "packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › console URL helpers > builds the create-stack URL with an optional stack name": {
     "status": "passing",
@@ -3653,6 +4391,162 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain (CLOUD-SETUP-179) > lists the records to add, the check, and the step a pending external domain awaits": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain (CLOUD-SETUP-179) > names the cloud's address and the setup command with no domain, and signs nobody in": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain (CLOUD-SETUP-179) > names the record that keeps apps on the shared address (CLOUD-SETUP-177)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain (CLOUD-SETUP-179) > refuses a word it does not know": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain (CLOUD-SETUP-179) > says apps get their own addresses on an active Route53 domain, and gives a script the same facts": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain apply (CLOUD-SETUP-183) > attaches the certificate for the wildcard name once it is issued (CLOUD-SETUP-178)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain apply (CLOUD-SETUP-183) > attaches the domain once both checks pass": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain apply (CLOUD-SETUP-183) > does not count a site-only app, which stays on the shared address (SITES-039)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain apply (CLOUD-SETUP-183) > finishes a removal that did not run": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain apply (CLOUD-SETUP-183) > moves apps that await their own addresses (CLOUD-SETUP-176)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain apply (CLOUD-SETUP-183) > prints the state without the check and exits 0 when the check after the update cannot read ACM (CLOUD-SETUP-188)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain apply (CLOUD-SETUP-183) > refuses with the check while the certificate or the CNAME is not ready": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain apply (CLOUD-SETUP-183) > says nothing is left to apply, and exits 0": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain remove (CLOUD-SETUP-184) > clears a saved domain no update applied, without an update (CLOUD-SETUP-115)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain remove (CLOUD-SETUP-184) > lists the provider records for an external domain": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain remove (CLOUD-SETUP-184) > shows the links that break and the records that go, and removes only on yes": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain set (CLOUD-SETUP-180) > keeps the saved domain when the update fails, and `cloud domain` then names apply (CLOUD-SETUP-189)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain set (CLOUD-SETUP-180) > lists the terminal's steps for a domain hosted elsewhere, and exits 0 with the records once the first update is done (CLOUD-SETUP-181)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain set (CLOUD-SETUP-180) > prints the state without the check and exits 0 when the check after the update cannot read ACM (CLOUD-SETUP-188)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain set (CLOUD-SETUP-180) > refuses a cloud that runs commits this checkout lacks, before anything is saved (CLOUD-SETUP-185)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain set (CLOUD-SETUP-180) > refuses a record in the zone that the cloud did not create, before anything is saved (CLOUD-SETUP-186)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain set (CLOUD-SETUP-180) > says the update deploys this checkout too, and refuses a cloud that runs commits the checkout lacks (CLOUD-SETUP-185)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain set (CLOUD-SETUP-180) > shows the Route53 records it adds, asks, and saves and updates only on yes": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain set refusals (CLOUD-SETUP-182) > refuses a name the cloud could not answer on with a bad-usage status": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain set refusals (CLOUD-SETUP-182) > refuses another domain while a failed attempt waits": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud status (CLOUD-SETUP-187) > names the domain and the step it awaits": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
   "packages/cli/__tests__/cloud-run.test.ts › runCloud with the app's lock held elsewhere > follows another terminal's run of the same operation to its end (APP-LIFE-266)": {
     "status": "passing",
     "tier": "unit",
@@ -3796,6 +4690,30 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/cli/__tests__/integration/cloud-commands.test.ts › a cloud app's address (APP-LIFE-291, APP-LIFE-292) > moves a named app after its update": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/integration/cloud-commands.test.ts › a cloud app's address (APP-LIFE-291, APP-LIFE-292) > passes --own-address to the cloud install": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/integration/cloud-commands.test.ts › a cloud app's address (APP-LIFE-291, APP-LIFE-292) > passes --shared-address to the cloud install": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/integration/cloud-commands.test.ts › a cloud app's return to the default address (APP-LIFE-302) > returns a named app to the deployment's default after its update": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
   "packages/cli/__tests__/integration/cloud-commands.test.ts › install with a cloud target > asks once and installs the surfaces --cloud names (APP-LIFE-112)": {
     "status": "passing",
@@ -4709,6 +5627,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/cli/__tests__/setup-cloud.test.ts › setup --cloud > refuses a --domain that `starkeep cloud domain set` refuses, before any phase (CLOUD-SETUP-155)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
+  },
   "packages/cli/__tests__/setup-cloud.test.ts › setup --cloud > refuses a prefix the template would refuse": {
     "status": "passing",
     "tier": "unit",
@@ -4750,6 +5674,12 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/cli/__tests__/setup-cloud.test.ts › setup --cloud > saves --domain in the form the install compares against (CLOUD-SETUP-155)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8e5303e",
+    "date": "2026-12-04"
   },
   "packages/cli/__tests__/setup-cloud.test.ts › setup --cloud > stops at the stack's creation without a terminal or --yes": {
     "status": "passing",
