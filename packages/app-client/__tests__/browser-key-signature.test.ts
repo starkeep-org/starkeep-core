@@ -84,9 +84,7 @@ describe("the browser key's exchange headers", () => {
     });
     expect(headers["X-Starkeep-Sync-Channel"]).toBe("starkeep-drive");
     expect(cloudAccepts(key, headers, { channel: "starkeep-drive", body })).toBe(true);
-    expect(cloudAccepts(key, headers, { channel: "starkeep-drive", body: `${body} ` })).toBe(
-      false,
-    );
+    expect(cloudAccepts(key, headers, { channel: "starkeep-drive", body: `${body} ` })).toBe(false);
   });
 
   it("refuse to sign with a key the cloud has not registered", async () => {
