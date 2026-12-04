@@ -484,6 +484,37 @@ describe("the offline copy", () => {
     expect(answered?.status).toBe(503);
   });
 
+  it("posts nothing to the other tabs after a leader closes with another tab's call waiting on its worker", async () => {
+    const leader = await client();
+    await until(() => leader.status === "offline-ready");
+    const follower = await client();
+    await until(() => follower.status === "offline-ready");
+    const errors: unknown[] = [];
+    const onRejection = (event: PromiseRejectionEvent) => {
+      errors.push(event.reason);
+      event.preventDefault();
+    };
+    window.addEventListener("unhandledrejection", onRejection);
+    // A channel opened after the leader's hears the follower's call just
+    // after the leader handed it to its worker, so the leader closes while
+    // the worker holds the call.
+    const tabs = new BroadcastChannel("starkeep-offline:dice:user-1");
+    tabs.onmessage = (event: MessageEvent<{ kind?: string }>) => {
+      if (event.data.kind === "request") leader.close();
+    };
+    try {
+      const res = await follower.fetch("app-data/db/scores?select=id");
+      // The new leader's copy, or the stand-in data proxy's 503.
+      expect([200, 503]).toContain(res.status);
+      await new Promise((r) => setTimeout(r, 100));
+      expect(errors).toEqual([]);
+    } finally {
+      tabs.close();
+      window.removeEventListener("unhandledrejection", onRejection);
+    }
+    open.splice(open.indexOf(leader), 1);
+  });
+
   it("stays online-only for a member who is not signed in", async () => {
     await signedIn(false);
     const c = await client();
