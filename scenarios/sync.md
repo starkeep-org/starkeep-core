@@ -364,6 +364,7 @@ Scenario: [SYNC-067] A member's row changed offline in a browser and on a comput
 Scenario: [SYNC-068] A member sees a change from another device in an open offline-ready app within about a minute, without a reload
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > shows a record another device added within a round, with no call from the app (SYNC-068)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > has a visible follower tell the leader so every round, so a hidden leader keeps syncing (SYNC-068)"
   # Result: not run yet
   # Coverage: partial. The test shortens the minute between rounds to half a second, and a shared record that the fake cloud receives stands in for a row changed on a computer.
   # Note: An open copy syncs when it opens, when the network returns, two seconds after a local change, and every minute while a tab of the app is visible. A copy with no visible tab pauses.
