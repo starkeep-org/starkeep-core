@@ -335,7 +335,9 @@ describe("on an app's own address", () => {
   });
 
   it("refuses to start a sign-in for another app on this app's host", async () => {
-    const res = await on(PHOTOS, () => get("/auth/start", { app: "probe", return: "/apps/probe/" }));
+    const res = await on(PHOTOS, () =>
+      get("/auth/start", { app: "probe", return: "/apps/probe/" }),
+    );
     expect(res.statusCode).toBe(400);
     expect(res.cookies ?? []).toEqual([]);
   });
