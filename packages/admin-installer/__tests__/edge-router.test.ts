@@ -252,6 +252,19 @@ describe("on an app's own address (CLOUD-RUN-078)", () => {
     }
   });
 
+  it("answers 404 to a script's request with the cookies the member kept from the app's own address (APP-LIFE-292)", async () => {
+    const res = await router({
+      request: cfRequest("/apps/photos/own-address-check", {
+        host: "photos.cloud.example.com",
+        dest: "empty",
+        mode: "cors",
+        site: "same-origin",
+        cookies: { "__Host-sk_token": "t", "__Host-sk_session": "s" },
+      }),
+    });
+    expect(outcome(res)).toBe(404);
+  });
+
   it("matches the host without regard to case", async () => {
     const r = cfRequest("/apps/dice/", {
       host: "Dice.Cloud.Example.com",
