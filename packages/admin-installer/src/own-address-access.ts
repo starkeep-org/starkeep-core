@@ -10,7 +10,7 @@
  */
 import { DeleteRolePolicyCommand, IAMClient, PutRolePolicyCommand } from "@aws-sdk/client-iam";
 import { keyValueStore, type OwnAddressStore } from "./own-address-sync";
-import { retryOnAccessDenied } from "./retry-on-access-denied";
+import { isAccessDeniedError, retryOnAccessDenied } from "./retry-on-access-denied";
 import { roleChain } from "./session";
 import { buildTempOwnAddressPolicy } from "./temp-policies";
 
@@ -28,14 +28,33 @@ export function ownAddressPolicyName(holder: string): string {
   return `temp-own-address-${holder}`;
 }
 
-/** A store whose calls retry while the fresh grant propagates. */
-function retrying(store: OwnAddressStore): OwnAddressStore {
+/**
+ * A store whose calls retry while the fresh grant propagates. A call that
+ * meets AccessDenied drops its session, and the retry assumes a new one. A
+ * probe on a live stack (2026-12-04) found that a session which met a denial
+ * right after the grant went on meeting stale denials for its later calls,
+ * while every session assumed later succeeded. A platform sync that retried
+ * one session got AccessDenied for its whole 209-second budget.
+ */
+function retrying(open: () => Promise<OwnAddressStore>): OwnAddressStore {
+  let current: Promise<OwnAddressStore> | undefined;
+  const call =
+    <T>(label: string, use: (store: OwnAddressStore) => Promise<T>) =>
+    () =>
+      retryOnAccessDenied(label, async () => {
+        const session = (current ??= open());
+        try {
+          return await use(await session);
+        } catch (err) {
+          if (isAccessDeniedError(err) && current === session) current = undefined;
+          throw err;
+        }
+      });
   return {
-    get: (key) => retryOnAccessDenied(`own-address get ${key}`, () => store.get(key)),
-    put: (key, value) => retryOnAccessDenied(`own-address put ${key}`, () => store.put(key, value)),
-    delete: (key) => retryOnAccessDenied(`own-address delete ${key}`, () => store.delete(key)),
-    update: (key, decide) =>
-      retryOnAccessDenied(`own-address update ${key}`, () => store.update(key, decide)),
+    get: (key) => call(`own-address get ${key}`, (s) => s.get(key))(),
+    put: (key, value) => call(`own-address put ${key}`, (s) => s.put(key, value))(),
+    delete: (key) => call(`own-address delete ${key}`, (s) => s.delete(key))(),
+    update: (key, decide) => call(`own-address update ${key}`, (s) => s.update(key, decide))(),
   };
 }
 
@@ -55,8 +74,12 @@ export async function withOwnAddressStore<T>(
     }),
   );
   try {
-    const infraCreds = await roleChain([access.managerRoleArn, access.installInfraRoleArn]);
-    return await fn(retrying(keyValueStore(access.storeArn, infraCreds)));
+    const open = async () =>
+      keyValueStore(
+        access.storeArn,
+        await roleChain([access.managerRoleArn, access.installInfraRoleArn]),
+      );
+    return await fn(retrying(open));
   } finally {
     try {
       await iam.send(new DeleteRolePolicyCommand({ RoleName, PolicyName }));
