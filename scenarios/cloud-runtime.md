@@ -928,7 +928,7 @@ Scenario Outline: [CLOUD-RUN-078] A member finds nothing on an app's own address
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > answers 404 on a name that no app owns, and on deeper names"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "the public sites > answer 404 on an own address, since a site's page must not run in an app's origin"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > finds nothing on the own address but the app's own pages (CLOUD-RUN-078, CLOUD-RUN-079)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Note: An own address serves the app's pages, its build files, its data paths, and the sign-in routes. Public links and public sites open on the cloud's main address only, because a site's page must not run script in an app's origin. CLOUD-RUN-080 covers a signed file link on an own address.
   Given the cloud answers on "cloud.example.com", "dice" has its own address, and no app "chess" is installed
   When a member opens "<address>"
@@ -948,7 +948,7 @@ Scenario: [CLOUD-RUN-080] A member who opens a signed file link on an app's own 
   # Intent: confirmed
   # Suboptimal: Every other unknown path on an own address shows "not found" (CLOUD-RUN-078). CloudFront checks a signed link's signature before the edge's own rules run, so this path answers "access denied" instead. Revisit if the different wording confuses members.
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > refuses a signed file link on the own address with access denied (CLOUD-RUN-080)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   Given the cloud answers on "cloud.example.com", and "dice" has its own address
   And a member holds a signed link to a photo on "https://cloud.example.com/shared/<link>"
   When the member opens the same link on "https://dice.cloud.example.com/shared/<link>"

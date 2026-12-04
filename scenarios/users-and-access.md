@@ -780,7 +780,7 @@ Scenario Outline: [ACCESS-256] A member signed in to one cloud app signs in to a
   # Intent: confirmed
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > signs in to the app on a second host without the password while the managed login page remembers the member (ACCESS-256, shared address)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > signs in to the app on its own address without the password while the managed login page remembers the member (ACCESS-256, own address)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. The suite installs one app with pages, so the probe app on a second host stands in for the second app: the browser holds no session of the app there, and every app signs in through the same cloud-apps client.
   # Note: ACCESS-044 still holds: "dice" shows its sign-in page first. A sign-out through the platform ends the managed login page's session, so the next sign-in asks for the password (ACCESS-045).
   Given a member signed in to Photos in a browser with the email and password, and holds no session for "dice"
@@ -897,7 +897,7 @@ Scenario: [ACCESS-235] A member who opens an app with its own address at the clo
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on the cloud's main address > forwards a navigation to an own-address app there, path and query kept (ACCESS-235)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > forwards a navigation on the main address to the app's own address (ACCESS-235)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Note: Bookmarks and links that name the main address keep working.
   Given the cloud answers on "cloud.example.com", and "dice" has its own address
   When a member opens "https://cloud.example.com/apps/dice/scores?week=3"
@@ -910,7 +910,7 @@ Scenario: [ACCESS-246] A member who opens an app with its own address at the clo
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on the cloud's main address > forwards a navigation on the cloudfront.net name as well (ACCESS-246)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > forwards a navigation on the cloudfront.net name to the app's own address (ACCESS-246)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Note: CLOUD-SETUP-104, CLOUD-SETUP-107 and CLOUD-SETUP-145 in cloud-setup.md cover apps on the shared address.
   Given the cloud answers on the custom domain "cloud.example.com" and on its cloudfront.net address, and "dice" has its own address
   When a member opens the cloud's cloudfront.net address followed by "/apps/dice/scores?week=3"
@@ -926,8 +926,7 @@ Scenario: [ACCESS-236] A member signs in to an app on its own address and return
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > signs out through the main host and comes back to the app's host"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > signs in, refreshes and signs out on the own address, in a real browser (ACCESS-236)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > signs out on the own address through the managed login page's logout, and the next sign-in asks for the password (ACCESS-236, ACCESS-045)"
-  # Result: not run yet
-  # Coverage: partial. The unit tests stand in for the token endpoint. The tier-3 tests follow the sign-in, the refresh, the app's sign-out and the platform's sign-out in a real browser.
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   Given "dice" has its own address, and a member holds no session for "dice"
   When the member opens a "dice" page, chooses Sign in, and enters the account's email and password on the managed login page
   Then the browser returns to the page the member asked for on "dice"'s own address
@@ -979,7 +978,7 @@ Scenario: [ACCESS-237] An app developer's page script gets nothing from another 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "a request from another site's page (ACCESS-237) > is refused when a sibling app's page sends it with the member's cookie"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "a request from another site's page (ACCESS-237) > passes as a followed link, which writes nothing and whose answer the page cannot read"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > refuses the member's cookie on a request from a sibling app's page (ACCESS-237)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. No test drives a real browser page.
   # Note: A link or a form that takes the member to "dice"'s own address still opens "dice" signed in, because the member then navigates there.
   Given "dice" and an app developer's app each have their own address, and a member is signed in to both
@@ -995,7 +994,7 @@ Scenario: [ACCESS-248] An app developer's page script on the cloud's shared addr
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on the cloud's main address > removes the cookies from an own-address app's requests there, so a shared-address page cannot use them (ACCESS-248)"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on the cloud's main address > sends a sign-in for an own-address app to its own address, query kept (ACCESS-248)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > refuses the member's main-address cookie on a request from a shared-address page (ACCESS-248)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. No test drives a real browser page.
   # Note: Phones, devices and MCP clients send a bearer token rather than cookies, so they keep reaching "dice" on the cloud's main address.
   Given "dice" has its own address, and an app developer's app runs on the cloud's shared address
@@ -1025,7 +1024,7 @@ Scenario: [ACCESS-239] A member's session on an app's own address ignores a cook
   # Test: packages/app-client/__tests__/auth-session.test.ts › "an app on its own address > acts as the member, not the planter, when both a planted and a real cookie arrive"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "on an app's own address (STA-95) > refuses a plain sk_token, which another app's page could plant on the parent domain"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > ignores a plain sk_token on the own address, as a planted cookie would be (ACCESS-239)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. The browser's refusal of a planted `__Host-` cookie comes from the spike, not from a test.
   Given "dice" and another app each have their own address, and a member is signed in to "dice"
   And the other app's pages set a cookie for the whole "cloud.example.com" domain under the name of a session cookie
@@ -1041,7 +1040,7 @@ Scenario: [ACCESS-247] An app developer's page cannot show another app's pages i
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "the frame header (ACCESS-247) > tells browsers to show a page only inside a frame from its own address, and keeps a stricter header the origin sends"
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "the frame header (ACCESS-247) > sets it on every behavior that can answer a page, and not on the signed file bytes"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > tells the browser to show the app's pages in no frame from another address (ACCESS-247)"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. No test frames a page in a real browser.
   # Note: A page may still frame pages from its own address. An app that sends its own frame header keeps it.
   Given "dice" has its own address, and a member is signed in to "dice"
