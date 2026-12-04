@@ -1,6 +1,6 @@
 # Users and access
 
-This file specifies who may do what on a Starkeep deployment, for members, cloud operators, local operators, and app developers. A cloud operator manages accounts and roles in admin-web's cloud sections, and signs in once on a computer for admin-web, the `starkeep` command, and the installer scripts. A member signs in to cloud apps in a browser and signs in to phone apps. A local operator signs a computer in through admin-web. An app developer guards an app's own routes, signs the app's requests to the data servers, and relies on the type grants an install gives the app. The scope covers cloud operator rights and the data group, account management, every sign-in surface, the cut that keeps members' data apart, app credentials and type grants, outside-client tokens and OAuth for MCP clients, and the rule that local surfaces stay on this machine.
+This file specifies who may do what on a Starkeep deployment, for members, cloud operators, local operators, and app developers. A cloud operator manages accounts and roles in admin-web's cloud sections, and signs in once on a computer for admin-web, the `starkeep` command, and the installer scripts. A member signs in to cloud apps in a browser and signs in to phone apps. A local operator signs a computer in through admin-web. An app developer guards an app's own routes, signs the app's requests to the data servers, and relies on the type grants an install gives the app. The scope covers cloud operator rights and the data group, account management, every sign-in surface, an app's own address, a browser's offline copy of an app's data, the cut that keeps members' data apart, app credentials and type grants, outside-client tokens and OAuth for MCP clients, and the rule that local surfaces stay on this machine.
 
 Related files:
 
@@ -864,6 +864,77 @@ Scenario: [ACCESS-051] A visitor with an expired, forged, or wrong-pool token se
   When the visitor asks a cloud app for a page or for data
   Then the visitor receives a not-authenticated or forbidden answer
   And the visitor never receives a server error
+```
+
+### An app's own address
+
+A cloud operator may give a cloud app its own address, such as `dice.cloud.example.com` on a deployment whose domain is `cloud.example.com`. The app keeps its `/apps/<app id>/` pages on that address, and no other app's pages or storage share the browser's space with it. [app-lifecycle.md](app-lifecycle.md) owns the choice of address (APP-LIFE-288 to APP-LIFE-295).
+
+```gherkin
+@cloud
+Scenario: [ACCESS-235] A member who opens an app with its own address at the cloud's main address lands on the app's own address
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Bookmarks and links that name the main address keep working.
+  Given the cloud answers on "cloud.example.com", and "dice" has its own address
+  When a member opens "https://cloud.example.com/apps/dice/scores?week=3"
+  Then the browser lands on "https://dice.cloud.example.com/apps/dice/scores?week=3"
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-246] A member who opens an app with its own address at the cloud's cloudfront.net address lands on the app's own address
+  # Intent: unclear Q53
+  # Result: no test yet
+  Given the cloud answers on the custom domain "cloud.example.com" and on its cloudfront.net address, and "dice" has its own address
+  When a member opens the cloud's cloudfront.net address followed by "/apps/dice/scores?week=3"
+  Then the browser lands on "https://dice.cloud.example.com/apps/dice/scores?week=3"
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-236] A member signs in to an app on its own address and returns to the page they asked for
+  # Intent: confirmed
+  # Result: no test yet
+  Given "dice" has its own address, and a member holds no session for "dice"
+  When the member opens a "dice" page, chooses Sign in, and enters the account's email and password on the managed login page
+  Then the browser returns to the page the member asked for on "dice"'s own address
+  And the member stays signed in there after the session refreshes, and signs out there
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-237] An app developer's page script gets nothing from another app's own address with the member's session
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A link or a form that takes the member to "dice"'s own address still opens "dice" signed in, because the member then navigates there.
+  Given "dice" and an app developer's app each have their own address, and a member is signed in to both
+  When the app developer's page script sends a request to "dice"'s own address, with the browser's cookies, for "dice"'s data
+  Then the request is refused
+  And the script receives none of "dice"'s data
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-238] An app developer's pages cannot read another app's offline copy or browser storage
+  # Intent: confirmed
+  # Result: no test yet
+  Given "dice" has its own address and keeps an offline copy in a member's browser
+  And an app developer's app runs on its own address or on the cloud's shared address
+  When the app developer's pages read the browser's storage
+  Then the pages find none of "dice"'s stored data
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-239] A member's session on an app's own address ignores a cookie that another app's pages planted
+  # Intent: confirmed
+  # Result: no test yet
+  Given "dice" and another app each have their own address, and a member is signed in to "dice"
+  And the other app's pages set a cookie for the whole "cloud.example.com" domain under the name of a session cookie
+  When the member opens "dice"
+  Then "dice" shows the member's own data
+  And the planted cookie neither signs the member out nor signs the member in as anyone else
 ```
 
 ### Guarding an app's own routes (app developer)
@@ -1787,6 +1858,90 @@ Scenario: [ACCESS-101] An app developer finds a phone app stopped at once when a
   When the app syncs on either channel and registers a new key
   Then the sync fails
   And the key registration fails
+```
+
+## A browser's offline copy
+
+An offline-ready app's copy in a browser syncs on the app's behalf with a key that the browser makes and the app registers. The key never leaves the browser. Each sync needs the member's live session for the app as well as the key.
+
+```gherkin
+@cloud
+Scenario: [ACCESS-241] An app developer registers a browser's key for the signed-in member, and the browser's copy syncs
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member is signed in to an app developer's offline-ready app in a browser
+  When the app's client makes a key in the browser and registers it through the app's server half
+  Then the browser's copy syncs the member's rows and records for the app
+  And registering the same key again succeeds without a second key
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-242] An app developer gets no sync from a browser key without the member's session, from another app, or with a changed body
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: An app's server that holds a member's session for that app cannot sync another app's data, because the other app's key lives only in the other app's browser storage.
+  Given an app developer's offline-ready app holds a registered browser key for a member
+  When the app syncs with a key that <problem>
+  Then the sync fails as <answer>
+  And no row or record changes on either side
+
+  Examples:
+    | problem                                  | answer            |
+    | is used with no live session for the app | not authenticated |
+    | is used with another member's session    | not authenticated |
+    | another app registered                   | forbidden         |
+    | signs a body other than the one sent     | not authenticated |
+    | is used on another app's channel         | forbidden         |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no copy of the member's data in that browser
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member uses an offline-ready app in a browser
+  When the member signs out of the app
+  Then the browser holds no copy of the member's rows or records for the app
+  And changes that had not reached the cloud reach it before the copy is deleted, when the network is up
+  And with no network, the app tells the member how many changes would be lost and signs out only if the member confirms
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-244] A member's offline copy stops syncing when a cloud operator disables the member, signs the member out of all devices, or removes the member
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Data already in the browser's copy stays readable there, as ACCESS-017's note says for every device.
+  Given a member uses an offline-ready app in a browser
+  When a cloud operator chooses "Disable" or "Sign out all devices" for the member, or removes the member from the deployment
+  Then within fifteen minutes the browser's copy receives no more data from the cloud and sends no changes to it
+  And the app asks the member to sign in again at its next sync
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-245] A member back in an offline-ready app after two months syncs again after signing in, with no other step
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A browser key unused for 30 days stops working, and the app's client registers a new one.
+  Given a member last opened an offline-ready app in a browser two months ago
+  When the member opens the app and signs in again
+  Then the app's copy syncs the changes made on the member's other devices
+  And the member takes no step beyond signing in
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-240] A member whose session ended lands on the sign-in page once an offline-ready app reaches the cloud, and keeps the changes made meanwhile
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: An app page that the browser stored for offline use opens before the app learns that the session ended. A session that ended does not delete the copy. Only a sign-out does (ACCESS-243).
+  Given a member's session for an offline-ready app ended
+  And the member made changes in the app's copy afterwards
+  When the member opens the app with the network up
+  Then the browser lands on the app's sign-in page within a few seconds, and the member sees no error page
+  And after the member signs in again, the changes reach the member's other devices
 ```
 
 ## Keeping members' data apart
