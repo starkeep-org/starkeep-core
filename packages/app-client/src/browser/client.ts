@@ -338,13 +338,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       worker = null;
       if (!closed) {
         setStatus(
-          result.type !== "failed"
-            ? "online-only"
-            : result.reason === "storage"
-              ? "storage-unavailable"
-              : result.error === "signed-out"
-                ? "signed-out"
-                : "online-only",
+          result.type === "failed" && result.reason === "storage"
+            ? "storage-unavailable"
+            : "online-only",
         );
       }
       return;
