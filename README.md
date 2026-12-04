@@ -17,6 +17,8 @@ Starkeep gives you superpowers for building, deploying, and running your persona
   - Enterprise grade security. Cloud is network secure by construction.
 - Easy enough for anyone to set up and run, with limitless potential for developers.
 
+[![Get Started with Starkeep](https://img.shields.io/badge/Get%20Started%20with%20Starkeep-2EA44F?style=for-the-badge)](#get-started)
+
 [![Join us on Discord](https://img.shields.io/badge/Join%20us-Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/7fKjYaCxVy)
 
 # Why Starkeep
