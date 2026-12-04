@@ -251,6 +251,17 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   }
 
   /**
+   * End the worker. It answers nothing more, so each call still waiting on
+   * it ends too, and a waiting row or shared-record call goes online.
+   */
+  function dropWorker(error: string): void {
+    worker?.terminate();
+    worker = null;
+    for (const resolve of waiting.values()) resolve({ type: "failed", error });
+    waiting.clear();
+  }
+
+  /**
    * Ask the probe for the app's access again, at most every fifteen minutes,
    * so a copy that stays open learns a changed install.
    */
@@ -400,8 +411,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       return { wiped: false, pending: event.pending };
     }
     if (event.wiped) {
-      worker.terminate();
-      worker = null;
+      dropWorker("wiped");
       leader = false;
       wiped = true;
       if (roundTimer) clearTimeout(roundTimer);
@@ -417,11 +427,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
 
   /** Replace the leader's worker with a new one on the same copy, under the lock this tab holds. */
   async function reopen(): Promise<void> {
-    worker?.terminate();
-    worker = null;
-    // The old worker answers nothing more, so its open calls go online.
-    for (const resolve of waiting.values()) resolve({ type: "failed", error: "replaced" });
-    waiting.clear();
+    dropWorker("replaced");
     leader = false;
     if (roundTimer) clearTimeout(roundTimer);
     if (tick) clearInterval(tick);
@@ -521,8 +527,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", onVisibility);
       }
-      worker?.terminate();
-      worker = null;
+      dropWorker("closed");
       abandonOpen?.();
       leader = false;
       status = "online-only";
