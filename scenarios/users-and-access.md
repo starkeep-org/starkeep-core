@@ -884,7 +884,7 @@ Scenario: [ACCESS-235] A member who opens an app with its own address at the clo
 ```gherkin
 @cloud
 Scenario: [ACCESS-246] A member who opens an app with its own address at the cloud's cloudfront.net address lands on the app's own address
-  # Intent: unclear Q53
+  # Intent: confirmed
   # Result: no test yet
   Given the cloud answers on the custom domain "cloud.example.com" and on its cloudfront.net address, and "dice" has its own address
   When a member opens the cloud's cloudfront.net address followed by "/apps/dice/scores?week=3"
