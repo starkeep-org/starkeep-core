@@ -335,8 +335,9 @@ Scenario: [SYNC-065] A member's edits in an offline-ready app made with no netwo
 @cloud
 Scenario: [SYNC-066] A member's offline edits survive closing the browser before the network returns
   # Intent: confirmed
-  # Result: no test yet
-  # Note: Coverage before the migration: No test closes the browser with changes waiting.
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps offline changes across a close, and sends them at the next open with the network back (SYNC-066)"
+  # Result: not run yet
+  # Coverage: partial. A new client in the same page stands in for a browser that closed and opened again, and the test reads the change back from the cloud rather than on another device.
   Given a member changed rows in an offline-ready app with no network
   And the member closed the browser before the network returned
   When the member opens the app again in the same browser with the network back
@@ -403,7 +404,9 @@ Scenario: [SYNC-070] A member keeps working in the remaining tab after closing t
 @cloud
 Scenario: [SYNC-071] A member whose browser cleared an offline-ready app's copy gets the data back on the next online visit
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > gets the rows back from the cloud after the browser clears the copy (SYNC-071)"
+  # Result: not run yet
+  # Coverage: partial. The test deletes the copy's file system directory and IndexedDB database itself, in place of the browser's own eviction, and checks rows, not shared records.
   # Note: A browser may delete an app's stored data to free space, or after a long time without a visit. A change that never reached the cloud before such a deletion is lost, so the app shows how many changes still wait (APP-DEV-136), and the platform asks the browser to keep the copy.
   Given every change the member made in an offline-ready app reached the cloud
   And the browser then deleted the app's stored data

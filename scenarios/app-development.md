@@ -444,8 +444,9 @@ Scenario: [APP-DEV-134] An app developer learns that a browser refuses offline s
 @cloud
 Scenario: [APP-DEV-135] An app developer learns whether the browser agreed to keep the copy
   # Intent: confirmed
-  # Result: no test yet
-  # Note: Coverage before the migration: No test reads the client's `persisted` answer.
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > reports whether the browser agreed to keep the copy (APP-DEV-135)"
+  # Result: not run yet
+  # Coverage: partial. The test stands in for the browser's answer to `navigator.storage.persist()`, because a headless browser decides without a person.
   # Note: Safari on an iPhone keeps a home-screen app's data but may delete a tab's data after seven days without a visit. The authoring guide advises adding an offline-ready app to the home screen.
   Given an app developer's offline-ready app opens the offline data client
   When the client asks the browser to keep the app's stored data
