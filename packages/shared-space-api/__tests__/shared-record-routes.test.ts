@@ -70,7 +70,13 @@ async function put(type = "image/jpeg"): Promise<DataRecord> {
   return record;
 }
 
-function call(c: SharedRecordRouteContext, method: string, path: string, body?: unknown, search = "") {
+function call(
+  c: SharedRecordRouteContext,
+  method: string,
+  path: string,
+  body?: unknown,
+  search = "",
+) {
   return answerSharedRecordRoute(c, {
     method,
     path,
