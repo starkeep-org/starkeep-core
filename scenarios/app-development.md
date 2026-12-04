@@ -401,7 +401,10 @@ An app developer makes a cloud app work offline in three steps. The manifest ask
 @cloud
 Scenario: [APP-DEV-132] An app developer reads and writes rows through the offline data client the same way online and offline
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers the row API from the copy, counts the write, and ships it to the cloud"
+  # Test: packages/app-client/__tests__/browser-handler.test.ts › "the row API from the replica > writes, patches, reads and deletes rows with the data servers' answers"
+  # Result: not run yet
+  # Coverage: partial. No test compares one call online and offline against a deployed data proxy; the browser test runs against the testkit's fake cloud.
   Given an app developer's manifest asks for an offline copy and declares tables that sync
   And the app's page opens the offline data client in a member's browser
   When the app writes and queries rows with the network up, and again with no network
@@ -413,7 +416,9 @@ Scenario: [APP-DEV-132] An app developer reads and writes rows through the offli
 @cloud
 Scenario: [APP-DEV-133] An app developer reads records and labels offline, and gets an "available online only" answer for a file's bytes
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > reads a shared record offline, labels it, and ships the label to the cloud"
+  # Result: not run yet
+  # Coverage: partial. No test asks for a file's bytes offline.
   # Note: The copy holds the records of the types the app may use, never another app's private rows. App routes beyond the row API and the shared-record API, such as MCP routes, stay online-only.
   Given an app developer's offline-ready app may read images
   And a member's browser has no network connection
@@ -426,7 +431,9 @@ Scenario: [APP-DEV-133] An app developer reads records and labels offline, and g
 @cloud
 Scenario: [APP-DEV-134] An app developer learns that a browser refuses offline storage, and the client keeps working online
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps no copy and sends every call to the data proxy when the browser refuses the file system (APP-DEV-134, SYNC-072)"
+  # Result: not run yet
+  # Coverage: partial. The client reports `online-only`, the same status as a member who is not signed in, so no test asserts a separate "offline storage unavailable" report. The test worker refuses `navigator.storage.getDirectory()`, as Firefox's private windows do.
   Given a member's browser refuses offline storage, as some private windows do
   When the app's page opens the offline data client
   Then the client reports "offline storage unavailable"
@@ -438,6 +445,7 @@ Scenario: [APP-DEV-134] An app developer learns that a browser refuses offline s
 Scenario: [APP-DEV-135] An app developer learns whether the browser agreed to keep the copy
   # Intent: confirmed
   # Result: no test yet
+  # Note: Coverage before the migration: No test reads the client's `persisted` answer.
   # Note: Safari on an iPhone keeps a home-screen app's data but may delete a tab's data after seven days without a visit. The authoring guide advises adding an offline-ready app to the home screen.
   Given an app developer's offline-ready app opens the offline data client
   When the client asks the browser to keep the app's stored data
@@ -448,7 +456,9 @@ Scenario: [APP-DEV-135] An app developer learns whether the browser agreed to ke
 @cloud
 Scenario: [APP-DEV-136] An app developer shows the member how many changes have not reached the cloud yet
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers the row API from the copy, counts the write, and ships it to the cloud"
+  # Result: not run yet
+  # Coverage: partial. The test counts one offline write, not three.
   Given a member made three row changes in an app developer's offline-ready app with no network
   When the app reads the client's count of waiting changes
   Then the count is 3
