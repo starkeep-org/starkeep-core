@@ -167,8 +167,17 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
     declaration: cmd.declaration,
     userId: cmd.userId,
     cloudOrigin: cmd.cloudOrigin,
-    fetch: (input, init) =>
-      fetch(input, { ...init, signal: AbortSignal.timeout(exchangeTimeoutMs) }),
+    fetch: async (input, init) => {
+      const signal = AbortSignal.timeout(exchangeTimeoutMs);
+      try {
+        return await fetch(input, { ...init, signal });
+      } catch (err) {
+        // Each engine rejects a fetch its signal ended with its own error,
+        // and WebKit's is no TimeoutError, so the timeout names itself.
+        if (!signal.aborted) throw err;
+        throw new DOMException("The cloud did not answer the exchange in time.", "TimeoutError");
+      }
+    },
     ...(access ? { access } : {}),
     sign: (channel, signedPath, body) =>
       exchangeHeaders({ key, channel, appId: cmd.appId, path: signedPath, body }),
