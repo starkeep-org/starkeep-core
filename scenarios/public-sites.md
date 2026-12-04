@@ -328,6 +328,25 @@ Scenario: [SITES-014] A site-only app installs without any Lambda
 
 ```gherkin
 @cloud
+Scenario: [SITES-039] A site-only app answers only on the cloud's main address, on a cloud that gives apps their own addresses
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › "setCloudAppAddressOp > refuses an own address for a site-only app, and writes nothing (SITES-039)"
+  # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps a site-only app on the shared address, and moves one that dropped its compute there (SITES-039)"
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > answers 404 on a shared-address app's name for anything but a navigation to its pages"
+  # Result: not run yet
+  # Coverage: partial. `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts` › "a site-only app (SITES-039)", `packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts` › "refuses an own address for a site-only app, and writes nothing (SITES-039)", `packages/admin-installer/__tests__/own-address-sync.test.ts` › "keeps a site-only app on the shared address, and moves one that dropped its compute there (SITES-039)" and `apps/admin-web/__tests__/cloud-apps-section.test.tsx` › "a site-only app (SITES-039)" (unit, cloud). `packages/admin-installer/__tests__/edge-router.test.ts` › "answers 404 on a shared-address app's name for anything but a navigation to its pages" covers the "not found" answer on the app's name. No tier-3 test installs a site-only app on a custom domain.
+  # Note: A site-only app has no pages under "/apps/", and a public site answers on the main address only (CLOUD-RUN-078), so an own address would serve nothing. A reinstall whose manifest drops the app's compute moves the app back to the shared address. Its own-address choice stays recorded and applies again once the manifest declares compute.
+  Given the cloud answers on the custom domain "cloud.example.com"
+  And "blog"'s manifest declares a public site and no compute
+  When the cloud operator installs "blog" in the cloud
+  Then the install dialog offers no "Own address" setting, and the app's card offers no "Use own address"
+  And "starkeep install blog --cloud --own-address" and "starkeep update blog --cloud --own-address" refuse with "blog has only a public site, which answers on the main address."
+  And the visitor reads the site at "https://cloud.example.com/sites/blog/"
+  And "https://blog.cloud.example.com/" shows a "not found" page
+```
+
+```gherkin
+@cloud
 Scenario: [SITES-015] An install on a cloud data server that predates public sites warns and names the update
   # Intent: confirmed
   # Review: The migration could not match packages/admin-installer/__tests__/public-site-probe.test.ts › "names the bootstrap update and the cloud data server reinstall" to one test; add the test line or correct the coverage. The scenario was graded partial coverage, but the migration found no test it could cite.
