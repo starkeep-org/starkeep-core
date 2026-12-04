@@ -36,6 +36,8 @@ export default async function setup() {
   let forgottenKeys = 0;
   /** How long the cloud holds each exchange before it answers, as a slow network does. */
   let holdMs = 0;
+  /** How long the cloud holds each key registration before it answers. */
+  let holdKeysMs = 0;
   // Chosen by vitest.browser.config.ts, whose dev server proxies to it.
   const port = Number(process.env.STARKEEP_BROWSER_CLOUD_PORT);
   /**
@@ -73,13 +75,19 @@ export default async function setup() {
   }
   server = createServer((req, res) => {
     record(req, res);
-    if (holdMs > 0 && (req.url ?? "").split("?")[0]!.endsWith("/sync/exchange")) {
+    const path = (req.url ?? "").split("?")[0]!;
+    const hold = path.endsWith("/sync/exchange")
+      ? holdMs
+      : path.endsWith("/browser-key")
+        ? holdKeysMs
+        : 0;
+    if (hold > 0) {
       // A page that gave up on the exchange closed the connection. Forwarding
       // its unread body would leave the fake cloud waiting for the body's end
       // forever, and the fake cloud would then never close.
       setTimeout(() => {
         if (!req.socket.destroyed) answer(req, res);
-      }, holdMs);
+      }, hold);
       return;
     }
     answer(req, res);
@@ -148,6 +156,15 @@ export default async function setup() {
       });
       return;
     }
+    if (url.pathname === "/__stand-in-cloud/hold-keys" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        holdKeysMs = (JSON.parse(body) as { ms: number }).ms;
+        json(200, { holdKeysMs });
+      });
+      return;
+    }
     if (url.pathname === "/__stand-in-cloud/proxied") return json(200, { proxied });
     // The app's data proxy, which these tests reach only for a route the copy
     // leaves online.
@@ -156,7 +173,10 @@ export default async function setup() {
       return json(503, { error: "the data proxy" });
     }
     // No network: the connection drops, as a browser sees it offline.
-    if (offline && url.pathname.endsWith("/sync/exchange")) {
+    if (
+      offline &&
+      (url.pathname.endsWith("/sync/exchange") || url.pathname.endsWith("/browser-key"))
+    ) {
       req.socket.destroy();
       return;
     }
