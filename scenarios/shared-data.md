@@ -1453,8 +1453,10 @@ Scenario: [SHARED-088] An app gets a time-limited URL for a record's file and th
 @cloud
 Scenario: [SHARED-214] An app's page on the app's own address loads a record's file from its file URL
   # Intent: confirmed
-  # Result: no test yet
-  # Note: An own address answers no `/shared/` path (CLOUD-RUN-078 in cloud-runtime.md). app-lifecycle.md owns the choice of address.
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "GET /files/{key}/presign — the sync download path > signs on the main address for a request from an app's own address"
+  # Result: not run yet
+  # Coverage: partial. No test loads the bytes from a page on an own address.
+  # Note: A signed file link opens on the cloud's main address only (CLOUD-RUN-080 in cloud-runtime.md). app-lifecycle.md owns the choice of address.
   Given a member's library holds a photo that an app on its own address can read
   When the app asks for the photo's file URL
   Then the app's page on its own address loads the photo's bytes from the URL without further sign-in

@@ -310,18 +310,16 @@ Scenarios: [BYTES-052] in [uploads-and-file-bytes.md](uploads-and-file-bytes.md)
 
 Recommendation: Keep the scenario; it states the mark's promise.
 
+## Answered
+
 ### Q52. What should an offline-ready app's data client do on a member's computer?
 
 Scenarios: [APP-DEV-139] in [app-development.md](app-development.md)
 
-Recommendation: The client sends every call to the computer's data server and keeps no copy in the browser.
+Answered 2026-12-01: The client sends every call to the computer's data server and keeps no copy in the browser.
 
 ### Q53. What should a member see who opens an app with its own address at the cloud's cloudfront.net address?
 
 Scenarios: [ACCESS-246] in [users-and-access.md](users-and-access.md)
 
-Recommendation: The cloudfront.net address forwards the member to the app's own address, as the custom domain does.
-
-## Answered
-
-None yet.
+Answered 2026-12-01: The cloudfront.net address forwards the member to the app's own address, as the custom domain does.
