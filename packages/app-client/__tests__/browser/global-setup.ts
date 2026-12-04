@@ -40,7 +40,12 @@ export default async function setup() {
   const port = Number(process.env.STARKEEP_BROWSER_CLOUD_PORT);
   server = createServer((req, res) => {
     if (holdMs > 0 && (req.url ?? "").split("?")[0]!.endsWith("/sync/exchange")) {
-      setTimeout(() => answer(req, res), holdMs);
+      // A page that gave up on the exchange closed the connection. Forwarding
+      // its unread body would leave the fake cloud waiting for the body's end
+      // forever, and the fake cloud would then never close.
+      setTimeout(() => {
+        if (!req.socket.destroyed) answer(req, res);
+      }, holdMs);
       return;
     }
     answer(req, res);
