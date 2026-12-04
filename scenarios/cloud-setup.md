@@ -2205,7 +2205,7 @@ Scenario: [CLOUD-SETUP-110] A cloud operator who removes a Route53 domain finds 
   # Test: packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › "a kept certificate after a removal > keeps the Route53-mode certificate and its validation record, so ACM keeps renewing it"
   # Test: packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › "a kept certificate after a removal > writes no A record, and keeps the cloudfront.net name canonical"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > removes the domain and returns to the cloudfront.net name"
-  # Result: failing since 2026-12-04 (aws-custom-domain, a775f2a0): test 5 fails: Error: cli-install-cloud-data-server --ephemeral exited with code 1
+  # Result: passing since 2026-12-04 (aws-custom-domain, a3c4ad07)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "removes the domain and returns to the cloudfront.net name" (tier-3 AWS, cloud) asserts the AWS side, but nobody has run the suite to confirm it passes.
   # Note: The 2026-11-06 design notes planned to delete the certificate on removal. The 2026-11-07 notes reversed that, because ACM holds a certificate for up to an hour after CloudFront releases it.
   Given "photos.example.com" is the cloud's address through the account's Route53 zone
@@ -2823,7 +2823,7 @@ Scenario: [CLOUD-SETUP-135] A cloud operator who tears down a deployment with a 
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "deleteUnusedCertificates > deletes every certificate after an uninstall, and none of another deployment's"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > tears the stack down with a domain attached and leaves nothing of it"
-  # Result: not run yet
+  # Result: passing since 2026-12-04 (aws-custom-domain, a3c4ad07)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "tears the stack down with a domain attached and leaves nothing of it" (tier-3 AWS, cloud) asserts both clauses, but nobody has run the suite to confirm it passes.
   Given a custom domain is the cloud's address, or a removed domain's certificate is kept
   When the cloud operator tears the deployment down

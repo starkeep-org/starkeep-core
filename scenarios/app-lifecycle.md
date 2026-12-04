@@ -3064,7 +3064,7 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > records nothing and moves nothing when every app already answers where it should"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > moves the probe app, which follows the default, to its own address under the second name (APP-LIFE-295)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > removes the domain and returns to the cloudfront.net name"
-  # Result: failing since 2026-12-04 (aws-custom-domain, a775f2a0): test 9 fails: Error: cli-install-cloud-data-server --ephemeral exited with code 1
+  # Result: passing since 2026-12-04 (aws-custom-domain, a3c4ad07)
   # Coverage: partial. After a removal, an app with a chosen own address answers on the shared address until own cloudfront.net names exist (STA-95 PR 6).
   Given "dice" uses the deployment's default address, and the cloud operator chose an own address for "notes" and the shared address for "chess"
   When the cloud operator sets up a custom domain, or removes it, and the update finishes

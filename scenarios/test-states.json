@@ -1716,11 +1716,10 @@
     "date": "2026-12-04"
   },
   "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > removes the domain and returns to the cloudfront.net name": {
-    "status": "failing",
+    "status": "passing",
     "tier": "aws-custom-domain",
-    "commit": "a775f2a0",
-    "date": "2026-12-04",
-    "message": "Error: cli-install-cloud-data-server --ephemeral exited with code 1"
+    "commit": "a3c4ad07",
+    "date": "2026-12-04"
   },
   "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > serves OAuth discovery on the custom domain, naming that host": {
     "status": "passing",
@@ -1744,6 +1743,12 @@
     "status": "passing",
     "tier": "aws-custom-domain",
     "commit": "a775f2a0",
+    "date": "2026-12-04"
+  },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > tears the stack down with a domain attached and leaves nothing of it": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "a3c4ad07",
     "date": "2026-12-04"
   },
   "e2e-aws-custom-domain/src/zone.unit.test.ts › TestZoneWriter > refuses a name outside the test zone before any request": {
