@@ -211,6 +211,60 @@ jobs:
       - name: Prune Turbo cache entries older than 7 days
         run: test ! -d .turbo/cache || find .turbo/cache -type f -mtime +7 -delete
 
+  # storage-sqlite on the SQLite WebAssembly build: the package's own suites
+  # and the OPFS worker tests, in Chromium, Firefox and WebKit. All three
+  # engines run on every push, because each refuses a second OPFS opener in its
+  # own way and WebKit alone needs a persistent profile. starkeep-core is
+  # public, so standard hosted runners cost nothing (see the 2026-10-27 GitHub
+  # Actions cost findings). Advisory; branch protection requires the two Tier 1
+  # jobs only.
+  browser-sqlite:
+    name: Browser (storage-sqlite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      # Turbo's cache, per job; see tier-1.
+      - uses: actions/cache@v5
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.job }}--${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-${{ github.job }}--${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-
+            turbo-${{ runner.os }}-${{ github.job }}--
+      - run: pnpm install --frozen-lockfile
+      # The three engines from the cache, keyed on the installed Playwright
+      # version. The key names the engines, so tier 2's Chromium-only entry
+      # never satisfies it. On a hit only the system libraries (apt) install.
+      - id: playwright-version
+        run: echo "version=$(node -p "require('./node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+        working-directory: packages/storage-sqlite
+      - id: playwright-cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-chromium-firefox-webkit
+      - if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter @starkeep/storage-sqlite exec playwright install --with-deps chromium firefox webkit
+      - if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter @starkeep/storage-sqlite exec playwright install-deps chromium firefox webkit
+      - run: pnpm turbo run test:browser
+      # Prune the Turbo cache before the post step saves it; see tier-1.
+      - name: Prune Turbo cache entries older than 7 days
+        run: test ! -d .turbo/cache || find .turbo/cache -type f -mtime +7 -delete
+      - if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: browser-sqlite-screenshots
+          path: packages/storage-sqlite/.vitest/
+          retention-days: 14
+          if-no-files-found: ignore
+
   # Tier 2: the local platform end to end, through Playwright. Advisory until
   # it has run two weeks without a flake; branch protection does not require it.
   tier-2:
