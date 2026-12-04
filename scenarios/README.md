@@ -220,7 +220,7 @@ A scenario whose behaviour no longer applies, or has no outcome for any actor, g
 
 ### Intended behaviour
 
-Every scenario states what the product should do.
+Scenarios are normative. Every scenario states what the product should do, never what the code does. Intent and implementation are separate concerns: the intent line records whether the intended behaviour is settled, and the result line records whether the code delivers it.
 
 - When code, tests and design notes agree, the scenario states that behaviour.
 - When the code contradicts clear intent, the scenario states the intended behaviour. The gap becomes a failing test and a defect.
@@ -232,6 +232,8 @@ Every scenario states what the product should do.
 The author judges intent by the user's interest: what makes sense for the user. Code, comments, tests and design notes inform the judgment, but none of them settles intent alone. A test that pins an odd outcome does not make the outcome correct. A missing design document does not make an obvious outcome doubtful.
 
 A scenario earns `# Intent: confirmed` when the author is confident that the scenario states intended correct behaviour, or when the owner decided the behaviour. Otherwise the scenario is unclear, and the author raises a question for the owner.
+
+An implementation gap, a bug, a missing test or a failing test never makes a scenario unclear. A scenario whose intent is settled stays confirmed however far the code falls short. A question about intent asks which behaviour the user should get. The question's options are alternative behaviours, and its recommendation rests on the user's interest, never on what the code does today or on what a change would cost.
 
 ### Granularity and ownership
 
