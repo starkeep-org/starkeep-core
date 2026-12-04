@@ -97,11 +97,22 @@ export type PoolOpener = (directory: string) => Promise<Pick<SahPool, "driver" |
 export interface OfflineCopySeams {
   /** Test seam: open the pool another way, as with a removal that fails. */
   openPool?: PoolOpener;
+  /** Test seam: how long an exchange may wait for the cloud's answer. */
+  exchangeTimeoutMs?: number;
 }
+
+/**
+ * How long an exchange waits for the cloud. The cloud's gateway and CDN end a
+ * request after 30 seconds, so a request still open after a minute crossed a
+ * network that dropped it without a word. Without a limit, such a request
+ * holds every later round, and a sign-out waits on it.
+ */
+const EXCHANGE_TIMEOUT_MS = 60_000;
 
 let open: Open | null = null;
 let syncing: Promise<SyncOutcome> | null = null;
 let openPool: PoolOpener = openSahPool;
+let exchangeTimeoutMs = EXCHANGE_TIMEOUT_MS;
 
 function post(event: WorkerEvent): void {
   (self as unknown as Worker).postMessage(event);
@@ -156,6 +167,8 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
     declaration: cmd.declaration,
     userId: cmd.userId,
     cloudOrigin: cmd.cloudOrigin,
+    fetch: (input, init) =>
+      fetch(input, { ...init, signal: AbortSignal.timeout(exchangeTimeoutMs) }),
     ...(access ? { access } : {}),
     sign: (channel, signedPath, body) =>
       exchangeHeaders({ key, channel, appId: cmd.appId, path: signedPath, body }),
@@ -176,7 +189,12 @@ function outcomeOf(err: unknown): SyncOutcome {
   const message = err instanceof Error ? err.message : String(err);
   if (/ 401 /.test(message)) return "signed-out";
   if (/ 403 /.test(message)) return "refused";
-  if (err instanceof TypeError || /Failed to fetch|NetworkError|Load failed/i.test(message)) {
+  // A network error, or an exchange the cloud did not answer in time.
+  if (
+    err instanceof TypeError ||
+    (err as { name?: unknown } | null)?.name === "TimeoutError" ||
+    /Failed to fetch|NetworkError|Load failed/i.test(message)
+  ) {
     return "offline";
   }
   return "failed";
@@ -262,6 +280,7 @@ async function wipe(discardPending: boolean): Promise<WipeResult> {
 /** Answers the page's commands in this worker. Call once, from the worker's entry. */
 export function serveOfflineCopy(seams: OfflineCopySeams = {}): void {
   openPool = seams.openPool ?? openSahPool;
+  exchangeTimeoutMs = seams.exchangeTimeoutMs ?? EXCHANGE_TIMEOUT_MS;
   self.onmessage = onCommand;
 }
 
