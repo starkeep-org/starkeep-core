@@ -208,6 +208,8 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   /** Set once the copy is deleted, so this tab never leads again. */
   let wiped = false;
   let release: (() => void) | null = null;
+  /** Ends the wait for a worker's open, while one is under way. */
+  let abandonOpen: (() => void) | null = null;
   let nextId = 1;
   const waiting = new Map<number, (event: WorkerEvent) => void>();
   const relayed = new Map<string, (answer: OfflineAnswer | null) => void>();
@@ -274,6 +276,8 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   async function lead(): Promise<void> {
     worker = new Worker(options.workerUrl, { type: "module" });
     const opened = new Promise<WorkerEvent>((resolve) => {
+      // A close() during the open ends the wait, or the lock stays held.
+      abandonOpen = () => resolve({ type: "failed", error: "closed" });
       worker!.onmessage = (event: MessageEvent<WorkerEvent>) => {
         const data = event.data;
         if (data.type === "opened" || data.type === "failed") resolve(data);
@@ -297,10 +301,15 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       ...(options.memory ? { memory: true } : {}),
     } satisfies WorkerCommand);
     const result = await opened;
-    if (result.type === "failed") {
-      worker.terminate();
+    abandonOpen = null;
+    if (closed || result.type === "failed") {
+      worker?.terminate();
       worker = null;
-      setStatus(result.error === "signed-out" ? "signed-out" : "online-only");
+      if (!closed) {
+        setStatus(
+          result.type === "failed" && result.error === "signed-out" ? "signed-out" : "online-only",
+        );
+      }
       return;
     }
     leader = true;
@@ -433,6 +442,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       setStatus("online-only");
       return;
     }
+    if (closed) return;
     await lead();
     if (!leader) return;
     await new Promise<void>((resolve) => (release = resolve));
@@ -495,6 +505,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       }
       worker?.terminate();
       worker = null;
+      abandonOpen?.();
       leader = false;
       status = "online-only";
       channel.close();
