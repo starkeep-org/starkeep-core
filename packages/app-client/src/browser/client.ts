@@ -110,7 +110,6 @@ type Relay =
   | { kind: "answer"; id: string; answer: OfflineAnswer | null }
   | { kind: "pending"; pending: number }
   | { kind: "status"; status: OfflineStatus }
-  | { kind: "wrote" }
   | { kind: "visible" }
   /** A tab that just opened asks the leader for its pending count and status. */
   | { kind: "hello" }
