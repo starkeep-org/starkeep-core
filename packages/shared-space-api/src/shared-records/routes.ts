@@ -49,7 +49,11 @@ import {
   type DatabaseAdapter,
 } from "@starkeep/storage-adapter";
 import { ApiError } from "../errors.js";
-import { assertRecordParams, planRecordQuery, type RecordQueryPlan } from "../query/records-plan.js";
+import {
+  assertRecordParams,
+  planRecordQuery,
+  type RecordQueryPlan,
+} from "../query/records-plan.js";
 import { planLabelQuery } from "../query/shared-plan.js";
 import { applyRecordDelete, planRecordDelete } from "../stand-ins/delete.js";
 import { renderStandInSummary } from "../stand-ins/read.js";
@@ -378,7 +382,8 @@ async function listRecords(
             : stored.state === "restoring"
               ? {
                   state: "restoring",
-                  readyAt: stored.readyAtMs === null ? null : new Date(stored.readyAtMs).toISOString(),
+                  readyAt:
+                    stored.readyAtMs === null ? null : new Date(stored.readyAtMs).toISOString(),
                 }
               : { state: "absent" },
         );
