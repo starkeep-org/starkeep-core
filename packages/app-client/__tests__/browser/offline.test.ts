@@ -467,6 +467,23 @@ describe("the offline copy", () => {
     await until(() => c.pendingChanges() === 0);
   });
 
+  it("answers a call the worker had not answered when the client closes, from the data proxy", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    const call = c.fetch("app-data/db/scores?select=id");
+    // The call reaches the worker after a few microtasks; the worker's
+    // answer needs a message, which no microtask delivers.
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    c.close();
+    open.splice(open.indexOf(c), 1);
+    const answered = await Promise.race([
+      call,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3_000)),
+    ]);
+    // The stand-in data proxy answers 503.
+    expect(answered?.status).toBe(503);
+  });
+
   it("stays online-only for a member who is not signed in", async () => {
     await signedIn(false);
     const c = await client();
