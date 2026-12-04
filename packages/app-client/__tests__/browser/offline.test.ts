@@ -451,6 +451,22 @@ describe("the offline copy", () => {
     }
   });
 
+  it("gives up on an exchange the cloud does not answer, and keeps the change for the next round", async () => {
+    const c = await client({ workerUrl: new URL("./slow-cloud-worker.ts", import.meta.url) });
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    await insert(c, "held", 1);
+    // A network that drops mid-request answers nothing; the round must end.
+    await holdExchanges(5_000);
+    const started = Date.now();
+    expect(await c.sync()).toBe("offline");
+    expect(Date.now() - started).toBeLessThan(4_000);
+    expect(c.pendingChanges()).toBe(1);
+    await holdExchanges(0);
+    expect(await c.sync()).toBe("complete");
+    await until(() => c.pendingChanges() === 0);
+  });
+
   it("stays online-only for a member who is not signed in", async () => {
     await signedIn(false);
     const c = await client();
