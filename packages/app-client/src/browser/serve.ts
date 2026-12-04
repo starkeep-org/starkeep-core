@@ -236,8 +236,11 @@ async function wipe(discardPending: boolean): Promise<WipeResult> {
   if (!current) return { wiped: true, pending: 0 };
   let left = 0;
   try {
-    const outcome = await syncOnce();
-    left = outcome === "complete" ? 0 : pending(current.node);
+    let outcome = await syncOnce();
+    // A write that landed during the round, as from another tab, missed its
+    // push and stays counted; one more round sends it.
+    if (outcome === "complete" && pending(current.node) > 0) outcome = await syncOnce();
+    left = pending(current.node);
     if (left > 0 && !discardPending) return { wiped: false, pending: left };
     open = null;
     await current.node.close();

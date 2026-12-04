@@ -3,7 +3,13 @@
  * the exchanges, behind a small server that stands in for the app's session
  * routes (STA-95). The browser dev server proxies `/apps` here.
  */
-import { createServer, request as httpRequest, type Server } from "node:http";
+import {
+  createServer,
+  request as httpRequest,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from "node:http";
 import { createDataRecord, createHLCClock, type StarkeepId } from "@starkeep/protocol-primitives";
 import { startFakeCloud, type FakeCloud } from "../../../testkit/src/index.js";
 import { DICE_INSTALLED_ACCESS, DICE_MANIFEST } from "./fixture.js";
@@ -28,9 +34,18 @@ export default async function setup() {
   let refuseLabels = false;
   /** Keys numbered up to this one are unknown to the cloud, as after 30 idle days. */
   let forgottenKeys = 0;
+  /** How long the cloud holds each exchange before it answers, as a slow network does. */
+  let holdMs = 0;
   // Chosen by vitest.browser.config.ts, whose dev server proxies to it.
   const port = Number(process.env.STARKEEP_BROWSER_CLOUD_PORT);
   server = createServer((req, res) => {
+    if (holdMs > 0 && (req.url ?? "").split("?")[0]!.endsWith("/sync/exchange")) {
+      setTimeout(() => answer(req, res), holdMs);
+      return;
+    }
+    answer(req, res);
+  });
+  function answer(req: IncomingMessage, res: ServerResponse): void {
     const url = new URL(req.url ?? "/", "http://localhost");
     const json = (status: number, body: unknown) => {
       res.writeHead(status, { "content-type": "application/json" });
@@ -84,6 +99,15 @@ export default async function setup() {
     if (url.pathname === "/__stand-in-cloud/forget-keys" && req.method === "POST") {
       forgottenKeys = keys;
       return json(200, { forgottenKeys });
+    }
+    if (url.pathname === "/__stand-in-cloud/hold-exchanges" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        holdMs = (JSON.parse(body) as { ms: number }).ms;
+        json(200, { holdMs });
+      });
+      return;
     }
     if (url.pathname === "/__stand-in-cloud/proxied") return json(200, { proxied });
     // The app's data proxy, which these tests reach only for a route the copy
@@ -183,7 +207,7 @@ export default async function setup() {
       return;
     }
     forward(null);
-  });
+  }
   await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
   return async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));

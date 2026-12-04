@@ -94,7 +94,13 @@ async function refuseLabels(refuse: boolean): Promise<void> {
   });
 }
 
+/** How long the cloud holds each exchange before it answers; 0 answers at once. */
+async function holdExchanges(ms: number): Promise<void> {
+  await fetch("/__stand-in-cloud/hold-exchanges", { method: "POST", body: JSON.stringify({ ms }) });
+}
+
 afterEach(async () => {
+  await holdExchanges(0);
   await refuseLabels(false);
   await installedAccess(DICE_INSTALLED_ACCESS);
   await signedIn(true);
@@ -164,6 +170,26 @@ describe("the offline copy", () => {
     expect(await c.signOut()).toEqual({ wiped: false, pending: 1 });
     expect(c.status).toBe("offline-ready");
     expect(await c.signOut({ discardPending: true })).toEqual({ wiped: true, pending: 1 });
+  });
+
+  it("ships a write made during the sign-out's round before it deletes the copy (ACCESS-243)", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    // The sign-out's round is on the wire when the write lands, as when
+    // another tab writes while this one signs out.
+    await holdExchanges(500);
+    const signingOut = c.signOut();
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await insert(c, "late", 1)).status).toBe(200);
+    expect(await signingOut).toEqual({ wiped: true, pending: 0 });
+    c.close();
+    open.splice(open.indexOf(c), 1);
+    await holdExchanges(0);
+    // The cloud took the write: a copy opened after the deletion pulls it back.
+    const fresh = await client();
+    await until(() => fresh.status === "offline-ready");
+    await until(async () => (await ids(fresh)).includes("late"));
   });
 
   it("keeps one copy per member, so a second member in the same browser sees none of the first member's waiting changes (ACCESS-257)", async () => {
