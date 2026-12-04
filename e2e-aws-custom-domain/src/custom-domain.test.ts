@@ -139,8 +139,10 @@ async function fetchEventually(
   throw new Error(`${url} never answered as expected: ${String(last)}`);
 }
 
+// The title stays the same on every run, because scenarios cite these tests by
+// full name. The zone, prefix and run go to the log instead.
 (CUSTOM_DOMAIN_SUITE_ENABLED ? describe : describe.skip)(
-  `custom domains in ${ZONE} (prefix ${STACK_PREFIX}, run ${RUN_ID})`,
+  "custom domains on a dedicated, delegated test zone",
   () => {
     // The journey's run-state directory, so a stack a journey run kept warm
     // serves this suite too.
@@ -160,6 +162,7 @@ async function fetchEventually(
 
     beforeAll(() => {
       // A throw here skips every step; the run still counts as failed.
+      console.log(`[custom-domain] zone ${ZONE}, stack prefix ${STACK_PREFIX}, run ${RUN_ID}`);
       anyFailed = true;
       expect(ZONE).not.toBe("");
       anyFailed = false;

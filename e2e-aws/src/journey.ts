@@ -803,8 +803,10 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
     return channel!.result!.filesOwed;
   }
 
+  // The title stays the same on every run, because scenarios cite these tests
+  // by full name. The stack prefix goes to the log instead.
   (AWS_TESTS_ENABLED ? describe : describe.skip)(
-    `tier-3 cloud journey: ${app.appId} (prefix ${STACK_PREFIX})`,
+    `tier-3 cloud journey: ${app.appId}, on a real AWS account`,
     () => {
       // Teardown runs only on a fully green journey. A failed step leaves the
       // real cloud resources up so they can be inspected; the disposable stack is
@@ -828,6 +830,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         // on a run that tested nothing. The suite promises that a failed run
         // leaves the cloud up for debugging; a run that failed before it
         // started is still a failed run.
+        console.log(`[e2e-aws] journey for ${app.appId} on stack prefix ${STACK_PREFIX}`);
         anyFailed = true;
         // The profile describes an app that is actually there, and is actually
         // that app. Checked here because everything downstream trusts it: the
