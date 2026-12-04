@@ -10,7 +10,9 @@
  * contract tests, not here.
  *
  * Channel split mirrors production:
- *   - `/apps/starkeep-drive/*` — shared records only (syncSharedRecords=true).
+ *   - `/apps/starkeep-drive/*` — shared records only (syncSharedRecords=true),
+ *     and `POST /apps/<app>/sync/exchange` with `X-Starkeep-Sync-Channel:
+ *     starkeep-drive`, as a browser's offline copy sends it.
  *   - `/apps/<other>/*`        — that app's app-specific rows only.
  *
  * App-specific rows only apply if the app is "cloud-installed" first via
@@ -130,6 +132,8 @@ export interface FakeCloud {
   dir: string;
   /** Raw cloud-side DB handle for direct assertions. */
   db: RawDatabase;
+  /** The cloud-side database, for seeding shared records and reading their labels. */
+  adapter: SqliteDatabaseAdapter;
   /**
    * "Cloud-install" an app: registers it and creates its syncable tables in
    * the cloud-side DB so its per-app channel applies incoming rows.
@@ -503,8 +507,16 @@ export async function startFakeCloud(): Promise<FakeCloud> {
       sendJson(res, 404, { error: `no route: ${req.method} ${pathname}` });
       return;
     }
-    const appId = decodeURIComponent(appMatch[1]!);
+    const pathAppId = decodeURIComponent(appMatch[1]!);
     const rest = appMatch[2]!;
+    // A browser on an app's own address exchanges Drive's channel under the
+    // app's path, naming the channel in a header, as the real data server
+    // reads it (STA-95). Browser-key signatures are not checked here.
+    const channelHeader = req.headers["x-starkeep-sync-channel"];
+    const appId =
+      rest === "/sync/exchange" && channelHeader === "starkeep-drive"
+        ? "starkeep-drive"
+        : pathAppId;
 
     if (rest === "/health") {
       sendJson(res, 200, { status: "ok" });
@@ -817,6 +829,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     port,
     dir,
     db,
+    adapter: databaseAdapter,
     installApp: (manifest) => installLocal(db, manifest),
     uninstallApp: (appId) => uninstallLocal(db, appId),
     exchangeLog,

@@ -1,0 +1,721 @@
+/**
+ * The offline copy in a real browser (STA-95): the worker on the SQLite
+ * WebAssembly build and the origin-private file system, two clients in one
+ * page standing in for two tabs, and the testkit's fake cloud behind the dev
+ * server's proxy.
+ */
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { openOfflineData, type OfflineData } from "../../src/browser/client.js";
+import { DICE_DECLARATION, DICE_INSTALLED_ACCESS } from "./fixture.js";
+
+const workerUrl = new URL("../../src/browser/worker.ts", import.meta.url);
+const open: OfflineData[] = [];
+
+async function client(
+  over: {
+    accessRefreshMs?: number;
+    roundEveryMs?: number;
+    workerUrl?: URL;
+    fetch?: typeof globalThis.fetch;
+  } = {},
+): Promise<OfflineData> {
+  const c = await openOfflineData({
+    appId: "dice",
+    basePath: "/apps/dice",
+    proxyPath: "api/local-data",
+    declaration: DICE_DECLARATION as never,
+    workerUrl,
+    ...over,
+  });
+  open.push(c);
+  return c;
+}
+
+async function until(check: () => boolean | Promise<boolean>, ms = 20_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!(await check())) {
+    if (Date.now() > end) throw new Error("timed out");
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+const insert = (c: OfflineData, name: string, points: number) =>
+  c.fetch("app-data/db/scores", {
+    method: "POST",
+    body: JSON.stringify({ row: { id: id(name), points } }),
+  });
+
+/**
+ * Row ids unique to this test. One fake cloud serves every engine, and WebKit
+ * keeps its profile between runs, so a copy may pull rows other tests wrote.
+ */
+let run = "";
+const id = (name: string) => `${run}-${name}`;
+
+/** This test's rows in the copy, by name. */
+async function ids(c: OfflineData): Promise<string[]> {
+  const res = await c.fetch("app-data/db/scores?select=id&order=id.asc");
+  const body = (await res.json()) as { rows?: Array<{ id: string }> };
+  if (!body.rows) throw new Error(`no rows: ${res.status} ${JSON.stringify(body)}`);
+  return body.rows
+    .map((r) => r.id)
+    .filter((r) => r.startsWith(`${run}-`))
+    .map((r) => r.slice(run.length + 1));
+}
+
+async function offline(value: boolean): Promise<void> {
+  await fetch("/__stand-in-cloud/offline", {
+    method: "POST",
+    body: JSON.stringify({ offline: value }),
+  });
+}
+
+async function signedIn(value: boolean): Promise<void> {
+  await fetch("/__stand-in-cloud/signed-in", {
+    method: "POST",
+    body: JSON.stringify({ signedIn: value }),
+  });
+}
+
+/** Which member the session probe names, as when another member signs in. */
+async function member(userId: string): Promise<void> {
+  await fetch("/__stand-in-cloud/member", { method: "POST", body: JSON.stringify({ userId }) });
+}
+
+beforeEach(() => {
+  run = crypto.randomUUID().slice(0, 8);
+});
+
+/** What the session probe answers as the app's installed access; null for none. */
+async function installedAccess(access: unknown): Promise<void> {
+  await fetch("/__stand-in-cloud/access", { method: "POST", body: JSON.stringify({ access }) });
+}
+
+/** Whether Drive's channel refuses a push that carries a label, as the cloud refuses a forbidden one. */
+async function refuseLabels(refuse: boolean): Promise<void> {
+  await fetch("/__stand-in-cloud/refuse-labels", {
+    method: "POST",
+    body: JSON.stringify({ refuse }),
+  });
+}
+
+/** How long the cloud holds each exchange before it answers; 0 answers at once. */
+async function holdExchanges(ms: number): Promise<void> {
+  await fetch("/__stand-in-cloud/hold-exchanges", { method: "POST", body: JSON.stringify({ ms }) });
+}
+
+afterEach(async () => {
+  await holdExchanges(0);
+  await refuseLabels(false);
+  await installedAccess(DICE_INSTALLED_ACCESS);
+  await signedIn(true);
+  await member("user-1");
+  await offline(false);
+  for (const c of open.splice(0)) {
+    try {
+      if (c.status === "offline-ready") await c.signOut({ discardPending: true });
+    } finally {
+      c.close();
+    }
+  }
+});
+
+describe("the offline copy", () => {
+  it("answers the row API from the copy, counts the write, and ships it to the cloud", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect((await insert(c, "a", 3)).status).toBe(200);
+    expect(await ids(c)).toEqual(["a"]);
+    expect(c.pendingChanges()).toBe(1);
+    expect(await c.sync()).toBe("complete");
+    await until(() => c.pendingChanges() === 0);
+    const log = (await (await fetch("/__stand-in-cloud/exchanges")).json()) as {
+      exchanges: Array<{ appId: string; inAppRows: number }>;
+    };
+    expect(log.exchanges.some((e) => e.appId === "dice" && e.inAppRows >= 1)).toBe(true);
+  });
+
+  it("relays a second tab's calls through the leader, and hands the copy over when the leader closes", async () => {
+    const leader = await client();
+    await until(() => leader.status === "offline-ready");
+    await insert(leader, "a", 1);
+    const follower = await client();
+    await until(() => follower.status === "offline-ready");
+    expect(await ids(follower)).toEqual(["a"]);
+    await insert(follower, "b", 2);
+    expect(await ids(leader)).toEqual(["a", "b"]);
+    leader.close();
+    // The follower takes the lock, opens the same file, and finds both rows.
+    await until(async () => (await ids(follower).catch(() => [])).length === 2);
+    expect(await ids(follower)).toEqual(["a", "b"]);
+  });
+
+  it("deletes the copy on sign-out, so the next open starts empty (ACCESS-243)", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    await insert(c, "gone", 1);
+    expect(await c.signOut()).toEqual({ wiped: true, pending: 0 });
+    c.close();
+    open.splice(open.indexOf(c), 1);
+    // The cloud still holds the row, so a fresh copy pulls it back; a second
+    // member's copy would not. What sign-out promises is that this browser
+    // keeps nothing: the pool's directory is gone until the next open.
+    const root = await navigator.storage.getDirectory();
+    const starkeep = await root.getDirectoryHandle("starkeep").catch(() => null);
+    const dice = starkeep && (await starkeep.getDirectoryHandle("dice").catch(() => null));
+    const member = dice && (await dice.getDirectoryHandle("user-1").catch(() => null));
+    expect(member).toBeNull();
+  });
+
+  it("keeps the copy without a network while the cloud lacks a change, unless told to discard it (ACCESS-243)", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    await offline(true);
+    await insert(c, "unsent", 1);
+    expect(await c.signOut()).toEqual({ wiped: false, pending: 1 });
+    expect(c.status).toBe("offline-ready");
+    expect(await c.signOut({ discardPending: true })).toEqual({ wiped: true, pending: 1 });
+  });
+
+  it("ships a write made during the sign-out's round before it deletes the copy (ACCESS-243)", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    // The sign-out's round is on the wire when the write lands, as when
+    // another tab writes while this one signs out.
+    await holdExchanges(500);
+    const signingOut = c.signOut();
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await insert(c, "late", 1)).status).toBe(200);
+    expect(await signingOut).toEqual({ wiped: true, pending: 0 });
+    c.close();
+    open.splice(open.indexOf(c), 1);
+    await holdExchanges(0);
+    // The cloud took the write: a copy opened after the deletion pulls it back.
+    const fresh = await client();
+    await until(() => fresh.status === "offline-ready");
+    await until(async () => (await ids(fresh)).includes("late"));
+  });
+
+  it("keeps one copy per member, so a second member in the same browser sees none of the first member's waiting changes (ACCESS-257)", async () => {
+    const first = await client();
+    await until(() => first.status === "offline-ready");
+    await offline(true);
+    await insert(first, "first", 1);
+    expect(await first.signOut()).toEqual({ wiped: false, pending: 1 });
+    first.close();
+    open.splice(open.indexOf(first), 1);
+
+    await member("user-2");
+    const second = await client();
+    await until(() => second.status === "offline-ready");
+    expect(await ids(second)).toEqual([]);
+    expect(second.pendingChanges()).toBe(0);
+    await insert(second, "second", 1);
+    expect(await ids(second)).toEqual(["second"]);
+    // The second member's sign-out deletes the second member's copy alone.
+    expect(await second.signOut({ discardPending: true })).toEqual({ wiped: true, pending: 1 });
+    second.close();
+    open.splice(open.indexOf(second), 1);
+
+    await member("user-1");
+    await offline(false);
+    const again = await client();
+    await until(() => again.status === "offline-ready");
+    expect(await ids(again)).toEqual(["first"]);
+    expect(await again.sync()).toBe("complete");
+    await until(() => again.pendingChanges() === 0);
+    // The cloud holds the change: a copy opened after this one's deletion pulls it back.
+    expect(await again.signOut()).toEqual({ wiped: true, pending: 0 });
+    again.close();
+    open.splice(open.indexOf(again), 1);
+    const fresh = await client();
+    await until(() => fresh.status === "offline-ready");
+    await until(async () => (await ids(fresh)).includes("first"));
+  });
+
+  it("answers a sign-out whose deletion fails, and keeps the copy working (ACCESS-243)", async () => {
+    const c = await client({
+      workerUrl: new URL("./removal-refused-worker.ts", import.meta.url),
+    });
+    await until(() => c.status === "offline-ready");
+    await insert(c, "kept", 1);
+    expect(await c.signOut()).toEqual({ wiped: false, pending: 0 });
+    // The copy still answers, so the app may ask again.
+    expect(c.status).toBe("offline-ready");
+    expect(await ids(c)).toEqual(["kept"]);
+    expect(await c.sync()).toBe("complete");
+    c.close();
+    open.splice(open.indexOf(c), 1);
+    // A worker whose browser deletes the pool deletes the same copy.
+    const next = await client();
+    await until(() => next.status === "offline-ready");
+    expect(await next.signOut()).toEqual({ wiped: true, pending: 0 });
+  });
+
+  it("answers a tab opened with no network from the open copy (SYNC-069)", async () => {
+    const leader = await client();
+    await until(() => leader.status === "offline-ready");
+    await insert(leader, "a", 1);
+    expect(await leader.sync()).toBe("complete");
+    await offline(true);
+    const follower = await client();
+    await until(() => follower.status === "offline-ready");
+    expect(await ids(follower)).toEqual(["a"]);
+    await until(() => follower.pendingChanges() === leader.pendingChanges());
+  });
+
+  it("leaves every tab off the copy after a follower's sign-out, and the next open opens it again (ACCESS-243)", async () => {
+    const leader = await client();
+    await until(() => leader.status === "offline-ready");
+    const follower = await client();
+    await until(() => follower.status === "offline-ready");
+    expect(await follower.signOut()).toEqual({ wiped: true, pending: 0 });
+    await until(() => leader.status === "online-only" && follower.status === "online-only");
+    // Neither tab opens the copy again on its own; the next page load does.
+    const next = await client();
+    await until(() => next.status === "offline-ready");
+  });
+
+  it("registers its key again when the cloud no longer knows it, and syncs with no other step (ACCESS-245)", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    await fetch("/__stand-in-cloud/forget-keys", { method: "POST" });
+    await insert(c, "later", 1);
+    expect(await c.sync()).toBe("complete");
+    expect(c.status).toBe("offline-ready");
+  });
+
+  it("stops syncing and says so when the member's session ends, and syncs again after a sign-in (ACCESS-240)", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    await signedIn(false);
+    expect(await c.sync()).toBe("signed-out");
+    expect(c.status).toBe("signed-out");
+    await signedIn(true);
+    expect(await c.sync()).toBe("complete");
+    expect(c.status).toBe("offline-ready");
+  });
+
+  it("keeps no copy and sends every call to the data proxy when the browser refuses the file system (APP-DEV-134, SYNC-072)", async () => {
+    const lockName = "starkeep-offline:dice:user-1";
+    const lockTaken = async () => {
+      const locks = await navigator.locks.query();
+      return [...(locks.held ?? []), ...(locks.pending ?? [])].some((l) => l.name === lockName);
+    };
+    const proxied = async () =>
+      ((await (await fetch("/__stand-in-cloud/proxied")).json()) as { proxied: number }).proxied;
+    const c = await client({
+      workerUrl: new URL("./storage-refused-worker.ts", import.meta.url),
+    });
+    // The tab takes the lock, retries the refused pool, and gives the lock up.
+    await until(lockTaken);
+    await until(async () => !(await lockTaken()));
+    expect(c.status).toBe("online-only");
+    const before = await proxied();
+    // The stand-in data proxy answers 503; what matters is that the call reached it.
+    expect((await insert(c, "online", 1)).status).toBe(503);
+    expect(await proxied()).toBe(before + 1);
+    expect(c.pendingChanges()).toBe(0);
+    expect(await c.sync()).toBe("not-leader");
+    expect(await c.signOut()).toEqual({ wiped: true, pending: 0 });
+  });
+
+  it("keeps offline changes across a close, and sends them at the next open with the network back (SYNC-066)", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    await offline(true);
+    await insert(c, "kept", 1);
+    expect(c.pendingChanges()).toBe(1);
+    c.close();
+    open.splice(open.indexOf(c), 1);
+    await offline(false);
+    const again = await client();
+    await until(() => again.status === "offline-ready");
+    expect(await ids(again)).toEqual(["kept"]);
+    // The open's round sends the change without a call from the app.
+    await until(() => again.pendingChanges() === 0);
+    expect(await again.signOut()).toEqual({ wiped: true, pending: 0 });
+    again.close();
+    open.splice(open.indexOf(again), 1);
+    const fresh = await client();
+    await until(() => fresh.status === "offline-ready");
+    await until(async () => (await ids(fresh)).includes("kept"));
+  });
+
+  it("gets the rows back from the cloud after the browser clears the copy (SYNC-071)", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    await insert(c, "synced", 1);
+    expect(await c.sync()).toBe("complete");
+    await until(() => c.pendingChanges() === 0);
+    c.close();
+    open.splice(open.indexOf(c), 1);
+    // The browser deletes the app's stored data, as under storage pressure.
+    // The closed worker releases its file handles after a moment.
+    const root = await navigator.storage.getDirectory();
+    await until(() =>
+      root.removeEntry("starkeep", { recursive: true }).then(
+        () => true,
+        () => false,
+      ),
+    );
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.deleteDatabase("starkeep-offline");
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+    const again = await client();
+    await until(() => again.status === "offline-ready");
+    await until(async () => (await ids(again)).includes("synced"));
+  });
+
+  it("reports whether the browser agreed to keep the copy (APP-DEV-135)", async () => {
+    const storage = navigator.storage as StorageManager & { persist: () => Promise<boolean> };
+    try {
+      for (const agreed of [true, false]) {
+        let asked = 0;
+        storage.persist = async () => {
+          asked++;
+          return agreed;
+        };
+        const c = await client();
+        await until(() => asked === 1 && c.status === "offline-ready");
+        expect(c.persisted).toBe(agreed);
+        c.close();
+        open.splice(open.indexOf(c), 1);
+      }
+    } finally {
+      // The browser's own answer, from the prototype.
+      delete (storage as { persist?: unknown }).persist;
+    }
+  });
+
+  it("lets the next client open the copy after one closed while it was opening", async () => {
+    const lockHeld = async () =>
+      ((await navigator.locks.query()).held ?? []).some(
+        (l) => l.name === "starkeep-offline:dice:user-1",
+      );
+    // The pool opens a second after the worker starts, so a close 300 ms
+    // after the lock lands while the leader waits for its worker's open.
+    const first = await client({ workerUrl: new URL("./slow-open-worker.ts", import.meta.url) });
+    await until(lockHeld);
+    await new Promise((r) => setTimeout(r, 300));
+    first.close();
+    open.splice(open.indexOf(first), 1);
+    const next = await client();
+    await until(() => next.status === "offline-ready");
+    expect(first.status).toBe("online-only");
+  });
+
+  it("sends a call the copy does not answer to the data proxy with its body unread, as an upload", async () => {
+    const proxied: Array<{ url: string; unread: boolean }> = [];
+    const c = await client({
+      fetch: async (input, init) => {
+        const url = String(input);
+        if (!url.includes("/api/local-data/")) return fetch(input, init);
+        const body = init?.body;
+        proxied.push({ url, unread: body instanceof ReadableStream && !body.locked });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+    await until(() => c.status === "offline-ready");
+    const bytes = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([0xff, 0xd8, 0xff]));
+        controller.close();
+      },
+    });
+    const res = await c.fetch("data/files?type=image/jpeg", { method: "POST", body: bytes });
+    expect(res.status).toBe(200);
+    expect(proxied).toEqual([
+      { url: "/apps/dice/api/local-data/data/files?type=image/jpeg", unread: true },
+    ]);
+  });
+
+  it("has a visible follower tell the leader so every round, so a hidden leader keeps syncing (SYNC-068)", async () => {
+    // The leader runs rounds only while it heard of a visible tab within a
+    // round. A tab opened in front of the leader's tab fires no visibility
+    // change, so only a repeated message keeps the leader's rounds going.
+    const leader = await client({ roundEveryMs: 400 });
+    await until(() => leader.status === "offline-ready");
+    const follower = await client({ roundEveryMs: 400 });
+    await until(() => follower.status === "offline-ready");
+    const tabs = new BroadcastChannel("starkeep-offline:dice:user-1");
+    let heard = 0;
+    tabs.onmessage = (event: MessageEvent<{ kind?: string }>) => {
+      if (event.data.kind === "visible") heard++;
+    };
+    try {
+      await until(() => heard >= 2, 2_000);
+    } finally {
+      tabs.close();
+    }
+  });
+
+  /** A round whose exchange the cloud holds past the worker's half-second limit. */
+  async function exchangeTimesOut(workerUrl: URL): Promise<void> {
+    const c = await client({ workerUrl });
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    await insert(c, "held", 1);
+    // A network that drops mid-request answers nothing; the round must end.
+    await holdExchanges(5_000);
+    const started = Date.now();
+    expect(await c.sync()).toBe("offline");
+    expect(Date.now() - started).toBeLessThan(4_000);
+    expect(c.pendingChanges()).toBe(1);
+    await holdExchanges(0);
+    expect(await c.sync()).toBe("complete");
+    await until(() => c.pendingChanges() === 0);
+  }
+
+  it("gives up on an exchange the cloud does not answer, and keeps the change for the next round", async () => {
+    await exchangeTimesOut(new URL("./slow-cloud-worker.ts", import.meta.url));
+  });
+
+  it("reports an exchange the cloud does not answer as offline in an engine that rejects it with an error of its own", async () => {
+    await exchangeTimesOut(new URL("./slow-cloud-own-abort-error-worker.ts", import.meta.url));
+  });
+
+  it("answers a call the worker had not answered when the client closes, from the data proxy", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    const call = c.fetch("app-data/db/scores?select=id");
+    // The call reaches the worker after a few microtasks; the worker's
+    // answer needs a message, which no microtask delivers.
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    c.close();
+    open.splice(open.indexOf(c), 1);
+    const answered = await Promise.race([
+      call,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3_000)),
+    ]);
+    // The stand-in data proxy answers 503.
+    expect(answered?.status).toBe(503);
+  });
+
+  it("posts nothing to the other tabs after a leader closes with another tab's call waiting on its worker", async () => {
+    const leader = await client();
+    await until(() => leader.status === "offline-ready");
+    const follower = await client();
+    await until(() => follower.status === "offline-ready");
+    const errors: unknown[] = [];
+    const onRejection = (event: PromiseRejectionEvent) => {
+      errors.push(event.reason);
+      event.preventDefault();
+    };
+    window.addEventListener("unhandledrejection", onRejection);
+    // A channel opened after the leader's hears the follower's call just
+    // after the leader handed it to its worker, so the leader closes while
+    // the worker holds the call.
+    const tabs = new BroadcastChannel("starkeep-offline:dice:user-1");
+    tabs.onmessage = (event: MessageEvent<{ kind?: string }>) => {
+      if (event.data.kind === "request") leader.close();
+    };
+    try {
+      const res = await follower.fetch("app-data/db/scores?select=id");
+      // The new leader's copy, or the stand-in data proxy's 503.
+      expect([200, 503]).toContain(res.status);
+      await new Promise((r) => setTimeout(r, 100));
+      expect(errors).toEqual([]);
+    } finally {
+      tabs.close();
+      window.removeEventListener("unhandledrejection", onRejection);
+    }
+    open.splice(open.indexOf(leader), 1);
+  });
+
+  it("stays online-only for a member who is not signed in", async () => {
+    await signedIn(false);
+    const c = await client();
+    expect(c.status).toBe("online-only");
+  });
+});
+
+describe("the shared-record routes from the copy", () => {
+  async function seeded(): Promise<string> {
+    const res = await fetch("/__stand-in-cloud/record", { method: "POST" });
+    return ((await res.json()) as { id: string }).id;
+  }
+
+  async function inCloud(recordId: string): Promise<{ deleted: boolean; labels: string[] }> {
+    const res = await fetch(`/__stand-in-cloud/record?id=${recordId}`);
+    return (await res.json()) as { deleted: boolean; labels: string[] };
+  }
+
+  async function proxied(): Promise<number> {
+    return ((await (await fetch("/__stand-in-cloud/proxied")).json()) as { proxied: number })
+      .proxied;
+  }
+
+  const post = (c: OfflineData, path: string, body: unknown) =>
+    c.fetch(path, { method: "POST", body: JSON.stringify(body) });
+
+  it("reads a shared record offline, labels it, and ships the label to the cloud", async () => {
+    const recordId = await seeded();
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    await offline(true);
+
+    const one = await c.fetch(`data/records/${recordId}`);
+    expect(one.status).toBe(200);
+    expect(((await one.json()) as { record: { id: string } }).record.id).toBe(recordId);
+    const list = await c.fetch(
+      `data/records?where=${encodeURIComponent(JSON.stringify({ id: recordId }))}`,
+    );
+    expect(((await list.json()) as { records: unknown[] }).records).toMatchObject([
+      { id: recordId, availability: { state: "absent" }, path: null },
+    ]);
+
+    const label = await post(c, "data/labels", {
+      labels: [{ recordId, key: "faces", value: "Ann" }],
+    });
+    expect(label.status).toBe(200);
+    const meta = await post(c, `data/records/${recordId}/metadata`, {
+      typeId: "image/jpeg",
+      metadata: { width: 640 },
+    });
+    expect(meta.status).toBe(200);
+    const read = await c.fetch(`data/records/${recordId}/metadata/image`);
+    expect(((await read.json()) as { metadata: { width: number } }).metadata.width).toBe(640);
+    expect(c.pendingChanges()).toBe(2);
+
+    await offline(false);
+    expect(await c.sync()).toBe("complete");
+    expect((await inCloud(recordId)).labels).toEqual(["faces=Ann"]);
+  });
+
+  it("refuses a label key the app did not declare, without queueing it", async () => {
+    const recordId = await seeded();
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    const res = await post(c, "data/labels", { labels: [{ recordId, key: "tags", value: "x" }] });
+    expect(res.status).toBe(400);
+    expect(c.pendingChanges()).toBe(0);
+  });
+
+  it("checks a write against the install's access, not the manifest the app bundles (ACCESS-251)", async () => {
+    const recordId = await seeded();
+    // The app's bundled manifest declares "faces"; the install has not granted it yet.
+    await installedAccess({ grants: DICE_INSTALLED_ACCESS.grants, labelKeys: [] });
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    const res = await post(c, "data/labels", {
+      labels: [{ recordId, key: "faces", value: "Ann" }],
+    });
+    expect(res.status).toBe(400);
+    expect(c.pendingChanges()).toBe(0);
+    // The other channel's writes still reach the cloud.
+    expect((await insert(c, "row", 1)).status).toBe(200);
+    expect(await c.sync()).toBe("complete");
+    await until(() => c.pendingChanges() === 0);
+  });
+
+  it("sends shared-record calls to the data proxy until it knows the install's access (ACCESS-252)", async () => {
+    await installedAccess(null);
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    const before = await proxied();
+    const res = await post(c, "data/labels", { labels: [{ recordId: "r1", key: "faces" }] });
+    expect(res.status).toBe(503);
+    expect(await proxied()).toBe(before + 1);
+    expect(c.pendingChanges()).toBe(0);
+    // The app's own rows still answer from the copy.
+    expect((await insert(c, "row", 1)).status).toBe(200);
+    expect(await proxied()).toBe(before + 1);
+  });
+
+  it("keeps the access it learned for an open whose probe answers none (ACCESS-252)", async () => {
+    const recordId = await seeded();
+    const first = await client();
+    await until(() => first.status === "offline-ready");
+    expect(await first.sync()).toBe("complete");
+    first.close();
+    open.splice(open.indexOf(first), 1);
+    await installedAccess(null);
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    const res = await post(c, "data/labels", {
+      labels: [{ recordId, key: "faces", value: "Ann" }],
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("refuses later writes the narrowed access forbids, and keeps the queued ones (ACCESS-253)", async () => {
+    const recordId = await seeded();
+    const c = await client({ accessRefreshMs: 0 });
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    await offline(true);
+    const queued = await post(c, "data/labels", {
+      labels: [{ recordId, key: "faces", value: "Ann" }],
+    });
+    expect(queued.status).toBe(200);
+    await installedAccess({ grants: DICE_INSTALLED_ACCESS.grants, labelKeys: [] });
+    // The round asks the probe first; the exchange itself fails offline.
+    await c.sync();
+    const later = await post(c, "data/labels", {
+      labels: [{ recordId, key: "faces", value: "Bo" }],
+    });
+    expect(later.status).toBe(400);
+    expect(c.pendingChanges()).toBe(1);
+    const where = encodeURIComponent(JSON.stringify({ id: recordId }));
+    const list = (await (await c.fetch(`data/records?where=${where}&include=labels`)).json()) as {
+      records: Array<{ labels: Array<{ key: string; value: string }> }>;
+    };
+    expect(list.records[0]!.labels.map((l) => `${l.key}=${l.value}`)).toEqual(["faces=Ann"]);
+  });
+
+  it("tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)", async () => {
+    const recordId = await seeded();
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    const other = await client();
+    await until(() => other.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    await refuseLabels(true);
+    const label = await post(c, "data/labels", {
+      labels: [{ recordId, key: "faces", value: "Ann" }],
+    });
+    expect(label.status).toBe(200);
+    expect(await c.sync()).toBe("refused");
+    expect(c.status).toBe("refused");
+    await until(() => other.status === "refused");
+    // The change waits in the copy, which still answers both tabs.
+    expect(c.pendingChanges()).toBe(1);
+    expect((await insert(other, "row", 1)).status).toBe(200);
+    await refuseLabels(false);
+    expect(await c.sync()).toBe("complete");
+    expect(c.status).toBe("offline-ready");
+    await until(() => other.status === "offline-ready");
+    expect((await inCloud(recordId)).labels).toEqual(["faces=Ann"]);
+    other.close();
+    open.splice(open.indexOf(other), 1);
+  });
+
+  it("shows a record another device added within a round, with no call from the app (SYNC-068)", async () => {
+    const c = await client({ roundEveryMs: 500 });
+    await until(() => c.status === "offline-ready");
+    // The open's round is done, so only a later round can bring the record.
+    expect(await c.sync()).toBe("complete");
+    const recordId = await seeded();
+    await until(async () => (await c.fetch(`data/records/${recordId}`)).status === 200, 5_000);
+  });
+
+  it("deletes a shared record offline and the cloud takes the delete", async () => {
+    const recordId = await seeded();
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    const res = await c.fetch(`data/records/${recordId}`, { method: "DELETE" });
+    expect(res.status).toBe(200);
+    expect((await c.fetch(`data/records/${recordId}`)).status).toBe(404);
+    expect(await c.sync()).toBe("complete");
+    expect((await inCloud(recordId)).deleted).toBe(true);
+  });
+});

@@ -1993,6 +1993,8 @@ Scenario: [ACCESS-241] An app developer registers a browser's key for the signed
   # Test: packages/app-client/__tests__/browser-keys.test.ts › "POST /api/session/browser-key > refuses a signed-out browser and forwards nothing"
   # Test: packages/app-client/__tests__/browser-keys.test.ts › "POST /api/session/browser-key > refuses a page on another origin"
   # Test: packages/app-client/__tests__/browser-keys.test.ts › "POST /api/session/browser-key > refuses a body without a key"
+  # Test: packages/app-client/__tests__/browser-key-signature.test.ts › "the browser key's exchange headers > sign the app's own channel as the cloud verifies it, with no channel header"
+  # Test: packages/app-client/__tests__/browser-key-signature.test.ts › "the browser key's exchange headers > sign Drive's channel as the cloud verifies it, and name the channel"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a browser registers an offline-copy key for probe and syncs both channels with it (STA-95)"
   # Result: not run yet
   # Coverage: partial. The tier-3 journey registers a key in a real browser and runs one exchange on each channel. No test syncs a browser's copy of the member's rows yet.
@@ -2032,12 +2034,32 @@ Scenario Outline: [ACCESS-242] An app developer gets no sync from a browser key 
 @cloud
 Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no copy of the member's data in that browser
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > deletes the copy on sign-out, so the next open starts empty (ACCESS-243)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps the copy without a network while the cloud lacks a change, unless told to discard it (ACCESS-243)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > leaves every tab off the copy after a follower's sign-out, and the next open opens it again (ACCESS-243)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > ships a write made during the sign-out's round before it deletes the copy (ACCESS-243)"
+  # Result: not run yet
+  # Coverage: partial. No test shows the app's confirmation prompt, which the app owns; the tests drive the client's answer.
   Given a member uses an offline-ready app in a browser
   When the member signs out of the app
   Then the browser holds no copy of the member's rows or records for the app
   And changes that had not reached the cloud reach it before the copy is deleted, when the network is up
   And with no network, the app tells the member how many changes would be lost and signs out only if the member confirms
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-257] A second member who signs in to an offline-ready app in the same browser sees none of the first member's data, and the first member's waiting changes stay for the first member
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps one copy per member, so a second member in the same browser sees none of the first member's waiting changes (ACCESS-257)"
+  # Result: not run yet
+  # Coverage: partial. The fake cloud keeps one data set for every member, so the test checks only rows that never reached the cloud; no test checks that the cloud sends the second member none of the first member's rows.
+  # Note: The browser keeps one copy per app and member (option 6A). Another member's copy never opens beside this one, and a sign-out deletes the signed-out member's copy alone.
+  Given a member signed out of an offline-ready app in a browser with no network, and kept the changes the cloud had not received
+  When a second member signs in to the app in the same browser
+  Then the app shows only the second member's rows and records
+  And the second member's sign-out leaves the first member's waiting changes in the browser
+  And the first member's waiting changes reach the cloud after the first member signs in again
 ```
 
 ```gherkin
@@ -2057,7 +2079,9 @@ Scenario: [ACCESS-244] A member's offline copy stops syncing when a cloud operat
 @cloud
 Scenario: [ACCESS-245] A member back in an offline-ready app after two months syncs again after signing in, with no other step
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > registers its key again when the cloud no longer knows it, and syncs with no other step (ACCESS-245)"
+  # Result: not run yet
+  # Coverage: partial. The fake cloud stands in for the 30-day idle expiry.
   # Note: A browser key unused for 30 days stops working, and the app's client registers a new one.
   Given a member last opened an offline-ready app in a browser two months ago
   When the member opens the app and signs in again
@@ -2069,13 +2093,66 @@ Scenario: [ACCESS-245] A member back in an offline-ready app after two months sy
 @cloud
 Scenario: [ACCESS-240] A member whose session ended lands on the sign-in page once an offline-ready app reaches the cloud, and keeps the changes made meanwhile
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > stops syncing and says so when the member's session ends, and syncs again after a sign-in (ACCESS-240)"
+  # Result: not run yet
+  # Coverage: partial. No test drives the landing on the sign-in page, which PR 9's shell adds.
   # Note: An app page that the browser stored for offline use opens before the app learns that the session ended. A session that ended does not delete the copy. Only a sign-out does (ACCESS-243).
   Given a member's session for an offline-ready app ended
   And the member made changes in the app's copy afterwards
   When the member opens the app with the network up
   Then the browser lands on the app's sign-in page within a few seconds, and the member sees no error page
   And after the member signs in again, the changes reach the member's other devices
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-251] An app developer's offline-ready app refuses a shared-record change that the app's update asks for and the install has not granted yet
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > checks a write against the install's access, not the manifest the app bundles (ACCESS-251)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › "GET /data/access > answers the calling app's installed grants and declared label keys (STA-95)"
+  # Test: packages/app-client/__tests__/browser-keys.test.ts › "GET /api/session?include=access > adds the app's installed grants and label keys, read under the member's token"
+  # Result: not run yet
+  # Coverage: partial. No test runs the path against a deployed cloud.
+  Given an app developer's update to an offline-ready app declares a label key that the app's install has not granted yet
+  And a member uses the updated app in a browser
+  When the member labels a photo with that key, online or offline
+  Then the app refuses the label at once, as the cloud would
+  And the browser's copy queues nothing for the label
+  And the member's other changes from that browser keep reaching the cloud
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-252] A member's offline-ready app answers shared records from the browser's copy only once the copy has learned the app's access
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > sends shared-record calls to the data proxy until it knows the install's access (ACCESS-252)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > keeps the access it learned for an open whose probe answers none (ACCESS-252)"
+  # Test: packages/app-client/__tests__/browser-handler.test.ts › "the shared-record routes from the replica > keeps the last access it learned in the replica, for an open that learns none"
+  # Result: not run yet
+  # Coverage: partial. A new client in the same page stands in for a reload, and the tests run against the testkit's fake cloud.
+  Given a member opens an offline-ready app in a browser
+  And the cloud has not yet told the browser's copy which records and label keys the app may use
+  When the member reads or changes shared records
+  Then the app sends those requests to the cloud, and they fail while the browser is offline
+  And the app's own rows still answer from the browser's copy
+  And once the copy has learned the app's access, the copy answers shared records offline from then on, across reloads
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-253] A member's offline-ready app refuses further changes that the app's narrowed access forbids, and keeps the changes made before
+  # Intent: confirmed
+  # Suboptimal: The cloud refuses the browser's whole push to Drive's channel while it carries the earlier label, so the member's later shared-record changes from that browser wait until the app's access widens again or the member signs out and discards the waiting changes. The offline data client reports the refusal as its `refused` status, not as a sign-out, so the app does not ask the member to sign in again. Revisit with a way to set such changes aside.
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > refuses later writes the narrowed access forbids, and keeps the queued ones (ACCESS-253)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)"
+  # Test: packages/app-client/__tests__/browser-handler.test.ts › "the shared-record routes from the replica > checks writes against the access it was last given, not an earlier one"
+  # Result: not run yet
+  # Coverage: partial. The test refreshes the access at once, not within fifteen minutes.
+  Given a member labelled a photo in an offline-ready app's browser copy, and the label has not reached the cloud yet
+  And a cloud operator then narrowed the app's access, so that the app may no longer write that label
+  When the browser's copy learns the narrowed access, within fifteen minutes or at the next open
+  Then the app refuses further labels that the narrowed access forbids
+  And the copy keeps the earlier label, and the member still sees it
 ```
 
 ## Keeping members' data apart

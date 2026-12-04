@@ -1,0 +1,330 @@
+/**
+ * The dedicated worker's side of the offline copy (STA-95): the browser node
+ * and the commands the page sends it. The worker entry (`worker.ts`) serves
+ * it; a browser test's worker entry serves it with a test seam.
+ *
+ * Only a dedicated worker can hold the origin-private file system's
+ * synchronous access handles, so the replica lives here. The leader tab starts
+ * the worker; other tabs reach it through the leader (`client.ts`).
+ *
+ * The pool's directory is named for the app and the member, so another
+ * member's copy on the same browser never opens beside this one (option 6A),
+ * and a sign-out deletes this member's copy alone.
+ */
+import {
+  createWasmSqliteDriver,
+  loadSqliteWasm,
+  openSahPool,
+  type SahPool,
+} from "@starkeep/storage-sqlite/browser";
+import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
+import { answerFromReplica, writes, type OfflineAnswer, type OfflineRequest } from "./handler.js";
+import {
+  deleteKey,
+  exchangeHeaders,
+  loadOrCreateKey,
+  registerKey,
+  saveKeyId,
+  type StoredBrowserKey,
+} from "./key.js";
+import { parseAppAccess } from "@starkeep/protocol-primitives";
+import { markWiped } from "./store.js";
+import { createBrowserNode, type BrowserNode } from "./node.js";
+import { readFact, writeFact } from "./sql.js";
+
+/** What the page sends the worker. */
+export type WorkerCommand =
+  | {
+      type: "open";
+      appId: string;
+      userId: string;
+      declaration: AppSyncableDeclaration;
+      /**
+       * The session probe's answer, whose `grants` and `labelKeys` are the
+       * app's installed access. Without them, the copy uses the last access
+       * it learned, or sends the shared-record routes online.
+       */
+      access?: unknown;
+      /** The page's origin, where both channels exchange. */
+      cloudOrigin: string;
+      /** The app's session routes, such as `/apps/dice/api/session`. */
+      sessionBase: string;
+      /** Test seam: keep the replica in memory. A refused pool leaves the client `online-only`. */
+      memory?: boolean;
+    }
+  | { type: "request"; id: number; request: OfflineRequest }
+  | { type: "sync"; id: number }
+  /** A newer probe answer: later writes are checked against its access. */
+  | { type: "access"; access: unknown }
+  | { type: "wipe"; id: number; discardPending: boolean };
+
+/** What the worker answers. */
+export type WorkerEvent =
+  | { type: "opened"; storage: "persistent" | "memory" }
+  | { type: "failed"; error: string }
+  | { type: "answer"; id: number; answer: OfflineAnswer | null }
+  | { type: "synced"; id: number; outcome: SyncOutcome }
+  /**
+   * `failed`: the deletion itself failed, as when the browser refuses to
+   * delete the pool, and the copy may be partly deleted. The worker holds no
+   * copy afterwards; the page starts a new worker, which opens what is left.
+   */
+  | { type: "wiped"; id: number; wiped: boolean; pending: number; failed?: string }
+  | { type: "pending"; pending: number };
+
+/**
+ * How a round ended. `signed-out`: the cloud no longer knows the member's
+ * session (401). `refused`: the cloud knows the member and refused the copy's
+ * changes (403), as it refuses a push that the app's access forbids; signing
+ * in again changes nothing.
+ */
+export type SyncOutcome = "complete" | "partial" | "offline" | "signed-out" | "refused" | "failed";
+
+const PENDING_KEY = "pending_writes";
+
+interface Open {
+  node: BrowserNode;
+  appId: string;
+  userId: string;
+  key: StoredBrowserKey;
+  sessionBase: string;
+  remove: (() => Promise<void>) | null;
+}
+
+/** Opens the member's pool in the origin-private file system. */
+export type PoolOpener = (directory: string) => Promise<Pick<SahPool, "driver" | "remove">>;
+
+export interface OfflineCopySeams {
+  /** Test seam: open the pool another way, as with a removal that fails. */
+  openPool?: PoolOpener;
+  /** Test seam: how long an exchange may wait for the cloud's answer. */
+  exchangeTimeoutMs?: number;
+}
+
+/**
+ * How long an exchange waits for the cloud. The cloud's gateway and CDN end a
+ * request after 30 seconds, so a request still open after a minute crossed a
+ * network that dropped it without a word. Without a limit, such a request
+ * holds every later round, and a sign-out waits on it.
+ */
+const EXCHANGE_TIMEOUT_MS = 60_000;
+
+let open: Open | null = null;
+let syncing: Promise<SyncOutcome> | null = null;
+let openPool: PoolOpener = openSahPool;
+let exchangeTimeoutMs = EXCHANGE_TIMEOUT_MS;
+
+function post(event: WorkerEvent): void {
+  (self as unknown as Worker).postMessage(event);
+}
+
+function pending(node: BrowserNode): number {
+  return Number(readFact(node.adapter.getRawDatabase(), PENDING_KEY) ?? "0");
+}
+
+function setPending(node: BrowserNode, value: number): void {
+  writeFact(node.adapter.getRawDatabase(), PENDING_KEY, String(value));
+  post({ type: "pending", pending: value });
+}
+
+async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<void> {
+  const directory = `/starkeep/${cmd.appId}/${cmd.userId}`;
+  let driver;
+  let remove: Open["remove"] = null;
+  let storage: "persistent" | "memory" = "persistent";
+  if (cmd.memory) {
+    driver = createWasmSqliteDriver(await loadSqliteWasm());
+    storage = "memory";
+  } else {
+    // The previous leader's worker releases its handles as it ends, which
+    // takes the browser a moment (81 to 162 ms in the spike), so a new leader
+    // retries for a few seconds before it gives up on the file system.
+    let pool;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        pool = await openPool(directory);
+        break;
+      } catch (err) {
+        if (attempt >= 30) throw err;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+    driver = pool.driver;
+    remove = () => pool.remove();
+  }
+  const path = storage === "memory" ? ":memory:" : "/replica.sqlite3";
+  const key = await loadOrCreateKey(cmd.appId, cmd.userId);
+  if (!key.keyId) {
+    const keyId = await registerKey(cmd.sessionBase, key);
+    if (keyId === null) throw new Error("signed-out");
+    await saveKeyId(cmd.appId, cmd.userId, key, keyId);
+  }
+  const access = parseAppAccess(cmd.access);
+  const node = await createBrowserNode({
+    driver,
+    path,
+    appId: cmd.appId,
+    declaration: cmd.declaration,
+    userId: cmd.userId,
+    cloudOrigin: cmd.cloudOrigin,
+    fetch: async (input, init) => {
+      const signal = AbortSignal.timeout(exchangeTimeoutMs);
+      try {
+        return await fetch(input, { ...init, signal });
+      } catch (err) {
+        // Each engine rejects a fetch its signal ended with its own error,
+        // and WebKit's is no TimeoutError, so the timeout names itself.
+        if (!signal.aborted) throw err;
+        throw new DOMException("The cloud did not answer the exchange in time.", "TimeoutError");
+      }
+    },
+    ...(access ? { access } : {}),
+    sign: (channel, signedPath, body) =>
+      exchangeHeaders({ key, channel, appId: cmd.appId, path: signedPath, body }),
+  });
+  open = {
+    node,
+    appId: cmd.appId,
+    userId: cmd.userId,
+    key,
+    sessionBase: cmd.sessionBase,
+    remove,
+  };
+  post({ type: "opened", storage });
+  post({ type: "pending", pending: pending(node) });
+}
+
+function outcomeOf(err: unknown): SyncOutcome {
+  const message = err instanceof Error ? err.message : String(err);
+  if (/ 401 /.test(message)) return "signed-out";
+  if (/ 403 /.test(message)) return "refused";
+  // A network error, or an exchange the cloud did not answer in time.
+  if (
+    err instanceof TypeError ||
+    (err as { name?: unknown } | null)?.name === "TimeoutError" ||
+    /Failed to fetch|NetworkError|Load failed/i.test(message)
+  ) {
+    return "offline";
+  }
+  return "failed";
+}
+
+/**
+ * Register the key again after the cloud answered 401, as it does for a key
+ * no exchange used for 30 days (ACCESS-245). Registering a key the cloud
+ * still holds renews it. Answers whether the cloud took the key; a signed-out
+ * member's registration is refused.
+ */
+async function reregister(current: Open): Promise<boolean> {
+  try {
+    const keyId = await registerKey(current.sessionBase, current.key);
+    if (keyId === null) return false;
+    await saveKeyId(current.appId, current.userId, current.key, keyId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** One round on both channels: the app's rows, then Drive's records. */
+async function syncOnce(): Promise<SyncOutcome> {
+  if (!open) return "failed";
+  const current = open;
+  const { node } = current;
+  if (syncing) return syncing;
+  const before = pending(node);
+  const round = async (): Promise<SyncOutcome> => {
+    try {
+      const app = await node.appEngine!.sync();
+      const drive = await node.driveEngine!.sync();
+      // Writes made during the round stay counted.
+      if (app.complete && drive.complete) setPending(node, Math.max(0, pending(node) - before));
+      return app.complete && drive.complete ? "complete" : "partial";
+    } catch (err) {
+      return outcomeOf(err);
+    }
+  };
+  syncing = (async () => {
+    try {
+      const outcome = await round();
+      if (outcome !== "signed-out" || !(await reregister(current))) return outcome;
+      return await round();
+    } finally {
+      syncing = null;
+    }
+  })();
+  return syncing;
+}
+
+type WipeResult = Omit<Extract<WorkerEvent, { type: "wiped" }>, "type" | "id">;
+
+async function wipe(discardPending: boolean): Promise<WipeResult> {
+  const current = open;
+  if (!current) return { wiped: true, pending: 0 };
+  let left = 0;
+  try {
+    let outcome = await syncOnce();
+    // A write that landed during the round, as from another tab, missed its
+    // push and stays counted; one more round sends it.
+    if (outcome === "complete" && pending(current.node) > 0) outcome = await syncOnce();
+    left = pending(current.node);
+    if (left > 0 && !discardPending) return { wiped: false, pending: left };
+    open = null;
+    await current.node.close();
+    if (current.remove) await current.remove();
+    await deleteKey(current.appId, current.userId);
+    await markWiped(current.appId, current.userId);
+    return { wiped: true, pending: left };
+  } catch (err) {
+    // Answer, or the page's sign-out never returns.
+    open = null;
+    return {
+      wiped: false,
+      pending: left,
+      failed: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+/** Answers the page's commands in this worker. Call once, from the worker's entry. */
+export function serveOfflineCopy(seams: OfflineCopySeams = {}): void {
+  openPool = seams.openPool ?? openSahPool;
+  exchangeTimeoutMs = seams.exchangeTimeoutMs ?? EXCHANGE_TIMEOUT_MS;
+  self.onmessage = onCommand;
+}
+
+async function onCommand(event: MessageEvent<WorkerCommand>): Promise<void> {
+  const cmd = event.data;
+  try {
+    switch (cmd.type) {
+      case "open":
+        await openNode(cmd);
+        return;
+      case "request": {
+        if (!open) return post({ type: "answer", id: cmd.id, answer: null });
+        const answer = await answerFromReplica(open.node.view, cmd.request, open.node.shared);
+        if (answer && writes(cmd.request) && answer.status < 300) {
+          setPending(open.node, pending(open.node) + 1);
+        }
+        return post({ type: "answer", id: cmd.id, answer });
+      }
+      case "sync":
+        return post({ type: "synced", id: cmd.id, outcome: await syncOnce() });
+      case "access": {
+        const access = parseAppAccess(cmd.access);
+        if (open && access) open.node.setAccess(access);
+        return;
+      }
+      case "wipe":
+        return post({ type: "wiped", id: cmd.id, ...(await wipe(cmd.discardPending)) });
+    }
+  } catch (err) {
+    if (cmd.type === "open") {
+      return post({ type: "failed", error: err instanceof Error ? err.message : String(err) });
+    }
+    // Every command with an id gets its answer, or the page waits forever.
+    if (cmd.type === "request") return post({ type: "answer", id: cmd.id, answer: null });
+    if (cmd.type === "sync") return post({ type: "synced", id: cmd.id, outcome: "failed" });
+    throw err;
+  }
+}

@@ -321,7 +321,9 @@ Scenario: [SYNC-064] A member opens an offline-ready app with no network after o
 @cloud
 Scenario: [SYNC-065] A member's edits in an offline-ready app made with no network reach the member's other devices after the network returns
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > reads a shared record offline, labels it, and ships the label to the cloud"
+  # Result: not run yet
+  # Coverage: partial. No test reads the change on a computer.
   Given a member uses an offline-ready app in a browser and on a computer
   And the browser has no network connection
   When the member adds and changes rows and labels a record in the app in the browser
@@ -333,7 +335,9 @@ Scenario: [SYNC-065] A member's edits in an offline-ready app made with no netwo
 @cloud
 Scenario: [SYNC-066] A member's offline edits survive closing the browser before the network returns
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps offline changes across a close, and sends them at the next open with the network back (SYNC-066)"
+  # Result: not run yet
+  # Coverage: partial. A new client in the same page stands in for a browser that closed and opened again, and the test reads the change back from the cloud rather than on another device.
   Given a member changed rows in an offline-ready app with no network
   And the member closed the browser before the network returned
   When the member opens the app again in the same browser with the network back
@@ -344,7 +348,9 @@ Scenario: [SYNC-066] A member's offline edits survive closing the browser before
 @cloud
 Scenario: [SYNC-067] A member's row changed offline in a browser and on a computer settles on the later change everywhere
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/integration/browser-node-sync.test.ts › "two browser nodes of one member > write offline, sync, and converge on one merged result"
+  # Result: passing since 2026-12-04 (unit, 24db525c)
+  # Coverage: partial. No test runs a computer beside the browser; the integration test runs two browser nodes in Node against the testkit's fake cloud.
   # Note: A browser's change carries the time the member made it, not the time it reached the cloud. SYNC-015 states the same rule between two computers.
   Given a member uses an offline-ready app in a browser and on a computer, whose clocks agree
   And the browser has no network connection
@@ -357,7 +363,10 @@ Scenario: [SYNC-067] A member's row changed offline in a browser and on a comput
 @cloud
 Scenario: [SYNC-068] A member sees a change from another device in an open offline-ready app within about a minute, without a reload
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > shows a record another device added within a round, with no call from the app (SYNC-068)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > has a visible follower tell the leader so every round, so a hidden leader keeps syncing (SYNC-068)"
+  # Result: not run yet
+  # Coverage: partial. The test shortens the minute between rounds to half a second, and a shared record that the fake cloud receives stands in for a row changed on a computer.
   # Note: An open copy syncs when it opens, when the network returns, two seconds after a local change, and every minute while a tab of the app is visible. A copy with no visible tab pauses.
   Given a member has an offline-ready app open in a visible browser tab
   When the member changes a row of the app on a computer
@@ -368,7 +377,10 @@ Scenario: [SYNC-068] A member sees a change from another device in an open offli
 @cloud
 Scenario: [SYNC-069] A member edits in two tabs of an offline-ready app with no network and sees both edits in each tab
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > relays a second tab's calls through the leader, and hands the copy over when the leader closes"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers a tab opened with no network from the open copy (SYNC-069)"
+  # Result: not run yet
+  # Coverage: partial. The test runs both tabs as two clients in one page.
   Given a member has an offline-ready app open in two tabs of one browser
   And the browser has no network connection
   When the member changes one row in the first tab and another row in the second tab
@@ -380,7 +392,9 @@ Scenario: [SYNC-069] A member edits in two tabs of an offline-ready app with no 
 @cloud
 Scenario: [SYNC-070] A member keeps working in the remaining tab after closing the tab that opened an offline-ready app first
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > relays a second tab's calls through the leader, and hands the copy over when the leader closes"
+  # Result: not run yet
+  # Coverage: partial. The test runs both tabs as two clients in one page.
   Given a member has an offline-ready app open in two tabs of one browser
   When the member closes the tab that opened first
   And the member changes a row in the remaining tab
@@ -392,7 +406,9 @@ Scenario: [SYNC-070] A member keeps working in the remaining tab after closing t
 @cloud
 Scenario: [SYNC-071] A member whose browser cleared an offline-ready app's copy gets the data back on the next online visit
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > gets the rows back from the cloud after the browser clears the copy (SYNC-071)"
+  # Result: not run yet
+  # Coverage: partial. The test deletes the copy's file system directory and IndexedDB database itself, in place of the browser's own eviction, and checks rows, not shared records.
   # Note: A browser may delete an app's stored data to free space, or after a long time without a visit. A change that never reached the cloud before such a deletion is lost, so the app shows how many changes still wait (APP-DEV-136), and the platform asks the browser to keep the copy.
   Given every change the member made in an offline-ready app reached the cloud
   And the browser then deleted the app's stored data
@@ -404,7 +420,9 @@ Scenario: [SYNC-071] A member whose browser cleared an offline-ready app's copy 
 @cloud
 Scenario: [SYNC-072] A member in a private window uses an offline-ready app online as usual
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps no copy and sends every call to the data proxy when the browser refuses the file system (APP-DEV-134, SYNC-072)"
+  # Result: not run yet
+  # Coverage: partial. No test drives a page that the network drops, which PR 9's shell adds. The test worker refuses `navigator.storage.getDirectory()`, as Firefox's private windows do.
   Given a member's browser refuses offline storage, as some private windows do
   When the member opens an offline-ready app online
   Then the app shows the member's rows and records and saves the member's changes

@@ -16,6 +16,10 @@
       "types": "./dist/node-entry.d.ts",
       "import": "./dist/node-entry.js",
       "require": "./dist/node-entry.cjs"
+    },
+    "./browser": {
+      "types": "./dist/browser-entry.d.ts",
+      "import": "./dist/browser-entry.js"
     }
   },
   "files": [
@@ -34,6 +38,7 @@
   "scripts": {
     "build": "tsup",
     "test": "vitest run",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/"
   },
@@ -43,8 +48,19 @@
     "@starkeep/storage-adapter": "workspace:*",
     "kysely": "^0.28.17"
   },
+  "peerDependencies": {
+    "@sqlite.org/sqlite-wasm": "^3.54.1-build1"
+  },
+  "peerDependenciesMeta": {
+    "@sqlite.org/sqlite-wasm": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1",
     "@types/node": "^24.19.2",
+    "@vitest/browser-playwright": "5.0.5",
+    "playwright": "1.65.0",
     "tsup": "^8.0.0",
     "typescript": "^5.7.0",
     "vitest": "^5.0.5"

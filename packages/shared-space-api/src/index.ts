@@ -124,3 +124,16 @@ export {
   type BacklogPage,
   type BacklogCount,
 } from "./stand-ins/backlog.js";
+export {
+  adapterRecordStore,
+  answerSharedRecordRoute,
+  clientErrorStatus,
+  labelOnWire,
+  planLabelWriteBatch,
+  STAND_IN_METADATA_REFUSAL,
+  type SharedRecordAnswer,
+  type SharedRecordFiles,
+  type SharedRecordRequest,
+  type SharedRecordRouteContext,
+  type SharedRecordStore,
+} from "./shared-records/routes.js";

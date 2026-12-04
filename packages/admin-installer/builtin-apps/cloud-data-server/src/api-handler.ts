@@ -78,6 +78,8 @@ import {
   AUTH_CONFIG_ROUTE,
   MOBILE_KEYS_ROUTE,
   BROWSER_KEYS_ROUTE,
+  APP_ACCESS_ROUTE,
+  appAccessAnswer,
   isConnectPath,
   DATA_GROUP,
   stampFor,
@@ -4200,6 +4202,17 @@ async function handleEvent(
       const counts = await db.countRecordsByType({ filters });
       const types = counts.map((row) => ({ record_type: row.type, count: row.count }));
       return ok({ types, total: counts.reduce((sum, row) => sum + row.count, 0) });
+    }
+
+    // GET /apps/{appId}/data/access — the calling app's installed grants and
+    // declared label keys, as every route below enforces them (STA-95). The
+    // app's session probe passes them to a browser's offline copy, which
+    // checks its shared-record writes against them before it queues one. Like
+    // `/data/label-keys`, the answer is the app's schema, not user data.
+    if (method === "GET" && subPath === APP_ACCESS_ROUTE) {
+      return ok(
+        appAccessAnswer(grants, await loadDeclaredLabelKeys(grantClient, keyAppId ?? appId)),
+      );
     }
 
     // GET /apps/{appId}/data/records — the query grammar over shared.records,

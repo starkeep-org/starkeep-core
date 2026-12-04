@@ -1,0 +1,221 @@
+/**
+ * The cloud the browser tests' pages talk to: the testkit's fake cloud for
+ * the exchanges, behind a small server that stands in for the app's session
+ * routes (STA-95). The browser dev server proxies `/apps` here.
+ */
+import {
+  createServer,
+  request as httpRequest,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from "node:http";
+import { createDataRecord, createHLCClock, type StarkeepId } from "@starkeep/protocol-primitives";
+import { startFakeCloud, type FakeCloud } from "../../../testkit/src/index.js";
+import { DICE_INSTALLED_ACCESS, DICE_MANIFEST } from "./fixture.js";
+
+let cloud: FakeCloud;
+const seedClock = createHLCClock({ nodeId: "stand-in-cloud-seed" });
+let server: Server;
+
+export default async function setup() {
+  cloud = await startFakeCloud();
+  cloud.installApp(DICE_MANIFEST);
+  const target = new URL(cloud.url);
+  let keys = 0;
+  let signedIn = true;
+  /** The member the session probe names. */
+  let member = "user-1";
+  let offline = false;
+  /** The app's installed access, as the probe answers it; null for none. */
+  let access: unknown = DICE_INSTALLED_ACCESS;
+  let proxied = 0;
+  /** Whether Drive's channel refuses a push that carries a label, as the cloud refuses a forbidden one. */
+  let refuseLabels = false;
+  /** Keys numbered up to this one are unknown to the cloud, as after 30 idle days. */
+  let forgottenKeys = 0;
+  /** How long the cloud holds each exchange before it answers, as a slow network does. */
+  let holdMs = 0;
+  // Chosen by vitest.browser.config.ts, whose dev server proxies to it.
+  const port = Number(process.env.STARKEEP_BROWSER_CLOUD_PORT);
+  server = createServer((req, res) => {
+    if (holdMs > 0 && (req.url ?? "").split("?")[0]!.endsWith("/sync/exchange")) {
+      // A page that gave up on the exchange closed the connection. Forwarding
+      // its unread body would leave the fake cloud waiting for the body's end
+      // forever, and the fake cloud would then never close.
+      setTimeout(() => {
+        if (!req.socket.destroyed) answer(req, res);
+      }, holdMs);
+      return;
+    }
+    answer(req, res);
+  });
+  function answer(req: IncomingMessage, res: ServerResponse): void {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const json = (status: number, body: unknown) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    if (url.pathname === "/__stand-in-cloud/signed-in" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        signedIn = (JSON.parse(body) as { signedIn: boolean }).signedIn;
+        json(200, { signedIn });
+      });
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/member" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        member = (JSON.parse(body) as { userId: string }).userId;
+        json(200, { userId: member });
+      });
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/offline" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        offline = (JSON.parse(body) as { offline: boolean }).offline;
+        json(200, { offline });
+      });
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/access" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        access = (JSON.parse(body) as { access: unknown }).access;
+        json(200, { access });
+      });
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/refuse-labels" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        refuseLabels = (JSON.parse(body) as { refuse: boolean }).refuse;
+        json(200, { refuseLabels });
+      });
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/forget-keys" && req.method === "POST") {
+      forgottenKeys = keys;
+      return json(200, { forgottenKeys });
+    }
+    if (url.pathname === "/__stand-in-cloud/hold-exchanges" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        holdMs = (JSON.parse(body) as { ms: number }).ms;
+        json(200, { holdMs });
+      });
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/proxied") return json(200, { proxied });
+    // The app's data proxy, which these tests reach only for a route the copy
+    // leaves online.
+    if (url.pathname.startsWith("/apps/dice/api/local-data/")) {
+      proxied++;
+      return json(503, { error: "the data proxy" });
+    }
+    // No network: the connection drops, as a browser sees it offline.
+    if (offline && url.pathname.endsWith("/sync/exchange")) {
+      req.socket.destroy();
+      return;
+    }
+    // A shared photo in the cloud, as another device's upload leaves it.
+    if (url.pathname === "/__stand-in-cloud/record" && req.method === "POST") {
+      const hash = `h-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const record = createDataRecord(
+        {
+          type: "image/jpeg",
+          originAppId: "photos",
+          contentHash: hash,
+          objectStorageKey: `shared/image/aa/${hash}`,
+          sizeBytes: 10,
+          originalFilename: `${hash}.jpg`,
+        },
+        seedClock,
+      );
+      void cloud.adapter.put(record).then(() => json(200, { id: record.id }));
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/record" && req.method === "GET") {
+      const id = url.searchParams.get("id") as StarkeepId;
+      void (async () => {
+        const record = await cloud.adapter.get(id);
+        const labels = (await cloud.adapter.getLabelsByRecordIds([id])).get(id) ?? [];
+        json(200, {
+          deleted: !!record?.deletedAt,
+          labels: labels.filter((l) => !l.deletedAt).map((l) => `${l.key}=${l.value}`),
+        });
+      })();
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/exchanges") {
+      return json(200, { exchanges: cloud.exchangeLog });
+    }
+    if (url.pathname === "/apps/dice/api/session") {
+      if (!signedIn) return json(200, { signedIn: false });
+      const asked = url.searchParams.get("include") === "access" && access;
+      return json(200, { signedIn: true, userId: member, ...(asked ? access : {}) });
+    }
+    if (url.pathname === "/apps/dice/api/session/browser-key" && req.method === "POST") {
+      return signedIn
+        ? json(200, { keyId: `key-${++keys}` })
+        : json(401, { error: "Not authenticated" });
+    }
+    if (url.pathname.endsWith("/sync/exchange") && !signedIn) {
+      return json(401, { error: "Not authenticated" });
+    }
+    const keyId = /^key-(\d+)$/.exec(String(req.headers["x-starkeep-browser-key-id"] ?? ""));
+    if (url.pathname.endsWith("/sync/exchange") && keyId && Number(keyId[1]) <= forgottenKeys) {
+      return json(401, { error: "Unknown key for this session" });
+    }
+    const forward = (body: Buffer | null) => {
+      const upstream = httpRequest(
+        {
+          host: target.hostname,
+          port: target.port,
+          path: req.url,
+          method: req.method,
+          headers: req.headers,
+        },
+        (up) => {
+          res.writeHead(up.statusCode ?? 502, up.headers);
+          up.pipe(res);
+        },
+      );
+      if (body) upstream.end(body);
+      else req.pipe(upstream);
+    };
+    // The cloud refuses a browser key's whole push on Drive's channel when one
+    // row breaks the app's grants, with a 403 (`mobilePushRefusal`).
+    if (
+      refuseLabels &&
+      url.pathname.endsWith("/sync/exchange") &&
+      req.headers["x-starkeep-sync-channel"] === "starkeep-drive"
+    ) {
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", () => {
+        const body = Buffer.concat(chunks);
+        const pushed = JSON.parse(body.toString("utf8")) as { labels?: unknown[] };
+        if ((pushed.labels ?? []).length > 0) {
+          return json(403, { error: "A pushed label is on a key the app did not declare" });
+        }
+        forward(body);
+      });
+      return;
+    }
+    forward(null);
+  }
+  await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
+  return async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await cloud.close();
+  };
+}

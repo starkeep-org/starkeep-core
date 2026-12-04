@@ -61,6 +61,14 @@
       "types": "./dist/snapshot.d.ts",
       "import": "./dist/snapshot.js",
       "require": "./dist/snapshot.cjs"
+    },
+    "./browser": {
+      "types": "./dist/browser/index.d.ts",
+      "import": "./dist/browser/index.js"
+    },
+    "./browser/worker": {
+      "types": "./dist/browser/worker.d.ts",
+      "import": "./dist/browser/worker.js"
     }
   },
   "files": [
@@ -77,18 +85,26 @@
   },
   "homepage": "https://github.com/starkeep-org/starkeep-core/tree/main/packages/app-client",
   "scripts": {
-    "build": "tsup",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsup",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src/"
+    "lint": "eslint src/",
+    "test:browser": "vitest run --config vitest.browser.config.ts"
   },
   "dependencies": {
     "@aws-sdk/client-ssm": "^3.700.0",
-    "dotenv": "^17.4.2"
+    "@starkeep/protocol-primitives": "workspace:*",
+    "@starkeep/shared-space-api": "workspace:*",
+    "@starkeep/storage-adapter": "workspace:*",
+    "@starkeep/storage-sqlite": "workspace:*",
+    "@starkeep/sync-engine": "workspace:*",
+    "dotenv": "^17.4.2",
+    "kysely": "^0.28.17"
   },
   "peerDependencies": {
     "@hono/node-server": "^1.19.0",
-    "hono": "^4.12.0"
+    "hono": "^4.12.0",
+    "@sqlite.org/sqlite-wasm": "^3.54.1-build1"
   },
   "peerDependenciesMeta": {
     "@hono/node-server": {
@@ -96,13 +112,19 @@
     },
     "hono": {
       "optional": true
+    },
+    "@sqlite.org/sqlite-wasm": {
+      "optional": true
     }
   },
   "devDependencies": {
     "@hono/node-server": "^1.19.17",
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1",
     "@types/node": "^24.19.2",
+    "@vitest/browser-playwright": "5.0.5",
     "aws-sdk-client-mock": "^4.1.0",
     "hono": "^4.12.30",
+    "playwright": "1.65.0",
     "tsup": "^8.0.0",
     "typescript": "^5.7.0",
     "vitest": "^5.0.5"

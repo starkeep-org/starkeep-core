@@ -51,7 +51,12 @@
  */
 
 import type { StarkeepId } from "@starkeep/protocol-primitives";
-import { decodeBase64Url, encodeBase64Url } from "./base64url.js";
+import {
+  base64UrlDecode,
+  base64UrlEncode,
+  utf8Decode,
+  utf8Encode,
+} from "@starkeep/protocol-primitives";
 
 /** What an ordering key can hold once it reaches the cursor. */
 export type QueryCursorValue = string | number | boolean | null;
@@ -93,7 +98,7 @@ export function orderSignature(keys: readonly OrderKey[]): string {
 
 export function encodeQueryCursor(cursor: QueryCursor): string {
   const payload = [cursor.order, cursor.keys.map((k) => [k.isNull ? 1 : 0, k.value]), cursor.id];
-  return encodeBase64Url(JSON.stringify(payload));
+  return base64UrlEncode(utf8Encode(JSON.stringify(payload)));
 }
 
 /**
@@ -103,9 +108,7 @@ export function encodeQueryCursor(cursor: QueryCursor): string {
  */
 export function decodeQueryCursor(token: string, order: string): QueryCursor | null {
   try {
-    const json = decodeBase64Url(token);
-    if (json === null) return null;
-    const parsed = JSON.parse(json) as unknown;
+    const parsed = JSON.parse(utf8Decode(base64UrlDecode(token))) as unknown;
     if (!Array.isArray(parsed) || parsed.length !== 3) return null;
     const [encodedOrder, keys, id] = parsed as [unknown, unknown, unknown];
     if (typeof encodedOrder !== "string" || encodedOrder !== order) return null;

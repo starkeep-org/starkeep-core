@@ -1,0 +1,252 @@
+/**
+ * The browser node (STA-95): one member's offline copy of one app's data, in
+ * a SQLite replica in the origin-private file system, synced on two channels.
+ *
+ * - **The app's own channel** carries the app's private rows, scoped to the
+ *   app's namespace, as the phone's private channel does (`createMobileNode`
+ *   in starkeep-apps).
+ * - **Drive's channel** carries the shared records. The data server narrows a
+ *   browser key's Drive exchange to the app's granted types, so the node keeps
+ *   every record it receives.
+ *
+ * Both channels elide every file: a record's row and metadata arrive without
+ * its bytes, and file reads stay online. Both post to
+ * `<base>/apps/<appId>/sync/exchange`, Drive's with the channel header, since
+ * an app's own address serves only the app's own paths.
+ */
+import {
+  createHLCClock,
+  DEFAULT_STAND_IN_STANDARDS,
+  generateId,
+  grantsOfAppAccess,
+  parseAppAccess,
+  type AppAccess,
+} from "@starkeep/protocol-primitives";
+import {
+  registerAppSyncableNamespace,
+  SqliteAppSyncableApplier,
+  SqliteAppSyncableNamespaceStore,
+  SqliteDatabaseAdapter,
+  type AppSyncableDeclaration,
+  type SqliteDriver,
+} from "@starkeep/storage-sqlite";
+import {
+  adapterRecordStore,
+  createAppSpecificFactory,
+  type AppSpecificOperations,
+  type SharedRecordRouteContext,
+} from "@starkeep/shared-space-api";
+import {
+  createChannelSyncStateStore,
+  createHttpSyncTransport,
+  createSqliteSyncStateStore,
+  createSqliteUploadQueueStore,
+  createSyncEngine,
+  type SyncEngine,
+} from "@starkeep/sync-engine";
+import type { ObjectStorageAdapter } from "@starkeep/storage-adapter";
+import { readFact, writeFact } from "./sql.js";
+
+/** Drive's app id, whose channel carries the shared records. */
+export const DRIVE_CHANNEL = "starkeep-drive";
+
+/** Holds nothing and accepts nothing: rows only, every file elided. */
+export const NO_FILES: ObjectStorageAdapter = {
+  init: async () => {},
+  close: async () => {},
+  healthCheck: async () => true,
+  put: async (key) => {
+    throw new Error(`the browser node keeps no files (put ${key})`);
+  },
+  putStream: async (key) => {
+    throw new Error(`the browser node keeps no files (putStream ${key})`);
+  },
+  get: async () => null,
+  getStream: async () => null,
+  has: async () => false,
+  stat: async () => null,
+  setTags: async () => {},
+  restoreObject: async () => "already-in-progress",
+  delete: async () => {},
+  list: async () => ({ keys: [], objects: [], isTruncated: false }) as never,
+};
+
+/** The replica's fact holding the app's last known access. */
+const ACCESS_FACT = "app_access";
+
+const ELIDE_EVERY_FILE = {
+  decide: () => ({ decision: "elide" as const, reason: "above-ceiling" as const }),
+};
+
+/** Signs one exchange on a channel: the app's own id, or Drive's. */
+export type ExchangeSigner = (
+  channel: string,
+  path: string,
+  body: string,
+) => Promise<Record<string, string>>;
+
+export interface BrowserNodeOptions {
+  driver: SqliteDriver;
+  /** The replica's file in the pool. */
+  path: string;
+  /**
+   * This replica's HLC node id. Omitted, the replica keeps one of its own, made
+   * on first open, so every reopen authors as the same node.
+   */
+  nodeId?: string;
+  appId: string;
+  declaration: AppSyncableDeclaration;
+  userId: string;
+  /**
+   * The origin the page loaded from, such as `https://dice.cloud.example.com`.
+   * Omitted, the node keeps the copy and runs no engine.
+   */
+  cloudOrigin?: string;
+  sign?: ExchangeSigner;
+  fetch?: typeof globalThis.fetch;
+  /**
+   * The app's installed grants and label keys, as the session probe answered
+   * them. The replica keeps the last one it learned; with none learned, the
+   * shared-record routes go to the data proxy.
+   */
+  access?: AppAccess;
+}
+
+export interface BrowserNode {
+  readonly adapter: SqliteDatabaseAdapter;
+  /** The row API over the replica, as the data servers serve it. */
+  readonly view: AppSpecificOperations;
+  /**
+   * The shared-record routes over the replica, as the local data server
+   * answers them, or null while the node knows no access for the app.
+   */
+  readonly shared: SharedRecordRouteContext | null;
+  /** Check later writes against `access`, and keep it for the next open. */
+  setAccess(access: AppAccess): void;
+  /** The app's own channel, or null without a cloud. */
+  readonly appEngine: SyncEngine | null;
+  /** Drive's channel, or null without a cloud. */
+  readonly driveEngine: SyncEngine | null;
+  close(): Promise<void>;
+}
+
+/** The node id the replica keeps for itself. */
+function replicaNodeId(raw: ReturnType<SqliteDatabaseAdapter["getRawDatabase"]>): string {
+  const found = readFact(raw, "node_id");
+  if (found) return found;
+  const id = generateId();
+  writeFact(raw, "node_id", id);
+  return id;
+}
+
+export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserNode> {
+  const adapter = new SqliteDatabaseAdapter({ path: o.path, driver: o.driver });
+  await adapter.init();
+  const raw = adapter.getRawDatabase();
+  registerAppSyncableNamespace(raw, o.appId, o.declaration);
+  const all = new SqliteAppSyncableNamespaceStore(raw);
+  const only = {
+    get: (id: string) => (id === o.appId ? all.get(id) : null),
+    list: () => all.list().filter((ns) => ns.appId === o.appId),
+  };
+  const applier = new SqliteAppSyncableApplier(raw, only);
+  const driveState = createSqliteSyncStateStore({ db: raw });
+  const clock = createHLCClock({ nodeId: o.nodeId ?? replicaNodeId(raw) });
+
+  const transport = (channel: string) =>
+    createHttpSyncTransport({
+      baseUrl: `${o.cloudOrigin}/apps/${o.appId}`,
+      ...(o.fetch ? { fetch: o.fetch } : {}),
+      ...(o.sign
+        ? {
+            signRequest: (_method: string, path: string, body: string) =>
+              o.sign!(channel, path, body),
+          }
+        : {}),
+    });
+
+  const appEngine = o.cloudOrigin
+    ? createSyncEngine({
+        localDatabaseAdapter: adapter,
+        localObjectStorage: NO_FILES,
+        remoteObjectStorage: NO_FILES,
+        transport: transport(o.appId),
+        clock,
+        syncState: createChannelSyncStateStore(raw, driveState, o.appId),
+        syncSharedRecords: false,
+        residency: ELIDE_EVERY_FILE,
+        uploadQueue: createSqliteUploadQueueStore({ db: raw, channel: o.appId }),
+        appSyncableSource: { namespaces: only, applier },
+      })
+    : null;
+  const driveEngine = o.cloudOrigin
+    ? createSyncEngine({
+        localDatabaseAdapter: adapter,
+        localObjectStorage: NO_FILES,
+        remoteObjectStorage: NO_FILES,
+        transport: transport(DRIVE_CHANNEL),
+        clock,
+        syncState: driveState,
+        residency: ELIDE_EVERY_FILE,
+        uploadQueue: createSqliteUploadQueueStore({ db: raw, channel: DRIVE_CHANNEL }),
+      })
+    : null;
+
+  const view = createAppSpecificFactory({
+    namespace: only,
+    applier,
+    fileStorage: NO_FILES,
+    clock,
+    userId: () => o.userId,
+  })({ subjectType: "app", subjectId: o.appId });
+  if (!view) throw new Error(`${o.appId} declares no app-specific tables`);
+
+  let shared: SharedRecordRouteContext | null = null;
+  const setAccess = (access: AppAccess) => {
+    writeFact(raw, ACCESS_FACT, JSON.stringify(access));
+    shared = sharedRecordContext(adapter, clock, o.appId, access);
+  };
+  if (o.access) setAccess(o.access);
+  else {
+    const cached = readFact(raw, ACCESS_FACT);
+    const access = cached ? parseAppAccess(JSON.parse(cached)) : null;
+    if (access) shared = sharedRecordContext(adapter, clock, o.appId, access);
+  }
+
+  return {
+    adapter,
+    view,
+    get shared() {
+      return shared;
+    },
+    setAccess,
+    appEngine,
+    driveEngine,
+    close: () => adapter.close(),
+  };
+}
+
+/**
+ * The shared-record routes' view of the replica. The copy keeps no bytes, so
+ * every record answers `absent`, with no path and no URL; file reads go to the
+ * data proxy.
+ */
+function sharedRecordContext(
+  adapter: SqliteDatabaseAdapter,
+  clock: ReturnType<typeof createHLCClock>,
+  appId: string,
+  access: AppAccess,
+): SharedRecordRouteContext {
+  const grants = grantsOfAppAccess(access);
+  const keys = new Set(access.labelKeys);
+  return {
+    appId,
+    grants: () => grants,
+    declaredLabelKeys: () => keys,
+    database: adapter,
+    records: adapterRecordStore(adapter, clock),
+    clock,
+    standards: () => DEFAULT_STAND_IN_STANDARDS,
+    files: { has: async () => false, resolvePath: async () => null },
+  };
+}

@@ -41,7 +41,7 @@ describe("streamed transfer", () => {
   it("moves the bytes", async () => {
     await source.put(key, payload);
     expect(await engine.transferFile(manifest, source, destination)).toBe(true);
-    expect((await destination.get(key))!.data.toString()).toBe(payload.toString());
+    expect(Buffer.from((await destination.get(key))!.data).toString()).toBe(payload.toString());
   });
 
   // The whole reason this path exists: `get()` then `put()` held the object in

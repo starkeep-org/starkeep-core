@@ -1451,7 +1451,9 @@ example app's `web/src/server/app.ts` shows all four.
    do this.
 2. **The session routes under `/api/session`.** Mount the routes that
    `createSessionRoutes({ appId })` from `@starkeep/app-client/auth` returns.
-   `GET /api/session` reports who is signed in. `POST /api/session/refresh`
+   `GET /api/session` reports who is signed in, with the member's id as
+   `userId`; with `?include=access`, it also answers the app's installed
+   `grants` and `labelKeys`, which the offline copy reads. `POST /api/session/refresh`
    trades `sk_session` for a fresh `sk_token`. `POST /api/session/sign-out`
    clears both cookies and names the platform's sign-out page for the browser
    to visit next. `GET /api/session/token` hands the page a short-lived bearer

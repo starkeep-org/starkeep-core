@@ -1,0 +1,315 @@
+/**
+ * The data proxy's row routes, answered from a browser node's replica
+ * (STA-95). The node runs here over Node's SQLite driver; the browser tests
+ * run the same node over the WebAssembly build.
+ */
+import { describe, expect, it } from "vitest";
+import { nodeSqliteDriver } from "@starkeep/storage-sqlite/node";
+import { answerFromReplica } from "../src/browser/handler.js";
+import { createBrowserNode } from "../src/browser/node.js";
+import type { OfflineRequest } from "../src/browser/handler.js";
+
+const declaration = {
+  tables: [
+    {
+      name: "scores",
+      columns: [
+        { name: "id", type: "text", primaryKey: true, notNull: true },
+        { name: "player", type: "text" },
+        { name: "points", type: "integer" },
+      ],
+    },
+  ],
+} as const;
+
+async function node() {
+  return createBrowserNode({
+    driver: nodeSqliteDriver,
+    path: ":memory:",
+    appId: "dice",
+    declaration: declaration as never,
+    userId: "user-1",
+  });
+}
+
+function req(method: string, path: string, body?: unknown, search = ""): OfflineRequest {
+  return {
+    method,
+    path,
+    search,
+    body: body === undefined ? "" : JSON.stringify(body),
+  };
+}
+
+describe("the row API from the replica", () => {
+  it("writes, patches, reads and deletes rows with the data servers' answers", async () => {
+    const n = await node();
+    const view = n.view;
+    expect(
+      await answerFromReplica(
+        view,
+        req("POST", "app-data/db/scores", { row: { id: "a", player: "Ann", points: 3 } }),
+      ),
+    ).toEqual({ status: 200, body: { ok: true, changes: 1 } });
+    await answerFromReplica(
+      view,
+      req("POST", "app-data/db/scores", { row: { id: "b", player: "Bo", points: 7 } }),
+    );
+    expect(
+      await answerFromReplica(
+        view,
+        req("PATCH", "app-data/db/scores", { where: { id: "a" }, patch: { points: 9 } }),
+      ),
+    ).toEqual({ status: 200, body: { changes: 1 } });
+    const read = await answerFromReplica(
+      view,
+      req("GET", "app-data/db/scores", undefined, "order=points.desc&select=id,points"),
+    );
+    expect(read?.status).toBe(200);
+    expect((read?.body as { rows: unknown[] }).rows).toEqual([
+      { id: "a", points: 9 },
+      { id: "b", points: 7 },
+    ]);
+    expect(
+      await answerFromReplica(view, req("DELETE", "app-data/db/scores", { where: { id: "b" } })),
+    ).toEqual({ status: 200, body: { changes: 1 } });
+    const after = await answerFromReplica(
+      view,
+      req("GET", "app-data/db/scores", undefined, "select=id"),
+    );
+    expect((after?.body as { rows: unknown[] }).rows).toEqual([{ id: "a" }]);
+    await n.close();
+  });
+
+  it("answers the data servers' refusals: a missing row, a missing body field, an unknown table", async () => {
+    const n = await node();
+    expect(
+      (
+        await answerFromReplica(
+          n.view,
+          req("PATCH", "app-data/db/scores", { where: { id: "zz" }, patch: { points: 1 } }),
+        )
+      )?.status,
+    ).toBe(404);
+    expect(await answerFromReplica(n.view, req("POST", "app-data/db/scores", {}))).toEqual({
+      status: 400,
+      body: { error: "row is required" },
+    });
+    expect((await answerFromReplica(n.view, req("GET", "app-data/db/nope")))?.status).toBe(400);
+    await n.close();
+  });
+
+  it("leaves every other route to the network", async () => {
+    const n = await node();
+    for (const path of [
+      "app-data/files",
+      "app-data/files/presign",
+      "data/records/r1/file-url",
+      "health",
+    ]) {
+      expect(await answerFromReplica(n.view, req("GET", path)), path).toBeNull();
+    }
+    await n.close();
+  });
+
+  it("keeps one node id across reopens of the same replica", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(join(tmpdir(), "browser-node-"));
+    try {
+      const path = join(dir, "replica.sqlite3");
+      const open = () =>
+        createBrowserNode({
+          driver: nodeSqliteDriver,
+          path,
+          appId: "dice",
+          declaration: declaration as never,
+          userId: "user-1",
+        });
+      const first = await open();
+      await answerFromReplica(first.view, req("POST", "app-data/db/scores", { row: { id: "a" } }));
+      const author = (
+        await answerFromReplica(
+          first.view,
+          req("GET", "app-data/db/scores", undefined, "select=id,node_id"),
+        )
+      )?.body as { rows: Array<{ node_id: string }> };
+      await first.close();
+      const second = await open();
+      await answerFromReplica(second.view, req("POST", "app-data/db/scores", { row: { id: "b" } }));
+      const both = (
+        await answerFromReplica(
+          second.view,
+          req("GET", "app-data/db/scores", undefined, "select=id,node_id&order=id.asc"),
+        )
+      )?.body as { rows: Array<{ node_id: string }> };
+      expect(both.rows[1]!.node_id).toBe(author.rows[0]!.node_id);
+      await second.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the shared-record routes from the replica", () => {
+  /** The app's installed access, as the session probe answers it. */
+  const access = {
+    grants: [{ typeId: "image/jpeg", access: "readwrite" as const }],
+    labelKeys: ["faces"],
+  };
+
+  async function withRecord(withAccess: boolean, path = ":memory:") {
+    const { createDataRecord, createHLCClock } = await import("@starkeep/protocol-primitives");
+    const n = await createBrowserNode({
+      driver: nodeSqliteDriver,
+      path,
+      appId: "dice",
+      declaration: declaration as never,
+      userId: "user-1",
+      ...(withAccess ? { access } : {}),
+    });
+    // A record as Drive's channel delivers it: a row, its bytes elided.
+    const record = createDataRecord(
+      {
+        type: "image/jpeg",
+        originAppId: "photos",
+        contentHash: "h1",
+        objectStorageKey: "shared/image/aa/h1",
+        sizeBytes: 10,
+        originalFilename: "a.jpg",
+      },
+      createHLCClock({ nodeId: "cloud" }),
+    );
+    await n.adapter.put(record);
+    return { n, id: record.id };
+  }
+
+  it("reads and writes records, metadata and labels under the app's declared access", async () => {
+    const { n, id } = await withRecord(true);
+    const ask = (method: string, path: string, body?: unknown, search = "") =>
+      answerFromReplica(n.view, req(method, path, body, search), n.shared);
+
+    const list = await ask("GET", "data/records", undefined, "include=labels");
+    expect(list?.status).toBe(200);
+    expect((list?.body as { records: unknown[] }).records).toMatchObject([
+      { id, availability: { state: "absent" }, path: null, labels: [] },
+    ]);
+    expect(await ask("GET", `data/records/${id}`)).toMatchObject({
+      status: 200,
+      body: { record: { id } },
+    });
+    expect(
+      await ask("POST", `data/records/${id}/metadata`, {
+        typeId: "image/jpeg",
+        metadata: { width: 640 },
+      }),
+    ).toEqual({ status: 200, body: { ok: true } });
+    expect(await ask("GET", `data/records/${id}/metadata/image`)).toMatchObject({
+      status: 200,
+      body: { metadata: { width: 640 } },
+    });
+    expect(
+      await ask("POST", "data/labels", { labels: [{ recordId: id, key: "faces", value: "Ann" }] }),
+    ).toEqual({ status: 200, body: { written: 1 } });
+    expect(
+      await ask("POST", "data/labels/values", {
+        labels: [{ recordId: id, key: "faces", values: ["Bo"] }],
+      }),
+    ).toEqual({ status: 200, body: { replaced: 1 } });
+    const where = encodeURIComponent(JSON.stringify({ app_id: "dice", key: "faces" }));
+    const labels = await ask("GET", "data/labels", undefined, `where=${where}`);
+    expect((labels?.body as { rows: Array<{ value: string }> }).rows.map((r) => r.value)).toEqual([
+      "Bo",
+    ]);
+    expect(
+      await ask("POST", "data/labels/retract", { labels: [{ recordId: id, key: "faces" }] }),
+    ).toEqual({ status: 200, body: { retracted: 1 } });
+    expect(await ask("DELETE", `data/records/${id}`)).toEqual({
+      status: 200,
+      body: { deleted: true, ids: [id] },
+    });
+    expect((await ask("GET", `data/records/${id}`))?.status).toBe(404);
+    expect(await ask("GET", `data/records/${id}/file-url`)).toBeNull();
+    await n.close();
+  });
+
+  it("answers a malformed body as the caller's error", async () => {
+    const { n } = await withRecord(true);
+    const bad = { method: "POST", path: "data/labels", search: "", body: "{" };
+    expect((await answerFromReplica(n.view, bad, n.shared))?.status).toBe(400);
+    await n.close();
+  });
+
+  it("leaves the shared-record routes to the network until it knows the app's access", async () => {
+    const { n } = await withRecord(false);
+    expect(n.shared).toBeNull();
+    expect(await answerFromReplica(n.view, req("GET", "data/records"), n.shared)).toBeNull();
+    expect(
+      await answerFromReplica(
+        n.view,
+        req("POST", "data/labels", { labels: [{ recordId: "r1", key: "faces" }] }),
+        n.shared,
+      ),
+    ).toBeNull();
+    await n.close();
+  });
+
+  it("checks writes against the access it was last given, not an earlier one", async () => {
+    const { n, id } = await withRecord(true);
+    const label = () =>
+      answerFromReplica(
+        n.view,
+        req("POST", "data/labels", { labels: [{ recordId: id, key: "faces", value: "Ann" }] }),
+        n.shared,
+      );
+    expect((await label())?.status).toBe(200);
+    // The install now grants a read only, and no label key.
+    n.setAccess({ grants: [{ typeId: "image/jpeg", access: "read" }], labelKeys: [] });
+    expect((await label())?.status).toBe(400);
+    const meta = await answerFromReplica(
+      n.view,
+      req("POST", `data/records/${id}/metadata`, { typeId: "image/jpeg", metadata: { w: 1 } }),
+      n.shared,
+    );
+    expect(meta?.status).toBe(403);
+    expect(
+      (await answerFromReplica(n.view, req("DELETE", `data/records/${id}`), n.shared))?.status,
+    ).toBe(403);
+    // The record stays readable under the read grant.
+    expect(
+      (await answerFromReplica(n.view, req("GET", `data/records/${id}`), n.shared))?.status,
+    ).toBe(200);
+    await n.close();
+  });
+
+  it("keeps the last access it learned in the replica, for an open that learns none", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(join(tmpdir(), "browser-node-"));
+    try {
+      const path = join(dir, "replica.sqlite3");
+      const first = await withRecord(true, path);
+      await first.n.close();
+      const second = await createBrowserNode({
+        driver: nodeSqliteDriver,
+        path,
+        appId: "dice",
+        declaration: declaration as never,
+        userId: "user-1",
+      });
+      const answer = await answerFromReplica(
+        second.view,
+        req("POST", "data/labels", {
+          labels: [{ recordId: first.id, key: "faces", value: "Ann" }],
+        }),
+        second.shared,
+      );
+      expect(answer?.status).toBe(200);
+      await second.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
