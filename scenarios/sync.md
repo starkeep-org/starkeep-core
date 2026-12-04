@@ -1,6 +1,6 @@
 # Sync
 
-This file specifies how a member's library stays the same across the member's computers, phones, and the cloud. A member sees changes from one device appear on the others, keeps working through outages and restarts, and gets the library back from the cloud after clearing a computer. An app developer sees what an app receives on another device: records, metadata, labels, the app's own rows, and the platform's protocol version. A local operator clears a computer's local data and checks the computer's sync against the cloud with "Check sync integrity" on the admin-web Storage page. A local operator updates a computer and a cloud operator updates the cloud at different times, and the cloud operator reads the cloud's sync log. The scenarios state only what a user observes, so the clock, the watermarks, and the exchange rounds behind sync have no scenarios of their own.
+This file specifies how a member's library stays the same across the member's computers, phones, and the cloud. A member sees changes from one device appear on the others, keeps working through outages and restarts, uses an offline-ready cloud app in a browser with no network, and gets the library back from the cloud after clearing a computer. An app developer sees what an app receives on another device: records, metadata, labels, the app's own rows, and the platform's protocol version. A local operator clears a computer's local data and checks the computer's sync against the cloud with "Check sync integrity" on the admin-web Storage page. A local operator updates a computer and a cloud operator updates the cloud at different times, and the cloud operator reads the cloud's sync log. The scenarios state only what a user observes, so the clock, the watermarks, and the exchange rounds behind sync have no scenarios of their own.
 
 Related files:
 
@@ -300,6 +300,123 @@ Behaviors owned elsewhere:
 - A phone's private rows on its app's own channel: ACCESS-099 in [users-and-access.md](users-and-access.md).
 - An app's private files opening offline on every computer it syncs to: RESIDENCY-003 in [residency-and-stand-ins.md](residency-and-stand-ins.md).
 - Reinstalling an app after Delete data: APP-LIFE-148 in [app-lifecycle.md](app-lifecycle.md).
+
+## A cloud app offline
+
+An offline-ready app is a cloud app whose manifest asks for an offline copy. The app keeps a copy of the member's data for that app in each browser where the member uses it, and syncs the copy with the cloud like a computer or a phone does. The copy holds the app's own rows and the shared records and labels of the types the app may use. File bytes stay online-only, as on a phone.
+
+```gherkin
+@cloud
+Scenario: [SYNC-064] A member opens an offline-ready app with no network after one online visit
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: An app may keep its copy on its own address or on the cloud's shared address. Both work offline, and users-and-access.md states what an own address adds (ACCESS-235 to ACCESS-239).
+  Given a member opened an offline-ready app online once in a browser
+  When the member opens the app in the same browser with no network connection
+  Then the app's pages load
+  And the app shows the rows and records the member had at the last sync
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-065] A member's edits in an offline-ready app made with no network reach the member's other devices after the network returns
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member uses an offline-ready app in a browser and on a computer
+  And the browser has no network connection
+  When the member adds and changes rows and labels a record in the app in the browser
+  And the browser reconnects
+  Then the app on the computer shows the rows and the label after the computer's next sync
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-066] A member's offline edits survive closing the browser before the network returns
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member changed rows in an offline-ready app with no network
+  And the member closed the browser before the network returned
+  When the member opens the app again in the same browser with the network back
+  Then the changes reach the member's other devices after their next sync
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-067] A member's row changed offline in a browser and on a computer settles on the later change everywhere
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A browser's change carries the time the member made it, not the time it reached the cloud. SYNC-015 states the same rule between two computers.
+  Given a member uses an offline-ready app in a browser and on a computer, whose clocks agree
+  And the browser has no network connection
+  When the member sets a row's title to "Draft" in the browser, and a minute later to "Final" on the computer
+  And the browser reconnects
+  Then the app reads "Final" in the browser, on the computer, and in the cloud after the next sync
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-068] A member sees a change from another device in an open offline-ready app within about a minute, without a reload
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: An open copy syncs when it opens, when the network returns, two seconds after a local change, and every minute while a tab of the app is visible. A copy with no visible tab pauses.
+  Given a member has an offline-ready app open in a visible browser tab
+  When the member changes a row of the app on a computer
+  Then the open tab shows the change without a reload, within about a minute of the computer's next sync
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-069] A member edits in two tabs of an offline-ready app with no network and sees both edits in each tab
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member has an offline-ready app open in two tabs of one browser
+  And the browser has no network connection
+  When the member changes one row in the first tab and another row in the second tab
+  Then each tab shows both changes
+  And both changes reach the member's other devices after the network returns
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-070] A member keeps working in the remaining tab after closing the tab that opened an offline-ready app first
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member has an offline-ready app open in two tabs of one browser
+  When the member closes the tab that opened first
+  And the member changes a row in the remaining tab
+  Then the remaining tab shows the change
+  And the change reaches the member's other devices after the next sync
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-071] A member whose browser cleared an offline-ready app's copy gets the data back on the next online visit
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A browser may delete an app's stored data to free space, or after a long time without a visit. A change that never reached the cloud before such a deletion is lost, so the app shows how many changes still wait (APP-DEV-136), and the platform asks the browser to keep the copy.
+  Given every change the member made in an offline-ready app reached the cloud
+  And the browser then deleted the app's stored data
+  When the member opens the app online
+  Then the app shows all of the member's rows and records after the first sync
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-072] A member in a private window uses an offline-ready app online as usual
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member's browser refuses offline storage, as some private windows do
+  When the member opens an offline-ready app online
+  Then the app shows the member's rows and records and saves the member's changes
+  And the app does not open in that window once the network drops
+```
+
+Behaviors owned elsewhere:
+
+- What an offline-ready app receives, and its offline storage states: APP-DEV-132 to APP-DEV-138 in [app-development.md](app-development.md).
+- A member's sign-out deleting the browser's copy, and a disabled member's copy no longer syncing: ACCESS-243 and ACCESS-244 in [users-and-access.md](users-and-access.md).
+- A member's ended session and a return after two months: ACCESS-240 and ACCESS-245 in [users-and-access.md](users-and-access.md).
+- Offline edits kept across a change of the app's address: APP-LIFE-293 in [app-lifecycle.md](app-lifecycle.md).
 
 ## When sync is interrupted
 

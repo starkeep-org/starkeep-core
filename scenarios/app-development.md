@@ -393,6 +393,105 @@ Scenario: [APP-DEV-029] An app developer whose cloud run fails finds the user an
   And the app developer can sign in to the app as the run's user with the password in the run file
 ```
 
+## Offline storage in the browser
+
+An app developer makes a cloud app work offline in three steps. The manifest asks for an offline copy, the app's pages open the offline data client from `@starkeep/app-client/browser`, and the app registers the platform's shell service worker from `@starkeep/app-client/web`. [sync.md](sync.md) owns what a member sees when the copy syncs (SYNC-064 to SYNC-072).
+
+```gherkin
+@cloud
+Scenario: [APP-DEV-132] An app developer reads and writes rows through the offline data client the same way online and offline
+  # Intent: confirmed
+  # Result: no test yet
+  Given an app developer's manifest asks for an offline copy and declares tables that sync
+  And the app's page opens the offline data client in a member's browser
+  When the app writes and queries rows with the network up, and again with no network
+  Then each call succeeds in both cases
+  And each request and answer has the same shape as the cloud data proxy's row API
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DEV-133] An app developer reads records and labels offline, and gets an "available online only" answer for a file's bytes
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The copy holds the records of the types the app may use, never another app's private rows. App routes beyond the row API and the shared-record API, such as MCP routes, stay online-only.
+  Given an app developer's offline-ready app may read images
+  And a member's browser has no network connection
+  When the app lists the member's images, reads their labels, and asks for one image's bytes
+  Then the app receives the images' records and labels from the copy
+  And the request for the bytes fails with an answer the app can read as "available online only"
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DEV-134] An app developer learns that a browser refuses offline storage, and the client keeps working online
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member's browser refuses offline storage, as some private windows do
+  When the app's page opens the offline data client
+  Then the client reports "offline storage unavailable"
+  And the app's row and record calls go to the cloud and succeed while the network is up
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DEV-135] An app developer learns whether the browser agreed to keep the copy
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Safari on an iPhone keeps a home-screen app's data but may delete a tab's data after seven days without a visit. The authoring guide advises adding an offline-ready app to the home screen.
+  Given an app developer's offline-ready app opens the offline data client
+  When the client asks the browser to keep the app's stored data
+  Then the client reports whether the browser agreed
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DEV-136] An app developer shows the member how many changes have not reached the cloud yet
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member made three row changes in an app developer's offline-ready app with no network
+  When the app reads the client's count of waiting changes
+  Then the count is 3
+  And after the network returns and the next sync finishes, the count is 0
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DEV-137] An app developer's pages load with no network once the shell service worker has run, and a new build shows on the second online visit
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The worker serves the stored page first and refreshes it in the background, so the first online visit after a new build still shows the earlier build.
+  Given an app developer's app registers the platform's shell service worker
+  And the app developer opened the app online once in a browser
+  When the app developer reloads the app with no network
+  Then the app's page and its build files load
+  When the app developer installs a new build of the app in the cloud and opens the app online twice
+  Then the second visit shows the new build
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DEV-138] An app developer whose manifest does not ask for an offline copy gets an error that names the manifest field
+  # Intent: confirmed
+  # Result: no test yet
+  Given an app developer's manifest does not ask for an offline copy
+  When the app's page opens the offline data client
+  Then the client fails with an error that names the manifest's offline field
+  And the browser holds no copy of the member's data
+```
+
+```gherkin
+@local
+Scenario: [APP-DEV-139] An app developer's offline data client on a member's computer works through the computer's data server with no network
+  # Intent: unclear Q52
+  # Result: no test yet
+  Given an app developer's offline-ready app runs on a member's computer
+  And the computer has no network connection
+  When the app's page opens the offline data client, and writes and queries rows
+  Then each call succeeds against the rows the computer's data server holds
+  And the client keeps no copy of the member's data in the browser
+```
+
 ## Checking the cloud bundle
 
 ```gherkin
