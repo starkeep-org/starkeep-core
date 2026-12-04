@@ -2043,7 +2043,7 @@ Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no 
 ```gherkin
 @cloud
 Scenario: [ACCESS-244] A member's offline copy stops syncing when a cloud operator disables the member or signs the member out of all devices
-  # Intent: unclear F3
+  # Intent: unclear Q54
   # Result: no test yet
   # Note: Data already in the browser's copy stays readable there, as ACCESS-017's note says for every device.
   Given a member uses an offline-ready app in a browser

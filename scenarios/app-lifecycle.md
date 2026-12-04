@@ -3026,7 +3026,8 @@ Scenario: [APP-LIFE-301] A cloud operator whose platform update would move an ap
 ```gherkin
 @cloud
 Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address reach the cloud after the app moves to a new address
-  # Intent: unclear F4
+  # Intent: unclear Q55
+  # Out of scope: 2026-12-04. The test lands with PR 9, the offline shell on #254's branch, because no app keeps an offline copy before PR 9.
   # Result: no test yet
   # Note: After 30 days the old address forwards at once, and changes still waiting there are lost.
   Given a member made changes in an offline-ready app's copy that had not reached the cloud
