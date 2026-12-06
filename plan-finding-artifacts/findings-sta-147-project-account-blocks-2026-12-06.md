@@ -1,10 +1,10 @@
 # STA-147 findings: which Starkeep services and access paths a project account blocks
 
 Read 2026-12-06. Code at `STA-147` / `26305632`.
-Status: **first live probe run 2026-12-06 01:41Z** (project account, `us-east-2`). Everything it
-tested passed or behaved as the docs predict. Two things wait on a second run of
-`sta147-probe.sh` (in this directory): the CUR deny (run 1 hit an input-validation error in the
-probe itself), and P4, which checks whether the RCP is in force at all.
+Status: **every row has a verdict.** Live probes ran 2026-12-06 at 01:41Z and 01:48Z in a
+project account (`us-east-2`), using `sta147-probe.sh` in this directory. All the live results match
+what the policy text predicts. One caveat is left on P4: S3 doesn't say *which* policy denied the
+outside account, so "the RCP is in force" is inferred from ruling out the other causes (see Run 2).
 
 ## Bottom line
 
@@ -95,16 +95,16 @@ cross-account access. Every role trust policy names a principal in the same acco
 | D9 | EventBridge rule + Lambda target | **Works** | `events:*` is in both lists. Only `events:CreateEventBus` appears in a spend-limit SCP, and Starkeep uses the default bus. |
 | D10 | CloudFront distribution, functions, cache policies, OAC, public key, key group | **Works** | `cloudfront:*` is in both lists and in `UsEast1Partitional`. supported: *"Amazon CloudFront — Lambda@Edge is not supported"* (Starkeep doesn't use it). regions: *"If you use CloudFront, certain features that would create resources outside of your selected Region aren't available. This includes using AWS WAF with CloudFront."* Starkeep uses no WAF. |
 | D11 | ACM certificate (us-east-1), Route 53 records | **Works** | `acm:*` and `route53:*` are in both lists and in `UsEast1Partitional`. `DenyExportableCertificateRequests` fires only on `acm:AllowExport = true`, which Starkeep doesn't set. |
-| D12 | Cost report | **Blocked, with a workaround** | `cur:PutReportDefinition`: `cur:*` is absent from the Free and Paid `NotAction` lists, and from the project `UsEast1Partitional` list. It appears only in the post-advanced-features policy. `bcm-data-exports:CreateExport`: also absent from every project list, so it's **blocked too**. `ce:GetCostAndUsage`: `ce:*` is in both lists and in `UsEast1Partitional`, so it **works**. **Workaround:** replace CUR (report definition + billing bucket + bucket reader) with Cost Explorer `GetCostAndUsage` grouped by `SERVICE`. **Live, run 1:** `CreateExport` → `AccessDeniedException … with an explicit deny in a service control policy` ✔. `GetCostAndUsage` grouped by SERVICE → success ✔. The `PutReportDefinition` call failed input validation (the probe's `S3Prefix` was too short), so it says nothing about the SCP. _Pending run 2._ |
-| D13 | Per-app installs: 2 IAM roles + Lambdas + routes per app; quotas | **Works, with the usual new-account Lambda limit** | **Live, run 1:** IAM roles 1000, customer managed policies 1500, CloudFront distributions 500, DSQL single-Region clusters 20 and connections per cluster 10000. **Lambda concurrent executions 10** (`UnreservedConcurrentExecutions` 10). That is the same default any new AWS account gets, and Starkeep already lives with it: the broker's `reservedConcurrentExecutions` is commented out because *"a default AWS account's total Lambda concurrency limit (10) makes any reservation impossible"* (`cloud-data-server-program.ts:75-77, 598-604`). So it is not specific to project accounts. One consequence: an app whose manifest sets `reservedConcurrency` (`admin-manifest/src/schema.ts:166`, applied in `pulumi-program.ts:171-173`) fails to install on such an account, in a project account or not. The HTTP API route quota wasn't read (run 1 used the wrong quota code); run 2 lists it. |
+| D12 | Cost report | **Blocked, with a workaround** | `cur:PutReportDefinition`: `cur:*` is absent from the Free and Paid `NotAction` lists, and from the project `UsEast1Partitional` list. It appears only in the post-advanced-features policy. `bcm-data-exports:CreateExport`: also absent from every project list, so it's **blocked too**. `ce:GetCostAndUsage`: `ce:*` is in both lists and in `UsEast1Partitional`, so it **works**. **Workaround:** replace CUR (report definition + billing bucket + bucket reader) with Cost Explorer `GetCostAndUsage` grouped by `SERVICE`. **Live, run 1:** `CreateExport` → `AccessDeniedException … with an explicit deny in a service control policy` ✔. `GetCostAndUsage` grouped by SERVICE → success ✔. **Live, run 2:** `PutReportDefinition` → `AccessDeniedException … with an explicit deny in a service control policy` ✔. |
+| D13 | Per-app installs: 2 IAM roles + Lambdas + routes per app; quotas | **Works, with the usual new-account Lambda limit** | **Live, run 1:** IAM roles 1000, customer managed policies 1500, CloudFront distributions 500, DSQL single-Region clusters 20 and connections per cluster 10000. **Lambda concurrent executions 10** (`UnreservedConcurrentExecutions` 10). That is the same default any new AWS account gets, and Starkeep already lives with it: the broker's `reservedConcurrentExecutions` is commented out because *"a default AWS account's total Lambda concurrency limit (10) makes any reservation impossible"* (`cloud-data-server-program.ts:75-77, 598-604`). So it is not specific to project accounts. One consequence: an app whose manifest sets `reservedConcurrency` (`admin-manifest/src/schema.ts:166`, applied in `pulumi-program.ts:171-173`) fails to install on such an account, in a project account or not. **Run 2:** Routes per HTTP API is 300. The cloud-data-server uses 21, and each app adds its own. |
 
 ## Runtime (RCP)
 
 | # | Path | Verdict | Evidence |
 |---|------|---------|----------|
-| R1 | App sign-in: identity pool (enhanced flow, `GetId` + `GetCredentialsForIdentity`, unsigned, `admin-session.ts:272-281`) → STS web-identity assume of per-user / per-app roles | **Works (live). Not yet tested under an enforced RCP: P4** | **Live, run 1:** `GetId` + `GetCredentialsForIdentity` (unsigned) returned credentials for `assumed-role/<role>/CognitoIdentityCredentials`. The first attempt got `InvalidIdentityPoolConfigurationException`, which is IAM propagation of the just-created role; the retry 10 s later succeeded. Why it should also pass under the RCP: both calls are unsigned, and `aws:PrincipalARN` is absent from anonymous requests (condition-keys), so the RCP's `Null: aws:PrincipalARN = false` clause can't match. In the enhanced flow, Cognito does the STS assume itself, and AWS doesn't document what request context it carries. If it is a service principal, statement 2 still allows it, because the identity pool's `SourceOrgID` is the account's own org. This is the most important runtime row, so it gets a live probe anyway: *P3 / R1*. |
-| R1b | **(new)** The resulting web-identity session calling S3 | **Works (live); RCP: P4** | **Live, run 1:** the web-identity session read the probe object. Its principal is a role in the account, so `aws:PrincipalOrgID` = the resource's org. |
-| R2 | File upload/download via S3 presigned URL signed by an in-account role | **Works (live); RCP: P4** | **Live, run 1:** HTTP 200 for both a URL signed by the web-identity session and one signed by the caller's own credentials, each fetched anonymously with `curl`. A presigned request is a signed request by the signing role (`aws:PrincipalARN` present, `aws:PrincipalOrgID` = the org), so statement 1's org clause doesn't match. *P3 / R2* checks both a web-identity signer and the caller's own credentials, fetched anonymously with `curl`. |
+| R1 | App sign-in: identity pool (enhanced flow, `GetId` + `GetCredentialsForIdentity`, unsigned, `admin-session.ts:272-281`) → STS web-identity assume of per-user / per-app roles | **Works (live, with the RCP in force; see P4)** | **Live, run 1:** `GetId` + `GetCredentialsForIdentity` (unsigned) returned credentials for `assumed-role/<role>/CognitoIdentityCredentials`. The first attempt got `InvalidIdentityPoolConfigurationException`, which is IAM propagation of the just-created role; the retry 10 s later succeeded. Why it should also pass under the RCP: both calls are unsigned, and `aws:PrincipalARN` is absent from anonymous requests (condition-keys), so the RCP's `Null: aws:PrincipalARN = false` clause can't match. In the enhanced flow, Cognito does the STS assume itself, and AWS doesn't document what request context it carries. If it is a service principal, statement 2 still allows it, because the identity pool's `SourceOrgID` is the account's own org. This is the most important runtime row, so it gets a live probe anyway: *P3 / R1*. |
+| R1b | **(new)** The resulting web-identity session calling S3 | **Works (live, with the RCP in force; see P4)** | **Live, run 1:** the web-identity session read the probe object. Its principal is a role in the account, so `aws:PrincipalOrgID` = the resource's org. |
+| R2 | File upload/download via S3 presigned URL signed by an in-account role | **Works (live, with the RCP in force; see P4)** | **Live, run 1:** HTTP 200 for both a URL signed by the web-identity session and one signed by the caller's own credentials, each fetched anonymously with `curl`. A presigned request is a signed request by the signing role (`aws:PrincipalARN` present, `aws:PrincipalOrgID` = the org), so statement 1's org clause doesn't match. *P3 / R2* checks both a web-identity signer and the caller's own credentials, fetched anonymously with `curl`. |
 | R3 | CDN reads: `cloudfront.amazonaws.com` via OAC → files `shared/*` and app-assets buckets | **Works** | `PrincipalIsAWSService` = true, so statement 1 doesn't match. Statement 2: `aws:SourceOrgID` is *"included … on behalf of a resource owned by an account which is a member of an organization"* (condition-keys). The distribution is in the account, so it equals `aws:ResourceOrgID`. |
 | R4 | Shared-file links: CloudFront signed URL → CloudFront → S3 | **Works** | `cloudfront` is not in the RCP's action list. The S3 leg is R3. |
 | R5 | Upload events: `s3.amazonaws.com` → Lambda; inventory → files bucket | **Works** | `lambda` is not in the RCP action list. The inventory write is a service principal for this bucket in this account, which is the same reasoning as R3. |
@@ -170,9 +170,43 @@ R2 count as "works today", with their RCP verdicts resting on the policy-text re
 P4 shows the RCP is not enforced, those verdicts still hold if AWS turns it on later, because none
 of Starkeep's callers are outside the org.
 
-### Run 2
+### Run 2: 2026-12-06 01:48Z, `us-east-2`, same caller; plus a manual P4 follow-up at 01:49Z
 
-_Pending: CUR re-check, `list-roots`, HTTP API route quota, P4._
+| Result | Row |
+|---|---|
+| CUR `PutReportDefinition`: **blocked by SCP** (explicit deny) | D12 |
+| Data Exports `CreateExport`: **blocked by SCP** (explicit deny) | D12 |
+| Cost Explorer `GetCostAndUsage`: **works** | D12 |
+| `ListRoots`: `AccessDeniedException` (a member account can't read the root's policy types) | P0 |
+| Routes per HTTP API 300; other quotas as run 1 | D13 |
+| R1, R1b, R2: same as run 1 (**works**) | R1, R1b, R2 |
+| **P4: an outside account was denied** (403) on an object whose bucket policy grants it `s3:GetObject`. The project account's own session read the same object. | RCP |
+| Cleanup: all deleted; leftovers check empty. The manual P4 bucket was also deleted. | n/a |
+
+Run 1 named SCP `p-29y9ra3h` in the Data Exports deny, and run 2 named `p-7lpbyy10` in both
+denies. That fits the policy text: in `us-east-1` these actions are denied by two policies (the
+region policy's `UsEast1Partitional` and the Free Tier allow-list), and the error names one of them.
+
+**P4: is the RCP in force?** The script's `aws s3 cp` sent HeadObject first, and a HEAD error has
+no body. So the follow-up repeated the read by hand with `s3api get-object`, as the outside
+account's root user. The response was `<Code>AccessDenied</Code><Message>Access Denied</Message>`,
+with no policy named; S3 gives a caller from another account no reason. What could deny an outside
+principal that a bucket policy explicitly allows?
+
+- *Project-account SCPs:* no. SCPs restrict the project account's own principals, not callers
+  from other accounts.
+- *Block Public Access:* no. A grant to one named account isn't "public".
+- *Encryption:* no. The object uses default SSE-S3, so there are no KMS key-policy grants to miss.
+- *The outside account's own SCPs:* not ruled out yet. The outside account is in its own org
+  (`describe-organization` succeeded for it). If it is a member account there and that org has an
+  SCP limiting S3, the deny could come from the caller's side.
+- *The project's RCP* `DenyAnyoneOutsideMyOrgAndAWS`: the request matches all three of its
+  conditions (not a service, a signed principal, a different org).
+
+So the RCP is **in force, inferred**, with one residual: confirm the outside account is its org's
+management account, or that its org has no SCP touching S3. Either way, the verdicts don't depend
+on this. Starkeep's paths work today (live), and they would work under the RCP (policy text),
+because none of Starkeep's callers are outside the org.
 
 ## Option B: code changes (each a sub-issue of STA-125)
 

@@ -188,7 +188,8 @@ if [ -n "${OUTSIDE_PROFILE:-}" ]; then
       \"Principal\":{\"AWS\":\"arn:aws:iam::${OUTSIDE_ACCOUNT}:root\"},
       \"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::$BUCKET/probe.txt\"}]}"
     sleep 5
-    if aws s3 cp "s3://$BUCKET/probe.txt" - --profile "$OUTSIDE_PROFILE" --region "$REGION" 2>/tmp/p4.err; then
+    # get-object, not `s3 cp`: cp sends HeadObject first, and a HEAD error has no body to name a policy.
+    if aws s3api get-object --bucket "$BUCKET" --key probe.txt /dev/stdout --profile "$OUTSIDE_PROFILE" --region "$REGION" 2>/tmp/p4.err; then
       result P4-rcp-control "NOT ENFORCED (outside account read the object)"
     else
       cat /tmp/p4.err
