@@ -1,8 +1,10 @@
 # STA-147 findings: which Starkeep services and access paths a project account blocks
 
 Read 2026-12-06. Code at `STA-147` / `26305632`.
-Status: **verdicts from AWS's documentation are complete. Four rows wait on the live probe**
-(`sta147-probe.sh` in this directory, run in an `aws signup` project account).
+Status: **first live probe run 2026-12-06 01:41Z** (project account, `us-east-2`). Everything it
+tested passed or behaved as the docs predict. Two things wait on a second run of
+`sta147-probe.sh` (in this directory): the CUR deny (run 1 hit an input-validation error in the
+probe itself), and P4, which checks whether the RCP is in force at all.
 
 ## Bottom line
 
@@ -93,16 +95,16 @@ cross-account access. Every role trust policy names a principal in the same acco
 | D9 | EventBridge rule + Lambda target | **Works** | `events:*` is in both lists. Only `events:CreateEventBus` appears in a spend-limit SCP, and Starkeep uses the default bus. |
 | D10 | CloudFront distribution, functions, cache policies, OAC, public key, key group | **Works** | `cloudfront:*` is in both lists and in `UsEast1Partitional`. supported: *"Amazon CloudFront — Lambda@Edge is not supported"* (Starkeep doesn't use it). regions: *"If you use CloudFront, certain features that would create resources outside of your selected Region aren't available. This includes using AWS WAF with CloudFront."* Starkeep uses no WAF. |
 | D11 | ACM certificate (us-east-1), Route 53 records | **Works** | `acm:*` and `route53:*` are in both lists and in `UsEast1Partitional`. `DenyExportableCertificateRequests` fires only on `acm:AllowExport = true`, which Starkeep doesn't set. |
-| D12 | Cost report | **Blocked, with a workaround** | `cur:PutReportDefinition`: `cur:*` is absent from the Free and Paid `NotAction` lists, and from the project `UsEast1Partitional` list. It appears only in the post-advanced-features policy. `bcm-data-exports:CreateExport`: also absent from every project list, so it's **blocked too**. `ce:GetCostAndUsage`: `ce:*` is in both lists and in `UsEast1Partitional`, so it **works**. **Workaround:** replace CUR (report definition + billing bucket + bucket reader) with Cost Explorer `GetCostAndUsage` grouped by `SERVICE`. *Live re-verification of the CUR deny: probe P1.* |
-| D13 | Per-app installs: 2 IAM roles + Lambdas + routes per app; quotas | **Needs a live test** | No AWS page in the sources mentions different quotas for project accounts. *Probe P2* records Lambda concurrency, IAM roles and policies, CloudFront distributions, HTTP API routes, and the DSQL quotas. |
+| D12 | Cost report | **Blocked, with a workaround** | `cur:PutReportDefinition`: `cur:*` is absent from the Free and Paid `NotAction` lists, and from the project `UsEast1Partitional` list. It appears only in the post-advanced-features policy. `bcm-data-exports:CreateExport`: also absent from every project list, so it's **blocked too**. `ce:GetCostAndUsage`: `ce:*` is in both lists and in `UsEast1Partitional`, so it **works**. **Workaround:** replace CUR (report definition + billing bucket + bucket reader) with Cost Explorer `GetCostAndUsage` grouped by `SERVICE`. **Live, run 1:** `CreateExport` → `AccessDeniedException … with an explicit deny in a service control policy` ✔. `GetCostAndUsage` grouped by SERVICE → success ✔. The `PutReportDefinition` call failed input validation (the probe's `S3Prefix` was too short), so it says nothing about the SCP. _Pending run 2._ |
+| D13 | Per-app installs: 2 IAM roles + Lambdas + routes per app; quotas | **Works, with the usual new-account Lambda limit** | **Live, run 1:** IAM roles 1000, customer managed policies 1500, CloudFront distributions 500, DSQL single-Region clusters 20 and connections per cluster 10000. **Lambda concurrent executions 10** (`UnreservedConcurrentExecutions` 10). That is the same default any new AWS account gets, and Starkeep already lives with it: the broker's `reservedConcurrentExecutions` is commented out because *"a default AWS account's total Lambda concurrency limit (10) makes any reservation impossible"* (`cloud-data-server-program.ts:75-77, 598-604`). So it is not specific to project accounts. One consequence: an app whose manifest sets `reservedConcurrency` (`admin-manifest/src/schema.ts:166`, applied in `pulumi-program.ts:171-173`) fails to install on such an account, in a project account or not. The HTTP API route quota wasn't read (run 1 used the wrong quota code); run 2 lists it. |
 
 ## Runtime (RCP)
 
 | # | Path | Verdict | Evidence |
 |---|------|---------|----------|
-| R1 | App sign-in: identity pool (enhanced flow, `GetId` + `GetCredentialsForIdentity`, unsigned, `admin-session.ts:272-281`) → STS web-identity assume of per-user / per-app roles | **Needs a live test. Expected to work.** | Both calls are unsigned, and `aws:PrincipalARN` is absent from anonymous requests (condition-keys), so the RCP's `Null: aws:PrincipalARN = false` clause can't match. In the enhanced flow, Cognito does the STS assume itself, and AWS doesn't document what request context it carries. If it is a service principal, statement 2 still allows it, because the identity pool's `SourceOrgID` is the account's own org. This is the most important runtime row, so it gets a live probe anyway: *P3 / R1*. |
-| R1b | **(new)** The resulting web-identity session calling S3 | **Expected to work; live test** | The session's principal is a role in the account, so `aws:PrincipalOrgID` = the resource's org. *P3 / R1b*. |
-| R2 | File upload/download via S3 presigned URL signed by an in-account role | **Expected to work; live test** | A presigned request is a signed request by the signing role (`aws:PrincipalARN` present, `aws:PrincipalOrgID` = the org), so statement 1's org clause doesn't match. *P3 / R2* checks both a web-identity signer and the caller's own credentials, fetched anonymously with `curl`. |
+| R1 | App sign-in: identity pool (enhanced flow, `GetId` + `GetCredentialsForIdentity`, unsigned, `admin-session.ts:272-281`) → STS web-identity assume of per-user / per-app roles | **Works (live). Not yet tested under an enforced RCP: P4** | **Live, run 1:** `GetId` + `GetCredentialsForIdentity` (unsigned) returned credentials for `assumed-role/<role>/CognitoIdentityCredentials`. The first attempt got `InvalidIdentityPoolConfigurationException`, which is IAM propagation of the just-created role; the retry 10 s later succeeded. Why it should also pass under the RCP: both calls are unsigned, and `aws:PrincipalARN` is absent from anonymous requests (condition-keys), so the RCP's `Null: aws:PrincipalARN = false` clause can't match. In the enhanced flow, Cognito does the STS assume itself, and AWS doesn't document what request context it carries. If it is a service principal, statement 2 still allows it, because the identity pool's `SourceOrgID` is the account's own org. This is the most important runtime row, so it gets a live probe anyway: *P3 / R1*. |
+| R1b | **(new)** The resulting web-identity session calling S3 | **Works (live); RCP: P4** | **Live, run 1:** the web-identity session read the probe object. Its principal is a role in the account, so `aws:PrincipalOrgID` = the resource's org. |
+| R2 | File upload/download via S3 presigned URL signed by an in-account role | **Works (live); RCP: P4** | **Live, run 1:** HTTP 200 for both a URL signed by the web-identity session and one signed by the caller's own credentials, each fetched anonymously with `curl`. A presigned request is a signed request by the signing role (`aws:PrincipalARN` present, `aws:PrincipalOrgID` = the org), so statement 1's org clause doesn't match. *P3 / R2* checks both a web-identity signer and the caller's own credentials, fetched anonymously with `curl`. |
 | R3 | CDN reads: `cloudfront.amazonaws.com` via OAC → files `shared/*` and app-assets buckets | **Works** | `PrincipalIsAWSService` = true, so statement 1 doesn't match. Statement 2: `aws:SourceOrgID` is *"included … on behalf of a resource owned by an account which is a member of an organization"* (condition-keys). The distribution is in the account, so it equals `aws:ResourceOrgID`. |
 | R4 | Shared-file links: CloudFront signed URL → CloudFront → S3 | **Works** | `cloudfront` is not in the RCP's action list. The S3 leg is R3. |
 | R5 | Upload events: `s3.amazonaws.com` → Lambda; inventory → files bucket | **Works** | `lambda` is not in the RCP action list. The inventory write is a service principal for this bucket in this account, which is the same reasoning as R3. |
@@ -140,12 +142,37 @@ preserved."* STA-125 should say this in the setup flow. It doesn't need a code c
 |---|---|---|
 | P1 | D12 | `cur put-report-definition` and `bcm-data-exports create-export` against a bucket name that doesn't exist (creates nothing; expects "explicit deny in a service control policy"). Then `ce get-cost-and-usage` grouped by SERVICE (expects success; Cost Explorer bills each API request). |
 | P2 | D13 | Reads the quotas listed above. |
+| P0 | RCP status | `describe-organization` and `list-roots`. |
 | P3 | R1, R1b, R2 | Creates a bucket + object, a user pool + client + user, an identity pool, and a web-identity role. It signs in, runs `GetId`/`GetCredentialsForIdentity` unsigned, reads S3 with the resulting session, and fetches presigned URLs anonymously with `curl`. |
+| P4 | RCP control | With `OUTSIDE_PROFILE` set to an account outside this org, grants that account `s3:GetObject` on the probe object in the bucket policy, and has it read the object. A 403 naming a resource control policy means the RCP is enforced. A 200 means it isn't. |
 
-Run: `REGION=<project region> ./sta147-probe.sh 2>&1 | tee sta147-probe.log`, then
+Run: `REGION=<project region> OUTSIDE_PROFILE=<profile> ./sta147-probe.sh 2>&1 | tee sta147-probe.log`, then
 `grep '^RESULT' sta147-probe.log`.
 
-Results: _pending_.
+### Run 1: 2026-12-06 01:41Z, `us-east-2`, caller `AccountFullAccessRole`
+
+| Result | Row |
+|---|---|
+| CUR `PutReportDefinition`: **inconclusive** (`ValidationException` on `S3Prefix 'r'`, a probe bug, fixed) | D12 |
+| Data Exports `CreateExport`: **blocked by SCP** (explicit deny, `service_control_policy/p-29y9ra3h`) | D12 |
+| Cost Explorer `GetCostAndUsage`: **works** | D12 |
+| Quotas: Lambda concurrency 10; IAM roles 1000; policies 1500; CloudFront 500; DSQL clusters 20 | D13 |
+| Identity pool credentials: **works** | R1 |
+| Web-identity session S3 read: **works** | R1b |
+| Presigned GET (web-identity signer, and caller signer): **HTTP 200** | R2 |
+| Cleanup: identity pool, user pool, role and bucket deleted; leftovers check empty | n/a |
+
+**Is the RCP in force?** Unknown. `describe-organization` lists only `SERVICE_CONTROL_POLICY` in
+`AvailablePolicyTypes`, but AWS's API reference says of that field: *"Do not use. This field is
+deprecated and doesn't provide complete information about the policies in your organization"*
+(API_Organization, read 2026-12-06), and points to `ListRoots` instead. Until P4 runs, R1, R1b and
+R2 count as "works today", with their RCP verdicts resting on the policy-text reasoning above. If
+P4 shows the RCP is not enforced, those verdicts still hold if AWS turns it on later, because none
+of Starkeep's callers are outside the org.
+
+### Run 2
+
+_Pending: CUR re-check, `list-roots`, HTTP API route quota, P4._
 
 ## Option B: code changes (each a sub-issue of STA-125)
 
@@ -162,8 +189,10 @@ Results: _pending_.
    `BlockAccountManagementAPIs`), so STA-125's interactive setup should ask for it, pointing at
    AWS Settings → Project → Additional Info, or detect it from a regional call that only succeeds
    there.
-3. **Only if P2 finds a quota too low** (for example Lambda concurrency), add a check, or a quota
-   request step, to the install. _Pending P2._
+3. **No quota change specific to project accounts.** Lambda concurrency 10 is the same default as
+   any new account, and Starkeep already avoids reserved concurrency because of it. If STA-125
+   wants apps that declare `reservedConcurrency` to install on a fresh account, that is a separate
+   issue for every account type, not this one.
 
 Not a change now: the Deep Archive transition (D5) is disabled. Re-check plan availability when
 re-enabling it.

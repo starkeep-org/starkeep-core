@@ -8,12 +8,17 @@
 #   P3  R1   Cognito identity pool (enhanced flow) -> STS AssumeRoleWithWebIdentity under the RCP
 #       R1b  the web-identity session reading S3 (s3:* is in the RCP)
 #       R2   S3 presigned URL GET from an anonymous client (curl)
+#   P4  RCP  control test: does the RCP actually apply? An account OUTSIDE the org reads the
+#            probe bucket through a bucket policy that grants it. Expect 403 if the RCP is
+#            enforced, 200 if not. Needs OUTSIDE_PROFILE (a CLI profile for any AWS account that
+#            is not in this project's organization); skipped otherwise.
 #
 # Every resource is named sta147-<random> and deleted on exit (trap), including on failure.
 # P1 creates nothing: it points at a bucket name that does not exist, so an SCP deny is the
 # only way the call can fail with AccessDenied before bucket validation.
 #
-# Usage:  REGION=<the project's region, e.g. us-east-2> ./sta147-probe.sh 2>&1 | tee sta147-probe.log
+# Usage:  REGION=<the project's region, e.g. us-east-2> [OUTSIDE_PROFILE=<profile>] \
+#           ./sta147-probe.sh 2>&1 | tee sta147-probe.log
 # Needs:  aws CLI v2, jq, curl; credentials for the project account (e.g. `aws login`).
 set -uo pipefail
 
@@ -54,14 +59,19 @@ say "P0 context"
 echo "prefix=$PFX account=$ACCOUNT region=$REGION"
 aws sts get-caller-identity
 aws organizations describe-organization 2>&1 | head -20
+# describe-organization's AvailablePolicyTypes is deprecated ("doesn't provide complete
+# information"); AWS points to ListRoots, which may be management-account only. Record either way.
+aws organizations list-roots --query 'Roots[].PolicyTypes' --output json 2>&1 | head -20
 
 # ---------------------------------------------------------------- P1 cost data (D12)
 say "P1a cur:PutReportDefinition (expect explicit deny in an SCP)"
 aws cur put-report-definition --region us-east-1 --report-definition "{
   \"ReportName\":\"${PFX}-cur\",\"TimeUnit\":\"DAILY\",\"Format\":\"textORcsv\",\"Compression\":\"GZIP\",
-  \"AdditionalSchemaElements\":[],\"S3Bucket\":\"${PFX}-does-not-exist\",\"S3Prefix\":\"r\",\"S3Region\":\"$REGION\",
+  \"AdditionalSchemaElements\":[],\"S3Bucket\":\"${PFX}-does-not-exist\",\"S3Prefix\":\"reports\",\"S3Region\":\"$REGION\",
   \"RefreshClosedReports\":true,\"ReportVersioning\":\"OVERWRITE_REPORT\"}" 2>&1 | tee /tmp/p1a.txt
-grep -q "service control policy" /tmp/p1a.txt && result D12-cur "BLOCKED (SCP)" || result D12-cur "see output"
+if grep -q "service control policy" /tmp/p1a.txt; then result D12-cur "BLOCKED (SCP)"
+elif grep -q "ValidationException" /tmp/p1a.txt; then result D12-cur "INCONCLUSIVE (input validation ran first)"
+else result D12-cur "see output"; fi
 aws cur delete-report-definition --region us-east-1 --report-name "${PFX}-cur" >/dev/null 2>&1 || true
 
 say "P1b bcm-data-exports:CreateExport (expect explicit deny in an SCP)"
@@ -90,7 +100,10 @@ q "$REGION" lambda L-B99A9384          # Concurrent executions
 q us-east-1 iam L-FE177D64             # Roles per account
 q us-east-1 iam L-E95E4862             # Customer managed policies per account
 q us-east-1 cloudfront L-24B04930      # Distributions per account
-q "$REGION" apigateway L-8A5B8E43      # Routes per API (HTTP APIs)
+aws service-quotas list-aws-default-service-quotas --region "$REGION" --service-code apigateway \
+  --query "Quotas[?contains(QuotaName,'Route') || contains(QuotaName,'route')].[QuotaName,Value]" --output text 2>&1
+aws service-quotas list-service-quotas --region "$REGION" --service-code apigateway \
+  --query "Quotas[?contains(QuotaName,'Route') || contains(QuotaName,'route')].[QuotaName,Value]" --output text 2>&1
 aws service-quotas list-service-quotas --region "$REGION" --service-code dsql --query 'Quotas[].[QuotaName,Value]' --output text 2>&1 | head
 aws lambda get-account-settings --query 'AccountLimit' --output json
 
@@ -159,5 +172,32 @@ say "R2 presigned URL signed by the caller's own credentials, fetched anonymousl
 URL=$(aws s3 presign "s3://$BUCKET/probe.txt" --expires-in 300)
 CODE=$(curl -s -o /tmp/r2b.body -w '%{http_code}' "$URL"); cat /tmp/r2b.body; echo
 [ "$CODE" = 200 ] && result R2-presigned-caller "WORKS (HTTP 200)" || result R2-presigned-caller "BLOCKED (HTTP $CODE)"
+
+# ---------------------------------------------------------------- P4 RCP control test
+if [ -n "${OUTSIDE_PROFILE:-}" ]; then
+  say "P4 RCP control: an account outside the org reads the probe bucket via a bucket policy grant"
+  OUTSIDE_ACCOUNT=$(aws sts get-caller-identity --profile "$OUTSIDE_PROFILE" --query Account --output text)
+  OUTSIDE_ORG=$(aws organizations describe-organization --profile "$OUTSIDE_PROFILE" --query Organization.Id --output text 2>/dev/null || echo none)
+  THIS_ORG=$(aws organizations describe-organization --query Organization.Id --output text)
+  echo "outside account=$OUTSIDE_ACCOUNT outside org=$OUTSIDE_ORG this org=$THIS_ORG"
+  if [ "$OUTSIDE_ACCOUNT" = "$ACCOUNT" ] || [ "$OUTSIDE_ORG" = "$THIS_ORG" ]; then
+    result P4-rcp-control "SKIPPED (OUTSIDE_PROFILE is not outside this org)"
+  else
+    aws s3api put-bucket-policy --bucket "$BUCKET" --policy "{
+      \"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Sta147OutsideRead\",\"Effect\":\"Allow\",
+      \"Principal\":{\"AWS\":\"arn:aws:iam::${OUTSIDE_ACCOUNT}:root\"},
+      \"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::$BUCKET/probe.txt\"}]}"
+    sleep 5
+    if aws s3 cp "s3://$BUCKET/probe.txt" - --profile "$OUTSIDE_PROFILE" --region "$REGION" 2>/tmp/p4.err; then
+      result P4-rcp-control "NOT ENFORCED (outside account read the object)"
+    else
+      cat /tmp/p4.err
+      if grep -q "resource control policy" /tmp/p4.err; then result P4-rcp-control "ENFORCED (denied by RCP)"
+      else result P4-rcp-control "DENIED (403; message doesn't name the RCP - see output)"; fi
+    fi
+  fi
+else
+  say "P4 skipped: set OUTSIDE_PROFILE to a CLI profile for an account outside this org"
+fi
 
 say "done: grep '^RESULT' sta147-probe.log for the verdict lines"
