@@ -3,8 +3,8 @@
 Read 2026-12-06. Code at `STA-147` / `26305632`.
 Status: **every row has a verdict.** Live probes ran 2026-12-06 at 01:41Z and 01:48Z in a
 project account (`us-east-2`), using `sta147-probe.sh` in this directory. All the live results match
-what the policy text predicts. One caveat is left on P4: S3 doesn't say *which* policy denied the
-outside account, so "the RCP is in force" is inferred from ruling out the other causes (see Run 2).
+what the policy text predicts. S3 doesn't say *which* policy denied P4's outside account, so "the RCP is in force"
+rests on ruling out every other cause; each was checked directly (see Run 2).
 
 ## Bottom line
 
@@ -36,6 +36,8 @@ changes nothing for Starkeep's code.
 | rcps | organizations/latest/userguide/orgs_manage_policies_rcps |
 | condition-keys | IAM/latest/UserGuide/reference_policies_condition-keys |
 | dsql-endpoints | general/latest/gr/dsql |
+| scps | organizations/latest/userguide/orgs_manage_policies_scps |
+| api-organization | organizations/latest/APIReference/API_Organization |
 
 **scps-rcps** is the one that settles the question. It is not in the issue's "Where to start"
 list. It gives the full JSON of every policy, and states that each *"cannot be changed"* /
@@ -197,15 +199,16 @@ principal that a bucket policy explicitly allows?
   from other accounts.
 - *Block Public Access:* no. A grant to one named account isn't "public".
 - *Encryption:* no. The object uses default SSE-S3, so there are no KMS key-policy grants to miss.
-- *The outside account's own SCPs:* not ruled out yet. The outside account is in its own org
-  (`describe-organization` succeeded for it). If it is a member account there and that org has an
-  SCP limiting S3, the deny could come from the caller's side.
+- *The outside account's own SCPs:* no. The outside account is the **management account** of a
+  different, unrelated organization (its `describe-organization` `MasterAccountId` equals its own
+  `sts get-caller-identity` account; checked 2026-12-06). The caller was its root user. *"SCPs
+  don't affect users or roles in the management account"* (scps), so nothing on the caller's side could
+  deny the request.
 - *The project's RCP* `DenyAnyoneOutsideMyOrgAndAWS`: the request matches all three of its
   conditions (not a service, a signed principal, a different org).
 
-So the RCP is **in force, inferred**, with one residual: confirm the outside account is its org's
-management account, or that its org has no SCP touching S3. Either way, the verdicts don't depend
-on this. Starkeep's paths work today (live), and they would work under the RCP (policy text),
+So the RCP is **in force**. This is still an elimination argument, not a denial that names the
+RCP, but now every other cause has been checked directly. The verdicts don't depend on it anyway. Starkeep's paths work today (live), and they would work under the RCP (policy text),
 because none of Starkeep's callers are outside the org.
 
 ## Option B: code changes (each a sub-issue of STA-125)
