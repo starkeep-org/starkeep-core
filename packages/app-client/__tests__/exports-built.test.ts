@@ -46,3 +46,13 @@ describe.skipIf(!existsSync(resolve(PKG_DIR, "dist")))("the built web subpath", 
     expect(typeof cjs["writeShellWorker"]).toBe("function");
   });
 });
+
+describe.skipIf(!existsSync(resolve(PKG_DIR, "dist")))("the built browser subpath", () => {
+  it("exports registerShellWorker", async () => {
+    const page = (await import(resolve(PKG_DIR, "dist/browser/index.js"))) as Record<
+      string,
+      unknown
+    >;
+    expect(typeof page["registerShellWorker"]).toBe("function");
+  });
+});

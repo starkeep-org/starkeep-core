@@ -1,0 +1,76 @@
+/**
+ * `registerShellWorker` (STA-95): a worker only where the browser keeps the
+ * copy (SYNC-072), against stubbed browser objects.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { registerShellWorker } from "../src/browser/index.js";
+
+function stubBrowser(opts: { storage: boolean; existingScope?: string; registerFails?: boolean }) {
+  const registration = {
+    scope: "https://cloud.test/apps/notes/",
+    unregister: vi.fn(async () => true),
+  };
+  const existing = opts.existingScope
+    ? { scope: opts.existingScope, unregister: vi.fn(async () => true) }
+    : undefined;
+  const serviceWorker = {
+    register: vi.fn(async () => {
+      if (opts.registerFails) throw new TypeError("script 404");
+      return registration;
+    }),
+    getRegistration: vi.fn(async () => existing),
+  };
+  vi.stubGlobal("navigator", {
+    serviceWorker,
+    storage: {
+      getDirectory: opts.storage
+        ? async () => ({})
+        : async () => {
+            throw new DOMException("refused", "SecurityError");
+          },
+    },
+  });
+  return { serviceWorker, registration, existing };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("registerShellWorker", () => {
+  it("registers the app's worker for its mount when the browser offers storage", async () => {
+    const { serviceWorker, registration } = stubBrowser({ storage: true });
+    await expect(registerShellWorker({ basePath: "/apps/notes/" })).resolves.toBe(registration);
+    expect(serviceWorker.register).toHaveBeenCalledWith("/apps/notes/shell-worker.js", {
+      scope: "/apps/notes/",
+    });
+  });
+
+  it("registers at the origin's root for an app on its own address", async () => {
+    const { serviceWorker } = stubBrowser({ storage: true });
+    await registerShellWorker({ basePath: "" });
+    expect(serviceWorker.register).toHaveBeenCalledWith("/shell-worker.js", { scope: "/" });
+  });
+
+  it("registers nothing and removes the app's worker when the browser refuses storage (SYNC-072)", async () => {
+    const { serviceWorker, existing } = stubBrowser({
+      storage: false,
+      existingScope: "https://cloud.test/apps/notes/",
+    });
+    await expect(registerShellWorker({ basePath: "/apps/notes" })).resolves.toBeNull();
+    expect(serviceWorker.register).not.toHaveBeenCalled();
+    expect(serviceWorker.getRegistration).toHaveBeenCalledWith("/apps/notes/");
+    expect(existing!.unregister).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a worker of an enclosing scope alone", async () => {
+    const { existing } = stubBrowser({ storage: false, existingScope: "https://cloud.test/" });
+    await registerShellWorker({ basePath: "/apps/notes" });
+    expect(existing!.unregister).not.toHaveBeenCalled();
+  });
+
+  it("resolves quietly when the registration fails or the browser has no service workers", async () => {
+    stubBrowser({ storage: true, registerFails: true });
+    await expect(registerShellWorker({ basePath: "/apps/notes" })).resolves.toBeNull();
+    vi.stubGlobal("navigator", { storage: { getDirectory: async () => ({}) } });
+    await expect(registerShellWorker({ basePath: "/apps/notes" })).resolves.toBeNull();
+  });
+});
