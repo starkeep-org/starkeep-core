@@ -7,13 +7,48 @@ export interface ServiceCost {
   amount: number;
 }
 
+/**
+ * Starkeep's own services under a short label, by the name each source gives
+ * them: the report's product codes and Cost Explorer's display names. Every
+ * other service keeps its source's own name.
+ */
 const SERVICE_LABELS: Record<string, string> = {
   AWSLambda: "Lambda",
+  "AWS Lambda": "Lambda",
   AmazonS3: "S3",
+  "Amazon Simple Storage Service": "S3",
+  AuroraDSQL: "Aurora DSQL",
   AmazonAuroraDSQL: "Aurora DSQL",
+  "Aurora DSQL": "Aurora DSQL",
 };
 
-const KNOWN_SERVICES = new Set(Object.keys(SERVICE_LABELS));
+/** Starkeep's own services, which the table always lists, at $0.00 too. */
+const STARKEEP_SERVICES = ["Lambda", "S3", "Aurora DSQL"];
+
+/**
+ * The table's rows from a source's cost by service name, for both sources:
+ * Starkeep's services under their short labels and always listed, every
+ * other service under its source's name and only when its cost shows as more
+ * than $0.00, from the largest cost down.
+ */
+export function labelServiceCosts(raw: Record<string, number>): ServiceCost[] {
+  const byLabel = new Map<string, number>(STARKEEP_SERVICES.map((s) => [s, 0]));
+  for (const [name, amount] of Object.entries(raw)) {
+    const label = SERVICE_LABELS[name] ?? name;
+    byLabel.set(label, (byLabel.get(label) ?? 0) + amount);
+  }
+  const rank = (service: string) => {
+    const i = STARKEEP_SERVICES.indexOf(service);
+    return i === -1 ? STARKEEP_SERVICES.length : i;
+  };
+  return [...byLabel]
+    .map(([service, amount]) => ({ service, amount }))
+    .filter(
+      ({ service, amount }) =>
+        rank(service) < STARKEEP_SERVICES.length || Math.abs(amount) >= 0.005,
+    )
+    .sort((a, b) => b.amount - a.amount || rank(a.service) - rank(b.service));
+}
 
 const SKIP_LINE_ITEM_TYPES = new Set([
   "Tax",
@@ -204,16 +239,5 @@ export async function fetchMtdCostsByService(
     }
   }
 
-  const knownOrder = Object.keys(SERVICE_LABELS);
-  const known: ServiceCost[] = knownOrder
-    .map((code) => ({ service: SERVICE_LABELS[code]!, amount: rawByService[code] ?? 0 }))
-    .filter(({ amount }) => amount > 0);
-
-  const unknown: ServiceCost[] = Object.entries(rawByService)
-    .filter(([code]) => !KNOWN_SERVICES.has(code))
-    .filter(([, amount]) => amount > 0)
-    .map(([code, amount]) => ({ service: code, amount }))
-    .sort((a, b) => b.amount - a.amount);
-
-  return [...known, ...unknown];
+  return labelServiceCosts(rawByService);
 }
