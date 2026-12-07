@@ -1015,10 +1015,23 @@ fi
 
 # ── Step 7: CUR report ────────────────────────────────────────────────────────
 
+# An account whose organization policy denies the report read allows no
+# report, so there is nothing to delete: an `aws signup` project account's
+# deployment never had one (STA-148). Any other failure is recorded.
 step "Deleting CUR report: $CUR_REPORT"
-CUR_COUNT=$(aws_call cur describe-report-definitions --region us-east-1 \
-  --query "ReportDefinitions[?ReportName=='${CUR_REPORT}'] | length(@)" --output text) || true
-if [[ "$CUR_COUNT" == "1" ]]; then
+# aws_probe runs in this shell, not in a $(...) subshell, so AWS_ERROR stays set.
+CUR_RC=0 CUR_OUT=$(mktemp)
+aws_probe cur describe-report-definitions --region us-east-1 \
+  --query "ReportDefinitions[?ReportName=='${CUR_REPORT}'] | length(@)" --output text \
+  >"$CUR_OUT" || CUR_RC=$?
+CUR_COUNT=$(cat "$CUR_OUT")
+rm -f "$CUR_OUT"
+if [[ $CUR_RC -eq 2 ]] && [[ "$AWS_ERROR" == *AccessDenied* ]] &&
+  [[ "$AWS_ERROR" == *"service control policy"* || "$AWS_ERROR" == *"resource control policy"* ]]; then
+  echo "  The account allows no cost report, skipping."
+elif [[ $CUR_RC -eq 2 ]]; then
+  record_failure "aws cur describe-report-definitions: $AWS_ERROR"
+elif [[ "$CUR_COUNT" == "1" ]]; then
   try_delete "$CUR_REPORT" cur delete-report-definition --report-name "$CUR_REPORT" --region us-east-1
 else
   skip

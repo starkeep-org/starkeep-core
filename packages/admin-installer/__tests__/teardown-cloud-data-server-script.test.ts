@@ -271,6 +271,45 @@ describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () =
     expect(output).toContain("aws dsql list-clusters: An error occurred (AccessDeniedException)");
   });
 
+  it("skips the cost report without a failure where a control policy denies the report read (CLOUD-SETUP-119)", () => {
+    const account = mergeAccounts(live, target);
+    account.errors.push({
+      match: "cur describe-report-definitions",
+      error:
+        "An error occurred (AccessDeniedException) when calling the DescribeReportDefinitions " +
+        "operation: User: arn:aws:sts::123456789012:assumed-role/x/y is not authorized to perform: " +
+        "cur:DescribeReportDefinitions with an explicit deny in a service control policy",
+    });
+    const { status, output } = run(["--force"], account);
+    expect(status, output).toBe(0);
+    expect(output).toContain("The account allows no cost report, skipping.");
+    expect(output).toContain("Cloud-data-server teardown complete.");
+  });
+
+  it("still records any other failure of the cost report lookup", () => {
+    const account = mergeAccounts(live, target);
+    account.errors.push({
+      match: "cur describe-report-definitions",
+      error:
+        "An error occurred (AccessDeniedException) when calling the DescribeReportDefinitions " +
+        "operation: User: arn:aws:sts::123456789012:assumed-role/x/y is not authorized to perform: " +
+        "cur:DescribeReportDefinitions because no identity-based policy allows the action",
+    });
+    const { status, output } = run(["--force"], account);
+    expect(status, output).toBe(1);
+    expect(output).toContain("aws cur describe-report-definitions: An error occurred");
+  });
+
+  it("deletes a billing bucket that turning the report off kept, with its files (CLOUD-SETUP-119)", () => {
+    const account = mergeAccounts(live, target);
+    account.curReports = account.curReports.filter((n) => n !== "sktest-billing");
+    const result = run(["--force"], account);
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).toContain(`Deleted sktest-billing-123456789012-${REGION}.`);
+    expect(result.account.buckets).not.toContain(`sktest-billing-123456789012-${REGION}`);
+    expect(result.account.curReports).toEqual(["live-billing"]);
+  });
+
   it("treats resources that are already gone as deleted", () => {
     const { status, output } = run(["--force"], mergeAccounts(live));
     expect(status, output).toBe(0);
