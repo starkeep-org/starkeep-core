@@ -316,12 +316,6 @@ Scenarios: [ACCESS-244] in [users-and-access.md](users-and-access.md)
 
 Recommendation: Keep ACCESS-244's fifteen minutes, with a cloud-apps ID token that lasts fifteen minutes.
 
-### Q55. Should a member's offline changes made on an app's old address reach the cloud after the app moves to a new address?
-
-Scenarios: [APP-LIFE-293] in [app-lifecycle.md](app-lifecycle.md)
-
-Recommendation: Keep APP-LIFE-293; for 30 days after a move, the edge lets the old copy's sync exchange carry the member's session when the request carries a browser key.
-
 ### Q56. Should a redeploy succeed for an app that already answers on its own address after a new DNS record hides that address?
 
 Scenarios: none
@@ -363,3 +357,9 @@ Reversed (owner, 2026-12-05): an offline copy works wherever the app's page runs
 Scenarios: [ACCESS-246] in [users-and-access.md](users-and-access.md)
 
 Answer: Option 1 (owner, 2026-12-01). The cloudfront.net address forwards an own-address app; CLOUD-SETUP-104, CLOUD-SETUP-107 and CLOUD-SETUP-145 cover shared-address apps.
+
+### Q55. Should a member's offline changes made on an app's old address reach the cloud after the app moves to a new address?
+
+Scenarios: [APP-LIFE-293] in [app-lifecycle.md](app-lifecycle.md)
+
+Answer: Option 1 (owner, 2026-12-05). For 30 days after a move, the edge lets the old copy's sync exchange and key route carry the member's session, and the exchange must carry a browser key.
