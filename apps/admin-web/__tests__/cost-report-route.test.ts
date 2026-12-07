@@ -29,11 +29,12 @@ vi.mock("@starkeep/admin-installer/cost-report", async (original) => ({
 }));
 
 const code = vi.hoisted(() => ({
-  differs: false as boolean | Error,
+  differs: false as boolean | Error | "hangs",
 }));
 vi.mock("@starkeep/operator/deployment-state", async (original) => ({
   ...(await original<typeof import("@starkeep/operator/deployment-state")>()),
   updateChangesCloudCode: async () => {
+    if (code.differs === "hangs") return new Promise<boolean>(() => {});
     if (code.differs instanceof Error) throw code.differs;
     return code.differs;
   },
@@ -117,6 +118,22 @@ describe("POST /api/costs/report", () => {
     const res = await call();
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ on: false, codeDiffers: true });
+  });
+
+  // The comparison assumes Manager and reads SSM, whose clients have no
+  // request timeout, so the route bounds it as the cost reads are bounded.
+  it("says the code may differ when the comparison does not answer within 20 seconds", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      code.differs = "hangs";
+      const pending = call();
+      await vi.advanceTimersByTimeAsync(20_000);
+      const res = await pending;
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ on: false, codeDiffers: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("answers 401 without an admin sign-in, and checks nothing", async () => {
