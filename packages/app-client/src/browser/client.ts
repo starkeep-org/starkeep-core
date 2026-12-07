@@ -59,6 +59,7 @@
  * next person who has the network.
  */
 import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
+import { offlineApp, offlineManifest, type OfflineManifest } from "./manifest.js";
 import { rememberMember, rememberedMember, wipeCount, type SyncUpstream } from "./store.js";
 import type { OfflineAnswer, OfflineRequest } from "./handler.js";
 import type { SyncOutcome, WorkerCommand, WorkerEvent } from "./worker.js";
@@ -88,13 +89,16 @@ export type OfflineStatus =
   | "refused";
 
 export interface OpenOfflineDataOptions {
-  appId: string;
+  /**
+   * The app's manifest, as the page bundles it. The client refuses a manifest
+   * that does not set `infraRequirements.offline.replica` (APP-DEV-138), and
+   * reads the app's id and tables from it.
+   */
+  manifest: OfflineManifest;
   /** The app's mount, such as `/apps/dice`. */
   basePath: string;
   /** The data proxy's mount under the app, such as `api/local-data`. */
   proxyPath: string;
-  /** The app's tables, as its manifest's `appSpecificSyncable` declares them. */
-  declaration: AppSyncableDeclaration;
   /** The worker module, as `new URL("@starkeep/app-client/browser/worker", import.meta.url)`. */
   workerUrl: URL | string;
   /** Test seam: keep the copy in memory instead of the file system. */
@@ -340,6 +344,7 @@ async function signOutCopy(
 }
 
 export async function openOfflineData(options: OpenOfflineDataOptions): Promise<OfflineData> {
+  const { appId, declaration } = offlineApp(options.manifest);
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
   const proxyBase = `${options.basePath}/${options.proxyPath.replace(/^\/+|\/+$/g, "")}`;
   const online = (path: string, init?: RequestInit) =>
@@ -363,15 +368,15 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     sync: async () => "not-leader",
     async signOut(opts = {}) {
       if (status === "storage-unavailable") return { wiped: true, pending: 0 };
-      const remembered = await rememberedMember(options.appId).catch(() => null);
+      const remembered = await rememberedMember(appId).catch(() => null);
       if (!remembered || typeof navigator === "undefined" || !navigator.locks) {
         return { wiped: true, pending: 0 };
       }
       const result = await signOutCopy(
         {
-          appId: options.appId,
+          appId,
           userId: remembered.userId,
-          declaration: options.declaration,
+          declaration,
           upstream: remembered.upstream,
           workerUrl: options.workerUrl,
           ...(options.memory ? { memory: true } : {}),
@@ -394,7 +399,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
 
   const probe = await probeSession(options.basePath, fetchImpl);
   if (probe.kind === "signed-out") {
-    if (await rememberedMember(options.appId).catch(() => null)) status = "signed-out";
+    if (await rememberedMember(appId).catch(() => null)) status = "signed-out";
     return onlineOnly;
   }
   if (typeof navigator === "undefined" || !navigator.locks) return onlineOnly;
@@ -405,23 +410,23 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   if (probe.kind === "member") {
     ({ userId, access } = probe);
     upstream = { origin: location.origin, sessionBase: `${options.basePath}/api/session` };
-    await rememberMember(options.appId, {
+    await rememberMember(appId, {
       userId,
-      declaration: options.declaration,
+      manifest: offlineManifest(options.manifest),
       basePath: options.basePath,
       proxyPath: options.proxyPath,
       workerUrl: new URL(options.workerUrl, location.href).href,
       upstream,
     }).catch(() => {});
   } else {
-    const remembered = await rememberedMember(options.appId).catch(() => null);
+    const remembered = await rememberedMember(appId).catch(() => null);
     if (!remembered) return onlineOnly;
     ({ userId, upstream } = remembered);
   }
   let accessAskedAt = Date.now();
-  const wipesAtOpen = await wipeCount(options.appId, userId).catch(() => 0);
+  const wipesAtOpen = await wipeCount(appId, userId).catch(() => 0);
 
-  const name = lockName(options.appId, userId);
+  const name = lockName(appId, userId);
   const channel = new BroadcastChannel(name);
   let worker: Worker | null = null;
   let leader = false;
@@ -529,9 +534,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     });
     worker.postMessage({
       type: "open",
-      appId: options.appId,
+      appId,
       userId,
-      declaration: options.declaration,
+      declaration,
       access,
       upstream,
       ...(options.memory ? { memory: true } : {}),
@@ -676,7 +681,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     if (closed || wiped) return;
     // A sign-out since this tab opened deleted the copy; the next page load
     // opens it again.
-    const wipes = await wipeCount(options.appId, userId).catch(() => wipesAtOpen);
+    const wipes = await wipeCount(appId, userId).catch(() => wipesAtOpen);
     if (wipes > wipesAtOpen) {
       wiped = true;
       setStatus("online-only");
@@ -723,9 +728,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       if (wiped || status === "storage-unavailable") return { wiped: true, pending: 0 };
       const result = await signOutCopy(
         {
-          appId: options.appId,
+          appId,
           userId,
-          declaration: options.declaration,
+          declaration,
           upstream,
           workerUrl: options.workerUrl,
           ...(options.memory ? { memory: true } : {}),

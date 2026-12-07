@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openOfflineData, type OfflineData } from "../../src/browser/client.js";
 import { rememberedMember, withStore } from "../../src/browser/store.js";
-import { DICE_DECLARATION, DICE_INSTALLED_ACCESS } from "./fixture.js";
+import { DICE_INSTALLED_ACCESS, DICE_MANIFEST } from "./fixture.js";
 
 const workerUrl = new URL("../../src/browser/worker.ts", import.meta.url);
 const open: OfflineData[] = [];
@@ -51,10 +51,9 @@ async function client(
   } = {},
 ): Promise<OfflineData> {
   const c = await openOfflineData({
-    appId: "dice",
+    manifest: DICE_MANIFEST,
     basePath: "/apps/dice",
     proxyPath: "api/local-data",
-    declaration: DICE_DECLARATION as never,
     workerUrl,
     ...over,
   });
@@ -784,6 +783,7 @@ describe("the offline copy", () => {
     await until(() => second.status === "offline-ready");
     expect(await rememberedMember("dice")).toMatchObject({
       userId: "user-2",
+      manifest: { id: "dice", name: "Dice", infraRequirements: { offline: { replica: true } } },
       basePath: "/apps/dice",
       proxyPath: "api/local-data",
       workerUrl: workerUrl.href,
@@ -793,6 +793,29 @@ describe("the offline copy", () => {
     expect((await rememberedMember("dice"))?.userId).toBe("user-2");
     expect(await second.signOut()).toEqual({ wiped: true, pending: 0 });
     expect(await rememberedMember("dice")).toBeNull();
+  });
+
+  it("refuses a manifest that does not ask for an offline copy, before it touches any storage (APP-DEV-138)", async () => {
+    const plain = {
+      ...DICE_MANIFEST,
+      id: "plain",
+      infraRequirements: {
+        appSpecificSyncable: DICE_MANIFEST.infraRequirements.appSpecificSyncable,
+      },
+    };
+    await expect(
+      openOfflineData({
+        manifest: plain,
+        basePath: "/apps/plain",
+        proxyPath: "api/local-data",
+        workerUrl,
+      }),
+    ).rejects.toThrow("plain's manifest does not set infraRequirements.offline.replica.");
+    const root = await navigator.storage.getDirectory();
+    const starkeep = await root.getDirectoryHandle("starkeep").catch(() => null);
+    expect(await starkeep?.getDirectoryHandle("plain").catch(() => null)).toBeFalsy();
+    expect(await withStore("readonly", (s) => s.get("plain:user-1"))).toBeUndefined();
+    expect(await rememberedMember("plain")).toBeNull();
   });
 
   it("stays online-only for a member who is not signed in, in a browser that remembers no member", async () => {

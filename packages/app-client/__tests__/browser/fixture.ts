@@ -35,5 +35,10 @@ export const DICE_MANIFEST = {
   name: "Dice",
   version: "0.1.0",
   tier: "community",
-  infraRequirements: { appSpecificSyncable: DICE_DECLARATION, ...DICE_ACCESS },
+  protocolMinVersion: "1.2.0",
+  infraRequirements: {
+    appSpecificSyncable: DICE_DECLARATION,
+    ...DICE_ACCESS,
+    offline: { replica: true },
+  },
 };

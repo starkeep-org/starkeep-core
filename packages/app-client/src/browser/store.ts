@@ -6,6 +6,8 @@
  * and the page's bundle stays small.
  */
 
+import type { OfflineManifest } from "./manifest.js";
+
 const DB_NAME = "starkeep-offline";
 const STORE = "browser-keys";
 
@@ -59,8 +61,8 @@ export interface SyncUpstream {
  */
 export interface RememberedMember {
   userId: string;
-  /** The app's tables, as the manifest's `appSpecificSyncable` declares them. */
-  declaration: unknown;
+  /** The manifest's subset the copy reads: the app's id, name, tables and offline flag. */
+  manifest: OfflineManifest;
   basePath: string;
   proxyPath: string;
   /** The worker module's absolute URL. */
