@@ -8,6 +8,7 @@ import { readCloudConfig } from "@/lib/cloud-config";
 import { AppCard, AppCardGrid, type AppCardAction } from "@/components/AppCard";
 import { ACTION_OCCASIONAL, ACTION_OPEN } from "@/lib/action-colors";
 import {
+  cloudOnlyPermissions,
   cloudWebLinks,
   consentDiffers,
   hasPages,
@@ -71,6 +72,10 @@ export function CloudAppsSection({
     run: (address?: "own" | "shared") => void;
     /** Whether the app is in the cloud already, so its card holds the address. */
     installed: boolean;
+    /** The address an installed web app answers on now. */
+    installedAddress: "own" | "shared";
+    /** Whether a local install approved the file access (APP-LIFE-311). */
+    approvedLocally: boolean;
   } | null>(null);
   // The consent dialog's "Own address" setting on a first install, on by
   // default (APP-LIFE-288).
@@ -110,6 +115,16 @@ export function CloudAppsSection({
     !pendingConsent.installed &&
     ownDomain !== null &&
     hasPages(pendingConsent.entry.manifest);
+  // The address the dialog's offline lines name: the setting while it shows,
+  // an installed app's current address, else the shared address, which is
+  // where an app lands while the cloud offers no own address (APP-LIFE-297).
+  const consentAddress: "own" | "shared" = addressSetting
+    ? ownAddressOn
+      ? "own"
+      : "shared"
+    : pendingConsent?.installed
+      ? pendingConsent.installedAddress
+      : "shared";
 
   return (
     <div className="flex flex-col gap-3">
@@ -165,10 +180,14 @@ export function CloudAppsSection({
             // registry. Either one covers this install unless the folder's
             // manifest now asks for something the dialog would show that the
             // approved one did not. A first cloud install of an app never
-            // installed locally has neither record, and asks.
+            // installed locally has neither record, and asks. The local
+            // approval never showed what only a cloud install creates, so it
+            // covers only a manifest that asks for none of it (APP-LIFE-097,
+            // APP-LIFE-311).
             const deployed = row?.manifest ?? null;
+            const approvedLocally = entry.status === "active";
             const approved =
-              entry.status === "active" ||
+              (approvedLocally && cloudOnlyPermissions(entry.manifest).length === 0) ||
               (deployed !== null && !consentDiffers(deployed, entry.manifest));
             const run = (address?: "own" | "shared") =>
               void handleInstall({
@@ -224,6 +243,8 @@ export function CloudAppsSection({
                       surface === "web" ? `Install ${name} in the cloud?` : `Register ${tileName}?`,
                     run,
                     installed,
+                    installedAddress: row?.ownAddress ? "own" : "shared",
+                    approvedLocally,
                   });
                 };
 
@@ -345,6 +366,8 @@ export function CloudAppsSection({
           entry={pendingConsent.entry}
           surface={pendingConsent.surface}
           title={pendingConsent.title}
+          address={consentAddress}
+          approvedLocally={pendingConsent.approvedLocally}
           onApprove={() => {
             const { run } = pendingConsent;
             setPendingConsent(null);

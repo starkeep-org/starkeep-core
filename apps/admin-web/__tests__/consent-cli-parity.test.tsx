@@ -1,11 +1,12 @@
 /**
  * @vitest-environment jsdom
  *
- * The terminal install (`cli:install-app-local`) prints its consent words
- * from consent-text.ts, and Admin's consent dialog renders the same words
- * with markup. This test holds the dialog's text to those functions, so a
- * wording change in either place fails here rather than letting the two
- * installs ask for approval in different words.
+ * The terminal installs print their consent words from consent-text.ts, and
+ * Admin's consent dialog renders the same words with markup. This test holds
+ * the cloud web install's dialog to those functions, so a wording change in
+ * either place fails here rather than letting the two installs ask for
+ * approval in different words. The local dialog leaves out every cloud-only
+ * permission, as the terminal's local install does (F13a).
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
@@ -14,8 +15,10 @@ import {
   accessLead,
   dependencyConsent,
   jobsConsent,
+  offlineConsent,
   publicSharingConsent,
   publicSiteConsent,
+  type ConsentAddress,
   type DependencyPlan,
   type LocalAppEntry,
 } from "../src/lib/app-types";
@@ -38,7 +41,14 @@ function entry(infraRequirements: LocalAppEntry["manifest"]["infraRequirements"]
 }
 
 /** The dialog's text with whitespace collapsed, once the dependency plan loads. */
-async function dialogText(app: LocalAppEntry, plan: DependencyPlan): Promise<string> {
+async function dialogText(
+  app: LocalAppEntry,
+  plan: DependencyPlan,
+  where: { surface: "local" } | { surface: "web"; address: ConsentAddress } = {
+    surface: "web",
+    address: "own",
+  },
+): Promise<string> {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) =>
@@ -47,13 +57,39 @@ async function dialogText(app: LocalAppEntry, plan: DependencyPlan): Promise<str
         : Response.json({ error: "not here" }, { status: 404 }),
     ),
   );
-  render(<ConsentDialog entry={app} onApprove={() => {}} onCancel={() => {}} />);
+  render(
+    <ConsentDialog
+      entry={app}
+      surface={where.surface}
+      {...(where.surface === "web" ? { address: where.address } : {})}
+      onApprove={() => {}}
+      onCancel={() => {}}
+    />,
+  );
   await screen.findByRole("button", { name: "Approve & Install" });
   if (plan.kind !== "skip") await screen.findByText(plan.display);
   return document.body.textContent!.replace(/\s+/g, " ");
 }
 
+const offlineReady: LocalAppEntry["manifest"]["infraRequirements"] = {
+  fileAccess: [{ types: ["image/jpeg"], access: "read", rationale: "photos" }],
+  offline: { replica: true },
+};
+const skip: DependencyPlan = { kind: "skip", reason: "none" };
+
 describe("the consent dialog and the terminal install say the same words", () => {
+  // APP-LIFE-297
+  it.each<[ConsentAddress, boolean]>([
+    ["own", false],
+    ["shared", true],
+  ])("for an offline copy on the %s address", async (address, sharedLine) => {
+    const app = entry(offlineReady);
+    const text = await dialogText(app, skip, { surface: "web", address });
+    expect(text).toContain("Offline copy");
+    for (const line of offlineConsent(app.manifest, address)) expect(text).toContain(line);
+    expect(text.includes("Other apps on the shared address can read this copy.")).toBe(sharedLine);
+  });
+
   it.each<[string, LocalAppEntry["manifest"]["infraRequirements"], DependencyPlan]>([
     ["no file grants and no dependency install", {}, { kind: "skip", reason: "none" }],
     [
@@ -101,5 +137,22 @@ describe("the consent dialog and the terminal install say the same words", () =>
     if (site) expect(text).toContain(site);
     const dependencies = dependencyConsent(plan);
     if (dependencies) expect(text).toContain(dependencies);
+  });
+});
+
+// APP-LIFE-019, SITES-023
+describe("the local install's dialog", () => {
+  it("shows no public website, background jobs or offline copy", async () => {
+    const app = entry({
+      ...offlineReady,
+      publicSite: { bundleDir: "site" },
+      jobs: [{ name: "digest", mode: "read", description: "Mails a weekly summary." }],
+    });
+    const text = await dialogText(app, skip, { surface: "local" });
+    expect(text).toContain(accessLead(app.manifest));
+    expect(text).not.toContain("Public website");
+    expect(text).not.toContain("Background jobs");
+    expect(text).not.toContain("Offline copy");
+    expect(text).not.toContain("Mails a weekly summary.");
   });
 });

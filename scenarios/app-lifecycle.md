@@ -293,7 +293,12 @@ Scenario Outline: [APP-LIFE-187] A cloud operator sees each file category an app
 @cloud
 Scenario Outline: [APP-LIFE-297] A cloud operator sees that an offline-ready app keeps a copy of members' data in their browsers, before a cloud install
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > an offline-ready app's install dialog > adds the shared address's sentence only while the own address is off"
+  # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > an offline-ready app's install dialog > adds the sentence on a cloud that offers no own address"
+  # Test: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the consent dialog and the terminal install say the same words > for an offline copy on the own address"
+  # Test: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the consent dialog and the terminal install say the same words > for an offline copy on the shared address"
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "the offline copy's consent (APP-LIFE-297, APP-LIFE-311) > prints them for a local and cloud install, which asks once for both"
+  # Result: not run yet
   # Note: "starkeep install <app> --cloud" prints the same lines under "Offline copy:" (APP-LIFE-122). A local install shows no offline lines until a page on a member's computer keeps a copy (APP-DEV-139). The shared-address sentence stays cloud-only, because each app on a member's computer has its own origin.
   Given an app's manifest asks for an offline copy
   And <address>
@@ -376,6 +381,8 @@ Scenario Outline: [APP-LIFE-189] A cloud operator sees which content an app's pu
 @local
 Scenario: [APP-LIFE-019] A local operator's consent dialog leaves out an app's background jobs, because only a cloud install runs them
   # Intent: confirmed
+  # Test: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the local install's dialog > shows no public website, background jobs or offline copy"
+  # Result: not run yet
   # Note: What a job does belongs to app-data.md. The cloud install asks about the jobs (APP-LIFE-190, APP-LIFE-311).
   Given an app's manifest declares a read job "digest" and a read-and-write job "tidy"
   When the local operator opens its consent dialog for a local install
@@ -2227,6 +2234,8 @@ Scenario: [APP-LIFE-096] A cloud operator who starts a first cloud install of an
 @cloud
 Scenario: [APP-LIFE-097] A cloud operator who installs in the cloud an app installed on this computer, which asks for nothing cloud-only, deploys its approved manifest without being asked
   # Intent: confirmed
+  # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "consent before a cloud install > skips the dialog for an app installed locally, whose approved manifest the cloud deploys"
+  # Result: not run yet
   # Note: APP-LIFE-311 states the case of an app that asks for a permission only the cloud install creates.
   Given "dice" is installed on this computer, and its folder matches the approved manifest
   And "dice"'s manifest asks for no public website, no background job and no offline copy
@@ -2239,7 +2248,10 @@ Scenario: [APP-LIFE-097] A cloud operator who installs in the cloud an app insta
 @cloud
 Scenario Outline: [APP-LIFE-311] A cloud operator who installs in the cloud an app approved on this computer approves the permissions that only the cloud install creates
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a locally approved app that asks for a cloud-only permission > opens the dialog for a public website, with the file grants marked approved, and deploys only after approval"
+  # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a locally approved app that asks for a cloud-only permission > opens the dialog for a background job, with the file grants marked approved, and deploys only after approval"
+  # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a locally approved app that asks for a cloud-only permission > opens the dialog for an offline copy, with the file grants marked approved, and deploys only after approval"
+  # Result: not run yet
   # Note: APP-LIFE-097 states the rule for an app that asks for nothing cloud-only. Consent lines for cloud compute and outside-client routes belong to STA-145.
   Given "dice" is installed on this computer, and its folder matches the approved manifest
   And "dice"'s manifest asks for <permission>

@@ -5,12 +5,15 @@
 export {
   accessLead,
   categoriesOf,
+  cloudOnlyPermissions,
   consentDiffers,
   dependencyConsent,
   grantPermissions,
   publicSharingConsent,
   publicSiteConsent,
   jobsConsent,
+  offlineConsent,
+  type ConsentAddress,
 } from "@starkeep/admin-installer/consent-text";
 
 /** Starkeep Drive, whose public links follow their own rules. */
@@ -106,6 +109,8 @@ export interface ManifestSummary {
     jobs?: { name: string; mode: "read" | "readwrite"; description: string }[];
     /** The app publishes a public website at `/sites/<appId>/`. */
     publicSite?: { bundleDir: string; sandbox?: boolean };
+    /** The app keeps an offline copy of each member's data in the browser. */
+    offline?: { replica: boolean };
   };
   /** The mobile builds the app ships; see the manifest's `mobile` field. */
   mobile?: {

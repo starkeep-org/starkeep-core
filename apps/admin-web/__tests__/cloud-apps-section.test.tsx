@@ -598,6 +598,53 @@ describe("consent before a cloud install", () => {
   });
 });
 
+// APP-LIFE-311: a local approval never showed what only a cloud install creates.
+describe("a locally approved app that asks for a cloud-only permission", () => {
+  const local = (extra: Record<string, unknown>) =>
+    ({
+      ...PHOTOS,
+      status: "active",
+      manifest: {
+        ...PHOTOS.manifest,
+        infraRequirements: {
+          compute: { enabled: true },
+          fileAccess: [{ types: ["image/jpeg"], access: "read" as const }],
+          ...extra,
+        },
+      },
+    }) as LocalAppEntry;
+
+  it.each<[string, Record<string, unknown>, string]>([
+    ["a public website", { publicSite: { bundleDir: "site" } }, "Public website"],
+    [
+      "a background job",
+      { jobs: [{ name: "digest", mode: "read", description: "Mails a summary." }] },
+      "Background jobs",
+    ],
+    ["an offline copy", { offline: { replica: true } }, "Offline copy"],
+  ])(
+    "opens the dialog for %s, with the file grants marked approved, and deploys only after approval",
+    async (_case, extra, panel) => {
+      const user = userEvent.setup();
+      await renderWith([], [local(extra)]);
+      await user.click(
+        await within(await tile("Photos")).findByRole("button", {
+          name: "Install Photos in cloud",
+        }),
+      );
+      expect(
+        await screen.findByRole("heading", { name: "Install Photos in the cloud?" }),
+      ).toBeTruthy();
+      expect(screen.getByText(panel)).toBeTruthy();
+      expect(screen.getByText("Images")).toBeTruthy();
+      expect(screen.getByText("Approved locally")).toBeTruthy();
+      expect(installs).toHaveLength(0);
+      await approve();
+      await vi.waitFor(() => expect(installs).toHaveLength(1));
+    },
+  );
+});
+
 // The route refuses with a 409 before any deploy starts. A folder that no
 // longer holds the approved manifest refuses every retry of the same request,
 // so the card must re-read the folder. Another install running is worth a
@@ -774,6 +821,47 @@ describe("an app's own address (STA-95)", () => {
     await approve();
     await vi.waitFor(() => expect(installs).toHaveLength(1));
     expect(installs[0]!.body.address).toBeUndefined();
+  });
+
+  // APP-LIFE-297
+  describe("an offline-ready app's install dialog", () => {
+    const TALLY = {
+      ...DICE,
+      appId: "tally",
+      sourceDir: "/apps/tally",
+      manifest: {
+        ...DICE.manifest,
+        name: "Tally",
+        infraRequirements: { compute: { enabled: true }, offline: { replica: true } },
+      },
+    } as LocalAppEntry;
+    const copy =
+      "Keeps a copy of your data for this app in each browser you use it in, so it works offline.";
+    const shared = "Other apps on the shared address can read this copy.";
+
+    it("adds the shared address's sentence only while the own address is off", async () => {
+      cloudConfig.extra = ON_DOMAIN;
+      await renderWith([], [TALLY]);
+      const user = userEvent.setup();
+      await user.click(
+        within(await tile("Tally")).getByRole("button", { name: "Install Tally in cloud" }),
+      );
+      expect(await screen.findByText(copy)).toBeTruthy();
+      expect(screen.queryByText(shared)).toBeNull();
+      await user.click(await screen.findByRole("checkbox", { name: /Own address/ }));
+      expect(screen.getByText(shared)).toBeTruthy();
+      await user.click(screen.getByRole("checkbox", { name: /Own address/ }));
+      expect(screen.queryByText(shared)).toBeNull();
+    });
+
+    it("adds the sentence on a cloud that offers no own address", async () => {
+      await renderWith([], [TALLY]);
+      await userEvent
+        .setup()
+        .click(within(await tile("Tally")).getByRole("button", { name: "Install Tally in cloud" }));
+      expect(await screen.findByText(copy)).toBeTruthy();
+      expect(screen.getByText(shared)).toBeTruthy();
+    });
   });
 
   it("shows no own-address setting on a cloud without a custom domain (APP-LIFE-289)", async () => {

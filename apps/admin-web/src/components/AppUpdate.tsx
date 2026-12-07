@@ -87,7 +87,13 @@ export type CloudRegistry =
 export type CloudUpdate =
   /** No cloud here, no cloud install of the app, or a current one. */
   | { kind: "none" }
-  | { kind: "behind"; surfaces: AppSurface[]; deployed: ManifestSummary | null }
+  | {
+      kind: "behind";
+      surfaces: AppSurface[];
+      deployed: ManifestSummary | null;
+      /** The address the web app answers on now. */
+      address: "own" | "shared";
+    }
   /**
    * A current cloud install that the person chose Redeploy on. The dialog
    * offers it while the local install is behind.
@@ -147,7 +153,12 @@ function cloudUpdateOf(
       reason: "The folder's manifest no longer offers what the cloud has installed.",
     };
   }
-  return { kind: "behind", surfaces, deployed: row.manifest };
+  return {
+    kind: "behind",
+    surfaces,
+    deployed: row.manifest,
+    address: row.ownAddress ? "own" : "shared",
+  };
 }
 
 /** A cloud install the panel runs. */
@@ -510,6 +521,8 @@ function UpdateDialog({
       surface={surface}
       title={`Update ${name}?`}
       showAccess={accessChanged}
+      cloudLines={cloudChecked}
+      {...(behind.cloud.kind === "behind" ? { address: behind.cloud.address } : {})}
       approveLabel={
         origin === "start" ? (nothingChecked ? `Start ${name}` : "Update & Start") : "Update"
       }
