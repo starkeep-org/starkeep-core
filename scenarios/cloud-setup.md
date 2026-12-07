@@ -1684,7 +1684,7 @@ Scenario Outline: [CLOUD-SETUP-203] A cloud operator cannot turn the cost report
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > refuses to turn the report on in an account that does not allow it, runs no update and exits 1 (CLOUD-SETUP-203)"
   # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > refuses turning the report on in an account that does not allow it, and allows off (CLOUD-SETUP-203)"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says the account does not allow the report, returns to off, and opens no dialog (CLOUD-SETUP-203)"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, 4143f036)
   # Coverage: partial. The account's refusal is stood in for; the STA-149 live check confirms the real one.
   # Note: AWS's fixed policies for an account made with "aws signup" deny the report on both plans (STA-147, row D12). The check runs before any update, so no deploy fails halfway. The STA-149 live check confirms the refusal.
   Given the cloud runs in an AWS account made with "aws signup"
@@ -1781,7 +1781,7 @@ Scenario Outline: [CLOUD-SETUP-207] A cloud operator whose bootstrap stack preda
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > names the bootstrap update on a bootstrap that predates the read, and exits 1"
   # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > refuses either change on a bootstrap that predates the read, with the bootstrap hint"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > names the bootstrap update on a bootstrap that predates the read, with no dialog"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, 4143f036)
   # Coverage: partial. The bootstrap's refusal is stood in for, and no test reads "starkeep cloud cost report" after the refusal.
   # Note: The same hint appears in the Costs section when Cost Explorer refuses the read (CLOUD-RUN-092), and for installs in CLOUD-SETUP-064.
   Given the deployment's bootstrap stack predates the cost report read
@@ -1801,7 +1801,7 @@ Scenario Outline: [CLOUD-SETUP-207] A cloud operator whose bootstrap stack preda
 Scenario: [CLOUD-SETUP-208] A cloud operator whose cost report check fails is told so, and the switch changes nothing
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says it could not check the report when the check fails, and returns the switch"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, 4143f036)
   # Note: The check reads the account's report definitions before any update, so a failed or timed-out read starts nothing (CLOUD-SETUP-203).
   Given AWS does not answer the cost report check, or answers it with an error
   When the cloud operator turns the "Cost report" switch in the dashboard's Costs section
