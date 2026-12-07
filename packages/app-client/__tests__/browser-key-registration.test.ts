@@ -31,9 +31,9 @@ describe("registerKey", () => {
   });
 
   it.each([401, 403])("answers signed-out for a %i", async (status) => {
-    expect(
-      await registerKey("/s", key, answering(status, { error: "Not authenticated" })),
-    ).toEqual({ status: "signed-out" });
+    expect(await registerKey("/s", key, answering(status, { error: "Not authenticated" }))).toEqual(
+      { status: "signed-out" },
+    );
   });
 
   it("answers offline for a network error", async () => {
@@ -57,7 +57,9 @@ describe("registerKey", () => {
   it("answers offline at the time limit in an engine that rejects with an error of its own", async () => {
     const fetchImpl: typeof fetch = (_url, init) =>
       new Promise((_resolve, reject) => {
-        init?.signal?.addEventListener("abort", () => reject(new Error("The operation was aborted.")));
+        init?.signal?.addEventListener("abort", () =>
+          reject(new Error("The operation was aborted.")),
+        );
       });
     expect(await registerKey("/s", key, fetchImpl, 50)).toEqual({ status: "offline" });
   });
