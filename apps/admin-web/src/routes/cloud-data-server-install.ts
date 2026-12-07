@@ -11,8 +11,12 @@
  *
  * Request body: { reattach?, resumeFrom?, costReport? }. `costReport` ("on" or
  * "off") is the Costs section's "Cost report" switch; every other caller sends
- * none, so the install keeps the switch as it stands. The route mints the
- * signed-in admin's credentials itself (`lib/admin-auth.ts`).
+ * none, so the install keeps the switch as it stands. A `costReport` change
+ * never follows another caller's run, because that run carries no
+ * `costReport` and would end in a false success: while any cloud data server
+ * update runs, the route answers 409 (CLOUD-SETUP-209). A reattach still
+ * follows the switch's own run. The route mints the signed-in admin's
+ * credentials itself (`lib/admin-auth.ts`).
  *
  * Response: text/event-stream
  *   data:  <stdout/stderr line>
@@ -32,7 +36,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { starkeepDir } from "@starkeep/app-client";
 import { REPO_ROOT } from "@starkeep/operator/commands";
-import { operationCommand, PLATFORM_RUN_OWNERS } from "@starkeep/operator/operation-runs";
+import {
+  busySlotRefusal,
+  operationCommand,
+  PLATFORM_RUN_OWNERS,
+  RUN_SLOTS,
+} from "@starkeep/operator/operation-runs";
 import { getRegion } from "../lib/cloud-config";
 import { installStream } from "../lib/install-stream";
 import { installerEnv } from "@starkeep/admin-installer/aws-env";
@@ -77,6 +86,11 @@ export async function POST(req: Request) {
     return Response.json({ error: "costReport must be on or off." }, { status: 400 });
   }
   const costReport = body.costReport as "on" | "off" | undefined;
+  const slot = RUN_SLOTS["install-cloud-data-server"];
+  if (costReport && body.reattach !== true) {
+    const busy = busySlotRefusal(slot);
+    if (busy) return Response.json({ error: busy }, { status: 409 });
+  }
 
   // A reconnect only follows a run, so it needs no sign-in. Anything that may
   // start a run mints the admin's credentials here, on the server.
@@ -132,7 +146,7 @@ export async function POST(req: Request) {
   };
 
   return installStream({
-    key: "cloud-data-server",
+    key: slot,
     // The CLI names the same owner, so either tool follows the other's run.
     owner: PLATFORM_RUN_OWNERS.installCloudDataServer,
     noun: "install",

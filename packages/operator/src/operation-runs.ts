@@ -61,6 +61,21 @@ export const PLATFORM_RUN_OWNERS = {
 
 export type ResultEvent = Extract<OperationEvent, { type: "result" }>;
 
+/** The refusal of a start that meets another caller's run, which `owner` names. */
+export function anotherInstallRunning(owner: string | null): string {
+  return `Another cloud install is running (${owner ?? "unknown"}). Try again once it ends.`;
+}
+
+/**
+ * The refusal of a change that must not follow another caller's run, such as
+ * a cost report change: a followed run carries the other caller's input. Null
+ * while no run holds `slot`.
+ */
+export function busySlotRefusal(slot: string): string | null {
+  const current = runStatus(slot);
+  return current.state === "running" ? anotherInstallRunning(current.owner) : null;
+}
+
 export interface OperationRunOutcome {
   /** The run's `result` event, or a stand-in for a run that ended without one. */
   result: ResultEvent;

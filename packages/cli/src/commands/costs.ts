@@ -11,6 +11,7 @@ import {
 } from "@starkeep/admin-installer/cost-report";
 import { readCostReportSwitch, readCosts, type ServiceCost } from "@starkeep/operator/costs";
 import { readConfig } from "@starkeep/operator/config";
+import { busySlotRefusal, RUN_SLOTS } from "@starkeep/operator/operation-runs";
 import { adminCredentialsOrSignIn } from "../cloud";
 import { stringFlag, type Command } from "../command";
 import { CliError, usageError } from "../errors";
@@ -183,6 +184,10 @@ export const cloudCostReportCommand: Command = {
     if (value === "on" && check.allowed === false) {
       throw new CliError(COST_REPORT_DENIED_MESSAGE, 1, "COST_REPORT_DENIED");
     }
+    // A change never follows another caller's update, which carries no
+    // costReport and would end in a false success (CLOUD-SETUP-209).
+    const busy = busySlotRefusal(RUN_SLOTS["install-cloud-data-server"]);
+    if (busy) throw new CliError(busy);
     const note = await cloudUpdateNote(io);
     if (note) {
       io.print(note);

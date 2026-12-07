@@ -11,7 +11,9 @@
  * The "Cost report" switch turns the report on or off with an update of the
  * cloud data server, as `starkeep cloud cost report on|off` does. It asks
  * `POST /api/costs/report` first, so an account that refuses the report, or a
- * bootstrap that predates the read, starts no update (CLOUD-SETUP-203).
+ * bootstrap that predates the read, starts no update (CLOUD-SETUP-203). The
+ * install route refuses a change while another cloud update runs, and the
+ * section repeats that refusal beside the switch (CLOUD-SETUP-209).
  */
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -206,7 +208,10 @@ export function CostsSection({ refreshKey }: { refreshKey: number }) {
         setRun((r) => (r ? { ...r, status: "success" } : r));
       } else {
         fail(outcome.message);
-        if (REFUSAL_CODES.has(outcome.code ?? "")) setNotice(outcome.message);
+        // A 409 is the route's refusal while another cloud update runs (CLOUD-SETUP-209).
+        if (REFUSAL_CODES.has(outcome.code ?? "") || outcome.status === 409) {
+          setNotice(outcome.message);
+        }
       }
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));

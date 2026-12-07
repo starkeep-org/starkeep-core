@@ -271,3 +271,11 @@
 - Choice: CLOUD-SETUP-207 for the bootstrap refusal, on both surfaces, and CLOUD-SETUP-208 for the failed check in admin-web, both `# Intent: confirmed`, because each states a behaviour the operator meets and the step 4 decisions of 15:49 and 16:44 already fixed it. CLOUD-SETUP-203 keeps its single cause, the account's refusal, so its Then steps stay true.
 - Cost to reverse: low; two scenarios.
 - Tags: scenarios, review
+
+### STA-148 · step 6 · 2026-12-07 17:16
+
+- Question: What happens when a cost report change meets another running update of the cloud data server (review 2, problem 1; coordinator's ruling)?
+- Alternatives: refuse the change while any cloud data server update runs, with the existing "Another cloud install is running (…). Try again once it ends." in the install route (409) and in `starkeep cloud cost report on|off`; re-read the switch after the update ends on both surfaces and say that the report did not change, which needs a new message and a second AWS read; accept the false success, because the switch shows the true state on the next load.
+- Choice: refuse. The install route answers 409 when the request names `costReport` and the `cloud-data-server` run slot is busy, so a change never follows another caller's run; a reattach still follows the switch's own run. The CLI command checks the slot after its account check and before the update note and `runCloudUpdate`, and exits 1 with the same sentence. One helper, `busySlotRefusal` in `packages/operator/src/operation-runs.ts`, serves both surfaces, and `installStream`'s owner refusal now uses the same sentence builder. The Costs section repeats a 409 beside the switch, as it does for a refused creation. The refusal also covers the step 4 decision of 16:44's reload case: a second flip in the same direction during the update now meets the refusal instead of following the update. New scenario: CLOUD-SETUP-209.
+- Cost to reverse: low; one check in the route, one in the CLI command, and one scenario.
+- Tags: review, concurrency, cli, admin-web

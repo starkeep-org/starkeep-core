@@ -12,7 +12,7 @@ const dataDir = mkdtempSync(join(tmpdir(), "operator-operation-runs-"));
 process.env.STARKEEP_DIR = dataDir;
 
 const { startRun, runStatus } = await import("../src/runs");
-const { followOperation, operationCommand, runOperationInSlot, SlotBusyError } =
+const { busySlotRefusal, followOperation, operationCommand, runOperationInSlot, SlotBusyError } =
   await import("../src/operation-runs");
 
 afterAll(() => rmSync(dataDir, { recursive: true, force: true }));
@@ -105,5 +105,17 @@ describe("runOperationInSlot", () => {
     expect(before.state).toBe("running");
     expect(after.state).toBe("ended");
     expect((after as { runId: string }).runId).toBe((before as { runId: string }).runId);
+  });
+});
+
+describe("busySlotRefusal", () => {
+  it("names the running run's owner while a run holds the slot, and nothing once it ends", async () => {
+    expect(busySlotRefusal("drive")).toBeNull();
+    fakeRun("drive", [], 0, 300, "Drive install");
+    expect(busySlotRefusal("drive")).toBe(
+      "Another cloud install is running (Drive install). Try again once it ends.",
+    );
+    await followOperation("drive", 0, () => {});
+    expect(busySlotRefusal("drive")).toBeNull();
   });
 });

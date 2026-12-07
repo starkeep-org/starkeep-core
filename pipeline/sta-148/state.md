@@ -5,7 +5,7 @@
 - Ticket: STA-148
 - Size: normal
 - Order: 2
-- Step: 5 Review fixes and slice 3 done (S3.1, S3.2)
+- Step: 6 Review 2 fixes (problems 1, 4 and 5)
 - Next: a second review of slices 1 to 3, then the shipper's tier-3 standard and extended runs
 - Blocked by: —
 - PR: —
@@ -58,3 +58,8 @@ Look into STA-148. I didn't want to use cost explorer before because it's too ex
 - Slice 3 (plan steps S3.1 and S3.2) is on the branch in one commit. `GET /api/costs/report` (`apps/admin-web/src/routes/cost-report.ts`) answers whether the report is on and the sentence each change would meet, from `costReportRefusal` in `packages/admin-installer/src/cost-report.ts`, which the install operation also uses. The install route forwards `costReport` and refuses any other value with 400. The Costs section's "Cost report" switch checks first, then offers the change in a dialog, and runs the install with `{ costReport }`.
 - Review 1 fixes on the branch: problem 4 (one 16-word bootstrap hint for both surfaces), problem 5 (a 20-second timeout on every cost request), problem 6 (a note on CLOUD-SETUP-204, no code) and problem 7 (the plan's reachability table). Decisions in `decisions.md`.
 - Marks: the unit run on `dea0219c` changed no mark (5631 passed, 0 failed); CLOUD-SETUP-203 and 205 stay passing with their admin-web tests. `pnpm test:integration` in admin-web (89 passed) and the CLI (139 passed) passed.
+
+## Step 6 notes
+
+- Review 2: ~/projects/starkeep/2026-12-07-sta-148-review-2.md. The reviewer fixed problems 2 and 3 (CLOUD-SETUP-207, 208).
+- Problem 1 (coordinator's ruling): a cost report change while any cloud data server update runs meets "Another cloud install is running (…). Try again once it ends." in both surfaces, from `busySlotRefusal` in `packages/operator/src/operation-runs.ts`. Scenario CLOUD-SETUP-209, the last reserved ID.

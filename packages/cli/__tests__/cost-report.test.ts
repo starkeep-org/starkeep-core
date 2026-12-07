@@ -3,7 +3,7 @@
  * account check before any update, and the update it runs. The account
  * check, the cloud reads and the install are stood in for.
  */
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -63,7 +63,17 @@ async function run(argv: string[]) {
   return { code, out, err, result };
 }
 
+/** Another cloud data server update, held by this live process, as `runStatus` reads it. */
+function busySlot(owner: string) {
+  const slot = join(dir, "installs", "cloud-data-server");
+  mkdirSync(slot, { recursive: true });
+  writeFileSync(join(slot, "pid"), String(process.pid));
+  writeFileSync(join(slot, "id"), "abc123");
+  writeFileSync(join(slot, "owner"), owner);
+}
+
 beforeEach(() => {
+  rmSync(join(dir, "installs"), { recursive: true, force: true });
   state.runs = [];
   state.check = { on: true, allowed: true, bootstrapPredates: false };
   state.runError = null;
@@ -146,6 +156,28 @@ describe("starkeep cloud cost report", () => {
     expect(code).toBe(1);
     expect(err).toContain("This AWS account does not allow cost reports.");
     expect(out).not.toContain("The cost report is on.");
+  });
+
+  it.each(["on", "off"] as const)(
+    "refuses to turn the report %s while another cloud data server update runs, runs no update and exits 1 (CLOUD-SETUP-209)",
+    async (value) => {
+      state.check = { on: value === "off", allowed: true, bootstrapPredates: false };
+      busySlot("cloud data server install");
+      const { code, err, out } = await run(["cloud", "cost", "report", value]);
+      expect(code).toBe(1);
+      expect(err).toContain(
+        "Another cloud install is running (cloud data server install). Try again once it ends.",
+      );
+      expect(out).not.toContain(`The cost report is ${value}.`);
+      expect(state.runs).toEqual([]);
+    },
+  );
+
+  it("still says the report's state while another update runs", async () => {
+    busySlot("cloud data server install");
+    const shown = await run(["cloud", "cost", "report"]);
+    expect(shown.code).toBe(0);
+    expect(shown.out).toContain("The cost report is on.");
   });
 
   it("says the update also deploys this checkout when the cloud runs other code", async () => {

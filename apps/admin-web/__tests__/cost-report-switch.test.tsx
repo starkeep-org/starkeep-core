@@ -17,7 +17,7 @@ vi.mock("@/lib/operator-session", () => ({
 }));
 type Outcome =
   | { kind: "done"; data: string }
-  | { kind: "error"; message: string; tokenExpired: boolean; code?: string };
+  | { kind: "error"; message: string; tokenExpired: boolean; code?: string; status?: number };
 const install = vi.hoisted(() => ({
   outcome: { kind: "done", data: "{}" } as Outcome,
   /** What `/api/costs` answers once the install has run. */
@@ -43,6 +43,9 @@ const { CostsSection } = await import("../src/components/CostsSection");
 const DENIED = "This AWS account does not allow cost reports.";
 const BOOTSTRAP =
   "This deployment's bootstrap predates cost reads; run starkeep update --platform --bootstrap as the AWS account owner.";
+
+const BUSY =
+  "Another cloud install is running (cloud data server install). Try again once it ends.";
 
 const OFF = { kind: "needs-ask", source: "cost-explorer" };
 const ON = {
@@ -175,6 +178,18 @@ describe("the Cost report switch", () => {
     await waitFor(() => expect(runInstallStream).toHaveBeenCalledOnce());
     await closeRun();
     expect(await screen.findByText(DENIED)).toBeTruthy();
+    await isChecked(false);
+  });
+
+  it("says another cloud install is running when the install route refuses the change, and returns the switch (CLOUD-SETUP-209)", async () => {
+    answers.costs = OFF;
+    install.outcome = { kind: "error", message: BUSY, tokenExpired: false, status: 409 };
+    render(<CostsSection refreshKey={0} />);
+    await userEvent.click(await theSwitch());
+    await userEvent.click(await screen.findByRole("button", { name: "Turn on" }));
+    await waitFor(() => expect(runInstallStream).toHaveBeenCalledOnce());
+    await closeRun();
+    expect(await screen.findByText(BUSY)).toBeTruthy();
     await isChecked(false);
   });
 

@@ -40,6 +40,7 @@
 
 import { copyFileSync, readFileSync } from "node:fs";
 import { parseEventLine, type OperationEvent } from "@starkeep/operator/events";
+import { anotherInstallRunning } from "@starkeep/operator/operation-runs";
 import { followRun, runLogPath, runStatus, startRun } from "@starkeep/operator/runs";
 
 export interface InstallStreamOptions {
@@ -114,12 +115,7 @@ export function installStream(options: InstallStreamOptions): Response {
   if (options.owner !== undefined) {
     const current = runStatus(options.key);
     if (current.state === "running" && current.owner !== options.owner) {
-      return Response.json(
-        {
-          error: `Another cloud install is running (${current.owner ?? "unknown"}). Try again once it ends.`,
-        },
-        { status: 409 },
-      );
+      return Response.json({ error: anotherInstallRunning(current.owner) }, { status: 409 });
     }
   }
 
