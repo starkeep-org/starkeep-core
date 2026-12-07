@@ -43,15 +43,12 @@ import {
 import type { AdminCredentials } from "@starkeep/operator/admin-session";
 import type { CloudApp } from "@starkeep/operator/cloud-registry";
 import { patchConfig, regionFromUserPoolId } from "@starkeep/operator/config";
-import { platformLine, platformNeedsDeploy } from "@starkeep/operator/deployment-state";
-import { PLATFORM_RUN_OWNERS } from "@starkeep/operator/operation-runs";
-import { adminCredentialsOrSignIn, cloudInstalled, readCloudApps, runCloud } from "../cloud";
+import { adminCredentialsOrSignIn, cloudInstalled, readCloudApps } from "../cloud";
 import { flag, type Command } from "../command";
 import { CliError, usageError } from "../errors";
 import type { Io } from "../io";
-import { readCloudState } from "./cloud";
+import { cloudUpdateNote, runCloudUpdate } from "./cloud-update";
 import { cloudAddress, readDomainConfig, stateLine } from "./domain-state";
-import { refuseBackward } from "./platform";
 
 function requireCloud(): void {
   if (!cloudInstalled()) {
@@ -276,39 +273,8 @@ async function reportAndFinish(
   io.event({ type: "result", ok: true, data: { ...extra, ...report } });
 }
 
-/**
- * The note the confirmation adds when the install would also change the
- * cloud data server's code, or the refusal when the cloud runs commits this
- * checkout lacks (CLOUD-SETUP-185).
- */
-async function deployNote(io: Io): Promise<string | null> {
-  const state = await readCloudState(io, { signIn: true });
-  if (!state) throw new CliError("Could not read the cloud. Run `starkeep login --admin`.");
-  refuseBackward(state.platform, []);
-  if (!platformNeedsDeploy(state.platform)) return null;
-  return (
-    "The update also deploys this checkout's cloud data server, which differs from the one " +
-    `the cloud runs: ${platformLine(state.platform)}.`
-  );
-}
-
 function printBlocks(io: Io, blocks: readonly DomainTextBlock[]): void {
   for (const line of domainTextLines(blocks)) io.print(line);
-}
-
-/** Run the cloud data server install, which acts on the saved domain. */
-async function runInstall(io: Io, command: string): Promise<void> {
-  io.event({
-    type: "progress",
-    message: "Updating the cloud. This takes 10 to 20 minutes.",
-  });
-  await runCloud(io, {
-    name: "install-cloud-data-server",
-    input: {},
-    owner: PLATFORM_RUN_OWNERS.installCloudDataServer,
-    lock: "platform",
-    command,
-  });
 }
 
 /** Ask, and on no finish with nothing changed. Returns whether to go on. */
@@ -403,7 +369,7 @@ export const cloudDomainSetCommand: Command = {
         throw new CliError(setUpBlockersRefusal(domain, blockers), 1, "REFUSED");
       }
     }
-    const note = await deployNote(io);
+    const note = await cloudUpdateNote(io);
 
     // A change from another domain removes that one in the same update.
     if (status && status.name !== domain) {
@@ -421,7 +387,7 @@ export const cloudDomainSetCommand: Command = {
     if (!(await approve(io, `Set up ${domain}?`, flag(args, "yes")))) return;
 
     patchConfig({ customDomain: domain });
-    await runInstall(io, "starkeep cloud domain set");
+    await runCloudUpdate(io, "starkeep cloud domain set");
     io.print();
     await reportAndFinish(io, { changed: true }, { afterUpdate: true });
   },
@@ -465,11 +431,11 @@ export const cloudDomainApplyCommand: Command = {
         report,
       );
     }
-    const note = await deployNote(io);
+    const note = await cloudUpdateNote(io);
     io.print(`The update will ${next.why}.`);
     if (note) io.print(note);
     if (!(await approve(io, "Update the cloud?", flag(args, "yes")))) return;
-    await runInstall(io, "starkeep cloud domain apply");
+    await runCloudUpdate(io, "starkeep cloud domain apply");
     io.print();
     await reportAndFinish(io, { applied: true }, { afterUpdate: true });
   },
@@ -505,7 +471,7 @@ export const cloudDomainRemoveCommand: Command = {
     }
     // The domain the cloud acted on last, which the update removes.
     const target = status!.name;
-    const note = await deployNote(io);
+    const note = await cloudUpdateNote(io);
     if (domain && domain !== target) {
       io.print(`${domain} was saved, but no update applied it. Removing it removes ${target} too.`);
       io.print();
@@ -518,7 +484,7 @@ export const cloudDomainRemoveCommand: Command = {
     io.print();
     if (!(await approve(io, `Remove ${target}?`, flag(args, "yes")))) return;
     patchConfig({ customDomain: null });
-    await runInstall(io, "starkeep cloud domain remove");
+    await runCloudUpdate(io, "starkeep cloud domain remove");
     io.print();
     io.print(`The cloud answers on ${cloudAddress(readDomainConfig())}.`);
     io.event({

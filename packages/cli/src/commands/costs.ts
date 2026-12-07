@@ -5,11 +5,17 @@
  * asks Cost Explorer through the six-hour cache it shares with admin-web.
  * Both sources bill the whole AWS account, not only the deployment.
  */
-import { readCosts, type ServiceCost } from "@starkeep/operator/costs";
+import {
+  COST_REPORT_BOOTSTRAP_MESSAGE,
+  COST_REPORT_DENIED_MESSAGE,
+} from "@starkeep/admin-installer/cost-report";
+import { readCostReportSwitch, readCosts, type ServiceCost } from "@starkeep/operator/costs";
 import { readConfig } from "@starkeep/operator/config";
 import { adminCredentialsOrSignIn } from "../cloud";
 import { stringFlag, type Command } from "../command";
 import { CliError, usageError } from "../errors";
+import type { Io } from "../io";
+import { cloudUpdateNote, runCloudUpdate } from "./cloud-update";
 
 /** The first day of the month `YYYY-MM` names, in local time. */
 export function monthOf(text: string): Date {
@@ -51,6 +57,14 @@ export function costLines(costs: ServiceCost[], projection: ServiceCost[] | null
   ];
 }
 
+function cloudStackPrefix(): string {
+  const stackPrefix = readConfig()?.stackPrefix;
+  if (typeof stackPrefix !== "string") {
+    throw new CliError("This computer has no cloud. Run `starkeep setup --cloud` first.");
+  }
+  return stackPrefix;
+}
+
 export const cloudCostCommand: Command = {
   name: "cloud cost",
   summary: "Show the month's cost by service",
@@ -73,10 +87,7 @@ export const cloudCostCommand: Command = {
     const month = monthFlag ? monthOf(monthFlag) : now;
     const current =
       month.getFullYear() === now.getFullYear() && month.getMonth() === now.getMonth();
-    const stackPrefix = readConfig()?.stackPrefix;
-    if (typeof stackPrefix !== "string") {
-      throw new CliError("This computer has no cloud. Run `starkeep setup --cloud` first.");
-    }
+    const stackPrefix = cloudStackPrefix();
     const admin = await adminCredentialsOrSignIn(io);
     const answer = await readCosts({
       creds: admin.stsCredentials,
@@ -122,5 +133,62 @@ export const cloudCostCommand: Command = {
       io.print();
       io.print(`As of ${asOfLabel(answer.asOf, now)}`);
     }
+  },
+};
+
+/** The switch's state in a sentence, or the result a script reads. */
+function finishReport(io: Io, costReport: "on" | "off", changed: boolean, text: string): void {
+  if (io.json) {
+    io.event({ type: "result", ok: true, data: { costReport, changed } });
+    return;
+  }
+  io.print(text);
+}
+
+export const cloudCostReportCommand: Command = {
+  name: "cloud cost report",
+  summary: "Show the cost report's state, or turn it on or off",
+  usage: "[on|off]",
+  lane: "admin",
+  flags: {},
+  details:
+    "With no argument, says whether the deployment's cost report is on and changes nothing.\n" +
+    "With on or off, updates the cloud, which takes 10 to 20 minutes. The report is free,\n" +
+    "and only some AWS accounts allow it. Turning it off keeps the billing bucket and the\n" +
+    "report files already written. The update deploys this checkout's cloud data server.",
+  async run(io, args) {
+    const [value, ...extra] = args.positionals;
+    if (extra.length > 0 || (value !== undefined && value !== "on" && value !== "off")) {
+      throw usageError("Name on or off, or nothing to see whether the cost report is on.");
+    }
+    const stackPrefix = cloudStackPrefix();
+    const admin = await adminCredentialsOrSignIn(io);
+    const check = await readCostReportSwitch({
+      creds: admin.stsCredentials,
+      stackPrefix,
+      region: admin.region,
+    });
+    const current = check.on ? "on" : "off";
+    if (value === undefined) {
+      finishReport(io, current, false, `The cost report is ${current}.`);
+      return;
+    }
+    if (check.bootstrapPredates) {
+      throw new CliError(COST_REPORT_BOOTSTRAP_MESSAGE, 1, "REFUSED");
+    }
+    if (value === current) {
+      finishReport(io, current, false, `The cost report is already ${current}.`);
+      return;
+    }
+    if (value === "on" && check.allowed === false) {
+      throw new CliError(COST_REPORT_DENIED_MESSAGE, 1, "COST_REPORT_DENIED");
+    }
+    const note = await cloudUpdateNote(io);
+    if (note) {
+      io.print(note);
+      io.print();
+    }
+    await runCloudUpdate(io, `starkeep cloud cost report ${value}`, { costReport: value });
+    finishReport(io, value, true, `The cost report is ${value}.`);
   },
 };
