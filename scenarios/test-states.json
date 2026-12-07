@@ -341,6 +341,36 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/admin-web/__tests__/cost-report-route.test.ts › GET /api/costs/report > refuses turning the report on in an account that does not allow it, and allows off (CLOUD-SETUP-203)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "dea0219c",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > asks before turning the report off, and Turn off runs the install with off (CLOUD-SETUP-204)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "dea0219c",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > asks before turning the report on, and Turn on runs the install with on (CLOUD-SETUP-202)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "dea0219c",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > says the account does not allow the report when the update's creation is refused, and stays off (CLOUD-SETUP-205)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "dea0219c",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > says the account does not allow the report, returns to off, and opens no dialog (CLOUD-SETUP-203)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "dea0219c",
+    "date": "2026-12-07"
+  },
   "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report off > asks on Show costs, and shows the table with As of and the time of the request": {
     "status": "passing",
     "tier": "unit",
@@ -724,6 +754,18 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "apps/admin-web/__tests__/install-stream.test.ts › the cloud-data-server pass > hands the cost report switch's off to the operation (CLOUD-SETUP-202, CLOUD-SETUP-204)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "dea0219c",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/install-stream.test.ts › the cloud-data-server pass > hands the cost report switch's on to the operation (CLOUD-SETUP-202, CLOUD-SETUP-204)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "dea0219c",
+    "date": "2026-12-07"
   },
   "apps/admin-web/__tests__/integration/daemon-orphan.test.ts › workspace daemon that replaced itself (stale pid file, successor on the port) > a config-change restart still finds it running": {
     "status": "passing",

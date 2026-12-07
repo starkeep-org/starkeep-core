@@ -81,3 +81,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-09 | 20be7e50 | example-app-e2e-cloud | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=none pnpm --dir example-app run test:e2e:cloud --workers=2` | yes | 35/0/6 |
 | 2026-12-07 | 1aeffd96 | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 2159/0/0 |
 | 2026-12-07 | c0d3c5e3 | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5602/0/0 |
+| 2026-12-07 | dea0219c | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5631/0/0 |
