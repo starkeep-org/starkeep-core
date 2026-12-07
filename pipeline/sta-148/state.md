@@ -5,12 +5,12 @@
 - Ticket: STA-148
 - Size: normal
 - Order: 2
-- Step: 1 Requirements done; 2 Scenarios partial (CLOUD-SETUP-200, 201)
-- Next: 2 Scenarios for the answered design (F30, F31), then 3 Plan
+- Step: 2 Scenarios done
+- Next: 3 Plan
 - Blocked by: —
 - PR: —
 - IDs: CLOUD-RUN-090…099, CLOUD-SETUP-200…204, F30…39
-- Updated: 2026-12-07 14:03
+- Updated: 2026-12-07 14:12
 
 ## Request
 
@@ -27,3 +27,10 @@ Look into STA-148. I didn't want to use cost explorer before because it's too ex
 - Requirements: `pipeline/sta-148/requirements.md`. Source comparison and probes: `pipeline/sta-148/cost-source-options.md`.
 - Owner questions: F30 (Blocking, slices 1 and 2), F31 (Provisional, slice 2), F32 (Merge-safe, only under Cost Explorer).
 - Probes on 2026-12-07 in the plain account: two Cost Explorer requests ($0.02), CloudWatch billing metrics (none; preference off), Budgets, Free Tier usage, and an IAM simulation of the live admin-app role.
+
+## Step 2 notes
+
+- The owner answered F30 and F31 on 2026-12-07. The requirements now hold 23 requirements in 4 slices, built on the coordinator's reading of the answer. Decisions: 12 in `pipeline/sta-148/decisions.md`.
+- Scenarios changed: CLOUD-RUN-005 to 012 and 075 to 077 (each names its source), CLOUD-SETUP-200 and 201, and note lines on CLOUD-SETUP-065 and 119. Added: CLOUD-RUN-090 to 096 and CLOUD-SETUP-202 to 204.
+- F32 stays open (Merge-safe), so CLOUD-RUN-008 is `# Intent: unclear F32`; check scenarios without `--questions` until F32 moves into `scenarios/questions.md` or is answered.
+- Requirements 5 and 9 need two more CLOUD-SETUP IDs for their scenarios.
