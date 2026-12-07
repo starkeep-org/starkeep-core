@@ -13,6 +13,7 @@ export {
   publicSiteConsent,
   jobsConsent,
   offlineConsent,
+  SHARED_ADDRESS_COPY_CONSENT,
   type ConsentAddress,
 } from "@starkeep/admin-installer/consent-text";
 

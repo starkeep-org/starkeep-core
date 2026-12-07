@@ -290,6 +290,46 @@ describe("a cloud app's address (APP-LIFE-291, APP-LIFE-292)", () => {
   });
 });
 
+describe("a move to the shared address of an app that keeps offline copies (APP-LIFE-312)", () => {
+  const moves = () => cloud.runs.filter((r) => r.name === "set-cloud-app-address");
+
+  it("says other apps can read the copies, and moves nothing on a no", async () => {
+    cloud.apps = [cloudRow("tally", { ownAddress: "tally.example.com" })];
+    const run = await answering(["update", "tally", "--cloud", "--shared-address"], ["n"]);
+    expect(run.code, run.err).toBe(0);
+    expect(run.out).toContain("Other apps on the shared address can read this copy.");
+    expect(run.err).toContain("Move tally to the shared address? [y/N]");
+    expect(run.out).toContain("Not moved: tally.");
+    expect(moves()).toHaveLength(0);
+  });
+
+  it("moves the app on a yes", async () => {
+    cloud.apps = [cloudRow("tally", { ownAddress: "tally.example.com" })];
+    const run = await answering(["update", "tally", "--cloud", "--shared-address"], ["y"]);
+    expect(run.code, run.err).toBe(0);
+    expect(moves()).toEqual([
+      expect.objectContaining({ input: { appId: "tally", address: "shared" } }),
+    ]);
+  });
+
+  it("needs --yes without a terminal, and moves with it", async () => {
+    cloud.apps = [cloudRow("tally", { ownAddress: "tally.example.com" })];
+    const refused = await quietly(["update", "tally", "--cloud", "--shared-address"]);
+    expect(refused.code).toBe(3);
+    expect(moves()).toHaveLength(0);
+    const run = await quietly(["update", "tally", "--cloud", "--shared-address", "--yes"]);
+    expect(run.code, run.err).toBe(0);
+    expect(moves()).toHaveLength(1);
+  });
+
+  it("asks nothing for an app without offline copies", async () => {
+    cloud.apps = [cloudRow("dice", { ownAddress: "dice.example.com" })];
+    const run = await quietly(["update", "dice", "--cloud", "--shared-address"]);
+    expect(run.code, run.err).toBe(0);
+    expect(moves()).toHaveLength(1);
+  });
+});
+
 describe("a cloud app's return to the default address (APP-LIFE-302)", () => {
   it("returns a named app to the deployment's default after its update", async () => {
     cloud.apps = [cloudRow("dice")];

@@ -873,6 +873,41 @@ describe("an app's own address (STA-95)", () => {
     expect(screen.queryByRole("checkbox", { name: /Own address/ })).toBeNull();
   });
 
+  it("asks before moving an offline-ready app to the shared address, and moves only on Move (APP-LIFE-312)", async () => {
+    cloudConfig.extra = ON_DOMAIN;
+    const offline = {
+      ...PHOTOS.manifest,
+      infraRequirements: { compute: { enabled: true }, offline: { replica: true } },
+    };
+    await renderWith(
+      [
+        {
+          appId: "photos",
+          webApp: true,
+          mobileApp: false,
+          ownAddress: "photos.cloud.example.com",
+          manifest: offline,
+        },
+      ],
+      [{ ...PHOTOS, manifest: offline } as LocalAppEntry],
+    );
+    const user = userEvent.setup();
+    await chooseFromMenu("Photos", "Use shared address");
+    expect(await screen.findByRole("heading", { name: "Move Photos?" })).toBeTruthy();
+    expect(screen.getByText("Other apps on the shared address can read this copy.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("heading", { name: "Move Photos?" })).toBeNull();
+    expect(installs).toHaveLength(0);
+
+    await chooseFromMenu("Photos", "Use shared address");
+    await user.click(await screen.findByRole("button", { name: "Move" }));
+    await vi.waitFor(() => expect(installs).toHaveLength(1));
+    expect(installs[0]).toEqual({
+      url: "/api/apps/photos/cloud-address",
+      body: { address: "shared" },
+    });
+  });
+
   it("opens an app on its own address, and moves it back to the shared address (APP-LIFE-292)", async () => {
     cloudConfig.extra = ON_DOMAIN;
     await renderWith([

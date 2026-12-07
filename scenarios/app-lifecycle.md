@@ -3021,7 +3021,11 @@ Scenario: [APP-LIFE-310] A member who opens a bookmark of an app's old own addre
 @cloud
 Scenario: [APP-LIFE-312] A cloud operator who moves an offline-ready app to the shared address learns first that other apps can read members' copies
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > asks before moving an offline-ready app to the shared address, and moves only on Move (APP-LIFE-312)"
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > says other apps can read the copies, and moves nothing on a no"
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > moves the app on a yes"
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > needs --yes without a terminal, and moves with it"
+  # Result: not run yet
   Given "dice" asks for an offline copy and has its own address
   When the cloud operator chooses "Use shared address" for "dice" in the dashboard, or runs "starkeep update dice --cloud --shared-address"
   Then the dashboard or the command says "Other apps on the shared address can read this copy." and asks before the move

@@ -26,7 +26,11 @@
 import { realpathSync } from "node:fs";
 import { join, relative } from "node:path";
 import { sameManifest, readRegistry, type RegistryApp } from "@starkeep/operator/apps";
-import { consentDiffers, consentLines } from "@starkeep/admin-installer/consent-text";
+import {
+  consentDiffers,
+  consentLines,
+  SHARED_ADDRESS_COPY_CONSENT,
+} from "@starkeep/admin-installer/consent-text";
 import {
   MANIFEST_FILE,
   parseManifestText,
@@ -41,7 +45,7 @@ import { manifestDigest } from "@starkeep/admin-installer/manifest-approval";
 import type { AppSurface } from "@starkeep/admin-installer/operations";
 import { cloudInstalled, readCloudApps, runCloud } from "../cloud";
 import { flag, stringFlag, type Command, type ParsedArgs } from "../command";
-import { MOVE_ADDRESS_FLAGS, moveAddressOf } from "./apps";
+import { consentAddress, MOVE_ADDRESS_FLAGS, moveAddressOf } from "./apps";
 import { CliError, EXIT_FAILED, ReportedFailure, usageError } from "../errors";
 import { requireTerminal, type Io } from "../io";
 import {
@@ -1036,7 +1040,8 @@ export const updateCommand: Command = {
     "--own-address or --shared-address moves the named apps' cloud web apps to that address after\n" +
     "the update, and --default-address returns them to the cloud's default, which follows the\n" +
     "custom domain. Links to the old address open the same page at the new one, and members sign\n" +
-    "in once more there.\n" +
+    "in once more there. A move to the shared address of an app that keeps offline copies in\n" +
+    "members' browsers asks first, because other apps there can read the copies; --yes approves.\n" +
     "`starkeep install <app> --local` applies a folder as it is, without a pull.",
   async run(io, args) {
     const what = whatOf(args);
@@ -1047,6 +1052,10 @@ export const updateCommand: Command = {
     if (address && what.names.length === 0) {
       throw usageError(`Name the apps to move with --${address}-address.`);
     }
+    // Asked before anything changes, as the consent questions are.
+    const toMove = address
+      ? await askMoves(io, what.names, address, flag(args, "yes"))
+      : { approved: [], declined: [] };
     let platform: PlatformOutcome | undefined;
     let bootstrap: string | undefined;
     if (what.platform) {
@@ -1078,14 +1087,61 @@ export const updateCommand: Command = {
       return;
     }
     const apps = await updateApps(io, args, what, scope, to);
-    const moved = address ? await moveApps(io, what.names, address) : undefined;
+    const moved = address ? await moveApps(io, toMove.approved, address) : undefined;
     io.event({
       type: "result",
       ok: true,
-      data: { platform, bootstrap, ...apps, ...(moved ? { moved } : {}) },
+      data: {
+        platform,
+        bootstrap,
+        ...apps,
+        ...(moved ? { moved } : {}),
+        ...(toMove.declined.length > 0 ? { notMoved: toMove.declined } : {}),
+      },
     });
   },
 };
+
+/**
+ * Ask before a move to the shared address of an app that keeps offline copies
+ * on its own address, because other apps on the shared address can read the
+ * copies (APP-LIFE-312). Returns the apps to move and the ones the person
+ * kept where they are. `--default-address` asks when the default is the
+ * shared address. An app the cloud's registry does not show moves unasked,
+ * and the move's own check reports it.
+ */
+async function askMoves(
+  io: Io,
+  appIds: readonly string[],
+  address: "own" | "shared" | "default",
+  yes: boolean,
+): Promise<{ approved: string[]; declined: string[] }> {
+  const all = { approved: [...appIds], declined: [] as string[] };
+  if (address === "own" || (address === "default" && consentAddress() === "own")) return all;
+  const rows = (await readCloudApps(io, { signIn: true })) ?? [];
+  const exposed = appIds.filter((appId) => {
+    const row = rows.find((r) => r.appId === appId);
+    const ir = row?.manifest?.infraRequirements as { offline?: { replica?: boolean } } | undefined;
+    return row?.ownAddress != null && ir?.offline?.replica === true;
+  });
+  if (exposed.length === 0) return all;
+  if (!yes) requireTerminal(io, `Move ${exposed.join(", ")} to the shared address?`, "--yes");
+  const declined: string[] = [];
+  for (const appId of exposed) {
+    if (!io.json) {
+      io.print();
+      io.print(`${appId} keeps an offline copy in members' browsers.`);
+      io.print(SHARED_ADDRESS_COPY_CONSENT);
+    } else {
+      io.event({ type: "prompt-needed", reason: "confirm", detail: SHARED_ADDRESS_COPY_CONSENT });
+    }
+    if (!(await io.confirm(`Move ${appId} to the shared address?`, { yes }))) {
+      io.print(`Not moved: ${appId}.`);
+      declined.push(appId);
+    }
+  }
+  return { approved: appIds.filter((a) => !declined.includes(a)), declined };
+}
 
 /** Move each named app's cloud web app to `address` (APP-LIFE-292, APP-LIFE-302). */
 async function moveApps(
