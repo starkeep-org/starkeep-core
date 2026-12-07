@@ -32,6 +32,7 @@ export async function runCloudUpdate(
   io: Io,
   command: string,
   input: Record<string, unknown> = {},
+  options: { refuseRunning?: boolean } = {},
 ): Promise<void> {
   io.event({
     type: "progress",
@@ -43,5 +44,6 @@ export async function runCloudUpdate(
     owner: PLATFORM_RUN_OWNERS.installCloudDataServer,
     lock: "platform",
     command,
+    ...(options.refuseRunning ? { refuseRunning: true } : {}),
   });
 }

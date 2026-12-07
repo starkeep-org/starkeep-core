@@ -185,7 +185,8 @@ export const cloudCostReportCommand: Command = {
       throw new CliError(COST_REPORT_DENIED_MESSAGE, 1, "COST_REPORT_DENIED");
     }
     // A change never follows another caller's update, which carries no
-    // costReport and would end in a false success (CLOUD-SETUP-209).
+    // costReport and would end in a false success (CLOUD-SETUP-209). This
+    // early check skips the note; runCloud checks again where the run starts.
     const busy = busySlotRefusal(RUN_SLOTS["install-cloud-data-server"]);
     if (busy) throw new CliError(busy);
     const note = await cloudUpdateNote(io);
@@ -193,7 +194,12 @@ export const cloudCostReportCommand: Command = {
       io.print(note);
       io.print();
     }
-    await runCloudUpdate(io, `starkeep cloud cost report ${value}`, { costReport: value });
+    await runCloudUpdate(
+      io,
+      `starkeep cloud cost report ${value}`,
+      { costReport: value },
+      { refuseRunning: true },
+    );
     finishReport(io, value, true, `The cost report is ${value}.`);
   },
 };

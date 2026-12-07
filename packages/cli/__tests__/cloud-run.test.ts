@@ -169,3 +169,33 @@ describe("runCloud with the lock free", () => {
     });
   });
 });
+
+// A cost report change carries input that another caller's run lacks, so it
+// never follows that run, even one with the same owner (CLOUD-SETUP-209).
+describe("runCloud for a run that must not follow another", () => {
+  const CHANGE = {
+    name: "install-cloud-data-server" as const,
+    input: { costReport: "on" },
+    owner: "cloud data server install",
+    lock: "platform",
+    command: "starkeep cloud cost report on",
+    refuseRunning: true,
+  };
+  const BUSY =
+    "Another cloud install is running (cloud data server install). Try again once it ends.";
+
+  it("refuses another terminal's run of the same operation instead of following it", async () => {
+    world.slot = { state: "running", owner: "cloud data server install" };
+    await expect(runCloud(io().io, CHANGE)).rejects.toMatchObject({ message: BUSY, exitCode: 1 });
+    expect(world.followed).toBe(0);
+    expect(world.started).toBe(0);
+  });
+
+  it("refuses a run that admin-web started after the command's own check", async () => {
+    world.lockFree = true;
+    world.slot = { state: "running", owner: "cloud data server install" };
+    await expect(runCloud(io().io, CHANGE)).rejects.toMatchObject({ message: BUSY, exitCode: 1 });
+    expect(world.started).toBe(0);
+    expect(world.released).toBe(1);
+  });
+});

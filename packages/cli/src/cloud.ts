@@ -19,6 +19,7 @@ import {
 import { readConfig } from "@starkeep/operator/config";
 import { acquireLock } from "@starkeep/operator/locks";
 import {
+  anotherInstallRunning,
   followOperation,
   RUN_SLOTS,
   runOperationInSlot,
@@ -72,6 +73,20 @@ export interface CloudRun {
   lock: string;
   /** The command, for the lock's holder record. */
   command: string;
+  /**
+   * Refuse any run in the slot, even one with the same owner, instead of
+   * following it: a followed run carries the other caller's input, and a cost
+   * report change would then report a change that never happened
+   * (CLOUD-SETUP-209).
+   */
+  refuseRunning?: boolean;
+}
+
+/** The refusal of a run that must not follow the one in its slot, or null. */
+function runningRefusal(run: CloudRun): string | null {
+  if (!run.refuseRunning) return null;
+  const current = runStatus(RUN_SLOTS[run.name]);
+  return current.state === "running" ? anotherInstallRunning(current.owner) : null;
 }
 
 /** Run one cloud operation to its end and return its result's data. */
@@ -79,6 +94,8 @@ export async function runCloud(io: Io, run: CloudRun): Promise<unknown> {
   const lock = acquireLock(run.lock, run.command);
   // This process may hold the lock already, as `install --local --cloud` does.
   if (!lock.ok && lock.holder.pid !== process.pid) {
+    const busy = runningRefusal(run);
+    if (busy) throw new CliError(busy);
     // Another terminal runs the same cloud operation: follow it, as admin-web
     // does, instead of refusing.
     const slot = RUN_SLOTS[run.name];
@@ -97,6 +114,10 @@ export async function runCloud(io: Io, run: CloudRun): Promise<unknown> {
   }
   try {
     const admin = await adminCredentialsOrSignIn(io);
+    // Checked after the sign-in, in the same turn that starts the run, so a
+    // run admin-web started meanwhile is refused rather than followed.
+    const busy = runningRefusal(run);
+    if (busy) throw new CliError(busy);
     let outcome;
     try {
       outcome = await runOperationInSlot({
