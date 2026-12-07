@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ConsentDialog } from "@/components/ConsentDialog";
 import { useAppUpdate, type CloudInstallRequest } from "@/components/AppUpdate";
 import { readCloudConfig } from "@/lib/cloud-config";
@@ -12,6 +13,7 @@ import {
   cloudWebLinks,
   consentDiffers,
   hasPages,
+  SHARED_ADDRESS_COPY_CONSENT,
   surfacesOf,
   type AppSurface,
   type LocalAppEntry,
@@ -77,6 +79,10 @@ export function CloudAppsSection({
     /** Whether a local install approved the file access (APP-LIFE-311). */
     approvedLocally: boolean;
   } | null>(null);
+  // A move to the shared address waiting on the operator's answer: the
+  // shared address exposes an offline-ready app's browser copies to other
+  // apps (APP-LIFE-312).
+  const [pendingMove, setPendingMove] = useState<{ name: string; run: () => void } | null>(null);
   // The consent dialog's "Own address" setting on a first install, on by
   // default (APP-LIFE-288).
   const [ownAddressOn, setOwnAddressOn] = useState(true);
@@ -215,18 +221,27 @@ export function CloudAppsSection({
               ? [
                   {
                     label: move === "own" ? "Use own address" : "Use shared address",
-                    onSelect: () =>
-                      void handleInstall({
-                        appId: entry.appId,
-                        appName: name,
-                        surfaces: ["web"],
-                        title:
-                          move === "own"
-                            ? `Move ${name} to ${entry.appId}.${ownDomain}`
-                            : `Move ${name} to the shared address`,
-                        approvedManifest: entry.manifest,
-                        move,
-                      }),
+                    onSelect: () => {
+                      const runMove = () =>
+                        void handleInstall({
+                          appId: entry.appId,
+                          appName: name,
+                          surfaces: ["web"],
+                          title:
+                            move === "own"
+                              ? `Move ${name} to ${entry.appId}.${ownDomain}`
+                              : `Move ${name} to the shared address`,
+                          approvedManifest: entry.manifest,
+                          move,
+                        });
+                      // The deployed manifest decides what members' browsers hold.
+                      const copies = (deployed ?? entry.manifest).infraRequirements?.offline;
+                      if (move === "shared" && copies?.replica === true) {
+                        setPendingMove({ name, run: runMove });
+                      } else {
+                        runMove();
+                      }
+                    },
                     disabled: blocked !== undefined,
                     title: blocked,
                   },
@@ -360,6 +375,29 @@ export function CloudAppsSection({
           });
         })}
       </AppCardGrid>
+
+      <Dialog open={pendingMove !== null} onOpenChange={(open) => !open && setPendingMove(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Move {pendingMove?.name}?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm">{SHARED_ADDRESS_COPY_CONSENT}</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setPendingMove(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                const move = pendingMove;
+                setPendingMove(null);
+                move?.run();
+              }}
+            >
+              Move
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {pendingConsent && (
         <ConsentDialog
