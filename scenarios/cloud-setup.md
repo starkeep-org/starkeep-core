@@ -1684,7 +1684,7 @@ Scenario Outline: [CLOUD-SETUP-203] A cloud operator cannot turn the cost report
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > refuses to turn the report on in an account that does not allow it, runs no update and exits 1 (CLOUD-SETUP-203)"
   # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > refuses turning the report on in an account that does not allow it, and allows off (CLOUD-SETUP-203)"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says the account does not allow the report, returns to off, and opens no dialog (CLOUD-SETUP-203)"
-  # Result: passing since 2026-12-07 (unit, 4143f036)
+  # Result: not run yet
   # Coverage: partial. The account's refusal is stood in for; the STA-149 live check confirms the real one.
   # Note: AWS's fixed policies for an account made with "aws signup" deny the report on both plans (STA-147, row D12). The check runs before any update, so no deploy fails halfway. The STA-149 live check confirms the refusal.
   Given the cloud runs in an AWS account made with "aws signup"
@@ -1781,7 +1781,7 @@ Scenario Outline: [CLOUD-SETUP-207] A cloud operator whose bootstrap stack preda
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > names the bootstrap update on a bootstrap that predates the read, and exits 1"
   # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > refuses either change on a bootstrap that predates the read, with the bootstrap hint"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > names the bootstrap update on a bootstrap that predates the read, with no dialog"
-  # Result: passing since 2026-12-07 (unit, 4143f036)
+  # Result: not run yet
   # Coverage: partial. The bootstrap's refusal is stood in for, and no test reads "starkeep cloud cost report" after the refusal.
   # Note: The same hint appears in the Costs section when Cost Explorer refuses the read (CLOUD-RUN-092), and for installs in CLOUD-SETUP-064.
   Given the deployment's bootstrap stack predates the cost report read
@@ -1833,6 +1833,21 @@ Scenario Outline: [CLOUD-SETUP-209] A cloud operator cannot change the cost repo
     | turns the report on                                                                     | the surface | the end                                 |
     | runs "starkeep cloud cost report on"                                                    | the output  | the command exits with status 1         |
     | turns the "Cost report" switch on in the dashboard's Costs section and clicks "Turn on" | the section | the "Cost report" switch returns to off |
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-210] A cloud operator whose computer's code differs from the cloud's is told in the cost report dialog that the update also deploys that code
+  # Intent: unclear F34
+  # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > says whether the update also changes the code the cloud runs (F34, CLOUD-SETUP-210)"
+  # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says the update also deploys this computer's code when that code differs from the cloud's (F34, CLOUD-SETUP-210)"
+  # Result: not run yet
+  # Coverage: partial. The comparison of this computer's code with the cloud's is stood in for.
+  # Note: F34's recommended answer. The other answer shows the dialog without the sentence, as before. "starkeep cloud cost report on" prints its own note in the same case, as "starkeep cloud domain" does (CLOUD-SETUP-185). The dialog leaves the sentence out when this computer runs the cloud's code.
+  Given the cloud's cost report is off
+  And the Starkeep code on this computer differs from the code the cloud data server runs
+  When the cloud operator turns the "Cost report" switch on in the dashboard's Costs section
+  Then the dialog says "The cloud update takes 10 to 20 minutes." and "The update also deploys this computer's code."
 ```
 
 ## Permission limits

@@ -9,7 +9,7 @@
 - Next: a second review of slices 1 to 3, then the shipper's tier-3 standard and extended runs
 - Blocked by: —
 - PR: —
-- IDs: CLOUD-RUN-090…099, CLOUD-SETUP-200…204, CLOUD-SETUP-205…209, F30…39
+- IDs: CLOUD-RUN-090…099, CLOUD-SETUP-200…204, CLOUD-SETUP-205…209, CLOUD-SETUP-210 (taken by impl-148d, next free above every branch), F30…39
 - Updated: 2026-12-07 16:47
 
 ## Request
@@ -63,3 +63,4 @@ Look into STA-148. I didn't want to use cost explorer before because it's too ex
 
 - Review 2: ~/projects/starkeep/2026-12-07-sta-148-review-2.md. The reviewer fixed problems 2 and 3 (CLOUD-SETUP-207, 208).
 - Problem 1 (coordinator's ruling): a cost report change while any cloud data server update runs meets "Another cloud install is running (…). Try again once it ends." in both surfaces, from `busySlotRefusal` in `packages/operator/src/operation-runs.ts`. Scenario CLOUD-SETUP-209, the last reserved ID.
+- Problem 4 is owner question F34 (Merge-safe, proceeding on option 1): admin-web's cost report dialog adds "The update also deploys this computer's code." when this computer's code differs from the cloud's. `POST /api/costs/report` answers `codeDiffers` from `updateChangesCloudCode` in `packages/operator/src/deployment-state.ts`. Scenario CLOUD-SETUP-210, unclear F34; impl-148d took ID 210, the next free CLOUD-SETUP ID above every branch's and worktree's highest (208), beyond the reserved range. `pnpm check:scenarios` reports F34 as not in `questions.md` while F34 stays open; the checker without `--questions` passes.

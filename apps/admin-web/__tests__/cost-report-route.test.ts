@@ -3,7 +3,7 @@
  * Costs section's "Cost report" switch asks before it offers a change: whether
  * the report is on, and the sentence a change to each value would meet. The
  * account check is stubbed at `checkCostReport`; the STS account lookup is
- * mocked. The route is a POST so that admin-web's server refuses another
+ * mocked, and so is the comparison of this checkout with the cloud's code. The route is a POST so that admin-web's server refuses another
  * site's page before the route mints the admin's credentials.
  */
 import { mockClient } from "aws-sdk-client-mock";
@@ -28,6 +28,17 @@ vi.mock("@starkeep/admin-installer/cost-report", async (original) => ({
   },
 }));
 
+const code = vi.hoisted(() => ({
+  differs: false as boolean | Error,
+}));
+vi.mock("@starkeep/operator/deployment-state", async (original) => ({
+  ...(await original<typeof import("@starkeep/operator/deployment-state")>()),
+  updateChangesCloudCode: async () => {
+    if (code.differs instanceof Error) throw code.differs;
+    return code.differs;
+  },
+}));
+
 const sts = mockClient(STSClient);
 
 let POST: (req: Request) => Promise<Response>;
@@ -46,6 +57,7 @@ afterEach(() => {
   signInFake();
   report.check = { on: false, allowed: true, bootstrapPredates: false };
   report.targets = [];
+  code.differs = false;
 });
 
 const call = () => POST(jsonRequest("/api/costs/report", {}));
@@ -58,7 +70,11 @@ describe("POST /api/costs/report", () => {
   it("says the report is off and that either change may run, in an account that allows the report", async () => {
     const res = await call();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ on: false, refusals: { on: null, off: null } });
+    expect(await res.json()).toEqual({
+      on: false,
+      refusals: { on: null, off: null },
+      codeDiffers: false,
+    });
     expect(report.targets).toEqual([
       { stackPrefix: "sktest", region: "us-east-2", accountId: "000000000000" },
     ]);
@@ -66,7 +82,11 @@ describe("POST /api/costs/report", () => {
 
   it("says the report is on", async () => {
     report.check = { on: true, allowed: true, bootstrapPredates: false };
-    expect(await (await call()).json()).toEqual({ on: true, refusals: { on: null, off: null } });
+    expect(await (await call()).json()).toEqual({
+      on: true,
+      refusals: { on: null, off: null },
+      codeDiffers: false,
+    });
   });
 
   it("refuses turning the report on in an account that does not allow it, and allows off (CLOUD-SETUP-203)", async () => {
@@ -74,6 +94,7 @@ describe("POST /api/costs/report", () => {
     expect(await (await call()).json()).toEqual({
       on: false,
       refusals: { on: DENIED, off: null },
+      codeDiffers: false,
     });
   });
 
@@ -82,7 +103,20 @@ describe("POST /api/costs/report", () => {
     expect(await (await call()).json()).toEqual({
       on: true,
       refusals: { on: BOOTSTRAP, off: BOOTSTRAP },
+      codeDiffers: false,
     });
+  });
+
+  it("says whether the update also changes the code the cloud runs (F34, CLOUD-SETUP-210)", async () => {
+    code.differs = true;
+    expect(await (await call()).json()).toMatchObject({ codeDiffers: true });
+  });
+
+  it("says the code may differ when the cloud's code cannot be read, and still answers the check", async () => {
+    code.differs = new Error("AccessDenied");
+    const res = await call();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ on: false, codeDiffers: true });
   });
 
   it("answers 401 without an admin sign-in, and checks nothing", async () => {

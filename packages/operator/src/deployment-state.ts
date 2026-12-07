@@ -20,6 +20,7 @@ import { sameManifest } from "./apps";
 import type { CloudApp } from "./cloud-registry";
 import type { StarkeepConfig } from "./config";
 import { managerCredentials } from "./manager-credentials";
+import { repoRoot } from "./repo-root";
 
 export type Commit = { commit: string; subject: string };
 
@@ -115,6 +116,19 @@ export async function readPlatformRecord(
     region: admin.region,
     awsCreds: manager,
   });
+}
+
+/**
+ * Whether a cloud data server update from this checkout would also change the
+ * code the cloud runs, by the test `starkeep cloud cost report` applies before
+ * its note (`cloudUpdateNote` in the CLI). Admin-web's cost report dialog then
+ * says that the update also deploys this computer's code.
+ */
+export async function updateChangesCloudCode(
+  config: StarkeepConfig,
+  admin: AdminCredentials,
+): Promise<boolean> {
+  return platformNeedsDeploy(comparePlatform(repoRoot(), await readPlatformRecord(config, admin)));
 }
 
 export const DRIVE_APP_ID = "starkeep-drive";

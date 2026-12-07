@@ -4,6 +4,27 @@
 
 ## Proceeding on a recommendation
 
+### F34. Should admin-web's cost report dialog say that the update also deploys this computer's newer cloud data server code? — STA-148, Merge-safe
+
+Turning the cost report on or off runs an update of the cloud data server, and every such update deploys the Starkeep code on the operator's computer. When that code differs from the code the cloud runs, the update changes more than the report. `starkeep cloud cost report on|off` says so before the update. Admin-web's dialog said only "The cloud update takes 10 to 20 minutes." A computer whose code lacks changes the cloud runs meets the deploy guard's refusal in both surfaces, so the case concerns only code that the cloud does not run yet. Admin-web's custom domain section has the same gap and would follow the answer. Source: ~/projects/starkeep/2026-12-07-sta-148-review-2.md, section "What deploys, and when the checkout differs from the cloud (problem 4)".
+
+- Option 1: Add one short sentence, "The update also deploys this computer's code." (7 words), shown only when the computer's code differs from the cloud's, as the CLI's note already is. The operator learns before the update that it ships more than the report.
+- Option 2: Say nothing, as before. The dialog stays one sentence, and the operator learns of the code change only from the update's output.
+- Recommendation: Option 1, for parity with the CLI in a dialog that already guards a real risk, a 10-to-20-minute cloud update.
+- Scope: Merge-safe. Work proceeds on option 1, which the branch implements. Option 2 removes one sentence, one field of the report check's answer and one scenario.
+
+The scenario this question leaves unclear:
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-210] A cloud operator whose computer's code differs from the cloud's is told in the cost report dialog that the update also deploys that code
+  # Intent: unclear F34
+  Given the cloud's cost report is off
+  And the Starkeep code on this computer differs from the code the cloud data server runs
+  When the cloud operator turns the "Cost report" switch on in the dashboard's Costs section
+  Then the dialog says "The cloud update takes 10 to 20 minutes." and "The update also deploys this computer's code."
+```
+
 ## Answered
 
 ### F32. Under which name should a service outside Starkeep appear in the cost table under Cost Explorer? — STA-148, Merge-safe (answered)
