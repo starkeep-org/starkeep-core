@@ -353,6 +353,12 @@
     "commit": "4143f036",
     "date": "2026-12-07"
   },
+  "apps/admin-web/__tests__/cost-report-route.test.ts › POST /api/costs/report > says whether the update also changes the code the cloud runs (F34, CLOUD-SETUP-210)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "67471f5a",
+    "date": "2026-12-07"
+  },
   "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > asks before turning the report off, and Turn off runs the install with off (CLOUD-SETUP-204)": {
     "status": "passing",
     "tier": "unit",
@@ -371,6 +377,12 @@
     "commit": "4143f036",
     "date": "2026-12-07"
   },
+  "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > says another cloud install is running when the install route refuses the change, and returns the switch (CLOUD-SETUP-209)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "67471f5a",
+    "date": "2026-12-07"
+  },
   "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > says it could not check the report when the check fails, and returns the switch": {
     "status": "passing",
     "tier": "unit",
@@ -387,6 +399,12 @@
     "status": "passing",
     "tier": "unit",
     "commit": "dea0219c",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > says the update also deploys this computer's code when that code differs from the cloud's (F34, CLOUD-SETUP-210)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "67471f5a",
     "date": "2026-12-07"
   },
   "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report off > asks on Show costs, and shows the table with As of and the time of the request": {
@@ -783,6 +801,18 @@
     "status": "passing",
     "tier": "unit",
     "commit": "dea0219c",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/install-stream.test.ts › the cloud-data-server pass > refuses a cost report change to off with 409 while another cloud data server update runs, and starts nothing (CLOUD-SETUP-209)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "67471f5a",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/install-stream.test.ts › the cloud-data-server pass > refuses a cost report change to on with 409 while another cloud data server update runs, and starts nothing (CLOUD-SETUP-209)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "67471f5a",
     "date": "2026-12-07"
   },
   "apps/admin-web/__tests__/integration/daemon-orphan.test.ts › workspace daemon that replaced itself (stale pid file, successor on the port) > a config-change restart still finds it running": {
@@ -5465,10 +5495,22 @@
     "commit": "4143f036",
     "date": "2026-12-07"
   },
+  "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > refuses to turn the report off while another cloud data server update runs, runs no update and exits 1 (CLOUD-SETUP-209)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "67471f5a",
+    "date": "2026-12-07"
+  },
   "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > refuses to turn the report on in an account that does not allow it, runs no update and exits 1 (CLOUD-SETUP-203)": {
     "status": "passing",
     "tier": "unit",
     "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > refuses to turn the report on while another cloud data server update runs, runs no update and exits 1 (CLOUD-SETUP-209)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "67471f5a",
     "date": "2026-12-07"
   },
   "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > says whether the report is on and changes nothing (CLOUD-SETUP-201)": {
