@@ -44,9 +44,13 @@
  * ## Fallback
  *
  * A browser that refuses the file system, as some private windows do, leaves
- * the client `storage-unavailable`. A member who is not signed in, or a probe
- * with no network in a browser that remembers no member, leaves it
- * `online-only`. Either way every call goes to the data proxy.
+ * the client `storage-unavailable`. A probe that answers that no member is
+ * signed in leaves it `signed-out` when the browser remembers a member, so the
+ * app sends the member to sign in, and `online-only` otherwise. A probe with
+ * no network in a browser that remembers no member also leaves it
+ * `online-only`. Every call then goes to the data proxy. Online, a signed-out
+ * answer never opens a copy, so a browser left signed out shows nothing to the
+ * next person who has the network.
  */
 import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
 import { rememberMember, rememberedMember, wipeCount, type SyncUpstream } from "./store.js";
@@ -63,7 +67,12 @@ export type OfflineStatus =
    * storage, as some private windows do. A signed-out member never gets it.
    */
   | "storage-unavailable"
-  /** The member's session ended; rounds fail until the member signs in again. */
+  /**
+   * The member's session ended; rounds fail until the member signs in again.
+   * A page that opens while the browser holds the remembered member's copy,
+   * and the probe answers that no member is signed in, also gets it: every
+   * call goes to the data proxy, and the copy stays (APP-DEV-140).
+   */
   | "signed-out"
   /**
    * The cloud refused the copy's waiting changes, as it refuses a change the
@@ -234,9 +243,11 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   };
 
   const probe = await probeSession(options.basePath, fetchImpl);
-  if (probe.kind === "signed-out" || typeof navigator === "undefined" || !navigator.locks) {
+  if (probe.kind === "signed-out") {
+    if (await rememberedMember(options.appId).catch(() => null)) status = "signed-out";
     return onlineOnly;
   }
+  if (typeof navigator === "undefined" || !navigator.locks) return onlineOnly;
   let userId: string;
   /** The probe's latest answer, which a new worker opens with; none opens with the replica's. */
   let access: unknown;

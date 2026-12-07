@@ -508,7 +508,8 @@ Scenario: [APP-DEV-139] An app developer's offline data client on a member's com
 @cloud
 Scenario: [APP-DEV-140] An app developer learns that the member whose copy the browser holds must sign in again
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > reports signed-out when the session ended and the browser holds the member's copy, sends calls online, and keeps the copy (APP-DEV-140)"
+  # Result: not run yet
   # Note: The app sends the member to its sign-in page on this status (ACCESS-240). A browser that holds no copy reports "online-only".
   Given a member's session for an app developer's offline-ready app ended, and the browser holds the member's copy
   When the app's page opens the offline data client with the network up
