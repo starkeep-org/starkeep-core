@@ -1,6 +1,7 @@
 /**
  * The words an install shows before it acts: what the app may read and write,
- * whether it can create public links, and which background jobs it offers.
+ * whether it can create public links, and, for a cloud install, its public
+ * website, its background jobs and its offline copy.
  *
  * Admin's consent dialog and the terminal install both print these words, so
  * the person approves the same sentence either way. Free of `node:*` imports,
@@ -17,8 +18,26 @@ export interface ConsentManifest {
     publicSharing?: boolean;
     jobs?: ReadonlyArray<ConsentJob>;
     publicSite?: { bundleDir: string; sandbox?: boolean };
+    offline?: { replica: boolean };
   };
 }
+
+/**
+ * Where the approved install acts. A local install shows no cloud-only line
+ * (F13a). A cloud install names its web app's address when it knows it:
+ * `shared` adds the shared address's exposure to the offline lines.
+ */
+export type ConsentTarget = { target: "local" } | { target: "cloud"; address?: ConsentAddress };
+
+/** The address a cloud web app answers on. */
+export type ConsentAddress = "own" | "shared";
+
+/**
+ * A permission that only a cloud install creates. A cloud install of an app
+ * the person approved on this computer asks again when the manifest asks for
+ * any of them (APP-LIFE-311), because the local consent never showed them.
+ */
+export type CloudOnlyPermission = "public-website" | "background-jobs" | "offline-copy";
 
 /** One scheduled job, as the manifest declares it. */
 export interface ConsentJob {
@@ -93,11 +112,11 @@ export function publicSharingConsent(manifest: ConsentManifest): string | null {
 }
 
 /**
- * What the install dialogs say about the app's public site, or null when it
- * has none. The site's address is relative, because the dialog does not know
- * which deployment's domain will serve it. Local and cloud installs show the
- * same words, because a cloud install skips the dialog for a manifest the
- * person approved locally.
+ * What the cloud install's consent says about the app's public site, or null
+ * when it has none. The site's address is relative, because the dialog does
+ * not know which deployment's domain will serve it. A local install shows no
+ * such line, and a cloud install of a locally approved app asks again
+ * (APP-LIFE-311).
  */
 export function publicSiteConsent(manifest: ConsentManifest): string | null {
   if (!manifest.infraRequirements?.publicSite) return null;
@@ -115,11 +134,11 @@ export function publicSiteConsent(manifest: ConsentManifest): string | null {
 }
 
 /**
- * What the install dialogs say about the app's background jobs: one line per
- * job, with its name, its sentence and what it may do with the user's data,
- * then a note that each user turns each job on. Empty for an app without
- * jobs. The jobs run in the cloud, but a cloud install skips the dialog for a
- * manifest the person approved locally, so both installs show the lines.
+ * What the cloud install's consent says about the app's background jobs: one
+ * line per job, with its name, its sentence and what it may do with the
+ * user's data, then a note that each user turns each job on. Empty for an app
+ * without jobs. The jobs run only in the cloud, so a local install shows none
+ * of these lines (APP-LIFE-019).
  */
 export function jobsConsent(manifest: ConsentManifest): string[] {
   const jobs = manifest.infraRequirements?.jobs ?? [];
@@ -131,6 +150,39 @@ export function jobsConsent(manifest: ConsentManifest): string[] {
         `the data of each user who turns it on.`,
     ),
     "Each user turns each job on separately, and the job runs in the cloud for that user only.",
+  ];
+}
+
+/** The offline copy's sentence (APP-LIFE-297). */
+export const OFFLINE_COPY_CONSENT =
+  "Keeps a copy of your data for this app in each browser you use it in, so it works offline.";
+
+/** The shared address's exposure of the offline copy (APP-LIFE-297, APP-LIFE-312). */
+export const SHARED_ADDRESS_COPY_CONSENT = "Other apps on the shared address can read this copy.";
+
+/**
+ * What the cloud install's consent says about the app's offline copy: the
+ * copy's sentence, then the shared address's exposure when the web app answers
+ * there. Empty for an app without the copy. `address` undefined, as when no
+ * install is in view, leaves the exposure out.
+ */
+export function offlineConsent(
+  manifest: ConsentManifest,
+  address: ConsentAddress | undefined,
+): string[] {
+  if (manifest.infraRequirements?.offline?.replica !== true) return [];
+  return address === "shared"
+    ? [OFFLINE_COPY_CONSENT, SHARED_ADDRESS_COPY_CONSENT]
+    : [OFFLINE_COPY_CONSENT];
+}
+
+/** The cloud-only permissions `manifest` asks for, in the consent's order. */
+export function cloudOnlyPermissions(manifest: ConsentManifest): CloudOnlyPermission[] {
+  const ir = manifest.infraRequirements;
+  return [
+    ...(ir?.publicSite ? (["public-website"] as const) : []),
+    ...((ir?.jobs ?? []).length > 0 ? (["background-jobs"] as const) : []),
+    ...(ir?.offline?.replica === true ? (["offline-copy"] as const) : []),
   ];
 }
 
@@ -181,9 +233,9 @@ function categoryNamesOf(types: readonly string[]): string[] {
 
 /**
  * Whether `next` asks for anything the consent dialog shows that `current`
- * does not — different file access, public links, a public website, or a
- * public website without its sandbox — so updating an installed app to it needs
- * the user's approval again.
+ * does not — different file access, public links, a public website, a public
+ * website without its sandbox, or an offline copy — so updating an installed
+ * app to it needs the user's approval again.
  */
 export function consentDiffers(current: ConsentManifest, next: ConsentManifest): boolean {
   const grants = (m: ConsentManifest) => ({
@@ -191,6 +243,7 @@ export function consentDiffers(current: ConsentManifest, next: ConsentManifest):
     publicSharing: m.infraRequirements?.publicSharing === true,
     publicSite: m.infraRequirements?.publicSite !== undefined,
     publicSiteSandbox: m.infraRequirements?.publicSite?.sandbox !== false,
+    offlineCopy: m.infraRequirements?.offline?.replica === true,
     fileAccess: (m.infraRequirements?.fileAccess ?? [])
       .map((f) => ({
         types: [...f.types].sort(),
@@ -204,12 +257,14 @@ export function consentDiffers(current: ConsentManifest, next: ConsentManifest):
 
 /**
  * The consent words as lines of text, in the order Admin's dialog shows them:
- * the file access, public links, the public website, background jobs, then the
- * dependency install. The terminal installs print these lines before they ask.
+ * the file access, public links, the public website, background jobs, the
+ * offline copy, then the dependency install. The terminal installs print these
+ * lines before they ask. A local install leaves out every cloud-only line.
  */
 export function consentLines(
   manifest: ConsentManifest & { infraRequirements?: { fileAccess?: ReadonlyArray<ConsentGrant> } },
   install: DependencyConsent,
+  where: ConsentTarget,
 ): string[] {
   const lines = [accessLead(manifest)];
   if (!manifest.infraRequirements?.fileAccessAll) {
@@ -221,10 +276,14 @@ export function consentLines(
   }
   const publicLinks = publicSharingConsent(manifest);
   if (publicLinks) lines.push("", `Public links: ${publicLinks}`);
-  const publicSite = publicSiteConsent(manifest);
-  if (publicSite) lines.push("", `Public website: ${publicSite}`);
-  const jobLines = jobsConsent(manifest);
-  if (jobLines.length > 0) lines.push("", "Background jobs:", ...jobLines.map((l) => `  - ${l}`));
+  if (where.target === "cloud") {
+    const publicSite = publicSiteConsent(manifest);
+    if (publicSite) lines.push("", `Public website: ${publicSite}`);
+    const jobLines = jobsConsent(manifest);
+    if (jobLines.length > 0) lines.push("", "Background jobs:", ...jobLines.map((l) => `  - ${l}`));
+    const offline = offlineConsent(manifest, where.address);
+    if (offline.length > 0) lines.push("", "Offline copy:", ...offline.map((l) => `  - ${l}`));
+  }
   const dependencies = dependencyConsent(install);
   if (dependencies) lines.push("", dependencies);
   return lines;

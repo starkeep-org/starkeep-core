@@ -25,7 +25,7 @@ import { PLATFORM_SERVICES } from "../names";
 import { startOne } from "./services";
 import { restartPending, restartPlatformServices } from "./platform";
 import { loginAdmin, loginSync } from "./account";
-import { approveCloudInstall, installInCloud } from "./apps";
+import { approveCloudInstall, consentAddress, installInCloud } from "./apps";
 import { readCloudApps, runCloud } from "../cloud";
 import { resolveAppReference } from "../app-steps";
 import { setupCloud, setupJoin, type CloudSetupDeps } from "../setup/cloud";
@@ -129,7 +129,8 @@ const CLOUD_SETUP_DEPS: CloudSetupDeps = {
   installApps: async (io, refs, yes) => {
     for (const ref of refs) {
       const app = await resolveAppReference(io, ref);
-      if (await approveCloudInstall(io, app, yes)) await installInCloud(io, app, "all");
+      if (await approveCloudInstall(io, app, yes, consentAddress()))
+        await installInCloud(io, app, "all");
     }
   },
 };

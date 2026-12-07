@@ -1,12 +1,12 @@
 /**
- * The words both install dialogs show for an app's public site.
+ * The words a cloud install's consent shows for an app's public site.
  * `consent-cli-parity.test.tsx` in admin-web holds the dialog to them.
  */
 import { describe, it, expect } from "vitest";
 import { publicSiteConsent } from "../src/consent-text";
 
 describe("publicSiteConsent", () => {
-  // SITES-007, SITES-023
+  // SITES-007
   it("names the site's address and that anyone may read it without signing in", () => {
     expect(
       publicSiteConsent({

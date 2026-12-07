@@ -5,7 +5,7 @@
  * deploying. The operations behind the runs have their own tests, and tier 3
  * drives a real one.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -109,6 +109,21 @@ function cloudRow(appId: string, extra: Record<string, unknown> = {}): Record<st
   };
 }
 
+/** Make the stand-in at `dir` ask for an offline copy, with the syncable table the copy needs. */
+function offlineReady(dir: string): void {
+  const path = join(dir, "starkeep.manifest.json");
+  const manifest = JSON.parse(readFileSync(path, "utf8")) as {
+    protocolMinVersion: string;
+    infraRequirements: Record<string, unknown>;
+  };
+  manifest.protocolMinVersion = "1.2.0";
+  manifest.infraRequirements.appSpecificSyncable = {
+    tables: [{ name: "scores", columns: [{ name: "id", type: "text", primaryKey: true }] }],
+  };
+  manifest.infraRequirements.offline = { replica: true };
+  writeFileSync(path, JSON.stringify(manifest, null, 2));
+}
+
 async function quietly(args: string[]) {
   const { main } = await import("../../src/main");
   let out = "";
@@ -125,6 +140,8 @@ async function quietly(args: string[]) {
 beforeAll(() => {
   dice = standInRepo(apps, "dice");
   writeStandIn(join(apps, "notes"), "notes");
+  writeStandIn(join(apps, "tally"), "tally");
+  offlineReady(join(apps, "tally"));
   const setup = starkeep(["setup", "--local", "--yes", "--no-link", "--no-install"]);
   expect(setup.code, setup.err).toBe(0);
   expect(starkeep(["source", "add", apps]).code).toBe(0);
@@ -189,6 +206,44 @@ describe("install with a cloud target", () => {
       local: string;
     }>;
     expect(list.find((a) => a.appId === "notes")?.local).toBe("not installed");
+  });
+});
+
+describe("the offline copy's consent (APP-LIFE-297, APP-LIFE-311)", () => {
+  const copy =
+    "  - Keeps a copy of your data for this app in each browser you use it in, so it works offline.";
+  const shared = "  - Other apps on the shared address can read this copy.";
+
+  it.each([
+    [[], true],
+    [["--shared-address"], true],
+    [["--own-address"], false],
+  ])("prints the offline lines for a cloud install %s", async (flags, sharedLine) => {
+    const run = await answering(["install", "tally", "--cloud", ...flags], ["y"]);
+    expect(run.code, run.err).toBe(0);
+    expect(run.out).toContain(`Offline copy:\n${copy}`);
+    // This test cloud has no custom domain, so its default is the shared address.
+    expect(run.out.includes(shared)).toBe(sharedLine);
+  });
+
+  it("prints them for a local and cloud install, which asks once for both", async () => {
+    const run = await answering(["install", "tally", "--local", "--cloud"], ["y", "n"]);
+    expect(run.code, run.err).toBe(0);
+    expect(run.out).toContain(`Offline copy:\n${copy}\n${shared}`);
+    expect(run.err.match(/Approve and install\? \[y\/N\]/g)).toHaveLength(1);
+    starkeep(["uninstall", "tally", "--local", "--yes"]);
+  });
+
+  it("asks at a cloud install of an app approved on this computer, and leaves the lines out of the local install", async () => {
+    const local = await answering(["install", "tally", "--local"], ["y", "n"]);
+    expect(local.code, local.err).toBe(0);
+    expect(local.out).not.toContain("Offline copy:");
+    const cloudRun = await answering(["install", "tally", "--cloud"], ["n"]);
+    expect(cloudRun.out).toContain("Install Tally in the cloud?");
+    expect(cloudRun.out).toContain(`Offline copy:\n${copy}`);
+    expect(cloudRun.out).toContain("Not installed: Tally.");
+    expect(cloud.runs).toHaveLength(0);
+    starkeep(["uninstall", "tally", "--local", "--yes"]);
   });
 });
 
