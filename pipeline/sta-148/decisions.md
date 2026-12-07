@@ -199,3 +199,11 @@
 - Choice: `REFUSED`, because the deployment's state forbids the change and no caller branches on the cause; the sentence starts as plan section "How a run resolves the switch" asks. A refused creation gets the new code `COST_REPORT_DENIED`, as the plan names.
 - Cost to reverse: low; one code in `install-cloud-data-server.ts`.
 - Tags: cli, errors
+
+### STA-148 · step 4 · 2026-12-07 15:59
+
+- Question: Which words does the uninstall warning use, now that it names the billing bucket only where one exists?
+- Alternatives: the words CLOUD-SETUP-065 quotes ("This will permanently destroy the DSQL cluster, files bucket, billing bucket, Lambda, API Gateway, and the app IAM role."), without "billing bucket, " where none exists; the code's earlier words ("This permanently destroys the DSQL cluster, the files bucket, …").
+- Choice: the scenario's words, because the scenario states the intended behaviour and had no test, so its quoted text and the code had drifted apart. When the bucket check fails, or no admin sign-in exists, the warning names "any billing bucket", which over-warns rather than hides a bucket; the operation's not-confirmed error uses the same form.
+- Cost to reverse: low; one function in `uninstall-cloud-data-server.ts`.
+- Tags: cli, copy

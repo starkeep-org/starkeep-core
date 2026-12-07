@@ -70,7 +70,8 @@ function sdkCredentials(creds: CostReportCredentials) {
   };
 }
 
-async function billingBucketExists(
+/** Whether the deployment's billing bucket exists; a refusal other than not-found throws. */
+export async function billingBucketExists(
   creds: CostReportCredentials,
   target: CostReportTarget,
 ): Promise<boolean> {
