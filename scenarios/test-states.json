@@ -1433,6 +1433,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/local-data-server/__tests__/integration/stand-ins-read.test.ts › the size summary > answers include=presence as it answers without it, from its own disk": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "ebc777e7",
+    "date": "2026-12-07"
+  },
   "apps/local-data-server/__tests__/integration/stand-ins-residency.test.ts › a desktop that syncs with no cloud > answers file-url with 404 for bytes that are not here, since nothing could fetch them": {
     "status": "passing",
     "tier": "integration",
