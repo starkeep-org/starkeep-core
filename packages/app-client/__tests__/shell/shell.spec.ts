@@ -55,6 +55,8 @@ const test = base.extend<{ context: BrowserContext; page: Page }, { env: Env }>(
   context: async ({ browserName, env }, use) => {
     env.server.setAssets(env.builds.a.dir);
     env.server.setDown(false);
+    env.server.setAddress(null);
+    await standIn(env, "refuse-exchanges", { refuse: false });
     await standIn(env, "signed-in", { signedIn: true });
     const profile = mkdtempSync(join(tmpdir(), `shell-${browserName}-`));
     const engine = { chromium, firefox, webkit }[browserName];
@@ -75,6 +77,7 @@ const test = base.extend<{ context: BrowserContext; page: Page }, { env: Env }>(
     context.on("requestfailed", (r) => log(`failed ${r.url()}: ${r.failure()?.errorText}`));
     await use(p);
     if (testInfo.status !== testInfo.expectedStatus) {
+      if (process.env["SHELL_DEBUG"]) console.log(events.join("\n"));
       await testInfo.attach("browser events", {
         body: events.join("\n"),
         contentType: "text/plain",
@@ -264,6 +267,133 @@ test("takes a signed-out member with a cached page to the sign-in page, and ship
   await page.waitForURL(env.server.url);
   await opened(page);
   await synced(page);
+  const cloud = (await standIn(env, "rows?table=scores")) as { ids: string[] };
+  expect(cloud.ids).toContain(rowId);
+});
+
+// F4: the app moves from origin A (127.0.0.1) to origin B (localhost).
+const DAY = 24 * 60 * 60;
+const origin = (url: string) => new URL(url).origin;
+const moveTo = (env: Env) =>
+  env.server.setAddress({
+    address: origin(env.server.urlB),
+    drainUntil: Math.floor(Date.now() / 1000) + 29 * DAY,
+  });
+
+/** The worker registrations and the app's caches that origin A still holds. */
+async function heldOnA(
+  context: BrowserContext,
+  env: Env,
+): Promise<{ workers: number; caches: string[] }> {
+  const probe = await context.newPage();
+  // A path the fixture proxies to the stand-in cloud, outside the worker's scope.
+  await probe.goto(`${origin(env.server.url)}/__stand-in-cloud/proxied`);
+  const held = await probe.evaluate(async () => ({
+    workers: (await navigator.serviceWorker.getRegistrations()).length,
+    caches: (await caches.keys()).filter((name) => name.includes(":dice")),
+  }));
+  await probe.close();
+  return held;
+}
+
+test("lands a browser with no waiting changes on the new address, and keeps nothing on the old one (APP-LIFE-316)", async ({
+  page,
+  context,
+  env,
+}) => {
+  await page.goto(env.server.url);
+  await opened(page);
+  await synced(page);
+  await controlled(page);
+
+  moveTo(env);
+  await page.goto(`${env.server.url}notes/7?tab=2`);
+  await page.waitForURL(`${env.server.urlB}notes/7?tab=2`, { timeout: 5_000 });
+  await opened(page);
+  expect(await heldOnA(context, env)).toEqual({ workers: 0, caches: [] });
+});
+
+test("moves the changes waiting on the old address to the cloud, then lands on the same page at the new one (APP-LIFE-293)", async ({
+  page,
+  context,
+  env,
+}) => {
+  await page.goto(env.server.url);
+  await opened(page);
+  await synced(page);
+  await controlled(page);
+  await network(context, env, false);
+  expect(await insert(page, rowId)).toBe(200);
+  await expect(page.locator("#pending")).toHaveText("1");
+
+  moveTo(env);
+  await network(context, env, true);
+  await page.goto(`${env.server.url}notes/7?tab=2`, { waitUntil: "commit" });
+  await page.waitForURL(`${env.server.urlB}notes/7?tab=2`, { timeout: 40_000 });
+  const cloud = (await standIn(env, "rows?table=scores")) as { ids: string[] };
+  expect(cloud.ids).toContain(rowId);
+  // B's copy pulls the row from the cloud; the fixture lists rows at load.
+  await opened(page);
+  await synced(page);
+  await page.reload();
+  await opened(page);
+  await copyOpen(page);
+  await expect(page.locator("#rows")).toContainText(rowId);
+  expect(await heldOnA(context, env)).toEqual({ workers: 0, caches: [] });
+});
+
+test("keeps the old address's pages and copy working with no network after the move (APP-LIFE-313)", async ({
+  page,
+  context,
+  env,
+}) => {
+  await page.goto(env.server.url);
+  await opened(page);
+  await copyOpen(page);
+  expect(await insert(page, rowId)).toBe(200);
+  await synced(page);
+  await controlled(page);
+  // The worker's record of the move, as its check after a navigation writes it.
+  await page.evaluate(
+    async ({ scope, to }) => {
+      const cache = await caches.open("starkeep-retired:dice");
+      await cache.put(`${scope}_starkeep/retired`, new Response(JSON.stringify(to)));
+    },
+    { scope: env.server.url, to: { address: origin(env.server.urlB), drainUntil: null } },
+  );
+
+  await network(context, env, false);
+  await page.reload();
+  await opened(page);
+  await expect(page.locator("#rows")).toContainText(rowId);
+  expect(page.url()).toBe(env.server.url);
+});
+
+test("keeps the waiting changes on the old address when the cloud refuses them, and moves them on Try again (APP-LIFE-314)", async ({
+  page,
+  context,
+  env,
+}) => {
+  await page.goto(env.server.url);
+  await opened(page);
+  await synced(page);
+  await controlled(page);
+  await network(context, env, false);
+  expect(await insert(page, rowId)).toBe(200);
+
+  await standIn(env, "refuse-exchanges", { refuse: true });
+  moveTo(env);
+  await network(context, env, true);
+  await page.goto(env.server.url, { waitUntil: "commit" });
+  await expect(page.locator("#problem")).toHaveText("Your changes could not move yet.", {
+    timeout: 40_000,
+  });
+  await expect(page.locator("h1")).toHaveText("Moving Dice to its new address");
+  expect(page.url()).toBe(env.server.url);
+
+  await standIn(env, "refuse-exchanges", { refuse: false });
+  await page.getByRole("button", { name: "Try again" }).click();
+  await page.waitForURL(env.server.urlB, { timeout: 40_000 });
   const cloud = (await standIn(env, "rows?table=scores")) as { ids: string[] };
   expect(cloud.ids).toContain(rowId);
 });

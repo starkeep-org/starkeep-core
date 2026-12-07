@@ -16,7 +16,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { coveredByAny, pathCoveredBy } from "./path-match.js";
@@ -63,6 +63,7 @@ export interface ShellWorkerConstants {
   precache: string[];
   shellPaths: string[];
   staticPaths: string[];
+  movingScript: string;
 }
 
 /** The worker script: the constants, then the runtime. */
@@ -79,15 +80,28 @@ async function filesUnder(dir: string): Promise<string[]> {
     .sort();
 }
 
-/** `dist/shell/runtime.js`, from the built package or from the source tree in the package's tests. */
-function runtimeFile(): string {
+/** `dist/shell/<name>`, from the built package or from the source tree in the package's tests. */
+function shellScript(name: "runtime.js" | "moving.js"): string {
   const candidates = [
-    new URL("./shell/runtime.js", import.meta.url),
-    new URL("../dist/shell/runtime.js", import.meta.url),
+    new URL(`./shell/${name}`, import.meta.url),
+    new URL(`../dist/shell/${name}`, import.meta.url),
   ].map((url) => fileURLToPath(url));
   const found = candidates.find((file) => existsSync(file));
-  if (!found) throw new Error("Starkeep shell worker: dist/shell/runtime.js is missing.");
+  if (!found) throw new Error(`Starkeep shell worker: dist/shell/${name} is missing.`);
   return found;
+}
+
+/**
+ * Copy the moving page's script into `_immutable/` under a name that its
+ * content decides, so the precache keeps it (F4). Returns its app-relative path.
+ */
+async function copyMovingScript(assetsDir: string): Promise<string> {
+  const script = await readFile(shellScript("moving.js"));
+  const hash = createHash("sha256").update(script).digest("hex").slice(0, 16);
+  const path = `/_immutable/starkeep-moving-${hash}.js`;
+  await mkdir(join(assetsDir, "_immutable"), { recursive: true });
+  await writeFile(join(assetsDir, "_immutable", `starkeep-moving-${hash}.js`), script);
+  return path;
 }
 
 /**
@@ -137,6 +151,7 @@ export async function writeShellWorker(opts: WriteShellWorkerOptions): Promise<S
   }
 
   const staticPaths = opts.staticPaths ?? [];
+  const movingScript = await copyMovingScript(assetsDir);
   const listed = await shellPrecache(assetsDir, staticPaths, shellFile);
   let bytes = 0;
   for (const { file } of listed) bytes += (await stat(file)).size;
@@ -161,8 +176,9 @@ export async function writeShellWorker(opts: WriteShellWorkerOptions): Promise<S
       precache,
       shellPaths: opts.shellPaths,
       staticPaths,
+      movingScript,
     },
-    await readFile(runtimeFile(), "utf8"),
+    await readFile(shellScript("runtime.js"), "utf8"),
   );
   const path = join(assetsDir, SHELL_WORKER_FILE);
   await writeFile(path, source);

@@ -4,6 +4,10 @@
  * `/apps/dice/`, a sign-in page, and a proxy to the stand-in cloud
  * (`../browser/global-setup.ts`) for every other path.
  *
+ * The server answers on two origins, `127.0.0.1` and `localhost` on the same
+ * port, so a test can move the app between them (F4). It answers the edge's
+ * address route itself with what `setAddress` names, and 404 without a move.
+ *
  * `setDown(true)` drops every connection, as a stopped server does. Firefox
  * keeps a service worker's own fetches online under Playwright's
  * `setOffline` (the step 13 probe, contingency C7), so the tests cut the
@@ -34,8 +38,18 @@ const SIGN_IN_PAGE = `<!doctype html>
   </script>
 </body></html>`;
 
+/** The edge's address route's answer. */
+export interface AddressAnswer {
+  address: string;
+  drainUntil: number | null;
+}
+
 export interface FixtureServer {
   url: string;
+  /** The same app on the second origin, `localhost`. */
+  urlB: string;
+  /** What the address route answers from now on; null answers 404. */
+  setAddress(answer: AddressAnswer | null): void;
   /** Serve another build from now on. */
   setAssets(dir: string): void;
   setDown(down: boolean): void;
@@ -64,6 +78,7 @@ export async function startFixtureServer(opts: {
   };
   let responder = responderFor(opts.assetsDir);
   let down = false;
+  let address: AddressAnswer | null = null;
 
   function proxy(req: IncomingMessage, res: ServerResponse): void {
     const upstream = httpRequest(
@@ -83,12 +98,20 @@ export async function startFixtureServer(opts: {
     req.pipe(upstream);
   }
 
-  const server = createServer((req, res) => {
+  const handle = (req: IncomingMessage, res: ServerResponse) => {
     if (down) {
       req.socket.destroy();
       return;
     }
     const pathname = new URL(req.url ?? "/", "http://fixture").pathname;
+    if (pathname === `${BASE_PATH}/_starkeep/address`) {
+      res.writeHead(address ? 200 : 404, {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+      });
+      res.end(JSON.stringify(address ?? { error: "Not found" }));
+      return;
+    }
     if (pathname === `${BASE_PATH}/sign-in`) {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end(SIGN_IN_PAGE);
@@ -113,17 +136,27 @@ export async function startFixtureServer(opts: {
       res.writeHead(served.status, Object.fromEntries(served.headers));
       res.end(Buffer.from(await served.arrayBuffer()));
     });
-  });
+  };
+  const server = createServer(handle);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as { port: number };
+  // Some engines resolve localhost to ::1 first.
+  const v6 = createServer(handle);
+  await new Promise<void>((resolve) => {
+    v6.once("error", () => resolve());
+    v6.listen(port, "::1", resolve);
+  });
   return {
     url: `http://127.0.0.1:${port}${BASE_PATH}/`,
+    urlB: `http://localhost:${port}${BASE_PATH}/`,
+    setAddress: (answer) => (address = answer),
     setAssets: (dir) => (responder = responderFor(dir)),
     setDown: (value) => (down = value),
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
+    close: async () => {
+      v6.closeAllConnections();
+      await new Promise<void>((resolve) => v6.close(() => resolve()));
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
   };
 }

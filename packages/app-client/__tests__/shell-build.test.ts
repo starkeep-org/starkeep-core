@@ -5,6 +5,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createWebAppHandler, writeShellWorker, type WriteShellWorkerOptions } from "../src/web.js";
@@ -47,6 +48,7 @@ describe("writeShellWorker", () => {
     expect(build.precache).toEqual([
       "/",
       "/_immutable/app-1.js",
+      expect.stringMatching(/^\/_immutable\/starkeep-moving-[0-9a-f]{16}\.js$/),
       "/_static/img/logo.svg",
       "/_static/site.css",
       "/about.html",
@@ -79,8 +81,20 @@ describe("writeShellWorker", () => {
       precache: build.precache,
       shellPaths: ["/", "/notes/*"],
       staticPaths,
+      movingScript: build.precache[2],
     });
-    expect(listeners.sort()).toEqual(["activate", "fetch", "install"]);
+    expect(listeners.sort()).toEqual(["activate", "fetch", "install", "message"]);
+  });
+
+  it("copies the moving page's script into _immutable, the same name for the same bytes (F4)", async () => {
+    const first = await writeShellWorker(options());
+    const moving = first.precache.find((p) => p.includes("starkeep-moving-"))!;
+    const copied = readFileSync(join(dir, ...moving.slice(1).split("/")), "utf8");
+    expect(copied).toBe(
+      readFileSync(fileURLToPath(new URL("../dist/shell/moving.js", import.meta.url)), "utf8"),
+    );
+    expect(/^\s*import\s/m.test(copied)).toBe(false);
+    expect((await writeShellWorker(options())).precache).toContain(moving);
   });
 
   it("refuses a list over 25 MB", async () => {
