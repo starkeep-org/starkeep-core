@@ -30,6 +30,7 @@ import {
   type LoggedQuery,
 } from "./fake-dsql.js";
 import { installUserTokenFixture } from "./user-token.js";
+import { PRESENCE_MAX_CHECKS } from "../src/byte-presence.js";
 
 const ssmMock = mockClient(SSMClient);
 const stsMock = mockClient(STSClient);
@@ -1330,6 +1331,79 @@ describe("reads of a file not uploaded yet", () => {
     );
     expect(res.statusCode).toBe(200);
     expect(headed()).not.toContain(foreignKey);
+    expect(sizeOf(res.body, 640)).not.toHaveProperty("awaiting_upload");
+  });
+
+  /** A page of `n` originals, each with a 640 stand-in, under keys no other case uses. */
+  function library(tag: string, n: number) {
+    const key = (i: number, part: string) => {
+      const hash = `${tag}${part}${String(i).padStart(4, "0")}`.padEnd(64, "0");
+      return `shared/test-user/image/${hash.slice(0, 2)}/${hash}`;
+    };
+    const parents = Array.from({ length: n }, (_, i) =>
+      parentRow({
+        id: `01LIB${tag}${String(i).padStart(4, "0")}`.padEnd(26, "0"),
+        object_storage_key: key(i, "a"),
+      }),
+    );
+    const smalls = parents.map((p, i) => ({
+      ...smallRow(),
+      id: `01SML${tag}${String(i).padStart(4, "0")}`.padEnd(26, "0"),
+      parent_id: p["id"],
+      object_storage_key: key(i, "b"),
+    }));
+    return { parents, smalls };
+  }
+
+  it("lists a settled 500-photo library with presence without asking S3", async () => {
+    const { parents, smalls } = library("e1", 500);
+    s3Holds([]);
+    const db = fakeDsqlWithGrants(GRANTS)
+      .on(COVERAGE, [{ node_id: "test", hlc: parents[0]!["updated_at"] }])
+      .on(STAND_INS_OF_PAGE, smalls)
+      .on(LISTING, parents);
+    setDbFactory(db);
+    const res = await handler(
+      request("bpe1", "GET", "/data/records", { include: "presence", limit: "500" }),
+      context,
+    );
+    expect(res.statusCode).toBe(200);
+    const records = JSON.parse(res.body).records as Array<{ availability: unknown }>;
+    expect(records).toHaveLength(500);
+    expect(records.every((r) => JSON.stringify(r.availability) === '{"state":"instant"}')).toBe(
+      true,
+    );
+    expect(db.calls(COVERAGE)).toHaveLength(1);
+    expect(headed()).toEqual([]);
+  });
+
+  it("asks S3 at most the cap on a 500-photo list with presence whose files all wait", async () => {
+    const { parents, smalls } = library("e2", 500);
+    s3Holds([]);
+    setDbFactory(fakeDsqlWithGrants(GRANTS).on(STAND_INS_OF_PAGE, smalls).on(LISTING, parents));
+    const res = await handler(
+      request("bpe2", "GET", "/data/records", { include: "presence", limit: "500" }),
+      context,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(headed()).toHaveLength(PRESENCE_MAX_CHECKS);
+  });
+
+  it("lists with presence when S3 throttles the check, and marks nothing awaiting upload", async () => {
+    const { parent, small } = pair("e3");
+    s3Mock.on(HeadObjectCommand).rejects(
+      Object.assign(new Error("SlowDown"), {
+        name: "SlowDown",
+        $metadata: { httpStatusCode: 503 },
+      }),
+    );
+    setDbFactory(fakeDsqlWithGrants(GRANTS).on(STAND_INS_OF_PAGE, [small]).on(LISTING, [parent]));
+    const res = await handler(
+      request("bpe3", "GET", "/data/records", { include: "presence" }),
+      context,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body).records[0].availability).toEqual({ state: "instant" });
     expect(sizeOf(res.body, 640)).not.toHaveProperty("awaiting_upload");
   });
 
