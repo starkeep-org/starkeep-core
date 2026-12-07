@@ -758,6 +758,19 @@ Scenario: [CLOUD-SETUP-142] A cloud operator who deploys an older version than t
   And the deploy starts only after the cloud operator confirms
 ```
 
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-200] A cloud operator deploys the cloud into an AWS account made with "aws signup"
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: AWS's fixed policies for such an account deny the legacy cost and usage report and Data Exports on both plans (STA-147, row D12). The account's project region is the one AWS assigned at sign-up.
+  Given the cloud operator holds credentials for an AWS account made with "aws signup", on the Free plan or the Paid plan
+  And the cloud operator chose the account's project region for the deployment
+  When the cloud operator clicks "Deploy Starkeep cloud"
+  Then the deploy finishes without an AWS refusal
+  And the cloud serves its sign-in page at the deployment's address
+```
+
 ## Resuming the wizard
 
 ```gherkin
@@ -1413,6 +1426,19 @@ Scenario: [CLOUD-SETUP-173] A cloud operator cannot return the platform with --t
   Then the output says "<commit> predates `starkeep update --to`, so the update cannot continue on its code. Return by hand with `git reset --keep <commit>`, then run `pnpm install`."
   And the cloud operator finds the checkout, this computer's services, and the cloud as they were
   And the command exits with status 1
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-201] A cloud operator updates a cloud whose earlier deploy set up a cost report, and the cloud keeps its address, its data, and its accounts
+  # Intent: unclear F31
+  # Result: no test yet
+  # Note: Earlier deploys set up an AWS cost and usage report and a bucket for it. F31 decides what happens to them; under every option except a tear-down, the cloud itself stays.
+  Given the cloud operator deployed the cloud with an earlier Starkeep version, whose deploy set up an AWS cost and usage report
+  And the checkout's upstream holds newer platform commits
+  When the cloud operator runs "starkeep update --platform"
+  Then "starkeep cloud status" shows the cloud data server as current
+  And the cloud keeps its address, its data, and its accounts
 ```
 
 ## Updating the bootstrap stack

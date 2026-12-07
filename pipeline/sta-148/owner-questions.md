@@ -2,6 +2,71 @@
 
 ## Needs an answer
 
+### F30. Where should the cost view's numbers come from, now that project accounts deny the legacy report? — STA-148, Blocking
+
+Every deploy creates a legacy Cost and Usage Report, which `aws signup` project accounts deny, so the deploy fails there. Data Exports, AWS's suggested replacement, is denied in project accounts too (confirmed live in STA-147), so it cannot be the fix. Cost Explorer works in both account kinds and gives the same per-service, month-to-date numbers, at $0.01 per request. With a six-hour cache shared by the CLI and admin-web on one computer, realistic use costs $0.10 to $0.50 a month and at most $1.24; uncached heavy use costs about $12. The numbers and every source are in ~/projects/starkeep/starkeep-core-sta-148/pipeline/sta-148/cost-source-options.md, section "What Cost Explorer costs per deployment per month".
+
+- Option 1: Cost Explorer, loaded automatically with the dashboard and cached (the ticket's plan). The Costs section looks as it does today in both account kinds. Spend follows how often the dashboard opens, up to $1.24 a month per computer.
+- Option 2: Cost Explorer on request. The Costs section shows a button and a link to the AWS console, and asks Cost Explorer only when the operator presses the button; `starkeep cloud cost` asks per run, as today. Both share the cache. An operator who never looks pays nothing; regular use costs about $0.22 a month, at most $1.24.
+- Option 3: Cost Explorer as an opt-in setting, off by default. With the setting off, the Costs section shows only the link. With it on, the section behaves as option 1. The operator has to find the setting before seeing any number, and the CLI needs its own rule.
+- Other answers: option 4 shows no in-app cost anywhere, only the link, and removes the CLI command's table. Option 5 keeps the legacy report wherever the account allows it and shows only the link in project accounts; it needs no migration, but leaves project-account operators, who run on credits and a spend limit, without in-app numbers. Budgets (free, but a few fixed rows) and CloudWatch billing metrics (an irreversible billing preference, probably unavailable in project accounts) are compared in the options document.
+- Recommendation: Option 2, because it gives every operator the same numbers as today in both account kinds while the charge follows only deliberate looks. Option 3 reaches the same zero default spend, but hides the view behind a setting that the operator must find and understand. Option 1 charges for every dashboard load, including loads where nobody looks at costs.
+- Scope: Blocking for slices 1 and 2 of ~/projects/starkeep/starkeep-core-sta-148/pipeline/sta-148/requirements.md. Options 1 to 3 need the bootstrap grant, a new reader and a request bound; option 4 removes the reader and the table; option 5 turns slice 2 from a removal into a deploy-time skip and drops F31. Building one and switching later redoes the reader, the IAM grants, the deploy change and about 15 scenarios.
+
+Answer:
+
 ## Proceeding on a recommendation
+
+### F31. How should an existing deployment shed its cost report when it updates? — STA-148, Provisional
+
+Every deployment made so far holds a report definition, a non-empty billing bucket and the bucket's policy, all managed by the cloud data server's deploy. If the deploy simply stops declaring them, the next `starkeep update --platform` or Redeploy tries to delete them and fails, because the bucket is not empty and the narrowed permissions refuse the deletes. The README's Get Started lets anyone deploy a cloud, so deployments outside the owner's own may exist. The question applies under F30 options 1 to 4; under option 5 it disappears.
+
+- Option 1: Existing deployments tear down and deploy again. They lose their data, address and accounts, and the update path breaks for them.
+- Option 2: The update deletes the report, empties the bucket and deletes it. Nothing stays in AWS, and the operator loses the report files already written, which are the account's billing history.
+- Option 3: The deploy keeps managing the report where it exists, and new deployments create none. The report keeps running unread, and the report and bucket permissions stay forever.
+- Option 4: The update stops managing the three resources and leaves them in AWS. The report keeps writing a file into the operator's bucket every day, with nothing reading it.
+- Option 5: The update deletes the report definition, then stops managing the bucket and its policy. Nothing new gets written, and the files already written stay in the operator's bucket. The deletion step does nothing on a deployment without a report, and one delete permission stays until a cleanup ticket removes it.
+- Option 6: The legacy report stays the cost source wherever the account allows it. This option is F30's option 5; the scope document advised against it.
+- Recommendation: Option 5, because the operator keeps the deployment, its data and the report files already written, and the account stops accumulating files nobody reads. Option 2 also stops the report, but deletes the operator's billing history without asking. Option 4 leaves a report writing into the account indefinitely.
+- Scope: Provisional. Work on slice 2 proceeds on option 5, and slice 2 does not merge until the owner answers. A different answer changes one pre-deploy step and which permissions narrow at once, not the reader or the scenarios of slice 1.
+
+The scenario this question leaves unclear:
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-201] A cloud operator updates a cloud whose earlier deploy set up a cost report, and the cloud keeps its address, its data, and its accounts
+  # Intent: unclear F31
+  # Result: no test yet
+  # Note: Earlier deploys set up an AWS cost and usage report and a bucket for it. F31 decides what happens to them; under every option except a tear-down, the cloud itself stays.
+  Given the cloud operator deployed the cloud with an earlier Starkeep version, whose deploy set up an AWS cost and usage report
+  And the checkout's upstream holds newer platform commits
+  When the cloud operator runs "starkeep update --platform"
+  Then "starkeep cloud status" shows the cloud data server as current
+  And the cloud keeps its address, its data, and its accounts
+```
+
+Answer:
+
+### F32. Under which name should a service outside Starkeep appear in the cost table? — STA-148, Merge-safe
+
+CLOUD-RUN-008 says a service outside Starkeep appears under its AWS product code, such as "AmazonDynamoDB". Cost Explorer returns display names, such as "Amazon DynamoDB", "AmazonCloudWatch" or "EC2 - Other", and no product codes when grouping by service. The question applies only if F30 picks Cost Explorer. CLOUD-RUN-008 gets `# Intent: unclear F32` when F30's answer brings the Costs scenarios into step 2; this step leaves `scenarios/cloud-runtime.md` alone while F30 blocks that slice.
+
+- Option 1: Show Cost Explorer's display name. The name matches what the operator sees in the AWS console's Cost Explorer, which the Costs section links to.
+- Option 2: Translate display names back to product codes with a table in Starkeep. The table can cover only services someone has seen, so an unknown service still shows its display name.
+- Recommendation: Option 1, because the operator reads the same name in Starkeep and in the AWS console, and option 2 shows a mix of codes and names whenever AWS adds a service.
+- Scope: Merge-safe. Changing the name later changes one label table and one scenario.
+
+```gherkin
+@cloud
+Scenario: [CLOUD-RUN-008] A cloud operator sees a cost of another service under its AWS product code
+  # Intent: confirmed
+  Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
+  And the AWS account also runs a DynamoDB table outside Starkeep, which cost $0.40 this month
+  When the cloud operator opens the dashboard's Costs section
+  Then the table lists "AmazonDynamoDB" with $0.40 month-to-date
+  And the total includes the $0.40
+```
+
+Answer:
 
 ## Answered
