@@ -161,6 +161,13 @@ export const OFFLINE_COPY_CONSENT =
 export const SHARED_ADDRESS_COPY_CONSENT = "Other apps on the shared address can read this copy.";
 
 /**
+ * The question before a move to the shared address (APP-LIFE-312). It stands
+ * alone, without the copy's sentence above it, so it names the copies itself.
+ */
+export const SHARED_ADDRESS_MOVE_CONSENT =
+  "Other apps on the shared address can read members' offline copies.";
+
+/**
  * What the cloud install's consent says about the app's offline copy: the
  * copy's sentence, then the shared address's exposure when the web app answers
  * there. Empty for an app without the copy. `address` undefined, as when no
