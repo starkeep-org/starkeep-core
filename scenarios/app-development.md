@@ -467,7 +467,7 @@ Scenario: [APP-DEV-136] An app developer shows the member how many changes have 
 ```
 
 ```gherkin
-@cloud
+@local @cloud
 Scenario: [APP-DEV-137] An app developer's pages load with no network once the shell service worker has run, and a new build shows on the second online visit
   # Intent: confirmed
   # Result: no test yet
@@ -476,7 +476,7 @@ Scenario: [APP-DEV-137] An app developer's pages load with no network once the s
   And the app developer opened the app online once in a browser
   When the app developer reloads the app with no network
   Then the app's page and its build files load
-  When the app developer installs a new build of the app in the cloud and opens the app online twice
+  When the app developer installs a new build of the app and opens the app online twice
   Then the second visit shows the new build
 ```
 
@@ -493,14 +493,15 @@ Scenario: [APP-DEV-138] An app developer whose manifest does not ask for an offl
 
 ```gherkin
 @local
-Scenario: [APP-DEV-139] An app developer's offline data client on a member's computer works through the computer's data server with no network
+Scenario: [APP-DEV-139] An app developer's offline data client on a member's computer answers from the browser's copy while the computer's data server is stopped
   # Intent: confirmed
   # Result: no test yet
-  Given an app developer's offline-ready app runs on a member's computer
-  And the computer has no network connection
+  # Note: On a member's computer, the copy syncs with the computer's data server. STA-146 builds this path.
+  Given an app developer's offline-ready app runs on a member's computer, and the member opened it once while the computer's data server ran
+  And the computer's data server is stopped
   When the app's page opens the offline data client, and writes and queries rows
-  Then each call succeeds against the rows the computer's data server holds
-  And the client keeps no copy of the member's data in the browser
+  Then each call succeeds against the browser's copy
+  And after the data server starts again, the data server holds the written rows
 ```
 
 ```gherkin

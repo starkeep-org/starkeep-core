@@ -301,12 +301,12 @@ Behaviors owned elsewhere:
 - An app's private files opening offline on every computer it syncs to: RESIDENCY-003 in [residency-and-stand-ins.md](residency-and-stand-ins.md).
 - Reinstalling an app after Delete data: APP-LIFE-148 in [app-lifecycle.md](app-lifecycle.md).
 
-## A cloud app offline
+## An app offline in the browser
 
-An offline-ready app is a cloud app whose manifest asks for an offline copy. The app keeps a copy of the member's data for that app in each browser where the member uses it, and syncs the copy with the cloud like a computer or a phone does. The copy holds the app's own rows and the shared records and labels of the types the app may use. File bytes stay online-only, as on a phone.
+An offline-ready app is an app whose manifest asks for an offline copy. The app keeps a copy of the member's data for that app in each browser where the member uses it, and syncs the copy like a computer or a phone does. A page that the cloud serves syncs its copy with the cloud. A page on a member's computer syncs its copy with the computer's data server (APP-DEV-139). The copy holds the app's own rows and the shared records and labels of the types the app may use. File bytes stay online-only, as on a phone.
 
 ```gherkin
-@cloud
+@local @cloud
 Scenario: [SYNC-064] A member opens an offline-ready app with no network after one online visit
   # Intent: confirmed
   # Result: no test yet

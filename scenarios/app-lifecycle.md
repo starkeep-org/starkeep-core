@@ -294,7 +294,7 @@ Scenario Outline: [APP-LIFE-187] A cloud operator sees each file category an app
 Scenario Outline: [APP-LIFE-297] A cloud operator sees that an offline-ready app keeps a copy of members' data in their browsers, before a cloud install
   # Intent: confirmed
   # Result: no test yet
-  # Note: "starkeep install <app> --cloud" prints the same lines under "Offline copy:" (APP-LIFE-122). A local install shows none, because a page on a member's computer keeps no copy (APP-DEV-139).
+  # Note: "starkeep install <app> --cloud" prints the same lines under "Offline copy:" (APP-LIFE-122). A local install shows no offline lines until a page on a member's computer keeps a copy (APP-DEV-139). The shared-address sentence stays cloud-only, because each app on a member's computer has its own origin.
   Given an app's manifest asks for an offline copy
   And <address>
   When the cloud operator clicks Install in cloud on the app's web tile
@@ -374,14 +374,12 @@ Scenario Outline: [APP-LIFE-189] A cloud operator sees which content an app's pu
 
 ```gherkin
 @local
-Scenario: [APP-LIFE-019] A local operator sees an app's background jobs in the consent dialog, before a local install
+Scenario: [APP-LIFE-019] A local operator's consent dialog leaves out an app's background jobs, because only a cloud install runs them
   # Intent: confirmed
-  # Note: What a job does belongs to app-data.md.
+  # Note: What a job does belongs to app-data.md. The cloud install asks about the jobs (APP-LIFE-190, APP-LIFE-311).
   Given an app's manifest declares a read job "digest" and a read-and-write job "tidy"
   When the local operator opens its consent dialog for a local install
-  Then a "Background jobs" panel names each job with its description
-  And the panel says "digest" may read, and "tidy" may read and write, the data of each user who turns it on
-  And the panel says each user turns each job on separately, and the job runs in the cloud for that user only
+  Then the dialog shows no "Background jobs" panel
 ```
 
 ```gherkin
@@ -2227,10 +2225,11 @@ Scenario: [APP-LIFE-096] A cloud operator who starts a first cloud install of an
 
 ```gherkin
 @cloud
-Scenario: [APP-LIFE-097] A cloud operator who installs in the cloud an app installed on this computer deploys its approved manifest without being asked
+Scenario: [APP-LIFE-097] A cloud operator who installs in the cloud an app installed on this computer, which asks for nothing cloud-only, deploys its approved manifest without being asked
   # Intent: confirmed
-  # Note: APP-LIFE-311 states the case of an offline-ready app.
+  # Note: APP-LIFE-311 states the case of an app that asks for a permission only the cloud install creates.
   Given "dice" is installed on this computer, and its folder matches the approved manifest
+  And "dice"'s manifest asks for no public website, no background job and no offline copy
   When the cloud operator clicks Install Dice in cloud
   Then no consent dialog opens
   And the install panel starts the deploy of the manifest approved for the local install
@@ -2238,15 +2237,23 @@ Scenario: [APP-LIFE-097] A cloud operator who installs in the cloud an app insta
 
 ```gherkin
 @cloud
-Scenario: [APP-LIFE-311] A cloud operator who installs in the cloud an offline-ready app approved on this computer reads the offline lines first
-  # Intent: unclear F13
+Scenario Outline: [APP-LIFE-311] A cloud operator who installs in the cloud an app approved on this computer approves the permissions that only the cloud install creates
+  # Intent: confirmed
   # Result: no test yet
-  # Note: APP-LIFE-097 states the rule for every other app: a local approval covers the cloud install.
-  Given "dice" asks for an offline copy, is installed on this computer, and its folder matches the approved manifest
+  # Note: APP-LIFE-097 states the rule for an app that asks for nothing cloud-only. Consent lines for cloud compute and outside-client routes belong to STA-145.
+  Given "dice" is installed on this computer, and its folder matches the approved manifest
+  And "dice"'s manifest asks for <permission>
   And "dice" has never been installed in the cloud
   When the cloud operator clicks Install Dice in cloud
-  Then the consent dialog opens with the offline lines of APP-LIFE-297
+  Then the consent dialog opens with <what the dialog shows>
+  And the dialog lists "dice"'s file grants as approved on this computer
   And the deploy starts only after the cloud operator approves
+
+  Examples:
+    | permission         | what the dialog shows             |
+    | a public website   | the "Public website" panel        |
+    | a background job   | the "Background jobs" panel       |
+    | an offline copy    | the offline lines of APP-LIFE-297 |
 ```
 
 ```gherkin
@@ -3001,7 +3008,7 @@ Scenario: [APP-LIFE-310] A member who opens a bookmark of an app's old own addre
 ```gherkin
 @cloud
 Scenario: [APP-LIFE-312] A cloud operator who moves an offline-ready app to the shared address learns first that other apps can read members' copies
-  # Intent: unclear F14
+  # Intent: confirmed
   # Result: no test yet
   Given "dice" asks for an offline copy and has its own address
   When the cloud operator chooses "Use shared address" for "dice" in the dashboard, or runs "starkeep update dice --cloud --shared-address"
@@ -3088,7 +3095,7 @@ Scenario: [APP-LIFE-313] A member who opens a moved app's old address with no ne
 ```gherkin
 @cloud
 Scenario: [APP-LIFE-314] A member whose changes cannot leave a moved app's old address yet can try again, and keeps the changes
-  # Intent: unclear F4
+  # Intent: confirmed
   # Result: no test yet
   Given a member made changes in an offline-ready app's copy on its old address that had not reached the cloud
   And the cloud operator moved the app within the last 30 days
@@ -3100,7 +3107,7 @@ Scenario: [APP-LIFE-314] A member whose changes cannot leave a moved app's old a
 ```gherkin
 @cloud
 Scenario: [APP-LIFE-315] A member whose session on a moved app's old address ended signs in there, and the changes then reach the cloud
-  # Intent: unclear F4, F12
+  # Intent: confirmed
   # Result: no test yet
   Given a member made changes in an offline-ready app's copy that had not reached the cloud
   And the member's session for the app on the old address ended

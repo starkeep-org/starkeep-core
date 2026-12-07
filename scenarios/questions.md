@@ -356,6 +356,8 @@ Scenarios: [APP-DEV-139] in [app-development.md](app-development.md)
 
 Answer: Option 1 (owner, 2026-12-01). The client passes calls to the computer's data server.
 
+Reversed (owner, 2026-12-05): an offline copy works wherever the app's page runs. On a member's computer, the copy syncs with the computer's data server, and the client answers from the copy while the data server is stopped.
+
 ### Q53. What should a member see who opens an app with its own address at the cloud's cloudfront.net address?
 
 Scenarios: [ACCESS-246] in [users-and-access.md](users-and-access.md)
