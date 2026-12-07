@@ -11,7 +11,7 @@ import {
   CostAndUsageReportServiceClient,
   DescribeReportDefinitionsCommand,
 } from "@aws-sdk/client-cost-and-usage-report-service";
-import { HeadBucketCommand, S3Client } from "@aws-sdk/client-s3";
+import { HeadBucketCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
 
 export interface CostReportCredentials {
   accessKeyId: string;
@@ -118,4 +118,73 @@ export async function checkCostReport(
     }
     return { on: false, allowed: false, bootstrapPredates: false };
   }
+}
+
+/** The part of a Pulumi state resource the switch reads. */
+export interface CostReportStateResource {
+  urn: string;
+  type?: string;
+}
+
+/** Whether the stack's state holds the deployment's report and its billing bucket. */
+export function costReportInState(
+  resources: readonly CostReportStateResource[],
+  stackPrefix: string,
+): { report: boolean; bucket: boolean } {
+  const name = costReportName(stackPrefix);
+  const holds = (type: string) => resources.some((r) => r.urn.endsWith(`::${type}::${name}`));
+  return {
+    report: holds("aws:cur/reportDefinition:ReportDefinition"),
+    bucket: holds("aws:s3/bucketV2:BucketV2"),
+  };
+}
+
+/**
+ * Whether the billing bucket holds at least one object. AWS writes a test
+ * object when it creates a report, so every bucket that served a report holds
+ * one, and a bucket whose report creation was refused stays empty. A failed
+ * check answers yes, because a kept empty bucket costs nothing and a deleted
+ * one cannot come back.
+ */
+export async function billingBucketHasObjects(
+  creds: CostReportCredentials,
+  target: CostReportTarget,
+): Promise<boolean> {
+  const s3 = new S3Client({ region: target.region, credentials: sdkCredentials(creds) });
+  try {
+    const answer = await s3.send(
+      new ListObjectsV2Command({ Bucket: billingBucketName(target), MaxKeys: 1 }),
+    );
+    return (answer.KeyCount ?? answer.Contents?.length ?? 0) > 0;
+  } catch (err) {
+    console.warn(
+      `Could not list ${billingBucketName(target)} (${(err as { name?: string }).name ?? String(err)}); keeping the bucket.`,
+    );
+    return true;
+  }
+}
+
+export interface CostReportResolution {
+  /** Whether the program declares the report definition. */
+  costReport: boolean;
+  /** With the report off, whether the program keeps the billing bucket and its policy. */
+  keepBillingBucket: boolean;
+}
+
+/**
+ * The switch an install runs with: the operator's request, or else what the
+ * stack's state holds, so every update keeps the switch as it stands. With
+ * the report off, a billing bucket in state stays while it holds report
+ * files.
+ */
+export async function resolveCostReport(opts: {
+  requested?: "on" | "off";
+  resources: readonly CostReportStateResource[];
+  stackPrefix: string;
+  bucketHasObjects: () => Promise<boolean>;
+}): Promise<CostReportResolution> {
+  const inState = costReportInState(opts.resources, opts.stackPrefix);
+  const costReport = opts.requested ? opts.requested === "on" : inState.report;
+  const keepBillingBucket = !costReport && inState.bucket && (await opts.bucketHasObjects());
+  return { costReport, keepBillingBucket };
 }

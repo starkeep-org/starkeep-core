@@ -499,6 +499,13 @@ const CONTEXTS: Record<string, ContextBuilder> = {
           })),
         ),
         {
+          action: "s3:ListBucket",
+          resource: billingBucketArn,
+          why:
+            "With the cost report going off, the install lists one key of the billing " +
+            "bucket to decide whether the bucket holds report files and stays (STA-148).",
+        },
+        {
           action: "ssm:GetParameter",
           resource: passphraseArn,
           why: "Pulumi loads the passphrase for state encryption on every up/destroy.",
