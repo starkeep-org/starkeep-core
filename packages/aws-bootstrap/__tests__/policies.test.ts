@@ -346,6 +346,19 @@ describe("admin-app policy", () => {
     const route53 = actionsOf(statements).filter((a) => a.startsWith("route53:"));
     expect(route53.every((a) => /^route53:(List|Get)/.test(a))).toBe(true);
   });
+
+  // The Costs section and `starkeep cloud cost` ask Cost Explorer, and learn
+  // whether the deployment's cost report is on from the report definitions.
+  // The role creates and deletes no report: the install does that.
+  it("reads Cost Explorer and the report definitions on any resource, and nothing else of ce: or cur:", () => {
+    const costRead = byId(statements, "AdminAppCostRead");
+    expect(costRead.Action).toEqual(["ce:GetCostAndUsage", "cur:DescribeReportDefinitions"]);
+    expect(costRead.Resource).toBe("*");
+    const billingActions = actionsOf(statements).filter(
+      (a) => a.startsWith("ce:") || a.startsWith("cur:"),
+    );
+    expect(billingActions.sort()).toEqual(["ce:GetCostAndUsage", "cur:DescribeReportDefinitions"]);
+  });
 });
 
 describe("managed-policy size (AWS 6144-char ceiling)", () => {

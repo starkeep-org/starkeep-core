@@ -314,7 +314,8 @@ const CONTEXTS: Record<string, ContextBuilder> = {
       "Admin-app role (federated Cognito user) at cli-install-cloud-data-server " +
       "start — runs the Pulumi-passphrase rotation (ssm get/put + kms via ssm) " +
       "and assumes Manager before any provisioning. Also admin-web's lookup of " +
-      "the device client and the managed login domain after sign-in. " +
+      "the device client and the managed login domain after sign-in, and the cost " +
+      "readers' Cost Explorer and report-definition reads. " +
       "Bootstrap-created role with no permissions boundary; its inline policy " +
       "is the entire cap.",
     build({ stackPrefix, accountId, region }) {
@@ -420,6 +421,21 @@ const CONTEXTS: Record<string, ContextBuilder> = {
           why:
             "admin-web's routes/cognito-outputs.ts reads the pool's managed login domain " +
             "after sign-in, since the wizard no longer asks for the CognitoDomain output.",
+        },
+        {
+          action: "ce:GetCostAndUsage",
+          resource: "*",
+          why:
+            "The Costs section and `starkeep cloud cost` ask Cost Explorer for the month's " +
+            "cost by service while the deployment's cost report is off (operator/cost-explorer.ts).",
+        },
+        {
+          action: "cur:DescribeReportDefinitions",
+          resource: "*",
+          why:
+            "The cost readers learn whether the deployment's report <prefix>-billing is on, " +
+            "and the report switch whether the account allows a report " +
+            "(admin-installer/cost-report.ts).",
         },
         {
           action: "sts:AssumeRole",
