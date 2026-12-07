@@ -287,3 +287,11 @@
 - Choice: "The update also deploys this computer's code." under the dialog's first sentence, only when `codeDiffers` is true. The field comes from `updateChangesCloudCode` in `packages/operator/src/deployment-state.ts`, which applies the CLI note's test (`platformNeedsDeploy` over `comparePlatform` and the deploy record read through Manager). A failed read of the cloud's code counts as a difference, because the update deploys this checkout either way, so the sentence stays true. The route now also assumes the Manager role to read the deploy record, as `/api/deployment-settings` already does; the caller stays any local process of any OS user behind the server's `Origin` check, so the reachability table's row for the report check keeps its caller. The custom domain section keeps its dialog until the owner answers F34. Scenario CLOUD-SETUP-210, unclear F34.
 - Cost to reverse: low; one field, one sentence and one scenario.
 - Tags: review, copy, admin-web
+
+### STA-148 · step 6 · 2026-12-07 17:19
+
+- Question: How long can a hung report check hold admin-web's "Cost report" switch, given that the step 5 decision of 16:41 says "at most about a minute" (review 2, problem 5)?
+- Alternatives: keep the wording; correct the bound in a follow-up entry with no code; cut the report check's attempts so the old bound holds.
+- Choice: correct the bound, no code. The switch's report check, `POST /api/costs/report`, runs up to three clients in a row (STS, the report definitions, and `HeadBucket` on an old bootstrap), each with the SDK's three attempts of 20 seconds, so a fully hung check holds the switch for two to three minutes before "Could not check the cost report." The check holds no lock, and Cost Explorer's 20-second bound per paid request is unchanged. The decision of 16:41 stays as written; this entry supersedes its "at most about a minute".
+- Cost to reverse: low; text only.
+- Tags: review, robustness
