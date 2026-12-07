@@ -194,7 +194,7 @@ Scenario: [CLOUD-SETUP-011] A cloud operator who cancels a stack prefix change k
 Scenario: [CLOUD-SETUP-140] A cloud operator who enters a stack prefix the stack would refuse sees it marked invalid and cannot go on
   # Intent: confirmed
   # Result: no test yet
-  # Note: Implementation gap: the wizard checks only that the prefix is not blank.
+  # Defect: STA-167. The wizard checks only that the prefix is not blank.
   Given the cloud operator opened step 1 of the cloud setup wizard for a new deployment
   When the cloud operator enters a stack prefix that holds a character other than a lowercase letter, a digit, or a hyphen, or that starts with a digit or a hyphen
   Then the Stack prefix field marks the value as invalid
@@ -302,7 +302,7 @@ Scenario: [CLOUD-SETUP-018] A cloud operator who picks up an existing deployment
 @local
 Scenario: [CLOUD-SETUP-141] A cloud operator sees that picking up an existing deployment is for the computer that deployed it
   # Intent: confirmed
-  # Note: Implementation gap: the button reads "Sign in to existing admin account" and carries no note.
+  # Defect: STA-168. The button reads "Sign in to existing admin account" and carries no note.
   Given this computer's configuration holds no cloud
   When the cloud operator opens step 1 of the cloud setup wizard
   Then the button that picks up an existing deployment says it serves the computer that deployed the cloud and lost its configuration
@@ -737,7 +737,7 @@ Scenario: [CLOUD-SETUP-048] A cloud operator who redeploys updates the existing 
 Scenario: [CLOUD-SETUP-050] A cloud operator who deploys from a second computer keeps the deployment's name
   # Intent: confirmed
   # Result: no test yet
-  # Note: Implementation gap: the deploy writes the name typed on the second computer to the sign-in page.
+  # Defect: STA-169. The deploy writes the name typed on the second computer to the sign-in page.
   Given the cloud was deployed from a first computer
   And a second computer reached the deploy step by picking up the existing deployment
   And the second computer holds the version of Starkeep the cloud runs, or a newer one
@@ -751,7 +751,7 @@ Scenario: [CLOUD-SETUP-050] A cloud operator who deploys from a second computer 
 @cloud
 Scenario: [CLOUD-SETUP-142] A cloud operator who deploys an older version than the cloud runs confirms the rollback first
   # Intent: confirmed
-  # Note: Implementation gap: no version check runs before a deploy.
+  # Defect: STA-170. No version check runs before a deploy.
   Given the cloud runs a newer version of Starkeep than this computer holds
   When the cloud operator clicks "Deploy Starkeep cloud"
   Then the wizard says that the deploy would roll the cloud back to an older version, and asks the cloud operator to confirm
@@ -990,8 +990,8 @@ Scenario: [CLOUD-SETUP-156] A cloud operator installs apps in the new cloud as p
 Scenario: [CLOUD-SETUP-055] A cloud operator who runs the install command without a sign-in is told to sign in first, and the command asks for no password
   # Intent: confirmed
   # Result: no test yet
+  # Defect: STA-171. The message repeats its instruction as "… or sign in in admin-web. Run `starkeep login --admin` first."
   # Note: Coverage before the migration: No test runs an installer script without a session.
-  # Note: Implementation gap: the message repeats its instruction as "… or sign in in admin-web. Run `starkeep login --admin` first." (`packages/admin-installer/scripts/admin-credentials.ts`).
   Given this computer's cloud setup is done through the stack outputs step
   And no admin session is open on this computer, from admin-web or from "starkeep login --admin"
   When the cloud operator runs "pnpm --filter @starkeep/admin-installer cli:install-cloud-data-server"

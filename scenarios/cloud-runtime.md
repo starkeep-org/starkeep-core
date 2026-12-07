@@ -172,7 +172,7 @@ Scenario: [CLOUD-RUN-005] A cloud operator sees each service's month-to-date and
 @cloud
 Scenario: [CLOUD-RUN-006] A cloud operator sees Aurora DSQL's cost under the name "Aurora DSQL"
   # Intent: confirmed
-  # Note: Implementation gap: the report names the database's product code `AuroraDSQL`, and the section shows that raw code, because its name table expects `AmazonAuroraDSQL`.
+  # Defect: STA-165. The section shows the raw product code `AuroraDSQL`.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And this month's cost report holds $2.02 for the deployment's database
   When the cloud operator opens the dashboard's Costs section
@@ -401,7 +401,8 @@ Scenario: [CLOUD-RUN-021] A member's app code still loads while the cloud's func
 @cloud
 Scenario: [CLOUD-RUN-022] An app gets the answer to a server-side platform call even when the cloud throttles the first attempt
   # Intent: confirmed
-  # Note: The same holds for every server-side call through the app client, such as a data call during a job run. Implementation gap: `signedFetch` in `packages/app-client/src/sign.ts` retries nothing, so `listJobs` throws on the 503 and a throttled data call inside a job run fails the run. STA-109 tracks the fix.
+  # Defect: STA-109. A throttled first attempt fails the call: `listJobs` throws on the 503, and a throttled data call inside a job run fails the run.
+  # Note: The same holds for every server-side call through the app client, such as a data call during a job run.
   Given an app developer's app lists a member's jobs from its server half with `listJobs`
   And the deployment is at its concurrency limit, so the cloud answers the first attempt with a 503
   When the app's server half lists the member's jobs
@@ -462,7 +463,8 @@ Scenario: [CLOUD-RUN-026] An app receives a generic server error that reveals no
 @cloud
 Scenario: [CLOUD-RUN-027] An app's row request that fails inside the cloud gets a server error, not a bad-request answer
   # Intent: unclear Q13
-  # Note: A row request that is itself wrong, such as one naming a table the app never declared, still gets a 400 with the reason. Implementation gap: the row route `/app-data/db/<table>` answers every thrown error with a 400 that carries the raw message, and logs nothing.
+  # Defect: STA-166. The row route answers every thrown error with a 400 that carries the raw message, and logs nothing.
+  # Note: A row request that is itself wrong, such as one naming a table the app never declared, still gets a 400 with the reason.
   Given an app developer's app is installed in the cloud
   And the cloud's database fails the app's query with a transient error
   When the app reads rows from one of its own tables

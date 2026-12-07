@@ -429,7 +429,7 @@ Scenario: [RESIDENCY-035] A local operator keeps a file whose original or canoni
 @local
 Scenario: [RESIDENCY-036] A local operator keeps an original that has no canonical stand-in yet, however safe its own cloud copy is
   # Intent: confirmed
-  # Note: Implementation gap: admin-web's report line counts this file under "Kept 1 that the cloud could not yet be shown to hold.", which misstates the reason, because the cloud does hold the original.
+  # Defect: STA-189. The report counts the file under "Kept 1 that the cloud could not yet be shown to hold.", although the cloud holds the original.
   Given the computer holds a 6000-pixel original that no app has made a canonical stand-in for
   And the cloud holds a verified copy of the original
   When the local operator frees space from originals
