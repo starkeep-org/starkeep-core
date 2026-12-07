@@ -253,6 +253,23 @@ describe("the cloud-data-server pass", () => {
     },
   );
 
+  // The admin's sign-in takes a moment, and another update may start in it.
+  it("refuses a cost report change when another update starts while the change signs in (CLOUD-SETUP-209)", async () => {
+    const plain = cloudDataServer();
+    const change = cloudDataServer({ costReport: "on" });
+    const first = await plain;
+    const child = lastChild();
+    readSse(first);
+    const refused = await change;
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: string }).error).toBe(
+      "Another cloud install is running (cloud data server install). Try again once it ends.",
+    );
+    expect(spawnedChildren()).toHaveLength(1);
+    expect(operationOf(child).input).toEqual({});
+    child.exit(0);
+  });
+
   it("refuses a cost report change while another change runs, even to the same value", async () => {
     const first = await cloudDataServer({ costReport: "on" });
     const child = lastChild();
