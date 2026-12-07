@@ -623,7 +623,7 @@ Scenario: [SITES-035] A manifest whose site shares a folder with a handler's bui
 Scenario: [SITES-018] A local install of an app with a site publishes nothing
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/cli-install-app-local.test.ts › "cli:install-app-local > shows no cloud-only line for an app with a site, jobs and an offline copy, and publishes nothing"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, be375e20)
   # Coverage: partial. `packages/admin-installer/__tests__/cli-install-app-local.test.ts` "shows no cloud-only line for an app with a site, jobs and an offline copy, and publishes nothing", unit, checks that the install registers the app with the computer's data server alone. No test runs the app afterward.
   Given an app's manifest declares a public site and targets both a computer and the cloud
   When the local operator installs the app on a computer
@@ -637,7 +637,7 @@ Scenario: [SITES-023] A local install of an app with a site says nothing about t
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/cli-install-app-local.test.ts › "cli:install-app-local > shows no cloud-only line for an app with a site, jobs and an offline copy, and publishes nothing"
   # Test: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the local install's dialog > shows no public website, background jobs or offline copy"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, be375e20)
   # Note: Coverage before the migration: `packages/admin-installer/__tests__/public-site-consent.test.ts`, unit.
   # Note: The cloud install of the same app asks again and shows the "Public website" line, a locally approved app included (SITES-007, APP-LIFE-311). Reversed on the owner's answer to F13a (2026-12-05).
   Given an app's manifest declares a public site and targets both a computer and the cloud
