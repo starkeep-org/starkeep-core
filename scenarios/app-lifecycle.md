@@ -3809,8 +3809,8 @@ Scenario Outline: [APP-LIFE-203] A cloud operator cannot install in the cloud an
 Scenario Outline: [APP-LIFE-298] A local operator cannot install an app whose id cannot be an address, or whose offline copy has nothing to hold
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-local-app.test.ts › "installLocalAppOp > reports MANIFEST_INVALID naming the id for an id that cannot be an address"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
-  # Coverage: partial. `packages/admin-installer/__tests__/operations/install-local-app.test.ts` › "installLocalAppOp reports MANIFEST_INVALID naming the id for an id that cannot be an address" (unit, local) covers the four id rows. The offline-flag row has no test yet.
+  # Test: packages/admin-installer/__tests__/operations/install-local-app.test.ts › "installLocalAppOp > reports MANIFEST_INVALID naming the offline flag for an offline copy with no table to hold"
+  # Result: not run yet
   Given an app's manifest <problem>
   When the local operator installs the app on this computer
   Then the install is refused with an error naming <field>
@@ -3843,8 +3843,9 @@ Scenario Outline: [APP-LIFE-299] A cloud operator cannot install in the cloud an
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > accepts starkeep-drive"
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > accepts a1"
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > accepts 9lives"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
-  # Coverage: partial. `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts` › "installCloudAppOp reports MANIFEST_INVALID naming the id for an id that cannot be an address" (unit, cloud) covers the four id rows, and `packages/admin-manifest/__tests__/validate.test.ts` › "the app id, which becomes the first label of the app's own address" (unit) checks the rule. The offline-flag row has no test yet.
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp > reports MANIFEST_INVALID naming the offline flag for an offline copy with no table to hold"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the offline copy > refuses replica: true without a table, naming the flag"
+  # Result: not run yet
   # Note: An app id becomes the first label of the app's own address, so an id must be a DNS label: lowercase letters, digits, and hyphens, at most 63 characters, starting and ending with a letter or digit. The rule also refuses the "@starkeep/" ids that APP-LIFE-175 and APP-LIFE-203 name.
   Given an app's manifest <problem>
   When the cloud operator installs the app in the cloud

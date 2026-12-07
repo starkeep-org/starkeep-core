@@ -541,6 +541,8 @@ export function publicSitePath(appId: string): string {
   return `/sites/${appId}/`;
 }
 
+export const offlineSchema = z.strictObject({ replica: z.boolean() });
+
 export const infraRequirementsSchema = z.strictObject({
   fileAccess: z.array(fileAccessSchema).default([]),
   // All-access over every type + the `other` catch-all. Only the
@@ -587,6 +589,14 @@ export const infraRequirementsSchema = z.strictObject({
    * Cloud only.
    */
   publicSite: publicSiteSchema.optional(),
+  /**
+   * An offline copy of each member's data for this app in each browser the
+   * member uses it in, so its pages work with no network (STA-95). The copy
+   * holds the app's syncable rows and the shared records its grants reach, so
+   * `replica: true` needs a table in `appSpecificSyncable`; the validator
+   * enforces that. The consent dialog discloses the copy.
+   */
+  offline: offlineSchema.optional(),
 });
 
 export const permissionEntrySchema = z.strictObject({

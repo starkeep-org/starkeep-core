@@ -78,4 +78,23 @@ describe("installLocalAppOp", () => {
       expect(installs, id).toEqual([]);
     }
   });
+
+  it("reports MANIFEST_INVALID naming the offline flag for an offline copy with no table to hold", async () => {
+    const { t, installs } = setup();
+    const err = await installLocalAppOp(
+      t.ctx,
+      {
+        appDir: exampleApp({
+          protocolMinVersion: "1.2.0",
+          infraRequirements: { offline: { replica: true } },
+        }),
+        approved: true,
+        dataServerUrl: "http://x",
+      },
+      t.emit,
+    ).catch((e: unknown) => e);
+    expect(err).toEqual(withCode("MANIFEST_INVALID"));
+    expect((err as Error).message).toContain("infraRequirements.offline.replica");
+    expect(installs).toEqual([]);
+  });
 });

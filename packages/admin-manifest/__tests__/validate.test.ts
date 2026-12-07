@@ -1401,3 +1401,53 @@ describe("public site", () => {
     },
   );
 });
+
+describe("the offline copy", () => {
+  const table = {
+    name: "scores",
+    columns: [{ name: "id", type: "text", primaryKey: true, notNull: true }],
+  };
+  function withOffline(
+    offline: unknown,
+    tables: unknown[] = [table],
+    over: Record<string, unknown> = {},
+  ) {
+    return minimal({
+      protocolMinVersion: "1.2.0",
+      infraRequirements: { appSpecificSyncable: { tables }, offline },
+      ...over,
+    });
+  }
+
+  it("accepts replica: true with a syncable table", () => {
+    const result = validateManifest(withOffline({ replica: true }));
+    expect(result.errors).toEqual([]);
+    expect(result.manifest?.infraRequirements.offline).toEqual({ replica: true });
+  });
+
+  it("accepts replica: false without a table", () => {
+    expect(validateManifest(withOffline({ replica: false }, [])).errors).toEqual([]);
+  });
+
+  it("refuses replica: true without a table, naming the flag", () => {
+    const result = validateManifest(withOffline({ replica: true }, []));
+    expect(result.valid).toBe(false);
+    expect(result.errors).toContain(
+      "infraRequirements.offline.replica needs a table in appSpecificSyncable.",
+    );
+  });
+
+  it("refuses an unknown key under offline", () => {
+    const result = validateManifest(withOffline({ replica: true, shell: true }));
+    expect(result.valid).toBe(false);
+    expect(result.errors.join("\n")).toMatch(/offline/);
+  });
+
+  it("refuses replica: true on an app that needs a protocol before 1.2.0", () => {
+    const result = validateManifest(
+      withOffline({ replica: true }, [table], { protocolMinVersion: "1.1.0" }),
+    );
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e) => e.includes('protocolMinVersion "1.2.0"'))).toBe(true);
+  });
+});
