@@ -1,6 +1,12 @@
 import { S3Client, ListObjectsV2Command, GetObjectCommand } from "@aws-sdk/client-s3";
 import { STSClient, GetCallerIdentityCommand } from "@aws-sdk/client-sts";
-import { checkCostReport, type CostReportCheck } from "@starkeep/admin-installer/cost-report";
+import {
+  checkCostReport,
+  COST_REQUEST_TIMEOUT_MESSAGE,
+  costRequestConfig,
+  isCostRequestTimeout,
+  type CostReportCheck,
+} from "@starkeep/admin-installer/cost-report";
 import { cachedCostExplorerCosts, freshCachedCosts, type CachedCosts } from "./cost-cache";
 import {
   CostExplorerError,
@@ -66,6 +72,7 @@ const SKIP_LINE_ITEM_TYPES = new Set([
   "SavingsPlanRecurringFee",
 ]);
 
+// Every request of a cost read gives up after 20 seconds (`costRequestConfig`).
 function makeS3Client(creds: STSCredentials, region: string): S3Client {
   return new S3Client({
     region,
@@ -74,6 +81,7 @@ function makeS3Client(creds: STSCredentials, region: string): S3Client {
       secretAccessKey: creds.secretAccessKey,
       sessionToken: creds.sessionToken,
     },
+    ...costRequestConfig(),
   });
 }
 
@@ -85,6 +93,7 @@ async function getAccountId(creds: STSCredentials): Promise<string> {
       secretAccessKey: creds.secretAccessKey,
       sessionToken: creds.sessionToken,
     },
+    ...costRequestConfig(),
   });
   const { Account } = await sts.send(new GetCallerIdentityCommand({}));
   if (!Account) throw new Error("Could not determine AWS account ID");
@@ -320,12 +329,24 @@ export async function readCostReportSwitch(options: {
   stackPrefix: string;
   region: string;
 }): Promise<CostReportCheck> {
-  const accountId = await getAccountId(options.creds);
-  return checkCostReport(options.creds, {
-    stackPrefix: options.stackPrefix,
-    region: options.region,
-    accountId,
+  return plainTimeouts(async () => {
+    const accountId = await getAccountId(options.creds);
+    return checkCostReport(options.creds, {
+      stackPrefix: options.stackPrefix,
+      region: options.region,
+      accountId,
+    });
   });
+}
+
+/** A request that timed out ends with a plain error, not the SDK's. */
+async function plainTimeouts<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (err) {
+    if (isCostRequestTimeout(err)) throw new Error(COST_REQUEST_TIMEOUT_MESSAGE);
+    throw err;
+  }
 }
 
 /**
@@ -334,6 +355,10 @@ export async function readCostReportSwitch(options: {
  * shared six-hour cache; a request runs only when `ask` is true.
  */
 export async function readCosts(options: ReadCostsOptions): Promise<CostsAnswer> {
+  return plainTimeouts(() => readCostsFromSource(options));
+}
+
+async function readCostsFromSource(options: ReadCostsOptions): Promise<CostsAnswer> {
   const { creds, stackPrefix, region, ask } = options;
   const now = options.now ?? new Date();
   const month = options.month ?? now;

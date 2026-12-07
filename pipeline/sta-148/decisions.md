@@ -223,3 +223,11 @@
 - Choice: one sentence of 16 words, "This deployment's bootstrap predates cost reads; run starkeep update --platform --bootstrap as the AWS account owner.", for the Cost Explorer read and the switch, in the CLI and in admin-web. The constant `BOOTSTRAP_PREDATES_COST_READ` lives in `packages/admin-installer/src/cost-report.ts`, and `packages/operator/src/cost-explorer.ts` re-exports it, so the surfaces cannot drift apart. The sentence still starts as requirement 19 and CLOUD-RUN-092 ask and names the command.
 - Cost to reverse: low; one constant.
 - Tags: copy, review
+
+### STA-148 · step 5 · 2026-12-07 16:41
+
+- Question: How does a Cost Explorer or cost report request get its 20-second bound (review 1, problem 5; coordinator's ruling), and what does a timed-out request say?
+- Alternatives: the SDK handler's `requestTimeout` alone, which in the installed `@smithy/node-http-handler` versions only logs a warning; `requestTimeout` with `throwOnRequestTimeout: true`, set once per client; an `AbortSignal.timeout` on each `send`, which every call site would have to repeat.
+- Choice: `requestTimeout: 20000` with `throwOnRequestTimeout: true`, from one helper, `costRequestConfig` in `packages/admin-installer/src/cost-report.ts`, on every client a cost read builds: Cost Explorer, the report definitions, the billing bucket's S3 calls and the STS account lookup. The timer covers the connection and the wait for the answer's headers. A timed-out request ends with "AWS did not answer in time." (6 words): Cost Explorer's as a `CostExplorerError` of kind `other`, which admin-web shows as "Could not load cost data.", and the report check's and `readCosts`'s as a plain `Error`. The report client keeps the SDK's three attempts, so a hung report check takes at most about a minute; Cost Explorer keeps `maxAttempts: 1`, so a hung paid request frees the lock after 20 seconds.
+- Cost to reverse: low; one helper and its callers.
+- Tags: cost, review, robustness

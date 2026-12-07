@@ -140,7 +140,7 @@ describe("checkCostReport", () => {
   it("passes any other error on", async () => {
     cur
       .on(DescribeReportDefinitionsCommand)
-      .rejects(Object.assign(new Error("socket hang up"), { name: "TimeoutError" }));
-    await expect(checkCostReport(creds, target)).rejects.toThrow("socket hang up");
+      .rejects(Object.assign(new Error("Internal failure"), { name: "InternalErrorException" }));
+    await expect(checkCostReport(creds, target)).rejects.toThrow("Internal failure");
   });
 });
