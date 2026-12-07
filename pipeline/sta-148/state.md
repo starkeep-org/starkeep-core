@@ -5,12 +5,12 @@
 - Ticket: STA-148
 - Size: normal
 - Order: 2
-- Step: 3 Plan done
-- Next: 4 Implementation
+- Step: 4 Implementation, slice 1 done
+- Next: 4 Implementation, slice 2 (or a review of slice 1 first)
 - Blocked by: —
 - PR: —
 - IDs: CLOUD-RUN-090…099, CLOUD-SETUP-200…204, CLOUD-SETUP-205…209, F30…39
-- Updated: 2026-12-07 14:29
+- Updated: 2026-12-07 14:59
 
 ## Request
 
@@ -42,3 +42,11 @@ Look into STA-148. I didn't want to use cost explorer before because it's too ex
 - Probes on 2026-12-07: report definitions in `us-east-1`, IAM simulations of the admin-app, Manager and cloud-data-server roles, and one Cost Explorer request 13 months back ($0.01).
 - Owner questions: F33 (Provisional), the approval of the upgrade path. Decisions: 8 step 3 entries in `pipeline/sta-148/decisions.md`; one changes requirement 8's wording.
 - CLOUD-RUN-007 and CLOUD-RUN-009 stay without tests under the open repository questions Q9 and Q10; plan section "Open items for the coordinator".
+
+## Step 4 notes
+
+- Slice 1 (plan steps S1.1 to S1.10) is on the branch, one commit per step. The admin-app role gains `AdminAppCostRead` (`ce:GetCostAndUsage`, `cur:DescribeReportDefinitions` on `"*"`); the bootstrap update stays optional (F33).
+- New modules: `packages/operator/src/cost-explorer.ts`, `packages/operator/src/cost-cache.ts`, `packages/admin-installer/src/cost-report.ts`, `apps/admin-web/src/components/CostsSection.tsx`. `readCosts` in `packages/operator/src/costs.ts` picks the source for both surfaces.
+- CLOUD-RUN-007 and CLOUD-RUN-009 have tests of the recommended answers of Q9 and Q10 (coordinator's decision), so the labelling function lists Starkeep's three services at $0.00 and hides other services that round to $0.00. STA-165 is fixed; CLOUD-RUN-006 lost its defect line.
+- Slice 1 adds no changeset, because every touched package is private (decision in `decisions.md`).
+- Marks: the unit run on `1aeffd96` set 18 Costs scenarios to passing. Check scenarios without `--questions` while F32 stays open.
