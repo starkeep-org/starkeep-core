@@ -760,15 +760,22 @@ Scenario: [CLOUD-SETUP-142] A cloud operator who deploys an older version than t
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-SETUP-200] A cloud operator deploys the cloud into an AWS account made with "aws signup"
+Scenario Outline: [CLOUD-SETUP-200] A cloud operator deploys a new cloud, in an account made with "aws signup" or any other, and the cloud starts without a cost report
   # Intent: confirmed
   # Result: no test yet
-  # Note: AWS's fixed policies for such an account deny the legacy cost and usage report and Data Exports on both plans (STA-147, row D12). The account's project region is the one AWS assigned at sign-up.
-  Given the cloud operator holds credentials for an AWS account made with "aws signup", on the Free plan or the Paid plan
-  And the cloud operator chose the account's project region for the deployment
+  # Note: AWS's fixed policies for an account made with "aws signup" deny the legacy cost and usage report and Data Exports on both plans (STA-147, row D12). The account's project region is the one AWS assigned at sign-up. The STA-149 live check confirms the deploy there.
+  # Note: The Costs section then asks Cost Explorer on a click (CLOUD-RUN-090). Where the account allows the report, the cloud operator may turn it on later (CLOUD-SETUP-202).
+  Given the cloud operator holds credentials for <account>
+  And the cloud operator chose <region> for the deployment
   When the cloud operator clicks "Deploy Starkeep cloud"
   Then the deploy finishes without an AWS refusal
   And the cloud serves its sign-in page at the deployment's address
+  And the AWS console shows no cost and usage report and no billing bucket for the deployment
+
+  Examples:
+    | account                                                                  | region                       |
+    | an AWS account made with "aws signup", on the Free plan or the Paid plan | the account's project region |
+    | an AWS account made any other way                                        | a region                     |
 ```
 
 ## Resuming the wizard
@@ -1155,6 +1162,7 @@ Scenario: [CLOUD-SETUP-065] A cloud operator sees what the uninstall destroys, a
   # Intent: confirmed
   # Result: no test yet
   # Note: `--non-interactive` skips the question.
+  # Note: The warning names the billing bucket only where the account holds one: with the cost report on, or after turning it off kept the bucket (CLOUD-SETUP-204).
   Given the cloud operator installed the cloud data server
   When the cloud operator, signed in with an account that has cloud operator rights, runs the uninstall command
   Then the command shows "WARNING: This will permanently destroy the DSQL cluster, files bucket, billing bucket, Lambda, API Gateway, and the app IAM role."
@@ -1430,15 +1438,17 @@ Scenario: [CLOUD-SETUP-173] A cloud operator cannot return the platform with --t
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-SETUP-201] A cloud operator updates a cloud whose earlier deploy set up a cost report, and the cloud keeps its address, its data, and its accounts
-  # Intent: unclear F31
+Scenario: [CLOUD-SETUP-201] A cloud operator updates a cloud whose earlier deploy set up a cost report, and the cloud keeps the report, its address, its data, and its accounts
+  # Intent: confirmed
   # Result: no test yet
-  # Note: Earlier deploys set up an AWS cost and usage report and a bucket for it. F31 decides what happens to them; under every option except a tear-down, the cloud itself stays.
+  # Note: The owner's answer to F31 (2026-12-07): a deployment with a working report keeps the report on by default, so an update sheds nothing. The same holds for Redeploy in admin-web, for an install from the terminal, and for an update from a second computer that picked up the deployment. Turning the report off is CLOUD-SETUP-204.
   Given the cloud operator deployed the cloud with an earlier Starkeep version, whose deploy set up an AWS cost and usage report
   And the checkout's upstream holds newer platform commits
   When the cloud operator runs "starkeep update --platform"
   Then "starkeep cloud status" shows the cloud data server as current
   And the cloud keeps its address, its data, and its accounts
+  And "starkeep cloud cost report" says the cost report is on
+  And the dashboard's Costs section shows the report's table when it opens, with no "Show costs" button
 ```
 
 ## Updating the bootstrap stack
@@ -1619,6 +1629,69 @@ Scenario: [CLOUD-SETUP-158] A cloud operator whose bootstrap template build is o
   Then the output says "The built @starkeep/aws-bootstrap is older than its source, so the preview would use an old template."
   And the output says to run "pnpm -F @starkeep/aws-bootstrap build"
   And the command creates no change set
+```
+
+## The cost report
+
+The deployment's cost report is the AWS cost and usage report that the dashboard's Costs section and "starkeep cloud cost" read for free (CLOUD-RUN-005). A new deployment starts with the report off (CLOUD-SETUP-200), and a deployment that already holds the report keeps it (CLOUD-SETUP-201). "starkeep cloud cost report on" and "starkeep cloud cost report off" turn the report on and off from a terminal, and the "Cost report" switch in the dashboard's Costs section does the same in admin-web. Each change runs an update of the cloud data server.
+
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-202] A cloud operator turns the cost report on, and the Costs section reads the report from its first delivery
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The report costs nothing to read. AWS delivers it about once a day, so CLOUD-RUN-012 shows until the first delivery.
+  # Note: Turning the report on again after CLOUD-SETUP-204 uses the bucket that turning it off kept, with its earlier files.
+  Given the cloud's cost report is off
+  And the cloud runs in an AWS account that allows cost reports
+  When the cloud operator <turns the report on>
+  Then the update finishes, and the cloud keeps its address, its data, and its accounts
+  And "starkeep cloud cost report" says the cost report is on
+  And from AWS's first delivery on, the dashboard's Costs section shows the report's table when it opens, with no "Show costs" button
+
+  Examples:
+    | turns the report on                                                                     |
+    | runs "starkeep cloud cost report on"                                                    |
+    | turns the "Cost report" switch on in the dashboard's Costs section and clicks "Turn on" |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-203] A cloud operator cannot turn the cost report on in an AWS account that does not allow it, and nothing changes
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: AWS's fixed policies for an account made with "aws signup" deny the report on both plans (STA-147, row D12). The check runs before any update, so no deploy fails halfway. The STA-149 live check confirms the refusal.
+  Given the cloud runs in an AWS account made with "aws signup"
+  And the cloud's cost report is off
+  When the cloud operator <turns the report on>
+  Then <the surface> says "This AWS account does not allow cost reports."
+  And no update runs, and "starkeep cloud cost report" says the cost report is off
+  And <the end>
+
+  Examples:
+    | turns the report on                                                | the surface | the end                                 |
+    | runs "starkeep cloud cost report on"                               | the output  | the command exits with status 1         |
+    | turns the "Cost report" switch on in the dashboard's Costs section | the section | the "Cost report" switch returns to off |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-204] A cloud operator turns the cost report off, and keeps the report files already written
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The owner's answer to F31 (2026-12-07), option 5 on this path only: the update deletes the report definition and stops managing the billing bucket and its policy. Uninstall and the teardown script remove the kept bucket with the rest of the deployment (CLOUD-SETUP-119).
+  # Note: The Costs section then asks Cost Explorer, which needs the bootstrap stack's Cost Explorer read (CLOUD-RUN-092).
+  Given the cloud's cost report is on
+  When the cloud operator <turns the report off>
+  Then the update finishes, and the cloud keeps its address, its data, and its accounts
+  And the AWS console lists no cost and usage report for the deployment, so AWS writes no further report files
+  And the billing bucket keeps the report files already written
+  And the dashboard's Costs section shows the "Show costs" button and the "AWS console" link in place of the table
+
+  Examples:
+    | turns the report off                                                                      |
+    | runs "starkeep cloud cost report off"                                                     |
+    | turns the "Cost report" switch off in the dashboard's Costs section and clicks "Turn off" |
 ```
 
 ## Permission limits
@@ -2611,6 +2684,7 @@ Scenario: [CLOUD-SETUP-119] A cloud operator who tears down a cloud data server 
   # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts` › "teardown-cloud-data-server.sh deletes the target's resources and never changes the other deployment's" and "teardown-cloud-data-server.sh deletes every signing SecureString the install writes" (unit, against a stubbed AWS CLI) check that the target's resources are gone and the other deployment's are unchanged. No test checks that the cloud apps go first, or that the role and the billing bucket go.
   # Note: A database with no deployment tag stays when it is deletion-protected, and the script prints the command that tags it. The script deletes an untagged database without protection as a disposable test database.
+  # Note: The billing bucket and the cost report go where the deployment holds them, including a bucket that turning the report off kept (CLOUD-SETUP-204); a deployment that never had the report has neither.
   Given the account holds the target deployment and another deployment
   When the cloud operator tears down the target's cloud data server
   Then the target's cloud apps are gone, and then its gateway, functions, log groups, jobs rule, database, file bucket, billing bucket, cost report, signing keys, and role
