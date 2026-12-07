@@ -1315,6 +1315,24 @@ describe("reads of a file not uploaded yet", () => {
     expect(JSON.parse(res.body).records[0].availability).toEqual({ state: "instant" });
   });
 
+  it("checks no size the caller may not read on a list that asks for presence", async () => {
+    const { parent, small, parentKey } = pair("c3");
+    const foreignKey = `shared/test-user/video/c3/${"c3".repeat(31)}ff`;
+    s3Holds([parentKey]);
+    setDbFactory(
+      fakeDsqlWithGrants(GRANTS)
+        .on(STAND_INS_OF_PAGE, [{ ...small, object_storage_key: foreignKey }])
+        .on(LISTING, [parent]),
+    );
+    const res = await handler(
+      request("bpc3", "GET", "/data/records", { include: "presence" }),
+      context,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(headed()).not.toContain(foreignKey);
+    expect(sizeOf(res.body, 640)).not.toHaveProperty("awaiting_upload");
+  });
+
   it("marks a derived child S3 lacks as awaiting upload, and signs one it holds", async () => {
     const { parent, parentKey } = pair("a0");
     const poster = recordRow({

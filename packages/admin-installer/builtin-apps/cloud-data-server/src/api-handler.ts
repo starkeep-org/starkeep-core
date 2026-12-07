@@ -2415,14 +2415,19 @@ async function standInSummariesForPage(
       }),
     );
   }
-  // With URLs, checked only for keys that signed: a key the caller may not
-  // read gets no URL either way, and is not "awaiting upload". Without URLs
-  // (`include=presence` alone), every size of a readable original is checked,
-  // since the original's grant is what admitted its sizes to the summary.
+  // Checked only for keys the caller may read: such a key gets no URL either
+  // way, and is not "awaiting upload". With URLs, those are the keys that
+  // signed. Without URLs (`include=presence` alone), the same pre-sign check
+  // decides, so the answer covers the same keys and a HEAD the caller's role
+  // would refuse never reads as a missing file.
+  const readable = (key: string) =>
+    withUrls
+      ? urls.has(key)
+      : key.startsWith("shared/") && parseObjectKey(subject, key, grants, "read").ok;
   const missing = presence
     ? await presence.missing(
         sized
-          .filter((r) => r.objectStorageKey && (!withUrls || urls.has(r.objectStorageKey)))
+          .filter((r) => r.objectStorageKey && readable(r.objectStorageKey))
           .map((r) => ({ key: r.objectStorageKey, updatedAt: r.updatedAt })),
       )
     : new Set<string>();
