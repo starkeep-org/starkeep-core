@@ -60,6 +60,7 @@ import {
   type CustomDomainStatus,
   type KeptCertificate,
 } from "./custom-domain";
+import { billingBucketHasObjects, resolveCostReport } from "./cost-report";
 import {
   checkDeploymentSettings,
   serializeDeploymentSettings,
@@ -182,6 +183,11 @@ export interface CloudDataServerInstallConfig {
    * check runs before `pulumi up` reports the name again.
    */
   cloudfrontDomain?: string;
+  /**
+   * The operator's request to turn the cost report on or off (STA-148).
+   * Absent, the install keeps the switch as the stack's state holds it.
+   */
+  costReport?: "on" | "off";
 }
 
 /**
@@ -252,10 +258,16 @@ export interface CloudDataServerInstallOutputs {
  *
  * Deletion is best-effort; any error is swallowed so Pulumi can surface its
  * own diagnostics on the subsequent `up`.
+ *
+ * The billing bucket and report candidates run only while the cost report
+ * switch is on, because they exist to clear the way for a create. With the
+ * switch off they would delete a kept bucket's neighbour or call
+ * `DeleteReportDefinition`, which a project account denies, on every update.
  */
-function makeCloudDataServerOrphanCleaner(
+export function makeCloudDataServerOrphanCleaner(
   config: CloudDataServerInstallConfig,
   appCreds: AwsCredentials,
+  costReportOn: () => boolean,
 ): (inStateUrns: Set<string>) => Promise<void> {
   return async (inStateUrns) => {
     const stackName = `${config.stackPrefix}-cloud-data-server`;
@@ -272,6 +284,7 @@ function makeCloudDataServerOrphanCleaner(
     // CUR is a global service that only accepts requests to us-east-1.
     const cur = new CostAndUsageReportServiceClient({ region: "us-east-1", credentials });
 
+    const billing = costReportOn();
     const candidates = [
       {
         urn: `urn:pulumi:${stackName}::${projectName}::aws:s3/bucketV2:BucketV2::${config.stackPrefix}-files`,
@@ -284,6 +297,7 @@ function makeCloudDataServerOrphanCleaner(
           ),
       },
       {
+        billing: true,
         urn: `urn:pulumi:${stackName}::${projectName}::aws:s3/bucketV2:BucketV2::${config.stackPrefix}-billing`,
         label: `billing bucket ${config.stackPrefix}-billing-${config.accountId}-${config.region}`,
         cleanup: () =>
@@ -314,6 +328,7 @@ function makeCloudDataServerOrphanCleaner(
           ),
       },
       {
+        billing: true,
         urn: `urn:pulumi:${stackName}::${projectName}::aws:cur/reportDefinition:ReportDefinition::${config.stackPrefix}-billing`,
         label: `CUR report ${config.stackPrefix}-billing`,
         cleanup: () =>
@@ -325,8 +340,10 @@ function makeCloudDataServerOrphanCleaner(
       },
     ];
 
-    for (const { urn, label, cleanup } of candidates) {
+    for (const candidate of candidates) {
+      const { urn, label, cleanup } = candidate;
       if (inStateUrns.has(urn)) continue;
+      if ("billing" in candidate && !billing) continue;
       try {
         await cleanup();
         console.log(`[pre-flight] Cleared orphaned ${label}`);
@@ -594,7 +611,10 @@ export async function installCloudDataServer(
     // even if the on-disk path is unchanged. Mirrors the per-app installer
     // (pulumi-program.ts) — without it, a fresh dist.zip may not be picked up.
     const bundleHash = cloudDataServerBundleSha256Base64();
-    const program = buildCloudDataServerProgram({
+    // The cost report switch, resolved in the preflight hook below from the
+    // operator's request or the stack's state. The program reads these when
+    // `up` runs it, after the hook.
+    const programContext: Parameters<typeof buildCloudDataServerProgram>[0] = {
       stackPrefix: config.stackPrefix,
       region: config.region,
       accountId: config.accountId,
@@ -609,8 +629,10 @@ export async function installCloudDataServer(
       cognitoDomain: config.cognitoDomain,
       ephemeral: config.ephemeral ?? false,
       customDomain: plan.program,
-      costReport: true,
-    });
+      costReport: false,
+      keepBillingBucket: false,
+    };
+    const program = buildCloudDataServerProgram(programContext);
 
     const route53Domain = plan.program?.mode === "route53" ? plan.program : undefined;
     const outputs = await pulumiUpInline({
@@ -621,27 +643,43 @@ export async function installCloudDataServer(
       region: config.region,
       stackPrefix: config.stackPrefix,
       awsCreds: appCreds,
-      // Route53 mode: refuse before Pulumi requests the certificate when the
-      // domain already holds a record the stack did not write. The stack's
-      // own distribution, from state or from the last install, owns any alias
-      // to it.
-      preflight: route53Domain
-        ? async (resources) => {
-            // The domain and its wildcard name, which apps' own addresses
-            // use, unless a record someone else made there keeps it out.
-            const names = [route53Domain.name];
-            if (route53Domain.wildcard !== false) names.push(`*.${route53Domain.name}`);
-            for (const name of names) {
-              await assertNoForeignRecords({
-                name,
-                hostedZoneId: route53Domain.hostedZoneId,
-                ownedAliasTargets: ownDistributionDomains(resources, config.cloudfrontDomain),
-                creds: appCreds,
-              });
-            }
-          }
-        : undefined,
-      preCleanupOrphans: makeCloudDataServerOrphanCleaner(config, appCreds),
+      // First, resolve the cost report switch from the operator's request or
+      // the state. Then, in Route53 mode, refuse before Pulumi requests the
+      // certificate when the domain already holds a record the stack did not
+      // write. The stack's own distribution, from state or from the last
+      // install, owns any alias to it.
+      preflight: async (resources) => {
+        const switchState = await resolveCostReport({
+          requested: config.costReport,
+          resources,
+          stackPrefix: config.stackPrefix,
+          bucketHasObjects: () => billingBucketHasObjects(appCreds, config),
+        });
+        programContext.costReport = switchState.costReport;
+        programContext.keepBillingBucket = switchState.keepBillingBucket;
+        console.log(
+          `Cost report: ${switchState.costReport ? "on" : "off"}` +
+            (switchState.keepBillingBucket ? ", keeping the billing bucket and its files." : "."),
+        );
+        if (!route53Domain) return;
+        // The domain and its wildcard name, which apps' own addresses
+        // use, unless a record someone else made there keeps it out.
+        const names = [route53Domain.name];
+        if (route53Domain.wildcard !== false) names.push(`*.${route53Domain.name}`);
+        for (const name of names) {
+          await assertNoForeignRecords({
+            name,
+            hostedZoneId: route53Domain.hostedZoneId,
+            ownedAliasTargets: ownDistributionDomains(resources, config.cloudfrontDomain),
+            creds: appCreds,
+          });
+        }
+      },
+      preCleanupOrphans: makeCloudDataServerOrphanCleaner(
+        config,
+        appCreds,
+        () => programContext.costReport,
+      ),
     });
 
     const auroraHostname = String(outputs.auroraHostname);
