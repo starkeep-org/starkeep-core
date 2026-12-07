@@ -4,7 +4,9 @@
 
 ## Proceeding on a recommendation
 
-### F32. Under which name should a service outside Starkeep appear in the cost table under Cost Explorer? — STA-148, Merge-safe
+## Answered
+
+### F32. Under which name should a service outside Starkeep appear in the cost table under Cost Explorer? — STA-148, Merge-safe (answered)
 
 With the cost report off, the Costs section and `starkeep cloud cost` read Cost Explorer (F30's answer). Cost Explorer returns display names, such as "Amazon DynamoDB", "AmazonCloudWatch" or "EC2 - Other", and no product codes when grouping by service. With the report on, the table keeps the report's product codes, such as "AmazonDynamoDB" (CLOUD-RUN-093), and Lambda, S3 and Aurora DSQL keep their short labels under both sources (decision of 14:09 in `decisions.md`).
 
@@ -27,9 +29,7 @@ Scenario: [CLOUD-RUN-008] A cloud operator sees another service's cost from Cost
   And the total includes the $0.40
 ```
 
-Answer:
-
-## Answered
+Answer: Option 1 (owner, 2026-12-07). The table shows Cost Explorer's display name; CLOUD-RUN-008 is confirmed.
 
 ### F33. Do you approve the upgrade path for existing deployments? — STA-148, Provisional (answered)
 

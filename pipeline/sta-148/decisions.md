@@ -191,3 +191,11 @@
 - Choice: mirror the type, because the test "the browser bundle reaches no server-only module" refuses even a type-only import from the operator package, and the file already mirrored `ServiceCost`.
 - Cost to reverse: low; one type.
 - Tags: admin-web
+
+### STA-148 · step 4 · 2026-12-07 15:49
+
+- Question: Which error code and wording does the install operation use when a switch change meets a bootstrap that predates the report read?
+- Alternatives: code `REFUSED` with "This deployment's bootstrap predates the cost report switch. Run `starkeep update --platform --bootstrap` with the AWS account owner's credentials."; a new code such as `BOOTSTRAP_OUTDATED`.
+- Choice: `REFUSED`, because the deployment's state forbids the change and no caller branches on the cause; the sentence starts as plan section "How a run resolves the switch" asks. A refused creation gets the new code `COST_REPORT_DENIED`, as the plan names.
+- Cost to reverse: low; one code in `install-cloud-data-server.ts`.
+- Tags: cli, errors

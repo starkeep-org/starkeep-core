@@ -7,6 +7,7 @@ import { isDeploymentName } from "@starkeep/aws-bootstrap";
 import { deriveInstallerArns } from "../app-cli-config";
 import { installCloudDataServer, type CloudDataServerInstallOutputs } from "../builtin-installs";
 import { customDomainInstallInput, nextCustomDomainConfig } from "../custom-domain";
+import { checkCostReport } from "../cost-report";
 import { ensurePulumiPassphrase } from "../pulumi-passphrase";
 import type { Operation } from "./context";
 import {
@@ -62,6 +63,25 @@ export interface InstallCloudDataServerInput {
    * `starkeep update --to` passes the commit before the move and the upstream.
    */
   heldCommits?: string[];
+  /**
+   * Turn the deployment's cost report on or off (STA-148). Absent, the
+   * install keeps the switch as the stack's state holds it, as every update
+   * that does not name the switch must.
+   */
+  costReport?: "on" | "off";
+}
+
+/** The sentence for an account that refuses the cost report, at the check or at creation. */
+export const COST_REPORT_DENIED_MESSAGE = "This AWS account does not allow cost reports.";
+
+/** The refusal for a switch change on a bootstrap that predates the report read. */
+export const COST_REPORT_BOOTSTRAP_MESSAGE =
+  "This deployment's bootstrap predates the cost report switch. Run `starkeep update --platform --bootstrap` with the AWS account owner's credentials.";
+
+/** A `pulumi up` failure whose cause is a refused `cur:PutReportDefinition`. */
+function isReportCreationDenied(err: unknown): boolean {
+  const text = err instanceof Error ? err.message : String(err);
+  return /PutReportDefinition/.test(text) && /AccessDenied/.test(text);
 }
 
 export interface InstallCloudDataServerResult {
@@ -163,10 +183,30 @@ export const installCloudDataServerOp: Operation<
       `${installerConfigPath(dir)} has no valid deploymentName. Name the deployment with \`starkeep setup --cloud --name\`, or on step 1 of admin-web's cloud setup.`,
     );
   }
+  if (input.costReport !== undefined && input.costReport !== "on" && input.costReport !== "off") {
+    throw new OperationError("INVALID_INPUT", "costReport must be on or off.");
+  }
   const region = regionOf(config);
   const credentials = await ctx.adminLane(region);
   const accountId = await resolveAccountId(ctx, config, region);
   const arns = deriveInstallerArns(config, accountId, region);
+
+  // A switch change checks the account first, with a call that changes
+  // nothing, before the deploy guard and before any IAM change, so a refusal
+  // leaves no update started (CLOUD-SETUP-203).
+  if (input.costReport) {
+    const check = await (ctx.overrides?.checkCostReport ?? checkCostReport)(credentials, {
+      stackPrefix: config.stackPrefix,
+      region,
+      accountId,
+    });
+    if (check.bootstrapPredates) {
+      throw new OperationError("REFUSED", COST_REPORT_BOOTSTRAP_MESSAGE);
+    }
+    if (input.costReport === "on" && check.allowed === false) {
+      throw new OperationError("COST_REPORT_DENIED", COST_REPORT_DENIED_MESSAGE);
+    }
+  }
 
   emit({
     type: "progress",
@@ -249,28 +289,40 @@ export const installCloudDataServerOp: Operation<
 
   emit({ type: "progress", message: "Installing the cloud data server…" });
   const install = ctx.overrides?.installCloudDataServer ?? installCloudDataServer;
-  const outputs = await install({
-    stackPrefix: config.stackPrefix,
-    region,
-    accountId,
-    permissionsBoundaryArn: arns.permissionsBoundaryArn,
-    foundationalPermissionsBoundaryArn: arns.foundationalPermissionsBoundaryArn,
-    userDataOwnerPermissionsBoundaryArn: arns.userDataOwnerPermissionsBoundaryArn,
-    managerRoleArn: arns.managerRoleArn,
-    pulumiStateBucket: arns.pulumiStateBucket,
-    userPoolId: config.userPoolId,
-    adminUserPoolClientId: config.userPoolClientId,
-    deviceUserPoolClientId: config.deviceUserPoolClientId,
-    cognitoDomain: config.cognitoDomain,
-    deploymentName: config.deploymentName,
-    ephemeral: input.ephemeral === true,
-    ...(config.deploymentSettings !== undefined
-      ? { deploymentSettings: config.deploymentSettings }
-      : {}),
-    // The domain to attach, and the earlier ones whose records and
-    // certificate this run may need to delete.
-    ...customDomainInstallInput(config),
-  });
+  let outputs: CloudDataServerInstallOutputs;
+  try {
+    outputs = await install({
+      stackPrefix: config.stackPrefix,
+      region,
+      accountId,
+      permissionsBoundaryArn: arns.permissionsBoundaryArn,
+      foundationalPermissionsBoundaryArn: arns.foundationalPermissionsBoundaryArn,
+      userDataOwnerPermissionsBoundaryArn: arns.userDataOwnerPermissionsBoundaryArn,
+      managerRoleArn: arns.managerRoleArn,
+      pulumiStateBucket: arns.pulumiStateBucket,
+      userPoolId: config.userPoolId,
+      adminUserPoolClientId: config.userPoolClientId,
+      deviceUserPoolClientId: config.deviceUserPoolClientId,
+      cognitoDomain: config.cognitoDomain,
+      deploymentName: config.deploymentName,
+      ephemeral: input.ephemeral === true,
+      ...(config.deploymentSettings !== undefined
+        ? { deploymentSettings: config.deploymentSettings }
+        : {}),
+      // The domain to attach, and the earlier ones whose records and
+      // certificate this run may need to delete.
+      ...customDomainInstallInput(config),
+      ...(input.costReport ? { costReport: input.costReport } : {}),
+    });
+  } catch (err) {
+    // A creation that an organization policy refuses although the check
+    // passed (CLOUD-SETUP-205). The state then holds no report, so the switch
+    // reads off, and the next update drops the empty bucket.
+    if (isReportCreationDenied(err)) {
+      throw new OperationError("COST_REPORT_DENIED", COST_REPORT_DENIED_MESSAGE, { cause: err });
+    }
+    throw err;
+  }
 
   const updated: InstallerFileConfig = {
     ...nextCustomDomainConfig(config, {

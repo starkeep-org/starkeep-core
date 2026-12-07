@@ -5,12 +5,12 @@
 - Ticket: STA-148
 - Size: normal
 - Order: 2
-- Step: 4 Implementation, slice 2 in progress (S2.1 to S2.2 done)
-- Next: 4 Implementation, slice 2 step S2.3
+- Step: 4 Implementation, slice 2 in progress (S2.1 to S2.3 done)
+- Next: 4 Implementation, slice 2 step S2.4
 - Blocked by: —
 - PR: —
 - IDs: CLOUD-RUN-090…099, CLOUD-SETUP-200…204, CLOUD-SETUP-205…209, F30…39
-- Updated: 2026-12-07 15:47
+- Updated: 2026-12-07 15:49
 
 ## Request
 
@@ -32,7 +32,7 @@ Look into STA-148. I didn't want to use cost explorer before because it's too ex
 
 - The owner answered F30 and F31 on 2026-12-07. The requirements now hold 23 requirements in 4 slices, built on the coordinator's reading of the answer. Decisions: 12 in `pipeline/sta-148/decisions.md`.
 - Scenarios changed: CLOUD-RUN-005 to 012 and 075 to 077 (each names its source), CLOUD-SETUP-200 and 201, and note lines on CLOUD-SETUP-065 and 119. Added: CLOUD-RUN-090 to 096 and CLOUD-SETUP-202 to 204.
-- F32 stays open (Merge-safe), so CLOUD-RUN-008 is `# Intent: unclear F32`; check scenarios without `--questions` until F32 moves into `scenarios/questions.md` or is answered.
+- F32 stayed open (Merge-safe) until the owner answered it on 2026-12-07 (option 1).
 - Requirements 5 and 9 need two more CLOUD-SETUP IDs for their scenarios.
 
 ## Step 3 notes
@@ -49,4 +49,4 @@ Look into STA-148. I didn't want to use cost explorer before because it's too ex
 - New modules: `packages/operator/src/cost-explorer.ts`, `packages/operator/src/cost-cache.ts`, `packages/admin-installer/src/cost-report.ts`, `apps/admin-web/src/components/CostsSection.tsx`. `readCosts` in `packages/operator/src/costs.ts` picks the source for both surfaces.
 - CLOUD-RUN-007 and CLOUD-RUN-009 have tests of the recommended answers of Q9 and Q10 (coordinator's decision), so the labelling function lists Starkeep's three services at $0.00 and hides other services that round to $0.00. STA-165 is fixed; CLOUD-RUN-006 lost its defect line.
 - Slice 1 adds no changeset, because every touched package is private (decision in `decisions.md`).
-- Marks: the unit run on `1aeffd96` set 18 Costs scenarios to passing. Check scenarios without `--questions` while F32 stays open.
+- Marks: the unit run on `1aeffd96` set 18 Costs scenarios to passing. The owner answered F32 (option 1) on 2026-12-07; CLOUD-RUN-008 is confirmed, so the checker runs with `--questions`.

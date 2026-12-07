@@ -482,3 +482,126 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     expect(entries.size).toBe(0);
   });
 });
+
+describe("installCloudDataServerOp and the cost report switch (STA-148)", () => {
+  type Check = { on: boolean; allowed: boolean | null; bootstrapPredates: boolean };
+  function switchStubs(calls: string[], check: Check, install?: () => Promise<unknown>) {
+    return {
+      ...stubs(calls),
+      platformRecord: {
+        read: async () => {
+          calls.push("record read");
+          return null;
+        },
+        write: async () => {},
+      },
+      checkCostReport: async (_creds: unknown, target: { accountId: string }) => {
+        calls.push(`check account=${target.accountId}`);
+        return check;
+      },
+      installCloudDataServer: async (config: { costReport?: string }) => {
+        calls.push(`install costReport=${config.costReport}`);
+        if (install) await install();
+        return OUTPUTS;
+      },
+    };
+  }
+  const ALLOWED: Check = { on: false, allowed: true, bootstrapPredates: false };
+  const DENIED: Check = { on: false, allowed: false, bootstrapPredates: false };
+  const OLD_BOOTSTRAP: Check = { on: true, allowed: null, bootstrapPredates: true };
+
+  it("checks the account before the deploy guard and the build, then installs with the request", async () => {
+    const calls: string[] = [];
+    const t = testContext(starkeepDirWith(INSTALLED_CONFIG), switchStubs(calls, ALLOWED) as never);
+    await installCloudDataServerOp(t.ctx, { costReport: "on" }, t.emit);
+    expect(calls[0]).toMatch(/^check account=/);
+    expect(calls.indexOf("record read")).toBeGreaterThan(0);
+    expect(calls).toContain("install costReport=on");
+  });
+
+  it("runs no check and passes no request when the input names none, so the install keeps the state's switch", async () => {
+    const calls: string[] = [];
+    const t = testContext(starkeepDirWith(INSTALLED_CONFIG), switchStubs(calls, DENIED) as never);
+    await installCloudDataServerOp(t.ctx, {}, t.emit);
+    expect(calls.some((c) => c.startsWith("check"))).toBe(false);
+    expect(calls).toContain("install costReport=undefined");
+  });
+
+  it("refuses to turn the report on in an account that does not allow it, before anything runs (CLOUD-SETUP-203)", async () => {
+    const calls: string[] = [];
+    const dir = starkeepDirWith(INSTALLED_CONFIG);
+    const t = testContext(dir, switchStubs(calls, DENIED) as never);
+    await expect(installCloudDataServerOp(t.ctx, { costReport: "on" }, t.emit)).rejects.toEqual(
+      expect.objectContaining({
+        code: "COST_REPORT_DENIED",
+        message: "This AWS account does not allow cost reports.",
+      }),
+    );
+    expect(calls).toEqual([`check account=${INSTALLED_CONFIG.accountId}`]);
+    expect(readConfigIn(dir)).toEqual(INSTALLED_CONFIG);
+  });
+
+  it("turns the report off in an account that does not allow one", async () => {
+    const calls: string[] = [];
+    const t = testContext(starkeepDirWith(INSTALLED_CONFIG), switchStubs(calls, DENIED) as never);
+    await installCloudDataServerOp(t.ctx, { costReport: "off" }, t.emit);
+    expect(calls).toContain("install costReport=off");
+  });
+
+  it.each(["on", "off"] as const)(
+    "refuses the request %s on a bootstrap that predates the read, naming the bootstrap update",
+    async (costReport) => {
+      const calls: string[] = [];
+      const t = testContext(
+        starkeepDirWith(INSTALLED_CONFIG),
+        switchStubs(calls, OLD_BOOTSTRAP) as never,
+      );
+      const failure = installCloudDataServerOp(t.ctx, { costReport }, t.emit);
+      await expect(failure).rejects.toEqual(withCode("REFUSED"));
+      await expect(failure).rejects.toThrow(/^This deployment's bootstrap predates/);
+      await expect(failure).rejects.toThrow("`starkeep update --platform --bootstrap`");
+      expect(calls.some((c) => c.startsWith("install") || c === "record read")).toBe(false);
+    },
+  );
+
+  it("ends a refused report creation with the same sentence (CLOUD-SETUP-205)", async () => {
+    const t = testContext(
+      starkeepDirWith(INSTALLED_CONFIG),
+      switchStubs([], ALLOWED, async () => {
+        throw new Error(
+          "creating Cost And Usage Report Definition (sktest-billing): operation error Cost and " +
+            "Usage Report Service: PutReportDefinition, https response error StatusCode: 400, " +
+            "AccessDeniedException: User is not authorized to perform: cur:PutReportDefinition " +
+            "with an explicit deny in a service control policy",
+        );
+      }) as never,
+    );
+    await expect(installCloudDataServerOp(t.ctx, { costReport: "on" }, t.emit)).rejects.toEqual(
+      expect.objectContaining({
+        code: "COST_REPORT_DENIED",
+        message: "This AWS account does not allow cost reports.",
+      }),
+    );
+  });
+
+  it("passes other install failures through unchanged", async () => {
+    const t = testContext(
+      starkeepDirWith(INSTALLED_CONFIG),
+      switchStubs([], ALLOWED, async () => {
+        throw new Error("pulumi up failed");
+      }) as never,
+    );
+    await expect(installCloudDataServerOp(t.ctx, { costReport: "on" }, t.emit)).rejects.toThrow(
+      "pulumi up failed",
+    );
+  });
+
+  it("reports INVALID_INPUT for a request other than on or off", async () => {
+    const calls: string[] = [];
+    const t = testContext(starkeepDirWith(INSTALLED_CONFIG), switchStubs(calls, ALLOWED) as never);
+    await expect(
+      installCloudDataServerOp(t.ctx, { costReport: "yes" as never }, t.emit),
+    ).rejects.toEqual(withCode("INVALID_INPUT"));
+    expect(calls).toEqual([]);
+  });
+});
