@@ -293,6 +293,19 @@ Scenario: [BYTES-053] An app listing a library learns which photos have no file 
 ```
 
 ```gherkin
+@local
+Scenario: [BYTES-054] An app listing a library on a computer that asks for presence gets the same answer as without asking
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/stand-ins-read.test.ts › "the size summary > answers include=presence as it answers without it, from its own disk"
+  # Result: not run yet
+  # Note: A computer already says where each file sits from its own disk, so an app can send one request to the cloud and to a computer alike (BYTES-053).
+  Given a member's computer holds a photo and its 640-pixel stand-in
+  When an app lists the library on the computer and asks for presence
+  Then the app receives the same records it receives without asking
+  And the app receives the 640-pixel stand-in marked as on this computer
+```
+
+```gherkin
 @cloud
 Scenario: [BYTES-026] An app gets a working link for a file as soon as the file reaches the cloud, before the next sync
   # Intent: confirmed

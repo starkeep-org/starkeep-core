@@ -220,6 +220,18 @@ describe("the size summary", () => {
     expect(bytes.headers.get("content-type")).toBe("image/avif");
   });
 
+  it("answers include=presence as it answers without it, from its own disk", async () => {
+    const parent = await original({ fidelity: 6000 });
+    await standIn(parent, "smaller", 640);
+    const where = `where=${encodeURIComponent(JSON.stringify({ id: parent }))}`;
+    const plain = await list(where);
+    const withPresence = await list(`${where}&include=presence`);
+    expect(withPresence).toEqual(plain);
+    expect(withPresence[0]!.stand_ins!.sizes.find((s) => s.fidelity === 640)!.placement).toBe(
+      "here",
+    );
+  });
+
   it("rides the single-record read too", async () => {
     const parent = await original({ fidelity: 6000 });
     const res = await app.fetch(`/data/records/${parent}`);
