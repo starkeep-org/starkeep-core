@@ -13,6 +13,7 @@
     "./local-app-install": "./src/local-app-install.ts",
     "./app-creds": "./src/app-creds.ts",
     "./aws-env": "./src/aws-env.ts",
+    "./cost-report": "./src/cost-report.ts",
     "./custom-domain": "./src/custom-domain.ts",
     "./custom-domain-text": "./src/custom-domain-text.ts",
     "./session": "./src/session.ts",
