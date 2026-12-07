@@ -1774,6 +1774,42 @@ Scenario: [CLOUD-SETUP-206] A cloud operator turns the cost report on again, and
   And the AWS console shows one billing bucket for the deployment
 ```
 
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-207] A cloud operator whose bootstrap stack predates the cost report read is told the update that applies it, and the switch changes nothing
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > names the bootstrap update on a bootstrap that predates the read, and exits 1"
+  # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > refuses either change on a bootstrap that predates the read, with the bootstrap hint"
+  # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > names the bootstrap update on a bootstrap that predates the read, with no dialog"
+  # Result: not run yet
+  # Coverage: partial. The bootstrap's refusal is stood in for, and no test reads "starkeep cloud cost report" after the refusal.
+  # Note: The same hint appears in the Costs section when Cost Explorer refuses the read (CLOUD-RUN-092), and for installs in CLOUD-SETUP-064.
+  Given the deployment's bootstrap stack predates the cost report read
+  When the cloud operator <changes the switch>
+  Then <the surface> says "This deployment's bootstrap predates cost reads; run starkeep update --platform --bootstrap as the AWS account owner."
+  And no update runs, and the cost report keeps its state
+  And <the end>
+
+  Examples:
+    | changes the switch                                                        | the surface | the end                                          |
+    | runs "starkeep cloud cost report on" or "starkeep cloud cost report off"  | the output  | the command exits with status 1                  |
+    | turns the "Cost report" switch on or off in the dashboard's Costs section | the section | the "Cost report" switch returns, with no dialog |
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-208] A cloud operator whose cost report check fails is told so, and the switch changes nothing
+  # Intent: confirmed
+  # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says it could not check the report when the check fails, and returns the switch"
+  # Result: not run yet
+  # Note: The check reads the account's report definitions before any update, so a failed or timed-out read starts nothing (CLOUD-SETUP-203).
+  Given AWS does not answer the cost report check, or answers it with an error
+  When the cloud operator turns the "Cost report" switch in the dashboard's Costs section
+  Then the section says "Could not check the cost report."
+  And the "Cost report" switch returns, with no dialog
+  And no update runs
+```
+
 ## Permission limits
 
 These scenarios state the permission limits as the cloud operator meets them during setup. The rule that only an account with cloud operator rights gets AWS credentials from a sign-in belongs to [users-and-access.md](users-and-access.md) (ACCESS-003). Which data each app's and each user's session reaches belongs to [app-data.md](app-data.md), [shared-data.md](shared-data.md), and [users-and-access.md](users-and-access.md).
