@@ -37,6 +37,7 @@
   "dependencies": {
     "@aws-sdk/client-cloudformation": "^3.645.0",
     "@aws-sdk/client-cognito-identity-provider": "^3.700.0",
+    "@aws-sdk/client-cost-explorer": "^3.1185.0",
     "@aws-sdk/client-s3": "^3.700.0",
     "@aws-sdk/client-sts": "^3.700.0",
     "@aws-sdk/dsql-signer": "^3.0.0",
