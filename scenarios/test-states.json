@@ -341,10 +341,16 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "apps/admin-web/__tests__/cost-report-route.test.ts › GET /api/costs/report > refuses turning the report on in an account that does not allow it, and allows off (CLOUD-SETUP-203)": {
+  "apps/admin-web/__tests__/cost-report-route.test.ts › POST /api/costs/report > refuses either change on a bootstrap that predates the read, with the bootstrap hint": {
     "status": "passing",
     "tier": "unit",
-    "commit": "dea0219c",
+    "commit": "4143f036",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/cost-report-route.test.ts › POST /api/costs/report > refuses turning the report on in an account that does not allow it, and allows off (CLOUD-SETUP-203)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "4143f036",
     "date": "2026-12-07"
   },
   "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > asks before turning the report off, and Turn off runs the install with off (CLOUD-SETUP-204)": {
@@ -357,6 +363,18 @@
     "status": "passing",
     "tier": "unit",
     "commit": "dea0219c",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > names the bootstrap update on a bootstrap that predates the read, with no dialog": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "4143f036",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > says it could not check the report when the check fails, and returns the switch": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "4143f036",
     "date": "2026-12-07"
   },
   "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > says the account does not allow the report when the update's creation is refused, and stays off (CLOUD-SETUP-205)": {
@@ -5439,6 +5457,12 @@
     "status": "passing",
     "tier": "unit",
     "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > names the bootstrap update on a bootstrap that predates the read, and exits 1": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "4143f036",
     "date": "2026-12-07"
   },
   "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > refuses to turn the report on in an account that does not allow it, runs no update and exits 1 (CLOUD-SETUP-203)": {
