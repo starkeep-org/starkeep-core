@@ -173,7 +173,7 @@ describe("cloud cost from Cost Explorer", () => {
   it.each([
     [
       "bootstrap",
-      "This deployment's bootstrap predates the Cost Explorer read. Run `starkeep update --platform --bootstrap` with the AWS account owner's credentials.",
+      "This deployment's bootstrap predates cost reads; run starkeep update --platform --bootstrap as the AWS account owner.",
     ],
     ["not-enabled", "Open Cost Explorer once in the AWS console."],
     ["other", "Rate exceeded"],

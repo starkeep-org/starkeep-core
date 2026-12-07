@@ -6,7 +6,7 @@
  * Both sources bill the whole AWS account, not only the deployment.
  */
 import {
-  COST_REPORT_BOOTSTRAP_MESSAGE,
+  BOOTSTRAP_PREDATES_COST_READ,
   COST_REPORT_DENIED_MESSAGE,
 } from "@starkeep/admin-installer/cost-report";
 import { readCostReportSwitch, readCosts, type ServiceCost } from "@starkeep/operator/costs";
@@ -174,7 +174,7 @@ export const cloudCostReportCommand: Command = {
       return;
     }
     if (check.bootstrapPredates) {
-      throw new CliError(COST_REPORT_BOOTSTRAP_MESSAGE, 1, "REFUSED");
+      throw new CliError(BOOTSTRAP_PREDATES_COST_READ, 1, "REFUSED");
     }
     if (value === current) {
       finishReport(io, current, false, `The cost report is already ${current}.`);

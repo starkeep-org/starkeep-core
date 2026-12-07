@@ -125,8 +125,10 @@ describe("Cost Explorer's errors", () => {
     const err = await fetchCostExplorerCosts(creds, now, { now }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(CostExplorerError);
     expect(err).toMatchObject({ kind: "bootstrap" });
-    expect((err as Error).message).toMatch(/^This deployment's bootstrap predates/);
-    expect((err as Error).message).toContain("starkeep update --platform --bootstrap");
+    // One sentence for the CLI and admin-web, which shows backticks as typed.
+    expect((err as Error).message).toBe(
+      "This deployment's bootstrap predates cost reads; run starkeep update --platform --bootstrap as the AWS account owner.",
+    );
   });
 
   it("asks to open Cost Explorer once when the account has not enabled it", async () => {

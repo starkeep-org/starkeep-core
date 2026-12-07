@@ -166,8 +166,8 @@ describe("with the cost report off", () => {
   it.each([
     [
       "bootstrap",
-      "This deployment's bootstrap predates the Cost Explorer read. Run `starkeep update --platform --bootstrap` with the AWS account owner's credentials.",
-      "This deployment's bootstrap predates the Cost Explorer read. Run `starkeep update --platform --bootstrap` with the AWS account owner's credentials.",
+      "This deployment's bootstrap predates cost reads; run starkeep update --platform --bootstrap as the AWS account owner.",
+      "This deployment's bootstrap predates cost reads; run starkeep update --platform --bootstrap as the AWS account owner.",
     ],
     [
       "not-enabled",

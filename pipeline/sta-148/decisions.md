@@ -215,3 +215,11 @@
 - Choice: the clock read anew, because only a waiter's own wall clock always lies after the holder's stamp on one computer, and the decision that a future stamp counts as expired stays as it is. `readCosts` passes a fixed time to the cache only when its own caller fixed one.
 - Cost to reverse: low; one clock function in `cost-cache.ts`.
 - Tags: cost, review
+
+### STA-148 · step 5 · 2026-12-07 16:37
+
+- Question: Which words does the bootstrap hint use in the Costs section, in admin-web's switch and in the CLI (review 1, problem 4; coordinator's ruling)?
+- Alternatives: the two 19-word hints, one for the Cost Explorer read and one for the switch, with backticks that admin-web shows as typed; one sentence for both surfaces with backticks in the CLI only; one sentence without backticks for both.
+- Choice: one sentence of 16 words, "This deployment's bootstrap predates cost reads; run starkeep update --platform --bootstrap as the AWS account owner.", for the Cost Explorer read and the switch, in the CLI and in admin-web. The constant `BOOTSTRAP_PREDATES_COST_READ` lives in `packages/admin-installer/src/cost-report.ts`, and `packages/operator/src/cost-explorer.ts` re-exports it, so the surfaces cannot drift apart. The sentence still starts as requirement 19 and CLOUD-RUN-092 ask and names the command.
+- Cost to reverse: low; one constant.
+- Tags: copy, review
