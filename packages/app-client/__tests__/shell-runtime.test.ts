@@ -315,6 +315,25 @@ describe("a retired origin", () => {
     expect(await res.text()).toContain('"address":"https://dice.cloud.test"');
   });
 
+  it("serves the shell at once while the last navigation's check still waits on a slow network", async () => {
+    vi.useFakeTimers();
+    try {
+      const { env, config } = moved(null);
+      // A check the edge never answers, as on a network that drops packets.
+      env.checking = () => new Promise<void>(() => {});
+      let answered = false;
+      const answer = respond(env, config, shellRoutes(env, config), navigate())!.then((res) => {
+        answered = true;
+        return res;
+      });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(answered).toBe(true);
+      expect(await (await answer).text()).toBe("shell b2");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("serves the moving page on a navigation once the edge answers (APP-LIFE-293)", async () => {
     const { env, config } = moved({ address: NEW, drainUntil: 1_900_000_000 });
     await checkMoved(env, config);
