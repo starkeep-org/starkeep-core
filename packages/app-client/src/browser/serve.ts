@@ -104,6 +104,8 @@ export interface OfflineCopySeams {
   exchangeTimeoutMs?: number;
   /** Test seam: how long a key registration may wait for the app's server. */
   registerTimeoutMs?: number;
+  /** Test seam: how long a sign-out's rounds may run before the sign-out answers. */
+  wipeDeadlineMs?: number;
 }
 
 /**
@@ -114,6 +116,14 @@ export interface OfflineCopySeams {
  */
 const EXCHANGE_TIMEOUT_MS = 60_000;
 
+/**
+ * How long a sign-out's rounds may run before the sign-out answers. The answer
+ * is final: a sign-out that answers `wiped: false` deletes nothing later, even
+ * when its rounds finish afterwards, so no tab hears that a copy stayed that
+ * then disappears.
+ */
+const WIPE_DEADLINE_MS = 30_000;
+
 /** The browser refused the origin-private file system on every try. */
 class StorageRefused extends Error {}
 
@@ -122,6 +132,7 @@ let syncing: Promise<SyncOutcome> | null = null;
 let openPool: PoolOpener = openSahPool;
 let exchangeTimeoutMs = EXCHANGE_TIMEOUT_MS;
 let registerTimeoutMs = REGISTER_TIMEOUT_MS;
+let wipeDeadlineMs = WIPE_DEADLINE_MS;
 
 function post(event: WorkerEvent): void {
   (self as unknown as Worker).postMessage(event);
@@ -277,10 +288,18 @@ async function wipe(discardPending: boolean): Promise<WipeResult> {
   if (!current) return { wiped: true, pending: 0 };
   let left = 0;
   try {
-    let outcome = await syncOnce();
-    // A write that landed during the round, as from another tab, missed its
-    // push and stays counted; one more round sends it.
-    if (outcome === "complete" && pending(current.node) > 0) outcome = await syncOnce();
+    const rounds = (async () => {
+      const outcome = await syncOnce();
+      // A write that landed during the round, as from another tab, missed its
+      // push and stays counted; one more round sends it.
+      if (outcome === "complete" && pending(current.node) > 0) await syncOnce();
+    })();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // At the deadline the rounds keep running, and their outcome no longer
+    // matters to this sign-out. A copy with no waiting change goes anyway,
+    // because the cloud holds everything in it.
+    await Promise.race([rounds, new Promise((r) => (timer = setTimeout(r, wipeDeadlineMs)))]);
+    clearTimeout(timer);
     left = pending(current.node);
     if (left > 0 && !discardPending) return { wiped: false, pending: left };
     open = null;
@@ -305,6 +324,7 @@ export function serveOfflineCopy(seams: OfflineCopySeams = {}): void {
   openPool = seams.openPool ?? openSahPool;
   exchangeTimeoutMs = seams.exchangeTimeoutMs ?? EXCHANGE_TIMEOUT_MS;
   registerTimeoutMs = seams.registerTimeoutMs ?? REGISTER_TIMEOUT_MS;
+  wipeDeadlineMs = seams.wipeDeadlineMs ?? WIPE_DEADLINE_MS;
   self.onmessage = onCommand;
 }
 
