@@ -282,7 +282,7 @@ Scenario: [BYTES-053] An app listing a library learns which photos have no file 
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › "reads of a file not uploaded yet > marks the files S3 lacks on a list that asks for presence, and signs nothing"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › "reads of a file not uploaded yet > marks a size S3 lacks as awaiting upload on a list that asks for presence"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, 02dc8184)
   # Note: The check costs nothing for a file the cloud already walked into storage, so a settled library lists as fast as before. Photos uses the answer to leave a photo out of its grid until a file for it can load.
   Given a member's phone has sent the records of two photos to the cloud
   And the cloud holds the 640-pixel stand-in of the first photo, and none of the second photo's files
