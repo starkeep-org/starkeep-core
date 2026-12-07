@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openOfflineData, type OfflineData } from "../../src/browser/client.js";
+import { rememberedMember, withStore } from "../../src/browser/store.js";
 import { DICE_DECLARATION, DICE_INSTALLED_ACCESS } from "./fixture.js";
 
 const workerUrl = new URL("../../src/browser/worker.ts", import.meta.url);
@@ -108,6 +109,20 @@ async function signedIn(value: boolean): Promise<void> {
     method: "POST",
     body: JSON.stringify({ signedIn: value }),
   });
+}
+
+/**
+ * A fetch for a page loaded with no network: the session probe and the data
+ * proxy fail as a browser offline fails them.
+ */
+const noNetwork: typeof fetch = async (input, init) => {
+  if (String(input).includes("/apps/dice/")) throw new TypeError("Failed to fetch");
+  return fetch(input, init);
+};
+
+/** Forget the member this browser remembers for the app, as a browser that never opened it. */
+async function forgetRemembered(): Promise<void> {
+  await withStore("readwrite", (s) => s.delete("member:dice"));
 }
 
 /** Which member the session probe names, as when another member signs in. */
@@ -408,6 +423,8 @@ describe("the offline copy", () => {
   it("stops syncing and says so when the member's session ends, and syncs again after a sign-in (ACCESS-240)", async () => {
     const c = await client();
     await until(() => c.status === "offline-ready");
+    // A sync joins a round under way, so the open's round ends first.
+    await c.sync();
     await signedIn(false);
     expect(await c.sync()).toBe("signed-out");
     expect(c.status).toBe("signed-out");
@@ -643,6 +660,50 @@ describe("the offline copy", () => {
       window.removeEventListener("unhandledrejection", onRejection);
     }
     open.splice(open.indexOf(leader), 1);
+  });
+
+  it("opens the last member's copy when the page loads with no network (SYNC-064)", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    await insert(c, "kept", 1);
+    // A round under way when the write lands misses it; the next one sends it.
+    await until(async () => (await c.sync()) === "complete" && c.pendingChanges() === 0);
+    expect((await rememberedMember("dice"))?.userId).toBe("user-1");
+    c.close();
+    open.splice(open.indexOf(c), 1);
+    await offline(true);
+    const again = await client({ fetch: noNetwork });
+    await until(() => again.status === "offline-ready");
+    expect(await ids(again)).toEqual(["kept"]);
+    expect((await insert(again, "offline", 2)).status).toBe(200);
+    expect(await ids(again)).toEqual(["kept", "offline"]);
+    expect(again.pendingChanges()).toBe(1);
+  });
+
+  it("stays online-only with no network when the browser remembers no member", async () => {
+    await forgetRemembered();
+    const c = await client({ fetch: noNetwork });
+    expect(c.status).toBe("online-only");
+  });
+
+  it("remembers the last member the probe named, and forgets the member only at that member's sign-out", async () => {
+    const first = await client();
+    await until(() => first.status === "offline-ready");
+    expect((await rememberedMember("dice"))?.userId).toBe("user-1");
+    await member("user-2");
+    const second = await client();
+    await until(() => second.status === "offline-ready");
+    expect(await rememberedMember("dice")).toMatchObject({
+      userId: "user-2",
+      basePath: "/apps/dice",
+      proxyPath: "api/local-data",
+      workerUrl: workerUrl.href,
+    });
+    // The first member's sign-out leaves the second member remembered.
+    expect(await first.signOut()).toEqual({ wiped: true, pending: 0 });
+    expect((await rememberedMember("dice"))?.userId).toBe("user-2");
+    expect(await second.signOut()).toEqual({ wiped: true, pending: 0 });
+    expect(await rememberedMember("dice")).toBeNull();
   });
 
   it("stays online-only for a member who is not signed in", async () => {

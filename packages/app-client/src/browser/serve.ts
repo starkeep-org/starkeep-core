@@ -29,7 +29,7 @@ import {
   type StoredBrowserKey,
 } from "./key.js";
 import { parseAppAccess } from "@starkeep/protocol-primitives";
-import { markWiped } from "./store.js";
+import { markWiped, type SyncUpstream } from "./store.js";
 import { createBrowserNode, type BrowserNode } from "./node.js";
 import { readFact, writeFact } from "./sql.js";
 
@@ -46,10 +46,8 @@ export type WorkerCommand =
        * it learned, or sends the shared-record routes online.
        */
       access?: unknown;
-      /** The page's origin, where both channels exchange. */
-      cloudOrigin: string;
-      /** The app's session routes, such as `/apps/dice/api/session`. */
-      sessionBase: string;
+      /** Where the copy syncs: both channels' exchanges and the key routes. */
+      upstream: SyncUpstream;
       /** Test seam: keep the replica in memory. */
       memory?: boolean;
     }
@@ -175,7 +173,7 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
     appId: cmd.appId,
     declaration: cmd.declaration,
     userId: cmd.userId,
-    cloudOrigin: cmd.cloudOrigin,
+    cloudOrigin: cmd.upstream.origin,
     fetch: async (input, init) => {
       const signal = AbortSignal.timeout(exchangeTimeoutMs);
       try {
@@ -196,7 +194,7 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
     appId: cmd.appId,
     userId: cmd.userId,
     key,
-    sessionBase: cmd.sessionBase,
+    sessionBase: cmd.upstream.sessionBase,
     remove,
   };
   post({ type: "opened", storage });
