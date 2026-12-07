@@ -104,7 +104,7 @@ api.post("/cognito-outputs", (c) => cognitoOutputs.POST(c.req.raw));
 
 // Cloud operations against the operator's own AWS credentials.
 api.post("/costs", (c) => costs.POST(c.req.raw));
-api.get("/costs/report", (c) => costReport.GET(c.req.raw));
+api.post("/costs/report", (c) => costReport.POST(c.req.raw));
 api.post("/users/list", (c) => users.LIST(c.req.raw));
 api.post("/users", (c) => users.CREATE(c.req.raw));
 api.post("/users/group", (c) => users.SET_GROUP(c.req.raw));

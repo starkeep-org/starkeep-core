@@ -255,3 +255,11 @@
 - Choice: any local process of any OS user, because admin-web authenticates no request and its same-origin check identifies no local process; a device that `STARKEEP_ADMIN_DEV_ORIGINS` lists reaches it too. The table and the bullets now say so for Cost Explorer, the report definitions, the switch's report creation and deletion through the install route, and the billing bucket read. The new capabilities still make no caller weaker than every other admin-web route.
 - Cost to reverse: low; plan text only.
 - Tags: review, reachability
+
+### STA-148 · step 6 · 2026-12-07 16:59
+
+- Question: Which method does the switch's report check use (review 2, problem 2)?
+- Alternatives: `GET /api/costs/report`, as slice 3 built it, which admin-web's server lets through from any site's page because the browser keeps the answer from that page; `POST /api/costs/report`, which the server's `Origin` check refuses from another site's page.
+- Choice: POST. The route mints the admin-app role's credentials and calls STS, the report definitions and, on an old bootstrap, `HeadBucket`. As a GET, any web page open in the operator's browser could start those calls without reading the answer. Every other route that acts as the admin in AWS (`/api/costs`, `/api/users/list`) is a POST for the same reason. The plan's section "Reachability pass" now says so.
+- Cost to reverse: low; one route method, one fetch and their tests.
+- Tags: admin-web, review, reachability

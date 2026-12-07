@@ -52,7 +52,7 @@ vi.mock("../src/routes/cloud-deploy-status", () => spy("cloud-deploy-status", ["
 vi.mock("../src/routes/cognito-outputs", () => spy("cognito-outputs", ["POST"]));
 vi.mock("../src/routes/config", () => spy("config", ["GET", "PATCH"]));
 vi.mock("../src/routes/costs", () => spy("costs", ["POST"]));
-vi.mock("../src/routes/cost-report", () => spy("cost-report", ["GET"]));
+vi.mock("../src/routes/cost-report", () => spy("cost-report", ["POST"]));
 vi.mock("../src/routes/custom-domain", () => spy("custom-domain", ["PUT", "CHECK", "ZONE"]));
 vi.mock("../src/routes/auth", () => spy("auth", ["SESSION", "SIGN_OUT", "START", "CALLBACK"]));
 vi.mock("../src/routes/this-machine", () =>
@@ -122,7 +122,7 @@ const ROUTES: Array<[string, string, string, string]> = [
   ["PATCH", "/api/config", "config", "PATCH"],
   ["POST", "/api/cognito-outputs", "cognito-outputs", "POST"],
   ["POST", "/api/costs", "costs", "POST"],
-  ["GET", "/api/costs/report", "cost-report", "GET"],
+  ["POST", "/api/costs/report", "cost-report", "POST"],
   ["GET", "/api/this-machine", "this-machine", "GET"],
   ["POST", "/api/users/list", "users", "LIST"],
   ["POST", "/api/users", "users", "CREATE"],

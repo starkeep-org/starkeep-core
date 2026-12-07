@@ -1,14 +1,15 @@
 /**
- * GET /api/costs/report — the deployment's cost report switch, which the
+ * POST /api/costs/report — the deployment's cost report switch, which the
  * Costs section's "Cost report" switch asks before it offers a change: whether
  * the report is on, and the sentence a change to each value would meet. The
  * account check is stubbed at `checkCostReport`; the STS account lookup is
- * mocked.
+ * mocked. The route is a POST so that admin-web's server refuses another
+ * site's page before the route mints the admin's credentials.
  */
 import { mockClient } from "aws-sdk-client-mock";
 import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { getRequest, makeDataDir } from "./helpers";
+import { jsonRequest, makeDataDir } from "./helpers";
 import { signInFake, signOutFake } from "./fake-admin-session";
 
 vi.mock("@starkeep/operator/admin-session", async (original) =>
@@ -29,11 +30,11 @@ vi.mock("@starkeep/admin-installer/cost-report", async (original) => ({
 
 const sts = mockClient(STSClient);
 
-let GET: (req: Request) => Promise<Response>;
+let POST: (req: Request) => Promise<Response>;
 
 beforeAll(async () => {
   process.env.STARKEEP_DIR = makeDataDir("adminweb-cost-report-");
-  GET = (await import("../src/routes/cost-report")).GET;
+  POST = (await import("../src/routes/cost-report")).POST;
 });
 
 beforeEach(() => {
@@ -47,13 +48,13 @@ afterEach(() => {
   report.targets = [];
 });
 
-const call = () => GET(getRequest("/api/costs/report"));
+const call = () => POST(jsonRequest("/api/costs/report", {}));
 
 const DENIED = "This AWS account does not allow cost reports.";
 const BOOTSTRAP =
   "This deployment's bootstrap predates cost reads; run starkeep update --platform --bootstrap as the AWS account owner.";
 
-describe("GET /api/costs/report", () => {
+describe("POST /api/costs/report", () => {
   it("says the report is off and that either change may run, in an account that allows the report", async () => {
     const res = await call();
     expect(res.status).toBe(200);

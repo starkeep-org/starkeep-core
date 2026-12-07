@@ -61,9 +61,11 @@ beforeEach(() => {
   answers.report = { on: false, refusals: { on: null, off: null } };
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string) => {
+    vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/costs") return Response.json(answers.costs);
       if (url === "/api/costs/report") {
+        // A POST, so admin-web's server refuses another site's page.
+        if (init?.method !== "POST") return Response.json({}, { status: 404 });
         answers.reportCalls++;
         return answers.report instanceof Response ? answers.report : Response.json(answers.report);
       }

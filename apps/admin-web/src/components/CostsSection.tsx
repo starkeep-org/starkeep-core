@@ -10,7 +10,7 @@
  *
  * The "Cost report" switch turns the report on or off with an update of the
  * cloud data server, as `starkeep cloud cost report on|off` does. It asks
- * `/api/costs/report` first, so an account that refuses the report, or a
+ * `POST /api/costs/report` first, so an account that refuses the report, or a
  * bootstrap that predates the read, starts no update (CLOUD-SETUP-203).
  */
 import { useCallback, useEffect, useState } from "react";
@@ -72,7 +72,7 @@ const REFUSAL_CODES = new Set(["COST_REPORT_DENIED", "REFUSED"]);
 
 async function fetchReportSwitch(): Promise<CostReportSwitchAnswer | null> {
   try {
-    const resp = await fetch("/api/costs/report");
+    const resp = await fetch("/api/costs/report", { method: "POST" });
     return resp.ok ? ((await resp.json()) as CostReportSwitchAnswer) : null;
   } catch {
     return null;
