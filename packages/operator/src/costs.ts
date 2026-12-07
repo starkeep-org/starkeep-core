@@ -363,10 +363,12 @@ export async function readCosts(options: ReadCostsOptions): Promise<CostsAnswer>
   if (fresh) return explorerAnswer(month, fresh);
   if (!ask) return { kind: "needs-ask", source: "cost-explorer" };
   try {
+    // The cache reads the clock itself unless a test fixes it, because a
+    // caller that waits for another's request may outlast `now`.
     const cached = await cachedCostExplorerCosts({
       accountId,
       month,
-      now,
+      ...(options.now ? { now: options.now } : {}),
       ask: () => fetchCostExplorerCosts(creds, month, { now }),
     });
     return explorerAnswer(month, cached);

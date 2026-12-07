@@ -177,6 +177,31 @@ describe("cachedCostExplorerCosts", () => {
     expect(rb).toEqual(ra);
   });
 
+  // A caller that started before the lock's holder made its request must
+  // still take the holder's answer, and not read its time as one in the
+  // future (STA-148 review 1).
+  it("serves a waiter the answer of a holder that asked after the waiter started", async () => {
+    const held = acquireLock("cost-explorer", "test");
+    expect(held.ok).toBe(true);
+    const c = counter();
+    const waiter = cachedCostExplorerCosts({
+      accountId: "1",
+      month: december,
+      ask: c.ask,
+      pollMs: 5,
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    const askedAt = new Date().toISOString();
+    writeFileSync(
+      cacheFile,
+      JSON.stringify({ entries: { "1:2026-12": { raw: { "AWS Lambda": 2 }, askedAt } } }),
+    );
+    if (held.ok) held.release();
+    const got = await waiter;
+    expect(c.asks).toHaveLength(0);
+    expect(got).toEqual({ raw: { "AWS Lambda": 2 }, askedAt });
+  });
+
   it("gives up on a held lock after the wait, without a request", async () => {
     const held = acquireLock("cost-explorer", "test");
     expect(held.ok).toBe(true);

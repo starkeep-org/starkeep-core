@@ -207,3 +207,11 @@
 - Choice: the scenario's words, because the scenario states the intended behaviour and had no test, so its quoted text and the code had drifted apart. When the bucket check fails, or no admin sign-in exists, the warning names "any billing bucket", which over-warns rather than hides a bucket; the operation's not-confirmed error uses the same form.
 - Cost to reverse: low; one function in `uninstall-cloud-data-server.ts`.
 - Tags: cli, copy
+
+### STA-148 · step 5 · 2026-12-07 16:26
+
+- Question: Which clock decides whether a cached Cost Explorer answer is fresh while a caller waits for another caller's request (review 1, problem 1)?
+- Alternatives: the time the caller started, as before, which reads an answer from a holder that asked later as stamped in the future and asks again; the clock read anew at each look and at the request, with a fixed time only for tests; a tolerance for stamps a few minutes in the future.
+- Choice: the clock read anew, because only a waiter's own wall clock always lies after the holder's stamp on one computer, and the decision that a future stamp counts as expired stays as it is. `readCosts` passes a fixed time to the cache only when its own caller fixed one.
+- Cost to reverse: low; one clock function in `cost-cache.ts`.
+- Tags: cost, review
