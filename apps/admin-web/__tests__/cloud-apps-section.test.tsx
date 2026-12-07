@@ -894,7 +894,9 @@ describe("an app's own address (STA-95)", () => {
     const user = userEvent.setup();
     await chooseFromMenu("Photos", "Use shared address");
     expect(await screen.findByRole("heading", { name: "Move Photos?" })).toBeTruthy();
-    expect(screen.getByText("Other apps on the shared address can read this copy.")).toBeTruthy();
+    expect(
+      screen.getByText("Other apps on the shared address can read members' offline copies."),
+    ).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("heading", { name: "Move Photos?" })).toBeNull();
     expect(installs).toHaveLength(0);

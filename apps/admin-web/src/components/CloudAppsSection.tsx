@@ -13,7 +13,7 @@ import {
   cloudWebLinks,
   consentDiffers,
   hasPages,
-  SHARED_ADDRESS_COPY_CONSENT,
+  SHARED_ADDRESS_MOVE_CONSENT,
   surfacesOf,
   type AppSurface,
   type LocalAppEntry,
@@ -381,7 +381,7 @@ export function CloudAppsSection({
           <DialogHeader>
             <DialogTitle>Move {pendingMove?.name}?</DialogTitle>
           </DialogHeader>
-          <p className="text-sm">{SHARED_ADDRESS_COPY_CONSENT}</p>
+          <p className="text-sm">{SHARED_ADDRESS_MOVE_CONSENT}</p>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setPendingMove(null)}>
               Cancel

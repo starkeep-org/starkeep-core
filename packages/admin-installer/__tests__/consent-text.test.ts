@@ -12,6 +12,7 @@ import {
   offlineConsent,
   OFFLINE_COPY_CONSENT,
   SHARED_ADDRESS_COPY_CONSENT,
+  SHARED_ADDRESS_MOVE_CONSENT,
   type ConsentManifest,
 } from "../src/consent-text";
 
@@ -49,6 +50,10 @@ describe("offlineConsent (APP-LIFE-297)", () => {
     );
     expect(SHARED_ADDRESS_COPY_CONSENT).toBe(
       "Other apps on the shared address can read this copy.",
+    );
+    // The move question stands alone, so it names the copies itself (APP-LIFE-312).
+    expect(SHARED_ADDRESS_MOVE_CONSENT).toBe(
+      "Other apps on the shared address can read members' offline copies.",
     );
   });
 

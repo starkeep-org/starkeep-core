@@ -297,7 +297,8 @@ describe("a move to the shared address of an app that keeps offline copies (APP-
     cloud.apps = [cloudRow("tally", { ownAddress: "tally.example.com" })];
     const run = await answering(["update", "tally", "--cloud", "--shared-address"], ["n"]);
     expect(run.code, run.err).toBe(0);
-    expect(run.out).toContain("Other apps on the shared address can read this copy.");
+    expect(run.out).toContain("Other apps on the shared address can read members' offline copies.");
+    expect(run.out).not.toContain("keeps an offline copy");
     expect(run.err).toContain("Move tally to the shared address? [y/N]");
     expect(run.out).toContain("Not moved: tally.");
     expect(moves()).toHaveLength(0);

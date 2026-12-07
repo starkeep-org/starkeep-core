@@ -29,7 +29,7 @@ import { sameManifest, readRegistry, type RegistryApp } from "@starkeep/operator
 import {
   consentDiffers,
   consentLines,
-  SHARED_ADDRESS_COPY_CONSENT,
+  SHARED_ADDRESS_MOVE_CONSENT,
 } from "@starkeep/admin-installer/consent-text";
 import {
   MANIFEST_FILE,
@@ -1130,10 +1130,9 @@ async function askMoves(
   for (const appId of exposed) {
     if (!io.json) {
       io.print();
-      io.print(`${appId} keeps an offline copy in members' browsers.`);
-      io.print(SHARED_ADDRESS_COPY_CONSENT);
+      io.print(SHARED_ADDRESS_MOVE_CONSENT);
     } else {
-      io.event({ type: "prompt-needed", reason: "confirm", detail: SHARED_ADDRESS_COPY_CONSENT });
+      io.event({ type: "prompt-needed", reason: "confirm", detail: SHARED_ADDRESS_MOVE_CONSENT });
     }
     if (!(await io.confirm(`Move ${appId} to the shared address?`, { yes }))) {
       io.print(`Not moved: ${appId}.`);

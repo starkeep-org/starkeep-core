@@ -3028,7 +3028,7 @@ Scenario: [APP-LIFE-312] A cloud operator who moves an offline-ready app to the 
   # Result: not run yet
   Given "dice" asks for an offline copy and has its own address
   When the cloud operator chooses "Use shared address" for "dice" in the dashboard, or runs "starkeep update dice --cloud --shared-address"
-  Then the dashboard or the command says "Other apps on the shared address can read this copy." and asks before the move
+  Then the dashboard or the command says "Other apps on the shared address can read members' offline copies." and asks before the move
   And "dice" moves only after the cloud operator agrees, or "--yes" was given
 ```
 
