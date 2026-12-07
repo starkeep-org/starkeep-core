@@ -153,97 +153,149 @@ Scenario: [CLOUD-RUN-074] A cloud operator's "starkeep status" reads only this c
 
 ## Costs
 
-The dashboard's Costs section reads the AWS cost and usage report that the deploy sets up. AWS delivers the report to the deployment's billing bucket about once a day, and the report bills the whole AWS account, not only the deployment. The section appears on the computer that deployed the cloud, under the cloud apps.
+The dashboard's Costs section shows this month's cost by service from one of two sources. With the deployment's cost report on, the section reads the AWS cost and usage report, which costs nothing to read and which AWS delivers to the deployment's billing bucket about once a day. With the report off, as a new deployment starts, the section asks Cost Explorer only when the cloud operator clicks "Show costs", because AWS charges $0.01 for each Cost Explorer request. Admin-web and `starkeep cloud cost` on one computer share each Cost Explorer answer for six hours. Both sources bill the whole AWS account, not only the deployment. The section appears on the computer that deployed the cloud, under the cloud apps. Turning the report on and off belongs to [cloud-setup.md](cloud-setup.md) (CLOUD-SETUP-202 to CLOUD-SETUP-204).
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-RUN-005] A cloud operator sees each service's month-to-date and projected cost, and the totals
+Scenario Outline: [CLOUD-RUN-005] A cloud operator sees each service's month-to-date and projected cost, and the totals
   # Intent: confirmed
-  # Note: The table lists services from the largest month-to-date cost down.
+  # Result: no test yet
+  # Note: The table lists services from the largest month-to-date cost down. A table from Cost Explorer also shows "As of" with the answer's time (CLOUD-RUN-091).
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
-  And this month's cost report holds $1.20 for Lambda and $0.30 for S3
-  When the cloud operator opens the dashboard's Costs section
+  And the cloud's cost report is <report>
+  And <source> holds $1.20 for Lambda and $0.30 for S3 this month
+  When the cloud operator <looks>
   Then the section says "Includes both Starkeep and non-Starkeep service costs."
   And a table lists "Lambda" with $1.20 and then "S3" with $0.30 under "Month-to-date", each with a "Projected" amount
   And a "Total" row shows $1.50 month-to-date
+
+  Examples:
+    | report | source          | looks                                                |
+    | on     | the cost report | opens the dashboard's Costs section                  |
+    | off    | Cost Explorer   | clicks "Show costs" in the dashboard's Costs section |
 ```
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-RUN-006] A cloud operator sees Aurora DSQL's cost under the name "Aurora DSQL"
+Scenario Outline: [CLOUD-RUN-006] A cloud operator sees Aurora DSQL's cost under the name "Aurora DSQL"
   # Intent: confirmed
-  # Defect: STA-165. The section shows the raw product code `AuroraDSQL`.
+  # Result: no test yet
+  # Defect: STA-165. With the cost report on, the section shows the raw product code `AuroraDSQL`.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
-  And this month's cost report holds $2.02 for the deployment's database
-  When the cloud operator opens the dashboard's Costs section
+  And the cloud's cost report is <report>
+  And <source> holds $2.02 for the deployment's database this month
+  When the cloud operator <looks>
   Then the table lists "Aurora DSQL" with $2.02 month-to-date
+
+  Examples:
+    | report | source          | looks                                                |
+    | on     | the cost report | opens the dashboard's Costs section                  |
+    | off    | Cost Explorer   | clicks "Show costs" in the dashboard's Costs section |
 ```
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-RUN-007] A cloud operator sees Lambda, S3, and Aurora DSQL listed even when one costs nothing yet
+Scenario Outline: [CLOUD-RUN-007] A cloud operator sees Lambda, S3, and Aurora DSQL listed even when one costs nothing yet
   # Intent: unclear Q9
+  # Result: no test yet
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
+  And the cloud's cost report is <report>
   And this month's database use so far stays inside AWS's free tier
-  When the cloud operator opens the dashboard's Costs section
+  When the cloud operator <looks>
   Then the table lists "Aurora DSQL" with $0.00 month-to-date and $0.00 projected
   And the table lists "Lambda" and "S3" too, at $0.00 when they cost nothing
+
+  Examples:
+    | report | looks                                                |
+    | on     | opens the dashboard's Costs section                  |
+    | off    | clicks "Show costs" in the dashboard's Costs section |
 ```
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-RUN-008] A cloud operator sees a cost of another service under its AWS product code
-  # Intent: confirmed
+Scenario: [CLOUD-RUN-008] A cloud operator sees another service's cost from Cost Explorer under the name the AWS console shows
+  # Intent: unclear F32
+  # Result: no test yet
+  # Note: F32's recommended answer: the table shows Cost Explorer's display name, such as "Amazon DynamoDB", the name the AWS console's Cost Explorer page shows. The other answer translates display names back to product codes, such as "AmazonDynamoDB". With the cost report on, CLOUD-RUN-093 holds.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
+  And the cloud's cost report is off
   And the AWS account also runs a DynamoDB table outside Starkeep, which cost $0.40 this month
-  When the cloud operator opens the dashboard's Costs section
-  Then the table lists "AmazonDynamoDB" with $0.40 month-to-date
+  When the cloud operator clicks "Show costs" in the dashboard's Costs section
+  Then the table lists "Amazon DynamoDB" with $0.40 month-to-date
   And the total includes the $0.40
 ```
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-RUN-009] A cloud operator sees no row for another service whose cost rounds to $0.00
+Scenario Outline: [CLOUD-RUN-009] A cloud operator sees no row for another service whose cost rounds to $0.00
   # Intent: unclear Q10
+  # Result: no test yet
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
+  And the cloud's cost report is <report>
   And the AWS account's DynamoDB table outside Starkeep cost $0.00000075 this month
-  When the cloud operator opens the dashboard's Costs section
-  Then the table shows no "AmazonDynamoDB" row
+  When the cloud operator <looks>
+  Then the table shows no row for DynamoDB
+
+  Examples:
+    | report | looks                                                |
+    | on     | opens the dashboard's Costs section                  |
+    | off    | clicks "Show costs" in the dashboard's Costs section |
 ```
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-RUN-010] A cloud operator's costs leave out tax, credits, and refunds
+Scenario Outline: [CLOUD-RUN-010] A cloud operator's costs leave out tax, credits, and refunds
   # Intent: confirmed
-  # Note: Reserved-instance fees and recurring Savings Plan fees stay out too. The section shows what the services cost to run, not the bill after tax and credits.
+  # Result: no test yet
+  # Note: Reserved-instance fees and recurring Savings Plan fees stay out too. The section shows what the services cost to run, not the bill after tax and credits. Other charges, such as a domain registration, stay in.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
-  And this month's cost report holds $1.20 of Lambda use, a $0.10 tax line, and a $0.50 credit
-  When the cloud operator opens the dashboard's Costs section
+  And the cloud's cost report is <report>
+  And <source> holds $1.20 of Lambda use, a $0.10 tax line, and a $0.50 credit this month
+  When the cloud operator <looks>
   Then the table lists "Lambda" with $1.20 month-to-date
   And the total shows $1.20
+
+  Examples:
+    | report | source          | looks                                                |
+    | on     | the cost report | opens the dashboard's Costs section                  |
+    | off    | Cost Explorer   | clicks "Show costs" in the dashboard's Costs section |
 ```
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-RUN-011] A cloud operator sees the month projected from the days elapsed so far
+Scenario Outline: [CLOUD-RUN-011] A cloud operator sees the month projected from the days elapsed so far
   # Intent: confirmed
+  # Result: no test yet
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And today is the 10th of a 30-day month, by the cloud operator's computer's clock
-  And this month's cost report holds $1.20 for Lambda
-  When the cloud operator opens the dashboard's Costs section
+  And the cloud's cost report is <report>
+  And <source> holds $1.20 for Lambda this month
+  When the cloud operator <looks>
   Then the "Lambda" row shows $3.60 under "Projected"
   And the "Total" row's projected amount adds up every row's projection
+
+  Examples:
+    | report | source          | looks                                                |
+    | on     | the cost report | opens the dashboard's Costs section                  |
+    | off    | Cost Explorer   | clicks "Show costs" in the dashboard's Costs section |
 ```
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-RUN-012] A cloud operator reads that the first cost report is on its way
+Scenario Outline: [CLOUD-RUN-012] A cloud operator reads that this month's cost data has not arrived yet
   # Intent: confirmed
-  # Note: The same line shows on the first day of a month until AWS delivers the month's first report.
-  Given a cloud operator deployed the cloud today
-  And the cloud operator is signed in to admin-web on the computer that deployed the cloud
-  When the cloud operator opens the dashboard's Costs section
-  Then the section says "Cost report configured — data arrives within 24 hours."
+  # Result: no test yet
+  # Note: The report row's line also shows on the first day of a month until AWS delivers the month's first report. With the report on, the section never asks Cost Explorer meanwhile.
+  Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
+  And the cloud's cost report is <report>
+  And <situation>
+  When the cloud operator <looks>
+  Then the section says "<words>"
+
+  Examples:
+    | report | situation                                          | looks                                                | words                                                  |
+    | on     | the cloud operator turned the cost report on today | opens the dashboard's Costs section                  | Cost report configured — data arrives within 24 hours. |
+    | off    | Cost Explorer holds no cost for this month yet     | clicks "Show costs" in the dashboard's Costs section | No cost data yet.                                      |
 ```
 
 ```gherkin
@@ -288,31 +340,105 @@ Scenario: [CLOUD-RUN-016] A cloud operator jumps from the Data Server card to th
   Then the dashboard scrolls to the Costs section
 ```
 
+```gherkin
+@cloud
+Scenario: [CLOUD-RUN-090] A cloud operator whose cost report is off sees no costs until asking, and a link to the AWS console
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: AWS charges $0.01 for each Cost Explorer request, so the section asks only on a click. A new deployment starts with the report off (CLOUD-SETUP-200).
+  Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
+  And the cloud's cost report is off
+  And this computer asked Cost Explorer nothing in the last six hours
+  When the cloud operator opens the dashboard's Costs section
+  Then the section shows a "Show costs" button and an "AWS console" link, and no table
+  And the "AWS console" link opens the AWS console's Cost Explorer page
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-RUN-091] A cloud operator who asked for costs in the last six hours sees them again without a new Cost Explorer request
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: One computer makes at most one Cost Explorer request per month shown in any six hours. "starkeep cloud cost" shares the same answers (CLOUD-RUN-094). Each other computer keeps its own.
+  Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
+  And the cloud's cost report is off
+  And the cloud operator clicked "Show costs" on this computer two hours ago
+  When the cloud operator restarts admin-web and opens the dashboard's Costs section
+  Then the section shows the same table at once, with "As of" and the time of the click
+  And AWS bills no further Cost Explorer request
+  When the cloud operator opens the Costs section more than six hours after the click
+  Then the section shows the "Show costs" button again
+  And a click shows a new table, with "As of" and the time of the new click
+```
+
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-RUN-092] A cloud operator whose AWS account cannot answer Cost Explorer yet is told the step that fixes it
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: AWS offers no API that turns Cost Explorer on. Accounts made with "aws signup" appear to come with Cost Explorer on; the STA-149 live check confirms it.
+  Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
+  And the cloud's cost report is off
+  And <situation>
+  When the cloud operator clicks "Show costs" in the dashboard's Costs section
+  Then the section <tells>, in place of "Could not load cost data."
+  And the section shows no table of zero costs
+
+  Examples:
+    | situation                                                        | tells                                                                                                                |
+    | the deployment's bootstrap stack predates the Cost Explorer read | says a message that starts "This deployment's bootstrap predates" and names "starkeep update --platform --bootstrap" |
+    | nobody has opened Cost Explorer in the AWS account's console yet | says "Open Cost Explorer once in the AWS console."                                                                   |
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-RUN-093] A cloud operator whose cost report is on sees another service's cost under its AWS product code
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The report names services by product code. CLOUD-RUN-008 states the name under Cost Explorer.
+  Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
+  And the cloud's cost report is on
+  And the AWS account also runs a DynamoDB table outside Starkeep, which cost $0.40 this month
+  When the cloud operator opens the dashboard's Costs section
+  Then the table lists "AmazonDynamoDB" with $0.40 month-to-date
+  And the total includes the $0.40
+```
+
 ### Costs from the terminal
+
+`starkeep cloud cost` reads the same source as the Costs section: the cost report while the report is on, and Cost Explorer while the report is off, with the answers the computer shares with admin-web for six hours.
 
 ```gherkin
 @local @cloud
-Scenario: [CLOUD-RUN-075] A cloud operator reads this month's cost by service from the terminal, with the projection and the totals
+Scenario Outline: [CLOUD-RUN-075] A cloud operator reads this month's cost by service from the terminal, with the projection and the totals
   # Intent: confirmed
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost > lists each service from the largest cost down, with the projection and the totals"
   # Result: passing since 2026-12-03 (unit, f754629c)
-  # Coverage: partial. `packages/cli/__tests__/cost-and-doctor.test.ts` › "cloud cost lists each service from the largest cost down, with the projection and the totals" (unit) checks the table. No test runs the command against a delivered report.
-  # Note: The terminal and the Costs section show the same projection, which `@starkeep/operator/costs` computes.
-  Given this month's cost report holds $1.20 for Lambda and $0.30 for S3
+  # Coverage: partial. `packages/cli/__tests__/cost-and-doctor.test.ts` › "cloud cost lists each service from the largest cost down, with the projection and the totals" (unit) checks the table. No test runs the command against a delivered report, and no test covers the Cost Explorer row.
+  # Note: The terminal and the Costs section show the same projection, which `@starkeep/operator/costs` computes. A table from Cost Explorer also shows "As of" with the answer's time (CLOUD-RUN-094).
+  Given the cloud's cost report is <report>
+  And <source> holds $1.20 for Lambda and $0.30 for S3 this month
   When the cloud operator runs "starkeep cloud cost"
   Then the output says "Includes both Starkeep and non-Starkeep service costs."
   And a table lists "Lambda" with $1.20 and then "S3" with $0.30 under "MONTH-TO-DATE", each with an amount under "PROJECTED"
   And a "Total" row shows $1.50 month-to-date
+
+  Examples:
+    | report | source          |
+    | on     | the cost report |
+    | off    | Cost Explorer   |
 ```
 
 ```gherkin
 @local @cloud
-Scenario: [CLOUD-RUN-076] A cloud operator reads a past month's cost from the terminal, without a projection
+Scenario: [CLOUD-RUN-076] A cloud operator whose cost report is on reads a past month's cost from the terminal, without a projection
   # Intent: confirmed
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost > reads the month --month names, and refuses a malformed one with exit status 2"
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost > leaves the projection out for a past month"
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost > says a past month has no report, rather than that one is on its way"
   # Result: passing since 2026-12-03 (unit, f754629c)
+  # Note: With the report off, CLOUD-RUN-095 holds.
+  Given the cloud's cost report is on
   When the cloud operator runs "starkeep cloud cost --month 2026-10"
   Then the table shows October 2026's cost by service and the total
   And the table has no PROJECTED column
@@ -322,13 +448,66 @@ Scenario: [CLOUD-RUN-076] A cloud operator reads a past month's cost from the te
 
 ```gherkin
 @local @cloud
-Scenario: [CLOUD-RUN-077] A cloud operator whose cost report has not arrived yet is told when it will
+Scenario Outline: [CLOUD-RUN-077] A cloud operator reads from the terminal that this month's cost data has not arrived yet
   # Intent: confirmed
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost > says the report has not arrived yet when there is none, or no billing bucket"
   # Result: passing since 2026-12-03 (unit, f754629c)
-  Given AWS has delivered no cost report for the month yet
+  # Coverage: partial. No test covers the Cost Explorer row.
+  Given the cloud's cost report is <report>
+  And <situation>
   When the cloud operator runs "starkeep cloud cost"
-  Then the output says "Cost report configured — data arrives within 24 hours."
+  Then the output says "<words>"
+
+  Examples:
+    | report | situation                                           | words                                                  |
+    | on     | AWS has delivered no cost report for this month yet | Cost report configured — data arrives within 24 hours. |
+    | off    | Cost Explorer holds no cost for this month yet      | No cost data yet.                                      |
+```
+
+```gherkin
+@local @cloud
+Scenario: [CLOUD-RUN-094] A cloud operator whose cost report is off reads costs from Cost Explorer in the terminal, and a look in the last six hours costs no new request
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The terminal and admin-web on one computer share each answer (CLOUD-RUN-091).
+  Given the cloud's cost report is off
+  And the cloud operator clicked "Show costs" in admin-web's Costs section on this computer two hours ago
+  When the cloud operator runs "starkeep cloud cost"
+  Then the output shows the same table, with "As of" and the time of the click
+  And AWS bills no further Cost Explorer request
+  When the cloud operator runs "starkeep cloud cost" more than six hours after the click
+  Then the output shows a new table, with "As of" and the time of the run
+```
+
+```gherkin
+@local @cloud
+Scenario: [CLOUD-RUN-095] A cloud operator whose cost report is off reads any of the last 13 months from the terminal
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Cost Explorer holds the current month and the 13 months before it, including months before the cloud was deployed. With the report on, CLOUD-RUN-076 holds.
+  Given the cloud's cost report is off
+  When the cloud operator runs "starkeep cloud cost --month <month>" for a month up to 13 months before this one
+  Then the table shows that month's cost by service and the total, without a PROJECTED column
+  When the cloud operator runs "starkeep cloud cost --month <month>" for a month further back
+  Then the output says "No cost data for <month>."
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [CLOUD-RUN-096] A cloud operator whose AWS account cannot answer Cost Explorer yet is told in the terminal the step that fixes it
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: CLOUD-RUN-092 states the same messages in the Costs section.
+  Given the cloud's cost report is off
+  And <situation>
+  When the cloud operator runs "starkeep cloud cost"
+  Then the output <tells>
+  And the command exits with status 1
+
+  Examples:
+    | situation                                                        | tells                                                                                                                |
+    | the deployment's bootstrap stack predates the Cost Explorer read | says a message that starts "This deployment's bootstrap predates" and names "starkeep update --platform --bootstrap" |
+    | nobody has opened Cost Explorer in the AWS account's console yet | says "Open Cost Explorer once in the AWS console."                                                                   |
 ```
 
 ## Cost ceilings
