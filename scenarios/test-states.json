@@ -2261,6 +2261,24 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › the cost report switch (STA-148) > declares no report, no billing bucket and no bucket policy when the report is off and no bucket is kept": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › the cost report switch (STA-148) > declares the report, the billing bucket and its policy with today's inputs when the report is on": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › the cost report switch (STA-148) > keeps the billing bucket and its policy, and drops the report, when the report is off and the bucket is kept": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
   "packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › Route53 mode > makes the custom domain canonical and keeps exporting the cloudfront.net name": {
     "status": "passing",
     "tier": "unit",
@@ -2368,6 +2386,42 @@
     "tier": "unit",
     "commit": "c8e5303e",
     "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/cost-report-switch.test.ts › resolveCostReport > drops an empty bucket that a refused report creation left (CLOUD-SETUP-205)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/__tests__/cost-report-switch.test.ts › resolveCostReport > keeps the report on when the state holds it and the operator asks nothing (CLOUD-SETUP-201)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/__tests__/cost-report-switch.test.ts › resolveCostReport > starts a new deployment with the report off and no bucket (CLOUD-SETUP-200)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/__tests__/cost-report-switch.test.ts › resolveCostReport > turns the report off and keeps a bucket that holds report files (CLOUD-SETUP-204)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/__tests__/cost-report-switch.test.ts › resolveCostReport > turns the report on when the operator asks, whatever the state holds (CLOUD-SETUP-202)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/__tests__/cost-report-switch.test.ts › the orphan cleaner's billing candidates > leaves the report and the billing bucket alone while the switch is off": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
   },
   "packages/admin-installer/__tests__/custom-domain-check.test.ts › checkCustomDomain > reports the best state among certificates that add the wildcard name to a domain from before own addresses (CLOUD-SETUP-178)": {
     "status": "passing",
@@ -2981,6 +3035,36 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and the cost report switch (STA-148) > checks the account before the deploy guard and the build, then installs with the request": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and the cost report switch (STA-148) > ends a refused report creation with the same sentence (CLOUD-SETUP-205)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and the cost report switch (STA-148) > refuses to turn the report on in an account that does not allow it, before anything runs (CLOUD-SETUP-203)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and the cost report switch (STA-148) > runs no check and passes no request when the input names none, so the install keeps the state's switch": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and the cost report switch (STA-148) > turns the report off in an account that does not allow one": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp's deployed record and backward-deploy guard > deploys anyway with allowBackward, says so, and records the new commit": {
     "status": "passing",
     "tier": "unit",
@@ -3028,6 +3112,18 @@
     "tier": "unit",
     "commit": "c8e5303e",
     "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › the uninstall warning (CLOUD-SETUP-065) > leaves the billing bucket out where the account holds none": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › the uninstall warning (CLOUD-SETUP-065) > names the billing bucket where the account holds one": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
   },
   "packages/admin-installer/__tests__/orchestrator.test.ts › an app that ships a mobile build > records the commit of the folder the install builds from, and whether it had changes": {
     "status": "passing",
@@ -3533,6 +3629,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > deletes a billing bucket that turning the report off kept, with its files (CLOUD-SETUP-119)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
   "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > deletes every signing SecureString the install writes": {
     "status": "passing",
     "tier": "unit",
@@ -3586,6 +3688,12 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > skips the cost report without a failure where a control policy denies the report read (CLOUD-SETUP-119)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
   },
   "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > strips every authorizer id the install writes into config.json": {
     "status": "passing",
@@ -5284,6 +5392,36 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > ends with the refusal when the update's report creation fails, and exits 1 (CLOUD-SETUP-205)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > refuses to turn the report on in an account that does not allow it, runs no update and exits 1 (CLOUD-SETUP-203)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > says whether the report is on and changes nothing (CLOUD-SETUP-201)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > turns the report off with an update that names the request (CLOUD-SETUP-204)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
+  },
+  "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > turns the report on with an update that names the request (CLOUD-SETUP-202)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c0d3c5e3",
+    "date": "2026-12-07"
   },
   "packages/cli/__tests__/doctor-cloud.test.ts › the doctor's cloud checks > reads the cloud without a sign-in and without counting as a use of the session (CLI-029)": {
     "status": "passing",

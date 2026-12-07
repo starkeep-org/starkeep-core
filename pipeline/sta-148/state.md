@@ -6,11 +6,11 @@
 - Size: normal
 - Order: 2
 - Step: 4 Implementation, slice 2 done (S2.1 to S2.8)
-- Next: unit marks for slice 2, then a review of slices 1 and 2, or slice 3
+- Next: a review of slices 1 and 2, or slice 3
 - Blocked by: —
 - PR: —
 - IDs: CLOUD-RUN-090…099, CLOUD-SETUP-200…204, CLOUD-SETUP-205…209, F30…39
-- Updated: 2026-12-07 16:07
+- Updated: 2026-12-07 16:16
 
 ## Request
 
@@ -50,3 +50,8 @@ Look into STA-148. I didn't want to use cost explorer before because it's too ex
 - CLOUD-RUN-007 and CLOUD-RUN-009 have tests of the recommended answers of Q9 and Q10 (coordinator's decision), so the labelling function lists Starkeep's three services at $0.00 and hides other services that round to $0.00. STA-165 is fixed; CLOUD-RUN-006 lost its defect line.
 - Slice 1 adds no changeset, because every touched package is private (decision in `decisions.md`).
 - Marks: the unit run on `1aeffd96` set 18 Costs scenarios to passing. The owner answered F32 (option 1) on 2026-12-07; CLOUD-RUN-008 is confirmed, so the checker runs with `--questions`.
+- Slice 2 (plan steps S2.1 to S2.8) is on the branch, one commit per step. The program declares the report, the billing bucket and its policy by `costReport` and `keepBillingBucket`; the install's preflight hook resolves them from the request or the state (`resolveCostReport` in `packages/admin-installer/src/cost-report.ts`); the operation takes `costReport` and checks the account first; `starkeep cloud cost report [on|off]` drives it; the uninstall warning and teardown step 7 follow the switch.
+- Slice 2 changes no IAM grant. Two new calls use grants the roles already hold: the install's `s3:ListBucket` on the billing bucket (temp install policy, modelled in `contexts.ts`) and the uninstall warning's `HeadBucket` (admin-app).
+- The tier-3 steps live in `e2e-aws/src/cost-report-steps.ts`; the switch cycle runs only in the extended run. No tier-3 run yet: run the standard and the extended run once before merge (plan section "Step 7 notes for the shipper").
+- The owner answered F32 (option 1) and F33 (option 1); no owner question is open.
+- Marks: the unit run on `c0d3c5e3` set CLOUD-SETUP-065, 119, 203 and 205 to passing (5602 passed, 0 failed). CLOUD-SETUP-200, 201, 202, 204 and 206 also cite tier-3 tests, so they stay `not run yet` until a tier-3 run.
