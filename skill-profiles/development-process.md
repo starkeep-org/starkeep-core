@@ -5,6 +5,7 @@ This profile holds Starkeep's values for the `development-process` skill and the
 ## Values
 
 - `<main branch>`: main
+- `<scenario folder>`: `scenarios/`. The folder's `README.md` names the defect home and the marks tool.
 - `<working documents>`: .. (the folder that holds the Starkeep repositories)
 - `<ticket tracker>`: Linear team STA, IDs like STA-123
 - `<duplicate search>`: no; file a ticket directly
