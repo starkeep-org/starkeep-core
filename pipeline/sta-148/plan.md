@@ -86,7 +86,7 @@ The program's declarations stay byte-for-byte the same when the switch is on, so
 
 Error messages from Cost Explorer:
 
-- AccessDenied whose message names an identity-based policy: "This deployment's bootstrap predates the Cost Explorer read. Run `starkeep update --platform --bootstrap` with the AWS account owner's credentials." (requirement 19).
+- AccessDenied whose message names an identity-based policy: "This deployment's bootstrap predates cost reads; run starkeep update --platform --bootstrap as the AWS account owner." (requirement 19; one sentence of 16 words, shared with the switch's refusal, by the step 5 decision on review 1's problem 4).
 - An error whose message says the user is not enabled for Cost Explorer: "Open Cost Explorer once in the AWS console." (requirement 20; the exact string is STA-149 item 7).
 - Anything else: "Could not load cost data." in admin-web, and AWS's message in the CLI.
 

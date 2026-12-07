@@ -129,8 +129,9 @@ describe("starkeep cloud cost report", () => {
     state.check = { on: true, allowed: null, bootstrapPredates: true };
     const { code, err } = await run(["cloud", "cost", "report", "off"]);
     expect(code).toBe(1);
-    expect(err).toContain("This deployment's bootstrap predates");
-    expect(err).toContain("`starkeep update --platform --bootstrap`");
+    expect(err).toContain(
+      "This deployment's bootstrap predates cost reads; run starkeep update --platform --bootstrap as the AWS account owner.",
+    );
     expect(state.runs).toEqual([]);
   });
 

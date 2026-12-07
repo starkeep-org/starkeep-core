@@ -41,9 +41,13 @@ export interface CostReportCheck {
 /** The sentence for an account that refuses the cost report, at the check or at creation. */
 export const COST_REPORT_DENIED_MESSAGE = "This AWS account does not allow cost reports.";
 
-/** The refusal for a switch change on a bootstrap that predates the report read. */
-export const COST_REPORT_BOOTSTRAP_MESSAGE =
-  "This deployment's bootstrap predates the cost report switch. Run `starkeep update --platform --bootstrap` with the AWS account owner's credentials.";
+/**
+ * The hint for a bootstrap that predates the cost reads: a switch change
+ * refuses with it, and a Cost Explorer read fails with it. One sentence for
+ * the CLI and admin-web, without backticks, which admin-web shows as typed.
+ */
+export const BOOTSTRAP_PREDATES_COST_READ =
+  "This deployment's bootstrap predates cost reads; run starkeep update --platform --bootstrap as the AWS account owner.";
 
 /** The report definitions are few; a cap keeps a looping token from running on. */
 const MAX_PAGES = 20;

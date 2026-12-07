@@ -7,6 +7,7 @@
  * the current month and the 13 before it.
  */
 import { CostExplorerClient, GetCostAndUsageCommand } from "@aws-sdk/client-cost-explorer";
+import { BOOTSTRAP_PREDATES_COST_READ } from "@starkeep/admin-installer/cost-report";
 import type { STSCredentials } from "./credentials";
 
 /** What a surface tells the operator about a failed request. */
@@ -22,8 +23,7 @@ export class CostExplorerError extends Error {
   }
 }
 
-export const BOOTSTRAP_PREDATES_COST_READ =
-  "This deployment's bootstrap predates the Cost Explorer read. Run `starkeep update --platform --bootstrap` with the AWS account owner's credentials.";
+export { BOOTSTRAP_PREDATES_COST_READ };
 export const OPEN_COST_EXPLORER = "Open Cost Explorer once in the AWS console.";
 
 /** Record types that are not what a service costs to run. */

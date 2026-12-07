@@ -9,7 +9,7 @@ import { installCloudDataServer, type CloudDataServerInstallOutputs } from "../b
 import { customDomainInstallInput, nextCustomDomainConfig } from "../custom-domain";
 import {
   checkCostReport,
-  COST_REPORT_BOOTSTRAP_MESSAGE,
+  BOOTSTRAP_PREDATES_COST_READ,
   COST_REPORT_DENIED_MESSAGE,
 } from "../cost-report";
 import { ensurePulumiPassphrase } from "../pulumi-passphrase";
@@ -198,7 +198,7 @@ export const installCloudDataServerOp: Operation<
       accountId,
     });
     if (check.bootstrapPredates) {
-      throw new OperationError("REFUSED", COST_REPORT_BOOTSTRAP_MESSAGE);
+      throw new OperationError("REFUSED", BOOTSTRAP_PREDATES_COST_READ);
     }
     if (input.costReport === "on" && check.allowed === false) {
       throw new OperationError("COST_REPORT_DENIED", COST_REPORT_DENIED_MESSAGE);

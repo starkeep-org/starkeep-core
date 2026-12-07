@@ -20,7 +20,8 @@ process.env.STARKEEP_DIR = dir;
 const report = vi.hoisted(() => ({
   check: { on: false, allowed: true as boolean | null, bootstrapPredates: false },
 }));
-vi.mock("@starkeep/admin-installer/cost-report", () => ({
+vi.mock("@starkeep/admin-installer/cost-report", async (original) => ({
+  ...(await original<typeof import("@starkeep/admin-installer/cost-report")>()),
   checkCostReport: async () => report.check,
 }));
 

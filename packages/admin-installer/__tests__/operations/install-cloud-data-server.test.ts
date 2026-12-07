@@ -558,8 +558,9 @@ describe("installCloudDataServerOp and the cost report switch (STA-148)", () => 
       );
       const failure = installCloudDataServerOp(t.ctx, { costReport }, t.emit);
       await expect(failure).rejects.toEqual(withCode("REFUSED"));
-      await expect(failure).rejects.toThrow(/^This deployment's bootstrap predates/);
-      await expect(failure).rejects.toThrow("`starkeep update --platform --bootstrap`");
+      await expect(failure).rejects.toThrow(
+        "This deployment's bootstrap predates cost reads; run starkeep update --platform --bootstrap as the AWS account owner.",
+      );
       expect(calls.some((c) => c.startsWith("install") || c === "record read")).toBe(false);
     },
   );

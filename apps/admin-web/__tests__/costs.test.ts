@@ -23,7 +23,8 @@ vi.mock("@starkeep/operator/admin-session", async (original) =>
 );
 
 const report = vi.hoisted(() => ({ on: true }));
-vi.mock("@starkeep/admin-installer/cost-report", () => ({
+vi.mock("@starkeep/admin-installer/cost-report", async (original) => ({
+  ...(await original<typeof import("@starkeep/admin-installer/cost-report")>()),
   checkCostReport: async () => ({ on: report.on, allowed: true, bootstrapPredates: false }),
 }));
 
