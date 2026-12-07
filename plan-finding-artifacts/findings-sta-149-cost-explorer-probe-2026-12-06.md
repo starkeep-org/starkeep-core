@@ -172,9 +172,61 @@ raw responses, with amounts, go to a temp directory. Neither is committed.
 | `filtered-request` | ACCEPTED groups=12 | ACCEPTED groups=0 | ACCEPTED groups=15 |
 | `lookback` | 13 months ago ACCEPTED; 14 REJECTED | 13 months ago ACCEPTED; 14 REJECTED | 13 months ago ACCEPTED; 14 REJECTED |
 
+## Follow-up checks in the project account, 2026-12-07
+
+Two comments on STA-149 list eight more checks, from STA-148's requirements step
+(`pipeline/sta-148/cost-source-options.md`) and its plan (`pipeline/sta-148/plan.md`), both on
+branch `feat/sta-148-cost-source` at `82d5f9ec`. Five ran on 2026-12-07 at about 23:50Z. Three
+could not run. Nothing is deployed in the project account: it has no Starkeep role and no stack.
+
+Caller for every check: `assumed-role/AccountFullAccessRole`, the role `aws login` gives the
+project's operator. Nothing was created or changed.
+
+### Requirements step
+
+| # | Check | Result |
+|---|---|---|
+| 1 | `aws cloudwatch list-metrics --namespace AWS/Billing --region us-east-1` | **Allowed, and empty:** `{"Metrics": []}`. No billing metric exists. |
+| 1 | Can the operator turn on CloudWatch billing alerts on the Billing preferences page? | **No. The page does not exist for a project account.** The console redirects `billing/home#/preferences` to `costmanagement/home#/preferences` and shows: *"This feature is only available in enterprise AWS. In order to access certain features you have to transition to enterprise AWS."* There is no alerts setting to refuse. |
+| 2 | `aws budgets describe-budgets` | **Allowed, and empty.** AWS has created no budget. This account has no spend limit set, so the check doesn't show what a spend limit creates. |
+| 2 | Is `budgets:ModifyBudget` allowed? | **Yes, as far as policy goes.** `update-budget` on a budget name that doesn't exist returned `NotFoundException: Unable to get budget … the budget doesn't exist`, not an access denial. No real budget was modified, because there is none. |
+| 3 | `aws freetier get-account-plan-state` | **Allowed.** It returned `accountPlanType: PAID`, `accountPlanStatus: ACTIVE` and `accountPlanRemainingCredits: 0.0 USD`. **It holds the credits left. It holds no end date:** there is no expiry field in the answer. This project account is on the Paid plan, so the check doesn't show what a Free plan account returns. |
+| 4 | Open the console's Cost Explorer page as the project's operator | **Works.** `us-east-1.console.aws.amazon.com/costmanagement/home#/cost-explorer` loads the Cost Explorer report page, with empty figures. The console rewrites the host to an account-specific one and keeps the path. |
+| 5 | `GetCostAndUsage` in a plain account where nobody has opened Cost Explorer | **Not run.** No such account was available. The three accounts probed on 2026-12-06 all answered. The project account answered on its first day, before anyone had opened the Cost Explorer page. |
+
+The Cost Management menu in a project account has four entries only: Cost Explorer, Free Tier,
+Budgets and Cost Optimization Hub.
+
+### Plan
+
+| # | Check | Result |
+|---|---|---|
+| 1 | `cur:DescribeReportDefinitions` in a project account: the exact error | **Denied, with `AccessDeniedException`.** Message: `User: <caller ARN> is not authorized to perform: cur:DescribeReportDefinitions on resource: arn:aws:cur:us-east-1:<account>:definition/ with an explicit deny in a service control policy: arn:aws:organizations::<management account>:policy/<org>/service_control_policy/<policy id>`. The wire body is `{"__type":"AccessDeniedException","Message":"…"}`. **Not run as the admin-app role**, which doesn't exist until a deploy. A service control policy denies every principal in the account, so the admin-app role should get the same message with its own ARN, but that is inference. |
+| 2 | `starkeep cloud cost report on` refuses and starts no update | **Not run.** It needs a deploy of the STA-148 branch in the project account. |
+| 3 | The teardown script's dry run skips step 7 without recording a failure | **The dry run can't show this: it never reaches step 7.** See below. Step 7's own code, run alone against the project account, takes the skip branch and records no failure. |
+
+The policy id in the denial is not stable. It was `p-29y9ra3h` on 2026-12-06 01:41Z, `p-7lpbyy10`
+seven minutes later, and `p-29y9ra3h` again on 2026-12-07. A check must match the words
+"service control policy", as the plan's does, and never the id.
+
+**Teardown dry run.** `scripts/teardown-cloud-data-server.sh --dry-run --prefix sta149-none
+--region us-east-2`, from the branch, exited 0 with "Dry run of Cloud-data-server teardown:
+nothing was deleted." and no failed lookup. But `--dry-run` prints the list of what a real run
+would delete and exits before step 1. It makes no `describe-report-definitions` call, so it
+passes whether or not step 7 is right. Its list still names `CUR report : <prefix>-billing` and
+the billing bucket in an account that can have neither.
+
+To test step 7 itself, its lines were run alone with the script's own `teardown-common.sh`
+helpers. The describe call is read-only, and the delete branch can't be reached when the call is
+denied. Result: `aws_probe` returned 2, the error matched `AccessDenied` and
+`service control policy`, the step printed "The account allows no cost report, skipping.", and no
+failure was recorded. A real teardown run in a project account was not done.
+
 ## Still to do on STA-149
 
-The live deploy check, after STA-148 is implemented:
+The live deploy check, after STA-148 is implemented. It also covers the three follow-up checks
+that could not run: the report read as the admin-app role, `starkeep cloud cost report on`, and a
+real teardown run.
 
 - A deploy succeeds in the plain account and in the project account.
 - Neither deploy creates a CUR definition or a billing bucket.
