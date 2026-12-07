@@ -341,6 +341,120 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report off > asks on Show costs, and shows the table with As of and the time of the request": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report off > says No cost data yet when Cost Explorer holds nothing this month": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report off > shows Show costs and the AWS console link, no table, and asks nothing on open": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report off > shows a Cost Explorer service under the name the AWS console shows": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report off > shows a cached answer at once on open, with As of, without a request": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report off > tells the bootstrap error in place of a table": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report off > tells the not-enabled error in place of a table": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report on > says the report has not arrived yet": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report on > shows another service under its product code": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report on > shows each service from the largest cost down, with the projection and the totals": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs.test.ts › a stack whose cost report is off > answers needs-ask on open, without a Cost Explorer request": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs.test.ts › a stack whose cost report is off > answers no-data when Cost Explorer names no service this month": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs.test.ts › a stack whose cost report is off > answers the bootstrap error kind with its message": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs.test.ts › a stack whose cost report is off > answers the not-enabled error kind with its message": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs.test.ts › a stack whose cost report is off > asks on ask: true, and serves the same answer after a restart within six hours": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs.test.ts › a stack with a delivered report > leaves tax and credits out, which are not what the stack costs to run": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs.test.ts › a stack with a delivered report > reports a service it has no label for rather than dropping it": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs.test.ts › a stack with a delivered report > totals the report by service, under the names the dashboard shows": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/costs.test.ts › a stack with no report yet > answers not-arrived when the prefix is empty": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
   "apps/admin-web/__tests__/custom-domain-route.test.ts › POST /check > accepts a flattened record whose addresses are CloudFront edges": {
     "status": "passing",
     "tier": "unit",
@@ -5105,11 +5219,35 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "packages/cli/__tests__/cost-and-doctor.test.ts › cloud cost > says the report has not arrived yet when there is none, or no billing bucket": {
+  "packages/cli/__tests__/cost-and-doctor.test.ts › cloud cost > says the report has not arrived yet": {
     "status": "passing",
     "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/cli/__tests__/cost-and-doctor.test.ts › cloud cost from Cost Explorer > always asks, and shows the table with the projection, the totals and As of": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/cli/__tests__/cost-and-doctor.test.ts › cloud cost from Cost Explorer > prints the bootstrap error's message and exits with status 1": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/cli/__tests__/cost-and-doctor.test.ts › cloud cost from Cost Explorer > prints the not-enabled error's message and exits with status 1": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/cli/__tests__/cost-and-doctor.test.ts › cloud cost from Cost Explorer > says this month has no cost data yet, and names a past month with none": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
   },
   "packages/cli/__tests__/cost-and-doctor.test.ts › doctor > exits 1 when a check fails, with every check in the --json result": {
     "status": "passing",
@@ -6707,6 +6845,102 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/operator/__tests__/cost-cache.test.ts › cachedCostExplorerCosts > asks again once the entry is six hours old": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/cost-cache.test.ts › cachedCostExplorerCosts > makes one request for two callers at the same moment": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/cost-cache.test.ts › cachedCostExplorerCosts > serves a second read within six hours without a request, with the first request's time": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/cost-explorer.test.ts › Cost Explorer's errors > asks to open Cost Explorer once when the account has not enabled it": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/cost-explorer.test.ts › Cost Explorer's errors > names the bootstrap update when no identity-based policy allows the read": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/cost-explorer.test.ts › fetchCostExplorerCosts > answers null for a month 14 months back without a request": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/cost-explorer.test.ts › fetchCostExplorerCosts > answers the month 13 months back": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/cost-explorer.test.ts › fetchCostExplorerCosts > asks for the month's unblended cost by service, without tax, credits, refunds and fees": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/costs.test.ts › labelServiceCosts > labels Cost Explorer's names for Lambda, S3 and Aurora DSQL, and keeps every other name": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/costs.test.ts › labelServiceCosts > leaves out another service whose cost rounds to $0.00": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/costs.test.ts › labelServiceCosts > lists Lambda, S3 and Aurora DSQL at $0.00 when they cost nothing": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/costs.test.ts › projectFullMonth > scales each cost from the days elapsed to the whole month": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/costs.test.ts › the cost report's rows > leaves out tax, credits, refunds, reserved-instance and Savings Plan recurring fees": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/costs.test.ts › the cost report's rows > shows another service under its product code": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/costs.test.ts › the cost report's rows > shows the report's AmazonAuroraDSQL as Aurora DSQL": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/costs.test.ts › the cost report's rows > shows the report's AuroraDSQL as Aurora DSQL": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
   "packages/operator/__tests__/deployment-state.test.ts › comparePlatform > is ahead when the cloud runs a branch's commits, and diverged when both sides moved": {
     "status": "passing",
     "tier": "unit",
@@ -6742,6 +6976,36 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/operator/__tests__/read-costs.test.ts › readCosts with the report off > answers no data for a month further back than 13 months, without a request": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/read-costs.test.ts › readCosts with the report off > asks on request, then serves the same answer from the cache, projected from the day of the request": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/read-costs.test.ts › readCosts with the report off > shows a past month without a projection": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/read-costs.test.ts › readCosts with the report on > reads the report, with the projection, and never asks Cost Explorer": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
+  },
+  "packages/operator/__tests__/read-costs.test.ts › readCosts with the report on > says the report has not arrived when none covers the month": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "1aeffd96",
+    "date": "2026-12-07"
   },
   "packages/protocol-primitives/__tests__/availability.test.ts › availability defaults > treats only instant as readable now": {
     "status": "passing",
