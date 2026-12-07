@@ -4,7 +4,7 @@ This profile holds starkeep-core's values for the `test-changes` skill.
 
 ## Tiers
 
-- Tier 1: `pnpm format:check`, `pnpm check:icons`, `pnpm turbo run lint typecheck` and `pnpm test`. Runs on every change, needs no approval, and leaves nothing to tear down. CI runs it on every PR.
+- Tier 1: `pnpm format:check`, `pnpm check:icons`, `pnpm turbo run lint typecheck`, `pnpm changeset status --since=origin/main` and `pnpm test`. Runs on every change, needs no approval, and leaves nothing to tear down. CI runs it on every PR.
 - Exchange-round model: `./check-all.sh` in `specs/exchange-round`, with `tla2tools.jar`. Runs on changes to the exchange-round protocol or its TLA+ specification, and needs no approval. CI runs it on every PR.
 - Integration: `pnpm test:integration`. Runs on every change to a package with integration tests, and needs no approval. CI runs it on every PR.
 - Tier 2: `pnpm test:e2e`, the local end-to-end suite with Probe. Runs on every change to platform or app-client code, and needs no approval. CI runs it on every PR.
@@ -37,3 +37,9 @@ This profile holds starkeep-core's values for the `test-changes` skill.
 - Tier 1 and integration run in-process or in temporary folders. Any number of sessions may run them at once.
 - Tier 2 boots its own local data server, admin-web and Drive on ephemeral ports in throwaway temporary folders, and never touches `~/.starkeep`. Any number of sessions may run it at once.
 - Tier 3 deploys a stack under the run's prefix in the shared AWS account. The run's state lives in `e2e-aws/.run/<prefix>/`, which doubles as `STARKEEP_DIR`, so the run never touches the operator's `~/.starkeep`. Within one account, two sessions keep apart only through separate prefixes. Each operator lists their prefixes, the AWS profile and the region as `<my environments>` in `~/.claude/skill-profiles/development-process.md`, and every prefix starts with `sktest`.
+
+## Known pitfalls
+
+- The vitest browser mode cannot start WebKit on macOS developer machines: `STARKEEP_BROWSERS=webkit pnpm test:browser` fails with "Failed to connect to the browser session [webkit]". Run the browser suites locally with `STARKEEP_BROWSERS=chromium,firefox`, and leave the vitest WebKit leg to CI. Playwright's own launchers, such as `launchPersistentContext`, start WebKit locally.
+- `page.waitForFunction` with an async predicate resolves at once, because the returned promise counts as truthy. Poll a page-side async condition with `expect.poll(() => page.evaluate(...))`.
+- In Firefox, `context.setOffline(true)` leaves a service worker's own fetches online and serves pages from the HTTP cache. Offline tests in Firefox cut the network at the test server, and use `setOffline` only in Chromium and WebKit.
