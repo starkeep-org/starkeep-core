@@ -9,6 +9,15 @@ Written 2026-12-07 by the spec step of STA-148, on `feat/sta-148-cost-source` at
 3. The owner avoided Cost Explorer before because each API request costs money, so the comparison has to show what each source costs per deployment per month.
 4. The ticket's author names Data Exports as AWS's suggested replacement, and the owner asks whether Data Exports could serve instead.
 
+## The owner's choice
+
+On 2026-12-07 the owner answered F30 with option 4 of this document (Cost Explorer on request), and kept option 1 (the legacy report) as an opt-in wherever the account allows it, because the report is free. A deployment that already holds the report keeps it by default. This answer changes two conclusions below:
+
+- The legacy report stays a live source in plain accounts. The "Status" line of option 1 no longer argues for removing it, and the report's permissions stay in the deploy roles.
+- Turning the report off follows F31 option 5 only on the operator's request: the update deletes the report definition and keeps the bucket and its files.
+
+The requirements in ~/projects/starkeep/starkeep-core-sta-148/pipeline/sta-148/requirements.md hold the resulting design.
+
 ## Bottom line
 
 - Data Exports is not a live option for project accounts. AWS's project-account policies deny `bcm-data-exports:CreateExport`, and STA-147 confirmed the denial live twice. Data Exports could replace the legacy report only in plain accounts, which leaves project accounts with no source.
@@ -178,6 +187,8 @@ Two of the three allowed Cost Explorer calls ran, costing $0.02.
 5. Call `GetCostAndUsage` as the admin-app role holding only `ce:GetCostAndUsage` (already on STA-149's list).
 6. Re-run the STA-149 probe a day after the first deploy, to see whether Free plan credits arrive as `Credit` (already on STA-149's list).
 7. In a plain account where nobody has opened Cost Explorer, call `GetCostAndUsage` and record the error, so the reader can tell the operator to open Cost Explorer once.
+8. In a project account, call `aws cur describe-report-definitions --region us-east-1` as the principal that runs the report switch's account check, and record whether the call is denied and with which error code. The switch refuses the report on that denial (requirement 4).
+9. In a project account, confirm that a new deploy creates no report, no billing bucket and no bucket policy, and finishes (requirements 1 and 2).
 
 ## Sources
 

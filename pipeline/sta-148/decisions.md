@@ -39,3 +39,59 @@
 - Choice: the second, because Data Exports is denied in project accounts and cannot fix the failing deploy, Budgets reduce the per-service table to a few fixed rows and add deploy resources, and CloudWatch billing metrics need an irreversible billing preference that a project account probably cannot set. The owner can still pick any of them by answering F30 with its name.
 - Cost to reverse: low, the owner's answer overrides the framing.
 - Tags: process, cost
+
+### STA-148 · step 1 · 2026-12-07 14:09
+
+- Question: Where does the operator turn the legacy report on and off (requirement 3)?
+- Alternatives: the CLI only; admin-web only; both, as `starkeep cloud cost report on|off` and a "Cost report" switch in the Costs section; a flag on `starkeep setup --cloud` and a wizard step as well.
+- Choice: both the CLI and admin-web, and no setup flag or wizard step, because every other cloud setting, such as the custom domain, works from both surfaces, and the switch sits beside the costs it changes. A setup choice would add a question to every new operator's setup for a feature the owner made opt-in. `starkeep cloud cost report` alone prints the state, as `starkeep cloud domain` does.
+- Cost to reverse: low; a setup flag can call the same update later.
+- Tags: ui, cli
+
+### STA-148 · step 1 · 2026-12-07 14:09
+
+- Question: How does Starkeep tell, before any deploy, whether the account allows the report (requirement 4)?
+- Alternatives: a read call to the report service, `cur:DescribeReportDefinitions`, which project accounts deny with every `cur:*` action; detecting a project account through Organizations or `freetier:GetAccountPlanState`; trying the deploy and rolling back on refusal.
+- Choice: the read call, because it asks the service that the account's policies deny, costs nothing and changes nothing, and works for any account whose policies deny the report, not only project accounts. Requirement 5 covers an account that allows the read but denies the creation. Item 8 of the STA-149 list confirms the denial live.
+- Cost to reverse: low; one check function.
+- Tags: cloud, permissions
+
+### STA-148 · step 1 · 2026-12-07 14:09
+
+- Question: Which existing deployments count as having a working report, and so keep it on by default (requirement 7)?
+- Alternatives: every deployment whose deploy state holds the report definition; only deployments whose billing bucket already holds a delivered report; asking the operator at the first update.
+- Choice: every deployment whose deploy state holds the report definition, because a report exists in the state only after a deploy created it successfully, and AWS delivers the first file up to a day later, so the file test would turn off reports created yesterday. Asking at the update would stop `starkeep update --platform` runs in scripts.
+- Cost to reverse: low; one condition in the default.
+- Tags: cloud, data
+
+### STA-148 · step 1 · 2026-12-07 14:09
+
+- Question: How do the report's product codes and Cost Explorer's display names coexist in the cost table (requirement 21)?
+- Alternatives: short labels for Lambda, S3 and Aurora DSQL under both sources, and each source's own name for any other service; a table that translates product codes into display names, or the reverse; product codes under both sources.
+- Choice: short labels for the three, and each source's own name otherwise, because one deployment reads one source at a time, so the operator sees mixed names only after turning the report on or off. A translation table covers only services someone has seen. F32 still decides the Cost Explorer side.
+- Cost to reverse: low; one label table.
+- Tags: ui, data
+
+### STA-148 · step 1 · 2026-12-07 14:09
+
+- Question: Which copy do the Costs section's new controls use (requirements 4, 12, 15 and 20)?
+- Alternatives: "Show costs", "Load costs" or "Check costs" for the button; "AWS console" or "Open in AWS" for the link; a "Cost report" switch with a dialog, or two buttons "Turn on report" and "Turn off report".
+- Choice: a "Show costs" button, an "AWS console" link, an "As of <time>" line under a Cost Explorer table, and a "Cost report" switch whose dialog has "Turn on" or "Turn off" and "Cancel". Errors: "This AWS account does not allow cost reports." and "Open Cost Explorer once in the AWS console." Each label has at most three words, and each message is one short sentence. The switch opens a dialog because flipping it starts a cloud update of several minutes. The CLI runs `starkeep cloud cost report on|off` without a question, because the command itself states the intent.
+- Cost to reverse: low; strings only.
+- Tags: ui, copy
+
+### STA-148 · step 1 · 2026-12-07 14:09
+
+- Question: Where does the six-hour Cost Explorer cache live, and what does the Costs section show once an answer is older than six hours (requirements 15 and 16)?
+- Alternatives: a file in `~/.starkeep/` beside `config.json`, keyed by AWS account and month; admin-web's memory; a cloud-side store; after six hours, the button again, or the old table with its "As of" line and a refresh button.
+- Choice: one file in `~/.starkeep/`, keyed by AWS account and month, read and written by admin-web and the CLI, because only a file survives admin-web restarts and serves both surfaces, and a cloud store would need a Cost Explorer grant for a cloud role. After six hours the section shows the button again, because a table days old reads as current at a glance, and one click costs $0.01. Past months use the same six-hour lifetime, so one rule covers every answer.
+- Cost to reverse: low; one file path and one threshold.
+- Tags: cost, data
+
+### STA-148 · step 1 · 2026-12-07 14:09
+
+- Question: Does the report path offer Cost Explorer for a month the report lacks, or before the report's first delivery?
+- Alternatives: never, with the report on; a "Show costs" button whenever the report has no data for the month shown.
+- Choice: never, because the owner chose the report for being free, and an operator with the report on then never pays for the cost view. The report-path messages stay as today: "Cost report configured — data arrives within 24 hours." and "No cost report covers <month>." The decision of 13:52 on empty-state copy applies only to the Cost Explorer path.
+- Cost to reverse: low; one condition per surface.
+- Tags: cost, ui
