@@ -49,6 +49,23 @@ export const COST_REPORT_DENIED_MESSAGE = "This AWS account does not allow cost 
 export const BOOTSTRAP_PREDATES_COST_READ =
   "This deployment's bootstrap predates cost reads; run starkeep update --platform --bootstrap as the AWS account owner.";
 
+/**
+ * Why a switch change to `value` may not run, or null when it may: a
+ * bootstrap that predates the report read refuses either change, and an
+ * account that does not allow the report refuses turning it on. The install
+ * operation and admin-web's switch ask it before anything changes.
+ */
+export function costReportRefusal(
+  check: CostReportCheck,
+  value: "on" | "off",
+): { code: "REFUSED" | "COST_REPORT_DENIED"; message: string } | null {
+  if (check.bootstrapPredates) return { code: "REFUSED", message: BOOTSTRAP_PREDATES_COST_READ };
+  if (value === "on" && check.allowed === false) {
+    return { code: "COST_REPORT_DENIED", message: COST_REPORT_DENIED_MESSAGE };
+  }
+  return null;
+}
+
 /** The report definitions are few; a cap keeps a looping token from running on. */
 const MAX_PAGES = 20;
 

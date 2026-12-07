@@ -1,0 +1,36 @@
+import { costReportRefusal } from "@starkeep/admin-installer/cost-report";
+import { readCostReportSwitch } from "@starkeep/operator/costs";
+import { withAdmin } from "../lib/admin-auth";
+
+/**
+ * The deployment's cost report switch, as the signed-in admin: whether the
+ * report is on, and the sentence a change to each value would meet, or null
+ * where the change may run. The Costs section's "Cost report" switch asks
+ * this before it offers a change, so a refusal starts no update
+ * (CLOUD-SETUP-203). The check costs nothing.
+ */
+export async function GET(_req: Request) {
+  return withAdmin(async (admin) => {
+    if (!admin.stackPrefix) {
+      return Response.json({ error: "~/.starkeep/config.json names no stack" }, { status: 409 });
+    }
+    try {
+      const check = await readCostReportSwitch({
+        creds: admin.stsCredentials,
+        stackPrefix: admin.stackPrefix,
+        region: admin.region,
+      });
+      return Response.json({
+        on: check.on,
+        refusals: {
+          on: costReportRefusal(check, "on")?.message ?? null,
+          off: costReportRefusal(check, "off")?.message ?? null,
+        },
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error("[api/costs/report] error", { message });
+      return Response.json({ error: message }, { status: 500 });
+    }
+  });
+}

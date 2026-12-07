@@ -9,8 +9,10 @@
  * Running it detached keeps it alive through admin-web restarts, which this
  * very install causes by rebuilding `@starkeep/protocol-primitives`.
  *
- * Request body: { reattach?, resumeFrom? }. The route mints the signed-in admin's
- * credentials itself (`lib/admin-auth.ts`).
+ * Request body: { reattach?, resumeFrom?, costReport? }. `costReport` ("on" or
+ * "off") is the Costs section's "Cost report" switch; every other caller sends
+ * none, so the install keeps the switch as it stands. The route mints the
+ * signed-in admin's credentials itself (`lib/admin-auth.ts`).
  *
  * Response: text/event-stream
  *   data:  <stdout/stderr line>
@@ -69,7 +71,12 @@ export async function POST(req: Request) {
   const body = (await req.json()) as {
     reattach?: boolean;
     resumeFrom?: string;
+    costReport?: unknown;
   };
+  if ("costReport" in body && body.costReport !== "on" && body.costReport !== "off") {
+    return Response.json({ error: "costReport must be on or off." }, { status: 400 });
+  }
+  const costReport = body.costReport as "on" | "off" | undefined;
 
   // A reconnect only follows a run, so it needs no sign-in. Anything that may
   // start a run mints the admin's credentials here, on the server.
@@ -129,7 +136,7 @@ export async function POST(req: Request) {
     // The CLI names the same owner, so either tool follows the other's run.
     owner: PLATFORM_RUN_OWNERS.installCloudDataServer,
     noun: "install",
-    ...operationCommand("install-cloud-data-server", {}),
+    ...operationCommand("install-cloud-data-server", costReport ? { costReport } : {}),
     cwd: REPO_ROOT,
     env: spawnEnv,
     reattach: body.reattach === true,

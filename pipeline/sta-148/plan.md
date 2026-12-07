@@ -118,7 +118,7 @@ Error messages from Cost Explorer:
 - New `packages/admin-installer/src/cost-report.ts`: the account check and its classification.
 - `packages/admin-installer/src/builtin-programs/cloud-data-server-program.ts`, `packages/admin-installer/src/builtin-installs.ts`, `packages/admin-installer/src/operations/install-cloud-data-server.ts`, `packages/admin-installer/src/operations/uninstall-cloud-data-server.ts`.
 - `packages/cli/src/commands/costs.ts`, `packages/cli/src/commands/index.ts`, `packages/cli/src/commands/domain.ts` (the deploy note and install call move to a shared helper), `packages/cli/README.md`.
-- `apps/admin-web/src/routes/costs.ts`, `apps/admin-web/src/routes/cloud-data-server-install.ts`, `apps/admin-web/src/api.ts`, new `apps/admin-web/src/components/CostsSection.tsx`, `apps/admin-web/src/pages/Dashboard.tsx`, `apps/admin-web/src/lib/cost-projection.ts`.
+- `apps/admin-web/src/routes/costs.ts`, new `apps/admin-web/src/routes/cost-report.ts` (`GET /api/costs/report`), `apps/admin-web/src/routes/cloud-data-server-install.ts`, `apps/admin-web/src/api.ts`, new `apps/admin-web/src/components/CostsSection.tsx`, new `apps/admin-web/src/components/ui/switch.tsx`, `apps/admin-web/src/pages/Dashboard.tsx`, `apps/admin-web/src/lib/cost-projection.ts`.
 - `scripts/teardown-cloud-data-server.sh`.
 - `packages/iam-permission-tests/src/contexts.ts` and a new `packages/iam-permission-tests/test/admin-app-costs.test.ts`.
 - `docs/data-roles-and-permissions.md`, `README.md` (Get Started mentions costs only if it names the report), `scenarios/cloud-runtime.md`, `scenarios/cloud-setup.md`.

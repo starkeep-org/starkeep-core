@@ -221,6 +221,29 @@ describe("the cloud-data-server pass", () => {
     await finish(res, child);
   });
 
+  it.each(["on", "off"] as const)(
+    "hands the cost report switch's %s to the operation (CLOUD-SETUP-202, CLOUD-SETUP-204)",
+    async (costReport) => {
+      const res = await cloudDataServer({ costReport });
+      const child = lastChild();
+      expect(operationOf(child)).toEqual({
+        name: "install-cloud-data-server",
+        input: { costReport },
+      });
+      await finish(res, child);
+    },
+  );
+
+  it.each([["yes"], [true], [""], [null]])(
+    "refuses a costReport of %j with 400 and starts no run",
+    async (costReport) => {
+      const res = await cloudDataServer({ costReport });
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe("costReport must be on or off.");
+      expect(spawnedChildren()).toHaveLength(0);
+    },
+  );
+
   it("ends with the outputs the wizard needs, read back off the config the run wrote", async () => {
     const res = await cloudDataServer();
     const child = lastChild();

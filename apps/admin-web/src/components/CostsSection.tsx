@@ -7,10 +7,17 @@
  * charges $0.01 for each request: opening the section shows an answer from the
  * last six hours, shared with `starkeep cloud cost`, or else "Show costs",
  * and only that button asks. Both sources bill the whole AWS account.
+ *
+ * The "Cost report" switch turns the report on or off with an update of the
+ * cloud data server, as `starkeep cloud cost report on|off` does. It asks
+ * `/api/costs/report` first, so an account that refuses the report, or a
+ * bootstrap that predates the read, starts no update (CLOUD-SETUP-203).
  */
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import {
   Table,
   TableBody,
@@ -19,12 +26,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { ACTION_OCCASIONAL } from "@/lib/action-colors";
 import {
   asOfLabel,
   COST_EXPLORER_CONSOLE_URL,
+  type CostReportSwitchAnswer,
   type CostsAnswer,
   type ServiceCost,
 } from "@/lib/cost-projection";
+import { runInstallStream } from "@/lib/install-stream-client";
+import { operatorSession } from "@/lib/operator-session";
+import { CommandOutput } from "./CommandOutput";
 
 type View =
   | { state: "loading" }
@@ -50,6 +62,20 @@ async function fetchCosts(ask: boolean): Promise<View> {
     return { state: "answer", answer: (await resp.json()) as CostsAnswer };
   } catch {
     return { state: "failed" };
+  }
+}
+
+type SwitchValue = "on" | "off";
+
+/** The install's codes whose sentence the section repeats beside the switch. */
+const REFUSAL_CODES = new Set(["COST_REPORT_DENIED", "REFUSED"]);
+
+async function fetchReportSwitch(): Promise<CostReportSwitchAnswer | null> {
+  try {
+    const resp = await fetch("/api/costs/report");
+    return resp.ok ? ((await resp.json()) as CostReportSwitchAnswer) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -103,20 +129,93 @@ function CostTable({
 
 export function CostsSection({ refreshKey }: { refreshKey: number }) {
   const [view, setView] = useState<View>({ state: "loading" });
+  /** Whether the report is on, from the last answer; null hides the switch. */
+  const [reportOn, setReportOn] = useState<boolean | null>(null);
+  /** The value the switch shows while a change is checked or confirmed. */
+  const [pending, setPending] = useState<SwitchValue | null>(null);
+  const [confirm, setConfirm] = useState<SwitchValue | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [run, setRun] = useState<{
+    lines: string[];
+    status: "running" | "success" | "failure";
+  } | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const show = useCallback((v: View) => {
+    setView(v);
+    setReportOn(v.state === "answer" ? v.answer.source === "report" : null);
+  }, []);
 
   useEffect(() => {
     let live = true;
     setView({ state: "loading" });
-    fetchCosts(false).then((v) => live && setView(v));
+    fetchCosts(false).then((v) => live && show(v));
     return () => {
       live = false;
     };
-  }, [refreshKey]);
+  }, [refreshKey, reloadKey, show]);
 
   const showCosts = useCallback(async () => {
     setView({ state: "loading" });
-    setView(await fetchCosts(true));
-  }, []);
+    show(await fetchCosts(true));
+  }, [show]);
+
+  /** Check the asked change; offer it in a dialog only when it may run. */
+  async function flip(wanted: SwitchValue) {
+    setNotice(null);
+    setPending(wanted);
+    const check = await fetchReportSwitch();
+    if (!check) {
+      setNotice("Could not check the cost report.");
+      setPending(null);
+      return;
+    }
+    const refusal = check.refusals[wanted];
+    if (refusal) {
+      setNotice(refusal);
+      setPending(null);
+      return;
+    }
+    if (check.on === (wanted === "on")) {
+      // The section was out of date; the report already has the asked state.
+      setPending(null);
+      setReloadKey((k) => k + 1);
+      return;
+    }
+    setConfirm(wanted);
+  }
+
+  function cancel() {
+    setConfirm(null);
+    setPending(null);
+  }
+
+  async function change(value: SwitchValue) {
+    setConfirm(null);
+    setRun({ lines: [], status: "running" });
+    const fail = (message: string) =>
+      setRun((r) => (r ? { lines: [...r.lines, `Error: ${message}`], status: "failure" } : r));
+    try {
+      await operatorSession();
+      const outcome = await runInstallStream(
+        "/api/cloud-data-server/install",
+        { costReport: value },
+        { onLine: (line) => setRun((r) => (r ? { ...r, lines: [...r.lines, line] } : r)) },
+      );
+      if (outcome.kind === "done") {
+        setRun((r) => (r ? { ...r, status: "success" } : r));
+      } else {
+        fail(outcome.message);
+        if (REFUSAL_CODES.has(outcome.code ?? "")) setNotice(outcome.message);
+      }
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+    }
+    setPending(null);
+    setReloadKey((k) => k + 1);
+  }
+
+  const switchOn = pending ? pending === "on" : reportOn === true;
 
   let body;
   if (view.state === "loading") {
@@ -178,13 +277,62 @@ export function CostsSection({ refreshKey }: { refreshKey: number }) {
 
   return (
     <div id="costs" className="flex flex-col gap-2 scroll-mt-4">
-      <h2 className="text-lg font-medium">Costs</h2>
+      <div className="flex items-center justify-between gap-4">
+        <h2 className="text-lg font-medium">Costs</h2>
+        {reportOn !== null && (
+          <label className="flex items-center gap-2 text-sm">
+            Cost report
+            <Switch
+              checked={switchOn}
+              disabled={pending !== null || run?.status === "running"}
+              onCheckedChange={(checked) => void flip(checked ? "on" : "off")}
+            />
+          </label>
+        )}
+      </div>
       {/* Both sources bill the whole AWS account, not the stack, so a number
           here can come from something Starkeep never created. */}
       <p className="text-xs text-muted-foreground">
         Includes both Starkeep and non-Starkeep service costs.
       </p>
+      {notice && <Message>{notice}</Message>}
       <div className="rounded-lg border bg-card p-4">{body}</div>
+
+      {/* The change runs a 10 to 20 minute update that also deploys this
+          checkout's cloud data server, so it asks first. */}
+      <Dialog open={confirm !== null} onOpenChange={(open) => !open && cancel()}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Turn the cost report {confirm}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm">The cloud update takes 10 to 20 minutes.</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={cancel}>
+              Cancel
+            </Button>
+            <Button className={ACTION_OCCASIONAL} onClick={() => confirm && void change(confirm)}>
+              Turn {confirm}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={run !== null}
+        onOpenChange={(open) => !open && run?.status !== "running" && setRun(null)}
+      >
+        <DialogContent className="sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Updating the cloud</DialogTitle>
+          </DialogHeader>
+          {run && <CommandOutput lines={run.lines} status={run.status} className="h-96" />}
+          <div className="flex justify-end">
+            <Button disabled={run?.status === "running"} onClick={() => setRun(null)}>
+              Close
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
