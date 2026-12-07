@@ -2034,7 +2034,11 @@ Scenario Outline: [ACCESS-242] An app developer gets no sync from a browser key 
 @cloud
 Scenario: [ACCESS-258] An app developer whose installed app does not ask for an offline copy cannot sync a browser's copy
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "registering a browser key > refuses a key for an app whose installed manifest asks for no offline copy (ACCESS-258)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "registering a browser key > reads the flag from the registry at each registration (ACCESS-258)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "registering a browser key > refuses a key for an app the registry does not list (ACCESS-258)"
+  # Result: not run yet
+  # Coverage: partial. No test runs the refusal against a deployed cloud; the tier-3 journey registers a key for Probe, which asks for an offline copy.
   # Note: The cloud reads the manifest that the cloud operator approved at install, not the one the app's page bundles.
   Given an app developer's installed manifest does not ask for an offline copy
   When the app's server registers a browser key for a signed-in member

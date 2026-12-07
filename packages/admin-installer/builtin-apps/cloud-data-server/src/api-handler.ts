@@ -224,6 +224,7 @@ import {
 } from "@starkeep/app-client/session-cookies";
 import { fromAnotherSite, readCookie } from "./session-authorizer.js";
 import {
+  keepsOfflineCopy,
   loadBrowserKey,
   registerBrowserKey,
   touchBrowserKey,
@@ -4111,13 +4112,19 @@ async function handleEvent(
         return clientErr("Only the app's own server, for its signed-in user, registers a key", 403);
       }
       if (appId === DRIVE_APP_ID) return clientErr("Not found", 404);
+      const platform = await platformClient(accountId, toClose);
+      // Only an app whose installed manifest asks for an offline copy gets a
+      // browser key, so the consent dialog's offline line holds (ACCESS-258).
+      if (!(await keepsOfflineCopy(platform, appId))) {
+        return clientErr("This app keeps no offline copy", 403);
+      }
       let parsedBody: unknown;
       try {
         parsedBody = JSON.parse(bodyBytes.toString("utf8"));
       } catch {
         return clientErr("Body is not valid JSON", 400);
       }
-      const result = await registerBrowserKey(await platformClient(accountId, toClose), {
+      const result = await registerBrowserKey(platform, {
         userId: subjectUserId,
         appId,
         body: parsedBody,

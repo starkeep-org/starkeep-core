@@ -104,6 +104,32 @@ export function parseBrowserPublicKey(
   };
 }
 
+/**
+ * Whether the app's installed manifest asks for an offline copy
+ * (`infraRequirements.offline.replica`, ACCESS-258). The installer stores the
+ * validated manifest in `shared.app_registry`, which every role may read, so
+ * the flag is the one the cloud operator approved, never the one a page
+ * bundles. A missing row or an unreadable manifest counts as no.
+ */
+export async function keepsOfflineCopy(client: DatabaseClient, appId: string): Promise<boolean> {
+  const compiled = compiler
+    .selectFrom("shared.app_registry")
+    .select("manifest")
+    .where("app_id", "=", appId)
+    .compile();
+  const result = await client.query(compiled.sql, [...compiled.parameters]);
+  const manifest = (result.rows[0] as { manifest?: unknown } | undefined)?.manifest;
+  if (typeof manifest !== "string") return false;
+  try {
+    const parsed = JSON.parse(manifest) as {
+      infraRequirements?: { offline?: { replica?: unknown } };
+    } | null;
+    return parsed?.infraRequirements?.offline?.replica === true;
+  } catch {
+    return false;
+  }
+}
+
 export type BrowserKeyRegistration =
   | { readonly ok: true; readonly keyId: string }
   | { readonly ok: false; readonly status: number; readonly message: string };
