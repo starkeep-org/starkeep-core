@@ -5,12 +5,12 @@
 - Ticket: STA-148
 - Size: normal
 - Order: 2
-- Step: 4 Implementation, slice 2 done (S2.1 to S2.8)
-- Next: a review of slices 1 and 2, or slice 3
+- Step: 5 Review fixes and slice 3 done (S3.1, S3.2)
+- Next: a second review of slices 1 to 3, then the shipper's tier-3 standard and extended runs
 - Blocked by: —
 - PR: —
 - IDs: CLOUD-RUN-090…099, CLOUD-SETUP-200…204, CLOUD-SETUP-205…209, F30…39
-- Updated: 2026-12-07 16:16
+- Updated: 2026-12-07 16:47
 
 ## Request
 
@@ -55,3 +55,4 @@ Look into STA-148. I didn't want to use cost explorer before because it's too ex
 - The tier-3 steps live in `e2e-aws/src/cost-report-steps.ts`; the switch cycle runs only in the extended run. No tier-3 run yet: run the standard and the extended run once before merge (plan section "Step 7 notes for the shipper").
 - The owner answered F32 (option 1) and F33 (option 1); no owner question is open.
 - Marks: the unit run on `c0d3c5e3` set CLOUD-SETUP-065, 119, 203 and 205 to passing (5602 passed, 0 failed). CLOUD-SETUP-200, 201, 202, 204 and 206 also cite tier-3 tests, so they stay `not run yet` until a tier-3 run.
+- Slice 3 (plan steps S3.1 and S3.2) is on the branch in one commit. `GET /api/costs/report` (`apps/admin-web/src/routes/cost-report.ts`) answers whether the report is on and the sentence each change would meet, from `costReportRefusal` in `packages/admin-installer/src/cost-report.ts`, which the install operation also uses. The install route forwards `costReport` and refuses any other value with 400. The Costs section's "Cost report" switch checks first, then offers the change in a dialog, and runs the install with `{ costReport }`.

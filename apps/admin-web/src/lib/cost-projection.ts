@@ -27,6 +27,16 @@ export type CostsAnswer =
       message: string;
     };
 
+/**
+ * `/api/costs/report`'s answer: whether the deployment's cost report is on,
+ * and the sentence a change to each value would meet, or null where the
+ * change may run.
+ */
+export interface CostReportSwitchAnswer {
+  on: boolean;
+  refusals: { on: string | null; off: string | null };
+}
+
 /** The AWS console's Cost Explorer page, which the section links to. */
 export const COST_EXPLORER_CONSOLE_URL =
   "https://console.aws.amazon.com/cost-management/home#/cost-explorer";

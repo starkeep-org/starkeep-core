@@ -231,3 +231,11 @@
 - Choice: `requestTimeout: 20000` with `throwOnRequestTimeout: true`, from one helper, `costRequestConfig` in `packages/admin-installer/src/cost-report.ts`, on every client a cost read builds: Cost Explorer, the report definitions, the billing bucket's S3 calls and the STS account lookup. The timer covers the connection and the wait for the answer's headers. A timed-out request ends with "AWS did not answer in time." (6 words): Cost Explorer's as a `CostExplorerError` of kind `other`, which admin-web shows as "Could not load cost data.", and the report check's and `readCosts`'s as a plain `Error`. The report client keeps the SDK's three attempts, so a hung report check takes at most about a minute; Cost Explorer keeps `maxAttempts: 1`, so a hung paid request frees the lock after 20 seconds.
 - Cost to reverse: low; one helper and its callers.
 - Tags: cost, review, robustness
+
+### STA-148 · step 4 · 2026-12-07 16:47
+
+- Question: How does admin-web's "Cost report" switch learn whether a change may run, and where does it show a refusal (slice 3)?
+- Alternatives: `GET /api/costs/report` answers the raw check (`on`, `allowed`, `bootstrapPredates`) and the browser mirrors the two refusal sentences; the route answers `on` and `refusals: { on, off }`, the sentence each change would meet or null, from one function the install operation also uses; the switch skips the check and lets the install refuse.
+- Choice: the route answers the refusals from `costReportRefusal` (`packages/admin-installer/src/cost-report.ts`), so the browser holds no copy of the sentences and the operation and the switch cannot disagree. A refusal shows as one line under the section's heading, the switch returns, and no dialog opens (CLOUD-SETUP-203). An install that ends with `COST_REPORT_DENIED` or `REFUSED` shows its sentence in the same place (CLOUD-SETUP-205). A switch whose state was out of date reloads the section with no dialog. The switch shows no reattach after a page reload, unlike the custom domain section: the run continues on the server, and the next load shows its result.
+- Cost to reverse: low; one route and one component.
+- Tags: admin-web, copy

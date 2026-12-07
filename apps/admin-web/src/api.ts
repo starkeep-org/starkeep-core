@@ -32,6 +32,7 @@ import * as cloudDataServerInstall from "./routes/cloud-data-server-install";
 import * as cognitoOutputs from "./routes/cognito-outputs";
 import * as config from "./routes/config";
 import * as costs from "./routes/costs";
+import * as costReport from "./routes/cost-report";
 import * as customDomain from "./routes/custom-domain";
 import * as thisMachine from "./routes/this-machine";
 import * as users from "./routes/users";
@@ -103,6 +104,7 @@ api.post("/cognito-outputs", (c) => cognitoOutputs.POST(c.req.raw));
 
 // Cloud operations against the operator's own AWS credentials.
 api.post("/costs", (c) => costs.POST(c.req.raw));
+api.get("/costs/report", (c) => costReport.GET(c.req.raw));
 api.post("/users/list", (c) => users.LIST(c.req.raw));
 api.post("/users", (c) => users.CREATE(c.req.raw));
 api.post("/users/group", (c) => users.SET_GROUP(c.req.raw));
