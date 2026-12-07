@@ -7,7 +7,11 @@ import { isDeploymentName } from "@starkeep/aws-bootstrap";
 import { deriveInstallerArns } from "../app-cli-config";
 import { installCloudDataServer, type CloudDataServerInstallOutputs } from "../builtin-installs";
 import { customDomainInstallInput, nextCustomDomainConfig } from "../custom-domain";
-import { checkCostReport } from "../cost-report";
+import {
+  checkCostReport,
+  COST_REPORT_BOOTSTRAP_MESSAGE,
+  COST_REPORT_DENIED_MESSAGE,
+} from "../cost-report";
 import { ensurePulumiPassphrase } from "../pulumi-passphrase";
 import type { Operation } from "./context";
 import {
@@ -70,13 +74,6 @@ export interface InstallCloudDataServerInput {
    */
   costReport?: "on" | "off";
 }
-
-/** The sentence for an account that refuses the cost report, at the check or at creation. */
-export const COST_REPORT_DENIED_MESSAGE = "This AWS account does not allow cost reports.";
-
-/** The refusal for a switch change on a bootstrap that predates the report read. */
-export const COST_REPORT_BOOTSTRAP_MESSAGE =
-  "This deployment's bootstrap predates the cost report switch. Run `starkeep update --platform --bootstrap` with the AWS account owner's credentials.";
 
 /** A `pulumi up` failure whose cause is a refused `cur:PutReportDefinition`. */
 function isReportCreationDenied(err: unknown): boolean {

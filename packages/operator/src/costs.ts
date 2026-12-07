@@ -1,6 +1,6 @@
 import { S3Client, ListObjectsV2Command, GetObjectCommand } from "@aws-sdk/client-s3";
 import { STSClient, GetCallerIdentityCommand } from "@aws-sdk/client-sts";
-import { checkCostReport } from "@starkeep/admin-installer/cost-report";
+import { checkCostReport, type CostReportCheck } from "@starkeep/admin-installer/cost-report";
 import { cachedCostExplorerCosts, freshCachedCosts, type CachedCosts } from "./cost-cache";
 import {
   CostExplorerError,
@@ -307,6 +307,25 @@ function explorerAnswer(month: Date, cached: CachedCosts): CostsAnswer {
     projection: sameMonth(month, askedAt) ? projectFullMonth(costs, askedAt) : null,
     asOf: cached.askedAt,
   };
+}
+
+/**
+ * The deployment's cost report switch, from the account's report
+ * definitions: whether the report is on, whether the account allows one, and
+ * whether the bootstrap predates the read. `starkeep cloud cost report` and
+ * admin-web's switch ask it before they change anything.
+ */
+export async function readCostReportSwitch(options: {
+  creds: STSCredentials;
+  stackPrefix: string;
+  region: string;
+}): Promise<CostReportCheck> {
+  const accountId = await getAccountId(options.creds);
+  return checkCostReport(options.creds, {
+    stackPrefix: options.stackPrefix,
+    region: options.region,
+    accountId,
+  });
 }
 
 /**

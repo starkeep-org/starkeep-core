@@ -12,7 +12,7 @@ import { linkCommand, resetLocalCommand, setupCommand } from "./setup";
 import { updateCommand } from "./update";
 import { loginCommand, logoutCommand } from "./account";
 import { cloudBootstrapUpdateCommand, cloudStatusCommand } from "./cloud";
-import { cloudCostCommand } from "./costs";
+import { cloudCostCommand, cloudCostReportCommand } from "./costs";
 import { doctorCommand } from "./doctor";
 import { DOMAIN_COMMANDS } from "./domain";
 import { FOLDER_COMMANDS } from "./folders";
@@ -41,6 +41,7 @@ export const COMMANDS: Command[] = [
   cloudBootstrapUpdateCommand,
   ...DOMAIN_COMMANDS,
   cloudCostCommand,
+  cloudCostReportCommand,
   ...USER_COMMANDS,
   resetLocalCommand,
   doctorCommand,

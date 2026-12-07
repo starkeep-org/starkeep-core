@@ -1,0 +1,178 @@
+/**
+ * `starkeep cloud cost report [on|off]` (STA-148): the switch's state, the
+ * account check before any update, and the update it runs. The account
+ * check, the cloud reads and the install are stood in for.
+ */
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const dir = mkdtempSync(join(tmpdir(), "cli-cost-report-"));
+process.env.STARKEEP_DIR = dir;
+
+const state = vi.hoisted(() => ({
+  runs: [] as { name: string; command: string; input: unknown }[],
+  check: { on: true, allowed: true, bootstrapPredates: false } as {
+    on: boolean;
+    allowed: boolean | null;
+    bootstrapPredates: boolean;
+  },
+  /** Thrown by the install's stand-in, as a failed operation would. */
+  runError: null as Error | null,
+  platform: { kind: "current", record: {} } as Record<string, unknown>,
+}));
+
+vi.mock("../src/cloud", async (original) => ({
+  ...(await original<typeof import("../src/cloud")>()),
+  cloudInstalled: () => true,
+  adminCredentialsOrSignIn: async () => ({
+    stsCredentials: { accessKeyId: "a", secretAccessKey: "s", sessionToken: "t" },
+    credentials: { accessKeyId: "a", secretAccessKey: "s", sessionToken: "t" },
+    region: "us-east-2",
+  }),
+  runCloud: async (_io: unknown, run: { name: string; command: string; input: unknown }) => {
+    state.runs.push({ name: run.name, command: run.command, input: run.input });
+    if (state.runError) throw state.runError;
+    return {};
+  },
+}));
+vi.mock("../src/commands/cloud", async (original) => ({
+  ...(await original<typeof import("../src/commands/cloud")>()),
+  readCloudState: async () => ({ platform: state.platform, drive: true, apps: [] }),
+}));
+vi.mock("@starkeep/operator/costs", async (original) => ({
+  ...(await original<typeof import("@starkeep/operator/costs")>()),
+  readCostReportSwitch: async () => state.check,
+}));
+
+const { main } = await import("../src/main");
+const { CliError } = await import("../src/errors");
+
+async function run(argv: string[]) {
+  let out = "";
+  let err = "";
+  const code = await main(argv, {
+    cwd: dir,
+    interactive: false,
+    stdout: (t) => void (out += t),
+    stderr: (t) => void (err += t),
+  });
+  const lines = out.split("\n").filter((l) => l.startsWith("{"));
+  const result = lines.length > 0 ? (JSON.parse(lines.at(-1)!) as Record<string, any>) : null;
+  return { code, out, err, result };
+}
+
+beforeEach(() => {
+  state.runs = [];
+  state.check = { on: true, allowed: true, bootstrapPredates: false };
+  state.runError = null;
+  state.platform = { kind: "current", record: {} };
+  writeFileSync(
+    join(dir, "config.json"),
+    JSON.stringify({ stackPrefix: "sk", userPoolId: "us-east-2_abc", auroraEndpoint: "db" }),
+  );
+});
+
+describe("starkeep cloud cost report", () => {
+  it("says whether the report is on and changes nothing (CLOUD-SETUP-201)", async () => {
+    const on = await run(["cloud", "cost", "report"]);
+    expect(on.code).toBe(0);
+    expect(on.out).toContain("The cost report is on.");
+    state.check = { on: false, allowed: true, bootstrapPredates: false };
+    const off = await run(["cloud", "cost", "report"]);
+    expect(off.out).toContain("The cost report is off.");
+    expect(state.runs).toEqual([]);
+  });
+
+  it("turns the report on with an update that names the request (CLOUD-SETUP-202)", async () => {
+    state.check = { on: false, allowed: true, bootstrapPredates: false };
+    const { code, out } = await run(["cloud", "cost", "report", "on"]);
+    expect(code).toBe(0);
+    expect(state.runs).toEqual([
+      {
+        name: "install-cloud-data-server",
+        command: "starkeep cloud cost report on",
+        input: { costReport: "on" },
+      },
+    ]);
+    expect(out).toContain("The cost report is on.");
+  });
+
+  it("turns the report off with an update that names the request (CLOUD-SETUP-204)", async () => {
+    const { code, out } = await run(["cloud", "cost", "report", "off"]);
+    expect(code).toBe(0);
+    expect(state.runs.map((r) => r.input)).toEqual([{ costReport: "off" }]);
+    expect(out).toContain("The cost report is off.");
+  });
+
+  it("says the report is already on, or already off, runs no update and exits 0", async () => {
+    const on = await run(["cloud", "cost", "report", "on"]);
+    expect(on.code).toBe(0);
+    expect(on.out).toContain("The cost report is already on.");
+    state.check = { on: false, allowed: false, bootstrapPredates: false };
+    const off = await run(["cloud", "cost", "report", "off"]);
+    expect(off.code).toBe(0);
+    expect(off.out).toContain("The cost report is already off.");
+    expect(state.runs).toEqual([]);
+  });
+
+  it("refuses to turn the report on in an account that does not allow it, runs no update and exits 1 (CLOUD-SETUP-203)", async () => {
+    state.check = { on: false, allowed: false, bootstrapPredates: false };
+    const { code, err } = await run(["cloud", "cost", "report", "on"]);
+    expect(code).toBe(1);
+    expect(err).toContain("This AWS account does not allow cost reports.");
+    expect(state.runs).toEqual([]);
+  });
+
+  it("names the bootstrap update on a bootstrap that predates the read, and exits 1", async () => {
+    state.check = { on: true, allowed: null, bootstrapPredates: true };
+    const { code, err } = await run(["cloud", "cost", "report", "off"]);
+    expect(code).toBe(1);
+    expect(err).toContain("This deployment's bootstrap predates");
+    expect(err).toContain("`starkeep update --platform --bootstrap`");
+    expect(state.runs).toEqual([]);
+  });
+
+  it("ends with the refusal when the update's report creation fails, and exits 1 (CLOUD-SETUP-205)", async () => {
+    state.check = { on: false, allowed: true, bootstrapPredates: false };
+    state.runError = new CliError(
+      "This AWS account does not allow cost reports.",
+      1,
+      "COST_REPORT_DENIED",
+    );
+    const { code, err, out } = await run(["cloud", "cost", "report", "on"]);
+    expect(code).toBe(1);
+    expect(err).toContain("This AWS account does not allow cost reports.");
+    expect(out).not.toContain("The cost report is on.");
+  });
+
+  it("says the update also deploys this checkout when the cloud runs other code", async () => {
+    state.platform = {
+      kind: "behind",
+      record: { commit: "abcdef12", dirty: false, branch: "main" },
+      cloudLacks: [{ commit: "c", subject: "s" }],
+    };
+    const { out } = await run(["cloud", "cost", "report", "off"]);
+    expect(out).toContain("The update also deploys this checkout's cloud data server");
+    expect(state.runs).toHaveLength(1);
+  });
+
+  it("refuses a value other than on or off as a usage error", async () => {
+    const { code } = await run(["cloud", "cost", "report", "maybe"]);
+    expect(code).toBe(2);
+    expect(state.runs).toEqual([]);
+  });
+
+  it("gives a script the state and whether it changed", async () => {
+    state.check = { on: false, allowed: true, bootstrapPredates: false };
+    const shown = await run(["cloud", "cost", "report", "--json"]);
+    expect(shown.result).toMatchObject({
+      type: "result",
+      ok: true,
+      data: { costReport: "off", changed: false },
+    });
+    const turned = await run(["cloud", "cost", "report", "on", "--json"]);
+    expect(turned.result).toMatchObject({ ok: true, data: { costReport: "on", changed: true } });
+  });
+});
