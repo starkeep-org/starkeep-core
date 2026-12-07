@@ -74,12 +74,54 @@ function sdkCredentials(creds: CostReportCredentials) {
   };
 }
 
+/**
+ * Each Cost Explorer and cost report request gives up after 20 seconds, so a
+ * request that hangs cannot hold the `cost-explorer` lock, inside whose
+ * 30-second wait other callers fail, or a page of admin-web.
+ */
+export const COST_REQUEST_TIMEOUT_MS = 20_000;
+
+/** The error of a cost request that timed out. */
+export const COST_REQUEST_TIMEOUT_MESSAGE = "AWS did not answer in time.";
+
+/** Overrides for tests: a local endpoint, and a shorter timeout. */
+export interface CostClientOptions {
+  endpoint?: string;
+  requestTimeoutMs?: number;
+}
+
+/**
+ * The request handler and endpoint every cost request's client takes, beside
+ * its own region and credentials. The handler throws at the timeout; without
+ * `throwOnRequestTimeout` it would only log a warning.
+ */
+export function costRequestConfig(options: CostClientOptions = {}) {
+  return {
+    requestHandler: {
+      requestTimeout: options.requestTimeoutMs ?? COST_REQUEST_TIMEOUT_MS,
+      throwOnRequestTimeout: true,
+    },
+    ...(options.endpoint ? { endpoint: options.endpoint } : {}),
+  };
+}
+
+/** Whether a cost request failed at its timeout. */
+export function isCostRequestTimeout(err: unknown): boolean {
+  const e = err as { name?: string; code?: string } | null;
+  return e?.name === "TimeoutError" || e?.code === "ETIMEDOUT";
+}
+
 /** Whether the deployment's billing bucket exists; a refusal other than not-found throws. */
 export async function billingBucketExists(
   creds: CostReportCredentials,
   target: CostReportTarget,
+  options: CostClientOptions = {},
 ): Promise<boolean> {
-  const s3 = new S3Client({ region: target.region, credentials: sdkCredentials(creds) });
+  const s3 = new S3Client({
+    region: target.region,
+    credentials: sdkCredentials(creds),
+    ...costRequestConfig(options),
+  });
   try {
     await s3.send(new HeadBucketCommand({ Bucket: billingBucketName(target) }));
     return true;
@@ -101,10 +143,25 @@ export async function billingBucketExists(
 export async function checkCostReport(
   creds: CostReportCredentials,
   target: CostReportTarget,
+  options: CostClientOptions = {},
+): Promise<CostReportCheck> {
+  try {
+    return await describeCostReport(creds, target, options);
+  } catch (err) {
+    if (isCostRequestTimeout(err)) throw new Error(COST_REQUEST_TIMEOUT_MESSAGE);
+    throw err;
+  }
+}
+
+async function describeCostReport(
+  creds: CostReportCredentials,
+  target: CostReportTarget,
+  options: CostClientOptions,
 ): Promise<CostReportCheck> {
   const cur = new CostAndUsageReportServiceClient({
     region: "us-east-1",
     credentials: sdkCredentials(creds),
+    ...costRequestConfig(options),
   });
   const name = costReportName(target.stackPrefix);
   try {
@@ -123,7 +180,7 @@ export async function checkCostReport(
     const message = err instanceof Error ? err.message : "";
     if (/identity-based policy/i.test(message)) {
       return {
-        on: await billingBucketExists(creds, target),
+        on: await billingBucketExists(creds, target, options),
         allowed: null,
         bootstrapPredates: true,
       };
@@ -162,7 +219,11 @@ export async function billingBucketHasObjects(
   creds: CostReportCredentials,
   target: CostReportTarget,
 ): Promise<boolean> {
-  const s3 = new S3Client({ region: target.region, credentials: sdkCredentials(creds) });
+  const s3 = new S3Client({
+    region: target.region,
+    credentials: sdkCredentials(creds),
+    ...costRequestConfig(),
+  });
   try {
     const answer = await s3.send(
       new ListObjectsV2Command({ Bucket: billingBucketName(target), MaxKeys: 1 }),

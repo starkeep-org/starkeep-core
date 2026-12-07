@@ -7,7 +7,13 @@
  * the current month and the 13 before it.
  */
 import { CostExplorerClient, GetCostAndUsageCommand } from "@aws-sdk/client-cost-explorer";
-import { BOOTSTRAP_PREDATES_COST_READ } from "@starkeep/admin-installer/cost-report";
+import {
+  BOOTSTRAP_PREDATES_COST_READ,
+  COST_REQUEST_TIMEOUT_MESSAGE,
+  costRequestConfig,
+  isCostRequestTimeout,
+  type CostClientOptions,
+} from "@starkeep/admin-installer/cost-report";
 import type { STSCredentials } from "./credentials";
 
 /** What a surface tells the operator about a failed request. */
@@ -53,13 +59,16 @@ function classify(err: unknown): CostExplorerError {
   if (/no identity-based policy allows/i.test(message)) {
     return new CostExplorerError("bootstrap", BOOTSTRAP_PREDATES_COST_READ);
   }
+  if (isCostRequestTimeout(err)) {
+    return new CostExplorerError("other", COST_REQUEST_TIMEOUT_MESSAGE);
+  }
   if (/not enabled for cost explorer/i.test(message)) {
     return new CostExplorerError("not-enabled", OPEN_COST_EXPLORER);
   }
   return new CostExplorerError("other", message || name || "Cost Explorer failed.");
 }
 
-export interface CostExplorerOptions {
+export interface CostExplorerOptions extends CostClientOptions {
   now?: Date;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -80,7 +89,8 @@ export async function fetchCostExplorerCosts(
   if (!inCostExplorerRange(month, now)) return null;
 
   // Cost Explorer answers in us-east-1 only. The SDK's own retries stay off,
-  // so every paid request is one this module chose to make.
+  // so every paid request is one this module chose to make. Each request
+  // gives up after 20 seconds, which frees the `cost-explorer` lock.
   const client = new CostExplorerClient({
     region: "us-east-1",
     maxAttempts: 1,
@@ -89,6 +99,7 @@ export async function fetchCostExplorerCosts(
       secretAccessKey: creds.secretAccessKey,
       sessionToken: creds.sessionToken,
     },
+    ...costRequestConfig(options),
   });
   const input = {
     TimePeriod: {
