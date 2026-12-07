@@ -5,12 +5,12 @@
 - Ticket: STA-148
 - Size: normal
 - Order: 2
-- Step: 2 Scenarios done
-- Next: 3 Plan
+- Step: 3 Plan done
+- Next: 4 Implementation
 - Blocked by: —
 - PR: —
-- IDs: CLOUD-RUN-090…099, CLOUD-SETUP-200…204, F30…39
-- Updated: 2026-12-07 14:12
+- IDs: CLOUD-RUN-090…099, CLOUD-SETUP-200…204, CLOUD-SETUP-205…209, F30…39
+- Updated: 2026-12-07 14:22
 
 ## Request
 
@@ -34,3 +34,11 @@ Look into STA-148. I didn't want to use cost explorer before because it's too ex
 - Scenarios changed: CLOUD-RUN-005 to 012 and 075 to 077 (each names its source), CLOUD-SETUP-200 and 201, and note lines on CLOUD-SETUP-065 and 119. Added: CLOUD-RUN-090 to 096 and CLOUD-SETUP-202 to 204.
 - F32 stays open (Merge-safe), so CLOUD-RUN-008 is `# Intent: unclear F32`; check scenarios without `--questions` until F32 moves into `scenarios/questions.md` or is answered.
 - Requirements 5 and 9 need two more CLOUD-SETUP IDs for their scenarios.
+
+## Step 3 notes
+
+- Plan: `pipeline/sta-148/plan.md`, with 10 steps in slice 1, 8 in slice 2 and 2 in slice 3; slice 4 is the STA-149 live check.
+- The coordinator reserved CLOUD-SETUP-205…209. Step 3 used CLOUD-SETUP-205 (requirement 5) and CLOUD-SETUP-206 (requirement 9).
+- Probes on 2026-12-07: report definitions in `us-east-1`, IAM simulations of the admin-app, Manager and cloud-data-server roles, and one Cost Explorer request 13 months back ($0.01).
+- Owner questions: F33 (Provisional), the approval of the upgrade path. Decisions: 8 step 3 entries in `pipeline/sta-148/decisions.md`; one changes requirement 8's wording.
+- CLOUD-RUN-007 and CLOUD-RUN-009 stay without tests under the open repository questions Q9 and Q10; plan section "Open items for the coordinator".
