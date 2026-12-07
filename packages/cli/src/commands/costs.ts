@@ -1,15 +1,11 @@
 /**
- * `starkeep cloud cost`: the month's cost by service from the deployment's
- * cost and usage report, as admin-web's Costs section shows it.
- *
- * The report bills the whole AWS account, not only the deployment, and AWS
- * delivers it about once a day.
+ * `starkeep cloud cost`: the month's cost by service, as admin-web's Costs
+ * section shows it. With the deployment's cost report on, the command reads
+ * the report, which AWS delivers about once a day. With the report off, it
+ * asks Cost Explorer through the six-hour cache it shares with admin-web.
+ * Both sources bill the whole AWS account, not only the deployment.
  */
-import {
-  fetchMtdCostsByService,
-  projectFullMonth,
-  type ServiceCost,
-} from "@starkeep/operator/costs";
+import { readCosts, type ServiceCost } from "@starkeep/operator/costs";
 import { readConfig } from "@starkeep/operator/config";
 import { adminCredentialsOrSignIn } from "../cloud";
 import { stringFlag, type Command } from "../command";
@@ -26,6 +22,17 @@ export function monthOf(text: string): Date {
 }
 
 const dollars = (n: number) => `$${n.toFixed(2)}`;
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** A Cost Explorer answer's time: "14:05", with the date when it is from another day. */
+export function asOfLabel(asOf: string, now: Date = new Date()): string {
+  const at = new Date(asOf);
+  const time = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  const sameDay = at.toDateString() === now.toDateString();
+  return sameDay
+    ? time
+    : `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${time}`;
+}
 
 /** The table's lines: each service from the largest cost down, then the total. */
 export function costLines(costs: ServiceCost[], projection: ServiceCost[] | null): string[] {
@@ -46,7 +53,7 @@ export function costLines(costs: ServiceCost[], projection: ServiceCost[] | null
 
 export const cloudCostCommand: Command = {
   name: "cloud cost",
-  summary: "Show the month's cost by service from the AWS cost report",
+  summary: "Show the month's cost by service",
   usage: "[--month YYYY-MM]",
   lane: "admin",
   flags: {
@@ -56,9 +63,10 @@ export const cloudCostCommand: Command = {
     },
   },
   details:
-    "Reads the cost and usage report the deploy set up. The report bills the whole AWS\n" +
-    "account, so it includes services outside Starkeep. AWS delivers it about once a day.\n" +
-    "This month's costs come with a month-end projection.",
+    "Reads the cost report while the deployment's report is on, and Cost Explorer while it\n" +
+    "is off. Each Cost Explorer request costs $0.01, so this computer shares each answer with\n" +
+    "Admin for six hours. Both sources bill the whole AWS account, so the table includes\n" +
+    "services outside Starkeep. This month's costs come with a month-end projection.",
   async run(io, args) {
     const monthFlag = stringFlag(args, "month");
     const now = new Date();
@@ -70,31 +78,49 @@ export const cloudCostCommand: Command = {
       throw new CliError("This computer has no cloud. Run `starkeep setup --cloud` first.");
     }
     const admin = await adminCredentialsOrSignIn(io);
-    let costs: ServiceCost[] | null;
-    try {
-      costs = await fetchMtdCostsByService(admin.stsCredentials, stackPrefix, admin.region, month);
-    } catch (err) {
-      const code =
-        (err as { Code?: string; name?: string }).Code ?? (err as { name?: string }).name;
-      if (code !== "NoSuchBucket") throw err;
-      costs = null;
-    }
-    const projection = costs && current ? projectFullMonth(costs, now) : null;
+    const answer = await readCosts({
+      creds: admin.stsCredentials,
+      stackPrefix,
+      region: admin.region,
+      month,
+      ask: true,
+    });
+    if (answer.kind === "error") throw new CliError(answer.message);
+    const rows = answer.kind === "rows" ? answer : null;
+    const asOf = "asOf" in answer ? answer.asOf : undefined;
     if (io.json) {
-      io.event({ type: "result", ok: true, data: { costs, projection } });
+      io.event({
+        type: "result",
+        ok: true,
+        data: {
+          source: answer.source,
+          ...(asOf ? { asOf } : {}),
+          costs: rows?.costs ?? null,
+          projection: rows?.projection ?? null,
+        },
+      });
       return;
     }
     io.print("Includes both Starkeep and non-Starkeep service costs.");
     io.print();
-    if (costs === null) {
+    const monthName = monthFlag ?? `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+    if (answer.kind === "not-arrived") {
       // Only this month's report is still on its way; a past month's never comes.
       io.print(
         current
           ? "Cost report configured — data arrives within 24 hours."
-          : `No cost report covers ${monthFlag}.`,
+          : `No cost report covers ${monthName}.`,
       );
       return;
     }
-    for (const text of costLines(costs, projection)) io.print(text);
+    if (answer.kind !== "rows") {
+      io.print(current ? "No cost data yet." : `No cost data for ${monthName}.`);
+      return;
+    }
+    for (const text of costLines(answer.costs, answer.projection)) io.print(text);
+    if (answer.asOf) {
+      io.print();
+      io.print(`As of ${asOfLabel(answer.asOf, now)}`);
+    }
   },
 };

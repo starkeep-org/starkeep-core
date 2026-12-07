@@ -223,7 +223,7 @@ Each `user` command signs in as the Starkeep admin.
 
 ### Costs
 
-`starkeep cloud cost` shows the month's cost by service from the AWS cost report that the deploy set up, with a month-end projection. `--month 2026-10` shows a past month. The report covers the whole AWS account, including services outside Starkeep, and AWS updates the report about once a day.
+`starkeep cloud cost` shows the month's cost by service, with a month-end projection. `--month 2026-10` shows a past month. With the deployment's cost report on, the command reads the report, which AWS updates about once a day. With the report off, the command asks Cost Explorer, and AWS charges $0.01 for each request. This computer shares each answer with Admin for six hours, and the table shows the answer's time under "As of". Cost Explorer holds this month and the 13 months before it. An older bootstrap lacks the Cost Explorer read. The command then says "This deployment's bootstrap predates the Cost Explorer read.", and `starkeep update --platform --bootstrap`, run with the AWS account owner's credentials, adds the read. Both sources cover the whole AWS account, including services outside Starkeep.
 
 ### Local data
 
