@@ -5,6 +5,7 @@ This profile holds starkeep-core's values for the `test-changes` skill.
 ## Tiers
 
 - Tier 1: `pnpm format:check`, `pnpm check:icons`, `pnpm turbo run lint typecheck` and `pnpm test`. Runs on every change, needs no approval, and leaves nothing to tear down. CI runs it on every PR.
+- Exchange-round model: `./check-all.sh` in `specs/exchange-round`, with `tla2tools.jar`. Runs on changes to the exchange-round protocol or its TLA+ specification, and needs no approval. CI runs it on every PR.
 - Integration: `pnpm test:integration`. Runs on every change to a package with integration tests, and needs no approval. CI runs it on every PR.
 - Tier 2: `pnpm test:e2e`, the local end-to-end suite with Probe. Runs on every change to platform or app-client code, and needs no approval. CI runs it on every PR.
 - Tier 3 standard: `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_TEARDOWN=none pnpm test:aws`, with `STARKEEP_AWS_E2E_REGION` from `.env.local`. Runs on every change to cloud code, and needs no approval. The stack stays up after a green run and after a red run, so the next run starts warm.
@@ -29,7 +30,7 @@ This profile holds starkeep-core's values for the `test-changes` skill.
 ## Other values
 
 - `<expected-failure marker>`: `it.fails`, over the correct assertion, with the defect's ticket in a comment.
-- `<transient errors>`: 429 and 503, mostly from the account's Lambda concurrency cap of 10.
+- `<transient errors>`: 429 and 503, mostly from the account's Lambda concurrency cap of 10. A review checks that every new server-side platform call and page polling loop survives a throttle.
 
 ## Development environments
 
