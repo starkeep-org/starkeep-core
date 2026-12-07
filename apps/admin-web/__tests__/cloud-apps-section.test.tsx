@@ -910,6 +910,42 @@ describe("an app's own address (STA-95)", () => {
     });
   });
 
+  // The move deploys nothing, so the manifest the cloud runs is the one the
+  // app keeps on the shared address, whatever its folder holds.
+  it.each([
+    ["asks when the cloud runs the offline flag that the folder drops", true, false, true],
+    ["moves at once when only the folder adds the offline flag", false, true, false],
+  ])("%s (APP-LIFE-312)", async (_name, deployedOffline, folderOffline, asks) => {
+    cloudConfig.extra = ON_DOMAIN;
+    const withFlag = (on: boolean) => ({
+      ...PHOTOS.manifest,
+      infraRequirements: {
+        compute: { enabled: true },
+        ...(on ? { offline: { replica: true } } : {}),
+      },
+    });
+    await renderWith(
+      [
+        {
+          appId: "photos",
+          webApp: true,
+          mobileApp: false,
+          ownAddress: "photos.cloud.example.com",
+          manifest: withFlag(deployedOffline),
+        },
+      ],
+      [{ ...PHOTOS, manifest: withFlag(folderOffline) } as LocalAppEntry],
+    );
+    await chooseFromMenu("Photos", "Use shared address");
+    if (asks) {
+      expect(await screen.findByRole("heading", { name: "Move Photos?" })).toBeTruthy();
+      expect(installs).toHaveLength(0);
+    } else {
+      await vi.waitFor(() => expect(installs).toHaveLength(1));
+      expect(screen.queryByRole("heading", { name: "Move Photos?" })).toBeNull();
+    }
+  });
+
   it("opens an app on its own address, and moves it back to the shared address (APP-LIFE-292)", async () => {
     cloudConfig.extra = ON_DOMAIN;
     await renderWith([

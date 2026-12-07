@@ -3025,8 +3025,14 @@ Scenario: [APP-LIFE-312] A cloud operator who moves an offline-ready app to the 
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > says other apps can read the copies, and moves nothing on a no"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > moves the app on a yes"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > needs --yes without a terminal, and moves with it"
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > asks when the update adds the offline flag in the same command"
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > asks nothing when the person declines the update that adds the flag"
+  # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > asks when the cloud runs the offline flag that the folder drops (APP-LIFE-312)"
+  # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > moves at once when only the folder adds the offline flag (APP-LIFE-312)"
   # Result: not run yet
-  Given "dice" asks for an offline copy and has its own address
+  # Note: A dashboard move deploys nothing, so the app keeps the manifest the cloud runs. A command that updates the app and moves it keeps the manifest the update deploys.
+  Given "dice" has its own address
+  And "dice" asks for an offline copy once the move is done
   When the cloud operator chooses "Use shared address" for "dice" in the dashboard, or runs "starkeep update dice --cloud --shared-address"
   Then the dashboard or the command says "Other apps on the shared address can read members' offline copies." and asks before the move
   And "dice" moves only after the cloud operator agrees, or "--yes" was given
