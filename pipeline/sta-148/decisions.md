@@ -239,3 +239,11 @@
 - Choice: the route answers the refusals from `costReportRefusal` (`packages/admin-installer/src/cost-report.ts`), so the browser holds no copy of the sentences and the operation and the switch cannot disagree. A refusal shows as one line under the section's heading, the switch returns, and no dialog opens (CLOUD-SETUP-203). An install that ends with `COST_REPORT_DENIED` or `REFUSED` shows its sentence in the same place (CLOUD-SETUP-205). A switch whose state was out of date reloads the section with no dialog. The switch shows no reattach after a page reload, unlike the custom domain section: the run continues on the server, and the next load shows its result.
 - Cost to reverse: low; one route and one component.
 - Tags: admin-web, copy
+
+### STA-148 · step 5 · 2026-12-07 16:50
+
+- Question: What does `report off` do with a report definition `<prefix>-billing` that exists in AWS but not in the stack's Pulumi state, such as one an earlier deployment with the same prefix left (review 1, problem 6; coordinator's ruling: accept, no code)?
+- Alternatives: accept the gap and say so in the scenario; make `report off` detect a definition outside the state and say so instead of running an update that deletes nothing; let the update delete any definition with the deployment's name.
+- Choice: accept it with no code. The readers keep reading the report, and `report off` runs an update that changes nothing. A note on CLOUD-SETUP-204, the scenario that covers `report off`, states the limit and names the AWS console as the remedy. The case needs a leftover from another deployment with the same prefix, and deleting a definition the stack does not own would act on a resource another deployment may still use.
+- Cost to reverse: low; a check in `starkeep cloud cost report` and in the switch's route if the case shows up in practice.
+- Tags: review, scenarios
