@@ -1641,7 +1641,7 @@ Scenario Outline: [CLOUD-SETUP-202] A cloud operator turns the cost report on, a
   # Intent: confirmed
   # Result: no test yet
   # Note: The report costs nothing to read. AWS delivers it about once a day, so CLOUD-RUN-012 shows until the first delivery.
-  # Note: Turning the report on again after CLOUD-SETUP-204 uses the bucket that turning it off kept, with its earlier files.
+  # Note: Turning the report on again after CLOUD-SETUP-204 is CLOUD-SETUP-206.
   Given the cloud's cost report is off
   And the cloud runs in an AWS account that allows cost reports
   When the cloud operator <turns the report on>
@@ -1692,6 +1692,41 @@ Scenario Outline: [CLOUD-SETUP-204] A cloud operator turns the cost report off, 
     | turns the report off                                                                      |
     | runs "starkeep cloud cost report off"                                                     |
     | turns the "Cost report" switch off in the dashboard's Costs section and clicks "Turn off" |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-205] A cloud operator whose AWS account refuses only the creation of a cost report is told so, and the cloud keeps serving
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Such an account passes the check of CLOUD-SETUP-203 but refuses the report itself, for example under an organization policy that denies only the creation.
+  Given the cloud's cost report is off
+  And the cloud runs in an AWS account that allows reading cost reports but refuses creating one
+  When the cloud operator <turns the report on>
+  Then <the surface> says "This AWS account does not allow cost reports."
+  And "starkeep cloud cost report" says the cost report is off
+  And the cloud keeps its address, its data, and its accounts
+  When the cloud operator next runs "starkeep update --platform"
+  Then the update finishes, and the AWS console shows no billing bucket for the deployment
+
+  Examples:
+    | turns the report on                                                                     | the surface |
+    | runs "starkeep cloud cost report on"                                                    | the output  |
+    | turns the "Cost report" switch on in the dashboard's Costs section and clicks "Turn on" | the section |
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-206] A cloud operator turns the cost report on again, and the report writes into the bucket that turning it off kept
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Turning the report off is CLOUD-SETUP-204.
+  Given the cloud operator turned the cost report off, and the billing bucket kept the report files already written
+  When the cloud operator runs "starkeep cloud cost report on"
+  Then the update finishes, and the cloud keeps its address, its data, and its accounts
+  And "starkeep cloud cost report" says the cost report is on
+  And the billing bucket still holds the report files written before the report went off
+  And the AWS console shows one billing bucket for the deployment
 ```
 
 ## Permission limits

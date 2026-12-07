@@ -29,6 +29,17 @@ Scenario: [CLOUD-RUN-008] A cloud operator sees another service's cost from Cost
 
 Answer:
 
+### F33. Do you approve the upgrade path for existing deployments? — STA-148, Provisional
+
+The merge-and-release profile asks the owner to approve the upgrade path of a change that existing deployments must pick up. Every existing deployment holds the cost report, and the plan keeps it on at the first update, so the Costs section and `starkeep cloud cost` behave as today. Only an operator who wants the report off, or wants to read Cost Explorer, needs the bootstrap update that adds the admin-app role's `ce:GetCostAndUsage` and `cur:DescribeReportDefinitions` grants. Details: ~/projects/starkeep/starkeep-core-sta-148/pipeline/sta-148/plan.md, section "Upgrade path for existing deployments".
+
+- Option 1: No required step. `starkeep update --platform` (or Redeploy) keeps the report. Turning the report off refuses with a message that names `starkeep update --platform --bootstrap` until the operator runs it with the AWS account owner's credentials. The coordinator flags the optional bootstrap update to you in chat at merge.
+- Option 2: Ask every operator to run the bootstrap update at once. Nothing breaks without it, so the step costs every operator a run with the account owner's credentials for a feature most will not use.
+- Recommendation: Option 1, because no operator loses anything by waiting, and the switch itself names the step when it becomes necessary.
+- Scope: Provisional. Work proceeds on option 1, and slices 1 and 2 do not merge until you approve. A different answer changes only the operator notice at merge.
+
+Answer:
+
 ## Answered
 
 ### F30. Where should the cost view's numbers come from, now that project accounts deny the legacy report? — STA-148, Blocking (answered)

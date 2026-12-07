@@ -95,3 +95,67 @@
 - Choice: never, because the owner chose the report for being free, and an operator with the report on then never pays for the cost view. The report-path messages stay as today: "Cost report configured — data arrives within 24 hours." and "No cost report covers <month>." The decision of 13:52 on empty-state copy applies only to the Cost Explorer path.
 - Cost to reverse: low; one condition per surface.
 - Tags: cost, ui
+
+### STA-148 · step 3 · 2026-12-07 14:22
+
+- Question: Does turning the report off drop the billing bucket from the deploy's state (requirement 8)?
+- Alternatives: drop the bucket and its policy from Pulumi state before the update, then import the bucket when the report turns on again; keep declaring the bucket and its policy unchanged while the bucket holds objects, and drop only the report definition.
+- Choice: keep declaring them, because the operator sees the same result (no report; the bucket, its policy and the files stay), while the other path needs hand edits of the state, an import whose inputs must match exactly, an exception in the orphan cleaner and new uninstall code. Requirement 8's wording changed to match. Plan section "What the deploy keeps when the report goes off".
+- Cost to reverse: medium; the state edit and the import would replace one condition in the program.
+- Tags: cloud, data, deviation
+
+### STA-148 · step 3 · 2026-12-07 14:22
+
+- Question: Which principal runs the account check, and where do the readers learn whether the report is on (requirements 4, 6, 11, 23)?
+- Alternatives: a new admin-app grant of `cur:DescribeReportDefinitions`; the cloud-data-server role under its temp policy, only inside an install; an SSM parameter under `platform/`; a field in `config.json`.
+- Choice: the admin-app grant, and the report definition's existence as the readers' truth, with the deploy's Pulumi state as the installs' truth, because the check then runs before any change on every surface, and nothing new lives outside Pulumi state. Plan sections "Where the switch's state lives" and "Which principal checks whether the account allows the report".
+- Cost to reverse: low; one check function and one policy statement.
+- Tags: cloud, permissions
+
+### STA-148 · step 3 · 2026-12-07 14:22
+
+- Question: Does turning the report off need the bootstrap's Cost Explorer read first?
+- Alternatives: refuse `on` and `off` with the bootstrap hint while the admin-app role lacks the new grants; allow `off` and let the Costs section show the hint afterwards.
+- Choice: refuse, because an operator who turned the report off on an old bootstrap would have no cost view at all, and the readers could not tell the report's state.
+- Cost to reverse: low; one condition in the operation.
+- Tags: cloud, cli
+
+### STA-148 · step 3 · 2026-12-07 14:22
+
+- Question: What happens when a second caller needs a Cost Explorer answer while another process holds the request lock?
+- Alternatives: wait up to 30 seconds for the holder's answer, then report "Could not load cost data."; wait, then ask anyway.
+- Choice: wait, then report the error, because asking anyway breaks the one-request bound whenever a holder hangs, and a crashed holder's lock is already taken over by the stale-pid rule of `locks.ts`.
+- Cost to reverse: low; one branch.
+- Tags: cost, threshold
+
+### STA-148 · step 3 · 2026-12-07 14:22
+
+- Question: Which months does `starkeep cloud cost --month` ask Cost Explorer about, and what counts as "no data"?
+- Alternatives: ask for any month and map AWS's error; answer a future month, or a month more than 13 months back, without a request.
+- Choice: answer those months without a request, because each request costs $0.01 and probe 5 confirmed that 13 months back answers. An answer with no row left after labelling counts as no data.
+- Cost to reverse: low; one bound.
+- Tags: cost, cli
+
+### STA-148 · step 3 · 2026-12-07 14:22
+
+- Question: From which day does a cached Cost Explorer answer project the month?
+- Alternatives: the day of the request; the day the cache is read.
+- Choice: the day of the request, because the table's numbers describe that moment, and "As of" names it.
+- Cost to reverse: low; one argument.
+- Tags: data, cost
+
+### STA-148 · step 3 · 2026-12-07 14:22
+
+- Question: Which URL does the "AWS console" link open, and how does "As of" show the time?
+- Alternatives: `https://console.aws.amazon.com/cost-management/home#/cost-explorer`, or the older `https://console.aws.amazon.com/cost-reports/home`; "As of 14:05", or a full date and time.
+- Choice: the cost-management URL, which the console's current navigation uses, and "As of 14:05", with the date added only when the answer is from another day. STA-149 item 4 confirms the link in a project account.
+- Cost to reverse: low; strings only.
+- Tags: ui, copy
+
+### STA-148 · step 3 · 2026-12-07 14:22
+
+- Question: How does `starkeep cloud cost report` word its state and a request that changes nothing?
+- Alternatives: "The cost report is on." and "The cost report is already on." with exit status 0; a `COST REPORT: on` line as `starkeep cloud status` prints.
+- Choice: the sentences, because the command answers one question, and a request that changes nothing is no failure (exit 0, by the partial-work rule).
+- Cost to reverse: low; strings only.
+- Tags: cli, copy
