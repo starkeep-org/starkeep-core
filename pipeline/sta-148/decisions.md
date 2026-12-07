@@ -247,3 +247,11 @@
 - Choice: accept it with no code. The readers keep reading the report, and `report off` runs an update that changes nothing. A note on CLOUD-SETUP-204, the scenario that covers `report off`, states the limit and names the AWS console as the remedy. The case needs a leftover from another deployment with the same prefix, and deleting a definition the stack does not own would act on a resource another deployment may still use.
 - Cost to reverse: low; a check in `starkeep cloud cost report` and in the switch's route if the case shows up in practice.
 - Tags: review, scenarios
+
+### STA-148 · step 5 · 2026-12-07 16:53
+
+- Question: Who is the least-authenticated caller of the capabilities that admin-web reaches, in the plan's section "Reachability pass" (review 1, problem 7; coordinator's ruling)?
+- Alternatives: "any process of the operator's OS user", as the plan said; any local process of any OS user, as for every admin-web route.
+- Choice: any local process of any OS user, because admin-web authenticates no request and its same-origin check identifies no local process; a device that `STARKEEP_ADMIN_DEV_ORIGINS` lists reaches it too. The table and the bullets now say so for Cost Explorer, the report definitions, the switch's report creation and deletion through the install route, and the billing bucket read. The new capabilities still make no caller weaker than every other admin-web route.
+- Cost to reverse: low; plan text only.
+- Tags: review, reachability
