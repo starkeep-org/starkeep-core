@@ -32,14 +32,24 @@
  * again every fifteen minutes, before a round; a narrower answer refuses later
  * writes and leaves the ones already queued.
  *
+ * ## Opening with no network
+ *
+ * Each time the session probe names a member, the client remembers that
+ * member for the app in this browser. When the probe cannot reach the network,
+ * as on a page the shell worker loaded offline, the client opens the
+ * remembered member's copy with the access the replica kept (SYNC-064,
+ * ACCESS-252). Only that member's sign-out forgets the member. The copy stays
+ * readable until then (owner decision 3, 2026-12-01).
+ *
  * ## Fallback
  *
  * A browser that refuses the file system, as some private windows do, leaves
- * the client `storage-unavailable`, and a member who is not signed in leaves
- * it `online-only`. Either way every call goes to the data proxy.
+ * the client `storage-unavailable`. A member who is not signed in, or a probe
+ * with no network in a browser that remembers no member, leaves it
+ * `online-only`. Either way every call goes to the data proxy.
  */
 import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
-import { wipeCount } from "./store.js";
+import { rememberMember, rememberedMember, wipeCount, type SyncUpstream } from "./store.js";
 import type { OfflineAnswer, OfflineRequest } from "./handler.js";
 import type { SyncOutcome, WorkerCommand, WorkerEvent } from "./worker.js";
 
@@ -224,13 +234,29 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   };
 
   const probe = await probeSession(options.basePath, fetchImpl);
-  if (probe.kind !== "member" || typeof navigator === "undefined" || !navigator.locks) {
+  if (probe.kind === "signed-out" || typeof navigator === "undefined" || !navigator.locks) {
     return onlineOnly;
   }
-  const session = probe;
-  const { userId } = session;
-  /** The probe's latest answer, which a new worker opens with. */
-  let access = session.access;
+  let userId: string;
+  /** The probe's latest answer, which a new worker opens with; none opens with the replica's. */
+  let access: unknown;
+  let upstream: SyncUpstream;
+  if (probe.kind === "member") {
+    ({ userId, access } = probe);
+    upstream = { origin: location.origin, sessionBase: `${options.basePath}/api/session` };
+    await rememberMember(options.appId, {
+      userId,
+      declaration: options.declaration,
+      basePath: options.basePath,
+      proxyPath: options.proxyPath,
+      workerUrl: new URL(options.workerUrl, location.href).href,
+      upstream,
+    }).catch(() => {});
+  } else {
+    const remembered = await rememberedMember(options.appId).catch(() => null);
+    if (!remembered) return onlineOnly;
+    ({ userId, upstream } = remembered);
+  }
   let accessAskedAt = Date.now();
   const wipesAtOpen = await wipeCount(options.appId, userId).catch(() => 0);
 
@@ -344,11 +370,10 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     worker.postMessage({
       type: "open",
       appId: options.appId,
-      userId: userId!,
+      userId,
       declaration: options.declaration,
       access,
-      cloudOrigin: location.origin,
-      sessionBase: `${options.basePath}/api/session`,
+      upstream,
       ...(options.memory ? { memory: true } : {}),
     } satisfies WorkerCommand);
     const result = await opened;

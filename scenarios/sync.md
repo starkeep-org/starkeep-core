@@ -309,7 +309,9 @@ An offline-ready app is an app whose manifest asks for an offline copy. The app 
 @local @cloud
 Scenario: [SYNC-064] A member opens an offline-ready app with no network after one online visit
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > opens the last member's copy when the page loads with no network (SYNC-064)"
+  # Result: not run yet
+  # Coverage: partial. The test opens the copy with no network, but no test loads the app's pages with no network yet, and no test covers a page on a member's computer.
   # Note: An app may keep its copy on its own address or on the cloud's shared address. Both work offline, and users-and-access.md states what an own address adds (ACCESS-235 to ACCESS-239).
   Given a member opened an offline-ready app online once in a browser
   When the member opens the app in the same browser with no network connection
