@@ -6,11 +6,11 @@
 - Size: normal
 - Order: 2
 - Step: 1 Requirements done; 2 Scenarios partial (CLOUD-SETUP-200, 201)
-- Next: owner answers F30; then 2 Scenarios for the Costs slice, then 3 Plan
-- Blocked by: F30 (Blocking for slices 1 and 2); implementation also waits for #260 to merge
+- Next: 2 Scenarios for the answered design (F30, F31), then 3 Plan
+- Blocked by: —
 - PR: —
 - IDs: CLOUD-RUN-090…099, CLOUD-SETUP-200…204, F30…39
-- Updated: 2026-12-07 13:54
+- Updated: 2026-12-07 14:03
 
 ## Request
 

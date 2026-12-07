@@ -2,7 +2,33 @@
 
 ## Needs an answer
 
-### F30. Where should the cost view's numbers come from, now that project accounts deny the legacy report? — STA-148, Blocking
+## Proceeding on a recommendation
+
+### F32. Under which name should a service outside Starkeep appear in the cost table? — STA-148, Merge-safe
+
+CLOUD-RUN-008 says a service outside Starkeep appears under its AWS product code, such as "AmazonDynamoDB". Cost Explorer returns display names, such as "Amazon DynamoDB", "AmazonCloudWatch" or "EC2 - Other", and no product codes when grouping by service. The question applies only if F30 picks Cost Explorer. CLOUD-RUN-008 gets `# Intent: unclear F32` when F30's answer brings the Costs scenarios into step 2; this step leaves `scenarios/cloud-runtime.md` alone while F30 blocks that slice.
+
+- Option 1: Show Cost Explorer's display name. The name matches what the operator sees in the AWS console's Cost Explorer, which the Costs section links to.
+- Option 2: Translate display names back to product codes with a table in Starkeep. The table can cover only services someone has seen, so an unknown service still shows its display name.
+- Recommendation: Option 1, because the operator reads the same name in Starkeep and in the AWS console, and option 2 shows a mix of codes and names whenever AWS adds a service.
+- Scope: Merge-safe. Changing the name later changes one label table and one scenario.
+
+```gherkin
+@cloud
+Scenario: [CLOUD-RUN-008] A cloud operator sees a cost of another service under its AWS product code
+  # Intent: confirmed
+  Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
+  And the AWS account also runs a DynamoDB table outside Starkeep, which cost $0.40 this month
+  When the cloud operator opens the dashboard's Costs section
+  Then the table lists "AmazonDynamoDB" with $0.40 month-to-date
+  And the total includes the $0.40
+```
+
+Answer:
+
+## Answered
+
+### F30. Where should the cost view's numbers come from, now that project accounts deny the legacy report? — STA-148, Blocking (answered)
 
 Every deploy creates a legacy Cost and Usage Report, which `aws signup` project accounts deny, so the deploy fails there. Data Exports, AWS's suggested replacement, is denied in project accounts too (confirmed live in STA-147), so it cannot be the fix. Cost Explorer works in both account kinds and gives the same per-service, month-to-date numbers, at $0.01 per request. With a six-hour cache shared by the CLI and admin-web on one computer, realistic use costs $0.10 to $0.50 a month and at most $1.24; uncached heavy use costs about $12. The numbers and every source are in ~/projects/starkeep/starkeep-core-sta-148/pipeline/sta-148/cost-source-options.md, section "What Cost Explorer costs per deployment per month".
 
@@ -13,11 +39,9 @@ Every deploy creates a legacy Cost and Usage Report, which `aws signup` project 
 - Recommendation: Option 2, because it gives every operator the same numbers as today in both account kinds while the charge follows only deliberate looks. Option 3 reaches the same zero default spend, but hides the view behind a setting that the operator must find and understand. Option 1 charges for every dashboard load, including loads where nobody looks at costs.
 - Scope: Blocking for slices 1 and 2 of ~/projects/starkeep/starkeep-core-sta-148/pipeline/sta-148/requirements.md. Options 1 to 3 need the bootstrap grant, a new reader and a request bound; option 4 removes the reader and the table; option 5 turns slice 2 from a removal into a deploy-time skip and drops F31. Building one and switching later redoes the reader, the IAM grants, the deploy change and about 15 scenarios.
 
-Answer:
+Answer: Option 2, plus the legacy report as an opt-in (owner, 2026-12-07). Owner, verbatim (2026-12-07): "F30/F31: Option 2 for F30, but keep CUR as an optional opt-in for account types that support it, and keep it by default for deployments that already have it working. CUR's advantage is that it's free. F31 follows this answer, lmk if clarification is needed." Coordinator's reading, sent to the owner in chat for correction: with the report on, the Costs section and the CLI read the report automatically, because it is free; with the report off, they show the Cost Explorer button and the console link. A new deployment starts without the report, and the operator may turn it on only where the account allows it; in a project account the switch refuses before any deploy, so the deploy never fails. A deployment that already has a working report keeps it on by default.
 
-## Proceeding on a recommendation
-
-### F31. How should an existing deployment shed its cost report when it updates? — STA-148, Provisional
+### F31. How should an existing deployment shed its cost report when it updates? — STA-148, Provisional (answered)
 
 Every deployment made so far holds a report definition, a non-empty billing bucket and the bucket's policy, all managed by the cloud data server's deploy. If the deploy simply stops declaring them, the next `starkeep update --platform` or Redeploy tries to delete them and fails, because the bucket is not empty and the narrowed permissions refuse the deletes. The README's Get Started lets anyone deploy a cloud, so deployments outside the owner's own may exist. The question applies under F30 options 1 to 4; under option 5 it disappears.
 
@@ -45,28 +69,4 @@ Scenario: [CLOUD-SETUP-201] A cloud operator updates a cloud whose earlier deplo
   And the cloud keeps its address, its data, and its accounts
 ```
 
-Answer:
-
-### F32. Under which name should a service outside Starkeep appear in the cost table? — STA-148, Merge-safe
-
-CLOUD-RUN-008 says a service outside Starkeep appears under its AWS product code, such as "AmazonDynamoDB". Cost Explorer returns display names, such as "Amazon DynamoDB", "AmazonCloudWatch" or "EC2 - Other", and no product codes when grouping by service. The question applies only if F30 picks Cost Explorer. CLOUD-RUN-008 gets `# Intent: unclear F32` when F30's answer brings the Costs scenarios into step 2; this step leaves `scenarios/cloud-runtime.md` alone while F30 blocks that slice.
-
-- Option 1: Show Cost Explorer's display name. The name matches what the operator sees in the AWS console's Cost Explorer, which the Costs section links to.
-- Option 2: Translate display names back to product codes with a table in Starkeep. The table can cover only services someone has seen, so an unknown service still shows its display name.
-- Recommendation: Option 1, because the operator reads the same name in Starkeep and in the AWS console, and option 2 shows a mix of codes and names whenever AWS adds a service.
-- Scope: Merge-safe. Changing the name later changes one label table and one scenario.
-
-```gherkin
-@cloud
-Scenario: [CLOUD-RUN-008] A cloud operator sees a cost of another service under its AWS product code
-  # Intent: confirmed
-  Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
-  And the AWS account also runs a DynamoDB table outside Starkeep, which cost $0.40 this month
-  When the cloud operator opens the dashboard's Costs section
-  Then the table lists "AmazonDynamoDB" with $0.40 month-to-date
-  And the total includes the $0.40
-```
-
-Answer:
-
-## Answered
+Answer: Follows F30 (owner, 2026-12-07): an existing deployment keeps its report by default, so an update sheds nothing. Coordinator's reading, sent to the owner in chat for correction: when an operator turns the report off, the update removes the report definition and stops managing the bucket and its policy, and the files already written stay (option 5, applied only to turning the report off). CLOUD-SETUP-201 changes to match in step 2.
