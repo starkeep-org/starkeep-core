@@ -263,3 +263,11 @@
 - Choice: POST. The route mints the admin-app role's credentials and calls STS, the report definitions and, on an old bootstrap, `HeadBucket`. As a GET, any web page open in the operator's browser could start those calls without reading the answer. Every other route that acts as the admin in AWS (`/api/costs`, `/api/users/list`) is a POST for the same reason. The plan's section "Reachability pass" now says so.
 - Cost to reverse: low; one route method, one fetch and their tests.
 - Tags: admin-web, review, reachability
+
+### STA-148 · step 6 · 2026-12-07 17:07
+
+- Question: Which scenarios state the switch's refusal on a bootstrap that predates the report read, and its failed check (review 2, problem 3)?
+- Alternatives: leave both to the tests, as slice 2 and slice 3 did; add one scenario for each, from the reserved range CLOUD-SETUP-205…209; widen CLOUD-SETUP-203 to every refusal.
+- Choice: CLOUD-SETUP-207 for the bootstrap refusal, on both surfaces, and CLOUD-SETUP-208 for the failed check in admin-web, both `# Intent: confirmed`, because each states a behaviour the operator meets and the step 4 decisions of 15:49 and 16:44 already fixed it. CLOUD-SETUP-203 keeps its single cause, the account's refusal, so its Then steps stay true.
+- Cost to reverse: low; two scenarios.
+- Tags: scenarios, review
