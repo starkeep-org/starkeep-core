@@ -259,6 +259,19 @@ describe("installCloudAppOp", () => {
     }
   });
 
+  it("reports MANIFEST_INVALID naming the offline flag for an offline copy with no table to hold", async () => {
+    const { appDir, installs, commands, t } = setup({
+      manifest: { protocolMinVersion: "1.2.0", infraRequirements: { offline: { replica: true } } },
+    });
+    const err = await installCloudAppOp(t.ctx, { appId: "example-app", appDir }, t.emit).catch(
+      (e) => e,
+    );
+    expect(err).toEqual(withCode("MANIFEST_INVALID"));
+    expect((err as Error).message).toContain("infraRequirements.offline.replica");
+    expect(installs).toEqual([]);
+    expect(commands).toEqual([]);
+  });
+
   it("reports INVALID_INPUT for a surface the manifest does not offer, or an unknown one", async () => {
     const { appDir, t } = setup();
     await expect(

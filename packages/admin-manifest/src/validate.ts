@@ -318,6 +318,24 @@ export function validateManifest(raw: unknown): ValidationResult {
     }
   }
 
+  // --- Offline copy ----------------------------------------------------
+  //
+  // A browser's copy holds the app's syncable rows, so an app with none has
+  // nothing to keep offline. The flag arrived in protocol 1.2.0, so an app
+  // that sets it requires a platform that knows it; an older platform then
+  // refuses the app by its version rather than by an unknown key.
+  if (manifest.infraRequirements.offline?.replica) {
+    if (manifest.infraRequirements.appSpecificSyncable.tables.length === 0) {
+      errors.push("infraRequirements.offline.replica needs a table in appSpecificSyncable.");
+    }
+    if (!protocolSatisfies("1.2.0", manifest.protocolMinVersion)) {
+      errors.push(
+        `infraRequirements.offline.replica needs protocolMinVersion "1.2.0" or later (got ` +
+          `"${manifest.protocolMinVersion}"), so an older platform refuses the app by its version`,
+      );
+    }
+  }
+
   // A public site lives in the cloud's app assets bucket, behind the cloud's
   // CloudFront. A computer has no address on the internet to publish it at.
   if (manifest.infraRequirements.publicSite && !manifest.targets.includes("cloud")) {
