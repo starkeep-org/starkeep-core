@@ -12,7 +12,7 @@ const dir = mkdtempSync(join(tmpdir(), "cli-cost-report-"));
 process.env.STARKEEP_DIR = dir;
 
 const state = vi.hoisted(() => ({
-  runs: [] as { name: string; command: string; input: unknown }[],
+  runs: [] as { name: string; command: string; input: unknown; refuseRunning?: boolean }[],
   check: { on: true, allowed: true, bootstrapPredates: false } as {
     on: boolean;
     allowed: boolean | null;
@@ -31,8 +31,16 @@ vi.mock("../src/cloud", async (original) => ({
     credentials: { accessKeyId: "a", secretAccessKey: "s", sessionToken: "t" },
     region: "us-east-2",
   }),
-  runCloud: async (_io: unknown, run: { name: string; command: string; input: unknown }) => {
-    state.runs.push({ name: run.name, command: run.command, input: run.input });
+  runCloud: async (
+    _io: unknown,
+    run: { name: string; command: string; input: unknown; refuseRunning?: boolean },
+  ) => {
+    state.runs.push({
+      name: run.name,
+      command: run.command,
+      input: run.input,
+      ...(run.refuseRunning ? { refuseRunning: true } : {}),
+    });
     if (state.runError) throw state.runError;
     return {};
   },
@@ -104,6 +112,8 @@ describe("starkeep cloud cost report", () => {
         name: "install-cloud-data-server",
         command: "starkeep cloud cost report on",
         input: { costReport: "on" },
+        // The run refuses an update that starts after this command's check (CLOUD-SETUP-209).
+        refuseRunning: true,
       },
     ]);
     expect(out).toContain("The cost report is on.");
