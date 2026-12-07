@@ -14,4 +14,5 @@ export {
 } from "./client.js";
 export type { OfflineAnswer, OfflineRequest } from "./handler.js";
 export type { OfflineManifest } from "./manifest.js";
+export { registerShellWorker, type RegisterShellWorkerOptions } from "./shell.js";
 export type { SyncOutcome } from "./worker.js";
