@@ -95,6 +95,7 @@ import type {
   InventoryRow,
   RecordAvailability,
   RetrievalIntent,
+  StandInSize,
   VariantCandidate,
 } from "@starkeep/protocol-primitives";
 import {
@@ -2414,31 +2415,32 @@ async function standInSummariesForPage(
       }),
     );
   }
-  // Checked only for keys that signed: a key the caller may not read gets no
-  // URL either way, and is not "awaiting upload".
-  const missing =
-    withUrls && presence
-      ? await presence.missing(
-          sized
-            .filter((r) => urls.has(r.objectStorageKey))
-            .map((r) => ({ key: r.objectStorageKey, updatedAt: r.updatedAt })),
-        )
-      : new Set<string>();
+  // With URLs, checked only for keys that signed: a key the caller may not
+  // read gets no URL either way, and is not "awaiting upload". Without URLs
+  // (`include=presence` alone), every size of a readable original is checked,
+  // since the original's grant is what admitted its sizes to the summary.
+  const missing = presence
+    ? await presence.missing(
+        sized
+          .filter((r) => r.objectStorageKey && (!withUrls || urls.has(r.objectStorageKey)))
+          .map((r) => ({ key: r.objectStorageKey, updatedAt: r.updatedAt })),
+      )
+    : new Set<string>();
+  const urlFor = withUrls
+    ? async (size: StandInSize) => {
+        if (!size.objectStorageKey) return undefined;
+        if (missing.has(size.objectStorageKey)) return { awaitingUpload: true as const };
+        return urls.get(size.objectStorageKey);
+      }
+    : presence
+      ? async (size: StandInSize) =>
+          size.objectStorageKey && missing.has(size.objectStorageKey)
+            ? { awaitingUpload: true as const }
+            : undefined
+      : undefined;
   const out = new Map<StarkeepId, WireStandInSummary>();
   for (const [id, summary] of summaries) {
-    out.set(
-      id,
-      await renderStandInSummary(
-        summary,
-        withUrls
-          ? async (size) => {
-              if (!size.objectStorageKey) return undefined;
-              if (missing.has(size.objectStorageKey)) return { awaitingUpload: true };
-              return urls.get(size.objectStorageKey);
-            }
-          : undefined,
-      ),
-    );
+    out.set(id, await renderStandInSummary(summary, urlFor));
   }
   return out;
 }
@@ -4306,7 +4308,7 @@ async function handleEvent(
         const labelsById = plan.includeLabels
           ? await loadLabelsForPage(db, labelled, labelApps)
           : null;
-        const lazy = plan.includeStandInUrls ? presence : undefined;
+        const lazy = plan.includeStandInUrls || plan.includePresence ? presence : undefined;
         const candidatesById = variantLabel
           ? await signCandidatesForPage(
               subject,
@@ -4353,10 +4355,10 @@ async function handleEvent(
       const labelsById = plan.includeLabels
         ? await loadLabelsForPage(db, records, labelApps)
         : null;
-      // Presence is checked only on the lazy renditions batch, which asks for
-      // stand-in URLs over the tiles near the viewport. The bulk library list
-      // asks for up to 500 records and signs nothing, so it checks nothing.
-      const lazy = plan.includeStandInUrls ? presence : undefined;
+      // Presence is checked on the lazy renditions batch, which asks for
+      // stand-in URLs over the tiles near the viewport, and on a list that
+      // asks with `include=presence`. A bulk list without it checks nothing.
+      const lazy = plan.includeStandInUrls || plan.includePresence ? presence : undefined;
       const candidatesById = variantLabel
         ? await signCandidatesForPage(
             subject,

@@ -1288,6 +1288,33 @@ describe("reads of a file not uploaded yet", () => {
     expect(db.calls(COVERAGE)).toEqual([]);
   });
 
+  it("marks the files S3 lacks on a list that asks for presence, and signs nothing", async () => {
+    const { parent, small, smallKey } = pair("c1");
+    s3Holds([smallKey]);
+    setDbFactory(fakeDsqlWithGrants(GRANTS).on(STAND_INS_OF_PAGE, [small]).on(LISTING, [parent]));
+    const res = await handler(
+      request("bpc1", "GET", "/data/records", { include: "presence" }),
+      context,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body).records[0].availability).toEqual({ state: "awaiting-upload" });
+    expect(sizeOf(res.body, 640)).not.toHaveProperty("awaiting_upload");
+    expect(sizeOf(res.body, 640).url).toBeUndefined();
+  });
+
+  it("marks a size S3 lacks as awaiting upload on a list that asks for presence", async () => {
+    const { parent, small, parentKey } = pair("c2");
+    s3Holds([parentKey]);
+    setDbFactory(fakeDsqlWithGrants(GRANTS).on(STAND_INS_OF_PAGE, [small]).on(LISTING, [parent]));
+    const res = await handler(
+      request("bpc2", "GET", "/data/records", { include: "presence" }),
+      context,
+    );
+    expect(sizeOf(res.body, 640)).toMatchObject({ awaiting_upload: true });
+    expect(sizeOf(res.body, 640).url).toBeUndefined();
+    expect(JSON.parse(res.body).records[0].availability).toEqual({ state: "instant" });
+  });
+
   it("marks a derived child S3 lacks as awaiting upload, and signs one it holds", async () => {
     const { parent, parentKey } = pair("a0");
     const poster = recordRow({

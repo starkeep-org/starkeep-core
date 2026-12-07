@@ -278,6 +278,22 @@ Scenario: [BYTES-025] An app sees which sizes of a photo still await upload, and
 
 ```gherkin
 @cloud
+Scenario: [BYTES-053] An app listing a library learns which photos have no file in the cloud yet, without asking for links
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › "reads of a file not uploaded yet > marks the files S3 lacks on a list that asks for presence, and signs nothing"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › "reads of a file not uploaded yet > marks a size S3 lacks as awaiting upload on a list that asks for presence"
+  # Result: not run yet
+  # Note: The check costs nothing for a file the cloud already walked into storage, so a settled library lists as fast as before. Photos uses the answer to leave a photo out of its grid until a file for it can load.
+  Given a member's phone has sent the records of two photos to the cloud
+  And the cloud holds the 640-pixel stand-in of the first photo, and none of the second photo's files
+  When an app lists the library in the cloud and asks for presence
+  Then the app receives the second photo's original marked as awaiting upload, and each of its sizes marked as awaiting upload
+  And the app receives the first photo's 640-pixel stand-in with no awaiting-upload mark
+  And the answer carries no links
+```
+
+```gherkin
+@cloud
 Scenario: [BYTES-026] An app gets a working link for a file as soon as the file reaches the cloud, before the next sync
   # Intent: confirmed
   Given a member's phone finished uploading a photo's original moments ago, and the phone has not synced since

@@ -118,6 +118,13 @@ export interface RecordQueryPlan {
   /** `include=stand-in-urls`: a URL on every size summary entry readable now. */
   readonly includeStandInUrls: boolean;
   /**
+   * `include=presence`: check whether each file of the page has reached the
+   * node, without signing a URL. A missing original reads `awaiting-upload`
+   * and a missing size `awaiting_upload: true`, as on a `stand-in-urls` read.
+   * A node whose availability already comes from its own disk ignores it.
+   */
+  readonly includePresence: boolean;
+  /**
    * `?deleted=`: which side of the tombstone to read. `exclude` by default, so
    * no caller that never sent it sees a change.
    *
@@ -130,11 +137,11 @@ export interface RecordQueryPlan {
 }
 
 /**
- * The two `include` edges this route answers itself rather than handing to
- * the grammar. Neither is a join the records schema declares: one widens the
- * page, the other decorates the size summary.
+ * The `include` edges this route answers itself rather than handing to the
+ * grammar. None is a join the records schema declares: one widens the page,
+ * and the others decorate the size summary and the availability.
  */
-const ROUTE_INCLUDES = ["stand-ins", "stand-in-urls"] as const;
+const ROUTE_INCLUDES = ["stand-ins", "stand-in-urls", "presence"] as const;
 
 /**
  * Every parameter this route accepts.
@@ -256,6 +263,7 @@ export function planRecordQuery(
     includeParam === undefined ? [] : includeParam.split(",").map((e) => e.trim());
   const includeStandIns = includeEdges.includes("stand-ins");
   const includeStandInUrls = includeEdges.includes("stand-in-urls");
+  const includePresence = includeEdges.includes("presence");
   const grammarIncludes = includeEdges.filter(
     (e) => e !== "" && !(ROUTE_INCLUDES as readonly string[]).includes(e),
   );
@@ -332,6 +340,7 @@ export function planRecordQuery(
       variant: null,
       includeStandIns,
       includeStandInUrls: false,
+      includePresence: false,
       deleted,
     };
   }
@@ -384,6 +393,7 @@ export function planRecordQuery(
     variant: variantRequest(get("variant")),
     includeStandIns,
     includeStandInUrls,
+    includePresence,
     deleted,
   };
 }
