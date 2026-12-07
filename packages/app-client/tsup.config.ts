@@ -28,6 +28,10 @@ export default defineConfig([
     // `sqlite` is an npm package name, not a builtin. Every Node this package
     // supports resolves the prefixed form of every builtin.
     removeNodeProtocol: false,
+    // `writeShellWorker` (`./web`) finds `dist/shell/runtime.js` beside its
+    // own module through `import.meta.url`, which the CommonJS build needs a
+    // shim for.
+    shims: true,
     // Chunk splitting stays on, which is tsup's default for ESM and what every
     // published version has shipped.
     //

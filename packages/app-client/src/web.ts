@@ -35,6 +35,12 @@ import { coveredByAny } from "./path-match.js";
 import { createStaticResponder, resolveAssetsDir, type StaticResponder } from "./static.js";
 
 export { pathCoveredBy } from "./path-match.js";
+export {
+  SHELL_WORKER_FILE,
+  writeShellWorker,
+  type ShellWorkerBuild,
+  type WriteShellWorkerOptions,
+} from "./shell-build.js";
 export { contentTypeFor, IMMUTABLE_CACHE_CONTROL, REVALIDATE_CACHE_CONTROL } from "./static.js";
 
 /** API Gateway v2, payload format 2.0 — the shape the platform's routes emit. */

@@ -98,11 +98,13 @@ describe("the lambda and web subpaths carry no runtime dependencies", () => {
     const { files, external } = sourceGraph(resolve(PKG_DIR, "src", "web.ts"));
     // The whole graph, spelled out: the adapter composes with the entry helper
     // and the static responder it shares with the local surface (with the
-    // path matcher it shares with the shell worker), and nothing else. A new
-    // file here is a decision worth making on purpose.
+    // path matcher it shares with the shell worker), and the shell worker's
+    // build step, and nothing else. A new file here is a decision worth
+    // making on purpose.
     expect(files.map((f) => f.slice(PKG_DIR.length + 1)).sort()).toEqual([
       "src/lambda.ts",
       "src/path-match.ts",
+      "src/shell-build.ts",
       "src/static.ts",
       "src/web.ts",
     ]);

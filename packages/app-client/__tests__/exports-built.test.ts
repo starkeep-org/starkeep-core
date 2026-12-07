@@ -8,6 +8,7 @@
  * built output when `dist/` is present, as `subpath-deps.test.ts` does.
  */
 import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -31,5 +32,17 @@ describe.skipIf(!existsSync(resolve(PKG_DIR, "dist")))("the built shell worker r
     expect(runtime).not.toMatch(/^\s*(import|export)\b/m);
     expect(runtime).not.toMatch(/\brequire\(/);
     expect(runtime).not.toMatch(/\bimport\(/);
+  });
+});
+
+describe.skipIf(!existsSync(resolve(PKG_DIR, "dist")))("the built web subpath", () => {
+  it("exports writeShellWorker from both builds", async () => {
+    const esm = (await import(resolve(PKG_DIR, "dist/web.js"))) as Record<string, unknown>;
+    const cjs = createRequire(import.meta.url)(resolve(PKG_DIR, "dist/web.cjs")) as Record<
+      string,
+      unknown
+    >;
+    expect(typeof esm["writeShellWorker"]).toBe("function");
+    expect(typeof cjs["writeShellWorker"]).toBe("function");
   });
 });
