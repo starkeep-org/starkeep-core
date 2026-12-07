@@ -52,4 +52,16 @@ export default defineConfig([
     sourcemap: true,
     platform: "browser",
   },
+  // The shell service worker's runtime (STA-95): one classic script with no
+  // imports, because module service workers arrived late in Firefox and
+  // Safari. `writeShellWorker` (`./web`) prepends the build's constants to it.
+  {
+    entry: { runtime: "src/shell/entry.ts" },
+    outDir: "dist/shell",
+    format: ["iife"],
+    outExtension: () => ({ js: ".js" }),
+    dts: false,
+    sourcemap: false,
+    platform: "browser",
+  },
 ]);
