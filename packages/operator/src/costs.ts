@@ -1,5 +1,13 @@
 import { S3Client, ListObjectsV2Command, GetObjectCommand } from "@aws-sdk/client-s3";
 import { STSClient, GetCallerIdentityCommand } from "@aws-sdk/client-sts";
+import { checkCostReport } from "@starkeep/admin-installer/cost-report";
+import { cachedCostExplorerCosts, freshCachedCosts, type CachedCosts } from "./cost-cache";
+import {
+  CostExplorerError,
+  fetchCostExplorerCosts,
+  inCostExplorerRange,
+  type CostExplorerErrorKind,
+} from "./cost-explorer";
 import type { STSCredentials } from "./credentials";
 
 export interface ServiceCost {
@@ -207,7 +215,16 @@ export async function fetchMtdCostsByService(
   region: string,
   month: Date = new Date(),
 ): Promise<ServiceCost[] | null> {
-  const accountId = await getAccountId(creds);
+  return readReportCosts(creds, await getAccountId(creds), stackPrefix, region, month);
+}
+
+async function readReportCosts(
+  creds: STSCredentials,
+  accountId: string,
+  stackPrefix: string,
+  region: string,
+  month: Date,
+): Promise<ServiceCost[] | null> {
   const billingBucket = `${stackPrefix}-billing-${accountId}-${region}`;
   const reportName = `${stackPrefix}-billing`;
 
@@ -240,4 +257,102 @@ export async function fetchMtdCostsByService(
   }
 
   return labelServiceCosts(rawByService);
+}
+
+/** Where a cost table came from. */
+export type CostSource = "report" | "cost-explorer";
+
+/** What the Costs section and `starkeep cloud cost` show for a month. */
+export type CostsAnswer =
+  | {
+      kind: "rows";
+      source: CostSource;
+      costs: ServiceCost[];
+      /** The month-end projection; null for a past month. */
+      projection: ServiceCost[] | null;
+      /** ISO time of the Cost Explorer request the rows come from. */
+      asOf?: string;
+    }
+  /** The report is on, and no report covers the month yet. */
+  | { kind: "not-arrived"; source: "report" }
+  /** The report is off, and no answer under six hours old exists. */
+  | { kind: "needs-ask"; source: "cost-explorer" }
+  /** Cost Explorer names no service for the month, or does not hold it. */
+  | { kind: "no-data"; source: "cost-explorer"; asOf?: string }
+  | { kind: "error"; source: "cost-explorer"; error: CostExplorerErrorKind; message: string };
+
+export interface ReadCostsOptions {
+  creds: STSCredentials;
+  stackPrefix: string;
+  region: string;
+  /** Any day of the month to read; default this month. */
+  month?: Date;
+  /** Whether a Cost Explorer request, at $0.01, may run. */
+  ask: boolean;
+  now?: Date;
+}
+
+const sameMonth = (a: Date, b: Date) =>
+  a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
+
+function explorerAnswer(month: Date, cached: CachedCosts): CostsAnswer {
+  if (!cached.raw) return { kind: "no-data", source: "cost-explorer", asOf: cached.askedAt };
+  const costs = labelServiceCosts(cached.raw);
+  // The table and its projection describe the moment of the request.
+  const askedAt = new Date(cached.askedAt);
+  return {
+    kind: "rows",
+    source: "cost-explorer",
+    costs,
+    projection: sameMonth(month, askedAt) ? projectFullMonth(costs, askedAt) : null,
+    asOf: cached.askedAt,
+  };
+}
+
+/**
+ * The month's costs from the deployment's source: the cost report while it is
+ * on, and Cost Explorer while it is off. Cost Explorer answers come from the
+ * shared six-hour cache; a request runs only when `ask` is true.
+ */
+export async function readCosts(options: ReadCostsOptions): Promise<CostsAnswer> {
+  const { creds, stackPrefix, region, ask } = options;
+  const now = options.now ?? new Date();
+  const month = options.month ?? now;
+  const accountId = await getAccountId(creds);
+  const report = await checkCostReport(creds, { stackPrefix, region, accountId });
+
+  if (report.on) {
+    let costs: ServiceCost[] | null;
+    try {
+      costs = await readReportCosts(creds, accountId, stackPrefix, region, month);
+    } catch (err) {
+      const code = (err as { Code?: string }).Code ?? (err as { name?: string }).name;
+      if (code !== "NoSuchBucket") throw err;
+      costs = null;
+    }
+    if (!costs) return { kind: "not-arrived", source: "report" };
+    return {
+      kind: "rows",
+      source: "report",
+      costs,
+      projection: sameMonth(month, now) ? projectFullMonth(costs, now) : null,
+    };
+  }
+
+  if (!inCostExplorerRange(month, now)) return { kind: "no-data", source: "cost-explorer" };
+  const fresh = freshCachedCosts(accountId, month, now);
+  if (fresh) return explorerAnswer(month, fresh);
+  if (!ask) return { kind: "needs-ask", source: "cost-explorer" };
+  try {
+    const cached = await cachedCostExplorerCosts({
+      accountId,
+      month,
+      now,
+      ask: () => fetchCostExplorerCosts(creds, month, { now }),
+    });
+    return explorerAnswer(month, cached);
+  } catch (err) {
+    if (!(err instanceof CostExplorerError)) throw err;
+    return { kind: "error", source: "cost-explorer", error: err.kind, message: err.message };
+  }
 }

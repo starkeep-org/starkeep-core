@@ -7,7 +7,12 @@ import { GetObjectCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/clien
 import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 import { mockClient } from "aws-sdk-client-mock";
 import { beforeEach, describe, expect, it } from "vitest";
-import { fetchMtdCostsByService, labelServiceCosts, projectFullMonth } from "../src/costs";
+import { makeDataDir } from "./helpers";
+
+// The module reaches the cost cache's lock, which resolves STARKEEP_DIR on load.
+process.env.STARKEEP_DIR = makeDataDir("costs-");
+const { fetchMtdCostsByService, labelServiceCosts, projectFullMonth } =
+  await import("../src/costs");
 
 const creds = { accessKeyId: "A", secretAccessKey: "s", sessionToken: "t", expiration: "" };
 const s3 = mockClient(S3Client);
