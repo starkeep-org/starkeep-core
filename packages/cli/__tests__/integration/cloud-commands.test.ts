@@ -323,6 +323,34 @@ describe("a move to the shared address of an app that keeps offline copies (APP-
     expect(moves()).toHaveLength(1);
   });
 
+  /** Tally's cloud row before its offline flag: the folder's manifest adds it. */
+  const beforeTheFlag = () => {
+    const manifest = deployedManifest("tally") as { infraRequirements: Record<string, unknown> };
+    delete manifest.infraRequirements["offline"];
+    return cloudRow("tally", { ownAddress: "tally.example.com", manifest });
+  };
+
+  it("asks when the update adds the offline flag in the same command", async () => {
+    cloud.apps = [beforeTheFlag()];
+    const run = await answering(["update", "tally", "--cloud", "--shared-address"], ["y", "n"]);
+    expect(run.code, run.err).toBe(0);
+    expect(run.out).toContain("Other apps on the shared address can read members' offline copies.");
+    expect(run.err).toContain("Move tally to the shared address? [y/N]");
+    expect(run.out).toContain("Not moved: tally.");
+    expect(moves()).toHaveLength(0);
+  });
+
+  it("asks nothing when the person declines the update that adds the flag", async () => {
+    cloud.apps = [beforeTheFlag()];
+    const run = await answering(["update", "tally", "--cloud", "--shared-address"], ["n"]);
+    expect(run.code, run.err).toBe(0);
+    expect(run.out).toContain("Not updated: tally.");
+    expect(run.out).not.toContain(
+      "Other apps on the shared address can read members' offline copies.",
+    );
+    expect(cloud.runs.map((r) => r.name)).toEqual(["set-cloud-app-address"]);
+  });
+
   it("asks nothing for an app without offline copies", async () => {
     cloud.apps = [cloudRow("dice", { ownAddress: "dice.example.com" })];
     const run = await quietly(["update", "dice", "--cloud", "--shared-address"]);

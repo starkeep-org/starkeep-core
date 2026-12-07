@@ -884,14 +884,20 @@ async function updateApps(
   what: What,
   scope: Scope,
   to: string | null,
-): Promise<{ pulled: RepoUpdate[]; moved: RepoUpdate | null; apps: Record<string, Outcome> }> {
+  address?: "own" | "shared" | "default",
+): Promise<{
+  pulled: RepoUpdate[];
+  moved: RepoUpdate | null;
+  apps: Record<string, Outcome>;
+  toMove: Moves;
+}> {
   const yes = flag(args, "yes");
   const redeploy = flag(args, "redeploy-apps");
   if (scope.local) await requireDataServer();
   const targets = await installedTargets(io, what.names, scope);
   if (targets.length === 0) {
     io.print("No apps installed from a folder, here or in the cloud.");
-    return { pulled: [], moved: null, apps: {} };
+    return { pulled: [], moved: null, apps: {}, toMove: { approved: [], declined: [] } };
   }
   let plan: MovePlan | null = null;
   let behind = new Set<string>();
@@ -913,14 +919,15 @@ async function updateApps(
   }
   // Every question comes before the first change, so a "no" leaves the
   // folder, the grant and the running app as they were.
-  const { approved, declined } = await askConsents(
-    io,
-    consentQuestions(targets, (t) =>
-      plan !== null ? plan.commit : t.repo !== null && behind.has(t.repo) ? "@{u}" : null,
-    ),
-    yes,
-  );
+  const revOf = (t: Target) =>
+    plan !== null ? plan.commit : t.repo !== null && behind.has(t.repo) ? "@{u}" : null;
+  const { approved, declined } = await askConsents(io, consentQuestions(targets, revOf), yes);
   const kept = withoutDeclined(io, plan ? [plan.root] : [...behind], targets, declined);
+  const toMove = address
+    ? await askMoves(io, targets, what.names, address, yes, (t) =>
+        t.appId in kept.held ? null : manifestAt(t, revOf(t)),
+      )
+    : { approved: [], declined: [] };
   let pulled: RepoUpdate[] = [];
   let moved: RepoUpdate | null = null;
   if (plan) {
@@ -962,7 +969,7 @@ async function updateApps(
     })),
   };
   if (scope.local && !scope.cloud) await warnCloudBehind(io, outcome, plan?.commit ?? null);
-  return { pulled, moved, apps: outcome };
+  return { pulled, moved, apps: outcome, toMove };
 }
 
 export const updateCommand: Command = {
@@ -1052,10 +1059,6 @@ export const updateCommand: Command = {
     if (address && what.names.length === 0) {
       throw usageError(`Name the apps to move with --${address}-address.`);
     }
-    // Asked before anything changes, as the consent questions are.
-    const toMove = address
-      ? await askMoves(io, what.names, address, flag(args, "yes"))
-      : { approved: [], declined: [] };
     let platform: PlatformOutcome | undefined;
     let bootstrap: string | undefined;
     if (what.platform) {
@@ -1086,7 +1089,7 @@ export const updateCommand: Command = {
       io.event({ type: "result", ok: true, data: { platform, bootstrap } });
       return;
     }
-    const apps = await updateApps(io, args, what, scope, to);
+    const { toMove, ...apps } = await updateApps(io, args, what, scope, to, address);
     const moved = address ? await moveApps(io, toMove.approved, address) : undefined;
     io.event({
       type: "result",
@@ -1102,27 +1105,40 @@ export const updateCommand: Command = {
   },
 };
 
+/** The apps a move takes, and the ones the person kept where they are. */
+interface Moves {
+  approved: string[];
+  declined: string[];
+}
+
 /**
  * Ask before a move to the shared address of an app that keeps offline copies
  * on its own address, because other apps on the shared address can read the
- * copies (APP-LIFE-312). Returns the apps to move and the ones the person
- * kept where they are. `--default-address` asks when the default is the
- * shared address. An app the cloud's registry does not show moves unasked,
- * and the move's own check reports it.
+ * copies (APP-LIFE-312). The question reads the manifest the cloud runs and the
+ * one this update deploys (`requested`, or null for an app the update holds
+ * back), so an update that adds the offline flag and moves the app in one
+ * command asks too. `--default-address` asks when the default is the shared
+ * address. An app the cloud's registry does not show moves unasked, and the
+ * move's own check reports it. Every question comes before the first change.
  */
 async function askMoves(
   io: Io,
+  targets: Target[],
   appIds: readonly string[],
   address: "own" | "shared" | "default",
   yes: boolean,
-): Promise<{ approved: string[]; declined: string[] }> {
+  requested: (t: Target) => FolderManifest | null,
+): Promise<Moves> {
   const all = { approved: [...appIds], declined: [] as string[] };
   if (address === "own" || (address === "default" && consentAddress() === "own")) return all;
-  const rows = (await readCloudApps(io, { signIn: true })) ?? [];
+  const offline = (m: unknown) =>
+    (m as { infraRequirements?: { offline?: { replica?: boolean } } } | null | undefined)
+      ?.infraRequirements?.offline?.replica === true;
   const exposed = appIds.filter((appId) => {
-    const row = rows.find((r) => r.appId === appId);
-    const ir = row?.manifest?.infraRequirements as { offline?: { replica?: boolean } } | undefined;
-    return row?.ownAddress != null && ir?.offline?.replica === true;
+    const target = targets.find((t) => t.appId === appId);
+    if (!target?.cloud?.ownAddress) return false;
+    const next = requested(target);
+    return offline(target.cloud.manifest) || (next?.kind === "valid" && offline(next.manifest));
   });
   if (exposed.length === 0) return all;
   if (!yes) requireTerminal(io, `Move ${exposed.join(", ")} to the shared address?`, "--yes");
