@@ -1421,6 +1421,106 @@ at its root, or the install stops before it changes anything.
 
 Probe's `site/` folder is the smallest example.
 
+### 7f. Offline
+
+An offline-ready app keeps a copy of each member's data in each browser the
+member uses it in. The app's pages then load, read and write with no network,
+and the copy syncs its waiting changes when the network returns. Three pieces
+make an app offline-ready: the manifest flag, the offline data client, and the
+shell worker.
+
+**The manifest flag.** The flag needs at least one table in
+`appSpecificSyncable`, and the platform version that knows the flag:
+
+```json
+"protocolMinVersion": "1.2.0",
+"infraRequirements": {
+  "appSpecificSyncable": { "tables": [ ... ] },
+  "offline": { "replica": true }
+}
+```
+
+The cloud refuses a browser's copy for an installed app whose approved
+manifest lacks the flag, whatever the page claims.
+
+**The offline data client.** The page opens the client with the manifest it
+bundles, and sends its data calls through the client's `fetch` instead of the
+data proxy:
+
+```ts
+import { openOfflineData, registerShellWorker } from "@starkeep/app-client/browser";
+import workerUrl from "@starkeep/app-client/browser/worker?worker&url"; // Vite's spelling
+import manifest from "../starkeep.manifest.json";
+
+const basePath = "/apps/dice";
+void registerShellWorker({ basePath });
+const data = await openOfflineData({ manifest, basePath, proxyPath: "api/local-data", workerUrl });
+const res = await data.fetch("app-data/db/scores?select=id&limit=50");
+```
+
+The client refuses a manifest without the flag before it touches any storage.
+
+**The shell worker.** The app's bundle script writes `shell-worker.js` into the
+assets directory after the build, with the options it passes to
+`createWebAppHandler`:
+
+```js
+import { writeShellWorker } from "@starkeep/app-client/web";
+
+await writeShellWorker({ manifest, assetsDir, staticPaths, shellPaths });
+```
+
+The worker keeps the shell, every file under `_immutable/` and `_static/`, and
+the other files `staticPaths` covers, up to 25 MB, and answers the app's client
+routes with the kept shell. Data calls, the session routes and the sign-in page
+always go to the network. Declare `/shell-worker.js` in the static handler's
+`publicPaths` and `staticAssetPaths`. A new build reaches a member on the second
+online visit. `registerShellWorker` registers the worker only in a browser that
+keeps offline storage, so a private window never opens the app without its
+data.
+
+**What works offline.** The app's own rows, shared records and labels work
+offline. File bytes, MCP and the app's own routes stay online-only.
+
+**Statuses.** `data.status` tells the page what the member has, and
+`data.onChange` reports each change:
+
+- `offline-ready`: the copy is open and syncing. Show `data.pendingChanges()`
+  while it is above zero, so the member knows what has not reached the cloud.
+- `online-only`: this browser holds no copy, and every call goes to the cloud.
+- `storage-unavailable`: the browser refused offline storage, as some private
+  windows do. Every call goes to the cloud while the network is up.
+- `signed-out`: the member's session ended, and the browser holds the member's
+  copy. Navigate to `<basePath>/sign-in`. The waiting changes stay in the copy
+  and sync after the member signs in again. The worker never hides the
+  sign-in page, so this works with a cached shell.
+- `refused`: the cloud refused waiting changes, as it refuses a change the
+  app's access forbids. The changes stay in the copy.
+
+`data.signOut()` sends the waiting changes, then deletes the member's copy
+and key. With changes the cloud never received, it deletes nothing and answers
+`{ wiped: false, pending }`; ask the member, then call
+`signOut({ discardPending: true })` to delete anyway.
+
+**Eviction.** A browser may delete the copy under storage pressure. The client
+asks the browser to keep it and reports the answer in `data.persisted`. Safari
+may delete a site's data after seven days without a visit, together with the
+worker and its kept files; an app added to the home screen on an iPhone keeps
+its data. Tell iPhone members to add the app to the home screen, and keep the
+waiting count visible.
+
+**Own address or shared address.** Every app on the shared address shares one
+browser origin, so any app there can read another app's copy, and the install
+consent says so. An app on its own address, `<appId>.<domain>`, has an origin
+of its own. A move to the shared address asks the cloud operator first.
+
+**Moves between addresses.** When the cloud operator moves an app, a member's
+browser keeps the copy on the old address. On the member's next online visit
+there within 30 days, the worker shows a moving page, sends the waiting
+changes from the old address, deletes the old copy and lands on the same page
+at the new address. A member whose session on the old address ended signs in
+there first. The app needs no code for a move.
+
 ### 8. Sign-in (cloud target only)
 
 A person signs in to a cloud app on the platform's managed login page, never on
