@@ -1715,6 +1715,7 @@ Scenario Outline: [CLOUD-SETUP-204] A cloud operator turns the cost report off, 
   # Coverage: partial. Only the tier-3 extended run reads the bucket's files after the update, through the installer CLI's `--cost-report off`. The admin-web row's unit test stubs the install.
   # Note: The owner's answer to F31 (2026-12-07), option 5 on this path only: the update deletes the report definition and leaves the billing bucket, its policy and its files in place. The deploy keeps the bucket and its policy as they are, so turning the report on again writes into the same bucket (CLOUD-SETUP-206). Uninstall and the teardown script remove the kept bucket with the rest of the deployment (CLOUD-SETUP-119).
   # Note: The Costs section then asks Cost Explorer, which needs the bootstrap stack's Cost Explorer read (CLOUD-RUN-092).
+  # Note: The switch manages only the report definition that the deployment's own update created. A definition named "<prefix>-billing" that the update does not manage, such as one an earlier deployment with the same prefix left behind, stays after "report off", and the Costs section keeps reading the report; delete it in the AWS console. Accepted on review 1, problem 6 (STA-148).
   Given the cloud's cost report is on
   When the cloud operator <turns the report off>
   Then the update finishes, and the cloud keeps its address, its data, and its accounts
