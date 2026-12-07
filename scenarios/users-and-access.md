@@ -2115,8 +2115,9 @@ Scenario: [ACCESS-245] A member back in an offline-ready app after two months sy
 Scenario: [ACCESS-240] A member whose session ended lands on the sign-in page once an offline-ready app reaches the cloud, and keeps the changes made meanwhile
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > stops syncing and says so when the member's session ends, and syncs again after a sign-in (ACCESS-240)"
+  # Test: packages/app-client/__tests__/shell/shell.spec.ts › "takes a signed-out member with a cached page to the sign-in page, and ships the waiting change after sign-in (ACCESS-240)"
   # Result: not run yet
-  # Coverage: partial. No test drives the landing on the sign-in page.
+  # Coverage: partial. The tests read the changes in the cloud, not on another device.
   # Note: An app page that the browser stored for offline use opens before the app learns that the session ended. A session that ended does not delete the copy. Only a sign-out does (ACCESS-243).
   Given a member's session for an offline-ready app ended
   And the member made changes in the app's copy afterwards

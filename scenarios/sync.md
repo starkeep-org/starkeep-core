@@ -310,8 +310,9 @@ An offline-ready app is an app whose manifest asks for an offline copy. The app 
 Scenario: [SYNC-064] A member opens an offline-ready app with no network after one online visit
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > opens the last member's copy when the page loads with no network (SYNC-064)"
+  # Test: packages/app-client/__tests__/shell/shell.spec.ts › "loads the app's pages with no network after one online visit, with the copy's rows (SYNC-064)"
   # Result: not run yet
-  # Coverage: partial. The test opens the copy with no network, but no test loads the app's pages with no network yet, and no test covers a page on a member's computer.
+  # Coverage: partial. No test covers a page on a member's computer.
   # Note: An app may keep its copy on its own address or on the cloud's shared address. Both work offline, and users-and-access.md states what an own address adds (ACCESS-235 to ACCESS-239).
   Given a member opened an offline-ready app online once in a browser
   When the member opens the app in the same browser with no network connection
@@ -423,8 +424,9 @@ Scenario: [SYNC-071] A member whose browser cleared an offline-ready app's copy 
 Scenario: [SYNC-072] A member in a private window uses an offline-ready app online as usual
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps no copy and sends every call to the data proxy when the browser refuses the file system (APP-DEV-134, SYNC-072)"
+  # Test: packages/app-client/__tests__/shell/shell.spec.ts › "registers no worker in a window that refuses storage, so the app does not load with no network (SYNC-072)"
   # Result: not run yet
-  # Coverage: partial. No test drives a page that the network drops. The test worker refuses `navigator.storage.getDirectory()`, as Firefox's private windows do.
+  # Coverage: partial. The first test refuses `navigator.storage.getDirectory()` in the copy's worker, and the second refuses it on the page; no test refuses both, as Firefox's private windows do.
   Given a member's browser refuses offline storage, as some private windows do
   When the member opens an offline-ready app online
   Then the app shows the member's rows and records and saves the member's changes
