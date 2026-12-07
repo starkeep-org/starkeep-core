@@ -234,6 +234,48 @@ describe("the cloud-data-server pass", () => {
     },
   );
 
+  // A cost report change that followed another caller's update would report
+  // success, although that update carries no costReport and leaves the switch.
+  it.each(["on", "off"] as const)(
+    "refuses a cost report change to %s with 409 while another cloud data server update runs, and starts nothing (CLOUD-SETUP-209)",
+    async (costReport) => {
+      const first = await cloudDataServer();
+      const child = lastChild();
+      readSse(first);
+
+      const change = await cloudDataServer({ costReport });
+      expect(change.status).toBe(409);
+      expect(((await change.json()) as { error: string }).error).toBe(
+        "Another cloud install is running (cloud data server install). Try again once it ends.",
+      );
+      expect(spawnedChildren()).toHaveLength(1);
+      child.exit(0);
+    },
+  );
+
+  it("refuses a cost report change while another change runs, even to the same value", async () => {
+    const first = await cloudDataServer({ costReport: "on" });
+    const child = lastChild();
+    readSse(first);
+    const again = await cloudDataServer({ costReport: "on" });
+    expect(again.status).toBe(409);
+    expect(spawnedChildren()).toHaveLength(1);
+    child.exit(0);
+  });
+
+  it("lets the switch's own reattach follow its cost report change", async () => {
+    const first = await cloudDataServer({ costReport: "off" });
+    const child = lastChild();
+    readSse(first);
+    const again = await cloudDataServer({ costReport: "off", reattach: true });
+    expect(again.status).toBe(200);
+    const stream = readSse(again);
+    expect(JSON.parse((await stream.next())!.data)).toBe("[Reconnected to in-progress install]");
+    expect(spawnedChildren()).toHaveLength(1);
+    child.exit(0);
+    expect((await stream.rest()).at(-1)!.event).toBe("done");
+  });
+
   it.each([["yes"], [true], [""], [null]])(
     "refuses a costReport of %j with 400 and starts no run",
     async (costReport) => {

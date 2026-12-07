@@ -1810,6 +1810,31 @@ Scenario: [CLOUD-SETUP-208] A cloud operator whose cost report check fails is to
   And no update runs
 ```
 
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-209] A cloud operator cannot change the cost report while another cloud update runs, and the cost report keeps its state
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > refuses to turn the report on while another cloud data server update runs, runs no update and exits 1 (CLOUD-SETUP-209)"
+  # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > refuses to turn the report off while another cloud data server update runs, runs no update and exits 1 (CLOUD-SETUP-209)"
+  # Test: apps/admin-web/__tests__/install-stream.test.ts › "the cloud-data-server pass > refuses a cost report change to on with 409 while another cloud data server update runs, and starts nothing (CLOUD-SETUP-209)"
+  # Test: apps/admin-web/__tests__/install-stream.test.ts › "the cloud-data-server pass > refuses a cost report change to off with 409 while another cloud data server update runs, and starts nothing (CLOUD-SETUP-209)"
+  # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says another cloud install is running when the install route refuses the change, and returns the switch (CLOUD-SETUP-209)"
+  # Result: not run yet
+  # Coverage: partial. The running update is stood in for, and no test reads "starkeep cloud cost report" after the refusal.
+  # Note: Every update of the cloud data server counts: the setup wizard, Redeploy, the custom domain, "starkeep update --platform", "starkeep cloud domain", and a cost report change on the other surface. Such an update carries no cost report change, so following it would report a change that never happened. The cloud operator changes the switch again once the update ends.
+  Given another update of the cloud data server is running, such as "starkeep update --platform"
+  And the cloud's cost report is off
+  When the cloud operator <turns the report on>
+  Then <the surface> says "Another cloud install is running (cloud data server install). Try again once it ends."
+  And the running update goes on, and "starkeep cloud cost report" says the cost report is off once it ends
+  And <the end>
+
+  Examples:
+    | turns the report on                                                                     | the surface | the end                                 |
+    | runs "starkeep cloud cost report on"                                                    | the output  | the command exits with status 1         |
+    | turns the "Cost report" switch on in the dashboard's Costs section and clicks "Turn on" | the section | the "Cost report" switch returns to off |
+```
+
 ## Permission limits
 
 These scenarios state the permission limits as the cloud operator meets them during setup. The rule that only an account with cloud operator rights gets AWS credentials from a sign-in belongs to [users-and-access.md](users-and-access.md) (ACCESS-003). Which data each app's and each user's session reaches belongs to [app-data.md](app-data.md), [shared-data.md](shared-data.md), and [users-and-access.md](users-and-access.md).
