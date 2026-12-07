@@ -20,7 +20,7 @@
  *     sign-in returns to the same page, which the worker answers with this
  *     page again.
  *   - A member past the window: the edge passes no drain any more, so the
- *     page deletes the copy with its waiting changes and leaves (APP-LIFE-310).
+ *     page deletes the copy with its waiting changes and leaves (APP-LIFE-317).
  *   - No window known, as after a move the edge did not record: the page
  *     leaves and keeps the copy, since it can neither move nor safely drop it.
  */

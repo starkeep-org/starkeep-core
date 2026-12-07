@@ -3087,12 +3087,13 @@ Scenario: [APP-LIFE-301] A cloud operator whose platform update would move an ap
 Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address reach the cloud after the app moves to a new address
   # Intent: confirmed
   # Test: packages/app-client/__tests__/shell/shell.spec.ts › "moves the changes waiting on the old address to the cloud, then lands on the same page at the new one (APP-LIFE-293)"
+  # Test: packages/app-client/__tests__/shell/shell.spec.ts › "moves the waiting changes while the cloud still takes them, though the browser's clock puts the move over 30 days ago (APP-LIFE-293)"
   # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > serves the moving page on a navigation once the edge answers (APP-LIFE-293)"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > keeps the cookies of the drain's two requests on a main address inside the window"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > passes the drain on an old own address inside the window, with the own address's cookies"
   # Result: not run yet
   # Coverage: partial. The browser test moves the fixture between two local origins whose server answers the address route itself; the edge's rules have unit tests of their own. A run on a real custom domain waits for PR 10's tier-3 test.
-  # Note: After 30 days the old address forwards at once, and changes still waiting there are lost.
+  # Note: After 30 days the changes still waiting there are lost (APP-LIFE-317).
   Given a member made changes in an offline-ready app's copy that had not reached the cloud
   And the cloud operator then moved the app to another address
   When the member opens the app's old address with the network up, within 30 days of the move
@@ -3137,7 +3138,7 @@ Scenario: [APP-LIFE-315] A member whose session on a moved app's old address end
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > lets a drain's sign-in stay on a main address inside the window, and forwards any other"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > passes the sign-in routes on an old own address inside the window, with host mode own"
   # Result: not run yet
-  # Coverage: partial. The browser test signs in through the fixture's stand-in for the broker's sign-in and checks that the changes reach the cloud and the browser lands on the new address; it does not check the heading during the move, and APP-LIFE-293's test checks that the app shows the changes there.
+  # Coverage: partial. The browser test signs in through the fixture's stand-in for the broker's sign-in and checks that the changes reach the cloud and the browser lands on the new address; it does not check the heading during the move, and APP-LIFE-293's test checks that the app shows the changes there. The test also accepts a landing on the app's sign-in page at the new address, which is what the member gets when the app's signed-out path left for its sign-in page before the worker recorded the move.
   Given a member made changes in an offline-ready app's copy that had not reached the cloud
   And the member's session for the app on the old address ended
   And the cloud operator moved the app within the last 30 days
@@ -3160,6 +3161,22 @@ Scenario: [APP-LIFE-316] A member whose browser kept a moved app's pages for off
   When the member opens the app's old address with the network up
   Then the browser lands on the same page at the new address within a few seconds
   And the browser keeps no copy of the member's data on the old address
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-317] A member who opens a moved app's old address more than 30 days after the move lands on the new address, without the changes that waited there
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/shell/shell.spec.ts › "deletes the changes still waiting on the old address more than 30 days after the move, and lands on the new one (APP-LIFE-317)"
+  # Result: not run yet
+  # Coverage: partial. The browser test has the stand-in cloud refuse the changes, as the edge refuses the drain after the window; the edge's rule has unit tests of its own.
+  # Note: The owner's answer to F4 (option 1, 2026-12-05) keeps waiting changes for 30 days after a move (APP-LIFE-293); after that they are lost.
+  Given a member made changes in an offline-ready app's copy that had not reached the cloud
+  And the cloud operator moved the app more than 30 days ago
+  When the member opens the app's old address with the network up
+  Then the browser lands on the same page at the new address
+  And the browser keeps no copy of the member's data on the old address
+  And the cloud holds none of the changes that waited there
 ```
 
 ```gherkin

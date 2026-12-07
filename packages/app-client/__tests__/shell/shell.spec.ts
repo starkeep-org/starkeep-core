@@ -400,6 +400,59 @@ test("keeps the waiting changes on the old address when the cloud refuses them, 
   expect(cloud.ids).toContain(rowId);
 });
 
+test("moves the waiting changes while the cloud still takes them, though the browser's clock puts the move over 30 days ago (APP-LIFE-293)", async ({
+  page,
+  context,
+  env,
+}) => {
+  await page.goto(env.server.url);
+  await opened(page);
+  await synced(page);
+  await controlled(page);
+  await network(context, env, false);
+  expect(await insert(page, rowId)).toBe(200);
+
+  // The address route's window ended a day ago by this browser's clock, while
+  // the stand-in cloud, like an edge whose clock is right, still takes the
+  // changes. The edge decides the window; the browser's clock must not.
+  env.server.setAddress({
+    address: origin(env.server.urlB),
+    drainUntil: Math.floor(Date.now() / 1000) - DAY,
+  });
+  await network(context, env, true);
+  await page.goto(env.server.url, { waitUntil: "commit" });
+  await page.waitForURL(env.server.urlB, { timeout: 40_000 });
+  const cloud = (await standIn(env, "rows?table=scores")) as { ids: string[] };
+  expect(cloud.ids).toContain(rowId);
+  expect(await heldOnA(context, env)).toEqual({ workers: 0, caches: [] });
+});
+
+test("deletes the changes still waiting on the old address more than 30 days after the move, and lands on the new one (APP-LIFE-317)", async ({
+  page,
+  context,
+  env,
+}) => {
+  await page.goto(env.server.url);
+  await opened(page);
+  await synced(page);
+  await controlled(page);
+  await network(context, env, false);
+  expect(await insert(page, rowId)).toBe(200);
+
+  // Past the window, the edge passes no drain, so the cloud takes nothing.
+  await standIn(env, "refuse-exchanges", { refuse: true });
+  env.server.setAddress({
+    address: origin(env.server.urlB),
+    drainUntil: Math.floor(Date.now() / 1000) - DAY,
+  });
+  await network(context, env, true);
+  await page.goto(`${env.server.url}notes/7`, { waitUntil: "commit" });
+  await page.waitForURL(`${env.server.urlB}notes/7`, { timeout: 40_000 });
+  const cloud = (await standIn(env, "rows?table=scores")) as { ids: string[] };
+  expect(cloud.ids).not.toContain(rowId);
+  expect(await heldOnA(context, env)).toEqual({ workers: 0, caches: [] });
+});
+
 test("asks a member whose session on the old address ended to sign in there, then moves the changes (APP-LIFE-315)", async ({
   page,
   context,
