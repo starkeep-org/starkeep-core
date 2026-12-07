@@ -3132,7 +3132,12 @@ Scenario: [APP-LIFE-314] A member whose changes cannot leave a moved app's old a
 @cloud
 Scenario: [APP-LIFE-315] A member whose session on a moved app's old address ended signs in there, and the changes then reach the cloud
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/shell/shell.spec.ts › "asks a member whose session on the old address ended to sign in there, then moves the changes (APP-LIFE-315)"
+  # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > answers the sign-in page with the moving page once the check the last navigation started has recorded the move (APP-LIFE-315)"
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > lets a drain's sign-in stay on a main address inside the window, and forwards any other"
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > passes the sign-in routes on an old own address inside the window, with host mode own"
+  # Result: not run yet
+  # Coverage: partial. The browser test signs in through the fixture's stand-in for the broker's sign-in and checks that the changes reach the cloud and the browser lands on the new address; it does not check the heading during the move, and APP-LIFE-293's test checks that the app shows the changes there.
   Given a member made changes in an offline-ready app's copy that had not reached the cloud
   And the member's session for the app on the old address ended
   And the cloud operator moved the app within the last 30 days

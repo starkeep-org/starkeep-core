@@ -102,7 +102,6 @@ describe("decide", () => {
 
   it("passes the platform's paths even under a catch-all client route", () => {
     for (const path of [
-      "sign-in",
       "auth/start?app=fixture",
       "auth/complete",
       "api/session/probe",
@@ -113,6 +112,11 @@ describe("decide", () => {
     ]) {
       expect(decide(routes, nav(path)), path).toBe("pass");
     }
+  });
+
+  it("answers the app's sign-in page itself, so a retired origin can answer it with the moving page", () => {
+    expect(decide(routes, nav("sign-in"))).toBe("sign-in");
+    expect(decide(routes, sub("sign-in"))).toBe("pass");
   });
 
   it("passes data calls, other methods, other origins and paths outside the scope", () => {
@@ -213,9 +217,12 @@ describe("fetch", () => {
   it("leaves a data call to the network without answering it", () => {
     const { env, config } = setup();
     expect(respond(env, config, shellRoutes(env, config), request("api/rows/notes"))).toBeNull();
-    expect(
-      respond(env, config, shellRoutes(env, config), request("sign-in", "navigate")),
-    ).toBeNull();
+  });
+
+  it("fetches the sign-in page from the network on an origin the app did not leave", async () => {
+    const { env, config } = setup();
+    const answer = respond(env, config, shellRoutes(env, config), request("sign-in", "navigate"));
+    expect(await (await answer!).text()).toBe(`network ${SCOPE}sign-in`);
   });
 });
 
@@ -298,6 +305,14 @@ describe("a retired origin", () => {
       expect(await retiredTo(env, config)).toBeNull();
       expect(notifyMoved).not.toHaveBeenCalled();
     }
+  });
+
+  it("answers the sign-in page with the moving page once the check the last navigation started has recorded the move (APP-LIFE-315)", async () => {
+    const { env, config } = moved({ address: NEW, drainUntil: 1_900_000_000 });
+    const check = checkMoved(env, config);
+    env.checking = () => check;
+    const res = await respond(env, config, shellRoutes(env, config), navigate("sign-in"))!;
+    expect(await res.text()).toContain('"address":"https://dice.cloud.test"');
   });
 
   it("serves the moving page on a navigation once the edge answers (APP-LIFE-293)", async () => {

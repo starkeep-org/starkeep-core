@@ -38,6 +38,23 @@ const SIGN_IN_PAGE = `<!doctype html>
   </script>
 </body></html>`;
 
+/**
+ * The broker's `/auth/start`, as the moving page calls it (F12): a sign-in page
+ * that returns to the path the link names.
+ */
+const authStartPage = (back: string) => `<!doctype html>
+<html><head><meta charset="utf-8"><title>Sign in</title></head>
+<body>
+  <h1>Sign in</h1>
+  <button id="sign-in">Sign in</button>
+  <script>
+    document.getElementById("sign-in").addEventListener("click", async () => {
+      await fetch("/__stand-in-cloud/signed-in", { method: "POST", body: JSON.stringify({ signedIn: true }) });
+      location.assign(${JSON.stringify(back).replace(/</g, "\\u003c")});
+    });
+  </script>
+</body></html>`;
+
 /** The edge's address route's answer. */
 export interface AddressAnswer {
   address: string;
@@ -48,6 +65,8 @@ export interface FixtureServer {
   url: string;
   /** The same app on the second origin, `localhost`. */
   urlB: string;
+  /** The query strings of every `/auth/start` request, oldest first. */
+  authStarts: URLSearchParams[];
   /** What the address route answers from now on; null answers 404. */
   setAddress(answer: AddressAnswer | null): void;
   /** Serve another build from now on. */
@@ -79,6 +98,7 @@ export async function startFixtureServer(opts: {
   let responder = responderFor(opts.assetsDir);
   let down = false;
   let address: AddressAnswer | null = null;
+  const authStarts: URLSearchParams[] = [];
 
   function proxy(req: IncomingMessage, res: ServerResponse): void {
     const upstream = httpRequest(
@@ -110,6 +130,14 @@ export async function startFixtureServer(opts: {
         "cache-control": "no-store",
       });
       res.end(JSON.stringify(address ?? { error: "Not found" }));
+      return;
+    }
+    if (pathname === "/auth/start") {
+      const query = new URL(req.url ?? "/", "http://fixture").searchParams;
+      authStarts.push(query);
+      const back = query.get("return") ?? "";
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(authStartPage(back.startsWith(`${BASE_PATH}/`) ? back : `${BASE_PATH}/`));
       return;
     }
     if (pathname === `${BASE_PATH}/sign-in`) {
@@ -149,6 +177,7 @@ export async function startFixtureServer(opts: {
   return {
     url: `http://127.0.0.1:${port}${BASE_PATH}/`,
     urlB: `http://localhost:${port}${BASE_PATH}/`,
+    authStarts,
     setAddress: (answer) => (address = answer),
     setAssets: (dir) => (responder = responderFor(dir)),
     setDown: (value) => (down = value),

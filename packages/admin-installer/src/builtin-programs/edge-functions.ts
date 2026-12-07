@@ -93,6 +93,13 @@
 //   two requests with host mode `own`, so the authorizer and the app read the
 //   `__Host-` cookies. A store read that throws grants nothing.
 //
+// - The same window passes a sign-in on the old address (F12), so a member
+//   whose session there ended can still move the changes: on a main address,
+//   `/auth/start?app=<appId>&drain=1` skips the forward to the own address;
+//   on an old own address, `back()` passes `/auth/start` and `/auth/complete`
+//   with host mode `own`. The session that sign-in sets on the old address
+//   works only on the drain's two requests.
+//
 // For those 30 days any script on the old origin can sync the moved app's
 // channels as the member, as it could before the move. The key route adds no
 // power, since a script on that origin can already sign with the stored key.
@@ -232,7 +239,7 @@ async function back(request, host) {
   var appId = await sharedApp(host);
   var uri = request.uri;
   var m = appId && uri.match(/^\\/apps\\/([^/]+)(\\/.*)$/);
-  if (m && m[1] === appId && (await drains(request, appId, m[2]))) {
+  if (appId && ((m && m[1] === appId && (await drains(request, appId, m[2]))) || (await signsInToDrain(request, appId)))) {
     request.headers["${HOST_MODE_HEADER}"] = { value: "own" };
     return request;
   }
@@ -322,7 +329,7 @@ async function handler(event) {
   }
   if (!own && uri === "/auth/start" && request.querystring && request.querystring.app) {
     var signInAt = await movedApp(request.querystring.app.value);
-    if (signInAt) return movedTo(signInAt, request);
+    if (signInAt && !(request.querystring.drain && (await draining(request.querystring.app.value)))) return movedTo(signInAt, request);
   }
   if (!m) return request;
   var appId = m[1];

@@ -152,7 +152,7 @@ type Relay =
   | { kind: "sign-out"; id: string; discardPending: boolean }
   /** The leader heard the sign-out and answers within its worker's deadline. */
   | { kind: "sign-out-ack"; id: string }
-  | { kind: "signed-out"; id: string; wiped: boolean; pending: number }
+  | { kind: "signed-out"; id: string; wiped: boolean; pending: number; signedOut?: true }
   /** The leader deleted the copy: no tab opens it again until the next page load. */
   | { kind: "wiped" };
 
@@ -226,7 +226,14 @@ export async function probeSession(
   }
 }
 
-type SignOutResult = { wiped: boolean; pending: number };
+/**
+ * A sign-out's answer. `signedOut`: the changes stayed because the cloud no
+ * longer knows the member's session, so signing in again lets them move.
+ */
+type SignOutResult = { wiped: boolean; pending: number; signedOut?: true };
+
+/** The public `signOut`'s answer, which keeps its documented shape. */
+const bare = ({ wiped, pending }: SignOutResult) => ({ wiped, pending });
 
 /** The copy a tab signs out of when no leader holds it open. */
 interface CopyRef {
@@ -266,7 +273,11 @@ function relaySignOut(
         clearTimeout(ackTimer);
         answerTimer = setTimeout(() => finish("no-answer"), SIGN_OUT_ANSWER_MS);
       } else if (msg.kind === "signed-out" && msg.id === id) {
-        finish({ wiped: msg.wiped, pending: msg.pending });
+        finish({
+          wiped: msg.wiped,
+          pending: msg.pending,
+          ...(msg.signedOut ? { signedOut: true as const } : {}),
+        });
       } else if (msg.kind === "wiped") {
         // A sign-out that crossed this one deleted the copy.
         finish({ wiped: true, pending: 0 });
@@ -309,6 +320,9 @@ async function signOutAlone(ref: CopyRef, discardPending: boolean): Promise<Sign
       const done = await wiping;
       if (done.type !== "wiped" || done.failed) {
         return { wiped: false, pending: done.type === "wiped" ? done.pending : 0 };
+      }
+      if (!done.wiped && done.outcome === "signed-out") {
+        return { wiped: false, pending: done.pending, signedOut: true };
       }
       if (done.wiped) {
         // Every open tab stops using the copy, as after a leader's sign-out.
@@ -415,7 +429,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
         status = "online-only";
         changed();
       }
-      return result;
+      return bare(result);
     },
     close: () => {},
     onChange(listener) {
@@ -648,7 +662,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     }
   };
 
-  async function wipe(discardPending: boolean): Promise<{ wiped: boolean; pending: number }> {
+  async function wipe(discardPending: boolean): Promise<SignOutResult> {
     if (!worker) return { wiped: true, pending: 0 };
     const event = await ask({ type: "wipe", id: nextId++, discardPending });
     // Another tab's sign-out, which this leader ran first, deleted the copy.
@@ -672,7 +686,11 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       setStatus("online-only");
       release?.();
     }
-    return { wiped: event.wiped, pending: event.pending };
+    return {
+      wiped: event.wiped,
+      pending: event.pending,
+      ...(!event.wiped && event.outcome === "signed-out" ? { signedOut: true as const } : {}),
+    };
   }
 
   /** Replace the leader's worker with a new one on the same copy, under the lock this tab holds. */
@@ -751,7 +769,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     sync: round,
     async signOut(opts = {}) {
       const discardPending = opts.discardPending === true;
-      if (leader) return wipe(discardPending);
+      if (leader) return bare(await wipe(discardPending));
       if (wiped || status === "storage-unavailable") return { wiped: true, pending: 0 };
       const result = await signOutCopy(
         {
@@ -769,7 +787,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
         wiped = true;
         setStatus("online-only");
       }
-      return result;
+      return bare(result);
     },
     close() {
       closed = true;

@@ -56,6 +56,7 @@ const test = base.extend<{ context: BrowserContext; page: Page }, { env: Env }>(
     env.server.setAssets(env.builds.a.dir);
     env.server.setDown(false);
     env.server.setAddress(null);
+    env.server.authStarts.length = 0;
     await standIn(env, "refuse-exchanges", { refuse: false });
     await standIn(env, "signed-in", { signedIn: true });
     const profile = mkdtempSync(join(tmpdir(), `shell-${browserName}-`));
@@ -307,7 +308,8 @@ test("lands a browser with no waiting changes on the new address, and keeps noth
   await controlled(page);
 
   moveTo(env);
-  await page.goto(`${env.server.url}notes/7?tab=2`);
+  // The worker learns of the move during this visit and reloads the page.
+  await page.goto(`${env.server.url}notes/7?tab=2`, { waitUntil: "commit" });
   await page.waitForURL(`${env.server.urlB}notes/7?tab=2`, { timeout: 5_000 });
   await opened(page);
   expect(await heldOnA(context, env)).toEqual({ workers: 0, caches: [] });
@@ -396,4 +398,41 @@ test("keeps the waiting changes on the old address when the cloud refuses them, 
   await page.waitForURL(env.server.urlB, { timeout: 40_000 });
   const cloud = (await standIn(env, "rows?table=scores")) as { ids: string[] };
   expect(cloud.ids).toContain(rowId);
+});
+
+test("asks a member whose session on the old address ended to sign in there, then moves the changes (APP-LIFE-315)", async ({
+  page,
+  context,
+  env,
+}) => {
+  await page.goto(env.server.url);
+  await opened(page);
+  await synced(page);
+  await controlled(page);
+  await network(context, env, false);
+  expect(await insert(page, rowId)).toBe(200);
+
+  await standIn(env, "signed-in", { signedIn: false });
+  moveTo(env);
+  await network(context, env, true);
+  await page.goto(`${env.server.url}notes/7`, { waitUntil: "commit" });
+  await expect(page.locator("#problem")).toHaveText("Sign in to move your changes.", {
+    timeout: 40_000,
+  });
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.locator("h1")).toHaveText("Sign in");
+  const start = env.server.authStarts.at(-1)!;
+  expect([start.get("app"), start.get("drain")]).toEqual(["dice", "1"]);
+  // The moving page answers either the page the member opened, when the
+  // worker's message reloads it first, or the app's sign-in page, when the
+  // app's own signed-out path goes there first. The browser lands on the same
+  // page at the new address.
+  const back = start.get("return")!;
+  expect(["/apps/dice/notes/7", "/apps/dice/sign-in"]).toContain(back);
+
+  await page.click("#sign-in");
+  await page.waitForURL(`${origin(env.server.urlB)}${back}`, { timeout: 40_000 });
+  const cloud = (await standIn(env, "rows?table=scores")) as { ids: string[] };
+  expect(cloud.ids).toContain(rowId);
+  expect(await heldOnA(context, env)).toEqual({ workers: 0, caches: [] });
 });

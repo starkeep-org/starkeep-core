@@ -542,6 +542,33 @@ describe("a moved app", () => {
     }
   });
 
+  // F12, APP-LIFE-315: a member whose session on the old address ended signs in there.
+  it("lets a drain's sign-in stay on a main address inside the window, and forwards any other", async () => {
+    const start = (query: Record<string, string>, fn = moved) =>
+      fn({ request: cfRequest("/auth/start", { host: DOMAIN, ...navigate, query }) });
+    expect(await start({ app: "dice", return: "/apps/dice/", drain: "1" })).toMatchObject({
+      uri: "/auth/start",
+    });
+    expect(outcome(await start({ app: "dice", return: "/apps/dice/" }))).toBe(301);
+    const after = loadFunction(edgeRouterFunctionCode("store-1", opts), {
+      ...STORE,
+      [movedKey("dice")]: String(now - 31 * day),
+    });
+    expect(outcome(await start({ app: "dice", drain: "1" }, after))).toBe(301);
+  });
+
+  it("passes the sign-in routes on an old own address inside the window, with host mode own", async () => {
+    for (const path of ["/auth/start", "/auth/complete"]) {
+      const r = cfRequest(path, { host: PHOTOS_OLD, ...navigate, query: { app: "photos" } });
+      expect(await moved({ request: r }), path).toBe(r);
+      expect(r.headers[HOST_MODE_HEADER]!.value).toBe("own");
+      const late = cfRequest(path, { host: CHESS_OLD, ...navigate, query: { app: "chess" } });
+      expect(outcome(await moved({ request: late })), path).toBe(404);
+    }
+    const other = cfRequest("/auth/sign-out", { host: PHOTOS_OLD, ...navigate });
+    expect(outcome(await moved({ request: other }))).toBe(404);
+  });
+
   it("grants nothing when the store read throws", async () => {
     const failing = loadFunction(edgeRouterFunctionCode("store-1", opts), STORE);
     const r = drain(DOMAIN, "/apps/dice/sync/exchange");
