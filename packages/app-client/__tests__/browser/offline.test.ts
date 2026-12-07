@@ -86,9 +86,14 @@ const insert = (c: OfflineData, name: string, points: number) =>
 let run = "";
 const id = (name: string) => `${run}-${name}`;
 
-/** This test's rows in the copy, by name. */
+/**
+ * This test's rows in the copy, by name. The query asks for this test's rows
+ * alone, because the copy also pulls every other test's rows from the shared
+ * fake cloud, and a page holds thirty rows unless asked for more.
+ */
 async function ids(c: OfflineData): Promise<string[]> {
-  const res = await c.fetch("app-data/db/scores?select=id&order=id.asc");
+  const where = encodeURIComponent(JSON.stringify({ id: { prefix: `${run}-` } }));
+  const res = await c.fetch(`app-data/db/scores?select=id&order=id.asc&limit=500&where=${where}`);
   const body = (await res.json()) as { rows?: Array<{ id: string }> };
   if (!body.rows) throw new Error(`no rows: ${res.status} ${JSON.stringify(body)}`);
   return body.rows
@@ -319,6 +324,35 @@ describe("the offline copy", () => {
     const fresh = await client();
     await until(() => fresh.status === "offline-ready");
     await until(async () => (await ids(fresh)).includes("first"));
+  });
+
+  it("answers a sign-out whose rounds outlast the deadline with the waiting count, and deletes nothing afterwards (ACCESS-243)", async () => {
+    const c = await client({ workerUrl: new URL("./slow-sign-out-worker.ts", import.meta.url) });
+    await until(() => c.status === "offline-ready");
+    await c.sync();
+    await insert(c, "held", 1);
+    await holdExchanges(4_000);
+    const started = Date.now();
+    expect(await c.signOut()).toEqual({ wiped: false, pending: 1 });
+    expect(Date.now() - started).toBeLessThan(3_500);
+    await holdExchanges(0);
+    // The held round ends and sends the change, and the copy stays open.
+    await until(() => c.pendingChanges() === 0, 15_000);
+    expect(c.status).toBe("offline-ready");
+    expect(await ids(c)).toEqual(["held"]);
+  });
+
+  it("deletes the copy at the deadline when told to discard waiting changes (ACCESS-243)", async () => {
+    const c = await client({ workerUrl: new URL("./slow-sign-out-worker.ts", import.meta.url) });
+    await until(() => c.status === "offline-ready");
+    await c.sync();
+    await insert(c, "dropped", 1);
+    await holdExchanges(4_000);
+    const started = Date.now();
+    expect(await c.signOut({ discardPending: true })).toEqual({ wiped: true, pending: 1 });
+    expect(Date.now() - started).toBeLessThan(3_500);
+    expect(c.status).toBe("online-only");
+    await holdExchanges(0);
   });
 
   it("answers a sign-out whose deletion fails, and keeps the copy working (ACCESS-243)", async () => {
