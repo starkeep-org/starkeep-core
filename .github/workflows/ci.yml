@@ -57,6 +57,7 @@ jobs:
             pnpm changeset status --verbose
           fi
       - run: pnpm format:check
+      - run: pnpm check:scenarios
       - run: pnpm check:icons
       # The example app may carry a core package packed from an unreleased
       # branch, so its author can try a change before releasing it. Such a
