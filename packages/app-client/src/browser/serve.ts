@@ -133,6 +133,8 @@ let openPool: PoolOpener = openSahPool;
 let exchangeTimeoutMs = EXCHANGE_TIMEOUT_MS;
 let registerTimeoutMs = REGISTER_TIMEOUT_MS;
 let wipeDeadlineMs = WIPE_DEADLINE_MS;
+/** The sign-outs under way, one after another: a second one waits for the first. */
+let wipes: Promise<unknown> = Promise.resolve();
 
 function post(event: WorkerEvent): void {
   (self as unknown as Worker).postMessage(event);
@@ -350,8 +352,12 @@ async function onCommand(event: MessageEvent<WorkerCommand>): Promise<void> {
         if (open && access) open.node.setAccess(access);
         return;
       }
-      case "wipe":
-        return post({ type: "wiped", id: cmd.id, ...(await wipe(cmd.discardPending)) });
+      case "wipe": {
+        // Two tabs' sign-outs never delete the copy twice; the second finds it gone.
+        const run = wipes.then(() => wipe(cmd.discardPending));
+        wipes = run.catch(() => {});
+        return post({ type: "wiped", id: cmd.id, ...(await run) });
+      }
     }
   } catch (err) {
     if (cmd.type === "open") {

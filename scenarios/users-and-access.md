@@ -2052,6 +2052,9 @@ Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no 
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > ships a write made during the sign-out's round before it deletes the copy (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers a sign-out whose rounds outlast the deadline with the waiting count, and deletes nothing afterwards (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > deletes the copy at the deadline when told to discard waiting changes (ACCESS-243)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers a follower's sign-out at the leader's deadline, and keeps the copy (ACCESS-243)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers two followers' sign-outs at once with one deletion (ACCESS-243)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > signs out of the remembered member's copy with no tab leading it, from a signed-out page (ACCESS-243)"
   # Result: not run yet
   # Coverage: partial. No test shows the app's confirmation prompt, which the app owns; the tests drive the client's answer.
   Given a member uses an offline-ready app in a browser

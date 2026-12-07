@@ -14,7 +14,13 @@
  * which starts its own worker. Web Locks decide leadership, because each
  * engine reports a second opener of the file system with a different error.
  * A sign-out from any tab deletes the copy, and every open tab then sends its
- * calls to the data proxy until the page loads again.
+ * calls to the data proxy until the page loads again. A tab relays its
+ * sign-out to the leader, which acknowledges it at once and answers within its
+ * worker's 30-second deadline. With no acknowledgement, no leader exists: the
+ * tab takes the lock itself, opens the copy in a worker of its own, and signs
+ * out there. A client that holds no copy open, as one whose member signed out
+ * or that opened with no network and no member, signs out the copy of the
+ * member the browser remembers the same way (ACCESS-243).
  *
  * ## Rounds
  *
@@ -125,8 +131,10 @@ export interface OfflineData {
 const ROUND_EVERY_MS = 60_000;
 const ROUND_AFTER_WRITE_MS = 2_000;
 const RELAY_TIMEOUT_MS = 5_000;
-/** A sign-out waits for its round, so the leader gets longer to answer it. */
-const SIGN_OUT_RELAY_TIMEOUT_MS = 30_000;
+/** How long a tab waits for the leader to acknowledge a relayed sign-out. */
+const SIGN_OUT_ACK_MS = 2_000;
+/** How long a tab waits for the answer once acknowledged: the worker's 30-second deadline, plus five. */
+const SIGN_OUT_ANSWER_MS = 35_000;
 const ACCESS_EVERY_MS = 15 * 60_000;
 
 type Relay =
@@ -138,6 +146,8 @@ type Relay =
   /** A tab that just opened asks the leader for its pending count and status. */
   | { kind: "hello" }
   | { kind: "sign-out"; id: string; discardPending: boolean }
+  /** The leader heard the sign-out and answers within its worker's deadline. */
+  | { kind: "sign-out-ack"; id: string }
   | { kind: "signed-out"; id: string; wiped: boolean; pending: number }
   /** The leader deleted the copy: no tab opens it again until the next page load. */
   | { kind: "wiped" };
@@ -212,6 +222,123 @@ export async function probeSession(
   }
 }
 
+type SignOutResult = { wiped: boolean; pending: number };
+
+/** The copy a tab signs out of when no leader holds it open. */
+interface CopyRef {
+  appId: string;
+  userId: string;
+  declaration: unknown;
+  upstream: SyncUpstream;
+  workerUrl: URL | string;
+  memory?: boolean;
+}
+
+const lockName = (appId: string, userId: string) => `starkeep-offline:${appId}:${userId}`;
+
+/**
+ * Relay a sign-out to the copy's leader. `no-leader`: nobody acknowledged it
+ * within two seconds. `no-answer`: the leader acknowledged it and did not
+ * answer within its deadline.
+ */
+function relaySignOut(
+  name: string,
+  discardPending: boolean,
+): Promise<SignOutResult | "no-leader" | "no-answer"> {
+  const channel = new BroadcastChannel(name);
+  const id = crypto.randomUUID();
+  return new Promise((resolve) => {
+    let answerTimer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (result: SignOutResult | "no-leader" | "no-answer") => {
+      clearTimeout(ackTimer);
+      clearTimeout(answerTimer);
+      channel.close();
+      resolve(result);
+    };
+    const ackTimer = setTimeout(() => finish("no-leader"), SIGN_OUT_ACK_MS);
+    channel.onmessage = (event: MessageEvent<Relay>) => {
+      const msg = event.data;
+      if (msg.kind === "sign-out-ack" && msg.id === id) {
+        clearTimeout(ackTimer);
+        answerTimer = setTimeout(() => finish("no-answer"), SIGN_OUT_ANSWER_MS);
+      } else if (msg.kind === "signed-out" && msg.id === id) {
+        finish({ wiped: msg.wiped, pending: msg.pending });
+      } else if (msg.kind === "wiped") {
+        // A sign-out that crossed this one deleted the copy.
+        finish({ wiped: true, pending: 0 });
+      }
+    };
+    channel.postMessage({ kind: "sign-out", id, discardPending } satisfies Relay);
+  });
+}
+
+/**
+ * Sign out of the copy in a worker of this tab's own, under the copy's lock.
+ * Null when another tab holds the lock, as a leader that is still opening.
+ */
+async function signOutAlone(ref: CopyRef, discardPending: boolean): Promise<SignOutResult | null> {
+  const name = lockName(ref.appId, ref.userId);
+  return navigator.locks.request(name, { ifAvailable: true }, async (lock) => {
+    if (!lock) return null;
+    const worker = new Worker(ref.workerUrl, { type: "module" });
+    const next = (...types: WorkerEvent["type"][]) =>
+      new Promise<WorkerEvent>((resolve) => {
+        worker.onmessage = (event: MessageEvent<WorkerEvent>) => {
+          if (types.includes(event.data.type)) resolve(event.data);
+        };
+      });
+    try {
+      const opening = next("opened", "failed");
+      worker.postMessage({
+        type: "open",
+        appId: ref.appId,
+        userId: ref.userId,
+        declaration: ref.declaration as AppSyncableDeclaration,
+        upstream: ref.upstream,
+        ...(ref.memory ? { memory: true } : {}),
+      } satisfies WorkerCommand);
+      const opened = await opening;
+      // A browser that refuses the file system holds no copy to delete.
+      if (opened.type === "failed") return { wiped: opened.reason === "storage", pending: 0 };
+      const wiping = next("wiped");
+      worker.postMessage({ type: "wipe", id: 1, discardPending } satisfies WorkerCommand);
+      const done = await wiping;
+      if (done.type !== "wiped" || done.failed) {
+        return { wiped: false, pending: done.type === "wiped" ? done.pending : 0 };
+      }
+      if (done.wiped) {
+        // Every open tab stops using the copy, as after a leader's sign-out.
+        const channel = new BroadcastChannel(name);
+        channel.postMessage({ kind: "wiped" } satisfies Relay);
+        channel.close();
+      }
+      return { wiped: done.wiped, pending: done.pending };
+    } finally {
+      worker.terminate();
+    }
+  });
+}
+
+/**
+ * Sign out of a copy this tab does not lead: relay to the leader, or, with no
+ * leader, sign out alone. A leader still opening holds the lock, so the tab
+ * relays once more before it answers that nothing was deleted.
+ */
+async function signOutCopy(
+  ref: CopyRef,
+  discardPending: boolean,
+  pending: number,
+): Promise<SignOutResult> {
+  const name = lockName(ref.appId, ref.userId);
+  const relayed = await relaySignOut(name, discardPending);
+  if (typeof relayed === "object") return relayed;
+  if (relayed === "no-answer") return { wiped: false, pending };
+  const alone = await signOutAlone(ref, discardPending);
+  if (alone) return alone;
+  const again = await relaySignOut(name, discardPending);
+  return typeof again === "object" ? again : { wiped: false, pending };
+}
+
 export async function openOfflineData(options: OpenOfflineDataOptions): Promise<OfflineData> {
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
   const proxyBase = `${options.basePath}/${options.proxyPath.replace(/^\/+|\/+$/g, "")}`;
@@ -234,7 +361,30 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       return persisted;
     },
     sync: async () => "not-leader",
-    signOut: async () => ({ wiped: true, pending: 0 }),
+    async signOut(opts = {}) {
+      if (status === "storage-unavailable") return { wiped: true, pending: 0 };
+      const remembered = await rememberedMember(options.appId).catch(() => null);
+      if (!remembered || typeof navigator === "undefined" || !navigator.locks) {
+        return { wiped: true, pending: 0 };
+      }
+      const result = await signOutCopy(
+        {
+          appId: options.appId,
+          userId: remembered.userId,
+          declaration: options.declaration,
+          upstream: remembered.upstream,
+          workerUrl: options.workerUrl,
+          ...(options.memory ? { memory: true } : {}),
+        },
+        opts.discardPending === true,
+        0,
+      );
+      if (result.wiped && status !== "online-only") {
+        status = "online-only";
+        changed();
+      }
+      return result;
+    },
     close: () => {},
     onChange(listener) {
       listeners.add(listener);
@@ -271,7 +421,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   let accessAskedAt = Date.now();
   const wipesAtOpen = await wipeCount(options.appId, userId).catch(() => 0);
 
-  const name = `starkeep-offline:${options.appId}:${userId}`;
+  const name = lockName(options.appId, userId);
   const channel = new BroadcastChannel(name);
   let worker: Worker | null = null;
   let leader = false;
@@ -284,7 +434,6 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   let nextId = 1;
   const waiting = new Map<number, (event: WorkerEvent) => void>();
   const relayed = new Map<string, (answer: OfflineAnswer | null) => void>();
-  const signOuts = new Map<string, (result: { wiped: boolean; pending: number }) => void>();
   const roundEveryMs = options.roundEveryMs ?? ROUND_EVERY_MS;
   let lastVisible = Date.now();
   let roundTimer: ReturnType<typeof setTimeout> | null = null;
@@ -454,27 +603,24 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     } else if (msg.kind === "wiped") {
       wiped = true;
       setStatus("online-only");
-      // A sign-out this tab asked for, or one that crossed it, is done.
-      for (const resolve of signOuts.values()) resolve({ wiped: true, pending: 0 });
-      signOuts.clear();
     } else if (msg.kind === "visible") {
       lastVisible = Date.now();
     } else if (msg.kind === "hello" && leader) {
       channel.postMessage({ kind: "pending", pending } satisfies Relay);
       channel.postMessage({ kind: "status", status } satisfies Relay);
     } else if (msg.kind === "sign-out" && leader) {
+      channel.postMessage({ kind: "sign-out-ack", id: msg.id } satisfies Relay);
       const result = await wipe(msg.discardPending);
       if (closed) return;
       channel.postMessage({ kind: "signed-out", id: msg.id, ...result } satisfies Relay);
-    } else if (msg.kind === "signed-out") {
-      signOuts.get(msg.id)?.({ wiped: msg.wiped, pending: msg.pending });
-      signOuts.delete(msg.id);
     }
   };
 
   async function wipe(discardPending: boolean): Promise<{ wiped: boolean; pending: number }> {
     if (!worker) return { wiped: true, pending: 0 };
     const event = await ask({ type: "wipe", id: nextId++, discardPending });
+    // Another tab's sign-out, which this leader ran first, deleted the copy.
+    if (wiped) return { wiped: true, pending: 0 };
     if (event.type !== "wiped") return { wiped: false, pending };
     if (event.failed) {
       // The deletion failed partway. A new worker opens what is left, so the
@@ -574,21 +720,24 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     async signOut(opts = {}) {
       const discardPending = opts.discardPending === true;
       if (leader) return wipe(discardPending);
-      if (!copyOpen()) return { wiped: true, pending: 0 };
-      const id = crypto.randomUUID();
-      return new Promise((resolve) => {
-        // With no leader to answer, as while the lock passes to another tab,
-        // nothing is deleted, and the app may ask again.
-        const timer = setTimeout(() => {
-          signOuts.delete(id);
-          resolve({ wiped: false, pending });
-        }, SIGN_OUT_RELAY_TIMEOUT_MS);
-        signOuts.set(id, (result) => {
-          clearTimeout(timer);
-          resolve(result);
-        });
-        channel.postMessage({ kind: "sign-out", id, discardPending } satisfies Relay);
-      });
+      if (wiped || status === "storage-unavailable") return { wiped: true, pending: 0 };
+      const result = await signOutCopy(
+        {
+          appId: options.appId,
+          userId,
+          declaration: options.declaration,
+          upstream,
+          workerUrl: options.workerUrl,
+          ...(options.memory ? { memory: true } : {}),
+        },
+        discardPending,
+        pending,
+      );
+      if (result.wiped) {
+        wiped = true;
+        setStatus("online-only");
+      }
+      return result;
     },
     close() {
       closed = true;
