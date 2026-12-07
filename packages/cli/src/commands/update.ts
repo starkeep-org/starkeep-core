@@ -435,17 +435,21 @@ async function askConsents(
     const { appId, dir } = target;
     const install = installCommandFor({ appId, appDir: dir, folder: next });
     const where = cloud && local ? " here and in the cloud" : cloud ? " in the cloud" : "";
+    // The cloud's lines name the address the web app answers on now.
+    const lines = consentLines(
+      next.manifest,
+      install,
+      cloud
+        ? { target: "cloud", address: target.cloud?.ownAddress ? "own" : "shared" }
+        : { target: "local" },
+    );
     if (!io.json) {
       io.print();
       io.print(`${appId}'s new version asks for different access${where}:`);
-      for (const line of consentLines(next.manifest, install)) io.print(line);
+      for (const line of lines) io.print(line);
       io.print();
     } else {
-      io.event({
-        type: "prompt-needed",
-        reason: "consent",
-        detail: consentLines(next.manifest, install).join("\n"),
-      });
+      io.event({ type: "prompt-needed", reason: "consent", detail: lines.join("\n") });
     }
     const question = cloud && !local ? "update the cloud" : "update";
     if (await io.confirm(`Approve ${appId}'s new access and ${question}?`, { yes })) {

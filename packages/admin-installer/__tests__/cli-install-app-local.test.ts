@@ -121,23 +121,27 @@ describe("cli:install-app-local", () => {
     expect(statSync(creds).mode & 0o777).toBe(0o600);
   });
 
-  // SITES-023, SITES-018
-  it("shows the public website line for an app with a site", async () => {
+  // SITES-023, SITES-018, APP-LIFE-019
+  it("shows no cloud-only line for an app with a site, jobs and an offline copy, and publishes nothing", async () => {
     const appDir = exampleApp();
     const path = join(appDir, "starkeep.manifest.json");
     const raw = JSON.parse(readFileSync(path, "utf-8")) as {
       targets?: string[];
+      protocolMinVersion?: string;
       infraRequirements: Record<string, unknown>;
     };
     raw.targets = ["local", "cloud"];
+    raw.protocolMinVersion = "1.2.0";
+    // The example app already declares jobs and a syncable table.
     raw.infraRequirements.publicSite = { bundleDir: "site" };
+    raw.infraRequirements.offline = { replica: true };
     writeFileSync(path, JSON.stringify(raw));
     const result = await runCli(appDir, ["--yes"]);
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain(
-      "Public website: When installed in the cloud, Example App publishes a website at /sites/example-app/ that anyone on " +
-        "the internet can read without signing in.",
-    );
+    expect(result.stdout).toContain("Install Example App?");
+    expect(result.stdout).not.toContain("Public website");
+    expect(result.stdout).not.toContain("Background jobs");
+    expect(result.stdout).not.toContain("Offline copy");
     // The local install registers the app with the computer's data server
     // and publishes nothing.
     expect(installs.map((i) => i.manifest.id)).toEqual(["example-app"]);

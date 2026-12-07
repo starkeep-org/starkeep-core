@@ -52,7 +52,7 @@ export function localInstallConsent(appDir: string): {
     name: folder.manifest.name ?? folder.manifest.id,
     manifest: folder.raw,
     install,
-    lines: consentLines(folder.manifest, install),
+    lines: consentLines(folder.manifest, install, { target: "local" }),
   };
 }
 
