@@ -90,6 +90,7 @@ function makeCtx(): CloudDataServerProgramContext {
     cognitoDomain: "teststack-123.auth.us-east-1.amazoncognito.com",
     deviceUserPoolClientId: "deviceclient456",
     ephemeral: false,
+    costReport: true,
   };
 }
 

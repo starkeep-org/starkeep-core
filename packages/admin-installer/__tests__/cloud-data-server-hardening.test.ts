@@ -81,7 +81,10 @@ pulumi.runtime.setMocks(
 // directory is a valid archive source, so an empty temp dir keeps mocks happy.
 const distZipPath = mkdtempSync(join(tmpdir(), "cds-dist-"));
 
-function makeCtx(ephemeral: boolean): CloudDataServerProgramContext {
+function makeCtx(
+  ephemeral: boolean,
+  overrides: Partial<CloudDataServerProgramContext> = {},
+): CloudDataServerProgramContext {
   return {
     stackPrefix: "starkeep",
     region: "us-east-2",
@@ -96,10 +99,16 @@ function makeCtx(ephemeral: boolean): CloudDataServerProgramContext {
     cognitoDomain: "teststack-123.auth.us-east-1.amazoncognito.com",
     deviceUserPoolClientId: "deviceclient456",
     ephemeral,
+    costReport: true,
+    ...overrides,
   };
 }
 
-async function run(ephemeral: boolean): Promise<void> {
+async function run(
+  ephemeral: boolean,
+  overrides: Partial<CloudDataServerProgramContext> = {},
+): Promise<Record<string, unknown>> {
+  let outputs: Record<string, unknown> = {};
   // Inside a stack, because `registerStackTransformation` needs a root resource
   // to attach to — and the transformation is the only hook that sees resource
   // *options*, which is where `protect` lives.
@@ -108,13 +117,17 @@ async function run(ephemeral: boolean): Promise<void> {
       optionsByName.set(args.name, args.opts);
       return undefined;
     });
-    await buildProgram(ephemeral);
+    outputs = await buildProgram(ephemeral, overrides);
     return {};
   });
+  return outputs;
 }
 
-async function buildProgram(ephemeral: boolean): Promise<void> {
-  const outputs = await buildCloudDataServerProgram(makeCtx(ephemeral))();
+async function buildProgram(
+  ephemeral: boolean,
+  overrides: Partial<CloudDataServerProgramContext> = {},
+): Promise<Record<string, unknown>> {
+  const outputs = await buildCloudDataServerProgram(makeCtx(ephemeral, overrides))();
   // Force resolution of every output so all resource registrations settle.
   for (const value of Object.values(outputs)) {
     if (pulumi.Output.isInstance(value)) {
@@ -127,6 +140,7 @@ async function buildProgram(ephemeral: boolean): Promise<void> {
     seen = created.length;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
+  return outputs;
 }
 
 const byTypeSuffix = (suffix: string): CreatedResource[] =>
@@ -680,5 +694,64 @@ describe("scheduled jobs", () => {
     const stage = byTypeSuffix("apigatewayv2/stage:Stage")[0]!;
     const throttled = (stage.inputs.routeSettings as { routeKey: string }[]).map((r) => r.routeKey);
     expect(throttled).toContain("POST /connect/job/approve");
+  });
+});
+
+describe("the cost report switch (STA-148)", () => {
+  const billingBuckets = () =>
+    byTypeSuffix("s3/bucketV2:BucketV2").filter((r) => r.name === "starkeep-billing");
+  const billingPolicies = () =>
+    byTypeSuffix("s3/bucketPolicy:BucketPolicy").filter(
+      (r) => r.name === "starkeep-billing-policy",
+    );
+  const reports = () => byTypeSuffix("cur/reportDefinition:ReportDefinition");
+
+  it("declares the report, the billing bucket and its policy with today's inputs when the report is on", async () => {
+    const outputs = await run(false, { costReport: true });
+    expect(billingBuckets()).toHaveLength(1);
+    expect(billingBuckets()[0]!.inputs).toMatchObject({
+      bucket: "starkeep-billing-111122223333-us-east-2",
+      forceDestroy: false,
+    });
+    expect(billingPolicies()).toHaveLength(1);
+    expect(reports()).toHaveLength(1);
+    expect(reports()[0]!.inputs).toMatchObject({
+      reportName: "starkeep-billing",
+      timeUnit: "DAILY",
+      format: "textORcsv",
+      compression: "GZIP",
+      s3Bucket: "starkeep-billing-111122223333-us-east-2",
+      s3Prefix: "reports",
+      s3Region: "us-east-2",
+      refreshClosedReports: true,
+      reportVersioning: "OVERWRITE_REPORT",
+    });
+    expect(outputs.billingBucketName).toBeDefined();
+  });
+
+  it("keeps the billing bucket and its policy, and drops the report, when the report is off and the bucket is kept", async () => {
+    const outputs = await run(false, { costReport: false, keepBillingBucket: true });
+    expect(reports()).toHaveLength(0);
+    expect(billingBuckets()).toHaveLength(1);
+    expect(billingBuckets()[0]!.inputs).toMatchObject({
+      bucket: "starkeep-billing-111122223333-us-east-2",
+      forceDestroy: false,
+    });
+    expect(billingPolicies()).toHaveLength(1);
+    expect(outputs.billingBucketName).toBeDefined();
+  });
+
+  it("declares no report, no billing bucket and no bucket policy when the report is off and no bucket is kept", async () => {
+    const outputs = await run(false, { costReport: false });
+    expect(reports()).toHaveLength(0);
+    expect(billingBuckets()).toHaveLength(0);
+    expect(billingPolicies()).toHaveLength(0);
+    expect(outputs.billingBucketName).toBeUndefined();
+  });
+
+  it("ignores keepBillingBucket when the report is on", async () => {
+    await run(false, { costReport: true, keepBillingBucket: false });
+    expect(billingBuckets()).toHaveLength(1);
+    expect(reports()).toHaveLength(1);
   });
 });

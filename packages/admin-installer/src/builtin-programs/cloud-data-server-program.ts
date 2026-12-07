@@ -189,6 +189,22 @@ export interface CloudDataServerProgramContext {
    * the stack and the operator keeps the DNS records. See custom-domain.ts.
    */
   customDomain?: CloudDataServerCustomDomain;
+  /**
+   * Whether the deployment keeps the legacy cost and usage report (STA-148).
+   * On, the program declares the report definition, the billing bucket and
+   * its policy, with the inputs every earlier version used. The install
+   * resolves the value from the operator's request or from the stack's state
+   * (see `resolveCostReport` in builtin-installs.ts).
+   */
+  costReport: boolean;
+  /**
+   * With the report off, keep declaring the billing bucket and its policy,
+   * unchanged, so Pulumi deletes only the report and leaves the bucket and
+   * the report files already written. The install sets it when the stack
+   * holds a bucket with at least one object; a bucket left empty by a refused
+   * report creation goes. Ignored while the report is on.
+   */
+  keepBillingBucket?: boolean;
 }
 
 export type CloudDataServerCustomDomain = (
@@ -2017,71 +2033,82 @@ export function buildCloudDataServerProgram(
     //
     // CUR is a global service (us-east-1 only), so it takes the us-east-1
     // provider declared with the distribution above.
+    //
+    // The report exists only while the deployment's switch is on (STA-148).
+    // With the switch off, the bucket and its policy stay declared, unchanged,
+    // while they hold earlier report files (keepBillingBucket), so Pulumi
+    // deletes only the report definition and the files stay.
     // -----------------------------------------------------------------------
 
-    const billingBucket = new aws.s3.BucketV2(`${ctx.stackPrefix}-billing`, {
-      bucket: `${ctx.stackPrefix}-billing-${ctx.accountId}-${ctx.region}`,
-      // AWS's billing service writes a test object when the report below is
-      // created, so the bucket is never empty. An ephemeral stack's uninstall
-      // empties it on destroy; a real one keeps the guard, as the files bucket
-      // does.
-      forceDestroy: ctx.ephemeral,
-      tags: { "starkeep:managed": "true", "starkeep:appId": "cloud-data-server" },
-    });
+    let billingBucket: aws.s3.BucketV2 | undefined;
+    if (ctx.costReport || ctx.keepBillingBucket) {
+      billingBucket = new aws.s3.BucketV2(`${ctx.stackPrefix}-billing`, {
+        bucket: `${ctx.stackPrefix}-billing-${ctx.accountId}-${ctx.region}`,
+        // AWS's billing service writes a test object when the report below is
+        // created, so a bucket that served a report is never empty. An
+        // ephemeral stack's uninstall
+        // empties it on destroy; a real one keeps the guard, as the files
+        // bucket does.
+        forceDestroy: ctx.ephemeral,
+        tags: { "starkeep:managed": "true", "starkeep:appId": "cloud-data-server" },
+      });
 
-    const curSourceArn = `arn:aws:cur:us-east-1:${ctx.accountId}:definition/*`;
-    const billingBucketPolicy = new aws.s3.BucketPolicy(`${ctx.stackPrefix}-billing-policy`, {
-      bucket: billingBucket.id,
-      policy: pulumi.jsonStringify({
-        Version: "2012-10-17",
-        Statement: [
-          {
-            Sid: "AllowCurServiceCheck",
-            Effect: "Allow",
-            Principal: { Service: "billingreports.amazonaws.com" },
-            Action: ["s3:GetBucketAcl", "s3:GetBucketPolicy"],
-            Resource: billingBucket.arn,
-            Condition: {
-              StringEquals: {
-                "aws:SourceArn": curSourceArn,
-                "aws:SourceAccount": ctx.accountId,
+      const curSourceArn = `arn:aws:cur:us-east-1:${ctx.accountId}:definition/*`;
+      const billingBucketPolicy = new aws.s3.BucketPolicy(`${ctx.stackPrefix}-billing-policy`, {
+        bucket: billingBucket.id,
+        policy: pulumi.jsonStringify({
+          Version: "2012-10-17",
+          Statement: [
+            {
+              Sid: "AllowCurServiceCheck",
+              Effect: "Allow",
+              Principal: { Service: "billingreports.amazonaws.com" },
+              Action: ["s3:GetBucketAcl", "s3:GetBucketPolicy"],
+              Resource: billingBucket.arn,
+              Condition: {
+                StringEquals: {
+                  "aws:SourceArn": curSourceArn,
+                  "aws:SourceAccount": ctx.accountId,
+                },
               },
             },
-          },
-          {
-            Sid: "AllowCurDelivery",
-            Effect: "Allow",
-            Principal: { Service: "billingreports.amazonaws.com" },
-            Action: "s3:PutObject",
-            Resource: pulumi.interpolate`${billingBucket.arn}/*`,
-            Condition: {
-              StringEquals: {
-                "aws:SourceArn": curSourceArn,
-                "aws:SourceAccount": ctx.accountId,
+            {
+              Sid: "AllowCurDelivery",
+              Effect: "Allow",
+              Principal: { Service: "billingreports.amazonaws.com" },
+              Action: "s3:PutObject",
+              Resource: pulumi.interpolate`${billingBucket.arn}/*`,
+              Condition: {
+                StringEquals: {
+                  "aws:SourceArn": curSourceArn,
+                  "aws:SourceAccount": ctx.accountId,
+                },
               },
             },
-          },
-        ],
-      }),
-    });
+          ],
+        }),
+      });
 
-    const reportName = `${ctx.stackPrefix}-billing`;
-    new aws.cur.ReportDefinition(
-      reportName,
-      {
-        reportName,
-        timeUnit: "DAILY",
-        format: "textORcsv",
-        compression: "GZIP",
-        additionalSchemaElements: [],
-        s3Bucket: billingBucket.bucket,
-        s3Prefix: "reports",
-        s3Region: ctx.region,
-        refreshClosedReports: true,
-        reportVersioning: "OVERWRITE_REPORT",
-      },
-      { provider: usEast1Provider, dependsOn: [billingBucket, billingBucketPolicy] },
-    );
+      if (ctx.costReport) {
+        const reportName = `${ctx.stackPrefix}-billing`;
+        new aws.cur.ReportDefinition(
+          reportName,
+          {
+            reportName,
+            timeUnit: "DAILY",
+            format: "textORcsv",
+            compression: "GZIP",
+            additionalSchemaElements: [],
+            s3Bucket: billingBucket.bucket,
+            s3Prefix: "reports",
+            s3Region: ctx.region,
+            refreshClosedReports: true,
+            reportVersioning: "OVERWRITE_REPORT",
+          },
+          { provider: usEast1Provider, dependsOn: [billingBucket, billingBucketPolicy] },
+        );
+      }
+    }
 
     // -----------------------------------------------------------------------
     // Stack outputs — matches what per-app installs read to attach their
@@ -2090,7 +2117,8 @@ export function buildCloudDataServerProgram(
     return {
       auroraHostname,
       bucketName: bucket.bucket,
-      billingBucketName: billingBucket.bucket,
+      // Absent when the deployment declares no billing bucket.
+      ...(billingBucket ? { billingBucketName: billingBucket.bucket } : {}),
       apiGatewayId: api.id,
       apiGatewayExecutionArn: api.executionArn,
       // $default stage is served at the API root — do not append the stage name.
