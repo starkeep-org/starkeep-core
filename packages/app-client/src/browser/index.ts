@@ -13,4 +13,5 @@ export {
   type OpenOfflineDataOptions,
 } from "./client.js";
 export type { OfflineAnswer, OfflineRequest } from "./handler.js";
+export type { OfflineManifest } from "./manifest.js";
 export type { SyncOutcome } from "./worker.js";

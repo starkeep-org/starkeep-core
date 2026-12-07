@@ -484,7 +484,8 @@ Scenario: [APP-DEV-137] An app developer's pages load with no network once the s
 @cloud
 Scenario: [APP-DEV-138] An app developer whose manifest does not ask for an offline copy gets an error that names the manifest field
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > refuses a manifest that does not ask for an offline copy, before it touches any storage (APP-DEV-138)"
+  # Result: not run yet
   Given an app developer's manifest does not ask for an offline copy
   When the app's page opens the offline data client
   Then the client fails with an error that names the manifest's offline field
