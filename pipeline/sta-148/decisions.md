@@ -159,3 +159,19 @@
 - Choice: the sentences, because the command answers one question, and a request that changes nothing is no failure (exit 0, by the partial-work rule).
 - Cost to reverse: low; strings only.
 - Tags: cli, copy
+
+### STA-148 · step 4 · 2026-12-07 14:40
+
+- Question: Do CLOUD-RUN-007 and CLOUD-RUN-009 get tests in this feature, while the repository questions Q9 and Q10 stay open?
+- Alternatives: leave both without a test, as plan section "Open items for the coordinator" proposed; test the recommended answers of Q9 and Q10.
+- Choice: test the recommended answers (coordinator's decision). By the scenario rules, a scenario under a Merge-safe question gets a test of the recommended answer, so the merge gate's no-test-yet rule holds. The shared labelling function therefore lists Lambda, S3 and Aurora DSQL at $0.00 too (Q9) and leaves out another service whose cost rounds to $0.00 (Q10). This deviates from plan section "Cost Explorer reader, cache and request bound", which kept today's zero filter.
+- Cost to reverse: low; one filter in `labelServiceCosts` and two tests.
+- Tags: scenarios, cost, data
+
+### STA-148 · step 4 · 2026-12-07 14:40
+
+- Question: When does a source's answer count as no data, now that the table always lists Starkeep's three services?
+- Alternatives: no row left after the labelling step, as the plan worded it; no service at all in the source's answer.
+- Choice: no service at all in the source's answer (no delivered report, or no Cost Explorer group), because after Q9's answer the labelling step always leaves three rows. A month whose services all cost nothing still shows the three rows at $0.00, as CLOUD-RUN-007 states.
+- Cost to reverse: low; one condition in the reader.
+- Tags: cost, data

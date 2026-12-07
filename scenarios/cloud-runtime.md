@@ -180,7 +180,6 @@ Scenario Outline: [CLOUD-RUN-005] A cloud operator sees each service's month-to-
 Scenario Outline: [CLOUD-RUN-006] A cloud operator sees Aurora DSQL's cost under the name "Aurora DSQL"
   # Intent: confirmed
   # Result: no test yet
-  # Defect: STA-165. With the cost report on, the section shows the raw product code `AuroraDSQL`.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is <report>
   And <source> holds $2.02 for the deployment's database this month
