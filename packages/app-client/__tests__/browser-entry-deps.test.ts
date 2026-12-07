@@ -50,3 +50,9 @@ describe("the browser page entry", () => {
     expect(reached).toEqual([]);
   });
 });
+
+describe("the path matcher", () => {
+  it("reaches no other package, so the shell worker's runtime can use it", () => {
+    expect(packagesReached(resolve(SRC, "path-match.ts"))).toEqual([]);
+  });
+});

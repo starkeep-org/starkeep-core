@@ -24,6 +24,7 @@ import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { coveredByAny } from "./path-match.js";
 
 const MIME: Record<string, string> = {
   ".js": "application/javascript; charset=utf-8",
@@ -76,26 +77,6 @@ export function contentTypeFor(path: string): string {
   const dot = path.lastIndexOf(".");
   if (dot < 0) return "application/octet-stream";
   return MIME[path.slice(dot).toLowerCase()] ?? "application/octet-stream";
-}
-
-/**
- * Does a `publicPaths`-style entry cover this app-relative path?
- *
- * `/x/*` covers `/x` and everything under `/x/`; a literal entry covers only
- * itself. The same relation the manifest schema enforces between
- * `staticAssetPaths` and `publicPaths`, so the allow-list the responder applies
- * and the one the installer checks cannot mean different things.
- */
-export function pathCoveredBy(entry: string, path: string): boolean {
-  if (entry.endsWith("/*")) {
-    const bare = entry.slice(0, -2);
-    return path === bare || path.startsWith(`${bare}/`);
-  }
-  return path === entry;
-}
-
-export function coveredByAny(entries: string[], path: string): boolean {
-  return entries.some((entry) => pathCoveredBy(entry, path));
 }
 
 /** An assets directory given as a path or a `file:` URL, without its trailing slash. */
