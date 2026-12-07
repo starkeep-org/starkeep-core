@@ -1,0 +1,32 @@
+# Test changes: project profile
+
+This profile holds starkeep-core's values for the `test-changes` skill.
+
+## Tiers
+
+- Tier 1: `pnpm format:check`, `pnpm check:icons`, `pnpm turbo run lint typecheck` and `pnpm test`. Runs on every change, needs no approval, and leaves nothing to tear down. CI runs it on every PR.
+- Integration: `pnpm test:integration`. Runs on every change to a package with integration tests, and needs no approval. CI runs it on every PR.
+- Tier 2: `pnpm test:e2e`, the local end-to-end suite with Probe. Runs on every change to platform or app-client code, and needs no approval. CI runs it on every PR.
+- Tier 3 standard: `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_TEARDOWN=none pnpm test:aws`, with `STARKEEP_AWS_E2E_REGION` from `.env.local`. Runs on every change to cloud code, and needs no approval. The stack stays up after a green run and after a red run, so the next run starts warm.
+- Tier 3 extended: the same command with the default `STARKEEP_AWS_TEARDOWN=all`, from a torn-down stack. The run covers a cold install, the whole lifecycle and the teardown. Runs on changes to install, uninstall, delete-data, bootstrap or vault code, and needs no approval. A green run tears down; a red run leaves the stack up.
+- Custom domain: `pnpm test:aws:custom-domain`. Runs on changes to the cloud domain code, and needs no approval.
+
+## Environments
+
+- `STARKEEP_AWS_STACK_PREFIX` selects a cloud test stack. A stack whose prefix starts with `sktest` is a disposable test stack, and every other stack counts as live.
+- Parallel runs use separate prefixes, such as `sktest` and `sktest95`. A prefix holds at most 16 characters (`MAX_STACK_PREFIX_LENGTH`).
+- A prefix is in use while an e2e-aws or Playwright cloud process names it, or while its run-state folder `e2e-aws/.run/<prefix>/` belongs to a running journey.
+
+## Live deployment
+
+- The live deployment uses the prefix `starkeep`, with its IDs in `~/.starkeep/config.json`. The live deployment shares the AWS account with the tests. Tests run in a region no live deployment uses, and a run in a live region prints a warning.
+
+## Fixtures
+
+- Probe (`test-apps/probe`) builds from the checkout and covers every platform feature, local and cloud, operator routes included.
+- The example app (`example-app`) builds from published packages and covers every feature an app can use, local and cloud. The example adopts a new feature on a branch stacked on the feature, merged after the release.
+
+## Other values
+
+- `<expected-failure marker>`: `it.fails`, over the correct assertion, with the defect's ticket in a comment.
+- `<transient errors>`: 429 and 503, mostly from the account's Lambda concurrency cap of 10.
