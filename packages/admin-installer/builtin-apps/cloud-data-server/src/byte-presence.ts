@@ -15,9 +15,11 @@
  * file. Every app's role may read it; see "How data access actually flows at
  * runtime" in `docs/data-roles-and-permissions.md`.
  *
- * Only the lazy reads ask: the per-tile renditions batch and the single-record
- * routes. The bulk library list signs nothing and checks nothing, since a
- * 500-record page would otherwise cost 500 checks per load.
+ * The lazy reads ask: the per-tile renditions batch and the single-record
+ * routes. A list asks only with `include=presence`, so an app that never
+ * needs the answer pays nothing for it. A settled library sits below the
+ * watermark and costs no check; a backlog costs one per waiting file, up to
+ * {@link PRESENCE_MAX_CHECKS} per request.
  */
 
 import { compareHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";

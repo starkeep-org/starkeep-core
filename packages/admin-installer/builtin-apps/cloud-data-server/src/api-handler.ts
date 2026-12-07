@@ -2176,7 +2176,8 @@ async function checkRestoreRateLimit(
  *
  * With `presence`, a shared key with no stored row is also checked against
  * Drive's bytes watermark, and one the cloud does not hold yet reads as
- * `awaiting-upload`. Only the lazy reads pass it; see `byte-presence.ts`.
+ * `awaiting-upload`. The lazy reads and a list with `include=presence` pass
+ * it; see `byte-presence.ts`.
  */
 async function loadAvailabilityForPage(
   db: DatabaseAdapter,
@@ -4071,7 +4072,8 @@ async function handleEvent(
     await db.init();
     toClose.push(() => db.close());
 
-    // Whether a shared file has reached S3, for the lazy reads that sign one.
+    // Whether a shared file has reached S3, for the lazy reads that sign one
+    // and for a list that asks with `include=presence`.
     // Reads Drive's bytes watermark on first use, over this request's own
     // connection; see `byte-presence.ts`.
     const presence = createBytePresence({
