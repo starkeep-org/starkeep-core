@@ -1167,7 +1167,7 @@ Scenario: [CLOUD-SETUP-065] A cloud operator sees what the uninstall destroys, a
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › "the uninstall warning (CLOUD-SETUP-065) > names the billing bucket where the account holds one"
   # Test: packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › "the uninstall warning (CLOUD-SETUP-065) > leaves the billing bucket out where the account holds none"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, c0d3c5e3)
   # Coverage: partial. The tests assert the warning's words; no test drives the question or the "Aborted." path.
   # Note: `--non-interactive` skips the question.
   # Note: The warning names the billing bucket only where the account holds one: with the cost report on, or after turning it off kept the bucket (CLOUD-SETUP-204).
@@ -1680,7 +1680,7 @@ Scenario Outline: [CLOUD-SETUP-203] A cloud operator cannot turn the cost report
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the cost report switch (STA-148) > refuses to turn the report on in an account that does not allow it, before anything runs (CLOUD-SETUP-203)"
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > refuses to turn the report on in an account that does not allow it, runs no update and exits 1 (CLOUD-SETUP-203)"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, c0d3c5e3)
   # Coverage: partial. The admin-web row waits for the "Cost report" switch. The account's refusal is stood in for; the STA-149 live check confirms the real one.
   # Note: AWS's fixed policies for an account made with "aws signup" deny the report on both plans (STA-147, row D12). The check runs before any update, so no deploy fails halfway. The STA-149 live check confirms the refusal.
   Given the cloud runs in an AWS account made with "aws signup"
@@ -1730,7 +1730,7 @@ Scenario Outline: [CLOUD-SETUP-205] A cloud operator whose AWS account refuses o
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > ends with the refusal when the update's report creation fails, and exits 1 (CLOUD-SETUP-205)"
   # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > drops an empty bucket that a refused report creation left (CLOUD-SETUP-205)"
   # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the cost report switch (STA-148) > declares no report, no billing bucket and no bucket policy when the report is off and no bucket is kept"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, c0d3c5e3)
   # Coverage: partial. The admin-web row waits for the "Cost report" switch. No test asserts that the cloud keeps serving after the refusal.
   # Note: Such an account passes the check of CLOUD-SETUP-203 but refuses the report itself, for example under an organization policy that denies only the creation.
   Given the cloud's cost report is off
@@ -2755,7 +2755,7 @@ Scenario: [CLOUD-SETUP-119] A cloud operator who tears down a cloud data server 
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > deletes every signing SecureString the install writes"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > deletes a billing bucket that turning the report off kept, with its files (CLOUD-SETUP-119)"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > skips the cost report without a failure where a control policy denies the report read (CLOUD-SETUP-119)"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, c0d3c5e3)
   # Coverage: partial. `packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts` › "teardown-cloud-data-server.sh deletes the target's resources and never changes the other deployment's" and "teardown-cloud-data-server.sh deletes every signing SecureString the install writes" (unit, against a stubbed AWS CLI) check that the target's resources are gone and the other deployment's are unchanged. No test checks that the cloud apps go first, or that the role goes.
   # Note: A database with no deployment tag stays when it is deletion-protected, and the script prints the command that tags it. The script deletes an untagged database without protection as a disposable test database.
   # Note: The billing bucket and the cost report go where the deployment holds them, including a bucket that turning the report off kept (CLOUD-SETUP-204); a deployment that never had the report has neither.
