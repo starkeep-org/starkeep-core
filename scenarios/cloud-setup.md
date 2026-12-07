@@ -1818,6 +1818,9 @@ Scenario Outline: [CLOUD-SETUP-209] A cloud operator cannot change the cost repo
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > refuses to turn the report off while another cloud data server update runs, runs no update and exits 1 (CLOUD-SETUP-209)"
   # Test: apps/admin-web/__tests__/install-stream.test.ts › "the cloud-data-server pass > refuses a cost report change to on with 409 while another cloud data server update runs, and starts nothing (CLOUD-SETUP-209)"
   # Test: apps/admin-web/__tests__/install-stream.test.ts › "the cloud-data-server pass > refuses a cost report change to off with 409 while another cloud data server update runs, and starts nothing (CLOUD-SETUP-209)"
+  # Test: apps/admin-web/__tests__/install-stream.test.ts › "the cloud-data-server pass > refuses a cost report change when another update starts while the change signs in (CLOUD-SETUP-209)"
+  # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud for a run that must not follow another > refuses another terminal's run of the same operation instead of following it"
+  # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud for a run that must not follow another > refuses a run that admin-web started after the command's own check"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says another cloud install is running when the install route refuses the change, and returns the switch (CLOUD-SETUP-209)"
   # Result: passing since 2026-12-07 (unit, 67471f5a)
   # Coverage: partial. The running update is stood in for, and no test reads "starkeep cloud cost report" after the refusal.
@@ -1843,7 +1846,7 @@ Scenario: [CLOUD-SETUP-210] A cloud operator whose computer's code differs from 
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says the update also deploys this computer's code when that code differs from the cloud's (F34, CLOUD-SETUP-210)"
   # Result: passing since 2026-12-07 (unit, 67471f5a)
   # Coverage: partial. The comparison of this computer's code with the cloud's is stood in for.
-  # Note: F34's recommended answer. The other answer shows the dialog without the sentence, as before. "starkeep cloud cost report on" prints its own note in the same case, as "starkeep cloud domain" does (CLOUD-SETUP-185). The dialog leaves the sentence out when this computer runs the cloud's code.
+  # Note: F34's recommended answer. The other answer shows the dialog without the sentence, as before. "starkeep cloud cost report on" prints its own note in the same case, as "starkeep cloud domain" does (CLOUD-SETUP-185). The dialog leaves the sentence out when this computer runs the cloud's code, and shows it when the cloud's code cannot be read within 20 seconds.
   Given the cloud's cost report is off
   And the Starkeep code on this computer differs from the code the cloud data server runs
   When the cloud operator turns the "Cost report" switch on in the dashboard's Costs section
