@@ -1,6 +1,12 @@
 /** `uninstallCloudDataServerOp`: Drive first, then the stack, and only when confirmed. */
-import { describe, expect, it } from "vitest";
-import { uninstallCloudDataServerOp } from "../../src/operations/uninstall-cloud-data-server.js";
+import { HeadBucketCommand, S3Client } from "@aws-sdk/client-s3";
+import { mockClient } from "aws-sdk-client-mock";
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  destroyWarning,
+  uninstallCloudDataServerOp,
+  uninstallWarning,
+} from "../../src/operations/uninstall-cloud-data-server.js";
 import {
   INSTALLED_CONFIG,
   readConfigIn,
@@ -65,5 +71,42 @@ describe("uninstallCloudDataServerOp", () => {
     );
     expect(calls).toEqual([]);
     expect(t.lanes).toEqual([]);
+  });
+});
+
+describe("the uninstall warning (CLOUD-SETUP-065)", () => {
+  const s3 = mockClient(S3Client);
+  const creds = { accessKeyId: "A", secretAccessKey: "s", sessionToken: "t" };
+  beforeEach(() => s3.reset());
+
+  it("names the billing bucket where the account holds one", async () => {
+    s3.on(HeadBucketCommand).resolves({});
+    const dir = starkeepDirWith(INSTALLED_CONFIG);
+    expect(await uninstallWarning({ starkeepDir: dir, creds })).toBe(
+      "This will permanently destroy the DSQL cluster, files bucket, billing bucket, Lambda, " +
+        "API Gateway, and the app IAM role.",
+    );
+    expect(s3.commandCalls(HeadBucketCommand)[0]!.args[0].input).toEqual({
+      Bucket: `sktest-billing-${INSTALLED_CONFIG.accountId}-us-east-1`,
+    });
+  });
+
+  it("leaves the billing bucket out where the account holds none", async () => {
+    s3.on(HeadBucketCommand).rejects(Object.assign(new Error("Not Found"), { name: "NotFound" }));
+    const dir = starkeepDirWith(INSTALLED_CONFIG);
+    expect(await uninstallWarning({ starkeepDir: dir, creds })).toBe(
+      "This will permanently destroy the DSQL cluster, files bucket, Lambda, API Gateway, " +
+        "and the app IAM role.",
+    );
+  });
+
+  it("names any billing bucket when it cannot tell", async () => {
+    s3.on(HeadBucketCommand).rejects(Object.assign(new Error("Forbidden"), { name: "403" }));
+    const dir = starkeepDirWith(INSTALLED_CONFIG);
+    expect(await uninstallWarning({ starkeepDir: dir, creds })).toBe(destroyWarning("unknown"));
+    expect(await uninstallWarning({ starkeepDir: dir, creds: null })).toBe(
+      destroyWarning("unknown"),
+    );
+    expect(destroyWarning("unknown")).toContain("any billing bucket");
   });
 });

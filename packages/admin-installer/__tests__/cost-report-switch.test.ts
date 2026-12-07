@@ -20,6 +20,7 @@ import {
 import { billingBucketHasObjects, costReportInState, resolveCostReport } from "../src/cost-report";
 
 const creds = { accessKeyId: "A", secretAccessKey: "s", sessionToken: "t" };
+const appCreds = { ...creds, expiration: new Date(0) };
 const target = { stackPrefix: "sk", region: "us-east-2", accountId: "000000000000" };
 const s3 = mockClient(S3Client);
 const cur = mockClient(CostAndUsageReportServiceClient);
@@ -191,7 +192,7 @@ describe("the orphan cleaner's billing candidates", () => {
 
   it("clears an orphaned report and billing bucket while the switch is on", async () => {
     stubAll();
-    await makeCloudDataServerOrphanCleaner(config, creds, () => true)(new Set());
+    await makeCloudDataServerOrphanCleaner(config, appCreds, () => true)(new Set());
     expect(cur.commandCalls(DeleteReportDefinitionCommand)).toHaveLength(1);
     const buckets = s3.commandCalls(DeleteBucketCommand).map((c) => c.args[0].input.Bucket);
     expect(buckets).toContain("sk-billing-000000000000-us-east-2");
@@ -199,7 +200,7 @@ describe("the orphan cleaner's billing candidates", () => {
 
   it("leaves the report and the billing bucket alone while the switch is off", async () => {
     stubAll();
-    await makeCloudDataServerOrphanCleaner(config, creds, () => false)(new Set());
+    await makeCloudDataServerOrphanCleaner(config, appCreds, () => false)(new Set());
     expect(cur.commandCalls(DeleteReportDefinitionCommand)).toHaveLength(0);
     const buckets = s3.commandCalls(DeleteBucketCommand).map((c) => c.args[0].input.Bucket);
     expect(buckets).toEqual(["sk-files-000000000000-us-east-2"]);
