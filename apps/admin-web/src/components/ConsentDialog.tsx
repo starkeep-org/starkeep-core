@@ -3,9 +3,11 @@
  * acts on it.
  *
  * Both install paths open it. A local install always does. A cloud install
- * does unless the person already approved the same manifest locally, since
- * the cloud deploys the manifest a local install pinned; a cloud-only install
- * would otherwise act on grants nobody was shown. The update dialog
+ * does unless the person already approved the same manifest locally and the
+ * manifest asks for nothing only a cloud install creates (APP-LIFE-097,
+ * APP-LIFE-311). The local dialog leaves out the public website, the
+ * background jobs and the offline copy, which only a cloud install creates
+ * (F13a). The update dialog
  * (`AppUpdate.tsx`) builds on it too: it adds its choices as children, and
  * shows the file access only when the update changes it.
  *
@@ -25,9 +27,11 @@ import {
   categoriesOf,
   grantPermissions,
   jobsConsent,
+  offlineConsent,
   publicSharingConsent,
   publicSiteConsent,
   type AppSurface,
+  type ConsentAddress,
   type DependencyPlan,
   type LocalAppEntry,
   type ManifestSummary,
@@ -50,6 +54,9 @@ export function ConsentDialog({
   showAccess = true,
   approveLabel,
   approveDisabled = false,
+  cloudLines = surface !== "local",
+  address,
+  approvedLocally = false,
   children,
   onApprove,
   onCancel,
@@ -64,6 +71,19 @@ export function ConsentDialog({
   /** The approve button's label. Defaults to "Approve & Install" or "Approve & Register". */
   approveLabel?: string;
   approveDisabled?: boolean;
+  /**
+   * Whether the approved install acts in the cloud, so the dialog shows the
+   * cloud-only permissions. Defaults to any surface but the local one; the
+   * update dialog sets it when its choice includes the cloud.
+   */
+  cloudLines?: boolean;
+  /**
+   * The address the cloud web app answers on. `shared` adds the shared
+   * address's exposure to the offline copy's lines (APP-LIFE-297).
+   */
+  address?: ConsentAddress;
+  /** Marks the file access as approved on this computer (APP-LIFE-311). */
+  approvedLocally?: boolean;
   /** Shown below the title, ahead of the file access. */
   children?: ReactNode;
   onApprove: () => void;
@@ -74,6 +94,8 @@ export function ConsentDialog({
   const quality = useQualityStep(entry.manifest, surface === "local");
   const [saving, setSaving] = useState(false);
   const dependencies = useDependencyPlan(entry.appId, surface !== "mobile");
+  // The offline copy lives in a browser, so a mobile registration shows none.
+  const offline = cloudLines && surface !== "mobile" ? offlineConsent(entry.manifest, address) : [];
 
   const approve = async () => {
     if (quality && !draftsEqual(quality.draft, draftOf(quality.state.current))) {
@@ -107,6 +129,11 @@ export function ConsentDialog({
           <p className="text-sm text-muted-foreground">
             {accessLead({ ...entry.manifest, id: entry.appId })}
           </p>
+        )}
+        {showAccess && approvedLocally && (
+          <Badge variant="secondary" className="text-xs self-start">
+            Approved locally
+          </Badge>
         )}
 
         {showAccess && grants.length > 0 && (
@@ -148,7 +175,7 @@ export function ConsentDialog({
           </div>
         )}
 
-        {showAccess && publicSiteConsent({ ...entry.manifest, id: entry.appId }) && (
+        {showAccess && cloudLines && publicSiteConsent({ ...entry.manifest, id: entry.appId }) && (
           <div className="border rounded-md p-3 text-sm flex flex-col gap-1">
             <span className="font-medium">Public website</span>
             <span className="text-muted-foreground">
@@ -157,10 +184,21 @@ export function ConsentDialog({
           </div>
         )}
 
-        {showAccess && jobsConsent(entry.manifest).length > 0 && (
+        {showAccess && cloudLines && jobsConsent(entry.manifest).length > 0 && (
           <div className="border rounded-md p-3 text-sm flex flex-col gap-1">
             <span className="font-medium">Background jobs</span>
             {jobsConsent(entry.manifest).map((line) => (
+              <span key={line} className="text-muted-foreground">
+                {line}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {showAccess && offline.length > 0 && (
+          <div className="border rounded-md p-3 text-sm flex flex-col gap-1">
+            <span className="font-medium">Offline copy</span>
+            {offline.map((line) => (
               <span key={line} className="text-muted-foreground">
                 {line}
               </span>

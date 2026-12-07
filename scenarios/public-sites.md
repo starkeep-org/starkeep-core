@@ -636,6 +636,7 @@ Scenario: [SITES-018] A local install of an app with a site publishes nothing
 Scenario: [SITES-023] A local install of an app with a site says nothing about the site, because only a cloud install publishes it
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/cli-install-app-local.test.ts › "cli:install-app-local > shows no cloud-only line for an app with a site, jobs and an offline copy, and publishes nothing"
+  # Test: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the local install's dialog > shows no public website, background jobs or offline copy"
   # Result: not run yet
   # Note: Coverage before the migration: `packages/admin-installer/__tests__/public-site-consent.test.ts`, unit.
   # Note: The cloud install of the same app asks again and shows the "Public website" line, a locally approved app included (SITES-007, APP-LIFE-311). Reversed on the owner's answer to F13a (2026-12-05).
