@@ -2437,9 +2437,10 @@ async function standInSummariesForPage(
   }
   // Checked only for keys the caller may read. A key the caller may not read
   // gets no URL either way, and is not "awaiting upload". With URLs, the
-  // readable keys are the keys that signed. Without URLs (`include=presence` alone), the same pre-sign check
-  // decides, so the answer covers the same keys and a HEAD the caller's role
-  // would refuse never reads as a missing file.
+  // readable keys are the keys that signed. Without URLs (`include=presence`
+  // alone), the same pre-sign check decides, so the answer covers the same
+  // keys and a HEAD the caller's role would refuse never reads as a missing
+  // file.
   const readable = (key: string) =>
     withUrls
       ? urls.has(key)
