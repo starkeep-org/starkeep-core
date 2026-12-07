@@ -24,3 +24,12 @@ describe.skipIf(!existsSync(resolve(PKG_DIR, "dist")))("the built package", () =
     expect(missing).toEqual([]);
   });
 });
+
+describe.skipIf(!existsSync(resolve(PKG_DIR, "dist")))("the built shell worker runtime", () => {
+  it("is one classic script with no import, so every engine runs it as a service worker", () => {
+    const runtime = readFileSync(resolve(PKG_DIR, "dist/shell/runtime.js"), "utf8");
+    expect(runtime).not.toMatch(/^\s*(import|export)\b/m);
+    expect(runtime).not.toMatch(/\brequire\(/);
+    expect(runtime).not.toMatch(/\bimport\(/);
+  });
+});
