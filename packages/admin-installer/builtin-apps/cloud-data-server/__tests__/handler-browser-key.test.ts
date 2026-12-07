@@ -32,8 +32,11 @@ let setDbFactory: HandlerModule["__setDatabaseClientFactoryForTests"];
 
 /** `platform.browser_keys`, by key id. */
 let keys: Map<string, Record<string, unknown>>;
-/** Statements past the gate: anything but `platform.browser_keys`. */
+/** Statements past the gate: anything but `platform.browser_keys` and the registry. */
 let pastGate: string[];
+/** Each installed app's manifest in `shared.app_registry`, as the installer stores it. */
+let registry: Map<string, string>;
+const OFFLINE_MANIFEST = JSON.stringify({ infraRequirements: { offline: { replica: true } } });
 
 beforeAll(async () => {
   process.env.STACK_PREFIX = "teststack";
@@ -55,6 +58,10 @@ function browserKeysQuery(
   text: string,
   values: unknown[] = [],
 ): { rows: Record<string, unknown>[] } {
+  if (text.startsWith("select") && text.includes('"shared"."app_registry"')) {
+    const manifest = registry.get(String(values[0]));
+    return { rows: manifest === undefined ? [] : [{ manifest }] };
+  }
   if (!text.includes('"platform"."browser_keys"')) {
     pastGate.push(text);
     throw new Error("past the gate: the database was reached");
@@ -99,6 +106,7 @@ function browserKeysQuery(
 beforeEach(() => {
   keys = new Map();
   pastGate = [];
+  registry = new Map(["photos", "notes", "dice"].map((app) => [app, OFFLINE_MANIFEST]));
   setDbFactory({
     createClient: async () => ({
       async query(text: string, values?: unknown[]) {
@@ -269,6 +277,32 @@ describe("registering a browser key", () => {
       newKey().spki,
     );
     expect(res.statusCode).toBe(403);
+  });
+
+  it("refuses a key for an app whose installed manifest asks for no offline copy (ACCESS-258)", async () => {
+    const token = await memberToken();
+    registry.set("photos", JSON.stringify({ infraRequirements: { offline: { replica: false } } }));
+    const res = await register("photos", token, newKey().spki);
+    expect(res.statusCode).toBe(403);
+    expect(errorOf(res)).toBe("This app keeps no offline copy");
+    expect(keys.size).toBe(0);
+  });
+
+  it("reads the flag from the registry at each registration (ACCESS-258)", async () => {
+    const token = await memberToken();
+    registry.set("photos", JSON.stringify({ infraRequirements: {} }));
+    const key = newKey();
+    const res = await register("photos", token, key.spki);
+    expect(res.statusCode).toBe(403);
+    registry.set("photos", OFFLINE_MANIFEST);
+    expect((await register("photos", token, key.spki)).statusCode).toBe(200);
+  });
+
+  it("refuses a key for an app the registry does not list (ACCESS-258)", async () => {
+    const token = await memberToken();
+    registry.delete("photos");
+    expect((await register("photos", token, newKey().spki)).statusCode).toBe(403);
+    expect(keys.size).toBe(0);
   });
 
   it("registers no key for Drive", async () => {

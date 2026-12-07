@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Platform test fixture: the smallest app that exercises every surface the platform offers an app.",
   "tier": "official",
-  "protocolMinVersion": "1.1.0",
+  "protocolMinVersion": "1.2.0",
   "targets": ["local", "cloud"],
   "localRun": {
     "command": "node",
@@ -22,6 +22,7 @@
     ],
     "publicSharing": true,
     "publicSite": { "bundleDir": "site" },
+    "offline": { "replica": true },
     "jobs": [
       {
         "name": "probe-tick",
