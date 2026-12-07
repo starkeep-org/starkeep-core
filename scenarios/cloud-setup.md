@@ -1707,7 +1707,7 @@ Scenario Outline: [CLOUD-SETUP-204] A cloud operator turns the cost report off, 
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > turns the cost report on, off and on again, and keeps the bucket's files at each turn (CLOUD-SETUP-202, CLOUD-SETUP-204, CLOUD-SETUP-206)"
   # Result: not run yet
   # Coverage: partial. The admin-web row waits for the "Cost report" switch. Only the tier-3 extended run reads the bucket's files after the update, through the installer CLI's `--cost-report off`.
-  # Note: The owner's answer to F31 (2026-12-07), option 5 on this path only: the update deletes the report definition and stops managing the billing bucket and its policy. Uninstall and the teardown script remove the kept bucket with the rest of the deployment (CLOUD-SETUP-119).
+  # Note: The owner's answer to F31 (2026-12-07), option 5 on this path only: the update deletes the report definition and leaves the billing bucket, its policy and its files in place. The deploy keeps the bucket and its policy as they are, so turning the report on again writes into the same bucket (CLOUD-SETUP-206). Uninstall and the teardown script remove the kept bucket with the rest of the deployment (CLOUD-SETUP-119).
   # Note: The Costs section then asks Cost Explorer, which needs the bootstrap stack's Cost Explorer read (CLOUD-RUN-092).
   Given the cloud's cost report is on
   When the cloud operator <turns the report off>
