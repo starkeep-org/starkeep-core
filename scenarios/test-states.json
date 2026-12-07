@@ -4271,10 +4271,22 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › reads of a file not uploaded yet > lists with presence when S3 throttles the check, and marks the unchecked files awaiting upload": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "6c25a37b",
+    "date": "2026-12-07"
+  },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › reads of a file not uploaded yet > marks a size S3 lacks as awaiting upload on a list that asks for presence": {
     "status": "passing",
     "tier": "unit",
     "commit": "02dc8184",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › reads of a file not uploaded yet > marks every file past the cap awaiting upload on a list with presence whose files all wait": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "6c25a37b",
     "date": "2026-12-07"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › reads of a file not uploaded yet > marks the files S3 lacks on a list that asks for presence, and signs nothing": {

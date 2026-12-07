@@ -282,7 +282,7 @@ Scenario: [BYTES-053] An app listing a library learns which photos have no file 
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › "reads of a file not uploaded yet > marks the files S3 lacks on a list that asks for presence, and signs nothing"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › "reads of a file not uploaded yet > marks a size S3 lacks as awaiting upload on a list that asks for presence"
-  # Result: passing since 2026-12-07 (unit, 02dc8184)
+  # Result: passing since 2026-12-07 (unit, 6c25a37b)
   # Note: The check costs nothing for a file the cloud already walked into storage, so a settled library lists as fast as before. Photos uses the answer to leave a photo out of its grid until a file for it can load.
   Given a member's phone has sent the records of two photos to the cloud
   And the cloud holds the 640-pixel stand-in of the first photo, and none of the second photo's files
@@ -310,7 +310,7 @@ Scenario: [BYTES-054] An app listing a library on a computer that asks for prese
 Scenario: [BYTES-055] An app listing a large backlog of photos with no file in the cloud learns that none of them has a file yet
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › "reads of a file not uploaded yet > marks every file past the cap awaiting upload on a list with presence whose files all wait"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, 6c25a37b)
   # Note: The cloud checks at most 512 files in one request, and a file it did not check reads as awaiting upload. Photos asks again by photo, 100 photos at a time, so a held-back photo shows once one of its files reaches the cloud (PHOTOS-SHARE-065).
   Given a member's phone has sent the records of 500 photos to the cloud, each with a 640-pixel stand-in, and none of their files
   When an app lists the 500 photos in the cloud and asks for presence
@@ -323,7 +323,7 @@ Scenario: [BYTES-055] An app listing a large backlog of photos with no file in t
 Scenario: [BYTES-056] An app listing a library while the cloud's storage is busy learns that a photo the cloud could not check has no file yet
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › "reads of a file not uploaded yet > lists with presence when S3 throttles the check, and marks the unchecked files awaiting upload"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, 6c25a37b)
   # Note: A read that asks for links still gets a link for a file the cloud could not check, because a link that fails to load is asked for again.
   Given a member's phone has sent the record of a photo to the cloud
   And the cloud's storage refuses to answer whether it holds the photo's files, because it is busy
