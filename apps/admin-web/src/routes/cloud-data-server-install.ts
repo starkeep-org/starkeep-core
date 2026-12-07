@@ -37,7 +37,6 @@ import { join } from "node:path";
 import { starkeepDir } from "@starkeep/app-client";
 import { REPO_ROOT } from "@starkeep/operator/commands";
 import {
-  busySlotRefusal,
   operationCommand,
   PLATFORM_RUN_OWNERS,
   RUN_SLOTS,
@@ -86,11 +85,6 @@ export async function POST(req: Request) {
     return Response.json({ error: "costReport must be on or off." }, { status: 400 });
   }
   const costReport = body.costReport as "on" | "off" | undefined;
-  const slot = RUN_SLOTS["install-cloud-data-server"];
-  if (costReport && body.reattach !== true) {
-    const busy = busySlotRefusal(slot);
-    if (busy) return Response.json({ error: busy }, { status: 409 });
-  }
 
   // A reconnect only follows a run, so it needs no sign-in. Anything that may
   // start a run mints the admin's credentials here, on the server.
@@ -146,9 +140,12 @@ export async function POST(req: Request) {
   };
 
   return installStream({
-    key: slot,
+    key: RUN_SLOTS["install-cloud-data-server"],
     // The CLI names the same owner, so either tool follows the other's run.
     owner: PLATFORM_RUN_OWNERS.installCloudDataServer,
+    // Checked where the run starts, after the admin's sign-in, so an update
+    // that starts during the sign-in is refused too (CLOUD-SETUP-209).
+    refuseRunning: costReport !== undefined,
     noun: "install",
     ...operationCommand("install-cloud-data-server", costReport ? { costReport } : {}),
     cwd: REPO_ROOT,

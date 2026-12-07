@@ -26,7 +26,11 @@
  * own credentials, because a run that failed on stale credentials is the usual
  * reason to post again. A slot that runs more than one kind of install names
  * each run's `owner`. A POST mid-run for another owner gets a 409 instead,
- * because following the run would show one install's output as another's. A POST with `reattach: true` comes from a browser
+ * because following the run would show one install's output as another's.
+ * With `refuseRunning`, a POST mid-run gets the 409 whatever the run's owner.
+ * The check and the start run in one turn of the event loop, with no await
+ * between them, so no other POST to this server starts a run in between.
+ * A POST with `reattach: true` comes from a browser
  * reconnecting after the stream dropped. Such a POST never starts a run: it
  * follows the run in progress, or reports how the last one ended.
  *
@@ -40,7 +44,7 @@
 
 import { copyFileSync, readFileSync } from "node:fs";
 import { parseEventLine, type OperationEvent } from "@starkeep/operator/events";
-import { anotherInstallRunning } from "@starkeep/operator/operation-runs";
+import { anotherInstallRunning, busySlotRefusal } from "@starkeep/operator/operation-runs";
 import { followRun, runLogPath, runStatus, startRun } from "@starkeep/operator/runs";
 
 export interface InstallStreamOptions {
@@ -51,6 +55,12 @@ export interface InstallStreamOptions {
    * "photos (web)". A POST mid-run for another owner gets a 409.
    */
   readonly owner?: string;
+  /**
+   * Whether this POST must not follow a run in progress, because that run
+   * carries another caller's input, such as a cost report change. A POST
+   * mid-run then gets a 409, checked in the same turn that starts the run.
+   */
+  readonly refuseRunning?: boolean;
   /** What the run is called in progress notices: "install", "Drive install", "deploy". */
   readonly noun: string;
   readonly command: string;
@@ -117,6 +127,10 @@ export function installStream(options: InstallStreamOptions): Response {
     if (current.state === "running" && current.owner !== options.owner) {
       return Response.json({ error: anotherInstallRunning(current.owner) }, { status: 409 });
     }
+  }
+  if (options.refuseRunning && !options.reattach) {
+    const busy = busySlotRefusal(options.key);
+    if (busy) return Response.json({ error: busy }, { status: 409 });
   }
 
   const encoder = new TextEncoder();
