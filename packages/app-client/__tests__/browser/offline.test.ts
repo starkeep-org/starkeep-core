@@ -706,10 +706,37 @@ describe("the offline copy", () => {
     expect(await rememberedMember("dice")).toBeNull();
   });
 
-  it("stays online-only for a member who is not signed in", async () => {
+  it("stays online-only for a member who is not signed in, in a browser that remembers no member", async () => {
+    await forgetRemembered();
     await signedIn(false);
     const c = await client();
     expect(c.status).toBe("online-only");
+  });
+
+  it("reports signed-out when the session ended and the browser holds the member's copy, sends calls online, and keeps the copy (APP-DEV-140)", async () => {
+    const proxied = async () =>
+      ((await (await fetch("/__stand-in-cloud/proxied")).json()) as { proxied: number }).proxied;
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    await offline(true);
+    await insert(c, "waiting", 1);
+    c.close();
+    open.splice(open.indexOf(c), 1);
+    await offline(false);
+    await signedIn(false);
+    const out = await client();
+    expect(out.status).toBe("signed-out");
+    const before = await proxied();
+    // The stand-in data proxy answers 503; what matters is that the call reached it.
+    expect((await insert(out, "online", 2)).status).toBe(503);
+    expect(await proxied()).toBe(before + 1);
+    expect(await out.sync()).toBe("not-leader");
+    out.close();
+    open.splice(open.indexOf(out), 1);
+    await signedIn(true);
+    const back = await client();
+    await until(() => back.status === "offline-ready");
+    expect(await ids(back)).toContain("waiting");
   });
 });
 
