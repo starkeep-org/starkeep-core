@@ -297,15 +297,16 @@ export function DashboardPage() {
           setCosts(isAuthError ? "not-signed-in" : "error");
           return;
         }
-        const { costs: mtd, projection } = (await resp.json()) as {
-          costs: ServiceCost[] | null;
+        const answer = (await resp.json()) as {
+          kind: string;
+          costs?: ServiceCost[];
           projection?: ServiceCost[] | null;
         };
-        if (mtd === null) {
-          setCosts("no-data");
+        if (answer.kind === "rows" && answer.costs) {
+          setCosts([...answer.costs].sort((a, b) => b.amount - a.amount));
+          setCostProjection(answer.projection ?? null);
         } else {
-          setCosts([...mtd].sort((a, b) => b.amount - a.amount));
-          setCostProjection(projection ?? null);
+          setCosts(answer.kind === "error" ? "error" : "no-data");
         }
       } catch {
         setCosts("error");

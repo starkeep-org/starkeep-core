@@ -12,6 +12,7 @@
     "./cloud-registry": "./src/cloud-registry.ts",
     "./commands": "./src/commands.ts",
     "./config": "./src/config.ts",
+    "./cost-explorer": "./src/cost-explorer.ts",
     "./costs": "./src/costs.ts",
     "./credentials": "./src/credentials.ts",
     "./daemons": "./src/daemons.ts",
