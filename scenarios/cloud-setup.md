@@ -762,7 +762,11 @@ Scenario: [CLOUD-SETUP-142] A cloud operator who deploys an older version than t
 @cloud
 Scenario Outline: [CLOUD-SETUP-200] A cloud operator deploys a new cloud, in an account made with "aws signup" or any other, and the cloud starts without a cost report
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the cost report switch (STA-148) > declares no report, no billing bucket and no bucket policy when the report is off and no bucket is kept"
+  # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > starts a new deployment with the report off and no bucket (CLOUD-SETUP-200)"
+  # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "the orphan cleaner's billing candidates > leaves the report and the billing bucket alone while the switch is off"
+  # Result: not run yet
+  # Coverage: partial. The unit tests assert the deploy program and the switch, with Pulumi and AWS stood in for. No test deploys into an account made with "aws signup" (the STA-149 live check), or asserts the sign-in page after a cold deploy.
   # Note: AWS's fixed policies for an account made with "aws signup" deny the legacy cost and usage report and Data Exports on both plans (STA-147, row D12). The account's project region is the one AWS assigned at sign-up. The STA-149 live check confirms the deploy there.
   # Note: The Costs section then asks Cost Explorer on a click (CLOUD-RUN-090). Where the account allows the report, the cloud operator may turn it on later (CLOUD-SETUP-202).
   Given the cloud operator holds credentials for <account>
@@ -1160,7 +1164,10 @@ Scenario: [CLOUD-SETUP-064] A cloud operator whose bootstrap stack is out of dat
 @cloud
 Scenario: [CLOUD-SETUP-065] A cloud operator sees what the uninstall destroys, and keeps everything by typing anything but yes
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › "the uninstall warning (CLOUD-SETUP-065) > names the billing bucket where the account holds one"
+  # Test: packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › "the uninstall warning (CLOUD-SETUP-065) > leaves the billing bucket out where the account holds none"
+  # Result: not run yet
+  # Coverage: partial. The tests assert the warning's words; no test drives the question or the "Aborted." path.
   # Note: `--non-interactive` skips the question.
   # Note: The warning names the billing bucket only where the account holds one: with the cost report on, or after turning it off kept the bucket (CLOUD-SETUP-204).
   Given the cloud operator installed the cloud data server
@@ -1440,7 +1447,12 @@ Scenario: [CLOUD-SETUP-173] A cloud operator cannot return the platform with --t
 @cloud
 Scenario: [CLOUD-SETUP-201] A cloud operator updates a cloud whose earlier deploy set up a cost report, and the cloud keeps the report, its address, its data, and its accounts
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > keeps the report on when the state holds it and the operator asks nothing (CLOUD-SETUP-201)"
+  # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the cost report switch (STA-148) > declares the report, the billing bucket and its policy with today's inputs when the report is on"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the cost report switch (STA-148) > runs no check and passes no request when the input names none, so the install keeps the state's switch"
+  # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > says whether the report is on and changes nothing (CLOUD-SETUP-201)"
+  # Result: not run yet
+  # Coverage: partial. No unit test asserts that the update keeps the cloud's address, data and accounts.
   # Note: The owner's answer to F31 (2026-12-07): a deployment with a working report keeps the report on by default, so an update sheds nothing. The same holds for Redeploy in admin-web, for an install from the terminal, and for an update from a second computer that picked up the deployment. Turning the report off is CLOUD-SETUP-204.
   Given the cloud operator deployed the cloud with an earlier Starkeep version, whose deploy set up an AWS cost and usage report
   And the checkout's upstream holds newer platform commits
@@ -1639,7 +1651,11 @@ The deployment's cost report is the AWS cost and usage report that the dashboard
 @cloud
 Scenario Outline: [CLOUD-SETUP-202] A cloud operator turns the cost report on, and the Costs section reads the report from its first delivery
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > turns the report on when the operator asks, whatever the state holds (CLOUD-SETUP-202)"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the cost report switch (STA-148) > checks the account before the deploy guard and the build, then installs with the request"
+  # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > turns the report on with an update that names the request (CLOUD-SETUP-202)"
+  # Result: not run yet
+  # Coverage: partial. The admin-web row waits for the "Cost report" switch. No test asserts the Costs section after AWS's first delivery, or that the update keeps the cloud's address, data and accounts.
   # Note: The report costs nothing to read. AWS delivers it about once a day, so CLOUD-RUN-012 shows until the first delivery.
   # Note: Turning the report on again after CLOUD-SETUP-204 is CLOUD-SETUP-206.
   Given the cloud's cost report is off
@@ -1659,7 +1675,10 @@ Scenario Outline: [CLOUD-SETUP-202] A cloud operator turns the cost report on, a
 @cloud
 Scenario Outline: [CLOUD-SETUP-203] A cloud operator cannot turn the cost report on in an AWS account that does not allow it, and nothing changes
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the cost report switch (STA-148) > refuses to turn the report on in an account that does not allow it, before anything runs (CLOUD-SETUP-203)"
+  # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > refuses to turn the report on in an account that does not allow it, runs no update and exits 1 (CLOUD-SETUP-203)"
+  # Result: not run yet
+  # Coverage: partial. The admin-web row waits for the "Cost report" switch. The account's refusal is stood in for; the STA-149 live check confirms the real one.
   # Note: AWS's fixed policies for an account made with "aws signup" deny the report on both plans (STA-147, row D12). The check runs before any update, so no deploy fails halfway. The STA-149 live check confirms the refusal.
   Given the cloud runs in an AWS account made with "aws signup"
   And the cloud's cost report is off
@@ -1678,7 +1697,12 @@ Scenario Outline: [CLOUD-SETUP-203] A cloud operator cannot turn the cost report
 @cloud
 Scenario Outline: [CLOUD-SETUP-204] A cloud operator turns the cost report off, and keeps the report files already written
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > turns the report off and keeps a bucket that holds report files (CLOUD-SETUP-204)"
+  # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the cost report switch (STA-148) > keeps the billing bucket and its policy, and drops the report, when the report is off and the bucket is kept"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the cost report switch (STA-148) > turns the report off in an account that does not allow one"
+  # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > turns the report off with an update that names the request (CLOUD-SETUP-204)"
+  # Result: not run yet
+  # Coverage: partial. The admin-web row waits for the "Cost report" switch. No unit test reads the bucket's files after the update.
   # Note: The owner's answer to F31 (2026-12-07), option 5 on this path only: the update deletes the report definition and stops managing the billing bucket and its policy. Uninstall and the teardown script remove the kept bucket with the rest of the deployment (CLOUD-SETUP-119).
   # Note: The Costs section then asks Cost Explorer, which needs the bootstrap stack's Cost Explorer read (CLOUD-RUN-092).
   Given the cloud's cost report is on
@@ -1698,7 +1722,12 @@ Scenario Outline: [CLOUD-SETUP-204] A cloud operator turns the cost report off, 
 @cloud
 Scenario Outline: [CLOUD-SETUP-205] A cloud operator whose AWS account refuses only the creation of a cost report is told so, and the cloud keeps serving
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the cost report switch (STA-148) > ends a refused report creation with the same sentence (CLOUD-SETUP-205)"
+  # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > ends with the refusal when the update's report creation fails, and exits 1 (CLOUD-SETUP-205)"
+  # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > drops an empty bucket that a refused report creation left (CLOUD-SETUP-205)"
+  # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the cost report switch (STA-148) > declares no report, no billing bucket and no bucket policy when the report is off and no bucket is kept"
+  # Result: not run yet
+  # Coverage: partial. The admin-web row waits for the "Cost report" switch. No test asserts that the cloud keeps serving after the refusal.
   # Note: Such an account passes the check of CLOUD-SETUP-203 but refuses the report itself, for example under an organization policy that denies only the creation.
   Given the cloud's cost report is off
   And the cloud runs in an AWS account that allows reading cost reports but refuses creating one
@@ -1719,7 +1748,10 @@ Scenario Outline: [CLOUD-SETUP-205] A cloud operator whose AWS account refuses o
 @cloud
 Scenario: [CLOUD-SETUP-206] A cloud operator turns the cost report on again, and the report writes into the bucket that turning it off kept
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > turns the report on when the operator asks, whatever the state holds (CLOUD-SETUP-202)"
+  # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the cost report switch (STA-148) > declares the report, the billing bucket and its policy with today's inputs when the report is on"
+  # Result: not run yet
+  # Coverage: partial. The unit tests assert that turning the report on declares the same bucket name; no unit test reads the earlier files afterwards.
   # Note: Turning the report off is CLOUD-SETUP-204.
   Given the cloud operator turned the cost report off, and the billing bucket kept the report files already written
   When the cloud operator runs "starkeep cloud cost report on"
@@ -2716,8 +2748,10 @@ Scenario: [CLOUD-SETUP-119] A cloud operator who tears down a cloud data server 
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > deletes the target's resources and never changes the other deployment's"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > deletes every signing SecureString the install writes"
-  # Result: passing since 2026-12-03 (unit, f754629c)
-  # Coverage: partial. `packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts` › "teardown-cloud-data-server.sh deletes the target's resources and never changes the other deployment's" and "teardown-cloud-data-server.sh deletes every signing SecureString the install writes" (unit, against a stubbed AWS CLI) check that the target's resources are gone and the other deployment's are unchanged. No test checks that the cloud apps go first, or that the role and the billing bucket go.
+  # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > deletes a billing bucket that turning the report off kept, with its files (CLOUD-SETUP-119)"
+  # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > skips the cost report without a failure where a control policy denies the report read (CLOUD-SETUP-119)"
+  # Result: not run yet
+  # Coverage: partial. `packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts` › "teardown-cloud-data-server.sh deletes the target's resources and never changes the other deployment's" and "teardown-cloud-data-server.sh deletes every signing SecureString the install writes" (unit, against a stubbed AWS CLI) check that the target's resources are gone and the other deployment's are unchanged. No test checks that the cloud apps go first, or that the role goes.
   # Note: A database with no deployment tag stays when it is deletion-protected, and the script prints the command that tags it. The script deletes an untagged database without protection as a disposable test database.
   # Note: The billing bucket and the cost report go where the deployment holds them, including a bucket that turning the report off kept (CLOUD-SETUP-204); a deployment that never had the report has neither.
   Given the account holds the target deployment and another deployment
