@@ -35,6 +35,8 @@ export type CostsAnswer =
 export interface CostReportSwitchAnswer {
   on: boolean;
   refusals: { on: string | null; off: string | null };
+  /** Whether the update would also change the code the cloud runs. */
+  codeDiffers: boolean;
 }
 
 /** The AWS console's Cost Explorer page, which the section links to. */

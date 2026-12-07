@@ -136,6 +136,8 @@ export function CostsSection({ refreshKey }: { refreshKey: number }) {
   /** The value the switch shows while a change is checked or confirmed. */
   const [pending, setPending] = useState<SwitchValue | null>(null);
   const [confirm, setConfirm] = useState<SwitchValue | null>(null);
+  /** Whether the confirmed update would also change the code the cloud runs. */
+  const [codeDiffers, setCodeDiffers] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [run, setRun] = useState<{
     lines: string[];
@@ -184,6 +186,7 @@ export function CostsSection({ refreshKey }: { refreshKey: number }) {
       setReloadKey((k) => k + 1);
       return;
     }
+    setCodeDiffers(check.codeDiffers === true);
     setConfirm(wanted);
   }
 
@@ -304,13 +307,17 @@ export function CostsSection({ refreshKey }: { refreshKey: number }) {
       <div className="rounded-lg border bg-card p-4">{body}</div>
 
       {/* The change runs a 10 to 20 minute update that also deploys this
-          checkout's cloud data server, so it asks first. */}
+          checkout's cloud data server, so it asks first, and says so when that
+          code differs from the cloud's (F34). */}
       <Dialog open={confirm !== null} onOpenChange={(open) => !open && cancel()}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Turn the cost report {confirm}</DialogTitle>
           </DialogHeader>
           <p className="text-sm">The cloud update takes 10 to 20 minutes.</p>
+          {codeDiffers && (
+            <p className="text-sm">The update also deploys this computer&apos;s code.</p>
+          )}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={cancel}>
               Cancel

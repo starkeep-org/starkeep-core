@@ -47,6 +47,8 @@ const BOOTSTRAP =
 const BUSY =
   "Another cloud install is running (cloud data server install). Try again once it ends.";
 
+const CODE_DIFFERS = "The update also deploys this computer's code.";
+
 const OFF = { kind: "needs-ask", source: "cost-explorer" };
 const ON = {
   kind: "rows",
@@ -191,6 +193,26 @@ describe("the Cost report switch", () => {
     await closeRun();
     expect(await screen.findByText(BUSY)).toBeTruthy();
     await isChecked(false);
+  });
+
+  it("says the update also deploys this computer's code when that code differs from the cloud's (F34, CLOUD-SETUP-210)", async () => {
+    answers.costs = OFF;
+    answers.report = { on: false, refusals: { on: null, off: null }, codeDiffers: true };
+    render(<CostsSection refreshKey={0} />);
+    await userEvent.click(await theSwitch());
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("The cloud update takes 10 to 20 minutes.");
+    expect(dialog.textContent).toContain(CODE_DIFFERS);
+  });
+
+  it("leaves the code sentence out when this computer runs the cloud's code", async () => {
+    answers.costs = OFF;
+    answers.report = { on: false, refusals: { on: null, off: null }, codeDiffers: false };
+    render(<CostsSection refreshKey={0} />);
+    await userEvent.click(await theSwitch());
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("The cloud update takes 10 to 20 minutes.");
+    expect(dialog.textContent).not.toContain(CODE_DIFFERS);
   });
 
   it("Cancel runs no install and returns the switch", async () => {
