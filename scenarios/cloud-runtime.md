@@ -222,11 +222,11 @@ Scenario Outline: [CLOUD-RUN-007] A cloud operator sees Lambda, S3, and Aurora D
 ```gherkin
 @cloud
 Scenario: [CLOUD-RUN-008] A cloud operator sees another service's cost from Cost Explorer under the name the AWS console shows
-  # Intent: unclear F32
+  # Intent: confirmed
   # Test: packages/operator/__tests__/costs.test.ts › "labelServiceCosts > labels Cost Explorer's names for Lambda, S3 and Aurora DSQL, and keeps every other name"
   # Test: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report off > shows a Cost Explorer service under the name the AWS console shows"
   # Result: passing since 2026-12-07 (unit, 1aeffd96)
-  # Note: F32's recommended answer: the table shows Cost Explorer's display name, such as "Amazon DynamoDB", the name the AWS console's Cost Explorer page shows. The other answer translates display names back to product codes, such as "AmazonDynamoDB". With the cost report on, CLOUD-RUN-093 holds.
+  # Note: The owner's answer to F32 (2026-12-07), option 1: the table shows Cost Explorer's display name, such as "Amazon DynamoDB", the name the AWS console's Cost Explorer page shows. With the cost report on, CLOUD-RUN-093 holds.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is off
   And the AWS account also runs a DynamoDB table outside Starkeep, which cost $0.40 this month

@@ -30,7 +30,9 @@ export type OperationErrorCode =
   /** The deployment's state forbids the operation, such as deleting an installed app's data. */
   | "REFUSED"
   /** The cloud runs patches the checkout lacks, so the deploy would remove them. */
-  | "DEPLOY_BACKWARD";
+  | "DEPLOY_BACKWARD"
+  /** The AWS account does not allow the cost report that the operator turned on. */
+  | "COST_REPORT_DENIED";
 
 export class OperationError extends Error {
   constructor(

@@ -29,6 +29,7 @@ import type { installLocalApp } from "../local-app-install";
 import type { AppDataCountsDsql } from "../dsql-ddl";
 import type { RunCommand } from "./steps";
 import type { findForeignRecords } from "../custom-domain";
+import type { checkCostReport } from "../cost-report";
 import type { PlatformDeployRecord, SourceCommit } from "../deployed-source";
 
 /**
@@ -55,6 +56,7 @@ export interface OperationOverrides {
   domainPointsAt?: (name: string, aliasTarget: string) => Promise<boolean>;
   /** The Route53 records at a name that the cloud did not create (custom-domain.ts). */
   findForeignRecords?: typeof findForeignRecords;
+  checkCostReport?: typeof checkCostReport;
   installLocalApp?: typeof installLocalApp;
   /**
    * The cloud data server's deployed record, read and written through

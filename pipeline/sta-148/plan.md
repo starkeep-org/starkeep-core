@@ -232,9 +232,9 @@ No agent step. The STA-149 live check covers requirements 1, 4, 12 and 20 with t
 
 ### Step 7 notes for the shipper
 
-- Copy F32 into `scenarios/questions.md` with the next free repository ID on main, and change CLOUD-RUN-008's intent line to cite it, so the checker passes with `--questions`.
+- F32 needs no copy in `scenarios/questions.md`: the owner answered it on 2026-12-07 (option 1), and CLOUD-RUN-008 is confirmed.
 - Run the tier-3 standard run for slices 1 and 2, and the extended run once for slice 2, because slice 2 changes install code.
-- PR #254 changes `docs/data-roles-and-permissions.md` and `scenarios/questions.md`. Whichever merges first, the other rebases: the doc edits touch different paragraphs (the admin-app entry, "Supporting resources", phase 2) and resolve by keeping both; a repository question ID taken by #254 moves F32's copy to the next free ID.
+- PR #254 changes `docs/data-roles-and-permissions.md` and `scenarios/questions.md`. Whichever merges first, the other rebases: the doc edits touch different paragraphs (the admin-app entry, "Supporting resources", phase 2) and resolve by keeping both.
 
 ## Contingencies
 

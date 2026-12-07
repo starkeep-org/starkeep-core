@@ -83,7 +83,7 @@ These items look like problems but are solutions or side effects:
 18. When this month has no data yet, the Costs section and the CLI say "Cost report configured — data arrives within 24 hours." with the report on, as today, and "No cost data yet." with the report off. Scenarios CLOUD-RUN-012 and CLOUD-RUN-077.
 19. With the report off, an operator whose bootstrap stack predates the Cost Explorer read sees a message that starts "This deployment's bootstrap predates" and names `starkeep update --platform --bootstrap`, in the Costs section and in the CLI, in place of "Could not load cost data.", as CLOUD-SETUP-064 does for installs. The CLI exits with status 1. Scenarios CLOUD-RUN-092 and CLOUD-RUN-096.
 20. With the report off, an operator on a plain account where nobody has opened Cost Explorer reads "Open Cost Explorer once in the AWS console." in the Costs section and in the CLI. The CLI exits with status 1. Probe: the error string, item 7 of the STA-149 list. Scenarios CLOUD-RUN-092 and CLOUD-RUN-096.
-21. Lambda, S3 and Aurora DSQL show their short labels under both sources. Any other service shows under the source's own name: its AWS product code from the report, such as "AmazonDynamoDB", and Cost Explorer's display name, such as "Amazon DynamoDB" (F32, option 1, Merge-safe). Scenarios CLOUD-RUN-006, CLOUD-RUN-008 and CLOUD-RUN-093.
+21. Lambda, S3 and Aurora DSQL show their short labels under both sources. Any other service shows under the source's own name: its AWS product code from the report, such as "AmazonDynamoDB", and Cost Explorer's display name, such as "Amazon DynamoDB" (F32, option 1, answered 2026-12-07). Scenarios CLOUD-RUN-006, CLOUD-RUN-008 and CLOUD-RUN-093.
 
 ### Permissions
 
@@ -109,7 +109,7 @@ PR #260 merged on 2026-12-07, and this branch builds on it. Open PR #254 (`feat/
 
 - F30. Where should the cost view's numbers come from? Answered 2026-12-07: option 2, with the legacy report as an opt-in.
 - F31. How should an existing deployment shed its cost report? Answered 2026-12-07: it keeps the report; option 5 applies when the operator turns the report off.
-- F32. Under which name should a service outside Starkeep appear under Cost Explorer? Merge-safe; work proceeds on option 1.
+- F32. Under which name should a service outside Starkeep appear under Cost Explorer? Answered 2026-12-07: option 1, Cost Explorer's display name.
 
 ## Scenarios
 
