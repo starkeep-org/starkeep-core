@@ -166,6 +166,12 @@ export default async function setup() {
       return;
     }
     if (url.pathname === "/__stand-in-cloud/proxied") return json(200, { proxied });
+    // The ids of the app's rows that reached the cloud.
+    if (url.pathname === "/__stand-in-cloud/rows") {
+      return json(200, {
+        ids: cloud.appRows("dice", url.searchParams.get("table") ?? "scores").map((r) => r["id"]),
+      });
+    }
     // The app's data proxy, which these tests reach only for a route the copy
     // leaves online.
     if (url.pathname.startsWith("/apps/dice/api/local-data/")) {

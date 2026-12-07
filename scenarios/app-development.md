@@ -470,7 +470,8 @@ Scenario: [APP-DEV-136] An app developer shows the member how many changes have 
 @local @cloud
 Scenario: [APP-DEV-137] An app developer's pages load with no network once the shell service worker has run, and a new build shows on the second online visit
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/shell/shell.spec.ts › "loads the cached build with no network, and a new build on the second visit after a deploy (APP-DEV-137)"
+  # Result: not run yet
   # Note: The worker serves the stored page first and refreshes it in the background, so the first online visit after a new build still shows the earlier build.
   Given an app developer's app registers the platform's shell service worker
   And the app developer opened the app online once in a browser
