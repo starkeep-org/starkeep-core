@@ -2899,6 +2899,7 @@ Scenario: [APP-LIFE-289] A cloud operator on a deployment with only a cloudfront
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > puts a first install on the shared address by default without a custom domain (APP-LIFE-289)"
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > shows no own-address setting on a cloud without a custom domain (APP-LIFE-289)"
   # Result: passing since 2026-12-04 (unit, c8e5303e)
+  # Defect: STA-95. The install dialog shows no "Own address" setting.
   # Coverage: partial. `apps/admin-web/__tests__/cloud-apps-section.test.tsx` › "shows no own-address setting on a cloud without a custom domain (APP-LIFE-289)" (unit, cloud): the dialog shows no setting until own cloudfront.net names exist (STA-95 PR 6), so the "turned off" line is not shown yet.
   Given the cloud answers only on its cloudfront.net address
   When the cloud operator approves the cloud install of "dice" without changing the dialog's "Own address" setting
@@ -2911,6 +2912,7 @@ Scenario: [APP-LIFE-289] A cloud operator on a deployment with only a cloudfront
 Scenario: [APP-LIFE-290] A cloud operator on a deployment with only a cloudfront.net address gives an app its own address
   # Intent: confirmed
   # Result: no test yet
+  # Defect: STA-95. The install dialog has no "Own address" setting, and the app stays on the shared address.
   Given the cloud answers only on its cloudfront.net address
   When the cloud operator turns on "Own address" in the install dialog for "dice" and approves the install
   Then the install panel shows the own address's progress until it is ready
@@ -2926,6 +2928,7 @@ Scenario Outline: [APP-LIFE-291] A cloud operator who installs from the terminal
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a cloud app's address (APP-LIFE-291, APP-LIFE-292) > passes --shared-address to the cloud install"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > keeps the app on the shared address when the operator asks (APP-LIFE-291)"
   # Result: passing since 2026-12-04 (integration, c8e5303e)
+  # Defect: STA-95. In the fourth row the install stops and says that own addresses need a custom domain.
   # Coverage: partial. `packages/cli/__tests__/integration/cloud-commands.test.ts` › "passes %s to the cloud install" (integration, cloud) and `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts` › "keeps the app on the shared address when the operator asks (APP-LIFE-291)" (unit, cloud) cover the first three rows. The fourth row needs own cloudfront.net names (STA-95 PR 6).
   Given the cloud <domain>
   When the cloud operator runs "starkeep install dice --cloud <flag>"
@@ -3066,6 +3069,7 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > moves the probe app, which follows the default, to its own address under the second name (APP-LIFE-295)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > removes the domain and returns to the cloudfront.net name"
   # Result: passing since 2026-12-04 (aws-custom-domain, a3c4ad07)
+  # Defect: STA-95. After a removal, "notes" answers on the shared address.
   # Coverage: partial. After a removal, an app with a chosen own address answers on the shared address until own cloudfront.net names exist (STA-95 PR 6).
   Given "dice" uses the deployment's default address, and the cloud operator chose an own address for "notes" and the shared address for "chess"
   When the cloud operator sets up a custom domain, or removes it, and the update finishes
