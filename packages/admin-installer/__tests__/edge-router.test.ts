@@ -21,6 +21,7 @@ import {
   SHARED_ADDRESS_VALUE,
   sitePathsFunctionCode,
 } from "../src/builtin-programs/edge-functions";
+import { movedKey } from "../src/builtin-programs/edge-retired-address";
 import { cfRequest, loadFunction, outcome, type CfResponse } from "./helpers/cf-function";
 
 const DOMAIN = "cloud.example.com";
@@ -399,6 +400,156 @@ describe("the public sites", () => {
   });
 });
 
+// F4, APP-LIFE-293: an app that moved, and the old address's drain.
+describe("a moved app", () => {
+  const now = Math.floor(Date.now() / 1000);
+  const day = 24 * 60 * 60;
+  // dice moved onto its own address and photos back to the shared one a day
+  // ago; chess moved back to the shared one 31 days ago.
+  const MOVED = {
+    ...STORE,
+    [ownAddressKey("chess")]: SHARED_ADDRESS_VALUE,
+    [movedKey("dice")]: String(now - day),
+    [movedKey("photos")]: String(now - day),
+    [movedKey("chess")]: String(now - 31 * day),
+  };
+  const moved = loadFunction(edgeRouterFunctionCode("store-1", opts), MOVED);
+  const PHOTOS_OLD = "photos.cloud.example.com";
+  const CHESS_OLD = "chess.cloud.example.com";
+
+  async function address(host: string, appId: string, entries = MOVED) {
+    const fn =
+      entries === MOVED ? moved : loadFunction(edgeRouterFunctionCode("store-1", opts), entries);
+    const res = (await fn({
+      request: cfRequest(`/apps/${appId}/_starkeep/address`, { host, dest: "empty", mode: "cors" }),
+    })) as CfResponse & { body?: { data: string } };
+    return {
+      status: outcome(res),
+      body: res.statusCode === 200 ? (JSON.parse(res.body!.data) as unknown) : null,
+      res,
+    };
+  }
+
+  describe("the address route", () => {
+    it("names the own address on a main address, with the drain's end", async () => {
+      for (const host of [DOMAIN, CF_NAME]) {
+        const { status, body, res } = await address(host, "dice");
+        expect(status).toBe(200);
+        expect(body).toEqual({ address: `https://${DICE}`, drainUntil: now - day + 30 * day });
+        expect(res.headers!["cache-control"]!.value).toBe("no-store");
+      }
+    });
+
+    it("names the requesting main address for a shared-address app, and for an app it does not know", async () => {
+      expect((await address(CF_NAME, "photos")).body).toEqual({
+        address: `https://${CF_NAME}`,
+        drainUntil: now - day + 30 * day,
+      });
+      expect((await address(DOMAIN, "ghost")).body).toEqual({
+        address: `https://${DOMAIN}`,
+        drainUntil: null,
+      });
+    });
+
+    it("names the app's own address there, and the main domain on an old own address", async () => {
+      expect((await address(DICE, "dice")).body).toMatchObject({ address: `https://${DICE}` });
+      expect((await address(PHOTOS_OLD, "photos")).body).toMatchObject({
+        address: `https://${DOMAIN}`,
+      });
+    });
+
+    it("answers 404 for another app on an own address, and on another app's old address", async () => {
+      expect((await address(DICE, "photos")).status).toBe(404);
+      expect((await address(PHOTOS_OLD, "dice")).status).toBe(404);
+      expect((await address("ghost.cloud.example.com", "ghost")).status).toBe(404);
+    });
+
+    it("answers a null drain when the store holds no move or a bad one", async () => {
+      expect((await address(DOMAIN, "dice", STORE)).body).toMatchObject({ drainUntil: null });
+      const bad = { ...STORE, [movedKey("dice")]: "soon" };
+      expect((await address(DOMAIN, "dice", bad)).body).toMatchObject({ drainUntil: null });
+    });
+  });
+
+  /** A POST of the drain to `path` on `host`, with every cookie a member may hold. */
+  function drain(host: string, path: string, keyHeader = true) {
+    return cfRequest(path, {
+      host,
+      method: "POST",
+      dest: "empty",
+      mode: "cors",
+      site: "same-origin",
+      cookies: { sk_token: "t", "__Host-sk_token": "h" },
+      ...(keyHeader ? { headers: { "x-starkeep-browser-key-id": "k1" } } : {}),
+    });
+  }
+
+  it("keeps the cookies of the drain's two requests on a main address inside the window", async () => {
+    for (const path of ["/apps/dice/sync/exchange", "/apps/dice/api/session/browser-key"]) {
+      const r = drain(DOMAIN, path);
+      expect(await moved({ request: r }), path).toBe(r);
+      expect(Object.keys(r.cookies), path).toEqual(["sk_token", "__Host-sk_token"]);
+      expect(r.headers[HOST_MODE_HEADER]!.value).toBe("shared");
+    }
+  });
+
+  it("removes the cookies of every other request there, as before the move (ACCESS-248)", async () => {
+    for (const r of [
+      drain(DOMAIN, "/apps/dice/sync/exchange", false),
+      drain(DOMAIN, "/apps/dice/api/scores"),
+      drain(DOMAIN, "/apps/dice/api/session/refresh"),
+      { ...drain(DOMAIN, "/apps/dice/sync/exchange"), method: "GET" },
+    ]) {
+      await moved({ request: r });
+      expect(r.cookies, `${r.method} ${r.uri}`).toEqual({});
+    }
+  });
+
+  it("removes them after the window, and when the store holds no move", async () => {
+    const after = loadFunction(edgeRouterFunctionCode("store-1", opts), {
+      ...STORE,
+      [movedKey("dice")]: String(now - 31 * day),
+    });
+    for (const fn of [after, router]) {
+      const r = drain(DOMAIN, "/apps/dice/sync/exchange");
+      await fn({ request: r });
+      expect(r.cookies).toEqual({});
+    }
+  });
+
+  it("still forwards a navigation inside the window (APP-LIFE-310)", async () => {
+    const res = await moved({ request: cfRequest("/apps/dice/", { host: DOMAIN, ...navigate }) });
+    expect(outcome(res)).toBe(301);
+  });
+
+  it("passes the drain on an old own address inside the window, with the own address's cookies", async () => {
+    for (const path of ["/apps/photos/sync/exchange", "/apps/photos/api/session/browser-key"]) {
+      const r = drain(PHOTOS_OLD, path);
+      expect(await moved({ request: r }), path).toBe(r);
+      expect(r.headers[HOST_MODE_HEADER]!.value).toBe("own");
+      expect(r.headers[VIEWER_HOST_HEADER]!.value).toBe(PHOTOS_OLD);
+    }
+  });
+
+  it("answers 404 there for anything else, after the window, and for another app's drain", async () => {
+    for (const [host, path, keyHeader] of [
+      [PHOTOS_OLD, "/apps/photos/sync/exchange", false],
+      [PHOTOS_OLD, "/apps/photos/api/scores", true],
+      [PHOTOS_OLD, "/apps/dice/sync/exchange", true],
+      [CHESS_OLD, "/apps/chess/sync/exchange", true],
+    ] as const) {
+      expect(outcome(await moved({ request: drain(host, path, keyHeader) })), path).toBe(404);
+    }
+  });
+
+  it("grants nothing when the store read throws", async () => {
+    const failing = loadFunction(edgeRouterFunctionCode("store-1", opts), STORE);
+    const r = drain(DOMAIN, "/apps/dice/sync/exchange");
+    await failing({ request: r });
+    expect(r.cookies).toEqual({});
+  });
+});
+
 describe("size", () => {
   it("keeps every function under CloudFront's 10 KB limit", () => {
     for (const code of [
@@ -409,5 +560,10 @@ describe("size", () => {
     ]) {
       expect(Buffer.byteLength(code)).toBeLessThan(10 * 1024);
     }
+  });
+
+  it("keeps the router under 9 KB, so the next rule has room", () => {
+    const code = edgeRouterFunctionCode("0123456789abcdef0123456789abcdef", opts);
+    expect(Buffer.byteLength(code)).toBeLessThan(9 * 1024);
   });
 });

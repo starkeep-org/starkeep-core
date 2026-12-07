@@ -46,6 +46,7 @@ import {
   ownAddressOf,
   SHARED_ADDRESS_VALUE,
 } from "./builtin-programs/edge-functions";
+import { movedKey } from "./builtin-programs/edge-retired-address";
 import { checkDomainPointsAt, ownAddressDomain, type CustomDomainStatus } from "./custom-domain";
 import type { AwsCredentials } from "./session";
 
@@ -240,24 +241,51 @@ export function keyValueStore(
   };
 }
 
+/** Seconds since the epoch, as the edge compares them. */
+export type Clock = () => number;
+
+const nowInSeconds: Clock = () => Math.floor(Date.now() / 1000);
+
+/**
+ * Record that `appId` moved from one address to another, so the edge passes
+ * the old address's drain for 30 days (F4, APP-LIFE-293). A first entry is
+ * no move.
+ */
+async function recordMove(
+  store: OwnAddressStore,
+  appId: string,
+  from: string | undefined,
+  to: string,
+  clock: Clock,
+): Promise<void> {
+  if (from === undefined || from === to) return;
+  await store.put(movedKey(appId), String(clock()));
+}
+
 /**
  * Write `appId`'s store entry for the address it answers on: its host, or
- * `shared`. Writes nothing when the entry already holds the value.
+ * `shared`. Writes nothing when the entry already holds the value. A change
+ * from another address also records the move's time.
  */
 export async function writeAppAddress(
   store: OwnAddressStore,
   appId: string,
   ownAddress: string | null,
+  clock: Clock = nowInSeconds,
 ): Promise<void> {
   const want = ownAddress ?? SHARED_ADDRESS_VALUE;
-  if ((await store.get(ownAddressKey(appId))) === want) return;
+  const current = await store.get(ownAddressKey(appId));
+  if (current === want) return;
   await store.put(ownAddressKey(appId), want);
+  await recordMove(store, appId, current, want, clock);
 }
 
-/** Delete `appId`'s store entry, as an uninstall of its web app does. */
+/** Delete `appId`'s store entry and its move time, as an uninstall of its web app does. */
 export async function forgetAppAddress(store: OwnAddressStore, appId: string): Promise<void> {
-  if ((await store.get(ownAddressKey(appId))) === undefined) return;
-  await store.delete(ownAddressKey(appId));
+  if ((await store.get(ownAddressKey(appId))) !== undefined) {
+    await store.delete(ownAddressKey(appId));
+  }
+  if ((await store.get(movedKey(appId))) !== undefined) await store.delete(movedKey(appId));
 }
 
 /** An app's recorded address, as the platform's sync reads it at write time. */
@@ -314,6 +342,7 @@ export async function syncAllAddresses(opts: {
   recorded: (appId: string) => Promise<RecordedAppAddress | null>;
   record: (appId: string, ownAddress: string | null) => Promise<void>;
   hiddenBy?: (host: string) => Promise<string[]>;
+  clock?: Clock;
 }): Promise<{ moves: AddressMove[]; unchecked: UncheckedApp[]; hidden: HiddenOwnAddress[] }> {
   const moves: AddressMove[] = [];
   const unchecked: UncheckedApp[] = [];
@@ -326,7 +355,10 @@ export async function syncAllAddresses(opts: {
     let to: string | null = null;
     let reason: string | undefined;
     let hiddenAt: Omit<HiddenOwnAddress, "appId"> | undefined;
-    await opts.store.update(ownAddressKey(appId), async () => {
+    // The entry's value before the write, from the decision that wrote.
+    let entry: string | undefined;
+    await opts.store.update(ownAddressKey(appId), async (current) => {
+      entry = current;
       now = await opts.recorded(appId);
       to = null;
       reason = undefined;
@@ -363,6 +395,13 @@ export async function syncAllAddresses(opts: {
     }
     const kept = hiddenAt as Omit<HiddenOwnAddress, "appId"> | undefined;
     if (kept) hidden.push({ appId, ...kept });
+    await recordMove(
+      opts.store,
+      appId,
+      entry,
+      (to as string | null) ?? SHARED_ADDRESS_VALUE,
+      opts.clock ?? nowInSeconds,
+    );
     if (to !== settled.ownAddress) {
       await opts.record(appId, to);
       moves.push({ appId, from: settled.ownAddress, to });

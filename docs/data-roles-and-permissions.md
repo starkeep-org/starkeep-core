@@ -277,6 +277,8 @@ An offline-ready cloud app keeps a copy of the member's data in the browser and 
 
 The browser branch admits a request only when it is `POST /sync/exchange`, it carries CloudFront's origin secret, its `Sec-Fetch-Site` is not `same-site` or `cross-site`, the session cookie verifies against the cloud-apps client, the account is in `starkeep-users`, the key belongs to the cookie's `sub` and to the app whose mount the request names, and the signature and timestamp verify. The cookie's name follows the edge's host mode, which the broker trusts only beside the origin secret, so the broker's API function holds that secret too. A request naming a browser key never falls back to another branch. The exchange then runs with the key's app's grants, as for a mobile key: narrowed to the app's types and checked by `mobilePushRefusal` on Drive's channel, and under the app's data role with `appChannelPushRefusal` on the app's own.
 
+**A move between addresses.** A move leaves the copy, and any waiting changes, on the old origin. The installer records the move's time in the edge's store as `moved:<appId>`, and for 30 days the edge passes the copy's two drain requests there with the member's cookies: `POST /apps/<appId>/sync/exchange` with `X-Starkeep-Browser-Key-Id`, and `POST /apps/<appId>/api/session/browser-key`. On a main address this skips the cookie removal for an app that moved to its own address; on an old own address whose entry is `shared`, the edge passes the two requests with host mode `own`. Every other request keeps the rules of "An app's own address", and a store read that throws grants nothing. The broker's browser branch checks each exchange as above. `GET /apps/<appId>/_starkeep/address`, which the edge answers itself, tells the copy where the app now lives and when the window closes.
+
 A key's lifetime:
 
 - **A key works only beside a live session.** A signed-out member's key stops at once.
@@ -289,6 +291,7 @@ A key's lifetime:
 Residual risks:
 
 - **On the shared address, another app's script can sync this app's channels as the member.** The script can open the app's browser storage, sign with the app's key and send the app's cookie under the app's mount. An own address closes this. The consent dialog for offline storage must disclose it.
+- **For 30 days after a move, any script on the old origin can sync the moved app's channels as the member.** On a main address that is any shared-address app's script, as before the move; on an old own address, nothing else runs there. The window closes at the edge.
 - **An app's server can make a key of its own.** A server that holds a member's cloud-apps token can register a key for its own app and sync both channels from the server. The reach stays inside the app's grants, which the same server already reaches through the data routes.
 - **A key outlives an account change in the Cognito console.** An account disabled or ungrouped there keeps its keys until its ID token expires, up to an hour.
 
