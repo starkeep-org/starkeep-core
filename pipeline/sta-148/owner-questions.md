@@ -4,23 +4,26 @@
 
 ## Proceeding on a recommendation
 
-### F32. Under which name should a service outside Starkeep appear in the cost table? — STA-148, Merge-safe
+### F32. Under which name should a service outside Starkeep appear in the cost table under Cost Explorer? — STA-148, Merge-safe
 
-CLOUD-RUN-008 says a service outside Starkeep appears under its AWS product code, such as "AmazonDynamoDB". Cost Explorer returns display names, such as "Amazon DynamoDB", "AmazonCloudWatch" or "EC2 - Other", and no product codes when grouping by service. The question applies only if F30 picks Cost Explorer. CLOUD-RUN-008 gets `# Intent: unclear F32` when F30's answer brings the Costs scenarios into step 2; this step leaves `scenarios/cloud-runtime.md` alone while F30 blocks that slice.
+With the cost report off, the Costs section and `starkeep cloud cost` read Cost Explorer (F30's answer). Cost Explorer returns display names, such as "Amazon DynamoDB", "AmazonCloudWatch" or "EC2 - Other", and no product codes when grouping by service. With the report on, the table keeps the report's product codes, such as "AmazonDynamoDB" (CLOUD-RUN-093), and Lambda, S3 and Aurora DSQL keep their short labels under both sources (decision of 14:09 in `decisions.md`).
 
-- Option 1: Show Cost Explorer's display name. The name matches what the operator sees in the AWS console's Cost Explorer, which the Costs section links to.
+- Option 1: Show Cost Explorer's display name. The name matches what the operator sees in the AWS console's Cost Explorer page, which the Costs section links to. An operator who turns the report on or off sees other services' names change once.
 - Option 2: Translate display names back to product codes with a table in Starkeep. The table can cover only services someone has seen, so an unknown service still shows its display name.
 - Recommendation: Option 1, because the operator reads the same name in Starkeep and in the AWS console, and option 2 shows a mix of codes and names whenever AWS adds a service.
 - Scope: Merge-safe. Changing the name later changes one label table and one scenario.
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-RUN-008] A cloud operator sees a cost of another service under its AWS product code
-  # Intent: confirmed
+Scenario: [CLOUD-RUN-008] A cloud operator sees another service's cost from Cost Explorer under the name the AWS console shows
+  # Intent: unclear F32
+  # Result: no test yet
+  # Note: F32's recommended answer: the table shows Cost Explorer's display name, such as "Amazon DynamoDB", the name the AWS console's Cost Explorer page shows. The other answer translates display names back to product codes, such as "AmazonDynamoDB". With the cost report on, CLOUD-RUN-093 holds.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
+  And the cloud's cost report is off
   And the AWS account also runs a DynamoDB table outside Starkeep, which cost $0.40 this month
-  When the cloud operator opens the dashboard's Costs section
-  Then the table lists "AmazonDynamoDB" with $0.40 month-to-date
+  When the cloud operator clicks "Show costs" in the dashboard's Costs section
+  Then the table lists "Amazon DynamoDB" with $0.40 month-to-date
   And the total includes the $0.40
 ```
 
