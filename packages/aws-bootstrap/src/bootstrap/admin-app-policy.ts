@@ -114,6 +114,17 @@ export function adminAppPolicyStatements(stackPrefix: string): IamStatement[] {
       Resource: "*",
     },
     {
+      // The Costs section and `starkeep cloud cost`: the month's cost by
+      // service from Cost Explorer while the deployment's cost report is off,
+      // and the report definitions, which tell whether the report is on and
+      // whether the account allows one. Account-wide billing reads, the same
+      // class as the billing bucket read above. Neither API takes a resource.
+      Sid: "AdminAppCostRead",
+      Effect: "Allow",
+      Action: ["ce:GetCostAndUsage", "cur:DescribeReportDefinitions"],
+      Resource: "*",
+    },
+    {
       Sid: "AdminAppDsqlConnect",
       Effect: "Allow",
       Action: "dsql:DbConnect",
