@@ -113,6 +113,24 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/admin-web/__tests__/cloud-apps-section.test.tsx › a locally approved app that asks for a cloud-only permission > opens the dialog for a background job, with the file grants marked approved, and deploys only after approval": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/cloud-apps-section.test.tsx › a locally approved app that asks for a cloud-only permission > opens the dialog for a public website, with the file grants marked approved, and deploys only after approval": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/cloud-apps-section.test.tsx › a locally approved app that asks for a cloud-only permission > opens the dialog for an offline copy, with the file grants marked approved, and deploys only after approval": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
   "apps/admin-web/__tests__/cloud-apps-section.test.tsx › an app with a public site > asks before a redeploy whose manifest adds a public site": {
     "status": "passing",
     "tier": "unit",
@@ -137,6 +155,24 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/admin-web/__tests__/cloud-apps-section.test.tsx › an app's own address (STA-95) > an offline-ready app's install dialog > adds the sentence on a cloud that offers no own address": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/cloud-apps-section.test.tsx › an app's own address (STA-95) > an offline-ready app's install dialog > adds the shared address's sentence only while the own address is off": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/cloud-apps-section.test.tsx › an app's own address (STA-95) > asks before moving an offline-ready app to the shared address, and moves only on Move (APP-LIFE-312)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
   "apps/admin-web/__tests__/cloud-apps-section.test.tsx › an app's own address (STA-95) > opens an app on its own address, and moves it back to the shared address (APP-LIFE-292)": {
     "status": "passing",
     "tier": "unit",
@@ -154,6 +190,12 @@
     "tier": "unit",
     "commit": "c8e5303e",
     "date": "2026-12-04"
+  },
+  "apps/admin-web/__tests__/cloud-apps-section.test.tsx › consent before a cloud install > skips the dialog for an app installed locally, whose approved manifest the cloud deploys": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
   },
   "apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › a deploy that fails > offers a retry and navigates nowhere": {
     "status": "passing",
@@ -340,6 +382,24 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "apps/admin-web/__tests__/consent-cli-parity.test.tsx › the consent dialog and the terminal install say the same words > for an offline copy on the own address": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/consent-cli-parity.test.tsx › the consent dialog and the terminal install say the same words > for an offline copy on the shared address": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/consent-cli-parity.test.tsx › the local install's dialog > shows no public website, background jobs or offline copy": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
   },
   "apps/admin-web/__tests__/cost-report-route.test.ts › POST /api/costs/report > refuses either change on a bootstrap that predates the read, with the bootstrap hint": {
     "status": "passing",
@@ -2345,11 +2405,11 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "packages/admin-installer/__tests__/cli-install-app-local.test.ts › cli:install-app-local > shows the public website line for an app with a site": {
+  "packages/admin-installer/__tests__/cli-install-app-local.test.ts › cli:install-app-local > shows no cloud-only line for an app with a site, jobs and an offline copy, and publishes nothing": {
     "status": "passing",
     "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "be375e20",
+    "date": "2026-12-07"
   },
   "packages/admin-installer/__tests__/cloud-app-data.test.ts › deleteAppDataCloud > hands the files deletion an opener that assumes the recreated role once per hop on each call (APP-LIFE-318)": {
     "status": "passing",
@@ -2945,6 +3005,30 @@
     "commit": "74fc234b",
     "date": "2026-12-08"
   },
+  "packages/admin-installer/__tests__/edge-router.test.ts › a moved app > keeps the cookies of the drain's two requests on a main address inside the window": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/__tests__/edge-router.test.ts › a moved app > lets a drain's sign-in stay on a main address inside the window, and forwards any other": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/__tests__/edge-router.test.ts › a moved app > passes the drain on an old own address inside the window, with the own address's cookies": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/__tests__/edge-router.test.ts › a moved app > passes the sign-in routes on an old own address inside the window, with host mode own": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
   "packages/admin-installer/__tests__/edge-router.test.ts › on an app's own address (CLOUD-RUN-078) > answers 404 for another app's pages, the root, shared files and other platform paths": {
     "status": "passing",
     "tier": "unit",
@@ -3076,6 +3160,12 @@
     "tier": "unit",
     "commit": "c8e5303e",
     "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp > reports MANIFEST_INVALID naming the offline flag for an offline copy with no table to hold": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
   },
   "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp > the backward-deploy guard > deploys a folder that holds the recorded commit": {
     "status": "passing",
@@ -3214,6 +3304,12 @@
     "tier": "unit",
     "commit": "c8e5303e",
     "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/install-local-app.test.ts › installLocalAppOp > reports MANIFEST_INVALID naming the offline flag for an offline copy with no table to hold": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
   },
   "packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › setCloudAppAddressOp > refuses a move to an own address that a Route53 record at <appId>.<domain> hides": {
     "status": "passing",
@@ -3916,6 +4012,24 @@
     "tier": "unit",
     "commit": "c8e5303e",
     "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › registering a browser key > reads the flag from the registry at each registration (ACCESS-258)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › registering a browser key > refuses a key for an app the registry does not list (ACCESS-258)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › registering a browser key > refuses a key for an app whose installed manifest asks for no offline copy (ACCESS-258)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › registering a browser key > refuses a key that another member or another app holds": {
     "status": "passing",
@@ -5027,6 +5141,12 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
+  "packages/admin-manifest/__tests__/validate.test.ts › the offline copy > refuses replica: true without a table, naming the flag": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
   "packages/app-client/__tests__/auth-session.test.ts › an app on its own address > acts as the member, not the planter, when both a planted and a real cookie arrive": {
     "status": "passing",
     "tier": "unit",
@@ -5056,6 +5176,18 @@
     "tier": "unit",
     "commit": "24db525c",
     "date": "2026-12-04"
+  },
+  "packages/app-client/__tests__/browser-key-signature.test.ts › the browser key's exchange headers > sign Drive's channel as the cloud verifies it, and name the channel": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
+  "packages/app-client/__tests__/browser-key-signature.test.ts › the browser key's exchange headers > sign the app's own channel as the cloud verifies it, with no channel header": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
   },
   "packages/app-client/__tests__/browser-keys.test.ts › GET /api/session?include=access > adds the app's installed grants and label keys, read under the member's token": {
     "status": "passing",
@@ -5092,6 +5224,30 @@
     "tier": "unit",
     "commit": "24db525c",
     "date": "2026-12-04"
+  },
+  "packages/app-client/__tests__/shell-runtime.test.ts › a retired origin > answers the sign-in page with the moving page once the check the last navigation started has recorded the move (APP-LIFE-315)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
+  "packages/app-client/__tests__/shell-runtime.test.ts › a retired origin > records the new address after a navigation and tells the pages, when the edge names another origin (APP-LIFE-316)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
+  "packages/app-client/__tests__/shell-runtime.test.ts › a retired origin > serves the cached shell on a navigation with no network, so the old copy keeps working (APP-LIFE-313)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
+  },
+  "packages/app-client/__tests__/shell-runtime.test.ts › a retired origin > serves the moving page on a navigation once the edge answers (APP-LIFE-293)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "be375e20",
+    "date": "2026-12-07"
   },
   "packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › console URL helpers > builds the create-stack URL with an optional stack name": {
     "status": "passing",

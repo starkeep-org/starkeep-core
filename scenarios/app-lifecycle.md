@@ -382,7 +382,7 @@ Scenario Outline: [APP-LIFE-189] A cloud operator sees which content an app's pu
 Scenario: [APP-LIFE-019] A local operator's consent dialog leaves out an app's background jobs, because only a cloud install runs them
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the local install's dialog > shows no public website, background jobs or offline copy"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, be375e20)
   # Note: What a job does belongs to app-data.md. The cloud install asks about the jobs (APP-LIFE-190, APP-LIFE-311).
   Given an app's manifest declares a read job "digest" and a read-and-write job "tidy"
   When the local operator opens its consent dialog for a local install
@@ -2235,7 +2235,7 @@ Scenario: [APP-LIFE-096] A cloud operator who starts a first cloud install of an
 Scenario: [APP-LIFE-097] A cloud operator who installs in the cloud an app installed on this computer, which asks for nothing cloud-only, deploys its approved manifest without being asked
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "consent before a cloud install > skips the dialog for an app installed locally, whose approved manifest the cloud deploys"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, be375e20)
   # Note: APP-LIFE-311 states the case of an app that asks for a permission only the cloud install creates.
   Given "dice" is installed on this computer, and its folder matches the approved manifest
   And "dice"'s manifest asks for no public website, no background job and no offline copy
@@ -2251,7 +2251,7 @@ Scenario Outline: [APP-LIFE-311] A cloud operator who installs in the cloud an a
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a locally approved app that asks for a cloud-only permission > opens the dialog for a public website, with the file grants marked approved, and deploys only after approval"
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a locally approved app that asks for a cloud-only permission > opens the dialog for a background job, with the file grants marked approved, and deploys only after approval"
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a locally approved app that asks for a cloud-only permission > opens the dialog for an offline copy, with the file grants marked approved, and deploys only after approval"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, be375e20)
   # Note: APP-LIFE-097 states the rule for an app that asks for nothing cloud-only. Consent lines for cloud compute and outside-client routes belong to STA-145.
   Given "dice" is installed on this computer, and its folder matches the approved manifest
   And "dice"'s manifest asks for <permission>
@@ -3842,7 +3842,7 @@ Scenario Outline: [APP-LIFE-298] A local operator cannot install an app whose id
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-local-app.test.ts › "installLocalAppOp > reports MANIFEST_INVALID naming the id for an id that cannot be an address"
   # Test: packages/admin-installer/__tests__/operations/install-local-app.test.ts › "installLocalAppOp > reports MANIFEST_INVALID naming the offline flag for an offline copy with no table to hold"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, be375e20)
   Given an app's manifest <problem>
   When the local operator installs the app on this computer
   Then the install is refused with an error naming <field>
@@ -3877,7 +3877,7 @@ Scenario Outline: [APP-LIFE-299] A cloud operator cannot install in the cloud an
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > accepts 9lives"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp > reports MANIFEST_INVALID naming the offline flag for an offline copy with no table to hold"
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "the offline copy > refuses replica: true without a table, naming the flag"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, be375e20)
   # Note: An app id becomes the first label of the app's own address, so an id must be a DNS label: lowercase letters, digits, and hyphens, at most 63 characters, starting and ending with a letter or digit. The rule also refuses the "@starkeep/" ids that APP-LIFE-175 and APP-LIFE-203 name.
   Given an app's manifest <problem>
   When the cloud operator installs the app in the cloud
