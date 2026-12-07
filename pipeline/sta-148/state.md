@@ -5,12 +5,12 @@
 - Ticket: STA-148
 - Size: normal
 - Order: 2
-- Step: 4 Implementation, slice 2 in progress (S2.1 to S2.7 done)
-- Next: 4 Implementation, slice 2 step S2.8
+- Step: 4 Implementation, slice 2 done (S2.1 to S2.8)
+- Next: unit marks for slice 2, then a review of slices 1 and 2, or slice 3
 - Blocked by: —
 - PR: —
 - IDs: CLOUD-RUN-090…099, CLOUD-SETUP-200…204, CLOUD-SETUP-205…209, F30…39
-- Updated: 2026-12-07 16:05
+- Updated: 2026-12-07 16:07
 
 ## Request
 

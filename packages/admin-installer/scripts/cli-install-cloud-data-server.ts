@@ -8,7 +8,7 @@
  * runs the operation through `run-operation`.
  *
  * Usage:
- *   pnpm --filter @starkeep/admin-installer cli:install-cloud-data-server [--non-interactive] [--ephemeral] [--allow-backward]
+ *   pnpm --filter @starkeep/admin-installer cli:install-cloud-data-server [--non-interactive] [--ephemeral] [--allow-backward] [--cost-report on|off]
  *
  * `--non-interactive` takes the admin's credentials from the environment only.
  * Otherwise they come from the environment or the admin session
@@ -17,7 +17,9 @@
  * `--allow-backward` deploys even when the cloud runs commits this checkout
  * lacks. Only the e2e harness passes it, because its test stack is throwaway:
  * a branch that landed by rebase leaves the stack on commits `main` holds only
- * in reworked form.
+ * in reworked form. `--cost-report on|off` turns the deployment's cost report
+ * on or off, as `starkeep cloud cost report on|off` does; without it the
+ * install keeps the switch as the stack holds it.
  */
 
 // First import: load repo-root .env / .env.local so STARKEEP_DIR is populated.
@@ -34,11 +36,18 @@ const { isEphemeralInstall } = await import("../src/builtin-installs");
 const { runForTerminal } = await import("../src/operations/human");
 
 const flags = process.argv.slice(2);
+const costReportAt = flags.indexOf("--cost-report");
+const costReport = costReportAt >= 0 ? flags[costReportAt + 1] : undefined;
+if (costReportAt >= 0 && costReport !== "on" && costReport !== "off") {
+  console.error("Error: --cost-report takes on or off.");
+  process.exit(2);
+}
 await runForTerminal(
   "install-cloud-data-server",
   {
     ephemeral: isEphemeralInstall(flags),
     ...(flags.includes("--allow-backward") ? { allowBackward: true } : {}),
+    ...(costReport ? { costReport: costReport as "on" | "off" } : {}),
   },
   { environmentOnly: flags.includes("--non-interactive") },
 );

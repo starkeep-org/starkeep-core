@@ -765,6 +765,7 @@ Scenario Outline: [CLOUD-SETUP-200] A cloud operator deploys a new cloud, in an 
   # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the cost report switch (STA-148) > declares no report, no billing bucket and no bucket policy when the report is off and no bucket is kept"
   # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > starts a new deployment with the report off and no bucket (CLOUD-SETUP-200)"
   # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "the orphan cleaner's billing candidates > leaves the report and the billing bucket alone while the switch is off"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > starts a cold install without a cost report or billing bucket, and keeps a warm stack's switch (CLOUD-SETUP-200, CLOUD-SETUP-201)"
   # Result: not run yet
   # Coverage: partial. The unit tests assert the deploy program and the switch, with Pulumi and AWS stood in for. No test deploys into an account made with "aws signup" (the STA-149 live check), or asserts the sign-in page after a cold deploy.
   # Note: AWS's fixed policies for an account made with "aws signup" deny the legacy cost and usage report and Data Exports on both plans (STA-147, row D12). The account's project region is the one AWS assigned at sign-up. The STA-149 live check confirms the deploy there.
@@ -1451,6 +1452,7 @@ Scenario: [CLOUD-SETUP-201] A cloud operator updates a cloud whose earlier deplo
   # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the cost report switch (STA-148) > declares the report, the billing bucket and its policy with today's inputs when the report is on"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the cost report switch (STA-148) > runs no check and passes no request when the input names none, so the install keeps the state's switch"
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > says whether the report is on and changes nothing (CLOUD-SETUP-201)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > starts a cold install without a cost report or billing bucket, and keeps a warm stack's switch (CLOUD-SETUP-200, CLOUD-SETUP-201)"
   # Result: not run yet
   # Coverage: partial. No unit test asserts that the update keeps the cloud's address, data and accounts.
   # Note: The owner's answer to F31 (2026-12-07): a deployment with a working report keeps the report on by default, so an update sheds nothing. The same holds for Redeploy in admin-web, for an install from the terminal, and for an update from a second computer that picked up the deployment. Turning the report off is CLOUD-SETUP-204.
@@ -1654,6 +1656,7 @@ Scenario Outline: [CLOUD-SETUP-202] A cloud operator turns the cost report on, a
   # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > turns the report on when the operator asks, whatever the state holds (CLOUD-SETUP-202)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the cost report switch (STA-148) > checks the account before the deploy guard and the build, then installs with the request"
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > turns the report on with an update that names the request (CLOUD-SETUP-202)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > turns the cost report on, off and on again, and keeps the bucket's files at each turn (CLOUD-SETUP-202, CLOUD-SETUP-204, CLOUD-SETUP-206)"
   # Result: not run yet
   # Coverage: partial. The admin-web row waits for the "Cost report" switch. No test asserts the Costs section after AWS's first delivery, or that the update keeps the cloud's address, data and accounts.
   # Note: The report costs nothing to read. AWS delivers it about once a day, so CLOUD-RUN-012 shows until the first delivery.
@@ -1701,8 +1704,9 @@ Scenario Outline: [CLOUD-SETUP-204] A cloud operator turns the cost report off, 
   # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the cost report switch (STA-148) > keeps the billing bucket and its policy, and drops the report, when the report is off and the bucket is kept"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the cost report switch (STA-148) > turns the report off in an account that does not allow one"
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > turns the report off with an update that names the request (CLOUD-SETUP-204)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > turns the cost report on, off and on again, and keeps the bucket's files at each turn (CLOUD-SETUP-202, CLOUD-SETUP-204, CLOUD-SETUP-206)"
   # Result: not run yet
-  # Coverage: partial. The admin-web row waits for the "Cost report" switch. No unit test reads the bucket's files after the update.
+  # Coverage: partial. The admin-web row waits for the "Cost report" switch. Only the tier-3 extended run reads the bucket's files after the update, through the installer CLI's `--cost-report off`.
   # Note: The owner's answer to F31 (2026-12-07), option 5 on this path only: the update deletes the report definition and stops managing the billing bucket and its policy. Uninstall and the teardown script remove the kept bucket with the rest of the deployment (CLOUD-SETUP-119).
   # Note: The Costs section then asks Cost Explorer, which needs the bootstrap stack's Cost Explorer read (CLOUD-RUN-092).
   Given the cloud's cost report is on
@@ -1750,8 +1754,9 @@ Scenario: [CLOUD-SETUP-206] A cloud operator turns the cost report on again, and
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > turns the report on when the operator asks, whatever the state holds (CLOUD-SETUP-202)"
   # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the cost report switch (STA-148) > declares the report, the billing bucket and its policy with today's inputs when the report is on"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > turns the cost report on, off and on again, and keeps the bucket's files at each turn (CLOUD-SETUP-202, CLOUD-SETUP-204, CLOUD-SETUP-206)"
   # Result: not run yet
-  # Coverage: partial. The unit tests assert that turning the report on declares the same bucket name; no unit test reads the earlier files afterwards.
+  # Coverage: partial. The tier-3 extended run turns the report on through the installer CLI's `--cost-report on`, not through "starkeep cloud cost report on", which only the unit tests run.
   # Note: Turning the report off is CLOUD-SETUP-204.
   Given the cloud operator turned the cost report off, and the billing bucket kept the report files already written
   When the cloud operator runs "starkeep cloud cost report on"

@@ -97,6 +97,7 @@ import { defineDelegationSteps } from "./delegation-steps.js";
 import { defineOAuthSteps } from "./oauth-steps.js";
 import { defineJobSteps, expectNoEnrollment, expectNoVault } from "./job-steps.js";
 import { appClientServes } from "./app-client-adoption.js";
+import { costReportSteps } from "./cost-report-steps.js";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -1079,6 +1080,13 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         expect(session.awsCredentials.accessKeyId).toBeTruthy();
       });
 
+      const costReport = costReportSteps({
+        paths,
+        session: () => session,
+        accountId: () => outputs.managerRoleArn.split(":")[4]!,
+      });
+      costReport.defineBaseline();
+
       it("installs cloud-data-server via the real CLI", async () => {
         // --ephemeral: these resources are torn down every run, so skip the
         // production data-protection hardening (versioning/SSE/public-access-block
@@ -1113,6 +1121,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         );
         expect(fn.CodeSha256).toBe(cloudDataServerBundleSha256Base64());
       });
+
+      costReport.defineAfterInstall();
 
       it("boots a local data server against the real cloud", async () => {
         // Boot signed out, as a machine is before its owner signs in: no
