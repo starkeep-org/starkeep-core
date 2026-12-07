@@ -49,6 +49,16 @@ function memoryStore(initial: Record<string, string> = {}) {
   return { store, map, writes };
 }
 
+/** The store's address entries, without the move times. */
+function appEntries(map: Map<string, string>): Record<string, string> {
+  return Object.fromEntries([...map].filter(([key]) => key.startsWith("app:")));
+}
+
+/** The store's move times. */
+function moveTimes(map: Map<string, string>): Record<string, string> {
+  return Object.fromEntries([...map].filter(([key]) => key.startsWith("moved:")));
+}
+
 const ACTIVE = {
   name: "cloud.example.com",
   mode: "route53" as const,
@@ -152,7 +162,7 @@ describe("the store entry", () => {
     const { store, map } = memoryStore();
     await writeAppAddress(store, "dice", "dice.cloud.example.com");
     await writeAppAddress(store, "chess", null);
-    expect(Object.fromEntries(map)).toEqual({
+    expect(appEntries(map)).toEqual({
       "app:dice": "dice.cloud.example.com",
       "app:chess": "shared",
     });
@@ -170,6 +180,64 @@ describe("the store entry", () => {
     await forgetAppAddress(store, "dice");
     expect(map.size).toBe(0);
     expect(writes).toEqual(["delete app:dice"]);
+  });
+});
+
+// F4, APP-LIFE-293: the edge passes an old address's drain for 30 days after a move.
+describe("the move time", () => {
+  const clock = () => 1_700_000_000;
+
+  it("records a move in each direction, and a move between two own addresses", async () => {
+    const { store, map } = memoryStore({
+      "app:dice": "dice.cloud.example.com",
+      "app:chess": "shared",
+      "app:notes": "notes.old.example.com",
+    });
+    await writeAppAddress(store, "dice", null, clock);
+    await writeAppAddress(store, "chess", "chess.cloud.example.com", clock);
+    await writeAppAddress(store, "notes", "notes.cloud.example.com", clock);
+    expect(moveTimes(map)).toEqual({
+      "moved:dice": "1700000000",
+      "moved:chess": "1700000000",
+      "moved:notes": "1700000000",
+    });
+  });
+
+  it("records nothing at a first install or an unchanged write", async () => {
+    const { store, map } = memoryStore({ "app:dice": "shared" });
+    await writeAppAddress(store, "chess", "chess.cloud.example.com", clock);
+    await writeAppAddress(store, "dice", null, clock);
+    expect(moveTimes(map)).toEqual({});
+  });
+
+  it("goes with the entry at an uninstall", async () => {
+    const { store, map } = memoryStore({ "app:dice": "shared", "moved:dice": "1" });
+    await forgetAppAddress(store, "dice");
+    expect(map.size).toBe(0);
+  });
+
+  it("is recorded by the platform's sync for each app it moves, and for no other", async () => {
+    const { store, map } = memoryStore({
+      "app:dice": "dice.cloud.example.com",
+      "app:chess": "shared",
+    });
+    await syncAllAddresses({
+      appIds: ["dice", "chess", "notes"],
+      store,
+      deployment: cloudfrontOnly,
+      recorded: async (appId) => ({
+        choice: null,
+        ownAddress: appId === "dice" ? "dice.cloud.example.com" : null,
+      }),
+      record: async () => {},
+      clock,
+    });
+    expect(appEntries(map)).toEqual({
+      "app:dice": "shared",
+      "app:chess": "shared",
+      "app:notes": "shared",
+    });
+    expect(moveTimes(map)).toEqual({ "moved:dice": "1700000000" });
   });
 });
 
@@ -213,7 +281,7 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
         recorded[appId] = ownAddress;
       },
     });
-    expect(Object.fromEntries(map)).toEqual({
+    expect(appEntries(map)).toEqual({
       "app:dice": "dice.cloud.example.com",
       "app:notes": "notes.cloud.example.com",
       "app:chess": "shared",
@@ -245,7 +313,7 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
         recorded[appId] = ownAddress;
       },
     });
-    expect(Object.fromEntries(map)).toEqual({ "app:blog": "shared", "app:notes": "shared" });
+    expect(appEntries(map)).toEqual({ "app:blog": "shared", "app:notes": "shared" });
     expect(recorded).toEqual({ notes: null });
     expect(moves).toEqual([{ appId: "notes", from: "notes.cloud.example.com", to: null }]);
   });
@@ -270,7 +338,7 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
         recorded[appId] = ownAddress;
       },
     });
-    expect(Object.fromEntries(map)).toEqual({
+    expect(appEntries(map)).toEqual({
       "app:dice": "shared",
       "app:notes": "shared",
       "app:chess": "shared",
@@ -304,7 +372,7 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
         throw new Error("nothing to record");
       },
     });
-    expect(Object.fromEntries(map)).toEqual(before);
+    expect(appEntries(map)).toEqual(before);
     expect(writes).toEqual([]);
     expect(result.moves).toEqual([]);
     expect(result.unchecked.map((u) => u.appId)).toEqual(["dice", "notes"]);
@@ -352,7 +420,7 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
     });
     // Only a move onto an own address looks the name up.
     expect(looked).toEqual(["dice.cloud.example.com", "notes.cloud.example.com"]);
-    expect(Object.fromEntries(map)).toEqual({
+    expect(appEntries(map)).toEqual({
       "app:dice": "dice.cloud.example.com",
       "app:notes": "shared",
       "app:chess": "shared",

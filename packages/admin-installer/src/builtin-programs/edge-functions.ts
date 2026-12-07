@@ -69,6 +69,34 @@
 // The cloudfront.net name forwards the same way (ACCESS-246), so an own-address
 // app's browser data stays on one address and old bookmarks keep working.
 //
+// ## Moved apps
+//
+// A browser keeps an offline-ready app's copy on the address the member used,
+// so a move between addresses leaves waiting changes on the old origin (F4).
+// The installer records each move's time as `moved:<appId>` beside
+// `app:<appId>` (`own-address-sync.ts`); a first install records none.
+// `edge-retired-address.ts` holds the source of two rules:
+//
+// - `GET /apps/<appId>/_starkeep/address` answers on every host, before any
+//   host rule, with `{ address, drainUntil }` and `no-store`. The address is
+//   the app's own address, the requesting main host for a shared-address app,
+//   or the main domain on an old own address whose entry is `shared`. Another
+//   app's own address answers 404. `drainUntil` is the move's time plus 30
+//   days, or null, so only the edge holds the window. The shell worker asks
+//   the route to learn that its origin is retired.
+// - For 30 days after a move, the drain's two requests keep the member's
+//   cookies: `POST /apps/<appId>/sync/exchange` with
+//   `X-Starkeep-Browser-Key-Id`, and `POST /apps/<appId>/api/session/browser-key`,
+//   where an expired token renews. On a main address, an own-address app's
+//   two requests skip ACCESS-248's cookie removal; navigations still get the
+//   301. On an old own address whose entry is `shared`, `back()` passes the
+//   two requests with host mode `own`, so the authorizer and the app read the
+//   `__Host-` cookies. A store read that throws grants nothing.
+//
+// For those 30 days any script on the old origin can sync the moved app's
+// channels as the member, as it could before the move. The key route adds no
+// power, since a script on that origin can already sign with the stored key.
+//
 // ## Headers the origin trusts
 //
 // The default behavior's function overwrites three headers on every request,
@@ -119,6 +147,7 @@
 // Teardown deletes the functions and the KeyValueStore by name. The names
 // MUST stay in step with scripts/teardown-cloud-data-server.sh.
 
+import { ADDRESS_ROUTE, retiredAddressSource } from "./edge-retired-address";
 import { SITE_PATHS_FUNCTION_CODE } from "./site-paths-function";
 
 /** MUST match HOST_MODE_HEADER in packages/app-client/src/auth/cookies.ts. */
@@ -202,6 +231,11 @@ async function sharedApp(host) {
 async function back(request, host) {
   var appId = await sharedApp(host);
   var uri = request.uri;
+  var m = appId && uri.match(/^\\/apps\\/([^/]+)(\\/.*)$/);
+  if (m && m[1] === appId && (await drains(request, appId, m[2]))) {
+    request.headers["${HOST_MODE_HEADER}"] = { value: "own" };
+    return request;
+  }
   if (!appId || !isNavigation(request) || (uri !== "/apps/" + appId && uri.indexOf("/apps/" + appId + "/") !== 0)) return notFound();
   return {
     statusCode: 301,
@@ -259,7 +293,7 @@ async function forward(request, host, appId) {
   var own = await movedApp(appId);
   return own ? movedTo(own, request) : null;
 }
-`;
+${retiredAddressSource()}`;
 }
 
 /**
@@ -277,10 +311,11 @@ async function handler(event) {
   headers["${FETCH_CONTEXT_HEADER}"] = {
     value: (header(request, "sec-fetch-site") || "-") + " " + (header(request, "sec-fetch-mode") || "-") + " " + request.method,
   };
+  var m = uri.match(/^\\/apps\\/([^/]+)(\\/.*)?$/);
+  if (m && m[2] === "${ADDRESS_ROUTE}" && request.method === "GET") return addressOf(host, m[1]);
   var own = await ownApp(host);
   if (own === null) return back(request, host);
   headers["${HOST_MODE_HEADER}"] = { value: own ? "own" : "shared" };
-  var m = uri.match(/^\\/apps\\/([^/]+)(\\/.*)?$/);
   if (own) {
     if (uri === "/auth" || uri.indexOf("/auth/") === 0) return request;
     if (!m || m[1] !== own) return notFound();
@@ -295,7 +330,7 @@ async function handler(event) {
   var movedAt = own ? null : await movedApp(appId);
   if (movedAt) {
     if (isNavigation(request)) return movedTo(movedAt, request);
-    for (var c in request.cookies) delete request.cookies[c];
+    if (!(await drains(request, appId, rest))) for (var c in request.cookies) delete request.cookies[c];
   }
   if (rest === "/" && uri !== "/apps/" + appId) {
     uri = "/apps/" + appId;
