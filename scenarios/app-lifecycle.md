@@ -252,7 +252,8 @@ Scenario: [APP-LIFE-014] A local operator who hides an Example App installed onl
 @local
 Scenario Outline: [APP-LIFE-015] A local operator sees each file category an app asks for, with its access, before a local install
   # Intent: confirmed
-  # Note: Readwrite access includes metadata write in every environment. A manifest asks for metadata write separately only with read access. Implementation gap: the dialog shows "metadata: read" for a readwrite category without metadataWrite, and the local data server refuses metadata writes from such an app.
+  # Defect: STA-159. The dialog shows "metadata: read" for a readwrite category without metadataWrite, and the local data server refuses metadata writes from such an app.
+  # Note: Readwrite access includes metadata write in every environment. A manifest asks for metadata write separately only with read access.
   Given an app's manifest grants <types> with <access> access<metadata>
   When the local operator clicks Install on the app's card
   Then the consent dialog lists the category "<category>"
@@ -1211,7 +1212,7 @@ Scenario: [APP-LIFE-059] A local operator cannot start a second copy of an app t
 @local
 Scenario: [APP-LIFE-060] A local operator cannot start an app whose folder is gone, and learns how to recover
   # Intent: confirmed
-  # Note: Implementation gap: the start route's refusal message still says uninstalling deletes the data (`apps/admin-web/src/routes/exec-daemon.ts`).
+  # Defect: STA-160. The refusal message still says that uninstalling deletes the data.
   Given the app "dice" is installed
   And the folder it was installed from no longer holds a manifest, and a tab whose status is stale still offers Start
   When the local operator clicks Start dice
@@ -1277,7 +1278,8 @@ Scenario: [APP-LIFE-062] A local operator finds an app on the same port, with it
 @local
 Scenario: [APP-LIFE-063] A local operator who reinstalls an app finds it on its old port, with its browser storage
   # Intent: confirmed
-  # Note: Best effort: each app's first port comes from its app id, and the app moves to the next free port when another program or app holds that one. Implementation gap: a reinstall retires the old port forever and gives the app a new one, so its browser storage stays behind.
+  # Defect: STA-161. A reinstall retires the old port for good and gives the app a new one, so the app's browser storage stays behind.
+  # Note: Best effort: each app's first port comes from its app id, and the app moves to the next free port when another program or app holds that one.
   Given "dice" ran on a port, and the local operator uninstalled and installed it again
   And no other program or app took that port in the meantime
   When the local operator starts "dice"
@@ -2348,7 +2350,7 @@ Scenario: [APP-LIFE-108] A cloud operator keeps the tiles of a cloud-installed a
 @cloud
 Scenario: [APP-LIFE-109] A cloud operator sees a cloud app's status as unknown, with a way to sign in, while the cloud registry is unread
   # Intent: confirmed
-  # Note: Implementation gap: the tile reads Not installed.
+  # Defect: STA-162. The tile reads Not installed.
   Given "dice" is installed in the cloud
   And the cloud registry cannot be read, for example because no account with cloud operator rights is signed in
   When the cloud operator opens the dashboard
@@ -2416,8 +2418,8 @@ Scenario: [APP-LIFE-113] A cloud operator sees the deployment and folder before 
 Scenario: [APP-LIFE-114] A cloud operator sees every manifest error and warning, and the terminal cloud install refuses
   # Intent: confirmed
   # Result: no test yet
+  # Defect: STA-163. `starkeep install` stops at the first error, as "The manifest in <folder> failed validation: <first error>", without the other errors or the warnings, and before the consent words.
   # Note: Coverage before the migration: No test checks the list of errors and warnings, which the command does not print yet (see Notes).
-  # Note: Implementation gap: `starkeep install` checks the folder before the consent words and stops at the first error, as "The manifest in <folder> failed validation: <first error>", without the other errors or the warnings (`packages/cli/src/app-steps.ts` › `validFolder`).
   Given the app's manifest holds several errors and one warning
   When the cloud operator runs "starkeep install dice --cloud"
   Then the output says the manifest is not a valid app manifest and lists each error
@@ -3430,7 +3432,8 @@ Scenario: [APP-LIFE-169] A cloud operator sees each teardown failure listed at t
 @cloud
 Scenario: [APP-LIFE-170] A cloud operator who removes every cloud app sees each one uninstalled with its data kept
   # Intent: confirmed
-  # Note: The full cloud teardown belongs to cloud-setup.md (CLOUD-SETUP-119). Implementation gap: the registry still lists each app as installed after the script, so the dashboard tiles can read Installed.
+  # Defect: STA-164. The registry still lists each app as installed after the script, so the dashboard tiles can read Installed.
+  # Note: The full cloud teardown belongs to cloud-setup.md (CLOUD-SETUP-119).
   Given members hold rows in cloud apps
   When the cloud operator runs "scripts/teardown-cloud-apps.sh"
   Then the dashboard shows each removed cloud app as uninstalled with its data kept, as an uninstall from the dashboard shows it

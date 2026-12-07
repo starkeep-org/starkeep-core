@@ -126,7 +126,7 @@ Scenario: [BYTES-010] A member's file that was missing from the computer when it
 @mobile
 Scenario: [BYTES-011] A member whose phone lost a photo's original before uploading it learns that the original is gone
   # Intent: unclear Q43
-  # Note: Implementation gap: the phone keeps the original in its upload queue as missing, and the member's other devices treat the original as still uploading for good.
+  # Defect: STA-190. The phone keeps the original in its upload queue as missing, and the member's other devices treat the original as still uploading for good.
   Given a member took a photo with the phone, and Photos on the phone listed it
   And the member deleted the photo from the phone's camera roll before its original uploaded
   When the member opens the photo in Photos on the computer
@@ -149,7 +149,7 @@ Scenario: [BYTES-012] A member's queued uploads finish after the computer restar
 @local @cloud
 Scenario: [BYTES-013] A member whose cloud lost a file's bytes gets them put back from the device that holds them
   # Intent: unclear Q44
-  # Note: Implementation gap: nothing on the computer notices a loss behind what the cloud already recorded as held. Only an app's explicit request, BYTES-044, puts the bytes back. A loss together with the cloud's records, such as SYNC-037 in sync.md, is put back automatically.
+  # Defect: STA-191. Nothing on the computer notices the loss, so the bytes stay missing until an app asks for them (BYTES-044).
   Given a member's photo had uploaded from the computer, and the computer still holds the photo's original
   And the cloud's storage later lost the original's bytes
   When the member leaves the computer running
@@ -197,7 +197,7 @@ Scenario: [BYTES-016] A member's large video still uploads after the cloud disca
 @local
 Scenario: [BYTES-017] A member's video larger than 5 GB uploads from the computer
   # Intent: unclear Q45
-  # Note: Implementation gap: a computer sends every file as one upload, and the cloud's storage refuses a single upload larger than 5 GB, so the video fails every retry. A computer's upload between 64 MiB and 5 GB also starts over from the beginning after an interruption.
+  # Defect: STA-192. The video fails every retry, and an interrupted upload between 64 MiB and 5 GB starts over from the beginning.
   Given a member's computer is signed in and online
   When the member adds a 6 GB video to a watched folder on the computer
   Then the video opens in Drive in the cloud after the upload finishes
@@ -243,7 +243,7 @@ Scenario: [BYTES-021] A local operator frees space from a video that a phone upl
 @local
 Scenario: [BYTES-022] A local operator keeps a video whose cloud copy does not match the computer's copy, and learns that the cloud's copy looks damaged
   # Intent: unclear Q46
-  # Note: Implementation gap: the report says only "Kept 1 that the cloud could not yet be shown to hold.", the same words it uses for an upload that has not finished, and only the data server's log names the mismatch.
+  # Defect: STA-189. The report says only "Kept 1 that the cloud could not yet be shown to hold.", the same words it uses for an unfinished upload. Only the data server's log names the mismatch.
   Given the local operator's computer holds the original of a 400 MB video that a member's phone uploaded in parts
   And the cloud's copy of the original differs from the computer's copy
   When the local operator frees space from originals on the Storage page
@@ -426,7 +426,7 @@ Scenario: [BYTES-037] An app's one-request upload larger than 20 MB is refused
 @cloud
 Scenario: [BYTES-038] An app's one-request upload too large for the cloud is refused with a message that names the limit
   # Intent: unclear Q49
-  # Note: Implementation gap: the cloud's route allows 20 MB, but the request reaches the route through a function whose request size limit is 6 MB, so a body above that limit fails with the hosting platform's own error before the route's check runs.
+  # Defect: STA-193. A body above 6 MB fails with the hosting platform's own error before the route's 20 MB check runs.
   Given a cloud app holds a readwrite grant on image/jpeg
   When the app sends 10 MB of bytes in one request, naming the type image/jpeg
   Then the app's request fails as too large with an error that names the cloud's limit for one-request uploads
@@ -457,7 +457,7 @@ Scenario: [BYTES-040] An app's cloud presign for a private file without a conten
 @local
 Scenario: [BYTES-041] An app's local private file whose bytes do not match the content hash is refused
   # Intent: unclear Q50
-  # Note: Implementation gap: the computer's upload link for a private file takes no content hash and checks none, so the computer stores the bytes. The file then never reaches the cloud, because the cloud's storage refuses bytes that do not match the hash the app registered.
+  # Defect: STA-194. The computer stores the bytes, and the file then never reaches the cloud.
   Given an app on a member's computer declares private files in its manifest
   And the app asked for an upload link for the sub-key "exports/notes-1.json" with a content hash
   When the app sends bytes that do not match the content hash

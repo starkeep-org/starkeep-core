@@ -1447,7 +1447,7 @@ Scenario: [APP-DATA-160] A run that Planner reports as temporarily failed runs a
 @cloud
 Scenario: [APP-DATA-157] A member sees a successful run's message beside the run on the connections page
   # Intent: confirmed
-  # Note: Implementation gap: the connections page shows a run's message only after a failed run.
+  # Defect: STA-153. The connections page shows a run's message only after a failed run.
   Given a member's "fetch-workouts" job last ran and Planner answered with success and the message "3 new workouts"
   When the member opens the connections page
   Then the row's last run reads "Succeeded on <time>" with "3 new workouts" beside it
