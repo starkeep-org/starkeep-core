@@ -83,6 +83,11 @@ export interface CachedCostExplorerOptions {
   month: Date;
   /** Makes the paid request. */
   ask: () => Promise<Record<string, number> | null>;
+  /**
+   * A fixed clock for tests. Absent, each look at the cache and the request's
+   * stamp read the time anew, so a caller that waited sees the holder's answer
+   * as fresh even when the holder asked after this caller started.
+   */
   now?: Date;
   waitMs?: number;
   pollMs?: number;
@@ -97,22 +102,23 @@ export async function cachedCostExplorerCosts(
   options: CachedCostExplorerOptions,
 ): Promise<CachedCosts> {
   const { accountId, month, ask } = options;
-  const now = options.now ?? new Date();
+  const clock = () => options.now ?? new Date();
   const key = keyOf(accountId, month);
   const deadline = Date.now() + (options.waitMs ?? DEFAULT_WAIT_MS);
   const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
 
   for (;;) {
-    const cached = freshCachedCosts(accountId, month, now);
+    const cached = freshCachedCosts(accountId, month, clock());
     if (cached) return cached;
     const lock = acquireLock(LOCK_SCOPE, "cost-explorer request");
     if (lock.ok) {
       try {
         // Another caller may have answered between the read and the lock.
-        const inside = freshCachedCosts(accountId, month, now);
+        const inside = freshCachedCosts(accountId, month, clock());
         if (inside) return inside;
-        const entry: CachedCosts = { raw: await ask(), askedAt: now.toISOString() };
-        writeEntry(key, entry, now);
+        const askedAt = clock();
+        const entry: CachedCosts = { raw: await ask(), askedAt: askedAt.toISOString() };
+        writeEntry(key, entry, askedAt);
         return entry;
       } finally {
         lock.release();
