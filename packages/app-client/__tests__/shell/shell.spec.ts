@@ -58,6 +58,7 @@ const test = base.extend<{ context: BrowserContext; page: Page }, { env: Env }>(
     env.server.setAddress(null);
     env.server.authStarts.length = 0;
     await standIn(env, "refuse-exchanges", { refuse: false });
+    await standIn(env, "fail-exchanges", { count: 0 });
     await standIn(env, "signed-in", { signedIn: true });
     const profile = mkdtempSync(join(tmpdir(), `shell-${browserName}-`));
     const engine = { chromium, firefox, webkit }[browserName];
@@ -419,6 +420,43 @@ test("moves the waiting changes while the cloud still takes them, though the bro
     address: origin(env.server.urlB),
     drainUntil: Math.floor(Date.now() / 1000) - DAY,
   });
+  await network(context, env, true);
+  await page.goto(env.server.url, { waitUntil: "commit" });
+  await page.waitForURL(env.server.urlB, { timeout: 40_000 });
+  const cloud = (await standIn(env, "rows?table=scores")) as { ids: string[] };
+  expect(cloud.ids).toContain(rowId);
+  expect(await heldOnA(context, env)).toEqual({ workers: 0, caches: [] });
+});
+
+test("moves the waiting changes after a round that fails once, though the browser's clock puts the move over 30 days ago (APP-LIFE-293)", async ({
+  page,
+  context,
+  env,
+}) => {
+  await page.goto(env.server.url);
+  await opened(page);
+  await synced(page);
+  await controlled(page);
+  await network(context, env, false);
+  expect(await insert(page, rowId)).toBe(200);
+
+  // The edge's window is still open, and the cloud fails the drain's first
+  // exchange for a moment. A browser whose clock runs ahead must not read
+  // that failure as the window's end.
+  const to = { address: origin(env.server.urlB), drainUntil: Math.floor(Date.now() / 1000) - DAY };
+  // The worker's record of the move, so the next navigation answers with the
+  // moving page at once.
+  await page.evaluate(
+    async ({ scope, to }) => {
+      const cache = await caches.open("starkeep-retired:dice");
+      await cache.put(`${scope}_starkeep/retired`, new Response(JSON.stringify(to)));
+    },
+    { scope: env.server.url, to },
+  );
+  // Close the app's page, so no page of the app syncs when the network returns.
+  await page.goto("about:blank");
+  await standIn(env, "fail-exchanges", { count: 1 });
+  env.server.setAddress(to);
   await network(context, env, true);
   await page.goto(env.server.url, { waitUntil: "commit" });
   await page.waitForURL(env.server.urlB, { timeout: 40_000 });

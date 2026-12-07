@@ -34,6 +34,8 @@ export default async function setup() {
   let refuseLabels = false;
   /** Whether the cloud refuses every exchange with a 403, as it refuses a forbidden push. */
   let refuseExchanges = false;
+  /** How many of the next exchanges fail with a 503, as a cloud that fails for a moment does. */
+  let failExchanges = 0;
   /** Keys numbered up to this one are unknown to the cloud, as after 30 idle days. */
   let forgottenKeys = 0;
   /** How long the cloud holds each exchange before it answers, as a slow network does. */
@@ -133,6 +135,15 @@ export default async function setup() {
       req.on("end", () => {
         access = (JSON.parse(body) as { access: unknown }).access;
         json(200, { access });
+      });
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/fail-exchanges" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        failExchanges = (JSON.parse(body) as { count: number }).count;
+        json(200, { failExchanges });
       });
       return;
     }
@@ -238,6 +249,10 @@ export default async function setup() {
       return signedIn
         ? json(200, { keyId: `key-${++keys}` })
         : json(401, { error: "Not authenticated" });
+    }
+    if (url.pathname.endsWith("/sync/exchange") && failExchanges > 0) {
+      failExchanges--;
+      return json(503, { error: "Service Unavailable" });
     }
     if (url.pathname.endsWith("/sync/exchange") && refuseExchanges) {
       return json(403, { error: "The cloud refused the push" });

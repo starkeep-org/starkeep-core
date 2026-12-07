@@ -20,11 +20,15 @@
  *     sign-in returns to the same page, which the worker answers with this
  *     page again.
  *   - A member past the window: the edge passes no drain any more, so the
- *     page deletes the copy with its waiting changes and leaves (APP-LIFE-317).
+ *     drain fails, and the page deletes the copy with its waiting changes and
+ *     leaves (APP-LIFE-317). The page decides that only after a drain that
+ *     keeps the changes fails, because the browser's clock may run ahead of
+ *     the edge's (`drain.ts`).
  *   - No window known, as after a move the edge did not record: the page
  *     leaves and keeps the copy, since it can neither move nor safely drop it.
  */
 import { drainRememberedCopy } from "../browser/client.js";
+import { drainForMove } from "./drain.js";
 
 interface MovingData {
   appId: string;
@@ -66,11 +70,11 @@ function show(message: string, button: string, action: () => void): void {
 async function move(): Promise<void> {
   problem.hidden = true;
   retry.hidden = true;
-  if (data.drainUntil === null) return leave();
-  const past = Date.now() / 1000 >= data.drainUntil;
-  const result = await drainRememberedCopy(data.appId, past);
-  if (result === null || result.wiped) return leave();
-  if (result.signedOut) {
+  const step = await drainForMove(data.drainUntil, (discard) =>
+    drainRememberedCopy(data.appId, discard),
+  );
+  if (step === "leave") return leave();
+  if (step === "sign-in") {
     const back = location.pathname + location.search;
     const signIn =
       `/auth/start?app=${encodeURIComponent(data.appId)}` +
