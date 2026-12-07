@@ -159,8 +159,9 @@ describe("starkeep cloud cost report", () => {
   });
 
   it("refuses a value other than on or off as a usage error", async () => {
-    const { code } = await run(["cloud", "cost", "report", "maybe"]);
+    const { code, err } = await run(["cloud", "cost", "report", "maybe"]);
     expect(code).toBe(2);
+    expect(err).toContain("cost report takes on, off, or nothing.");
     expect(state.runs).toEqual([]);
   });
 

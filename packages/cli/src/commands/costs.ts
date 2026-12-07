@@ -159,7 +159,7 @@ export const cloudCostReportCommand: Command = {
   async run(io, args) {
     const [value, ...extra] = args.positionals;
     if (extra.length > 0 || (value !== undefined && value !== "on" && value !== "off")) {
-      throw usageError("Name on or off, or nothing to see whether the cost report is on.");
+      throw usageError("cost report takes on, off, or nothing.");
     }
     const stackPrefix = cloudStackPrefix();
     const admin = await adminCredentialsOrSignIn(io);
