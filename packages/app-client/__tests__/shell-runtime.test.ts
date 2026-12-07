@@ -7,8 +7,11 @@ import { decide, type ShellRoutes } from "../src/shell/decide.js";
 import {
   activateShell,
   cacheName,
+  checkMoved,
   installShell,
+  stillMoved,
   respond,
+  retiredTo,
   shellRoutes,
   startShellWorker,
   type ShellConfig,
@@ -31,6 +34,7 @@ class FakeCaches {
     const store = this.stores.get(name)!;
     return {
       match: async (url: string) => store.get(url)?.clone(),
+      put: async (url: string, response: Response) => void store.set(url, response),
       addAll: async (requests: Request[]) => {
         const answers: [string, Response][] = [];
         for (const request of requests) {
@@ -63,6 +67,7 @@ function setup(buildId = "b2") {
     precache: ["/", "/_immutable/app-1.js", "/_static/site.css", "/about.html"],
     shellPaths: ["/", "/notes/*"],
     staticPaths: ["/_immutable/*", "/_static/*", "/about.html", "/maps/*"],
+    movingScript: "/_immutable/starkeep-moving-0123.js",
   };
   return { caches, network, env, config };
 }
@@ -225,7 +230,7 @@ describe("startShellWorker", () => {
         caches: env.caches,
         fetch: env.fetch,
         registration: { scope: SCOPE },
-        clients: { claim },
+        clients: { claim, matchAll: async () => [] },
         skipWaiting,
         addEventListener: (type, listener) => listeners.set(type, listener),
       },
@@ -248,10 +253,109 @@ describe("startShellWorker", () => {
       ({
         request: { url: `${SCOPE}${path}`, method: "GET", mode },
         respondWith: (r: Promise<Response>) => answered.push(r),
+        waitUntil: (p: Promise<unknown>) => waited.push(p),
       }) as never;
     listeners.get("fetch")!(fetchEvent("", "navigate"));
     listeners.get("fetch")!(fetchEvent("api/rows/notes", "cors"));
     expect(answered).toHaveLength(1);
     expect(await (await answered[0]!).text()).toBe(`body of ${SCOPE}`);
+  });
+});
+
+// F4: an app that moved to another address while this origin kept its pages.
+describe("a retired origin", () => {
+  const ADDRESS = `${SCOPE}_starkeep/address`;
+  const NEW = "https://dice.cloud.test";
+
+  /** A worker whose network answers the address route with `answer`, or fails. */
+  function moved(answer: unknown) {
+    const { caches, env, config } = setup();
+    caches.put(cacheName("fixture", "b2"), SCOPE, "shell b2");
+    const asked: string[] = [];
+    const notifyMoved = vi.fn(async () => {});
+    const fetch = vi.fn(async (request: Request) => {
+      asked.push(request.url);
+      if (request.url !== ADDRESS || answer === null) throw new TypeError("offline");
+      return Response.json(answer);
+    });
+    const e: ShellEnv = { ...env, fetch, notifyMoved };
+    return { caches, env: e, config, asked, notifyMoved };
+  }
+  const navigate = (path = "notes/7?tab=2") =>
+    ({ url: `${SCOPE}${path}`, method: "GET", mode: "navigate" }) as Request;
+
+  it("records the new address after a navigation and tells the pages, when the edge names another origin (APP-LIFE-316)", async () => {
+    const { env, config, notifyMoved } = moved({ address: NEW, drainUntil: 1_900_000_000 });
+    await checkMoved(env, config);
+    expect(await retiredTo(env, config)).toEqual({ address: NEW, drainUntil: 1_900_000_000 });
+    expect(notifyMoved).toHaveBeenCalledTimes(1);
+  });
+
+  it("records nothing when the edge names this origin, or does not answer", async () => {
+    for (const answer of [{ address: "https://cloud.test", drainUntil: null }, null]) {
+      const { env, config, notifyMoved } = moved(answer);
+      await checkMoved(env, config);
+      expect(await retiredTo(env, config)).toBeNull();
+      expect(notifyMoved).not.toHaveBeenCalled();
+    }
+  });
+
+  it("serves the moving page on a navigation once the edge answers (APP-LIFE-293)", async () => {
+    const { env, config } = moved({ address: NEW, drainUntil: 1_900_000_000 });
+    await checkMoved(env, config);
+    const res = await respond(env, config, shellRoutes(env, config), navigate())!;
+    const html = await res.text();
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(html).toContain("<title>Fixture</title>");
+    expect(html).toContain("Moving Fixture to its new address");
+    expect(html).toContain(`<script src="${SCOPE}_immutable/starkeep-moving-0123.js"></script>`);
+    expect(html).toContain(
+      JSON.stringify({ appId: "fixture", scope: SCOPE, address: NEW, drainUntil: 1_900_000_000 }),
+    );
+  });
+
+  it("serves the cached shell on a navigation with no network, so the old copy keeps working (APP-LIFE-313)", async () => {
+    const { caches, env, config } = moved({ address: NEW, drainUntil: 1 });
+    await checkMoved(env, config);
+    const offline = { ...env, fetch: vi.fn(async () => Promise.reject(new TypeError("offline"))) };
+    const res = await respond(offline, config, shellRoutes(offline, config), navigate())!;
+    expect(await res.text()).toBe("shell b2");
+    expect(caches.stores.has("starkeep-retired:fixture")).toBe(true);
+  });
+
+  it("returns to the shell when the app moved back to this origin", async () => {
+    const { env, config } = moved({ address: NEW, drainUntil: 1 });
+    await checkMoved(env, config);
+    const back = {
+      ...env,
+      fetch: vi.fn(async () => Response.json({ address: "https://cloud.test/", drainUntil: null })),
+    };
+    const res = await respond(back, config, shellRoutes(back, config), navigate())!;
+    expect(await res.text()).toBe("shell b2");
+    expect(await retiredTo(back, config)).toBeNull();
+  });
+
+  it("tells a page that asks to reload only while the edge names another origin, so an offline page never loops", async () => {
+    const { env, config } = moved({ address: NEW, drainUntil: 1 });
+    expect(await stillMoved(env, config)).toBe(false);
+    await checkMoved(env, config);
+    expect(await stillMoved(env, config)).toBe(true);
+    const offline = { ...env, fetch: vi.fn(async () => Promise.reject(new TypeError("offline"))) };
+    expect(await stillMoved(offline, config)).toBe(false);
+  });
+
+  it("keeps the retired state through an activation, which deletes only build caches", async () => {
+    const { caches, env, config } = moved({ address: NEW, drainUntil: 1 });
+    await checkMoved(env, config);
+    await activateShell(env, config);
+    expect(caches.stores.has("starkeep-retired:fixture")).toBe(true);
+  });
+
+  it("escapes the app's name and the data it puts in the page", async () => {
+    const { env, config } = moved({ address: NEW, drainUntil: null });
+    await checkMoved(env, config);
+    const named = { ...config, appName: '<img src=x onerror="1">' };
+    const html = await (await respond(env, named, shellRoutes(env, named), navigate())!).text();
+    expect(html).not.toContain("<img");
   });
 });

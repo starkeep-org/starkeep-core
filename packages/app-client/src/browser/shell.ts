@@ -19,7 +19,8 @@ export interface RegisterShellWorkerOptions {
 
 /**
  * Register the app's shell worker when the browser offers storage, and
- * unregister it otherwise. Resolves with the registration, or `null` when no
+ * unregister it otherwise. The page reloads when the worker says the app
+ * moved to another address, so the worker can serve the moving page (F4). Resolves with the registration, or `null` when no
  * worker runs: no service worker support, refused storage, or a failed
  * registration, as during local development without the built script.
  */
@@ -44,6 +45,12 @@ export async function registerShellWorker(
       if (existing && new URL(existing.scope).pathname === scope) await existing.unregister();
       return null;
     }
+    container.addEventListener("message", (event: MessageEvent) => {
+      const message = event.data as { type?: unknown } | null;
+      if (message?.type === "starkeep-moved") location.reload();
+    });
+    // A page that loaded while the worker learned of the move missed its message.
+    container.controller?.postMessage({ type: "starkeep-moved?" });
     return await container.register(`${base}/shell-worker.js`, { scope });
   } catch {
     return null;

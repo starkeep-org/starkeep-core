@@ -32,6 +32,8 @@ export default async function setup() {
   let proxied = 0;
   /** Whether Drive's channel refuses a push that carries a label, as the cloud refuses a forbidden one. */
   let refuseLabels = false;
+  /** Whether the cloud refuses every exchange with a 403, as it refuses a forbidden push. */
+  let refuseExchanges = false;
   /** Keys numbered up to this one are unknown to the cloud, as after 30 idle days. */
   let forgottenKeys = 0;
   /** How long the cloud holds each exchange before it answers, as a slow network does. */
@@ -134,6 +136,15 @@ export default async function setup() {
       });
       return;
     }
+    if (url.pathname === "/__stand-in-cloud/refuse-exchanges" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        refuseExchanges = (JSON.parse(body) as { refuse: boolean }).refuse;
+        json(200, { refuseExchanges });
+      });
+      return;
+    }
     if (url.pathname === "/__stand-in-cloud/refuse-labels" && req.method === "POST") {
       let body = "";
       req.on("data", (c) => (body += c));
@@ -227,6 +238,9 @@ export default async function setup() {
       return signedIn
         ? json(200, { keyId: `key-${++keys}` })
         : json(401, { error: "Not authenticated" });
+    }
+    if (url.pathname.endsWith("/sync/exchange") && refuseExchanges) {
+      return json(403, { error: "The cloud refused the push" });
     }
     if (url.pathname.endsWith("/sync/exchange") && !signedIn) {
       return json(401, { error: "Not authenticated" });

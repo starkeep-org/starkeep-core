@@ -343,6 +343,33 @@ async function signOutCopy(
   return typeof again === "object" ? again : { wiped: false, pending };
 }
 
+/**
+ * Move the remembered member's copy off a retired address (F4): run the
+ * sign-out path, rounds first, so the waiting changes reach the cloud, then
+ * delete the copy and its key. Null when the browser remembers no member for
+ * the app. The moving page (`src/shell/moving.ts`) calls it without the
+ * session probe, because the edge's address route already said the app moved.
+ */
+export async function drainRememberedCopy(
+  appId: string,
+  discardPending: boolean,
+): Promise<SignOutResult | null> {
+  const remembered = await rememberedMember(appId).catch(() => null);
+  if (!remembered || typeof navigator === "undefined" || !navigator.locks) return null;
+  const { declaration } = offlineApp(remembered.manifest);
+  return signOutCopy(
+    {
+      appId,
+      userId: remembered.userId,
+      declaration,
+      upstream: remembered.upstream,
+      workerUrl: remembered.workerUrl,
+    },
+    discardPending,
+    0,
+  );
+}
+
 export async function openOfflineData(options: OpenOfflineDataOptions): Promise<OfflineData> {
   const { appId, declaration } = offlineApp(options.manifest);
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);

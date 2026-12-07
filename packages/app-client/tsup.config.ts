@@ -58,9 +58,10 @@ export default defineConfig([
   },
   // The shell service worker's runtime (STA-95): one classic script with no
   // imports, because module service workers arrived late in Firefox and
-  // Safari. `writeShellWorker` (`./web`) prepends the build's constants to it.
+  // Safari. `writeShellWorker` (`./web`) prepends the build's constants to it,
+  // and copies the moving page's script into the app's `_immutable/` files.
   {
-    entry: { runtime: "src/shell/entry.ts" },
+    entry: { runtime: "src/shell/entry.ts", moving: "src/shell/moving.ts" },
     outDir: "dist/shell",
     format: ["iife"],
     outExtension: () => ({ js: ".js" }),

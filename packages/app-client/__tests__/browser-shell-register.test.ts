@@ -19,6 +19,7 @@ function stubBrowser(opts: { storage: boolean; existingScope?: string; registerF
       return registration;
     }),
     getRegistration: vi.fn(async () => existing),
+    addEventListener: vi.fn(),
   };
   vi.stubGlobal("navigator", {
     serviceWorker,
@@ -42,6 +43,20 @@ describe("registerShellWorker", () => {
     expect(serviceWorker.register).toHaveBeenCalledWith("/apps/notes/shell-worker.js", {
       scope: "/apps/notes/",
     });
+  });
+
+  it("reloads the page when the worker says the app moved, and on no other message (APP-LIFE-316)", async () => {
+    const { serviceWorker } = stubBrowser({ storage: true });
+    const reload = vi.fn();
+    vi.stubGlobal("location", { reload });
+    await registerShellWorker({ basePath: "/apps/notes" });
+    expect(serviceWorker.addEventListener).toHaveBeenCalledWith("message", expect.any(Function));
+    const listener = serviceWorker.addEventListener.mock.calls[0]![1] as (e: unknown) => void;
+    listener({ data: { type: "other" } });
+    listener({ data: null });
+    expect(reload).not.toHaveBeenCalled();
+    listener({ data: { type: "starkeep-moved" } });
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it("registers at the origin's root for an app on its own address", async () => {

@@ -3086,8 +3086,12 @@ Scenario: [APP-LIFE-301] A cloud operator whose platform update would move an ap
 @cloud
 Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address reach the cloud after the app moves to a new address
   # Intent: confirmed
-  # Out of scope: 2026-12-04. The test lands with PR 9, the offline shell on #254's branch, because no app keeps an offline copy before PR 9.
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/shell/shell.spec.ts › "moves the changes waiting on the old address to the cloud, then lands on the same page at the new one (APP-LIFE-293)"
+  # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > serves the moving page on a navigation once the edge answers (APP-LIFE-293)"
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > keeps the cookies of the drain's two requests on a main address inside the window"
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > passes the drain on an old own address inside the window, with the own address's cookies"
+  # Result: not run yet
+  # Coverage: partial. The browser test moves the fixture between two local origins whose server answers the address route itself; the edge's rules have unit tests of their own. A run on a real custom domain waits for PR 10's tier-3 test.
   # Note: After 30 days the old address forwards at once, and changes still waiting there are lost.
   Given a member made changes in an offline-ready app's copy that had not reached the cloud
   And the cloud operator then moved the app to another address
@@ -3100,7 +3104,9 @@ Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address
 @cloud
 Scenario: [APP-LIFE-313] A member who opens a moved app's old address with no network keeps working in the copy there
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/shell/shell.spec.ts › "keeps the old address's pages and copy working with no network after the move (APP-LIFE-313)"
+  # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > serves the cached shell on a navigation with no network, so the old copy keeps working (APP-LIFE-313)"
+  # Result: not run yet
   # Note: The changes move at the member's next visit to the old address with the network up, within 30 days of the move (APP-LIFE-293).
   Given a member used an offline-ready app on its old address before the cloud operator moved the app
   When the member opens the old address with no network
@@ -3112,7 +3118,9 @@ Scenario: [APP-LIFE-313] A member who opens a moved app's old address with no ne
 @cloud
 Scenario: [APP-LIFE-314] A member whose changes cannot leave a moved app's old address yet can try again, and keeps the changes
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/shell/shell.spec.ts › "keeps the waiting changes on the old address when the cloud refuses them, and moves them on Try again (APP-LIFE-314)"
+  # Result: not run yet
+  # Coverage: partial. The browser test has the cloud refuse the changes; a cloud that does not answer ends at the sign-out's 30-second deadline, which ACCESS-243's tests cover.
   Given a member made changes in an offline-ready app's copy on its old address that had not reached the cloud
   And the cloud operator moved the app within the last 30 days
   When the member opens the old address, and the cloud refuses the changes or does not answer
@@ -3138,7 +3146,10 @@ Scenario: [APP-LIFE-315] A member whose session on a moved app's old address end
 @cloud
 Scenario: [APP-LIFE-316] A member whose browser kept a moved app's pages for offline use, with no waiting changes, lands on the new address
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/app-client/__tests__/shell/shell.spec.ts › "lands a browser with no waiting changes on the new address, and keeps nothing on the old one (APP-LIFE-316)"
+  # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > records the new address after a navigation and tells the pages, when the edge names another origin (APP-LIFE-316)"
+  # Result: not run yet
+  # Coverage: partial. The browser test checks that origin A keeps no worker and no cache of the app; it does not inspect the origin's file system for the copy.
   # Note: Without this, the browser would keep showing the old address's stored pages after the move.
   Given a member opened an offline-ready app online before the cloud operator moved the app, and every change reached the cloud
   When the member opens the app's old address with the network up

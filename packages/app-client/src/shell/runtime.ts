@@ -20,6 +20,18 @@
  *     build first, and leaves `pass` to the network without `respondWith`.
  *   - The worker never stores a network answer at run time, so a 403 or a
  *     redirect never replaces the shell.
+ *   - After each navigation it answers, the worker asks the edge's address
+ *     route in the background (F4). An address other than the worker's own
+ *     origin retires the origin: the worker records the new address in
+ *     `starkeep-retired:<appId>` and posts `starkeep-moved` to its pages,
+ *     which reload (`registerShellWorker`). A page that loads meanwhile asks
+ *     with `starkeep-moved?`, and hears `starkeep-moved` while the edge
+ *     answers.
+ *   - On a navigation in the retired state, the worker asks the route first,
+ *     for two seconds. With no answer it serves the cached shell, so the old
+ *     copy keeps working offline (APP-LIFE-313). With an answer it serves the
+ *     moving page, which moves the waiting changes and the browser to the new
+ *     address (`moving.ts`, APP-LIFE-293).
  */
 import { decide, type ShellRoutes } from "./decide.js";
 
@@ -32,6 +44,8 @@ export interface ShellConfig {
   precache: string[];
   shellPaths: string[];
   staticPaths: string[];
+  /** App-relative path of the moving page's script, inside the precache. */
+  movingScript: string;
 }
 
 /** The parts of the worker's global scope the runtime uses. */
@@ -39,7 +53,20 @@ export interface ShellEnv {
   caches: CacheStorage;
   fetch: (request: Request) => Promise<Response>;
   scope: string;
+  /** Tell the open pages that the origin is retired. */
+  notifyMoved?: () => Promise<void>;
 }
+
+/** Where the app lives now, as the edge's address route answers. */
+export interface AppAddress {
+  /** The origin, as `https://<host>`. */
+  address: string;
+  /** Seconds since the epoch when the old address's drain ends, or null. */
+  drainUntil: number | null;
+}
+
+/** How long a navigation in the retired state waits for the address route. */
+export const RETIRED_ASK_MS = 2_000;
 
 export const CACHE_PREFIX = "starkeep-shell:";
 
@@ -108,6 +135,110 @@ async function lookup(env: ShellEnv, config: ShellConfig, url: string): Promise<
   return null;
 }
 
+const retiredCache = (appId: string) => `starkeep-retired:${appId}`;
+const retiredKey = (env: ShellEnv) => absolute(env, "/_starkeep/retired");
+
+/** The edge's answer for this app, or null without one: no network, a time limit, or no route. */
+export async function askAddress(env: ShellEnv, timeoutMs: number): Promise<AppAddress | null> {
+  try {
+    const res = await env.fetch(
+      new Request(absolute(env, "/_starkeep/address"), {
+        cache: "no-store",
+        signal: AbortSignal.timeout(timeoutMs),
+      }),
+    );
+    if (res.status !== 200) return null;
+    const body = (await res.json()) as Partial<AppAddress>;
+    if (typeof body.address !== "string") return null;
+    const until = typeof body.drainUntil === "number" ? body.drainUntil : null;
+    return { address: new URL(body.address).origin, drainUntil: until };
+  } catch {
+    return null;
+  }
+}
+
+/** The address this origin retired to, or null while the app lives here. */
+export async function retiredTo(env: ShellEnv, config: ShellConfig): Promise<AppAddress | null> {
+  if (!(await env.caches.has(retiredCache(config.appId)))) return null;
+  const hit = await (await env.caches.open(retiredCache(config.appId))).match(retiredKey(env));
+  return hit ? ((await hit.json()) as AppAddress) : null;
+}
+
+async function retire(env: ShellEnv, config: ShellConfig, to: AppAddress | null): Promise<void> {
+  if (!to) {
+    await env.caches.delete(retiredCache(config.appId));
+    return;
+  }
+  const cache = await env.caches.open(retiredCache(config.appId));
+  await cache.put(retiredKey(env), new Response(JSON.stringify(to)));
+}
+
+/**
+ * After a navigation the worker answered: ask where the app lives, and retire
+ * this origin when the answer names another one.
+ */
+export async function checkMoved(env: ShellEnv, config: ShellConfig): Promise<void> {
+  if (await retiredTo(env, config)) return;
+  const at = await askAddress(env, 10_000);
+  if (!at || at.address === new URL(env.scope).origin) return;
+  await retire(env, config, at);
+  await env.notifyMoved?.();
+}
+
+/**
+ * Whether a page of this retired origin should reload to get the moving page:
+ * the edge answers now, with another origin. A page loaded with no network
+ * gets the shell and must not reload, or it would reload forever.
+ */
+export async function stillMoved(env: ShellEnv, config: ShellConfig): Promise<boolean> {
+  if (!(await retiredTo(env, config))) return false;
+  const at = await askAddress(env, RETIRED_ASK_MS);
+  return at !== null && at.address !== new URL(env.scope).origin;
+}
+
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The page that moves the waiting changes and the browser to `to`. */
+export function movingPage(env: ShellEnv, config: ShellConfig, to: AppAddress): Response {
+  const name = escapeHtml(config.appName);
+  const data = JSON.stringify({
+    appId: config.appId,
+    scope: env.scope,
+    address: to.address,
+    drainUntil: to.drainUntil,
+  }).replace(/</g, "\\u003c");
+  const html = `<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${name}</title></head>
+<body>
+<main>
+<h1 id="moving">Moving ${name} to its new address</h1>
+<p id="problem" hidden></p>
+<button id="retry" type="button" hidden></button>
+</main>
+<script type="application/json" id="starkeep-moving">${data}</script>
+<script src="${escapeHtml(absolute(env, config.movingScript))}"></script>
+</body></html>`;
+  return new Response(html, {
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+/** The shell, or in the retired state the moving page when the edge answers. */
+async function navigation(env: ShellEnv, config: ShellConfig, request: Request): Promise<Response> {
+  const shell = () =>
+    lookup(env, config, absolute(env, "/")).then((hit) => hit ?? env.fetch(request));
+  if (!(await retiredTo(env, config))) return shell();
+  const at = await askAddress(env, RETIRED_ASK_MS);
+  if (!at) return shell();
+  if (at.address === new URL(env.scope).origin) {
+    // The app moved back here.
+    await retire(env, config, null);
+    return shell();
+  }
+  await retire(env, config, at);
+  return movingPage(env, config, at);
+}
+
 /**
  * The worker's answer to a request, or `null` to leave it to the network.
  * A cache miss for a listed file falls back to the network without storing
@@ -121,13 +252,18 @@ export function respond(
 ): Promise<Response> | null {
   const decision = decide(routes, request);
   if (decision === "pass") return null;
-  const url = decision === "shell" ? absolute(env, "/") : request.url.split(/[?#]/)[0]!;
+  if (decision === "shell") return navigation(env, config, request);
+  const url = request.url.split(/[?#]/)[0]!;
   return lookup(env, config, url).then((hit) => hit ?? env.fetch(request));
 }
 
 /** Minimal service-worker event shapes, so the package keeps the DOM library alone. */
 interface ExtendableEventLike extends Event {
   waitUntil(promise: Promise<unknown>): void;
+}
+interface MessageEventLike extends ExtendableEventLike {
+  data: unknown;
+  source: { postMessage(message: unknown): void } | null;
 }
 interface FetchEventLike extends ExtendableEventLike {
   request: Request;
@@ -137,7 +273,10 @@ export interface ShellWorkerScope {
   caches: CacheStorage;
   fetch: (request: Request) => Promise<Response>;
   registration: { scope: string };
-  clients: { claim(): Promise<void> };
+  clients: {
+    claim(): Promise<void>;
+    matchAll(options: { type: "window" }): Promise<{ postMessage(message: unknown): void }[]>;
+  };
   skipWaiting(): Promise<void>;
   addEventListener(type: string, listener: (event: Event) => void): void;
 }
@@ -148,6 +287,11 @@ export function startShellWorker(self: ShellWorkerScope, config: ShellConfig): v
     caches: self.caches,
     fetch: (request) => self.fetch(request),
     scope: self.registration.scope,
+    notifyMoved: async () => {
+      for (const client of await self.clients.matchAll({ type: "window" })) {
+        client.postMessage({ type: "starkeep-moved" });
+      }
+    },
   };
   const routes = shellRoutes(env, config);
   self.addEventListener("install", (event) => {
@@ -163,6 +307,19 @@ export function startShellWorker(self: ShellWorkerScope, config: ShellConfig): v
   self.addEventListener("fetch", (event) => {
     const fetchEvent = event as FetchEventLike;
     const answer = respond(env, config, routes, fetchEvent.request);
-    if (answer) fetchEvent.respondWith(answer);
+    if (!answer) return;
+    fetchEvent.respondWith(answer);
+    if (fetchEvent.request.mode === "navigate") fetchEvent.waitUntil(checkMoved(env, config));
+  });
+  // A page that loaded while the check above ran never heard its message,
+  // so each page asks once it listens (`registerShellWorker`).
+  self.addEventListener("message", (event) => {
+    const message = event as MessageEventLike;
+    if ((message.data as { type?: unknown } | null)?.type !== "starkeep-moved?") return;
+    message.waitUntil(
+      stillMoved(env, config).then((moved) => {
+        if (moved) message.source?.postMessage({ type: "starkeep-moved" });
+      }),
+    );
   });
 }
