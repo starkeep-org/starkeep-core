@@ -6,14 +6,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "react-router";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { readCloudConfig, type CloudConfig } from "../lib/cloud-config";
 import {
   readAdminSession,
@@ -34,10 +26,10 @@ import { UsersSection } from "../components/UsersSection";
 import { PublicSharesSection } from "../components/PublicSharesSection";
 import { CloudAddress } from "../components/CloudAddress";
 import { CustomDomainSection } from "../components/CustomDomainSection";
+import { CostsSection } from "../components/CostsSection";
 import { LocalFoldersModal, type Watch } from "../components/LocalFoldersModal";
 import { CommandOutputModal } from "../components/CommandOutputModal";
 import { targetsOf, type KeptAppData, type LocalAppEntry } from "../lib/app-types";
-import type { ServiceCost } from "../lib/cost-projection";
 import { localDataServerUrl } from "../lib/runtime-config";
 import { ACTION_OCCASIONAL, ACTION_OPEN, ACTION_START } from "../lib/action-colors";
 
@@ -88,12 +80,6 @@ export function DashboardPage() {
   // The admin session, which admin-web's server and the CLI share.
   const [adminSession, setAdminSession] = useState<AdminSessionView | null>(null);
   const signedInAsAdmin = adminSession?.signedIn === true;
-
-  // Costs
-  const [costs, setCosts] = useState<
-    ServiceCost[] | "loading" | "error" | "no-data" | "not-signed-in"
-  >("loading");
-  const [costProjection, setCostProjection] = useState<ServiceCost[] | null>(null);
 
   // Add watch form
   const [watchPath, setWatchPath] = useState("");
@@ -274,46 +260,6 @@ export function DashboardPage() {
   // Deployed from here, rather than joined: this machine holds the identity
   // pool and Manager it administers the cloud through.
   const cloudAdministered = cloudDeployed && !!cloudConfig?.userPoolId;
-
-  // Fetch costs
-  useEffect(() => {
-    setCosts("loading");
-    setCostProjection(null);
-    async function fetchCosts() {
-      const cfg = await readCloudConfig();
-      if (!cfg || !cfg.apiGatewayUrl) {
-        setCosts("no-data");
-        return;
-      }
-      try {
-        // The server acts as the signed-in admin; it answers 401 without one.
-        const resp = await fetch("/api/costs", { method: "POST" });
-        if (!resp.ok) {
-          const body = (await resp.json().catch(() => ({}))) as { error?: string; code?: string };
-          const isAuthError =
-            resp.status === 401 ||
-            body.code === "InvalidClientTokenId" ||
-            body.code === "ExpiredTokenException";
-          setCosts(isAuthError ? "not-signed-in" : "error");
-          return;
-        }
-        const answer = (await resp.json()) as {
-          kind: string;
-          costs?: ServiceCost[];
-          projection?: ServiceCost[] | null;
-        };
-        if (answer.kind === "rows" && answer.costs) {
-          setCosts([...answer.costs].sort((a, b) => b.amount - a.amount));
-          setCostProjection(answer.projection ?? null);
-        } else {
-          setCosts(answer.kind === "error" ? "error" : "no-data");
-        }
-      } catch {
-        setCosts("error");
-      }
-    }
-    fetchCosts();
-  }, [refreshKey]);
 
   // The admin signs in on the managed login page, which returns here.
   function openSignIn() {
@@ -600,66 +546,7 @@ export function DashboardPage() {
         {cloudAdministered && signedInAsAdmin && <PublicSharesSection />}
 
         {/* The cloud Data Server card's View Costs button targets this. */}
-        {cloudAdministered && (
-          <div id="costs" className="flex flex-col gap-2 scroll-mt-4">
-            <h2 className="text-lg font-medium">Costs</h2>
-            {/* The report bills the whole AWS account, not the stack, so a
-                number here can come from something Starkeep never created. */}
-            <p className="text-xs text-muted-foreground">
-              Includes both Starkeep and non-Starkeep service costs.
-            </p>
-
-            <div className="rounded-lg border bg-card p-4">
-              {costs === "loading" ? (
-                <div className="flex flex-col gap-2">
-                  <Skeleton className="h-4 w-full" />
-                  <Skeleton className="h-4 w-3/4" />
-                </div>
-              ) : costs === "not-signed-in" ? (
-                <p className="text-sm text-muted-foreground">Sign in to view cost data.</p>
-              ) : costs === "error" ? (
-                <p className="text-sm text-muted-foreground">Could not load cost data.</p>
-              ) : costs === "no-data" ? (
-                <p className="text-sm text-muted-foreground">
-                  Cost report configured — data arrives within 24 hours.
-                </p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Service</TableHead>
-                      <TableHead className="text-right">Month-to-date</TableHead>
-                      <TableHead className="text-right">Projected</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {costs.map((row) => {
-                      const proj = costProjection?.find((p) => p.service === row.service);
-                      return (
-                        <TableRow key={row.service}>
-                          <TableCell>{row.service}</TableCell>
-                          <TableCell className="text-right">${row.amount.toFixed(2)}</TableCell>
-                          <TableCell className="text-right text-muted-foreground">
-                            ${(proj?.amount ?? 0).toFixed(2)}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                    <TableRow className="font-medium">
-                      <TableCell>Total</TableCell>
-                      <TableCell className="text-right">
-                        ${costs.reduce((s, r) => s + r.amount, 0).toFixed(2)}
-                      </TableCell>
-                      <TableCell className="text-right text-muted-foreground">
-                        ${(costProjection ?? []).reduce((s, r) => s + r.amount, 0).toFixed(2)}
-                      </TableCell>
-                    </TableRow>
-                  </TableBody>
-                </Table>
-              )}
-            </div>
-          </div>
-        )}
+        {cloudAdministered && <CostsSection refreshKey={refreshKey} />}
       </div>
 
       {/* Clear local data — the one destructive action in the console, offered
