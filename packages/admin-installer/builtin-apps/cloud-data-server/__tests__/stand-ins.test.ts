@@ -1389,7 +1389,52 @@ describe("reads of a file not uploaded yet", () => {
     expect(headed()).toHaveLength(PRESENCE_MAX_CHECKS);
   });
 
-  it("lists with presence when S3 throttles the check, and marks nothing awaiting upload", async () => {
+  it("marks every file past the cap awaiting upload on a list with presence whose files all wait", async () => {
+    const { parents, smalls } = library("e4", 500);
+    s3Holds([]);
+    setDbFactory(fakeDsqlWithGrants(GRANTS).on(STAND_INS_OF_PAGE, smalls).on(LISTING, parents));
+    const res = await handler(
+      request("bpe4", "GET", "/data/records", { include: "presence", limit: "500" }),
+      context,
+    );
+    expect(res.statusCode).toBe(200);
+    const records = JSON.parse(res.body).records as Array<{
+      availability: unknown;
+      stand_ins: { sizes: Array<{ fidelity: number; awaiting_upload?: true }> };
+    }>;
+    expect(records).toHaveLength(500);
+    const unmarked = records.filter(
+      (r) =>
+        JSON.stringify(r.availability) !== '{"state":"awaiting-upload"}' ||
+        r.stand_ins.sizes.find((s) => s.fidelity === 640)?.awaiting_upload !== true,
+    );
+    expect(unmarked).toHaveLength(0);
+  });
+
+  it("marks a size past the cap awaiting upload, and an original it found present, on a list with presence", async () => {
+    const { parents, smalls } = library("e5", 500);
+    s3Holds([...parents, ...smalls].map((r) => r["object_storage_key"] as string));
+    setDbFactory(fakeDsqlWithGrants(GRANTS).on(STAND_INS_OF_PAGE, smalls).on(LISTING, parents));
+    const res = await handler(
+      request("bpe5", "GET", "/data/records", { include: "presence", limit: "500" }),
+      context,
+    );
+    expect(res.statusCode).toBe(200);
+    const records = JSON.parse(res.body).records as Array<{
+      availability: unknown;
+      stand_ins: { sizes: Array<{ fidelity: number; awaiting_upload?: true }> };
+    }>;
+    // The originals take the first 500 checks and the sizes the last 12.
+    expect(records.every((r) => JSON.stringify(r.availability) === '{"state":"instant"}')).toBe(
+      true,
+    );
+    const awaiting = records.filter(
+      (r) => r.stand_ins.sizes.find((s) => s.fidelity === 640)?.awaiting_upload === true,
+    );
+    expect(awaiting).toHaveLength(500 - (PRESENCE_MAX_CHECKS - 500));
+  });
+
+  it("lists with presence when S3 throttles the check, and marks the unchecked files awaiting upload", async () => {
     const { parent, small } = pair("e3");
     s3Mock.on(HeadObjectCommand).rejects(
       Object.assign(new Error("SlowDown"), {
@@ -1403,8 +1448,26 @@ describe("reads of a file not uploaded yet", () => {
       context,
     );
     expect(res.statusCode).toBe(200);
-    expect(JSON.parse(res.body).records[0].availability).toEqual({ state: "instant" });
-    expect(sizeOf(res.body, 640)).not.toHaveProperty("awaiting_upload");
+    expect(JSON.parse(res.body).records[0].availability).toEqual({ state: "awaiting-upload" });
+    expect(sizeOf(res.body, 640)).toMatchObject({ awaiting_upload: true });
+  });
+
+  it("signs a size past the cap unchecked on the lazy read, as before the check existed", async () => {
+    const { parents, smalls } = library("e6", 500);
+    s3Holds([]);
+    setDbFactory(fakeDsqlWithGrants(GRANTS).on(STAND_INS_OF_PAGE, smalls).on(LISTING, parents));
+    const res = await handler(
+      request("bpe6", "GET", "/data/records", { ...LAZY, limit: "500" }),
+      context,
+    );
+    expect(res.statusCode).toBe(200);
+    const records = JSON.parse(res.body).records as Array<{
+      stand_ins: { sizes: Array<{ fidelity: number; url?: string }> };
+    }>;
+    const signed = records.filter((r) =>
+      r.stand_ins.sizes.find((s) => s.fidelity === 640)?.url?.startsWith("https://"),
+    );
+    expect(signed).toHaveLength(500 - (PRESENCE_MAX_CHECKS - 500));
   });
 
   it("marks a derived child S3 lacks as awaiting upload, and signs one it holds", async () => {

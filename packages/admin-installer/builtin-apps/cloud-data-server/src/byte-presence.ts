@@ -20,6 +20,13 @@
  * needs the answer pays nothing for it. A settled library sits below the
  * watermark and costs no check; a backlog costs one per waiting file, up to
  * {@link PRESENCE_MAX_CHECKS} per request.
+ *
+ * A key the request could not confirm, past the cap or because the check
+ * failed, reads differently by caller. A read that signs a URL counts it as
+ * present: a tile whose URL answers 403 asks again. A list that asks only for
+ * presence signs nothing, and an app hides a photo with no file in storage
+ * (PHOTOS-SHARE-065), so that list counts the key as missing; the app asks
+ * again by id, in pages small enough to fit the cap.
  */
 
 import { compareHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
@@ -34,6 +41,15 @@ export interface PresenceRow {
 export interface BytePresence {
   /** The keys among `rows` that are not in storage yet. */
   missing(rows: readonly PresenceRow[]): Promise<ReadonlySet<string>>;
+}
+
+/** One request's checks, as the reads that sign see them, and as a read that signs nothing sees them. */
+export interface RequestPresence extends BytePresence {
+  /**
+   * The same checks, cache and cap, for a read that signs nothing: a key the
+   * request could not confirm in storage counts as missing.
+   */
+  readonly confirmedOnly: BytePresence;
 }
 
 /**
@@ -70,9 +86,11 @@ export function createPresentKeyCache(capacity = 50_000): PresentKeyCache {
 export const PRESENCE_CONCURRENCY = 32;
 
 /**
- * HEADs per request. Keys past it count as present, which is the behavior
- * before this check existed: a page that pathological costs a broken tile
- * rather than seconds of latency, and the client's retry recovers the tile.
+ * HEADs per request. For a read that signs, keys past it count as present,
+ * which is the behavior before this check existed: a page that pathological
+ * costs a broken tile rather than seconds of latency, and the client's retry
+ * recovers the tile. For a read that signs nothing they count as missing; see
+ * {@link RequestPresence.confirmedOnly}.
  */
 export const PRESENCE_MAX_CHECKS = 512;
 
@@ -90,7 +108,7 @@ export interface BytePresenceOptions {
  * One request's presence checks. The watermark is read on first use and at
  * most once, so a request that never asks costs nothing.
  */
-export function createBytePresence(options: BytePresenceOptions): BytePresence {
+export function createBytePresence(options: BytePresenceOptions): RequestPresence {
   const concurrency = options.concurrency ?? PRESENCE_CONCURRENCY;
   const maxChecks = options.maxChecks ?? PRESENCE_MAX_CHECKS;
   let watermarks: Promise<Record<string, HLCTimestamp> | null> | null = null;
@@ -107,61 +125,74 @@ export function createBytePresence(options: BytePresenceOptions): BytePresence {
       return null;
     }));
 
-  return {
-    async missing(rows) {
-      const out = new Set<string>();
-      if (rows.length === 0) return out;
-      const marks = await loadOnce();
+  const missing = async (
+    rows: readonly PresenceRow[],
+    unconfirmedMissing: boolean,
+  ): Promise<ReadonlySet<string>> => {
+    const out = new Set<string>();
+    if (rows.length === 0) return out;
+    const marks = await loadOnce();
 
-      // A key is covered when any row naming it is at or below its author's
-      // watermark: the walk saw that row's file, and the key is the file.
-      const covered = new Set<string>();
-      const uncovered = new Set<string>();
-      for (const row of rows) {
-        const mark = marks?.[row.updatedAt.nodeId];
-        if (mark !== undefined && compareHLC(row.updatedAt, mark) <= 0) covered.add(row.key);
-        else uncovered.add(row.key);
-      }
-      const toCheck: string[] = [];
-      for (const key of uncovered) {
-        if (covered.has(key) || options.cache.has(key)) continue;
-        const answer = known.get(key);
-        if (answer === false) out.add(key);
-        else if (answer === undefined) toCheck.push(key);
-      }
+    // A key is covered when any row naming it is at or below its author's
+    // watermark: the walk saw that row's file, and the key is the file.
+    const covered = new Set<string>();
+    const uncovered = new Set<string>();
+    for (const row of rows) {
+      const mark = marks?.[row.updatedAt.nodeId];
+      if (mark !== undefined && compareHLC(row.updatedAt, mark) <= 0) covered.add(row.key);
+      else uncovered.add(row.key);
+    }
+    const toCheck: string[] = [];
+    for (const key of uncovered) {
+      if (covered.has(key) || options.cache.has(key)) continue;
+      const answer = known.get(key);
+      if (answer === false) out.add(key);
+      else if (answer === undefined) toCheck.push(key);
+    }
 
-      const checked = toCheck.slice(0, Math.max(0, checksLeft));
-      checksLeft -= checked.length;
-      if (checked.length < toCheck.length) {
-        console.warn(
-          `[presence] ${toCheck.length - checked.length} key(s) past the ${maxChecks}-check cap ` +
-            `are signed unchecked`,
-        );
-      }
-      for (let start = 0; start < checked.length; start += concurrency) {
-        const batch = checked.slice(start, start + concurrency);
-        const held = await Promise.all(
-          batch.map(async (key) => {
-            try {
-              return await options.has(key);
-            } catch (err) {
-              // A failed check signs the URL, as before this check existed.
-              // Reporting "awaiting upload" would leave the tile waiting on an
-              // upload that may have finished long ago.
-              console.warn(`[presence] could not check ${key}: ${(err as Error).message}`);
-              return null;
-            }
-          }),
-        );
-        for (const [i, key] of batch.entries()) {
-          const answer = held[i];
-          if (answer === null || answer === undefined) continue;
-          known.set(key, answer);
-          if (answer) options.cache.add(key);
-          else out.add(key);
+    const checked = toCheck.slice(0, Math.max(0, checksLeft));
+    checksLeft -= checked.length;
+    if (checked.length < toCheck.length) {
+      const past = toCheck.slice(checked.length);
+      if (unconfirmedMissing) for (const key of past) out.add(key);
+      console.warn(
+        `[presence] ${past.length} key(s) past the ${maxChecks}-check cap ` +
+          (unconfirmedMissing ? "read as awaiting upload" : "are signed unchecked"),
+      );
+    }
+    for (let start = 0; start < checked.length; start += concurrency) {
+      const batch = checked.slice(start, start + concurrency);
+      const held = await Promise.all(
+        batch.map(async (key) => {
+          try {
+            return await options.has(key);
+          } catch (err) {
+            // A failed check signs the URL, as before this check existed.
+            // Reporting "awaiting upload" would leave the tile waiting on an
+            // upload that may have finished long ago. A read that signs
+            // nothing reports the key missing instead, and its caller asks
+            // again.
+            console.warn(`[presence] could not check ${key}: ${(err as Error).message}`);
+            return null;
+          }
+        }),
+      );
+      for (const [i, key] of batch.entries()) {
+        const answer = held[i];
+        if (answer === null || answer === undefined) {
+          if (unconfirmedMissing) out.add(key);
+          continue;
         }
+        known.set(key, answer);
+        if (answer) options.cache.add(key);
+        else out.add(key);
       }
-      return out;
-    },
+    }
+    return out;
+  };
+
+  return {
+    missing: (rows) => missing(rows, false),
+    confirmedOnly: { missing: (rows) => missing(rows, true) },
   };
 }

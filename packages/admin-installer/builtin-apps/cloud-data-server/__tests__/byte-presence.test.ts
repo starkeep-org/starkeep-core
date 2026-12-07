@@ -135,3 +135,48 @@ describe("byte presence", () => {
     expect(cache.has("a")).toBe(false);
   });
 });
+
+describe("byte presence for a read that signs nothing", () => {
+  it("reports keys past the cap as missing, across calls in one request", async () => {
+    for (const key of ["a", "b", "c", "d"]) inStorage.add(key);
+    const p = presence(undefined, { maxChecks: 2 });
+    const first = await p.confirmedOnly.missing([row("a", 101), row("b", 101), row("c", 101)]);
+    expect([...first]).toEqual(["c"]);
+    const second = await p.confirmedOnly.missing([row("d", 101)]);
+    expect([...second]).toEqual(["d"]);
+    expect(has).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares the cap with the reads that sign, which still count a key past it as present", async () => {
+    for (const key of ["a", "b"]) inStorage.add(key);
+    const p = presence(undefined, { maxChecks: 1 });
+    expect([...(await p.confirmedOnly.missing([row("a", 101)]))]).toEqual([]);
+    expect([...(await p.missing([row("b", 101)]))]).toEqual([]);
+    expect(has).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a key it found earlier in the request without checking it again", async () => {
+    inStorage.add("a");
+    const p = presence(undefined, { maxChecks: 1 });
+    await p.confirmedOnly.missing([row("a", 101)]);
+    expect([...(await p.confirmedOnly.missing([row("a", 101)]))]).toEqual([]);
+    expect(has).toHaveBeenCalledTimes(1);
+  });
+
+  it("still trusts the watermark and the cache, which cost no check", async () => {
+    const cache = createPresentKeyCache();
+    cache.add("b");
+    const p = presence(undefined, { maxChecks: 0, cache });
+    const missing = await p.confirmedOnly.missing([row("a", 100), row("b", 101)]);
+    expect([...missing]).toEqual([]);
+    expect(has).not.toHaveBeenCalled();
+  });
+
+  it("treats a failed check as missing, and does not remember it", async () => {
+    const cache = createPresentKeyCache();
+    has.mockRejectedValueOnce(new Error("SlowDown"));
+    const missing = await presence(undefined, { cache }).confirmedOnly.missing([row("a", 101)]);
+    expect([...missing]).toEqual(["a"]);
+    expect(cache.has("a")).toBe(false);
+  });
+});

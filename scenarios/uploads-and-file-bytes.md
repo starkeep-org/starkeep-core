@@ -307,6 +307,33 @@ Scenario: [BYTES-054] An app listing a library on a computer that asks for prese
 
 ```gherkin
 @cloud
+Scenario: [BYTES-055] An app listing a large backlog of photos with no file in the cloud learns that none of them has a file yet
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › "reads of a file not uploaded yet > marks every file past the cap awaiting upload on a list with presence whose files all wait"
+  # Result: not run yet
+  # Note: The cloud checks at most 512 files in one request, and a file it did not check reads as awaiting upload. Photos asks again by photo, 100 photos at a time, so a held-back photo shows once one of its files reaches the cloud (PHOTOS-SHARE-065).
+  Given a member's phone has sent the records of 500 photos to the cloud, each with a 640-pixel stand-in, and none of their files
+  When an app lists the 500 photos in the cloud and asks for presence
+  Then the app receives every photo's original marked as awaiting upload
+  And the app receives every photo's 640-pixel stand-in marked as awaiting upload
+```
+
+```gherkin
+@cloud
+Scenario: [BYTES-056] An app listing a library while the cloud's storage is busy learns that a photo the cloud could not check has no file yet
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › "reads of a file not uploaded yet > lists with presence when S3 throttles the check, and marks the unchecked files awaiting upload"
+  # Result: not run yet
+  # Note: A read that asks for links still gets a link for a file the cloud could not check, because a link that fails to load is asked for again.
+  Given a member's phone has sent the record of a photo to the cloud
+  And the cloud's storage refuses to answer whether it holds the photo's files, because it is busy
+  When an app lists the library in the cloud and asks for presence
+  Then the app receives the photo's original and its 640-pixel stand-in marked as awaiting upload
+  And the list still succeeds
+```
+
+```gherkin
+@cloud
 Scenario: [BYTES-026] An app gets a working link for a file as soon as the file reaches the cloud, before the next sync
   # Intent: confirmed
   Given a member's phone finished uploading a photo's original moments ago, and the phone has not synced since

@@ -162,6 +162,7 @@ import {
   createPresentKeyCache,
   PRESENCE_CONCURRENCY,
   type BytePresence,
+  type RequestPresence,
 } from "./byte-presence.js";
 import type { AppSpecificOperations } from "@starkeep/shared-space-api";
 import type {
@@ -2209,6 +2210,24 @@ async function loadAvailabilityForPage(
 }
 
 const AWAITING_UPLOAD: RecordAvailability = { state: "awaiting-upload" };
+
+/**
+ * The presence check for a list's availability and size summary.
+ *
+ * With stand-in URLs, the list signs, and a key it could not check signs as
+ * before the check existed. With `include=presence` alone, the list signs
+ * nothing, and an app hides a photo whose files it reads as missing
+ * (PHOTOS-SHARE-065). A key past the cap or with a failed check then reads as
+ * awaiting upload, so the app holds the photo back and asks again rather than
+ * showing a placeholder for a file the cloud may not have (BYTES-055).
+ */
+function listPresence(
+  plan: { readonly includeStandInUrls: boolean; readonly includePresence: boolean },
+  presence: RequestPresence,
+): BytePresence | undefined {
+  if (plan.includeStandInUrls) return presence;
+  return plan.includePresence ? presence.confirmedOnly : undefined;
+}
 
 /**
  * Map a stored row (or its absence) onto the API's availability union. Never
@@ -4316,6 +4335,7 @@ async function handleEvent(
           ? await loadLabelsForPage(db, labelled, labelApps)
           : null;
         const lazy = plan.includeStandInUrls || plan.includePresence ? presence : undefined;
+        const listed = listPresence(plan, presence);
         const candidatesById = variantLabel
           ? await signCandidatesForPage(
               subject,
@@ -4324,14 +4344,14 @@ async function handleEvent(
               lazy,
             )
           : null;
-        const availabilityById = await loadAvailabilityForPage(db, labelled, lazy);
+        const availabilityById = await loadAvailabilityForPage(db, labelled, listed);
         const standInsById = await standInSummariesForPage(
           db,
           subject,
           grants,
           labelled,
           plan.includeStandInUrls,
-          lazy,
+          listed,
         );
         return ok({
           records: labelled.map((r) =>
@@ -4366,6 +4386,7 @@ async function handleEvent(
       // stand-in URLs over the tiles near the viewport, and on a list that
       // asks with `include=presence`. A bulk list without it checks nothing.
       const lazy = plan.includeStandInUrls || plan.includePresence ? presence : undefined;
+      const listed = listPresence(plan, presence);
       const candidatesById = variantLabel
         ? await signCandidatesForPage(
             subject,
@@ -4374,14 +4395,14 @@ async function handleEvent(
             lazy,
           )
         : null;
-      const availabilityById = await loadAvailabilityForPage(db, records, lazy);
+      const availabilityById = await loadAvailabilityForPage(db, records, listed);
       const standInsById = await standInSummariesForPage(
         db,
         subject,
         grants,
         records,
         plan.includeStandInUrls,
-        lazy,
+        listed,
       );
       return ok({
         records: records.map((r) =>
