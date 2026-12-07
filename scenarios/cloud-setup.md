@@ -1682,9 +1682,9 @@ Scenario Outline: [CLOUD-SETUP-203] A cloud operator cannot turn the cost report
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the cost report switch (STA-148) > refuses to turn the report on in an account that does not allow it, before anything runs (CLOUD-SETUP-203)"
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > refuses to turn the report on in an account that does not allow it, runs no update and exits 1 (CLOUD-SETUP-203)"
-  # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "GET /api/costs/report > refuses turning the report on in an account that does not allow it, and allows off (CLOUD-SETUP-203)"
+  # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > refuses turning the report on in an account that does not allow it, and allows off (CLOUD-SETUP-203)"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says the account does not allow the report, returns to off, and opens no dialog (CLOUD-SETUP-203)"
-  # Result: passing since 2026-12-07 (unit, c0d3c5e3)
+  # Result: not run yet
   # Coverage: partial. The account's refusal is stood in for; the STA-149 live check confirms the real one.
   # Note: AWS's fixed policies for an account made with "aws signup" deny the report on both plans (STA-147, row D12). The check runs before any update, so no deploy fails halfway. The STA-149 live check confirms the refusal.
   Given the cloud runs in an AWS account made with "aws signup"

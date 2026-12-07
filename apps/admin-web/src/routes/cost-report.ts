@@ -8,8 +8,13 @@ import { withAdmin } from "../lib/admin-auth";
  * where the change may run. The Costs section's "Cost report" switch asks
  * this before it offers a change, so a refusal starts no update
  * (CLOUD-SETUP-203). The check costs nothing.
+ *
+ * A POST, although it changes nothing: admin-web's server lets a GET from
+ * another site's page through, and this route mints the admin's AWS
+ * credentials and calls AWS. Every route that acts as the admin in AWS is a
+ * POST, so the server's `Origin` check refuses such a page first.
  */
-export async function GET(_req: Request) {
+export async function POST(_req: Request) {
   return withAdmin(async (admin) => {
     if (!admin.stackPrefix) {
       return Response.json({ error: "~/.starkeep/config.json names no stack" }, { status: 409 });
