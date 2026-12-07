@@ -609,6 +609,7 @@ export async function installCloudDataServer(
       cognitoDomain: config.cognitoDomain,
       ephemeral: config.ephemeral ?? false,
       customDomain: plan.program,
+      costReport: true,
     });
 
     const route53Domain = plan.program?.mode === "route53" ? plan.program : undefined;
