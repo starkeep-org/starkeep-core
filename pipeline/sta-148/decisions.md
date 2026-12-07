@@ -232,7 +232,7 @@
 - Cost to reverse: low; one helper and its callers.
 - Tags: cost, review, robustness
 
-### STA-148 · step 4 · 2026-12-07 16:47
+### STA-148 · step 4 · 2026-12-07 16:44
 
 - Question: How does admin-web's "Cost report" switch learn whether a change may run, and where does it show a refusal (slice 3)?
 - Alternatives: `GET /api/costs/report` answers the raw check (`on`, `allowed`, `bootstrapPredates`) and the browser mirrors the two refusal sentences; the route answers `on` and `refusals: { on, off }`, the sentence each change would meet or null, from one function the install operation also uses; the switch skips the check and lets the install refuse.
@@ -240,7 +240,7 @@
 - Cost to reverse: low; one route and one component.
 - Tags: admin-web, copy
 
-### STA-148 · step 5 · 2026-12-07 16:50
+### STA-148 · step 5 · 2026-12-07 16:46
 
 - Question: What does `report off` do with a report definition `<prefix>-billing` that exists in AWS but not in the stack's Pulumi state, such as one an earlier deployment with the same prefix left (review 1, problem 6; coordinator's ruling: accept, no code)?
 - Alternatives: accept the gap and say so in the scenario; make `report off` detect a definition outside the state and say so instead of running an update that deletes nothing; let the update delete any definition with the deployment's name.
@@ -248,7 +248,7 @@
 - Cost to reverse: low; a check in `starkeep cloud cost report` and in the switch's route if the case shows up in practice.
 - Tags: review, scenarios
 
-### STA-148 · step 5 · 2026-12-07 16:53
+### STA-148 · step 5 · 2026-12-07 16:47
 
 - Question: Who is the least-authenticated caller of the capabilities that admin-web reaches, in the plan's section "Reachability pass" (review 1, problem 7; coordinator's ruling)?
 - Alternatives: "any process of the operator's OS user", as the plan said; any local process of any OS user, as for every admin-web route.
