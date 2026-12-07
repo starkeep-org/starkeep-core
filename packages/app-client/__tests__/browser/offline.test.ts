@@ -355,6 +355,61 @@ describe("the offline copy", () => {
     await holdExchanges(0);
   });
 
+  it("answers a follower's sign-out at the leader's deadline, and keeps the copy (ACCESS-243)", async () => {
+    const slow = new URL("./slow-sign-out-worker.ts", import.meta.url);
+    const leader = await client({ workerUrl: slow });
+    await until(() => leader.status === "offline-ready");
+    const follower = await client({ workerUrl: slow });
+    await until(() => follower.status === "offline-ready");
+    await leader.sync();
+    await insert(follower, "held", 1);
+    await until(() => follower.pendingChanges() === 1);
+    await holdExchanges(4_000);
+    const started = Date.now();
+    expect(await follower.signOut()).toEqual({ wiped: false, pending: 1 });
+    expect(Date.now() - started).toBeLessThan(3_500);
+    await holdExchanges(0);
+    await until(() => leader.pendingChanges() === 0, 15_000);
+    expect(leader.status).toBe("offline-ready");
+    expect(await ids(follower)).toEqual(["held"]);
+  });
+
+  it("answers two followers' sign-outs at once with one deletion (ACCESS-243)", async () => {
+    const leader = await client();
+    await until(() => leader.status === "offline-ready");
+    const first = await client();
+    const second = await client();
+    await until(() => first.status === "offline-ready" && second.status === "offline-ready");
+    const answers = await Promise.all([first.signOut(), second.signOut()]);
+    expect(answers).toEqual([
+      { wiped: true, pending: 0 },
+      { wiped: true, pending: 0 },
+    ]);
+    await until(() => [leader, first, second].every((c) => c.status === "online-only"));
+  });
+
+  it("signs out of the remembered member's copy with no tab leading it, from a signed-out page (ACCESS-243)", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    await offline(true);
+    await insert(c, "waiting", 1);
+    c.close();
+    open.splice(open.indexOf(c), 1);
+    await offline(false);
+    await signedIn(false);
+    const out = await client();
+    expect(out.status).toBe("signed-out");
+    // The rounds fail as signed out, so the waiting change keeps the copy.
+    expect(await out.signOut()).toEqual({ wiped: false, pending: 1 });
+    expect(await out.signOut({ discardPending: true })).toEqual({ wiped: true, pending: 1 });
+    expect(out.status).toBe("online-only");
+    expect(await rememberedMember("dice")).toBeNull();
+    await signedIn(true);
+    const fresh = await client();
+    await until(() => fresh.status === "offline-ready");
+    expect(await ids(fresh)).toEqual([]);
+  });
+
   it("answers a sign-out whose deletion fails, and keeps the copy working (ACCESS-243)", async () => {
     const c = await client({
       workerUrl: new URL("./removal-refused-worker.ts", import.meta.url),
