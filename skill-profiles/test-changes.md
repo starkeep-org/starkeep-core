@@ -20,7 +20,7 @@ This profile holds starkeep-core's values for the `test-changes` skill.
 
 ## Live deployment
 
-- The live deployment uses the prefix `starkeep`, with its IDs in `~/.starkeep/config.json`. The live deployment shares the AWS account with the tests. Tests run in a region no live deployment uses, and a run in a live region prints a warning.
+- The live deployment uses the prefix `starkeep`, with its IDs in `~/.starkeep/config.json`. Each developer has their own AWS account, which holds that developer's live deployment and test stacks. Tests run in a region no live deployment uses, and a run in a live region prints a warning.
 
 ## Fixtures
 
@@ -36,4 +36,4 @@ This profile holds starkeep-core's values for the `test-changes` skill.
 
 - Tier 1 and integration run in-process or in temporary folders. Any number of sessions may run them at once.
 - Tier 2 boots its own local data server, admin-web and Drive on ephemeral ports in throwaway temporary folders, and never touches `~/.starkeep`. Any number of sessions may run it at once.
-- Tier 3 deploys a stack under the run's prefix in the shared AWS account. The run's state lives in `e2e-aws/.run/<prefix>/`, which doubles as `STARKEEP_DIR`, so the run never touches the operator's `~/.starkeep`. Two sessions keep apart only through separate prefixes. Each operator lists the prefixes they own, the AWS profile and the region as `<my environments>` in `~/.claude/skill-profiles/development-process.md`, and every prefix starts with `sktest`.
+- Tier 3 deploys a stack under the run's prefix in the shared AWS account. The run's state lives in `e2e-aws/.run/<prefix>/`, which doubles as `STARKEEP_DIR`, so the run never touches the operator's `~/.starkeep`. Within one account, two sessions keep apart only through separate prefixes. Each operator lists their prefixes, the AWS profile and the region as `<my environments>` in `~/.claude/skill-profiles/development-process.md`, and every prefix starts with `sktest`.

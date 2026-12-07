@@ -12,6 +12,11 @@ This profile holds Starkeep's values for the `development-process` skill and the
 - `<prose style>`: complete sentences, active voice, no teaser phrases, few pronouns and relative clauses
 - `<operator channel>`: flag the step to the owner in chat; the owner picks the channel
 
+## Design rules
+
+- Every resource an install creates outside Pulumi state gets removed by each teardown path that covers the install, unless the removal has side effects, such as deleting Cognito clients or deployment settings. Ask the owner before adding a removal with side effects.
+- `scripts/teardown-bootstrap.sh` changes in lockstep with the bootstrap resources.
+
 ## Permission levels
 
 ### Never, unless the operator explicitly directs the action
