@@ -8,13 +8,20 @@
  * the edge sees a real navigation (`Sec-Fetch-Dest: document`) and its
  * signed-out redirect still works there. A worker's own re-fetch of a
  * navigation reaches the edge as `Sec-Fetch-Dest: empty` in all three engines.
+ * The app's `/sign-in` page is the one exception: the worker answers it, from
+ * the network, so that on a retired origin the moving page can answer it
+ * instead (F12). The edge passes `/sign-in` whatever the destination, and
+ * forwards a moved app's sign-in from the page's `/auth/start` link.
  *
  * Pure, so it runs in a unit test without a service worker.
  */
 import { coveredByAny } from "../path-match.js";
 
-/** `shell`: the cached root shell. `precache`: the cached file. `pass`: no `respondWith`. */
-export type ShellDecision = "shell" | "precache" | "pass";
+/**
+ * `shell`: the cached root shell. `precache`: the cached file. `sign-in`: the
+ * network, or the moving page on a retired origin. `pass`: no `respondWith`.
+ */
+export type ShellDecision = "shell" | "precache" | "sign-in" | "pass";
 
 /**
  * The platform's own paths, which reach the network whatever the app's client
@@ -75,6 +82,9 @@ export function decide(
   const navigation = request.mode === "navigate";
   if (path !== "/" && routes.precache.has(path)) return "precache";
   if (!navigation) return "pass";
+  // The app's sign-in page is where a page goes when the session ended: on a
+  // retired origin the moving page answers it instead (F12).
+  if (path === "/sign-in") return "sign-in";
   if (coveredByAny([...PLATFORM_NETWORK_PATHS], path)) return "pass";
   if (path !== "/" && coveredByAny([...routes.staticPaths], path)) return "pass";
   if (path === "/" || coveredByAny([...routes.shellPaths], path)) return "shell";

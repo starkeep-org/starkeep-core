@@ -18,10 +18,13 @@ export const DRAIN_WINDOW_SECONDS = 30 * 24 * 60 * 60;
 export const ADDRESS_ROUTE = "/_starkeep/address";
 
 /**
- * Three functions:
+ * Five functions:
  *
  * - `drainUntil(appId)`: the end of the window after the app's last move, or
  *   null with no move or a store read that throws.
+ * - `draining(appId)`: whether the window is open now.
+ * - `signsInToDrain(request, appId)`: whether `request` is a sign-in route an
+ *   old own address passes inside the window (F12).
  * - `drains(request, appId, rest)`: whether `request`, to `rest` under the
  *   app's mount, is one of the drain's two requests inside the window. A
  *   store read that throws grants nothing.
@@ -38,11 +41,18 @@ export function retiredAddressSource(): string {
   }
   return t > 0 ? t + ${DRAIN_WINDOW_SECONDS} : null;
 }
+async function draining(appId) {
+  var until = await drainUntil(appId);
+  return until !== null && Date.now() / 1000 < until;
+}
 async function drains(request, appId, rest) {
   if (request.method !== "POST") return false;
   if (rest !== "/api/session/browser-key" && (rest !== "/sync/exchange" || !header(request, "x-starkeep-browser-key-id"))) return false;
-  var until = await drainUntil(appId);
-  return until !== null && Date.now() / 1000 < until;
+  return draining(appId);
+}
+async function signsInToDrain(request, appId) {
+  var uri = request.uri;
+  return request.method === "GET" && (uri === "/auth/start" || uri === "/auth/complete") && draining(appId);
 }
 async function addressOf(host, appId) {
   try {

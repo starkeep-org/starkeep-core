@@ -14,6 +14,11 @@
  *   - A member inside the window: the sign-out path runs, rounds first. A
  *     complete wipe leaves (APP-LIFE-293); changes that could not move stay,
  *     and the page offers "Try again" (APP-LIFE-314).
+ *   - A member whose session on the old address ended: the page offers
+ *     "Sign in", which signs in on the old address with `drain=1`, a sign-in
+ *     the edge allows there inside the window (F12, APP-LIFE-315). The
+ *     sign-in returns to the same page, which the worker answers with this
+ *     page again.
  *   - A member past the window: the edge passes no drain any more, so the
  *     page deletes the copy with its waiting changes and leaves (APP-LIFE-310).
  *   - No window known, as after a move the edge did not record: the page
@@ -65,6 +70,14 @@ async function move(): Promise<void> {
   const past = Date.now() / 1000 >= data.drainUntil;
   const result = await drainRememberedCopy(data.appId, past);
   if (result === null || result.wiped) return leave();
+  if (result.signedOut) {
+    const back = location.pathname + location.search;
+    const signIn =
+      `/auth/start?app=${encodeURIComponent(data.appId)}` +
+      `&return=${encodeURIComponent(back)}&drain=1`;
+    show("Sign in to move your changes.", "Sign in", () => location.assign(signIn));
+    return;
+  }
   show("Your changes could not move yet.", "Try again", () => void move());
 }
 

@@ -72,7 +72,15 @@ export type WorkerEvent =
    * delete the pool, and the copy may be partly deleted. The worker holds no
    * copy afterwards; the page starts a new worker, which opens what is left.
    */
-  | { type: "wiped"; id: number; wiped: boolean; pending: number; failed?: string }
+  | {
+      type: "wiped";
+      id: number;
+      wiped: boolean;
+      pending: number;
+      failed?: string;
+      /** How the last round before the answer ended, when one ran. */
+      outcome?: SyncOutcome;
+    }
   | { type: "pending"; pending: number };
 
 /**
@@ -289,12 +297,13 @@ async function wipe(discardPending: boolean): Promise<WipeResult> {
   const current = open;
   if (!current) return { wiped: true, pending: 0 };
   let left = 0;
+  let last: SyncOutcome | undefined;
   try {
     const rounds = (async () => {
-      const outcome = await syncOnce();
+      last = await syncOnce();
       // A write that landed during the round, as from another tab, missed its
       // push and stays counted; one more round sends it.
-      if (outcome === "complete" && pending(current.node) > 0) await syncOnce();
+      if (last === "complete" && pending(current.node) > 0) last = await syncOnce();
     })();
     let timer: ReturnType<typeof setTimeout> | undefined;
     // At the deadline the rounds keep running, and their outcome no longer
@@ -303,7 +312,9 @@ async function wipe(discardPending: boolean): Promise<WipeResult> {
     await Promise.race([rounds, new Promise((r) => (timer = setTimeout(r, wipeDeadlineMs)))]);
     clearTimeout(timer);
     left = pending(current.node);
-    if (left > 0 && !discardPending) return { wiped: false, pending: left };
+    if (left > 0 && !discardPending) {
+      return { wiped: false, pending: left, ...(last ? { outcome: last } : {}) };
+    }
     open = null;
     await current.node.close();
     if (current.remove) await current.remove();

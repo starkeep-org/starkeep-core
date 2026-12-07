@@ -55,6 +55,8 @@ export interface ShellEnv {
   scope: string;
   /** Tell the open pages that the origin is retired. */
   notifyMoved?: () => Promise<void>;
+  /** The address check still running after an earlier navigation, if any. */
+  checking?: () => Promise<void>;
 }
 
 /** Where the app lives now, as the edge's address route answers. */
@@ -224,9 +226,18 @@ export function movingPage(env: ShellEnv, config: ShellConfig, to: AppAddress): 
 }
 
 /** The shell, or in the retired state the moving page when the edge answers. */
-async function navigation(env: ShellEnv, config: ShellConfig, request: Request): Promise<Response> {
-  const shell = () =>
-    lookup(env, config, absolute(env, "/")).then((hit) => hit ?? env.fetch(request));
+async function navigation(
+  env: ShellEnv,
+  config: ShellConfig,
+  request: Request,
+  shell: () => Promise<Response>,
+): Promise<Response> {
+  // A page that the first visit after a move loaded can leave for the sign-in
+  // page before the check that visit started has recorded the move.
+  await Promise.race([
+    env.checking?.().catch(() => undefined),
+    new Promise((resolve) => setTimeout(resolve, RETIRED_ASK_MS)),
+  ]);
   if (!(await retiredTo(env, config))) return shell();
   const at = await askAddress(env, RETIRED_ASK_MS);
   if (!at) return shell();
@@ -252,7 +263,12 @@ export function respond(
 ): Promise<Response> | null {
   const decision = decide(routes, request);
   if (decision === "pass") return null;
-  if (decision === "shell") return navigation(env, config, request);
+  if (decision === "sign-in") return navigation(env, config, request, () => env.fetch(request));
+  if (decision === "shell") {
+    const shell = () =>
+      lookup(env, config, absolute(env, "/")).then((hit) => hit ?? env.fetch(request));
+    return navigation(env, config, request, shell);
+  }
   const url = request.url.split(/[?#]/)[0]!;
   return lookup(env, config, url).then((hit) => hit ?? env.fetch(request));
 }
@@ -309,7 +325,11 @@ export function startShellWorker(self: ShellWorkerScope, config: ShellConfig): v
     const answer = respond(env, config, routes, fetchEvent.request);
     if (!answer) return;
     fetchEvent.respondWith(answer);
-    if (fetchEvent.request.mode === "navigate") fetchEvent.waitUntil(checkMoved(env, config));
+    if (fetchEvent.request.mode === "navigate") {
+      const check = checkMoved(env, config);
+      env.checking = () => check;
+      fetchEvent.waitUntil(check);
+    }
   });
   // A page that loaded while the check above ran never heard its message,
   // so each page asks once it listens (`registerShellWorker`).
