@@ -93,7 +93,7 @@ STA issues in the project's issue tracker, with IDs such as `STA-143`.
 
 ## Tooling
 
-- Check: `pnpm check:scenarios` runs `scripts/check-scenarios.mjs`, a copy of the `write-scenarios` checker, with `--questions`. The copy's second line names the amkoller/skills commit that the copy came from. A change to the standard replaces the copy.
+- Check: `pnpm check:scenarios` runs `scripts/check-scenarios.mjs`, a copy of the `write-scenarios` checker, with `--questions --feature-questions pipeline`, so a branch may cite an open question that still lives in `pipeline/<feature>/owner-questions.md`. `pnpm check:scenarios:strict` drops `--feature-questions`; CI runs it on main, and the merge gate runs it before a PR is marked ready. The copy's second line names the amkoller/skills commit that the copy came from. A change to the standard replaces the copy.
 - Marks: `pnpm scenario-marks <tier>` runs the tier with JSON reports and rewrites the result lines. `pnpm scenario-marks <tier> --reports <file>...` reads saved reports instead. The tool keeps every cited test's latest state in `test-states.json` and logs each run in `run-log.md`. A failing mark names the failing tests by their position among the scenario's `# Test:` lines.
 - The marks tool lists every `# Test:` line whose file ran but whose test reported no result. Such a line names a renamed or removed test; correct it in the same change.
 - After an inconclusive run, discard the tool's changes and log the run with `pnpm scenario-marks <tier> --inconclusive "<reason>"`.

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Copied from amkoller/skills commit 8232dfc, skills/write-scenarios/scripts/check-scenarios.mjs. Replace the copy whole; never edit it here.
+// Copied from amkoller/skills commit d8ddc67, skills/write-scenarios/scripts/check-scenarios.mjs. Replace the copy whole; never edit it here.
 // Checks a scenario folder against the write-scenarios standard.
-// Usage: node check-scenarios.mjs [folder] [--root <dir>] [--questions] [--defects] [--no-test-paths]
+// Usage: node check-scenarios.mjs [folder] [--root <dir>] [--questions] [--feature-questions <dir>] [--defects] [--no-test-paths]
 // Needs Node 18 or later and no packages. Exits 1 when it finds an error.
 
 import { readFileSync, readdirSync, existsSync, realpathSync } from 'node:fs';
@@ -141,6 +141,31 @@ export function readQuestions(folder, errors) {
   return questions;
 }
 
+// Reads the open and answered questions of every <dir>/<feature>/owner-questions.md, a feature
+// pipeline's question file: "## Needs an answer" and "## Proceeding on a recommendation" hold open
+// questions, and "## Answered" holds answered ones.
+export function readFeatureQuestions(dir) {
+  const questions = new Map(); // ID -> 'open' | 'answered'
+  if (!dir || !existsSync(dir)) return questions;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const full = join(dir, entry.name, 'owner-questions.md');
+    if (!existsSync(full)) continue;
+    let section = null;
+    for (const line of readFileSync(full, 'utf8').split('\n')) {
+      const h2 = line.match(/^##\s+(.*)$/);
+      if (h2) {
+        const title = h2[1].trim();
+        section = /^answered/i.test(title) ? 'answered' : /^(needs an answer|proceeding)/i.test(title) ? 'open' : null;
+        continue;
+      }
+      const h3 = line.match(/^###\s+([A-Z][A-Z0-9]*-?\d+)\.\s/);
+      if (h3 && section && !questions.has(h3[1])) questions.set(h3[1], section);
+    }
+  }
+  return questions;
+}
+
 export function readDefects(folder, errors) {
   const full = join(folder, 'defects.md');
   const path = rel(full);
@@ -198,8 +223,9 @@ function checkScenario(s, ctx) {
       if (options.questions) {
         for (const id of ids) {
           const state = questions ? questions.get(id) : undefined;
+          const where = options.featureQuestions ? "questions.md or a feature's owner-questions.md" : 'questions.md';
           if (!questions) err(intent.line, 'question-unresolved', `Question ${id} cannot resolve: the folder has no questions.md.`);
-          else if (state === undefined) err(intent.line, 'question-unresolved', `Question ${id} is not in questions.md.`);
+          else if (state === undefined) err(intent.line, 'question-unresolved', `Question ${id} is not in ${where}.`);
           else if (state === 'answered') err(intent.line, 'question-answered', `Question ${id} is answered; update the scenario to the answer.`);
         }
       }
@@ -388,7 +414,13 @@ export function checkFolder(folder, options = {}) {
   const opts = { root: process.cwd(), questions: false, defects: false, testPaths: true, ...options };
   const errors = [];
   const project = readProject(folder, errors);
-  const questions = readQuestions(folder, errors);
+  let questions = readQuestions(folder, errors);
+  if (opts.featureQuestions) {
+    // questions.md wins when an ID appears in both places.
+    const merged = readFeatureQuestions(opts.featureQuestions);
+    for (const [id, state] of questions ?? []) merged.set(id, state);
+    if (questions || merged.size > 0) questions = merged;
+  }
   const defects = readDefects(folder, errors);
   const ids = new Map();
   const files = listMarkdown(folder);
@@ -401,16 +433,17 @@ export function checkFolder(folder, options = {}) {
 
 function main(argv) {
   const args = argv.slice(2);
-  const options = { root: process.cwd(), questions: false, defects: false, testPaths: true };
+  const options = { root: process.cwd(), questions: false, featureQuestions: null, defects: false, testPaths: true };
   let folder = 'scenarios';
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === '--root') options.root = resolve(args[++i]);
     else if (a === '--questions') options.questions = true;
+    else if (a === '--feature-questions') options.featureQuestions = resolve(args[++i]);
     else if (a === '--defects') options.defects = true;
     else if (a === '--no-test-paths') options.testPaths = false;
     else if (a === '--help' || a === '-h') {
-      console.log('Usage: node check-scenarios.mjs [folder] [--root <dir>] [--questions] [--defects] [--no-test-paths]');
+      console.log('Usage: node check-scenarios.mjs [folder] [--root <dir>] [--questions] [--feature-questions <dir>] [--defects] [--no-test-paths]');
       return 0;
     } else folder = a;
   }

@@ -57,7 +57,15 @@ jobs:
             pnpm changeset status --verbose
           fi
       - run: pnpm format:check
-      - run: pnpm check:scenarios
+      # A pull request may cite an open question that still lives in its feature's
+      # pipeline/<feature>/owner-questions.md. On main, every question sits in questions.md.
+      - name: Scenarios
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            pnpm check:scenarios
+          else
+            pnpm check:scenarios:strict
+          fi
       - run: pnpm check:icons
       # The example app may carry a core package packed from an unreleased
       # branch, so its author can try a change before releasing it. Such a
