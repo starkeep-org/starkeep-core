@@ -295,3 +295,11 @@
 - Choice: correct the bound, no code. The switch's report check, `POST /api/costs/report`, runs up to three clients in a row (STS, the report definitions, and `HeadBucket` on an old bootstrap), each with the SDK's three attempts of 20 seconds, so a fully hung check holds the switch for two to three minutes before "Could not check the cost report." The check holds no lock, and Cost Explorer's 20-second bound per paid request is unchanged. The decision of 16:41 stays as written; this entry supersedes its "at most about a minute".
 - Cost to reverse: low; text only.
 - Tags: review, robustness
+
+### STA-148 · step 6 · 2026-12-07 17:45
+
+- Question: Where does the cost report change check that no other cloud data server update runs (review 3, problems 1 and 2)?
+- Alternatives: before the admin's sign-in, as review 2's fix did; a second check right before the run; in the same event-loop turn that starts the run.
+- Choice: where the run starts. Admin-web's `installStream` takes `refuseRunning`, and the CLI's `runCloud` takes `refuseRunning` and checks after `adminCredentialsOrSignIn`; with the platform lock held elsewhere, it refuses instead of following. An update that starts during the sign-in is then refused, not followed. The CLI keeps its early check, so a busy slot still refuses before the update note. The `codeDiffers` comparison now runs beside the report check and counts as a difference after 20 seconds, so the 17:19 bound holds.
+- Cost to reverse: low; one option in two functions and a timer in one route.
+- Tags: review, concurrency, cli, admin-web, robustness
