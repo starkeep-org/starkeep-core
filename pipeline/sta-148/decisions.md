@@ -175,3 +175,19 @@
 - Choice: no service at all in the source's answer (no delivered report, or no Cost Explorer group), because after Q9's answer the labelling step always leaves three rows. A month whose services all cost nothing still shows the three rows at $0.00, as CLOUD-RUN-007 states.
 - Cost to reverse: low; one condition in the reader.
 - Tags: cost, data
+
+### STA-148 · step 4 · 2026-12-07 14:55
+
+- Question: Which changesets does slice 1 add?
+- Alternatives: one changeset each for `@starkeep/cli`, `@starkeep/operator`, `@starkeep/admin-installer` and `@starkeep/aws-bootstrap`, as plan section "Modules touched" lists; none.
+- Choice: none. Every package slice 1 touches is private, so changesets ignores it and it never releases; commit 98df7236 dropped a changeset for the private installer for the same reason. `pnpm changeset status --since=origin/main` exits 0 on the branch. Operators get these changes from the core checkout.
+- Cost to reverse: low; add a file under `.changeset/` if a touched package becomes public.
+- Tags: release
+
+### STA-148 · step 4 · 2026-12-07 14:55
+
+- Question: How does admin-web's browser code know the shape of `/api/costs`'s answer?
+- Alternatives: import the `CostsAnswer` type from `@starkeep/operator/costs`; mirror the type in `apps/admin-web/src/lib/cost-projection.ts`.
+- Choice: mirror the type, because the test "the browser bundle reaches no server-only module" refuses even a type-only import from the operator package, and the file already mirrored `ServiceCost`.
+- Cost to reverse: low; one type.
+- Tags: admin-web

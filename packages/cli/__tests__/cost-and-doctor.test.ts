@@ -92,7 +92,7 @@ describe("cloud cost", () => {
     expect(bad.err).toContain("--month takes a month as YYYY-MM");
   });
 
-  it("says the report has not arrived yet when there is none, or no billing bucket", async () => {
+  it("says the report has not arrived yet", async () => {
     writeFileSync(join(dir, "config.json"), JSON.stringify({ stackPrefix: "sk" }));
     costs.answer = { kind: "not-arrived", source: "report" };
     expect((await run("cloud", "cost")).out).toContain(
