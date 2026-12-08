@@ -106,9 +106,12 @@ describe("runCloud with the app's lock held elsewhere", () => {
 
   it("refuses, naming the holder, when the slot runs something else or nothing yet", async () => {
     world.slot = { state: "idle", owner: null };
-    await expect(runCloud(io().io, RUN)).rejects.toThrow(
-      "Another operation holds app-probe (pid 4242: starkeep install probe --cloud). Try again once it ends.",
-    );
+    await expect(runCloud(io().io, RUN)).rejects.toMatchObject({
+      message:
+        "Another operation holds app-probe (pid 4242: starkeep install probe --cloud). Try again once it ends.",
+      exitCode: 1,
+      code: "BUSY",
+    });
     expect(world.followed).toBe(0);
   });
 });
@@ -144,6 +147,7 @@ describe("runCloud with the lock free", () => {
       message:
         "Another cloud operation is running (notes (every surface)). Wait for it to end, or follow it in admin-web.",
       exitCode: 1,
+      code: "BUSY",
     });
     expect(world.released).toBe(1);
   });
@@ -235,6 +239,7 @@ describe("a backup before an upgrade (STA-309, plan D5)", () => {
     await expect(backUpBeforeUpgrade(io().io, "0007-prefix-move")).rejects.toMatchObject({
       message: expect.stringContaining("Another cloud operation is running"),
       exitCode: 1,
+      code: "BUSY",
     });
   });
 
@@ -262,6 +267,7 @@ describe("a backup before an upgrade (STA-309, plan D5)", () => {
     await expect(backUpBeforeUpgrade(io().io, "0007-prefix-move")).rejects.toMatchObject({
       message: expect.stringContaining("Another cloud operation is running"),
       exitCode: 1,
+      code: "BUSY",
     });
   });
 

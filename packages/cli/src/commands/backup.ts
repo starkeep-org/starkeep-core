@@ -273,8 +273,12 @@ export const cloudBackupNowCommand: Command = {
  * on demand that started earlier, and the platform lock, which the update
  * already holds. The owner names this process, so the call never follows
  * a run that an earlier update left going either: that run's backup may
- * predate this update, and the call refuses until it ends. Throws a
- * CliError with BACKUP_FAILED or BACKUPS_NOT_SET_UP.
+ * predate this update, and the call refuses until it ends.
+ *
+ * Throws a CliError. Its code is BUSY when nothing started because another
+ * run holds the slot or the lock: the same call may succeed once that run
+ * ends. Any other code, such as BACKUP_FAILED or BACKUPS_NOT_SET_UP, means
+ * the backup failed or cannot run.
  */
 export async function backUpBeforeUpgrade(io: Io, upgradeId: string): Promise<BackUpResult> {
   return (await runCloud(io, {

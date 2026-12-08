@@ -94,6 +94,7 @@ interface BackUpResult {
 - The operation takes no platform lock: it changes no deployment, AWS orders concurrent backups, and STA-295's update calls it while it holds the platform lock.
 - Amended at review 1 (decision "a backup before an upgrade never follows", U2): the `before-upgrade` kind runs as its own operation, `back-up-before-upgrade`, in its own run slot, with the same input, result and errors. PR C calls `backUpBeforeUpgrade(io, upgradeId)` from `packages/cli/src/commands/backup.ts`, which runs it under the platform lock. `back-up-database` takes `on-demand` only.
 - STA-295's PR C calls it in `applyPlatform` after it sets the maintenance flag and waits one cache period, and before `install-cloud-data-server` with `allowBreaking` (STA-295 D11 step 4). On `BACKUP_FAILED`, PR C clears the flag, prints "Backup failed: <reason>. The upgrade did not start." and "The cloud is back in service.", and exits 1 (CLOUD-SETUP-251). The `upgradeId` is the breaking migration's ID.
+- Amended at review 3 (decision "a busy refusal carries the code BUSY"): `backUpBeforeUpgrade` refuses with the code `BUSY` while a run that an earlier update left going holds its slot (decision "a backup before an upgrade never adopts a leftover run"). Nothing started, and the same call may succeed once that run ends. Every other code means the backup failed or cannot run. PR C decides what the update does with the maintenance flag on `BUSY`.
 
 ### D6. Reading the backups (R14 to R16, R18)
 
