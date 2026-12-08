@@ -5,12 +5,12 @@
 - Ticket: STA-309
 - Size: normal
 - Order: 3
-- Step: 5 done, and review 1 settled (U1 to U7 addressed by the implementer: fe2f7219, 46725da3, 596dca1e, 31ac130d, a9a229a6; tier 3 not run)
-- Next: 6 Reviewer B (rebase onto main after #271 merges, which leaves about 28 bytes of template headroom; F62 to F68 still Provisional, F68 added at review 1; the restore document awaits one run on a throwaway cluster, with U6's two checks)
+- Step: 6 Reviewer B done (~/projects/starkeep/2026-12-08-sta-309-review-2.md; seven commits af5ee2fa..1b492c8f, two of which change logic: af5ee2fa, ca873884; tier 3 not run)
+- Next: 6 Reviewer C on Reviewer B's commits; then rebase onto main after #271 merges (real worst-case template headroom about 68 bytes after #271); tier 3 must run the new off/on step (review 2, V2); F62 to F68 still Provisional, F68's text corrected at review 2; the restore document awaits one run on a throwaway cluster, with U6's two checks
 - Blocked by: —
 - PR: #273 (draft)
 - IDs: CLOUD-SETUP-240…259, CLI-060…069, F62…69
-- Updated: 2026-12-08 (review 1 settled)
+- Updated: 2026-12-08 (review 2 done)
 
 ## Request
 
