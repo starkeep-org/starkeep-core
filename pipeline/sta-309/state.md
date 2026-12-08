@@ -6,7 +6,7 @@
 - Size: normal
 - Order: 3
 - Step: 6 Reviewer C done (~/projects/starkeep/2026-12-08-sta-309-review-3.md; four commits 2871c4c5..7c99736c, one of which changes logic: 42e078ec adds the error code BUSY to runCloud's busy refusals; tier 3 not run)
-- Next: 7 rebase onto main after #271 merges (real worst-case template headroom about 68 bytes after #271), then tier 3 standard and extended, which must run the off/on step (review 2, V2; cleanup added at review 3); PR C must decide the update's handling of BUSY (review 3, C1); F62 to F68 still Provisional, F68's text completed at review 3; the restore document awaits one run on a throwaway cluster, with U6's two checks
+- Next: 7 rebase onto main after #271 merges (real worst-case template headroom about 68 bytes after #271), then tier 3 standard and extended, which must run the off/on step (review 2, V2; cleanup added at review 3); PR C must decide the update's handling of BUSY (review 3, C1); owner answered F63 (option 2: prompt, Yes by default), F64, F65 and F67 (option 1) on 2026-12-08, so the next agent records them in requirements R13 and R26 and in the scenarios' intent lines (CLOUD-SETUP-252 changes to the prompt); F62 awaits a restore plan the owner asked for; F66 and F68 still Provisional; the restore document awaits one run on a throwaway cluster, with U6's two checks
 - Blocked by: —
 - PR: #273 (draft)
 - IDs: CLOUD-SETUP-240…259, CLI-060…069, F62…69
