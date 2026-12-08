@@ -295,3 +295,10 @@
 - Choice: The code `BUSY` on both refusals, with exit 1 as before. Both mean that nothing started and the same call may succeed once the other operation ends. The `--json` failure result of every cloud command gains the code where it had none; no consumer reads its absence.
 - Cost to reverse: low, two arguments in `runCloud` in `packages/cli/src/cloud.ts`.
 - Tags: cli, interface
+
+### STA-309 · step 6 · 2026-12-08 15:23 — no further review after Reviewer C
+
+- Question: Does Reviewer C's logic commit 42e078ec (both busy refusals of `runCloud` carry the code `BUSY`, exit 1 unchanged) need a fourth review?
+- Alternatives: a fresh reviewer on 42e078ec; close the chain.
+- Choice: Close the chain, because the change adds an error code to two existing refusals, changes no control flow or exit code, carries its own tests, and tier 3 runs the busy path's callers at step 7. Reviewer C's open items go to their homes: C1 (whether an update clears the maintenance flag on `BUSY`) to STA-295's PR C, recorded in that feature's state; C2 (the busy message names an admin-web view that slice A does not build) to slice B. Decided by the coordinator.
+- Cost to reverse: one short review.
