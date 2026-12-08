@@ -40,7 +40,7 @@ Scenario: [SHARED-188] In the cloud, an app lists the record types it can read, 
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "grants parity on records routes > GET /data/types short-circuits with no grants and counts by type otherwise"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
+  # Result: failing since 2026-12-08 (aws, 594b35dd): test 2 fails: TypeError: fetch failed
   # Coverage: partial. `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts` › "grants parity on records routes GET /data/types short-circuits with no grants and counts by type otherwise" (unit with a fake database, cloud) asserts that the grant enters the aggregate's predicate and that the handler passes the scripted counts through. The fake database decides which types come back, so no cloud test shows an unreadable type left out. `e2e-aws/src/journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3) asserts only that the app's own type is listed.
   Given a member's cloud library holds records of several types
   And an app holds read grants on some of those types
@@ -117,7 +117,7 @@ Scenario: [SHARED-007] An app registers a record for bytes it uploaded first, an
   # Test: e2e/tests/probe-platform.spec.ts › "every app-facing data route answers through the app's own proxy"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "record registration > 201s and persists when the blob exists"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
+  # Result: failing since 2026-12-08 (aws, 594b35dd): test 3 fails: TypeError: fetch failed
   # Note: Coverage before the migration: local: `apps/local-data-server/__tests__/integration/records.test.ts` › "create — key-ref shape registers a record for previously-uploaded bytes" (integration; a single-record read). Tier-2 local: `e2e/tests/probe-platform.spec.ts` › "every app-facing data route answers through the app's own proxy" (registers two records and counts and pages them in listings). Cloud: `e2e-aws/src/journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3; the same sweep).
   Given an app holds a readwrite grant on image/jpeg
   And the app has uploaded the bytes of a photo under their content hash
@@ -501,7 +501,7 @@ Scenario: [SHARED-032] An app pages through the whole library with the page toke
   # Test: apps/local-data-server/__tests__/integration/records.test.ts › "list > pages to exhaustion with page_token, visiting every record exactly once"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
   # Test: e2e/tests/probe-platform.spec.ts › "every app-facing data route answers through the app's own proxy"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
+  # Result: failing since 2026-12-08 (aws, 594b35dd): test 2 fails: TypeError: fetch failed
   # Note: Coverage before the migration: Cloud: `e2e-aws/src/journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3; two one-record pages return both records).
   Given a member's library holds more records than one page
   When an app lists records page by page, handing back each page's token, until the token is empty
@@ -522,7 +522,7 @@ Scenario Outline: [SHARED-033] An app filters the library by type, by a bounded 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "GET /data/records filters > pushes a parent predicate into the query rather than filtering after it"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "GET /data/records filters > compiles a null parent as IS NULL"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "the query grammar on /data/records > binds a grammar predicate beside the grant rather than instead of it"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
+  # Result: failing since 2026-12-08 (aws, 594b35dd): test 5 fails: TypeError: fetch failed
   # Coverage: partial. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3) covers the id-list row, and `example-app/e2e/example-app.spec.ts` › "Example files: a derived copy, the copies and originals filters, and file URLs" (end to end, cloud project) covers the parent row. The type and no-parent rows reach the cloud only through `routes-db.test.ts` › "GET /data/records filters pushes a parent predicate into the query rather than filtering after it", › "GET /data/records filters compiles a null parent as IS NULL", and › "the query grammar on /data/records binds a grammar predicate beside the grant rather than instead of it" (unit with a fake database), which assert statement text only.
   Given a member's library holds JPEG originals, a PNG original, and renditions of the first JPEG
   When an app lists records filtered by <filter>
@@ -597,7 +597,7 @@ Scenario: [SHARED-038] An app asks for records changed since an instant and gets
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/records.test.ts › "list > filters with updated_after"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
+  # Result: failing since 2026-12-08 (aws, 594b35dd): test 2 fails: TypeError: fetch failed
   # Coverage: partial. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3) asserts only that a recent deletion appears; no cloud test asserts the exclusion.
   Given a member's library holds a record last changed before noon and a record changed after noon
   When an app lists records changed after noon
@@ -624,7 +624,7 @@ Scenario: [SHARED-039] An app counts the records it can read, in total or by typ
   # Test: apps/local-data-server/__tests__/integration/records-grammar.test.ts › "what the grammar reaches that the parameter set never could > counts by type, which is the same question grouped"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "the query grammar on /data/records > answers a count over the readable library without paging through it"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
+  # Result: failing since 2026-12-08 (aws, 594b35dd): test 4 fails: TypeError: fetch failed
   # Coverage: partial. `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3; a count of two). The local test library holds only readable records, and the cloud unit test checks that the grant enters the count.
   Given a member's library holds 36 JPEG records and some records of a type the app cannot read
   When an app asks for a count of the library, and then for a count grouped by type
@@ -643,7 +643,7 @@ Scenario: [SHARED-040] An app asks for originals only by excluding records that 
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
   # Test: example-app/e2e/example-app.spec.ts › "Example files: a derived copy, the copies and originals filters, and file URLs"
   # Test: packages/storage-aurora-dsql/__tests__/query-builder.test.ts › "buildPostgresQuery (compile-only, no database) > excludeLabel > does not join, so a record with many labels cannot be duplicated"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
+  # Result: failing since 2026-12-08 (aws, 594b35dd): test 5 fails: TypeError: fetch failed
   # Coverage: partial. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3) and `example-app.spec.ts` › "Example files: a derived copy, the copies and originals filters, and file URLs" (cloud project) cover the exclusion. The last clause reaches the cloud only through `packages/storage-aurora-dsql/__tests__/query-builder.test.ts` › "buildPostgresQuery (compile-only, no database) excludeLabel does not join, so a record with many labels cannot be duplicated", which compiles a statement and runs none.
   Given a member's library holds photos and renditions that Photos labelled as renditions
   When an app lists records that do not carry Photos' rendition label
@@ -759,7 +759,7 @@ Scenario: [SHARED-046] An app orders, pages, and aggregates metadata rows by cap
   # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/metadata/:category > pages with a keyset token that walks every row once"
   # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/metadata/:category > filters and aggregates over the caller's rows only"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
+  # Result: failing since 2026-12-08 (aws, 594b35dd): test 4 fails: TypeError: fetch failed
   # Coverage: partial. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3) asserts only that a page and an aggregate answer.
   Given a member's library holds many photos with capture times
   When an app queries the image metadata ordered by capture time, page by page
@@ -825,7 +825,7 @@ Scenario: [SHARED-050] An app counts records per label value in one query
   # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/labels > counts per value in the engine rather than in the browser"
   # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/labels > narrows on value, which is an ordered key column of the index"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
+  # Result: failing since 2026-12-08 (aws, 594b35dd): test 3 fails: TypeError: fetch failed
   # Coverage: partial. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3; counts per value). The narrowing clause has no cloud test.
   Given a labelling app labelled photos with the values "x" and "y" under one key
   When an app asks for a count of that key's label rows grouped by value
@@ -958,7 +958,7 @@ Scenario: [SHARED-058] An app sets a key to exactly the values it gives
   # Test: apps/local-data-server/__tests__/integration/label-lifecycle.test.ts › "reinstalling with fewer keys leaves live rows on an undeclared key > clears the key when the set-valued write is given nothing"
   # Test: example-app/e2e/example-app.spec.ts › "Labels: add, retract one, set exactly, count and retract tags"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
+  # Result: failing since 2026-12-08 (aws, 594b35dd): test 5 fails: TypeError: fetch failed
   # Coverage: partial. Cloud: `example-app.spec.ts` › "Labels: add, retract one, set exactly, count and retract tags" (end to end, both projects) and `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3) cover the first clause. No cloud test clears a key with an empty list.
   Given a labelling app labelled a file with "tag" = "draft" and "tag" = "idea"
   When the app sets "tag" to exactly "idea" and "final"
@@ -1834,7 +1834,7 @@ Scenario: [SHARED-111] An app lists deleted records only when it asks, and each 
   # Test: apps/local-data-server/__tests__/integration/trash.test.ts › "the deleted feed > carries the deletion time, which is what a Trash shows"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
   # Test: example-app/e2e/example-app.spec.ts › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
+  # Result: failing since 2026-12-08 (aws, 594b35dd): test 3 fails: TypeError: fetch failed
   # Coverage: partial. `example-app.spec.ts` › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes" (end to end, both projects). The cloud tests assert that a deletion appears in the deleted feed, not the deletion time or the combined listing.
   Given a member deleted a photo and kept another
   When an app lists the library without asking for deleted records
@@ -1850,7 +1850,7 @@ Scenario: [SHARED-112] An app reads every record deleted since it last reconcile
   # Test: apps/local-data-server/__tests__/integration/trash.test.ts › "the deleted feed > composes with updated_after, which is the whole of an app's delete feed"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
   # Test: example-app/e2e/example-app.spec.ts › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
+  # Result: failing since 2026-12-08 (aws, 594b35dd): test 2 fails: TypeError: fetch failed
   # Coverage: partial. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3; finds a recent deletion). Both: `example-app.spec.ts` › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes".
   # Note: The cloud tests show only the inclusion. SHARED-038 covers the exclusion side of `updated_after`.
   Given an app last reconciled at noon
@@ -1882,7 +1882,7 @@ Scenario: [SHARED-114] An app reads the trash window, with the platform default 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › "GET /data/trash > answers the default when the operator set none"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
   # Test: example-app/e2e/example-app.spec.ts › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
+  # Result: failing since 2026-12-08 (aws, 594b35dd): test 4 fails: TypeError: fetch failed
   # Coverage: partial. Local: `apps/local-data-server/__tests__/integration/trash.test.ts` › "the retention window is reported with the platform default beside it" (integration) covers the default only. Cloud: cloud `stand-ins.test.ts` › "GET /data/trash answers the window the owner chose, to an ordinary app" and › "GET /data/trash answers the default when the operator set none" (unit, with the deployment's settings mocked); `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3) asserts only that the field is present. Both: `example-app.spec.ts` › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes" (the default of 30 days). No local test reads a window the cloud operator chose.
   # Note: A phone app reads the cloud's answer.
   Given the cloud operator set the trash window to 90 days
@@ -2529,7 +2529,7 @@ Scenario: [SHARED-148] A member stops a link, and the next visit is refused
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a public share > is refused an unknown token, a revoked share and an expired one"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
   # Test: example-app/e2e/example-app.spec.ts › "Public links: create one to a file, open it signed out, and revoke it"
-  # Result: passing since 2026-12-09 (example-app-e2e-cloud, af860946)
+  # Result: failing since 2026-12-08 (aws, 594b35dd): test 2 fails: TypeError: fetch failed
   # Note: Coverage before the migration: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3; the list drops the stopped link); `example-app.spec.ts` › "Public links: create one to a file, open it signed out, and revoke it" (end to end, cloud project).
   Given a member made a public link to an album
   When the member stops the link
@@ -3118,7 +3118,7 @@ Scenario: [SHARED-186] An app receives the same records and labels from the loca
   # Test: packages/storage-adapter/__tests__/mock-shared-query.test.ts › "MockDatabaseAdapter.queryShared > orders with the term's own null position and pages by keyset"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
   # Test: e2e/tests/probe-platform.spec.ts › "every app-facing data route answers through the app's own proxy"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
+  # Result: failing since 2026-12-08 (aws, 594b35dd): test 4 fails: TypeError: fetch failed
   # Coverage: partial. Unit: `label-conformance.test.ts` runs one label contract against the in-memory and the SQLite adapters (for example › "label contract — SqliteDatabaseAdapter pages a key whose values are a MIX of flags and strings"); Both: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" and `probe-platform.spec.ts` › "every app-facing data route answers through the app's own proxy" run one sweep on each surface. No test compares the two servers' answers to one query.
   Given a member's computer and the member's cloud hold the same records and labels
   When an app sends the same records query, label query, or reverse query to each

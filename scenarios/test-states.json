@@ -2070,10 +2070,11 @@
     "date": "2026-12-07"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy": {
-    "status": "passing",
+    "status": "failing",
     "tier": "aws",
-    "commit": "88dacd6c",
-    "date": "2026-12-07"
+    "commit": "594b35dd",
+    "date": "2026-12-08",
+    "message": "TypeError: fetch failed"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > installs Drive in the cloud (User-Data-Owner identity)": {
     "status": "passing",
