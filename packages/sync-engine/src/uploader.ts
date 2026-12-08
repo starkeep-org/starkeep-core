@@ -872,10 +872,11 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
    *
    * - This uploader sent it before that exchange began, so the cloud lost it
    *   or never stored it.
-   * - This node holds it and has not queued it. Discovery read the row while
-   *   the bytes were missing, or a local check failed, and the cursor moved
-   *   on. Without this, a file whose bytes turned up late would pin the
-   *   cloud's watermark forever.
+   * - This node holds it and has not queued it, or queued it as blocked.
+   *   Discovery read the row while the bytes were missing, or a local check
+   *   failed, and the cursor moved on. Without this, a file whose bytes
+   *   turned up late would pin the cloud's watermark forever, or until the
+   *   blocked recheck's pages reached it.
    *
    * One short scan per exchange, and one local check per author.
    */
@@ -902,7 +903,10 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
         }
         continue;
       }
-      if (store.get(key) || !(await localHas(key))) continue;
+      // A blocked entry goes now too: the blocked recheck reaches it only a
+      // page a minute, and this file holds the walk.
+      const queued = store.get(key);
+      if ((queued && queued.state !== "blocked-not-held") || !(await localHas(key))) continue;
       if (pin.recordId !== null && records !== null) {
         try {
           if ((await cloudExcludedRecords(records, [pin.recordId])).has(pin.recordId)) continue;
