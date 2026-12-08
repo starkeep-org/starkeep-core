@@ -353,6 +353,18 @@
     "commit": "4143f036",
     "date": "2026-12-07"
   },
+  "apps/admin-web/__tests__/cost-report-route.test.ts › POST /api/costs/report > says the code may differ when the cloud's code cannot be read, and still answers the check": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "4d30f05d",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/cost-report-route.test.ts › POST /api/costs/report > says the code may differ when the comparison does not answer within 20 seconds": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "4d30f05d",
+    "date": "2026-12-07"
+  },
   "apps/admin-web/__tests__/cost-report-route.test.ts › POST /api/costs/report > says whether the update also changes the code the cloud runs (F34, CLOUD-SETUP-210)": {
     "status": "passing",
     "tier": "unit",
@@ -5529,6 +5541,18 @@
     "status": "passing",
     "tier": "unit",
     "commit": "67471f5a",
+    "date": "2026-12-07"
+  },
+  "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > says it could not check the report when the check fails, runs no update and exits 1 (report off, CLOUD-SETUP-208)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "4d30f05d",
+    "date": "2026-12-07"
+  },
+  "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > says it could not check the report when the check fails, runs no update and exits 1 (report on, CLOUD-SETUP-208)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "4d30f05d",
     "date": "2026-12-07"
   },
   "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > says whether the report is on and changes nothing (CLOUD-SETUP-201)": {
