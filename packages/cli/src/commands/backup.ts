@@ -271,13 +271,16 @@ export const cloudBackupNowCommand: Command = {
  * backup (plan D5), for STA-295's platform update after it sets the
  * maintenance flag. The run has its own slot, so it never follows a backup
  * on demand that started earlier, and the platform lock, which the update
- * already holds. Throws a CliError with BACKUP_FAILED or BACKUPS_NOT_SET_UP.
+ * already holds. The owner names this process, so the call never follows
+ * a run that an earlier update left going either: that run's backup may
+ * predate this update, and the call refuses until it ends. Throws a
+ * CliError with BACKUP_FAILED or BACKUPS_NOT_SET_UP.
  */
 export async function backUpBeforeUpgrade(io: Io, upgradeId: string): Promise<BackUpResult> {
   return (await runCloud(io, {
     name: "back-up-before-upgrade",
     input: { kind: "before-upgrade", upgradeId },
-    owner: PLATFORM_RUN_OWNERS.backUpBeforeUpgrade,
+    owner: `${PLATFORM_RUN_OWNERS.backUpBeforeUpgrade} ${upgradeId}, pid ${process.pid}`,
     lock: "platform",
     command: "starkeep update --platform",
   })) as BackUpResult;

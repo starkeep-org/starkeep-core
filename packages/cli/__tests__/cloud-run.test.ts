@@ -19,7 +19,7 @@ const world = vi.hoisted(() => ({
   lockFree: false,
   released: 0,
   /** What a started run does: return its outcome, or throw. */
-  run: null as null | (() => unknown),
+  run: null as null | ((options: { owner: string }) => unknown),
 }));
 
 vi.mock("@starkeep/operator/locks", () => ({
@@ -50,15 +50,16 @@ vi.mock("@starkeep/operator/operation-runs", async (original) => ({
     onEvent({ type: "progress", message: "Deploying probe…" });
     return { result: { type: "result", ok: true, data: { url: "https://x/apps/probe" } }, code: 0 };
   },
-  runOperationInSlot: async () => {
+  runOperationInSlot: async (options: { owner: string }) => {
     world.started++;
     if (!world.run) throw new Error("must not start a second run");
-    return world.run();
+    return world.run(options);
   },
 }));
 
 const { runCloud } = await import("../src/cloud");
-const { SlotBusyError } = await import("@starkeep/operator/operation-runs");
+const { SlotBusyError, PLATFORM_RUN_OWNERS } = await import("@starkeep/operator/operation-runs");
+const { backUpBeforeUpgrade } = await import("../src/commands/backup");
 const { createIo } = await import("../src/io");
 
 function io() {
@@ -210,5 +211,38 @@ describe("runCloud for a run that must not follow another", () => {
     await expect(runCloud(io().io, CHANGE)).resolves.toEqual({ costReport: "on" });
     expect(world.started).toBe(1);
     expect(world.released).toBe(1);
+  });
+});
+
+describe("a backup before an upgrade (STA-309, plan D5)", () => {
+  // A run that an earlier update left going: its process died, and the
+  // detached backup still runs. Its backup predates this update.
+  const leftover = { state: "running", owner: PLATFORM_RUN_OWNERS.backUpBeforeUpgrade };
+  const leftoverResult = {
+    result: { type: "result", ok: true, data: { backupId: "arn:leftover" } },
+    logPath: "/logs/backup-before-upgrade.log",
+    followed: true,
+  };
+
+  it("never returns the backup of a run that an earlier update left going", async () => {
+    world.lockFree = true;
+    world.slot = leftover;
+    // As runOperationInSlot does: follow the same owner, refuse any other.
+    world.run = ({ owner }) => {
+      if (owner === leftover.owner) return leftoverResult;
+      throw new SlotBusyError("backup-before-upgrade", leftover.owner);
+    };
+    await expect(backUpBeforeUpgrade(io().io, "0007-prefix-move")).rejects.toMatchObject({
+      message: expect.stringContaining("Another cloud operation is running"),
+      exitCode: 1,
+    });
+  });
+
+  it("never follows a backup before an upgrade that another process runs under the platform lock", async () => {
+    world.slot = leftover;
+    await expect(backUpBeforeUpgrade(io().io, "0007-prefix-move")).rejects.toThrow(
+      "Another operation holds platform",
+    );
+    expect(world.followed).toBe(0);
   });
 });

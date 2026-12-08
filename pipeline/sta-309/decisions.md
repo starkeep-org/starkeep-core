@@ -279,3 +279,11 @@
 - Choice: No IAM condition closes it without a design change, so the reach stays, recorded in the plan's reachability pass and in `docs/data-roles-and-permissions.md`, section "The database's backups". Owner question F68 (Provisional) offers the two moves, with option 1, keep the reach, as the recommendation. Nothing was probed on AWS under this step's locks.
 - Cost to reverse: by F68's options 2 or 3, a bootstrap or install change.
 - Tags: iam, security
+
+### STA-309 · step 6 · 2026-12-08 14:45 — a backup before an upgrade never adopts a leftover run
+
+- Question: What does `backUpBeforeUpgrade` do when its slot still runs a backup before an upgrade that an earlier update started, after that update's process died?
+- Alternatives: follow the run and return its backup, as built at review 1, because every call carried the same owner; wait for the run to end, then start a backup of its own; refuse with the slot's busy message until the run ends.
+- Choice: Refuse, by an owner that names the upgrade and the calling process. The leftover backup may predate this update's maintenance flag, or belong to another upgrade, so following it breaks R12. The refusal stops the update before any change to stored data, and its message says to wait for the run to end. Waiting first would need a second follow path in `backUpBeforeUpgrade` for a rare crash case. A backup on demand still never meets this slot (U2).
+- Cost to reverse: low, one owner string in `backUpBeforeUpgrade`.
+- Tags: cli, concurrency, interface
