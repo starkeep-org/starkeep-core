@@ -475,6 +475,23 @@ describe.each(stores)("uploader (%s store)", (_name, makeStore) => {
     expect(w.uploader.stats().blocked.count).toBe(0);
   });
 
+  it("forgets a blocked file once its item is deleted", async () => {
+    const w = await setup(makeStore);
+    const file = await w.seed(2 * MB, { held: false });
+    await w.uploader.drain();
+    expect(w.uploader.stats().blocked.count).toBe(1);
+
+    // Another device deletes the item, so this node's row is gone and the
+    // cloud's walk over this node's files never passes the file.
+    const record = (await w.db.get(file.id))!;
+    const at = { wallTime: 10, counter: 0, nodeId: "Q" };
+    await w.db.put({ ...record, updatedAt: at, deletedAt: at });
+    w.uploader.nudge();
+    await w.uploader.drain();
+    expect(w.store.get(file.key)).toBeNull();
+    expect(w.uploader.stats().blocked.count).toBe(0);
+  });
+
   it("keeps a blocked file whose row moved up when the cloud's walk passes the old version", async () => {
     const w = await setup(makeStore);
     const edited = await w.seed(2 * MB, { held: false, at: 1 });
