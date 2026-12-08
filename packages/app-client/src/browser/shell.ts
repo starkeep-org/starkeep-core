@@ -45,9 +45,14 @@ export async function registerShellWorker(
       if (existing && new URL(existing.scope).pathname === scope) await existing.unregister();
       return null;
     }
+    // The page hears the move twice when its own question and the worker's
+    // message cross, and a second reload would cancel the first.
+    let reloading = false;
     container.addEventListener("message", (event: MessageEvent) => {
       const message = event.data as { type?: unknown } | null;
-      if (message?.type === "starkeep-moved") location.reload();
+      if (message?.type !== "starkeep-moved" || reloading) return;
+      reloading = true;
+      location.reload();
     });
     // A page that loaded while the worker learned of the move missed its message.
     container.controller?.postMessage({ type: "starkeep-moved?" });

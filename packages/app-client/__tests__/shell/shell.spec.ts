@@ -56,6 +56,7 @@ const test = base.extend<{ context: BrowserContext; page: Page }, { env: Env }>(
     env.server.setAssets(env.builds.a.dir);
     env.server.setDown(false);
     env.server.setAddress(null);
+    env.server.setDelay(null);
     env.server.authStarts.length = 0;
     await standIn(env, "refuse-exchanges", { refuse: false });
     await standIn(env, "fail-exchanges", { count: 0 });
@@ -312,6 +313,33 @@ test("lands a browser with no waiting changes on the new address, and keeps noth
   // The worker learns of the move during this visit and reloads the page.
   await page.goto(`${env.server.url}notes/7?tab=2`, { waitUntil: "commit" });
   await page.waitForURL(`${env.server.urlB}notes/7?tab=2`, { timeout: 5_000 });
+  await opened(page);
+  expect(await heldOnA(context, env)).toEqual({ workers: 0, caches: [] });
+});
+
+test("lands on the page the member opened, not the page the member left, when the worker learns of the move during that navigation (APP-LIFE-316, STA-294)", async ({
+  page,
+  context,
+  env,
+}) => {
+  await page.goto(env.server.url);
+  await opened(page);
+  await synced(page);
+  await controlled(page);
+
+  // A slow network: the edge answers the address route before the page the
+  // member opens arrives, so the page the member leaves still shows when the
+  // worker learns of the move. Without the cached shell, the worker fetches
+  // the opened page from the network.
+  await page.evaluate(async (root) => {
+    for (const name of await caches.keys()) {
+      if (name.startsWith("starkeep-shell:dice:")) await (await caches.open(name)).delete(root);
+    }
+  }, env.server.url);
+  env.server.setDelay(new URL(`${env.server.url}notes/`).pathname, 1_500);
+  moveTo(env);
+  await page.goto(`${env.server.url}notes/7?tab=2`, { waitUntil: "commit" });
+  await page.waitForURL(`${env.server.urlB}notes/7?tab=2`, { timeout: 10_000 });
   await opened(page);
   expect(await heldOnA(context, env)).toEqual({ workers: 0, caches: [] });
 });

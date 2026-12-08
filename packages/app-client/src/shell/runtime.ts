@@ -53,8 +53,12 @@ export interface ShellEnv {
   caches: CacheStorage;
   fetch: (request: Request) => Promise<Response>;
   scope: string;
-  /** Tell the open pages that the origin is retired. */
-  notifyMoved?: () => Promise<void>;
+  /**
+   * Tell the open pages that the origin is retired, once the page that
+   * `navigating` names, the navigation's new page, has replaced the page its
+   * tab showed.
+   */
+  notifyMoved?: (navigating?: string) => Promise<void>;
   /** The address check still running after an earlier navigation, if any. */
   checking?: () => Promise<void>;
 }
@@ -69,6 +73,9 @@ export interface AppAddress {
 
 /** How long a navigation in the retired state waits for the address route. */
 export const RETIRED_ASK_MS = 2_000;
+
+/** How long the move's message waits for the navigation's new page. */
+export const NEW_PAGE_WAIT_MS = 10_000;
 
 export const CACHE_PREFIX = "starkeep-shell:";
 
@@ -177,14 +184,19 @@ async function retire(env: ShellEnv, config: ShellConfig, to: AppAddress | null)
 
 /**
  * After a navigation the worker answered: ask where the app lives, and retire
- * this origin when the answer names another one.
+ * this origin when the answer names another one. `navigating` is the
+ * navigation's new page (`resultingClientId`).
  */
-export async function checkMoved(env: ShellEnv, config: ShellConfig): Promise<void> {
+export async function checkMoved(
+  env: ShellEnv,
+  config: ShellConfig,
+  navigating?: string,
+): Promise<void> {
   if (await retiredTo(env, config)) return;
   const at = await askAddress(env, 10_000);
   if (!at || at.address === new URL(env.scope).origin) return;
   await retire(env, config, at);
-  await env.notifyMoved?.();
+  await env.notifyMoved?.(navigating);
 }
 
 /**
@@ -290,6 +302,8 @@ interface MessageEventLike extends ExtendableEventLike {
 }
 interface FetchEventLike extends ExtendableEventLike {
   request: Request;
+  /** The page a navigation creates; empty or missing in an engine without it. */
+  resultingClientId?: string;
   respondWith(response: Promise<Response>): void;
 }
 export interface ShellWorkerScope {
@@ -298,10 +312,31 @@ export interface ShellWorkerScope {
   registration: { scope: string };
   clients: {
     claim(): Promise<void>;
-    matchAll(options: { type: "window" }): Promise<{ postMessage(message: unknown): void }[]>;
+    matchAll(options: {
+      type: "window";
+    }): Promise<{ id: string; postMessage(message: unknown): void }[]>;
   };
   skipWaiting(): Promise<void>;
   addEventListener(type: string, listener: (event: Event) => void): void;
+}
+
+/**
+ * The open pages, once the page `id` names is among them, which means its tab
+ * no longer shows the page before it; or the open pages when the wait ends, as
+ * after a navigation the member stopped. `matchAll` lists a page only once it
+ * runs, in all three engines, while WebKit's `clients.get` answers a page that
+ * is still loading.
+ */
+async function newPage(
+  self: ShellWorkerScope,
+  id: string,
+): Promise<{ postMessage(message: unknown): void }[]> {
+  const until = Date.now() + NEW_PAGE_WAIT_MS;
+  for (;;) {
+    const pages = await self.clients.matchAll({ type: "window" });
+    if (pages.some((page) => page.id === id) || Date.now() >= until) return pages;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
 }
 
 /** Bind the runtime to the worker's events. */
@@ -310,10 +345,15 @@ export function startShellWorker(self: ShellWorkerScope, config: ShellConfig): v
     caches: self.caches,
     fetch: (request) => self.fetch(request),
     scope: self.registration.scope,
-    notifyMoved: async () => {
-      for (const client of await self.clients.matchAll({ type: "window" })) {
-        client.postMessage({ type: "starkeep-moved" });
-      }
+    notifyMoved: async (navigating) => {
+      // The tab whose navigation found the move shows the page it leaves
+      // until the new page arrives. That page must not hear the message: its
+      // reload would replace the navigation, and the member would land on the
+      // page they left (STA-294). The new page asks itself once it listens.
+      const pages = navigating
+        ? await newPage(self, navigating)
+        : await self.clients.matchAll({ type: "window" });
+      for (const client of pages) client.postMessage({ type: "starkeep-moved" });
     },
   };
   const routes = shellRoutes(env, config);
@@ -333,7 +373,7 @@ export function startShellWorker(self: ShellWorkerScope, config: ShellConfig): v
     if (!answer) return;
     fetchEvent.respondWith(answer);
     if (fetchEvent.request.mode === "navigate") {
-      const check = checkMoved(env, config);
+      const check = checkMoved(env, config, fetchEvent.resultingClientId || undefined);
       env.checking = () => check;
       fetchEvent.waitUntil(check);
     }

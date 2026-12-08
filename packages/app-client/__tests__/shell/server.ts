@@ -72,6 +72,11 @@ export interface FixtureServer {
   /** Serve another build from now on. */
   setAssets(dir: string): void;
   setDown(down: boolean): void;
+  /**
+   * Answer every path under `prefix` `ms` late from now on, as a slow network
+   * does; null answers at once.
+   */
+  setDelay(prefix: string | null, ms?: number): void;
   close(): Promise<void>;
 }
 
@@ -98,6 +103,7 @@ export async function startFixtureServer(opts: {
   let responder = responderFor(opts.assetsDir);
   let down = false;
   let address: AddressAnswer | null = null;
+  let delay: { prefix: string; ms: number } | null = null;
   const authStarts: URLSearchParams[] = [];
 
   function proxy(req: IncomingMessage, res: ServerResponse): void {
@@ -124,6 +130,14 @@ export async function startFixtureServer(opts: {
       return;
     }
     const pathname = new URL(req.url ?? "/", "http://fixture").pathname;
+    if (delay && pathname.startsWith(delay.prefix)) {
+      const late = delay;
+      setTimeout(() => (down ? req.socket.destroy() : serve(req, res, pathname)), late.ms);
+      return;
+    }
+    serve(req, res, pathname);
+  };
+  const serve = (req: IncomingMessage, res: ServerResponse, pathname: string) => {
     if (pathname === `${BASE_PATH}/_starkeep/address`) {
       res.writeHead(address ? 200 : 404, {
         "content-type": "application/json",
@@ -181,6 +195,7 @@ export async function startFixtureServer(opts: {
     setAddress: (answer) => (address = answer),
     setAssets: (dir) => (responder = responderFor(dir)),
     setDown: (value) => (down = value),
+    setDelay: (prefix, ms = 0) => (delay = prefix === null ? null : { prefix, ms }),
     close: async () => {
       v6.closeAllConnections();
       await new Promise<void>((resolve) => v6.close(() => resolve()));

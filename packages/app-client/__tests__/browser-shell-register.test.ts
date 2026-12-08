@@ -59,6 +59,17 @@ describe("registerShellWorker", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it("reloads once when the worker's answer to the page and its message to every page both arrive (STA-294)", async () => {
+    const { serviceWorker } = stubBrowser({ storage: true });
+    const reload = vi.fn();
+    vi.stubGlobal("location", { reload });
+    await registerShellWorker({ basePath: "/apps/notes" });
+    const listener = serviceWorker.addEventListener.mock.calls[0]![1] as (e: unknown) => void;
+    listener({ data: { type: "starkeep-moved" } });
+    listener({ data: { type: "starkeep-moved" } });
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it("registers at the origin's root for an app on its own address", async () => {
     const { serviceWorker } = stubBrowser({ storage: true });
     await registerShellWorker({ basePath: "" });
