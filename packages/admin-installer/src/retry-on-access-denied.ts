@@ -128,6 +128,16 @@ export function isRetryableDsqlConflict(err: unknown): boolean {
  */
 const exhausted = new WeakSet<object>();
 
+/**
+ * The error's name and code for a log line, such as `InvalidAccessKeyId` or
+ * `error/28000`, so a run's log shows which refusal each attempt met.
+ */
+function errorCode(err: unknown): string {
+  const e = err as { name?: string; code?: string };
+  const parts = [e?.name, e?.code].filter((p): p is string => !!p && p !== "Error");
+  return parts.length > 0 ? parts.join("/") : "?";
+}
+
 function isExhausted(err: unknown): boolean {
   return typeof err === "object" && err !== null && exhausted.has(err);
 }
@@ -172,12 +182,14 @@ async function retryWhile<T>(
         throw err;
       }
       if (attempt === maxAttempts) {
-        console.log(`[diag] ${label}: gave up after ${attempt} attempts / ${elapsed}s`);
+        console.log(
+          `[diag] ${label}: gave up after ${attempt} attempts / ${elapsed}s (${errorCode(err)})`,
+        );
         if (typeof err === "object" && err !== null) exhausted.add(err);
         throw err;
       }
       console.log(
-        `[diag] ${label}: attempt ${attempt} ${kind(err)} at ${elapsed}s, retrying in ${(delay / 1000).toFixed(1)}s`,
+        `[diag] ${label}: attempt ${attempt} ${kind(err)} (${errorCode(err)}) at ${elapsed}s, retrying in ${(delay / 1000).toFixed(1)}s`,
       );
       await new Promise((r) => setTimeout(r, delay));
       delay = Math.min(delay * 2, maxDelayMs);
@@ -236,7 +248,12 @@ export function retryingSession<S>(
         try {
           return await use(session);
         } catch (err) {
-          if (isAccessDeniedError(err) && current === opening) current = undefined;
+          if (isAccessDeniedError(err) && current === opening) {
+            current = undefined;
+            console.log(
+              `[diag] ${label}: dropped the refused session; the next attempt assumes a new one`,
+            );
+          }
           throw err;
         }
       },
