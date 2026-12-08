@@ -2111,6 +2111,12 @@
     "commit": "88dacd6c",
     "date": "2026-12-07"
   },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > starts a cold install without a cost report or billing bucket, and keeps a warm stack's switch (CLOUD-SETUP-200, CLOUD-SETUP-201)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "1a10a057",
+    "date": "2026-12-07"
+  },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > turning the sandbox back on reaches a visitor who holds the unsandboxed page": {
     "status": "passing",
     "tier": "aws",
