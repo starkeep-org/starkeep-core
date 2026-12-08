@@ -117,9 +117,9 @@ A permissions boundary is the _ceiling_ on what an identity can do, regardless o
 
 #### The database's backups
 
-The admin's sign-in holds `${stackPrefix}-admin-backups`, a managed policy separate from the admin-app role's inline policy. The policy lets the sign-in create and read the deployment's vault and start a backup into it, passing only the backup role; create a plan only with the deployment's `StackPrefix` tag, and read, change and select resources for a plan only when it carries that tag; read and tag recovery points; list plans and jobs; and use the vault's AWS-managed key only through AWS Backup. No statement grants a restore, a delete of a backup or a vault, a copy, a vault access policy or a lifecycle change, so the sign-in cannot destroy a backup or move one out of the account. A restore uses the AWS account's own credentials (`docs/restoring-a-backup.md`).
+The admin's sign-in holds `${stackPrefix}-admin-backups`, a managed policy separate from the admin-app role's inline policy. The policy lets the sign-in create and read the deployment's vault and start a backup into it, passing only the backup role; create a plan only with the deployment's `StackPrefix` tag, and read, change and select resources for a plan only when it carries that tag; read recovery points and their tags; list plans and jobs; and use the vault's AWS-managed key only through AWS Backup. No statement grants a restore, a delete of a backup or a vault, a copy, a vault access policy or a lifecycle change, so the sign-in cannot destroy a backup or move one out of the account. A restore uses the AWS account's own credentials (`docs/restoring-a-backup.md`).
 
-- **Any identity that holds the sign-in can start backups.** Each backup costs storage until it expires, and the plan caps the time kept at 3650 days.
+- **Any identity that holds the sign-in can start backups.** Each backup costs storage until it expires. Starkeep's commands keep a backup at most 3,650 days, but AWS accepts up to 36,500 days from the sign-in's own calls.
 - **The sign-in can shorten the time kept for new backups.** Backups already taken keep their expiry, and the sign-in cannot change it.
 
 ---
