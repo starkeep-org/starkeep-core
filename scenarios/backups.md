@@ -1,0 +1,364 @@
+# Backups
+
+This file specifies how a cloud operator keeps backups of the cloud database: the schedule, backups on demand, the list of kept backups, the warnings about a failed or missing backup, and the way back to data from a backup. The cloud operator works with the `starkeep cloud backup` commands, admin-web's Backups section and the AWS console. Each command and each action in the Backups section needs only the sign-in with cloud operator rights. The backups cover the cloud database only, never the file bucket or a computer's data.
+
+Related files:
+
+- [cloud-setup.md](cloud-setup.md): the default schedule that an install and a platform update set up, the backup before an upgrade that changes stored data, what each uninstall and teardown does with the backups, and what the sign-in's AWS credentials may do with backups.
+- [command-line.md](command-line.md): the backups line of `starkeep doctor`, and the conventions every command shares, such as `--json` and the exit codes.
+- [cloud-runtime.md](cloud-runtime.md): the Costs section, which lists AWS Backup's charges under the product code "AWSBackup".
+
+## Seeing the backups from the terminal
+
+`starkeep cloud backup` reads the backups and changes nothing. Times show in the terminal's local time zone, with the zone named.
+
+```gherkin
+@cloud
+Scenario: [BACKUP-001] A cloud operator sees the backup schedule, the last backup, and the kept backups in the terminal
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud backs up daily and keeps each backup for 30 days
+  And the cloud holds 30 backups, and the newest succeeded
+  When the cloud operator runs "starkeep cloud backup"
+  Then the output says "Backups: daily, kept 30 days."
+  And the output names the last backup's time and says it succeeded
+  And the output says "Kept: 30 backups" with the oldest and the newest backup's time
+  And the command changes nothing and exits with status 0
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-002] A cloud operator whose last scheduled backup failed sees the reason and the command that backs up now
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud's last scheduled backup failed
+  When the cloud operator runs "starkeep cloud backup"
+  Then the output says "Last backup: <time>, failed: <reason>."
+  And the output says "Run `starkeep cloud backup now` to back up now."
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-003] A cloud operator whose backups have not succeeded for twice the interval is warned
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud backs up daily
+  And the newest successful backup is more than two days old
+  When the cloud operator runs "starkeep cloud backup"
+  Then the output says "No backup has succeeded since <time>."
+  When the cloud operator turned backups off instead
+  Then the output gives no such warning
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-004] A cloud operator whose cloud has no backups set up yet is told the command that sets them up
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud runs a commit from before database backups existed, or its update left out the part that sets backups up
+  When the cloud operator runs "starkeep cloud backup"
+  Then the output says "Backups: not set up. Run `<command>` to set them up." with the update command that sets them up
+  And the command exits with status 0
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-018] A cloud operator lists every kept backup with its kind and expiry, and finds the restore steps
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud holds scheduled backups, a backup on demand, and a backup taken before an upgrade
+  When the cloud operator runs "starkeep cloud backup list"
+  Then the output lists every kept backup, newest first, with its time, its kind, its expiry, and its ID
+  And the kinds read "scheduled", "on demand", and "before upgrade <upgrade>"
+  And the output ends with the path of the document that gives the restore steps
+```
+
+## Backing up on demand
+
+```gherkin
+@cloud
+Scenario: [BACKUP-005] A cloud operator backs up the cloud database on demand and waits for it to finish
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud keeps each backup for 30 days
+  When the cloud operator runs "starkeep cloud backup now"
+  Then the output says "Backing up the cloud database." and shows the backup's progress
+  And the output says "Backup taken at <time>, kept until <date>." once the backup finishes, 30 days after it was taken
+  And "starkeep cloud backup list" shows the backup with the kind "on demand"
+  And the command exits with status 0
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-006] A cloud operator whose backup on demand fails sees the reason and a failing exit status
+  # Intent: confirmed
+  # Result: no test yet
+  Given AWS refuses or fails the backup
+  When the cloud operator runs "starkeep cloud backup now"
+  Then the output says "Backup failed: <reason>."
+  And the command exits with status 1
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-007] A cloud operator who backs up while another backup runs gets a backup of their own after the running one
+  # Intent: confirmed
+  # Result: no test yet
+  Given a scheduled backup is running
+  When the cloud operator runs "starkeep cloud backup now"
+  Then the output says "Waiting for the running backup to finish."
+  And the command then takes its own backup and says "Backup taken at <time>, kept until <date>."
+  And "starkeep cloud backup list" shows both backups
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-008] A cloud operator whose terminal closes during a backup finds the backup still running, then finished
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud operator ran "starkeep cloud backup now"
+  When the terminal closes before the backup finishes
+  And the cloud operator runs "starkeep cloud backup" in a new terminal
+  Then the output says "Running: backup started at <time>."
+  And once the backup finishes, "starkeep cloud backup list" shows it with the kind "on demand"
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-014] A cloud operator backs up on demand while scheduled backups are off
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud operator turned backups off after keeping them for 14 days
+  When the cloud operator runs "starkeep cloud backup now"
+  Then the output says "Backup taken at <time>, kept until <date>." with a date 14 days after the backup
+  And "starkeep cloud backup" still shows "Backups: off."
+```
+
+## Changing the schedule from the terminal
+
+```gherkin
+@cloud
+Scenario: [BACKUP-009] A cloud operator changes how often the cloud backs up and how long each backup stays
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The frequencies are hourly, twice-daily, daily, weekly, and monthly. Either flag alone changes only its own setting.
+  Given the cloud backs up daily and keeps each backup for 30 days
+  When the cloud operator runs "starkeep cloud backup set --frequency weekly --keep 90"
+  Then the output says "Backups: weekly, kept 90 days."
+  And from then on, the cloud backs up once a week and keeps each new backup for 90 days
+  When the cloud operator runs "starkeep cloud backup set --keep 60"
+  Then the output says "Backups: weekly, kept 60 days."
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-010] A cloud operator who turns backups off or keeps them for less time finds the backups already taken kept until their own expiry
+  # Intent: unclear F65
+  # Result: no test yet
+  Given the deployment holds 30 daily backups, each kept for 30 days
+  When the cloud operator runs "starkeep cloud backup set --keep 7"
+  Then the output says "Backups already taken keep their expiry."
+  And "starkeep cloud backup list" still shows the 30 backups, each with the expiry it had
+  When the cloud operator runs "starkeep cloud backup off"
+  Then the output says "Backups: off. 30 kept backups expire as scheduled."
+  And the backups stay until each one's expiry
+```
+
+```gherkin
+@cloud
+Scenario Outline: [BACKUP-011] A cloud operator who gives a schedule the cloud cannot keep is told the limit, and nothing changes
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud backs up daily and keeps each backup for 30 days
+  When the cloud operator runs "starkeep cloud backup set <flags>"
+  Then the output says "<message>"
+  And the command exits with status 2
+  And "starkeep cloud backup" still shows "Backups: daily, kept 30 days."
+
+  Examples:
+    | flags                           | message                                                                  |
+    | --frequency fortnightly         | Frequency must be hourly, twice-daily, daily, weekly, or monthly.        |
+    | --keep 0                        | Keep must be 1 to 3650 days.                                             |
+    | --keep 4000                     | Keep must be 1 to 3650 days.                                             |
+    | --frequency weekly --keep 3     | Keep backups at least 7 days for weekly backups.                         |
+    | --frequency monthly --keep 30   | Keep backups at least 31 days for monthly backups.                       |
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-012] A cloud operator who turns backups off gets no more scheduled backups
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Typing the command is the confirmation, so the command asks nothing. Admin-web asks first (BACKUP-024).
+  Given the cloud backs up daily
+  When the cloud operator runs "starkeep cloud backup off"
+  Then the output starts with "Backups: off."
+  And the cloud takes no scheduled backup from then on
+  And "starkeep cloud backup" shows "Backups: off."
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-013] A cloud operator who turns backups on again gets the schedule saved before they were turned off
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud backed up weekly with each backup kept for 90 days, and the cloud operator turned backups off
+  When the cloud operator runs "starkeep cloud backup on"
+  Then the output says "Backups: weekly, kept 90 days."
+  And the cloud takes scheduled backups again
+```
+
+## Getting data back from a backup
+
+A restore always creates a new database. The cloud keeps running on its own database.
+
+```gherkin
+@cloud
+Scenario: [BACKUP-017] A cloud operator restores a backup into a new database and reads its rows, while the cloud keeps running
+  # Intent: unclear F62
+  # Result: no test yet
+  Given the cloud operator holds the AWS account's credentials
+  And a member deleted records that a backup from yesterday holds
+  When the cloud operator follows the restore steps that "starkeep cloud backup list" names, for yesterday's backup
+  Then the cloud operator finds a new database that holds the deleted records as they were at the backup
+  And the cloud keeps serving members from its own database, with no change
+```
+
+## Backups in admin-web
+
+Admin-web's Backups section shows the facts of `starkeep cloud backup` and offers its actions, in the same words where both show text.
+
+```gherkin
+@cloud
+Scenario: [BACKUP-020] A cloud operator sees the schedule, the last backup, and the kept backups in admin-web's Backups section
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud operator is signed in to admin-web with cloud operator rights
+  And the cloud backs up daily, keeps each backup for 30 days, and holds 30 backups
+  When the cloud operator opens the dashboard's Backups section
+  Then the section shows "Schedule" as "Daily", "Kept" as "30 days", "Last backup" with its time, and "Backups" as 30
+  And the section offers "Back up now", "Change", and "Turn off"
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-021] A cloud operator backs up from admin-web and sees the new backup, even across a page reload
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud operator is signed in to admin-web with cloud operator rights
+  When the cloud operator presses "Back up now"
+  Then the button reads "Backing up…" and cannot be pressed again
+  And a reload of the page still shows "Backing up…" while the backup runs
+  And once the backup finishes, "Last backup" shows its time
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-022] A cloud operator whose backup from admin-web fails sees the reason
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud operator is signed in to admin-web with cloud operator rights
+  And AWS refuses or fails the backup
+  When the cloud operator presses "Back up now"
+  Then the section shows "Backup failed: <reason>."
+  And "Back up now" can be pressed again
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-023] A cloud operator changes the schedule in admin-web, and a schedule the cloud cannot keep is refused
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud operator is signed in to admin-web with cloud operator rights
+  When the cloud operator presses "Change"
+  Then a dialog offers "Frequency" with "Hourly", "Twice daily", "Daily", "Weekly", and "Monthly", and "Keep (days)"
+  When the cloud operator picks "Weekly", enters 90, and presses "Save"
+  Then the section shows "Schedule" as "Weekly" and "Kept" as "90 days"
+  When the cloud operator instead picks "Weekly" and enters 3
+  Then the dialog says "Keep backups at least 7 days for weekly backups." and "Save" saves nothing
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-024] A cloud operator confirms before turning backups off in admin-web, and can turn them on again
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud operator is signed in to admin-web with cloud operator rights
+  When the cloud operator presses "Turn off"
+  Then a dialog asks "Turn off backups?" with "Turn off" and "Cancel"
+  When the cloud operator presses "Cancel"
+  Then the schedule stays as it was
+  When the cloud operator presses "Turn off" in the dialog
+  Then the section shows "Schedule" as "Off" and offers "Turn on"
+  When the cloud operator presses "Turn on"
+  Then the section shows the schedule saved before backups were turned off
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-025] A cloud operator sees in admin-web that the last backup failed or that no backup succeeded for twice the interval
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud operator is signed in to admin-web with cloud operator rights
+  When the cloud's last scheduled backup failed
+  Then the Backups section shows "Last backup failed: <reason>." as an error
+  When instead no backup has succeeded for twice the interval while backups are on
+  Then the Backups section shows "No backup has succeeded since <time>." as an error
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-026] A cloud operator whose cloud has no backups set up yet sees "Not set up" in admin-web
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud operator is signed in to admin-web with cloud operator rights
+  And the cloud runs a commit from before database backups existed
+  When the cloud operator opens the dashboard's Backups section
+  Then the section shows "Not set up" and offers no action
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-027] A cloud operator without a sign-in reads "Sign in to view backups."
+  # Intent: confirmed
+  # Result: no test yet
+  Given admin-web holds no sign-in with cloud operator rights
+  When the cloud operator opens the dashboard's Backups section
+  Then the section says "Sign in to view backups." and offers no action
+```
+
+## Alerts about failed backups
+
+```gherkin
+@cloud
+Scenario: [BACKUP-030] A cloud operator gets an email when a backup fails
+  # Intent: unclear F66
+  # Result: no test yet
+  Given the cloud operator confirmed the backup alerts for the deployment's cloud operator address
+  When a scheduled backup fails
+  Then the cloud operator receives an email that names the deployment, the backup's time and the reason
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-031] A cloud operator sees that backup alerts await confirmation until the confirmation link is clicked
+  # Intent: unclear F66
+  # Result: no test yet
+  Given the cloud operator has not clicked the link in AWS's confirmation email
+  When the cloud operator runs "starkeep cloud backup"
+  Then the output says "Alerts: <address>, awaiting confirmation. Click the link in AWS's email."
+  When the cloud operator clicks the link and runs "starkeep cloud backup" again
+  Then the output says "Alerts: <address>"
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-032] A cloud operator gets no email for a backup that succeeds
+  # Intent: unclear F66
+  # Result: no test yet
+  Given the cloud operator confirmed the backup alerts
+  When a scheduled backup succeeds
+  Then the cloud operator receives no email about the backup
+```
+</content>
+</invoke>

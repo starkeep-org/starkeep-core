@@ -587,3 +587,20 @@ Scenario: [CLI-029] A cloud operator sees the cloud's drift among the doctor's c
   And without an admin session, the admin session's line says "not signed in, so the cloud data server and Drive checks are skipped" with the fix "starkeep login --admin"
   And without an admin session, the AWS credentials and bootstrap stack lines still appear, and no browser opens
 ```
+
+```gherkin
+@cloud
+Scenario: [CLI-060] A cloud operator sees the state of the cloud's backups among the doctor's checks
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Backups that the cloud operator turned off count as a choice, not a problem, so the line says "off" without a warning.
+  Given this computer deployed the cloud, and the cloud operator is signed in as the admin
+  When the cloud's last scheduled backup failed, or no backup succeeded for twice the interval, and the cloud operator runs "starkeep doctor"
+  Then the backups line says "warn" with the reason and the fix "starkeep cloud backup now"
+  When the cloud has no backups set up yet
+  Then the backups line says "warn" with the update command that sets them up as the fix
+  When the cloud operator turned backups off
+  Then the backups line says "off" and gives no warning
+  When the last backup succeeded within the interval
+  Then the backups line says "ok" with the last backup's time
+```

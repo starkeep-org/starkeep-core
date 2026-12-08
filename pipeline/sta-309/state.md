@@ -5,12 +5,12 @@
 - Ticket: STA-309
 - Size: normal
 - Order: 3
-- Step: intake
-- Next: 1 Requirements, 2 Scenarios
+- Step: 2 done
+- Next: 3 Plan (F62 to F66 Provisional; no Blocking question)
 - Blocked by: —
 - PR: —
 - IDs: CLOUD-SETUP-240…259, CLI-060…069, F62…69
-- Updated: 2026-12-08 11:21
+- Updated: 2026-12-08 11:45
 
 ## Request
 
