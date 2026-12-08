@@ -35,7 +35,7 @@ import {
   syncableIndexName,
 } from "@starkeep/shared-space-api";
 import type { AppSyncableTableInfo } from "@starkeep/shared-space-api";
-import { createDsqlPool } from "./dsql-pool";
+import { createDsqlPool, DSQL_CONNECT_TIMEOUT_MS } from "./dsql-pool";
 import { retryOnAccessDenied, retryOnTransientDbError } from "./retry-on-access-denied";
 import {
   NODE_WATERMARKS_TABLE,
@@ -151,7 +151,13 @@ async function makeDb(opts: DsqlDdlOptions): Promise<Kysely<DdlDb>> {
       try {
         // Force an actual connection + round-trip. pg.Pool is lazy; without
         // this the propagation check would only fire on the first real query.
-        await pgPool.query("SELECT 1");
+        // The probe waits for its answer no longer than a connect may take,
+        // not the pool's six-minute statement limit: a server that stops
+        // answering after the handshake then costs one connect's wait per
+        // attempt of this retry (STA-308). pg reads `query_timeout` from a
+        // query config, though its type declarations omit the field.
+        const probe = { text: "SELECT 1", query_timeout: DSQL_CONNECT_TIMEOUT_MS };
+        await pgPool.query(probe);
       } catch (err) {
         // Don't leak the pool on the retry path. The retry helper will
         // re-enter this function and build a fresh pool on the next attempt.
