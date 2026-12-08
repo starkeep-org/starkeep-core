@@ -1,0 +1,5 @@
+# Scenario marks: `pnpm scenario-marks install-merge-driver` registers the driver once per
+# clone. Without it, git merges these files as text.
+scenarios/*.md merge=scenario-marks
+scenarios/test-states.json merge=scenario-marks
+scenarios/run-log.md merge=union

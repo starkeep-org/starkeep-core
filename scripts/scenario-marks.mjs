@@ -1,15 +1,31 @@
 #!/usr/bin/env node
 // Writes the scenarios' result marks from test reports, by section "Result marks" of
-// scenarios/README.md.
+// scenarios/README.md, and logs every run in scenarios/run-log.md.
 //
-//   node scripts/scenario-marks.mjs <tier>                       run the tier, then write marks
-//   node scripts/scenario-marks.mjs <tier> --reports <path>...   write marks from saved reports
+//   scenario-marks <tier> [--filter <package>]... [--workers <n>] [-- <runner args>]
+//       run the tier, then write marks
+//   scenario-marks <tier> --reports <path>... [--command "<command>"]
+//       write marks from saved reports
+//   scenario-marks <tier> --inconclusive "<reason>" [--reports <path>...] [--command "<command>"]
+//       log a run and change no mark
+//   scenario-marks merge-driver <base> <ours> <theirs> <path>
+//       git's merge driver for test-states.json and the scenarios' result lines
+//   scenario-marks install-merge-driver
+//       register the merge driver in this clone's git config
 //
 // Options:
-//   --commit <sha>             the commit the tests ran on; defaults to HEAD
-//   --inconclusive "<reason>"  log the run and change no mark
-//   --dry-run                  print the changes and write nothing
-//   --root <dir>               the repository root; defaults to this checkout
+//   --filter <package>   run only this package's tests (turbo tiers and browser); repeatable
+//   --workers <n>        Vitest's worker limit; defaults to VITEST_MAX_WORKERS
+//   -- <runner args>     passed to the test runner, such as -t "<pattern>" or test files
+//   --command "<cmd>"    the command that wrote --reports, or that an --inconclusive row ran
+//   --commit <sha>       the commit the tests ran on
+//   --dry-run            print the changes and write nothing
+//   --root <dir>         the repository root; defaults to this checkout
+//
+// Each run writes a record, .scenario-reports/<tier>.run.json, with the commit and the
+// command at the run's start. --reports of that run's own reports, and --inconclusive with
+// no reports, take the commit and the command from the record, so the row names the run
+// that happened even after HEAD moved. Other saved reports need --command.
 //
 // The tool keeps the latest state of every cited test in scenarios/test-states.json, so a
 // scenario whose tests span tiers gets one mark from all of them. It lists every
@@ -19,6 +35,7 @@
 import { execSync, spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -40,45 +57,220 @@ const SCENARIOS = join(ROOT, "scenarios");
 const STATES = join(SCENARIOS, "test-states.json");
 const RUN_LOG = join(SCENARIOS, "run-log.md");
 const REPORT_DIR = ".scenario-reports";
+const DRIVER = "node scripts/scenario-marks.mjs merge-driver %O %A %B %P";
 
-const VITEST_ARGS = (tier) => [
-  "--",
-  "--reporter=default",
-  "--reporter=json",
-  `--outputFile.json=${REPORT_DIR}/${tier}.json`,
-];
+// `turbo` tiers take --filter and pass runner arguments after "--". `cloud` tiers name
+// their stack in the logged command.
 const TIERS = {
   unit: {
     command: ["pnpm", "turbo", "run", "test", "--continue", "--concurrency=2"],
     runner: "vitest",
+    turbo: true,
   },
   integration: {
     command: ["pnpm", "turbo", "run", "test:integration", "--continue", "--concurrency=2"],
     runner: "vitest",
+    turbo: true,
   },
   e2e: {
     command: ["pnpm", "turbo", "run", "test:e2e", "--continue", "--env-mode=loose"],
     runner: "playwright",
+    turbo: true,
     env: { STARKEEP_E2E_CLIENTS_PREBUILT: "1" },
   },
   // The example app keeps its own workspace, outside turbo's.
   "example-app-e2e": {
     command: ["pnpm", "--dir", "example-app", "run", "test:e2e"],
     runner: "playwright",
-    reporterArgs: ["--reporter=list,json"],
   },
   // The same spec against a deployed cloud, for the tests the local run skips.
   "example-app-e2e-cloud": {
     command: ["pnpm", "--dir", "example-app", "run", "test:e2e:cloud"],
     runner: "playwright",
-    reporterArgs: ["--reporter=list,json"],
+    cloud: true,
   },
-  aws: { command: ["pnpm", "turbo", "run", "test:aws", "--continue"], runner: "vitest" },
+  aws: {
+    command: ["pnpm", "turbo", "run", "test:aws", "--continue"],
+    runner: "vitest",
+    turbo: true,
+    cloud: true,
+  },
   "aws-custom-domain": {
     command: ["pnpm", "turbo", "run", "test:aws:custom-domain", "--continue"],
     runner: "vitest",
+    turbo: true,
+    cloud: true,
   },
+  // Every package's `test:browser` script, one Vitest or Playwright part at a time, because
+  // turbo would hand reporter arguments to the script's last part only.
+  browser: { command: null, runner: "parts", turbo: true },
 };
+
+// ---------- commands ----------
+
+function shellQuote(word) {
+  return /^[A-Za-z0-9_\-./=:@%+,]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
+}
+const shellJoin = (words) => words.map(shellQuote).join(" ");
+
+function readDotenv(path) {
+  const values = {};
+  if (!existsSync(path)) return values;
+  for (const line of readFileSync(path, "utf8").split("\n")) {
+    const m = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+    if (m) values[m[1]] = m[2].replace(/^(['"])(.*)\1$/, "$2");
+  }
+  return values;
+}
+
+// The stack a cloud tier runs against, as the harness resolves it: an exported variable
+// wins over .env.local, which wins over .env.
+function cloudPrefix() {
+  const local = readDotenv(join(ROOT, ".env.local"));
+  const base = readDotenv(join(ROOT, ".env"));
+  const get = (key) => process.env[key] ?? local[key] ?? base[key];
+  const parts = [];
+  if (get("STARKEEP_AWS_TESTS")) parts.push(`STARKEEP_AWS_TESTS=${get("STARKEEP_AWS_TESTS")}`);
+  parts.push(`STARKEEP_AWS_STACK_PREFIX=${get("STARKEEP_AWS_STACK_PREFIX") ?? "sktest"}`);
+  if (get("STARKEEP_AWS_E2E_REGION"))
+    parts.push(`STARKEEP_AWS_E2E_REGION=${get("STARKEEP_AWS_E2E_REGION")}`);
+  parts.push(`STARKEEP_AWS_TEARDOWN=${get("STARKEEP_AWS_TEARDOWN") ?? "all"}`);
+  return parts.map(shellQuote).join(" ");
+}
+
+function workerArgs(runner, args) {
+  const workers = args.workers ?? (runner === "vitest" ? process.env.VITEST_MAX_WORKERS : null);
+  if (!workers) return [];
+  return runner === "vitest" ? [`--maxWorkers=${workers}`] : [`--workers=${workers}`];
+}
+
+// Returns the steps to run, each { argv, env, report }, and the command to log.
+function plan(tier, args) {
+  const spec = TIERS[tier];
+  const reportDir = join(ROOT, REPORT_DIR);
+  if (spec.runner === "parts") return browserPlan(args, reportDir);
+  const filters = args.filters.map((f) => `--filter=${f}`);
+  const extra = [...workerArgs(spec.runner, args), ...args.passthrough];
+  const sep = spec.turbo ? ["--"] : [];
+  const reporter =
+    spec.runner === "vitest"
+      ? ["--reporter=default", "--reporter=json", `--outputFile.json=${REPORT_DIR}/${tier}.json`]
+      : ["--reporter=list,json"];
+  const env = { ...spec.env };
+  if (spec.runner === "playwright")
+    env.PLAYWRIGHT_JSON_OUTPUT_FILE = join(reportDir, `${tier}.json`);
+  const logged = [...spec.command, ...filters, ...(extra.length ? [...sep, ...extra] : [])];
+  return {
+    steps: [{ argv: [...spec.command, ...filters, ...sep, ...reporter, ...extra], env }],
+    command: `${spec.cloud ? `${cloudPrefix()} ` : ""}${shellJoin(logged)}`,
+    // Vitest writes one report per package, each in the package's own folder.
+    findReports: () => findReports(ROOT, `${tier}.json`),
+    clear: () => {
+      for (const old of findReports(ROOT, `${tier}.json`)) rmSync(old);
+    },
+  };
+}
+
+function workspacePackages() {
+  const file = join(ROOT, "pnpm-workspace.yaml");
+  if (!existsSync(file)) return [];
+  const globs = [...readFileSync(file, "utf8").matchAll(/^\s*-\s*["']?([^"'\n]+?)["']?\s*$/gm)].map(
+    (m) => m[1],
+  );
+  const dirs = globs.flatMap((g) => {
+    if (!g.endsWith("/*")) return [join(ROOT, g)];
+    const parent = join(ROOT, g.slice(0, -2));
+    if (!existsSync(parent)) return [];
+    return readdirSync(parent, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => join(parent, e.name));
+  });
+  return dirs
+    .filter((d) => existsSync(join(d, "package.json")))
+    .map((d) => JSON.parse(readFileSync(join(d, "package.json"), "utf8")));
+}
+
+function browserPlan(args, reportDir) {
+  const all = workspacePackages().filter((p) => p.scripts?.["test:browser"]);
+  for (const f of args.filters)
+    if (!all.some((p) => p.name === f))
+      throw new Error(`No package named ${f} has a test:browser script.`);
+  const packages = args.filters.length ? all.filter((p) => args.filters.includes(p.name)) : all;
+  if (packages.length === 0) throw new Error("No package has a test:browser script.");
+  const build = ["pnpm", "turbo", "run", "build", ...packages.map((p) => `--filter=${p.name}`)];
+  const steps = [{ argv: build, env: {}, build: true }];
+  const logged = [shellJoin(build)];
+  for (const p of packages) {
+    for (const part of p.scripts["test:browser"].split("&&").map((s) => s.trim())) {
+      const words = part.split(/\s+/);
+      const runner =
+        words[0] === "vitest"
+          ? "vitest"
+          : words[0] === "playwright" && words[1] === "test"
+            ? "playwright"
+            : null;
+      if (!runner)
+        throw new Error(
+          `The test:browser script of ${p.name} runs "${part}", which is neither vitest nor playwright test.`,
+        );
+      const report = join(reportDir, `browser-${steps.length}.json`);
+      const base = ["pnpm", "--filter", p.name, "exec", ...words];
+      const extra = [...workerArgs(runner, args), ...args.passthrough];
+      const reporter =
+        runner === "vitest"
+          ? ["--reporter=default", "--reporter=json", `--outputFile.json=${report}`]
+          : ["--reporter=list,json"];
+      steps.push({
+        argv: [...base, ...reporter, ...extra],
+        env: runner === "playwright" ? { PLAYWRIGHT_JSON_OUTPUT_FILE: report } : {},
+        report,
+      });
+      logged.push(shellJoin([...base, ...extra]));
+    }
+  }
+  return {
+    steps,
+    command: logged.join("; "),
+    findReports: () => steps.filter((s) => s.report && existsSync(s.report)).map((s) => s.report),
+    clear: () => {
+      if (!existsSync(reportDir)) return;
+      for (const f of readdirSync(reportDir))
+        if (/^browser-\d+\.json$/.test(f)) rmSync(join(reportDir, f));
+    },
+  };
+}
+
+function runPlan(p) {
+  p.clear();
+  let status = 0;
+  for (const step of p.steps) {
+    console.log(`$ ${shellJoin(step.argv)}`);
+    const run = spawnSync(step.argv[0], step.argv.slice(1), {
+      cwd: ROOT,
+      env: { ...process.env, ...step.env },
+      stdio: "inherit",
+    });
+    const code = run.status ?? 2;
+    if (step.build && code !== 0) throw new Error(`The build exited ${code}.`);
+    // Exit 1 means failing tests; anything higher means the run itself broke.
+    status = Math.max(status, code);
+  }
+  return { reports: p.findReports(), status };
+}
+
+// ---------- run records ----------
+
+const recordPath = (tier) => join(ROOT, REPORT_DIR, `${tier}.run.json`);
+
+function readRecord(tier) {
+  const path = recordPath(tier);
+  return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
+}
+
+function writeRecord(tier, record) {
+  mkdirSync(join(ROOT, REPORT_DIR), { recursive: true });
+  writeFileSync(recordPath(tier), `${JSON.stringify(record, null, 2)}\n`);
+}
 
 // ---------- reports ----------
 
@@ -96,7 +288,9 @@ function findReports(dir, name, found = []) {
   return found;
 }
 
-// Returns Map<"path › name", { status: 'pass' | 'fail' | 'skip', message }> and the files that ran.
+// Returns Map<"path › name", { status: 'pass' | 'fail' | 'skip', message }> and the files
+// that ran. A file with no results did not run, as when a report lists a unit test file
+// of another tier.
 export function readReports(paths) {
   const results = new Map();
   const files = new Set();
@@ -112,7 +306,7 @@ export function readReports(paths) {
     if (data.testResults) {
       for (const file of data.testResults) {
         const path = relative(ROOT, file.name);
-        files.add(path);
+        if (file.assertionResults.length) files.add(path);
         for (const a of file.assertionResults) {
           const status = a.status === "passed" ? "pass" : a.status === "failed" ? "fail" : "skip";
           set(
@@ -208,85 +402,306 @@ function shortMessage(message) {
   return clean.length > 100 ? `${clean.slice(0, 97)}...` : clean;
 }
 
+// ---------- merges ----------
+
+// Picks between two observations { status, date } of one test or one scenario: the same
+// state keeps the earlier date, the run that first showed it; different states keep the
+// later date; on the same date, failing wins. A dated state wins over an undated one.
+// Ties keep `a`, the current side.
+export function pickObservation(a, b) {
+  const dated = (s) => s && (s.status === "passing" || s.status === "failing") && s.date;
+  if (!dated(b)) return "a";
+  if (!dated(a)) return "b";
+  if (a.status === b.status) return b.date < a.date ? "b" : "a";
+  if (a.date !== b.date) return b.date > a.date ? "b" : "a";
+  return a.status === "failing" ? "a" : "b";
+}
+
+function markObservation(value) {
+  const m = value.match(/^(passing|failing) since (\d{4}-\d{2}-\d{2})/);
+  return m ? { status: m[1], date: m[2] } : { status: value, date: null };
+}
+
+function stable(value) {
+  if (value === undefined) return "undefined";
+  return JSON.stringify(
+    Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((k) => [k, value[k]]),
+    ),
+  );
+}
+
+function sortedJson(states) {
+  const sorted = Object.fromEntries(
+    Object.keys(states)
+      .sort()
+      .map((k) => [k, states[k]]),
+  );
+  return `${JSON.stringify(sorted, null, 2)}\n`;
+}
+
+export function mergeStates(base, ours, theirs) {
+  const merged = {};
+  for (const key of new Set([...Object.keys(base), ...Object.keys(ours), ...Object.keys(theirs)])) {
+    const [b, o, t] = [base[key], ours[key], theirs[key]].map((v) => v ?? undefined);
+    let value;
+    if (stable(o) === stable(t)) value = o;
+    else if (stable(b) === stable(o)) value = t;
+    else if (stable(b) === stable(t)) value = o;
+    else if (o === undefined) value = t;
+    else if (t === undefined) value = o;
+    else value = pickObservation(o, t) === "a" ? o : t;
+    if (value !== undefined) merged[key] = value;
+  }
+  return merged;
+}
+
+const RESULT_LINE = /^(\s*)# Result: (.*)$/;
+
+// Resolves each conflict whose sides differ only in `# Result:` lines. Returns the text
+// and the number of conflicts left for a person.
+export function resolveResultConflicts(text) {
+  const lines = text.split("\n");
+  const out = [];
+  let left = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].startsWith("<<<<<<<")) {
+      out.push(lines[i]);
+      continue;
+    }
+    const start = i;
+    const ours = [];
+    const theirs = [];
+    let section = ours;
+    for (i++; i < lines.length && !lines[i].startsWith(">>>>>>>"); i++) {
+      if (lines[i].startsWith("|||||||")) section = null;
+      else if (lines[i].startsWith("=======")) section = theirs;
+      else if (section) section.push(lines[i]);
+    }
+    let resolved = ours.length === theirs.length ? [] : null;
+    for (let k = 0; resolved && k < ours.length; k++) {
+      if (ours[k] === theirs[k]) resolved.push(ours[k]);
+      else {
+        const [a, b] = [ours[k].match(RESULT_LINE), theirs[k].match(RESULT_LINE)];
+        if (!a || !b || a[1] !== b[1]) resolved = null;
+        else
+          resolved.push(
+            pickObservation(markObservation(a[2]), markObservation(b[2])) === "a"
+              ? ours[k]
+              : theirs[k],
+          );
+      }
+    }
+    if (resolved) out.push(...resolved);
+    else {
+      out.push(...lines.slice(start, i + 1));
+      left++;
+    }
+  }
+  return { text: out.join("\n"), left };
+}
+
+function mergeDriver([basePath, oursPath, theirsPath, path]) {
+  if (!basePath || !oursPath || !theirsPath)
+    throw new Error("merge-driver takes <base> <ours> <theirs> <path>.");
+  if ((path ?? "").endsWith(".json")) {
+    try {
+      const [b, o, t] = [basePath, oursPath, theirsPath].map((p) => {
+        const text = readFileSync(p, "utf8");
+        return text.trim() ? JSON.parse(text) : {};
+      });
+      writeFileSync(oursPath, sortedJson(mergeStates(b, o, t)));
+      return 0;
+    } catch {
+      // Not mergeable as states, such as a side with conflict markers: merge as text.
+    }
+  }
+  const merged = spawnSync(
+    "git",
+    [
+      "merge-file",
+      "-p",
+      "-L",
+      "ours",
+      "-L",
+      "base",
+      "-L",
+      "theirs",
+      oursPath,
+      basePath,
+      theirsPath,
+    ],
+    { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+  );
+  if (merged.status === null || merged.status < 0)
+    throw new Error(`git merge-file failed: ${merged.stderr}`);
+  const { text, left } = resolveResultConflicts(merged.stdout);
+  writeFileSync(oursPath, text);
+  return left ? 1 : 0;
+}
+
+function inGitWorkTree() {
+  return (
+    spawnSync("git", ["rev-parse", "--is-inside-work-tree"], {
+      cwd: ROOT,
+      encoding: "utf8",
+    }).stdout?.trim() === "true"
+  );
+}
+
+function installMergeDriver() {
+  const set = (key, value) => {
+    const r = spawnSync("git", ["config", key, value], { cwd: ROOT, encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`git config ${key} failed: ${r.stderr}`);
+  };
+  set("merge.scenario-marks.name", "scenario test states and result lines");
+  set("merge.scenario-marks.driver", DRIVER);
+  console.log("Registered the scenario-marks merge driver for every worktree of this clone.");
+  return 0;
+}
+
+function warnIfDriverMissing() {
+  if (!inGitWorkTree()) return;
+  const r = spawnSync("git", ["config", "--get", "merge.scenario-marks.driver"], {
+    cwd: ROOT,
+    encoding: "utf8",
+  });
+  if (!r.stdout?.trim())
+    console.warn(
+      "Warning: the merge driver for scenario marks is not installed, so rebases stop on marks. Run `pnpm scenario-marks install-merge-driver` once per clone.",
+    );
+}
+
 // ---------- main ----------
 
 function parseArgs(argv) {
-  const args = { tier: null, reports: [], commit: null, inconclusive: null, dryRun: false };
+  const args = {
+    tier: null,
+    positional: [],
+    reports: [],
+    filters: [],
+    passthrough: [],
+    workers: null,
+    command: null,
+    commit: null,
+    inconclusive: null,
+    dryRun: false,
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--reports")
+    if (a === "--") {
+      args.passthrough = argv.slice(i + 1);
+      break;
+    } else if (a === "--reports")
       while (argv[i + 1] && !argv[i + 1].startsWith("--")) args.reports.push(resolve(argv[++i]));
+    else if (a === "--filter") args.filters.push(argv[++i]);
+    else if (a === "--workers") args.workers = argv[++i];
+    else if (a === "--command") args.command = argv[++i];
     else if (a === "--commit") args.commit = argv[++i];
     else if (a === "--inconclusive") args.inconclusive = argv[++i];
     else if (a === "--dry-run") args.dryRun = true;
     else if (a === "--root") i++;
     else if (a === "--help" || a === "-h") args.help = true;
     else if (!args.tier) args.tier = a;
+    else if (args.tier === "merge-driver") args.positional.push(a);
     else throw new Error(`Unknown argument ${a}.`);
   }
   return args;
 }
 
-function runTier(tier) {
-  const spec = TIERS[tier];
-  for (const old of findReports(ROOT, `${tier}.json`)) rmSync(old);
-  const command =
-    spec.runner === "vitest"
-      ? [...spec.command, ...VITEST_ARGS(tier)]
-      : [...spec.command, ...(spec.reporterArgs ?? ["--", "--reporter=list,json"])];
-  const env = { ...process.env, ...spec.env };
-  if (spec.runner === "playwright")
-    env.PLAYWRIGHT_JSON_OUTPUT_FILE = join(ROOT, REPORT_DIR, `${tier}.json`);
-  console.log(`$ ${command.join(" ")}`);
-  const run = spawnSync(command[0], command.slice(1), { cwd: ROOT, env, stdio: "inherit" });
-  return {
-    reports: findReports(ROOT, `${tier}.json`),
-    status: run.status,
-    command: spec.command.join(" "),
-  };
+function help() {
+  const lines = readFileSync(fileURLToPath(import.meta.url), "utf8")
+    .split("\n")
+    .slice(1);
+  const end = lines.findIndex((l) => !l.startsWith("//"));
+  return lines
+    .slice(0, end)
+    .map((l) => l.replace(/^\/\/ ?/, ""))
+    .join("\n");
 }
+
+const git = (args) => execSync(`git ${args}`, { cwd: ROOT }).toString().trim();
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help || !args.tier) {
-    console.log(
-      readFileSync(fileURLToPath(import.meta.url), "utf8")
-        .split("\n")
-        .slice(1, 18)
-        .map((l) => l.replace(/^\/\/ ?/, ""))
-        .join("\n"),
-    );
+    console.log(help());
     return args.help ? 0 : 2;
   }
-  if (!TIERS[args.tier])
+  if (args.tier === "merge-driver") return mergeDriver(args.positional);
+  if (args.tier === "install-merge-driver") return installMergeDriver();
+  const spec = TIERS[args.tier];
+  if (!spec)
     throw new Error(`Unknown tier ${args.tier}; the tiers are ${Object.keys(TIERS).join(", ")}.`);
+  const running = args.reports.length === 0 && !args.inconclusive;
+  if (!running && (args.filters.length || args.passthrough.length || args.workers))
+    throw new Error("--filter, --workers and runner arguments apply only to a run of the tier.");
+  if (args.filters.length && !spec.turbo)
+    throw new Error(`The ${args.tier} tier takes no --filter.`);
+  warnIfDriverMissing();
 
-  const commit =
-    args.commit ?? execSync("git rev-parse --short HEAD", { cwd: ROOT }).toString().trim();
-  if (!args.commit) {
-    const dirty = execSync("git status --porcelain", { cwd: ROOT })
-      .toString()
-      .split("\n")
-      .filter((l) => l.trim() && !l.slice(3).startsWith("scenarios/"));
-    if (dirty.length)
-      console.warn(
-        `Warning: the working tree has changes outside scenarios/, so the tests did not run on ${commit} alone.`,
-      );
-  }
-
+  let commit = args.commit;
+  let command = args.command;
   let reports = args.reports;
-  // Saved reports come from the tier's own command, run by hand or by CI.
-  let command = TIERS[args.tier].command.join(" ");
   let runStatus = 0;
-  if (reports.length === 0 && !args.inconclusive) {
-    const run = runTier(args.tier);
+  let consumeRecord = false;
+
+  if (running) {
+    commit ??= git("rev-parse --short HEAD");
+    if (!args.commit) {
+      const dirty = git("status --porcelain")
+        .split("\n")
+        .filter((l) => l.trim() && !l.slice(3).startsWith("scenarios/"));
+      if (dirty.length)
+        console.warn(
+          `Warning: the working tree has changes outside scenarios/, so the tests did not run on ${commit} alone.`,
+        );
+    }
+    const p = plan(args.tier, args);
+    command = p.command;
+    const record = { commit, command, startedAt: new Date().toISOString(), reports: [] };
+    if (!args.dryRun) writeRecord(args.tier, record);
+    const run = runPlan(p);
     reports = run.reports;
-    command = run.command;
     runStatus = run.status;
+    if (!args.dryRun) writeRecord(args.tier, { ...record, reports });
     if (reports.length === 0) throw new Error("The run wrote no report.");
-  } else if (reports.length) {
-    for (const p of reports)
-      if (!existsSync(p) || !statSync(p).isFile()) throw new Error(`No report at ${p}.`);
+  } else {
+    for (const r of reports)
+      if (!existsSync(r) || !statSync(r).isFile()) throw new Error(`No report at ${r}.`);
+    const record = readRecord(args.tier);
+    // The record names the run when the reports are that run's own, or when an
+    // inconclusive verdict names no reports.
+    const fromRecord =
+      record &&
+      (reports.length
+        ? reports.every((r) => record.reports.includes(r))
+        : Boolean(args.inconclusive));
+    if (fromRecord) {
+      commit ??= record.commit;
+      command ??= record.command;
+      if (reports.length === 0) reports = record.reports.filter((r) => existsSync(r));
+      consumeRecord = Boolean(args.inconclusive);
+      console.log(`Logging the run that started ${record.startedAt} on ${record.commit}.`);
+    } else {
+      if (!command)
+        throw new Error(
+          reports.length
+            ? 'These reports did not come from the tool\'s last run of the tier. Name the command that wrote them with --command "<command>".'
+            : 'No run of the tier is on record. Name the command that ran with --command "<command>".',
+        );
+      if (!commit) {
+        commit = git("rev-parse --short HEAD");
+        const headTime = Number(git("log -1 --format=%ct"));
+        const oldest = Math.min(...reports.map((r) => Math.floor(statSync(r).mtimeMs / 1000)));
+        if (reports.length && headTime > oldest)
+          throw new Error(
+            `HEAD (${commit}) is newer than the reports, so the tests ran on an earlier commit. Name it with --commit <sha>.`,
+          );
+      }
+    }
   }
 
   const { results, files } = reports.length
@@ -299,12 +714,14 @@ function main() {
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const summary = `${counts.pass}/${counts.fail}/${counts.skip}`;
   const log = (conclusive) => {
-    const row = `| ${today} | ${commit} | ${args.tier} | \`${command}\` | ${conclusive} | ${summary} |\n`;
+    const cell = command.replace(/\|/g, "\\|");
+    const row = `| ${today} | ${commit} | ${args.tier} | \`${cell}\` | ${conclusive} | ${summary} |\n`;
     if (!args.dryRun) appendFileSync(RUN_LOG, row);
   };
 
   if (args.inconclusive) {
     log(`no: ${args.inconclusive}`);
+    if (consumeRecord && !args.dryRun) rmSync(recordPath(args.tier));
     console.log("Logged an inconclusive run; no mark changed.");
     return 0;
   }
@@ -351,9 +768,12 @@ function main() {
         : "not run yet";
     const current = s.result?.value ?? null;
     if (stateOfMark(current) === state) continue;
-    if (state === "not run yet") continue;
+    // A test that has not run leaves a passing mark alone, but clears a failure that no
+    // cited test shows any more.
+    if (state === "not run yet" && stateOfMark(current) !== "failing") continue;
     let mark;
-    if (state === "passing") mark = `passing since ${today} (${args.tier}, ${commit})`;
+    if (state === "not run yet") mark = "not run yet";
+    else if (state === "passing") mark = `passing since ${today} (${args.tier}, ${commit})`;
     else {
       const first = failing[0];
       const which =
@@ -383,12 +803,7 @@ function main() {
   );
   if (!args.dryRun) {
     for (const [file, lines] of touched) writeFileSync(file, lines.join("\n"));
-    const sorted = Object.fromEntries(
-      Object.keys(states)
-        .sort()
-        .map((k) => [k, states[k]]),
-    );
-    writeFileSync(STATES, `${JSON.stringify(sorted, null, 2)}\n`);
+    writeFileSync(STATES, sortedJson(states));
   }
   log(runStatus === 0 || runStatus === 1 ? "yes" : `no: the command exited ${runStatus}`);
   return 0;

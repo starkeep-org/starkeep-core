@@ -11,6 +11,9 @@ This profile holds starkeep-core's values for the `test-changes` skill.
 - Tier 3 standard: `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_TEARDOWN=none pnpm test:aws`, with `STARKEEP_AWS_E2E_REGION` from `.env.local`. Runs on every change to cloud code, and needs no approval. The stack stays up after a green run and after a red run, so the next run starts warm.
 - Tier 3 extended: the same command with the default `STARKEEP_AWS_TEARDOWN=all`, from a torn-down stack. The run covers a cold install, the whole lifecycle and the teardown. Runs on changes to install, uninstall, delete-data, bootstrap or vault code, and needs no approval. A green run tears down; a red run leaves the stack up.
 - Custom domain: `pnpm test:aws:custom-domain`. Runs on changes to the cloud domain code, and needs no approval.
+- Browser: `pnpm turbo run test:browser`, the suites that run in real browsers through Vitest's browser mode and Playwright. Runs on changes to a package with a `test:browser` script, and needs no approval. CI runs it on every PR.
+- Marks: run each tier through `pnpm scenario-marks <tier>`, so the run-log row holds the command that ran. A partial run uses the tool's options instead of a hand command: `--filter <package>` for the touched packages, `--workers <n>` for the worker limit, and `-- -t "<pattern>" <files>` for a filtered rerun. A cloud tier's row names the stack prefix, the region and the teardown mode from the environment and `.env.local`.
+- Saved reports: `pnpm scenario-marks <tier> --reports <file>... --command "<the command that wrote them>"`, with `--commit <sha>` when `HEAD` moved after the run. An inconclusive verdict on the tool's own run, `pnpm scenario-marks <tier> --inconclusive "<reason>"`, takes the run's start commit and command from the tool's run record.
 
 ## Environments
 
