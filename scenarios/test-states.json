@@ -2621,6 +2621,18 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
+  "packages/admin-installer/__tests__/dsql-pool.test.ts › createDsqlPool timeouts (STA-308) > fails a connect the server never answers within the connect timeout, as a retryable error (APP-LIFE-319)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "74fc234b",
+    "date": "2026-12-08"
+  },
+  "packages/admin-installer/__tests__/dsql-pool.test.ts › createDsqlPool timeouts (STA-308) > fails a statement the server never answers within the query timeout, as a retryable error (APP-LIFE-319)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "74fc234b",
+    "date": "2026-12-08"
+  },
   "packages/admin-installer/__tests__/edge-router.test.ts › on an app's own address (CLOUD-RUN-078) > answers 404 for another app's pages, the root, shared files and other platform paths": {
     "status": "passing",
     "tier": "unit",
@@ -3089,6 +3101,18 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/s3-retry.test.ts › a session S3 keeps refusing after the app's role was recreated (STA-307) > deletes the kept files on a new session when S3 keeps refusing the first one (APP-LIFE-318)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "74fc234b",
+    "date": "2026-12-08"
+  },
+  "packages/admin-installer/__tests__/s3-retry.test.ts › a session S3 keeps refusing after the app's role was recreated (STA-307) > writes the keep file on a new session when S3 keeps refusing the first one (APP-LIFE-318)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "74fc234b",
+    "date": "2026-12-08"
+  },
   "packages/admin-installer/__tests__/s3-retry.test.ts › putAppKeepFile > retries the keep-file PutObject through the fresh-role InvalidAccessKeyId window": {
     "status": "passing",
     "tier": "unit",
@@ -3411,6 +3435,12 @@
     "status": "passing",
     "tier": "unit",
     "commit": "43d253e1",
+    "date": "2026-12-08"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › a cached app session that the database refuses (STA-305) > waits and assumes the role again when STS denies the renewal while the recreated role's trust propagates (CLOUD-RUN-100)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "74fc234b",
     "date": "2026-12-08"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/cloudfront-signing.test.ts › signSharedCloudFrontUrl — no shard in the URL > signs a path with no shard segment for all 256 shards": {
