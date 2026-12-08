@@ -69,8 +69,9 @@ describe("bootstrap template structure", () => {
     });
   });
 
-  it("creates exactly the five permissions boundaries", () => {
+  it("creates exactly the five permissions boundaries and the admin's backup grants", () => {
     expect(resourcesOfType("AWS::IAM::ManagedPolicy").sort()).toEqual([
+      "AdminBackupsPolicy",
       "AppFoundationalPermissionsBoundary",
       "AppPermissionsBoundary",
       "InstallDdlPermissionsBoundary",
@@ -79,9 +80,10 @@ describe("bootstrap template structure", () => {
     ]);
   });
 
-  it("creates exactly the four install-time roles", () => {
+  it("creates exactly the four install-time roles and the backup role", () => {
     expect(resourcesOfType("AWS::IAM::Role").sort()).toEqual([
       "AdminAppRole",
+      "BackupRole",
       "InstallDdlRole",
       "InstallInfraRole",
       "ManagerRole",
@@ -531,6 +533,7 @@ describe("stack outputs", () => {
     expect(Object.keys(template.Outputs).sort()).toEqual(
       [
         "UserPoolId",
+        "BackupRoleArn",
         "UserPoolClientId",
         "DeviceUserPoolClientId",
         "CognitoDomain",
@@ -573,5 +576,55 @@ describe("console URL helpers", () => {
     const raw = generateBootstrapTemplate({ deploymentName: "Test Library" });
     expect(raw).toContain("'Null':");
     expect(raw).not.toMatch(/^\s+Null:/m);
+  });
+});
+
+describe("database backups (STA-309)", () => {
+  const props = (name: string) => resources[name].Properties as Record<string, unknown>;
+
+  it("trusts only AWS Backup, from this account, with the backup role", () => {
+    const role = props("BackupRole") as {
+      RoleName: unknown;
+      PermissionsBoundary?: unknown;
+      AssumeRolePolicyDocument: { Statement: Array<Record<string, unknown>> };
+    };
+    expect(role.RoleName).toEqual({ "Fn::Sub": "${StackPrefix}-backup-role" });
+    expect(role.PermissionsBoundary).toBeUndefined();
+    expect(role.AssumeRolePolicyDocument.Statement).toEqual([
+      {
+        Effect: "Allow",
+        Principal: { Service: "backup.amazonaws.com" },
+        Action: "sts:AssumeRole",
+        Condition: { StringEquals: { "aws:SourceAccount": { Ref: "AWS::AccountId" } } },
+      },
+    ]);
+  });
+
+  it("backs up only clusters tagged with the deployment's prefix", () => {
+    const role = props("BackupRole") as {
+      Policies: Array<{ PolicyDocument: { Statement: Array<Record<string, unknown>> } }>;
+    };
+    const statements = role.Policies.flatMap((p) => p.PolicyDocument.Statement);
+    const start = statements.filter((s) =>
+      ([] as unknown[]).concat(s.Action).includes("dsql:StartBackupJob"),
+    );
+    expect(start).toHaveLength(1);
+    expect(start[0]!.Condition).toEqual({
+      StringEquals: { "aws:ResourceTag/starkeep:stackPrefix": "starkeep" },
+    });
+  });
+
+  it("attaches the backup grants to the admin-app role as a managed policy of their own", () => {
+    expect(props("AdminBackupsPolicy").ManagedPolicyName).toEqual({
+      "Fn::Sub": "${StackPrefix}-admin-backups",
+    });
+    expect(props("AdminBackupsPolicy").Roles).toEqual([{ Ref: "AdminAppRole" }]);
+  });
+
+  it("outputs the backup role's ARN", () => {
+    expect(template.Outputs.BackupRoleArn).toEqual({
+      Description: expect.any(String),
+      Value: { "Fn::GetAtt": "BackupRole.Arn" },
+    });
   });
 });

@@ -1,0 +1,119 @@
+import type { IamStatement } from "../iam-utils.js";
+
+/**
+ * The cloud operator's backup grants: the managed policy
+ * ${StackPrefix}-admin-backups, attached to the admin-app role (STA-309, plan
+ * D7). A managed policy of its own keeps the admin-app role's inline policy,
+ * and its 10,240-character quota, apart.
+ *
+ * The sign-in may start, list and schedule backups of its own deployment. It
+ * may never restore, delete or copy a backup, nor delete the vault or the
+ * plan: a restore creates a database the restorer can read, and the admin
+ * session never reads members' rows (section "Stance" of
+ * docs/data-roles-and-permissions.md). Those actions stay with the AWS
+ * account's own credentials.
+ *
+ * Plans carry a random id in their ARN, so the plan statements hold to plans
+ * tagged `StackPrefix=<prefix>`, and a new plan must carry that tag. Tagging
+ * holds to resources without a `StackPrefix` tag, so the sign-in cannot
+ * claim another deployment's plan.
+ */
+export function adminBackupsPolicyStatements(stackPrefix: string): IamStatement[] {
+  const vault = `arn:aws:backup:*:*:backup-vault:${stackPrefix}-backups`;
+  const plans = "arn:aws:backup:*:*:backup-plan:*";
+  return [
+    {
+      Sid: "BackupsStartIntoOwnVault",
+      Effect: "Allow",
+      Action: [
+        "backup:StartBackupJob",
+        "backup:CreateBackupVault",
+        "backup:DescribeBackupVault",
+        "backup:ListRecoveryPointsByBackupVault",
+        "backup:TagResource",
+      ],
+      Resource: vault,
+    },
+    {
+      Sid: "BackupsTagNewPlan",
+      Effect: "Allow",
+      Action: "backup:TagResource",
+      Resource: plans,
+      Condition: {
+        StringEquals: { "aws:RequestTag/StackPrefix": stackPrefix },
+        Null: { "aws:ResourceTag/StackPrefix": "true" },
+      },
+    },
+    {
+      Sid: "BackupsVaultKeyThroughBackup",
+      Effect: "Allow",
+      Action: [
+        "kms:CreateGrant",
+        "kms:GenerateDataKey",
+        "kms:Decrypt",
+        "kms:RetireGrant",
+        "kms:DescribeKey",
+      ],
+      Resource: "*",
+      Condition: { StringLike: { "kms:ViaService": "backup.*.amazonaws.com" } },
+    },
+    {
+      Sid: "BackupsPassRole",
+      Effect: "Allow",
+      Action: "iam:PassRole",
+      Resource: `arn:aws:iam::*:role/${stackPrefix}-backup-role`,
+      Condition: { StringEquals: { "iam:PassedToService": "backup.amazonaws.com" } },
+    },
+    {
+      Sid: "BackupsCreatePlan",
+      Effect: "Allow",
+      Action: "backup:CreateBackupPlan",
+      Resource: "*",
+      Condition: { StringEquals: { "aws:RequestTag/StackPrefix": stackPrefix } },
+    },
+    {
+      Sid: "BackupsOwnPlan",
+      Effect: "Allow",
+      Action: [
+        "backup:GetBackupPlan",
+        "backup:UpdateBackupPlan",
+        "backup:ListBackupSelections",
+        "backup:GetBackupSelection",
+        "backup:CreateBackupSelection",
+        "backup:DeleteBackupSelection",
+      ],
+      Resource: plans,
+      Condition: { StringEquals: { "aws:ResourceTag/StackPrefix": stackPrefix } },
+    },
+    {
+      Sid: "BackupsReadRecoveryPoints",
+      Effect: "Allow",
+      Action: ["backup:DescribeRecoveryPoint", "backup:ListTags"],
+      Resource: "arn:aws:backup:*:*:recovery-point:*",
+    },
+    {
+      Sid: "BackupsList",
+      Effect: "Allow",
+      Action: [
+        "backup:ListBackupPlans",
+        "backup:ListBackupJobs",
+        "backup:DescribeBackupJob",
+        "backup:DescribeRegionSettings",
+        // CreateBackupVault mounts the vault's storage (probe 14).
+        "backup-storage:MountCapsule",
+      ],
+      Resource: "*",
+    },
+  ];
+}
+
+/** AWS Backup actions no Starkeep identity may hold (R22, CLOUD-SETUP-253). */
+export const REFUSED_BACKUP_ACTIONS = [
+  "backup:StartRestoreJob",
+  "backup:DeleteRecoveryPoint",
+  "backup:StartCopyJob",
+  "backup:DeleteBackupVault",
+  "backup:DeleteBackupPlan",
+  "backup:PutBackupVaultAccessPolicy",
+  "backup:UpdateRecoveryPointLifecycle",
+] as const;

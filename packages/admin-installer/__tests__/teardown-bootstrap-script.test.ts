@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   REGION,
+  backupVault,
   SCRIPT_TEST_TIMEOUT,
   createSandbox,
   deployment,
@@ -53,6 +54,7 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
   it("deletes the target deployment and never changes the config's deployment", () => {
     const { status, output, calls, account } = runTeardown("sktest", mergeAccounts(live, target), [
       "--force",
+      "--delete-backups",
     ]);
     expect(status, output).toBe(0);
     // Every resource of the target is gone, and every resource of the live
@@ -420,7 +422,11 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
         "An error occurred (TooManyRequestsException) when calling the DeleteApi operation: slow down",
       times: 2,
     });
-    const { status, output, account: after } = runTeardown("sktest", account, ["--force"]);
+    const {
+      status,
+      output,
+      account: after,
+    } = runTeardown("sktest", account, ["--force", "--delete-backups"]);
     expect(status, output).toBe(0);
     expect(output).toContain("aws apigatewayv2 delete-api was throttled; retrying in 5s.");
     expect(output).toContain("aws apigatewayv2 delete-api was throttled; retrying in 10s.");
@@ -435,7 +441,11 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
       error: "An error occurred (Throttling) when calling the ListRoles operation: Rate exceeded",
       times: 2,
     });
-    const { status, output, account: after } = runTeardown("sktest", account, ["--force"]);
+    const {
+      status,
+      output,
+      account: after,
+    } = runTeardown("sktest", account, ["--force", "--delete-backups"]);
     expect(status, output).toBe(0);
     expect(output).toContain("aws iam list-roles was throttled; retrying in 5s.");
     expect(output).not.toContain("ERROR");
@@ -450,7 +460,11 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
         "An error occurred (SlowDown) when calling the ListObjectVersions operation: Please reduce your request rate.",
       times: 2,
     });
-    const { status, output, account: after } = runTeardown("sktest", account, ["--force"]);
+    const {
+      status,
+      output,
+      account: after,
+    } = runTeardown("sktest", account, ["--force", "--delete-backups"]);
     expect(status, output).toBe(0);
     expect(output).toContain("aws s3api list-object-versions was throttled; retrying in 5s.");
     expect(output).not.toContain("ERROR");
@@ -479,6 +493,7 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
   it("deletes the config's own deployment when the config describes the target", () => {
     const { status, output, account } = runTeardown("live", mergeAccounts(live, target), [
       "--force",
+      "--delete-backups",
     ]);
     expect(status, output).toBe(0);
     expect(identifiersOf(account).sort()).toEqual(identifiersOf(target).sort());
@@ -507,7 +522,7 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
     const runAsHarness = (account: Account) =>
       runSandbox.run(
         "teardown-bootstrap.sh",
-        ["--yes", "--force", "--prefix", "sktest", "--region", REGION],
+        ["--yes", "--force", "--delete-backups", "--prefix", "sktest", "--region", REGION],
         account,
       );
 
@@ -547,5 +562,115 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
       "--force",
     ]);
     expect(status, output).toBe(0);
+  });
+
+  describe("the database's backups (STA-309)", () => {
+    const vaultOf = (account: Account, prefix: string) =>
+      account.backupVaults.find((v) => v.BackupVaultName === `${prefix}-backups`);
+
+    it("removes the schedule, the backup role and its policy, and keeps the backups until they expire (CLOUD-SETUP-245)", () => {
+      const before = mergeAccounts(live, target);
+      before.backupVaults = [backupVault("live"), backupVault("sktest", 30)];
+      const { status, output, calls, account } = runTeardown("sktest", before, ["--force"]);
+      expect(status, output).toBe(0);
+      expect(account.backupPlans.map((p) => p.BackupPlanName)).toEqual(["live-backups"]);
+      expect(account.roles.map((r) => r.RoleName)).not.toContain("sktest-backup-role");
+      expect(account.policies).not.toContain(
+        "arn:aws:iam::123456789012:policy/sktest-admin-backups",
+      );
+      expect(vaultOf(account, "sktest")?.recoveryPoints).toHaveLength(30);
+      expect(output).toContain("Kept 30 backups of the database. The last expires on 2027-01-07.");
+      expect(output).toContain(
+        `scripts/teardown-bootstrap.sh --delete-backups --prefix sktest --region ${REGION}`,
+      );
+      expect(calls.filter((c) => c.includes("delete-recovery-point"))).toEqual([]);
+      expect(account.backupVaults).toEqual(before.backupVaults);
+    });
+
+    it("deletes the selection before the plan", () => {
+      const { status, output, calls } = runTeardown("sktest", mergeAccounts(live, target), [
+        "--force",
+      ]);
+      expect(status, output).toBe(0);
+      expect(calls.filter((c) => /^backup delete-backup-(selection|plan)/.test(c))).toEqual([
+        "backup delete-backup-selection --backup-plan-id sktest-plan-id --selection-id sktest-selection-id",
+        "backup delete-backup-plan --backup-plan-id sktest-plan-id",
+      ]);
+    });
+
+    it("lists the backups as kept on a dry run, and deletes nothing (CLOUD-SETUP-245)", () => {
+      const before = mergeAccounts(live, target);
+      const { status, output, calls, account } = runTeardown("sktest", before, ["--dry-run"]);
+      expect(status, output).toBe(0);
+      expect(output).toContain("sktest-backups, 2 backups, kept");
+      expect(output).toContain("sktest-rp2 (expires 2027-01-07)");
+      expect(output).toContain("sktest-backup-role");
+      expect(output).toContain("sktest-admin-backups");
+      expect(destructive(calls)).toEqual([]);
+      expect(account).toEqual(before);
+    });
+
+    it("lists the backups as deleted on a dry run with --delete-backups, and deletes nothing (CLOUD-SETUP-246)", () => {
+      const before = mergeAccounts(live, target);
+      const { status, output, calls, account } = runTeardown("sktest", before, [
+        "--dry-run",
+        "--delete-backups",
+      ]);
+      expect(status, output).toBe(0);
+      expect(output).toContain("sktest-backups, 2 backups, deleted");
+      expect(destructive(calls)).toEqual([]);
+      expect(account).toEqual(before);
+    });
+
+    it("deletes every backup and the vault with --delete-backups, and no other deployment's (CLOUD-SETUP-246)", () => {
+      const { status, output, calls, account } = runTeardown(
+        "sktest",
+        mergeAccounts(live, target),
+        ["--force", "--delete-backups"],
+      );
+      expect(status, output).toBe(0);
+      expect(vaultOf(account, "sktest")).toBeUndefined();
+      expect(vaultOf(account, "live")).toEqual(backupVault("live"));
+      for (const call of destructive(calls)) expect(call).not.toContain("live-");
+    });
+
+    it("deletes kept backups on a rerun after the deployment is gone (CLOUD-SETUP-247)", () => {
+      const account = mergeAccounts(live, emptyAccount());
+      account.backupVaults.push(backupVault("sktest", 30));
+      const {
+        status,
+        output,
+        account: after,
+      } = runTeardown("sktest", account, ["--delete-backups"]);
+      expect(status, output).toBe(0);
+      expect(vaultOf(after, "sktest")).toBeUndefined();
+      expect(output).toContain("Bootstrap teardown complete.");
+    });
+
+    it("deletes a vault that holds no backups without the flag", () => {
+      const account = mergeAccounts(live, target);
+      account.backupVaults = [backupVault("live"), backupVault("sktest", 0)];
+      const { status, output, account: after } = runTeardown("sktest", account, ["--force"]);
+      expect(status, output).toBe(0);
+      expect(vaultOf(after, "sktest")).toBeUndefined();
+    });
+
+    it("fails, and keeps the vault, when a backup cannot be deleted", () => {
+      const account = mergeAccounts(live, target);
+      account.errors.push({
+        match:
+          "delete-recovery-point --backup-vault-name sktest-backups --recovery-point-arn arn:aws:backup:us-east-2:123456789012:recovery-point:sktest-rp1",
+        error:
+          "An error occurred (InvalidRequestException) when calling the DeleteRecoveryPoint operation: in use",
+      });
+      const {
+        status,
+        output,
+        account: after,
+      } = runTeardown("sktest", account, ["--force", "--delete-backups"]);
+      expect(status, output).toBe(1);
+      expect(output).toContain("sktest-backups still holds 1 backups");
+      expect(vaultOf(after, "sktest")?.recoveryPoints).toHaveLength(1);
+    });
   });
 });

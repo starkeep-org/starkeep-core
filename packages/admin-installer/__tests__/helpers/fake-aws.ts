@@ -77,6 +77,17 @@ export interface Account {
   objects: { bucket: string; key: string }[];
   ssmParameters: string[];
   curReports: string[];
+  /** AWS Backup plans, each with its selections. */
+  backupPlans: {
+    BackupPlanId: string;
+    BackupPlanName: string;
+    selections: { SelectionId: string; SelectionName: string }[];
+  }[];
+  /** AWS Backup vaults, each with its recovery points. */
+  backupVaults: {
+    BackupVaultName: string;
+    recoveryPoints: { RecoveryPointArn: string; DeleteAt: string }[];
+  }[];
   /**
    * Calls that fail: when the call's joined arguments contain `match`, it prints
    * `error`. With `times`, the error fires that many times and then stops.
@@ -127,7 +138,20 @@ export function emptyAccount(): Account {
     objects: [],
     ssmParameters: [],
     curReports: [],
+    backupPlans: [],
+    backupVaults: [],
     errors: [],
+  };
+}
+
+/** The vault a deployment's backups live in, with `count` backups, the newest expiring on 2027-01-07. */
+export function backupVault(prefix: string, count = 2): Account["backupVaults"][number] {
+  return {
+    BackupVaultName: `${prefix}-backups`,
+    recoveryPoints: Array.from({ length: count }, (_, i) => ({
+      RecoveryPointArn: `arn:aws:backup:${REGION}:${ACCOUNT_ID}:recovery-point:${prefix}-rp${i + 1}`,
+      DeleteAt: `2027-01-${String(7 - (count - 1 - i)).padStart(2, "0")}T05:00:00.000000+00:00`,
+    })),
   };
 }
 
@@ -140,6 +164,7 @@ export function deployment(prefix: string): Account {
   const boundaries = ["app", "foundational", "install-ddl", "install-infra"].map(
     (b) => `arn:aws:iam::${ACCOUNT_ID}:policy/${prefix}-${b}-permissions-boundary`,
   );
+  const adminBackups = `arn:aws:iam::${ACCOUNT_ID}:policy/${prefix}-admin-backups`;
   return {
     ...emptyAccount(),
     stacks: {
@@ -163,12 +188,17 @@ export function deployment(prefix: string): Account {
     roles: [
       { RoleName: `${prefix}-app-photos-role`, Tags: managed, InlinePolicies: ["runtime"] },
       { RoleName: `${prefix}-app-cloud-data-server-role`, Tags: managed },
-      { RoleName: `${prefix}-app-admin-role`, Tags: managed },
+      { RoleName: `${prefix}-app-admin-role`, Tags: managed, AttachedPolicies: [adminBackups] },
+      {
+        RoleName: `${prefix}-backup-role`,
+        Tags: managed,
+        InlinePolicies: ["StarkeepBackupRolePolicy"],
+      },
       { RoleName: `${prefix}-manager-role` },
       { RoleName: `${prefix}-install-ddl-role` },
       { RoleName: `${prefix}-install-infra-role` },
     ],
-    policies: boundaries,
+    policies: [...boundaries, adminBackups],
     apis: [{ Name: `${prefix}-gateway`, ApiId: `${prefix}api` }],
     dsqlClusters: [
       {
@@ -210,6 +240,16 @@ export function deployment(prefix: string): Account {
       `/${prefix}/platform/deployment-settings`,
     ],
     curReports: [`${prefix}-billing`],
+    backupPlans: [
+      {
+        BackupPlanId: `${prefix}-plan-id`,
+        BackupPlanName: `${prefix}-backups`,
+        selections: [
+          { SelectionId: `${prefix}-selection-id`, SelectionName: `${prefix}-database` },
+        ],
+      },
+    ],
+    backupVaults: [backupVault(prefix)],
   };
 }
 
@@ -245,6 +285,11 @@ export function identifiersOf(a: Account): string[] {
     ...a.buckets,
     ...a.ssmParameters,
     ...a.curReports,
+    ...a.backupPlans.flatMap((p) => [p.BackupPlanId, ...p.selections.map((x) => x.SelectionId)]),
+    ...a.backupVaults.flatMap((v) => [
+      v.BackupVaultName,
+      ...v.recoveryPoints.map((r) => r.RecoveryPointArn),
+    ]),
   ];
 }
 
@@ -309,7 +354,11 @@ function out(result) {
   if (opt("--output") === "text") {
     const t = (x) => x === null || x === undefined ? "None"
       : typeof x === "boolean" ? (x ? "True" : "False") : String(x);
-    process.stdout.write((Array.isArray(v) ? v.map(t).join("\t") : t(v)) + "\n");
+    // Rows of a list of lists print one per line, as the real CLI prints them.
+    const text = !Array.isArray(v) ? t(v)
+      : v.some(Array.isArray) ? v.map((row) => Array.isArray(row) ? row.map(t).join("\t") : t(row)).join("\n")
+      : v.map(t).join("\t");
+    process.stdout.write(text + "\n");
   } else {
     process.stdout.write(JSON.stringify(v) + "\n");
   }
@@ -499,6 +548,34 @@ switch (service + " " + op) {
   case "ssm get-parameters-by-path":
     out({ Parameters: st.ssmParameters.filter((p) => p.startsWith(opt("--path"))).map((p) => ({ Name: p })) });
   case "ssm delete-parameter": remove(st.ssmParameters, (p) => p === opt("--name"), "Parameter");
+
+  case "backup list-backup-plans":
+    out({ BackupPlansList: st.backupPlans.map(({ BackupPlanId, BackupPlanName }) => ({ BackupPlanId, BackupPlanName })) });
+  case "backup list-backup-selections":
+    out({ BackupSelectionsList: find(st.backupPlans, (p) => p.BackupPlanId === opt("--backup-plan-id"), "Backup plan").selections });
+  case "backup delete-backup-selection":
+    remove(find(st.backupPlans, (p) => p.BackupPlanId === opt("--backup-plan-id"), "Backup plan").selections,
+      (x) => x.SelectionId === opt("--selection-id"), "Selection");
+  case "backup delete-backup-plan": {
+    const plan = find(st.backupPlans, (p) => p.BackupPlanId === opt("--backup-plan-id"), "Backup plan");
+    if (plan.selections.length > 0) fail("InvalidRequestException", "Related backup plan selections must be deleted prior to backup plan deletion.");
+    remove(st.backupPlans, (p) => p === plan, "Backup plan");
+  }
+  case "backup describe-backup-vault": {
+    const vault = find(st.backupVaults, (v) => v.BackupVaultName === opt("--backup-vault-name"), "Backup vault");
+    out({ BackupVaultName: vault.BackupVaultName, NumberOfRecoveryPoints: vault.recoveryPoints.length });
+  }
+  case "backup list-recovery-points-by-backup-vault":
+    out({ RecoveryPoints: find(st.backupVaults, (v) => v.BackupVaultName === opt("--backup-vault-name"), "Backup vault")
+      .recoveryPoints.map((r) => ({ RecoveryPointArn: r.RecoveryPointArn, CalculatedLifecycle: { DeleteAt: r.DeleteAt } })) });
+  case "backup delete-recovery-point":
+    remove(find(st.backupVaults, (v) => v.BackupVaultName === opt("--backup-vault-name"), "Backup vault").recoveryPoints,
+      (r) => r.RecoveryPointArn === opt("--recovery-point-arn"), "Recovery point");
+  case "backup delete-backup-vault": {
+    const vault = find(st.backupVaults, (v) => v.BackupVaultName === opt("--backup-vault-name"), "Backup vault");
+    if (vault.recoveryPoints.length > 0) fail("InvalidRequestException", "Backup vault cannot be deleted because it contains recovery points.");
+    remove(st.backupVaults, (v) => v === vault, "Backup vault");
+  }
 
   case "cur describe-report-definitions":
     out({ ReportDefinitions: st.curReports.map((n) => ({ ReportName: n })) });

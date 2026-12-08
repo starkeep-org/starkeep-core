@@ -1,4 +1,4 @@
-import { renderStatementsYaml } from "../iam-utils.js";
+import { renderPolicyDocumentJson, renderStatementsYaml } from "../iam-utils.js";
 import { managerPolicyStatements } from "./manager-policy.js";
 import { adminAppPolicyStatements } from "./admin-app-policy.js";
 import { appPermissionsBoundaryStatements } from "./permissions-boundary.js";
@@ -6,6 +6,8 @@ import { foundationalPermissionsBoundaryStatements } from "./foundational-permis
 import { userDataOwnerPermissionsBoundaryStatements } from "./user-data-owner-permissions-boundary.js";
 import { installDdlBoundaryStatements } from "./install-ddl-boundary.js";
 import { installInfraBoundaryStatements } from "./install-infra-boundary.js";
+import { adminBackupsPolicyStatements } from "./admin-backups-policy.js";
+import { backupRolePolicyStatements } from "./backup-role-policy.js";
 
 export interface GenerateBootstrapTemplateInput {
   stackPrefix?: string;
@@ -109,6 +111,11 @@ export function generateBootstrapTemplate(input: GenerateBootstrapTemplateInput)
   const installInfraBoundaryPolicyYaml = renderStatementsYaml(
     installInfraBoundaryStatements(stackPrefix),
     10,
+  );
+  // One line of JSON each: the template is near CloudFormation's inline cap.
+  const backupRolePolicyJson = renderPolicyDocumentJson(backupRolePolicyStatements(stackPrefix));
+  const adminBackupsPolicyJson = renderPolicyDocumentJson(
+    adminBackupsPolicyStatements(stackPrefix),
   );
   const oauthYaml = [
     "      AllowedOAuthFlowsUserPoolClient: true",
@@ -365,6 +372,39 @@ ${adminAppPolicyYaml}
           Value: admin
         - Key: StackPrefix
           Value: !Ref StackPrefix
+
+  # The role AWS Backup assumes to back up the deployment's DSQL cluster. Its
+  # policy reaches only clusters tagged with this prefix, and holds no copy or
+  # restore grant. The vault, the plan and its selection live outside the
+  # stack: the installer creates them, and teardown-bootstrap.sh removes them.
+  BackupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '\${StackPrefix}-backup-role'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: backup.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                'aws:SourceAccount': !Ref AWS::AccountId
+      Policies:
+        - PolicyName: StarkeepBackupRolePolicy
+          PolicyDocument: ${backupRolePolicyJson}
+
+  # The admin's backup grants: start, list and schedule, never restore,
+  # delete or copy. A managed policy of its own keeps the admin-app role's
+  # inline policy, and its size quota, apart.
+  AdminBackupsPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub '\${StackPrefix}-admin-backups'
+      Roles:
+        - !Ref AdminAppRole
+      PolicyDocument: ${adminBackupsPolicyJson}
 
   # Only members of starkeep-admins get AWS credentials. Every other user —
   # a member, or an admin removed from the group — matches no rule, and
@@ -667,6 +707,10 @@ Outputs:
   AdminAppRoleArn:
     Description: ARN of the admin-app role (federated entry point)
     Value: !GetAtt AdminAppRole.Arn
+
+  BackupRoleArn:
+    Description: ARN of the AWS Backup service role
+    Value: !GetAtt BackupRole.Arn
 
   ManagerRoleArn:
     Description: ARN of the Manager role (pure-delegation install/uninstall)

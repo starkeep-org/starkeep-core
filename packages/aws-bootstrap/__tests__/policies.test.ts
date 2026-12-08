@@ -9,6 +9,11 @@ import {
 } from "../src/bootstrap/index.js";
 import { userDataOwnerPermissionsBoundaryStatements } from "../src/bootstrap/user-data-owner-permissions-boundary.js";
 import { MAX_STACK_PREFIX_LENGTH } from "../src/bootstrap/index.js";
+import {
+  adminBackupsPolicyStatements,
+  REFUSED_BACKUP_ACTIONS,
+} from "../src/bootstrap/admin-backups-policy.js";
+import { backupRolePolicyStatements } from "../src/bootstrap/backup-role-policy.js";
 import type { IamStatement, CfnValue } from "../src/iam-utils.js";
 
 const PREFIX = "starkeep";
@@ -400,6 +405,7 @@ describe("managed-policy size (AWS 6144-char ceiling)", () => {
     "user-data-owner-permissions-boundary": userDataOwnerPermissionsBoundaryStatements,
     "install-ddl-permissions-boundary": installDdlBoundaryStatements,
     "install-infra-permissions-boundary": installInfraBoundaryStatements,
+    "admin-backups": adminBackupsPolicyStatements,
   };
 
   for (const [name, build] of Object.entries(managedPolicies)) {
@@ -413,4 +419,100 @@ describe("managed-policy size (AWS 6144-char ceiling)", () => {
       ).toBeLessThanOrEqual(MANAGED_POLICY_SIZE_LIMIT);
     });
   }
+});
+
+describe("backup grants (STA-309, CLOUD-SETUP-253)", () => {
+  const admin = adminBackupsPolicyStatements(PREFIX);
+  const role = backupRolePolicyStatements(PREFIX);
+  const every: Record<string, IamStatement[]> = {
+    "admin-app": adminAppPolicyStatements(PREFIX),
+    "admin-backups": admin,
+    "backup-role": role,
+    manager: managerPolicyStatements(PREFIX),
+    "app-permissions-boundary": appPermissionsBoundaryStatements(PREFIX),
+    "foundational-permissions-boundary": foundationalPermissionsBoundaryStatements(PREFIX),
+    "user-data-owner-permissions-boundary": userDataOwnerPermissionsBoundaryStatements(PREFIX),
+    "install-ddl-permissions-boundary": installDdlBoundaryStatements(PREFIX),
+    "install-infra-permissions-boundary": installInfraBoundaryStatements(PREFIX),
+  };
+
+  it("no bootstrap policy allows a restore, a delete or a copy of a backup", () => {
+    for (const [name, statements] of Object.entries(every)) {
+      const actions = actionsOf(statements);
+      for (const refused of REFUSED_BACKUP_ACTIONS) {
+        expect(actions, `${name} allows ${refused}`).not.toContain(refused);
+      }
+      expect(
+        actions.filter((a) => a === "backup:*" || a === "*"),
+        name,
+      ).toEqual([]);
+    }
+  });
+
+  it("no boundary allows an AWS Backup action, so Manager can hand none to a role it mints", () => {
+    for (const name of Object.keys(every).filter((n) => n.endsWith("boundary"))) {
+      const actions = actionsOf(every[name]!);
+      expect(
+        actions.filter((a) => a.startsWith("backup")),
+        name,
+      ).toEqual([]);
+    }
+  });
+
+  it("keeps the backup grants out of the admin-app role's inline policy", () => {
+    expect(actionsOf(every["admin-app"]!).filter((a) => a.startsWith("backup"))).toEqual([]);
+  });
+
+  it("starts backups only into the deployment's own vault", () => {
+    const start = byId(admin, "BackupsStartIntoOwnVault");
+    expect(start.Action).toContain("backup:StartBackupJob");
+    expect(start.Resource).toBe("arn:aws:backup:*:*:backup-vault:starkeep-backups");
+  });
+
+  it("changes only plans tagged with the deployment's prefix, and creates only such plans", () => {
+    expect(byId(admin, "BackupsOwnPlan").Condition).toEqual({
+      StringEquals: { "aws:ResourceTag/StackPrefix": "starkeep" },
+    });
+    expect(byId(admin, "BackupsCreatePlan").Condition).toEqual({
+      StringEquals: { "aws:RequestTag/StackPrefix": "starkeep" },
+    });
+  });
+
+  it("tags only its own vault, and only new plans, with the deployment's prefix", () => {
+    const tagging = admin.filter((s) => actionsOf([s]).includes("backup:TagResource"));
+    expect(tagging.map((s) => [s.Resource, s.Condition ?? null])).toEqual([
+      ["arn:aws:backup:*:*:backup-vault:starkeep-backups", null],
+      [
+        "arn:aws:backup:*:*:backup-plan:*",
+        {
+          StringEquals: { "aws:RequestTag/StackPrefix": "starkeep" },
+          Null: { "aws:ResourceTag/StackPrefix": "true" },
+        },
+      ],
+    ]);
+  });
+
+  it("passes only the backup role, and only to AWS Backup", () => {
+    const pass = byId(admin, "BackupsPassRole");
+    expect(pass.Resource).toBe("arn:aws:iam::*:role/starkeep-backup-role");
+    expect(pass.Condition).toEqual({
+      StringEquals: { "iam:PassedToService": "backup.amazonaws.com" },
+    });
+    expect(actionsOf(admin).filter((a) => a.startsWith("iam:"))).toEqual(["iam:PassRole"]);
+  });
+
+  it("uses the vault's key only through AWS Backup", () => {
+    expect(byId(admin, "BackupsVaultKeyThroughBackup").Condition).toEqual({
+      StringLike: { "kms:ViaService": "backup.*.amazonaws.com" },
+    });
+  });
+
+  it("lets the backup role back up only clusters tagged with the deployment's prefix", () => {
+    const starts = role.filter((s) => actionsOf([s]).includes("dsql:StartBackupJob"));
+    expect(starts).toHaveLength(1);
+    expect(starts[0]!.Condition).toEqual({
+      StringEquals: { "aws:ResourceTag/starkeep:stackPrefix": "starkeep" },
+    });
+    expect(actionsOf(role).filter((a) => /Restore|Copy|Delete/.test(a))).toEqual([]);
+  });
 });
