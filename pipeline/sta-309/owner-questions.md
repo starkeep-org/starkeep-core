@@ -170,7 +170,3 @@ Scenario: [BACKUP-032] A cloud operator gets no email for a backup that succeeds
 Answer:
 
 ## Answered
-</content>
-</invoke>
-<invoke name="Bash">
-<parameter name="command">cd ~/projects/starkeep/starkeep-core-sta-309 && sed -n 2834,2845p scenarios/cloud-setup.md; sed -n 1598,1620p scenarios/cloud-setup.md; sed -n 1036,1052p scenarios/cloud-setup.md; sed -n 1360,1384p scenarios/cloud-setup.md

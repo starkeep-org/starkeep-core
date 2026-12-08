@@ -360,5 +360,3 @@ Scenario: [BACKUP-032] A cloud operator gets no email for a backup that succeeds
   When a scheduled backup succeeds
   Then the cloud operator receives no email about the backup
 ```
-</content>
-</invoke>
