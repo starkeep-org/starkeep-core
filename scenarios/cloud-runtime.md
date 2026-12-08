@@ -450,7 +450,7 @@ Scenario: [CLOUD-RUN-097] An app's data request succeeds right after a reinstall
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › "a cached app session that the database refuses (STA-305) > assumes the app's role again when the database refuses the cached session's token (CLOUD-RUN-097)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › "a cached app session that the database refuses (STA-305) > signs the request's storage calls with the new session (CLOUD-RUN-097)"
-  # Result: not run yet
+  # Result: passing since 2026-12-08 (unit, 2a039c8a)
   # Coverage: partial. The unit tests refuse the old session in a stand-in database on the health route. Only the tier-3 journey step "cli-delete-app-data deletes probe's kept data, and only after an uninstall" drives a real reinstall and a data route.
   # Note: A warm cloud data server function keeps each app's session for up to 14 minutes. An uninstall deletes the app's role, and the reinstall creates it again with a new identity, so the database refuses the old session as "The security token included in the request is invalid." The data server then assumes the app's role again once and connects with the new session.
   Given an app developer's app answered data requests in the cloud
