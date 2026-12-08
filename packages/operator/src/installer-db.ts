@@ -7,6 +7,7 @@
  * connection without touching local state.
  */
 import { DsqlSigner } from "@aws-sdk/dsql-signer";
+import { createDsqlPool } from "@starkeep/admin-installer/dsql-pool";
 import {
   DummyDriver,
   Kysely,
@@ -37,7 +38,12 @@ export interface InstallerPoolOptions {
   credentials: { accessKeyId: string; secretAccessKey: string; sessionToken: string };
 }
 
-/** A one-connection pool on the cloud cluster as the installer role. The caller ends it. */
+/**
+ * A one-connection pool on the cloud cluster as the installer role. The caller
+ * ends it. The installer's DSQL pool bounds a connect and a statement, so a
+ * cluster that stops answering fails the command instead of hanging it
+ * (STA-308).
+ */
 export async function installerPool(options: InstallerPoolOptions): Promise<pg.Pool> {
   const signer = new DsqlSigner({
     hostname: options.hostname,
@@ -45,13 +51,16 @@ export async function installerPool(options: InstallerPoolOptions): Promise<pg.P
     credentials: options.credentials,
   });
   const token = await signer.getDbConnectAuthToken();
-  return new pg.Pool({
-    host: options.hostname,
-    port: 5432,
-    database: "postgres",
-    user: installerPgUser(options.stackPrefix),
-    password: token,
-    ssl: { rejectUnauthorized: true },
-    max: 1,
-  });
+  return createDsqlPool(
+    {
+      host: options.hostname,
+      port: 5432,
+      database: "postgres",
+      user: installerPgUser(options.stackPrefix),
+      password: token,
+      ssl: { rejectUnauthorized: true },
+      max: 1,
+    },
+    { label: options.hostname },
+  );
 }
