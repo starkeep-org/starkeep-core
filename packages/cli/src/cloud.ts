@@ -29,7 +29,7 @@ import {
 } from "@starkeep/operator/operation-runs";
 import { runLogPath, runStatus } from "@starkeep/operator/runs";
 import { listCloudApps, installerPool, type CloudApp } from "@starkeep/operator/cloud-registry";
-import { CliError, EXIT_NEEDS_INPUT } from "./errors";
+import { CliError, EXIT_FAILED, EXIT_NEEDS_INPUT } from "./errors";
 import type { Io } from "./io";
 import { loginAdmin } from "./commands/account";
 
@@ -87,6 +87,12 @@ function runningRefusal(run: CloudRun): string | null {
   return run.refuseRunning ? busySlotRefusal(RUN_SLOTS[run.name]) : null;
 }
 
+/**
+ * The code of a refusal because another operation holds the lock or the run
+ * slot: nothing started, and the same call may succeed once that one ends.
+ */
+export const BUSY = "BUSY";
+
 /** Run one cloud operation to its end and return its result's data. */
 export async function runCloud(io: Io, run: CloudRun): Promise<unknown> {
   const lock = acquireLock(run.lock, run.command);
@@ -108,6 +114,8 @@ export async function runCloud(io: Io, run: CloudRun): Promise<unknown> {
     }
     throw new CliError(
       `Another operation holds ${run.lock} (pid ${lock.holder.pid}: ${lock.holder.command}). Try again once it ends.`,
+      EXIT_FAILED,
+      BUSY,
     );
   }
   try {
@@ -126,7 +134,7 @@ export async function runCloud(io: Io, run: CloudRun): Promise<unknown> {
         onEvent: (event) => io.event(event),
       });
     } catch (err) {
-      if (err instanceof SlotBusyError) throw new CliError(err.message);
+      if (err instanceof SlotBusyError) throw new CliError(err.message, EXIT_FAILED, BUSY);
       throw err;
     }
     if (outcome.followed) {

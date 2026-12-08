@@ -287,3 +287,11 @@
 - Choice: Refuse, by an owner that names the upgrade and the calling process. The leftover backup may predate this update's maintenance flag, or belong to another upgrade, so following it breaks R12. The refusal stops the update before any change to stored data, and its message says to wait for the run to end. Waiting first would need a second follow path in `backUpBeforeUpgrade` for a rare crash case. A backup on demand still never meets this slot (U2).
 - Cost to reverse: low, one owner string in `backUpBeforeUpgrade`.
 - Tags: cli, concurrency, interface
+
+### STA-309 · step 6 · 2026-12-08 15:13 — a busy refusal carries the code BUSY
+
+- Question: How does STA-295's PR C tell a `backUpBeforeUpgrade` call that refused, because an earlier update's run still holds the slot, from a backup that failed?
+- Alternatives: no code, as built at review 2, so PR C reads the absence of a code as "busy", which any later codeless error would also match; a code on the slot's refusal only; a code on both refusals in `runCloud`, the busy slot and the lock that another process holds.
+- Choice: The code `BUSY` on both refusals, with exit 1 as before. Both mean that nothing started and the same call may succeed once the other operation ends. The `--json` failure result of every cloud command gains the code where it had none; no consumer reads its absence.
+- Cost to reverse: low, two arguments in `runCloud` in `packages/cli/src/cloud.ts`.
+- Tags: cli, interface
