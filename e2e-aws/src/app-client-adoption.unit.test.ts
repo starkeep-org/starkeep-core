@@ -59,6 +59,21 @@ describe("appClientServes", () => {
     expect(result.reason).toContain("STA-95");
   });
 
+  it("does not serve the browser key for an app whose app-client fails to load, and says why", () => {
+    const app = appAt(join(tempRoot(), "app"));
+    installAppClient(app, "0.16.0", ["registerBrowserKey"]);
+    writeFileSync(
+      join(app, "node_modules", "@starkeep", "app-client", "index.cjs"),
+      'throw new Error("broken build");',
+    );
+
+    const result = appClientServes(app, "browserKey");
+    expect(result.serves).toBe(false);
+    if (result.serves) return;
+    expect(result.reason).toContain("@starkeep/app-client 0.16.0");
+    expect(result.reason).toContain("failed to load (broken build)");
+  });
+
   it("does not serve the browser key for an app that resolves no app-client", () => {
     const app = appAt(join(tempRoot(), "app"));
 
