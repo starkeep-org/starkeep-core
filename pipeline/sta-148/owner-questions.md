@@ -17,12 +17,17 @@ The scenario this question leaves unclear:
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-SETUP-210] A cloud operator whose computer's code differs from the cloud's is told in the cost report dialog that the update also deploys that code
+Scenario Outline: [CLOUD-SETUP-210] A cloud operator whose computer's code may differ from the cloud's is told in the cost report dialog that the update also deploys that code
   # Intent: unclear F34
   Given the cloud's cost report is off
-  And the Starkeep code on this computer differs from the code the cloud data server runs
+  And the Starkeep code on this computer <compares with the cloud's>
   When the cloud operator turns the "Cost report" switch on in the dashboard's Costs section
   Then the dialog says "The cloud update takes 10 to 20 minutes." and "The update also deploys this computer's code."
+
+  Examples:
+    | compares with the cloud's                             |
+    | differs from the cloud's                              |
+    | cannot be compared with the cloud's within 20 seconds |
 ```
 
 ## Answered
