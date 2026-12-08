@@ -2779,7 +2779,7 @@ Scenario: [CLOUD-SETUP-132] A cloud operator who tears down the deployment this 
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > deletes the config's own deployment when the config describes the target"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > deletes the target deployment and never changes the config's deployment"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > with STARKEEP_DIR set to the target's own config, as the e2e harness sets it > deletes the target, clears the run's config and leaves the home config's pools"
-  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Result: passing since 2026-12-07 (unit, 8a5be05c)
   # Coverage: partial. `packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts` › "teardown-bootstrap.sh deletes the config's own deployment when the config describes the target", "teardown-bootstrap.sh deletes the target deployment and never changes the config's deployment", and "teardown-bootstrap.sh with STARKEEP_DIR set to the target's own config, as the e2e harness sets it deletes the target, clears the run's config and leaves the home config's pools" (unit, against a stubbed AWS CLI) check the "Cloud config cleared" line. No test reads the configuration afterward, so neither the kept app folders nor the untouched configuration of another deployment is checked.
   Given this computer's configuration names a stack prefix and a region
   When the cloud operator tears down the deployment with that prefix and region
