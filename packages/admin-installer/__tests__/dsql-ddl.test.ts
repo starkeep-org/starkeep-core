@@ -22,6 +22,8 @@ const state = {
    * a statement naming the table fails with 42P01, as DSQL's would.
    */
   retainedTableMissing: false,
+  /** Statements sent with their own `query_timeout`, and that timeout. */
+  queryTimeouts: [] as Array<{ text: string; ms: number | undefined }>,
 };
 
 vi.mock("@aws-sdk/dsql-signer", () => ({
@@ -34,8 +36,10 @@ vi.mock("@aws-sdk/dsql-signer", () => ({
 
 vi.mock("pg", () => {
   class FakePool {
-    async query(text: string, params?: unknown[]) {
-      return handleQuery(text, params);
+    async query(config: string | { text: string; query_timeout?: number }, params?: unknown[]) {
+      if (typeof config === "string") return handleQuery(config, params);
+      state.queryTimeouts.push({ text: config.text, ms: config.query_timeout });
+      return handleQuery(config.text, params);
     }
     async connect() {
       return {
@@ -89,6 +93,7 @@ import {
 import { pgColumnType } from "@starkeep/protocol-primitives";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { DSQL_CONNECT_TIMEOUT_MS } from "../src/dsql-pool";
 
 const photosManifest = validateManifest(
   JSON.parse(
@@ -116,6 +121,17 @@ beforeEach(() => {
   state.iamMappingExists = false;
   state.statements = [];
   state.queries = [];
+  state.queryTimeouts = [];
+});
+
+// STA-308: the probe forces the connect, and a server that stops answering
+// after the handshake must not hold it for the pool's six-minute statement
+// limit on each of the connect retry's attempts.
+describe("the connection probe", () => {
+  it("waits no longer for its answer than a connect may take (APP-LIFE-319)", async () => {
+    await countRetainedAppDataDsql(opts, "photos");
+    expect(state.queryTimeouts).toEqual([{ text: "SELECT 1", ms: DSQL_CONNECT_TIMEOUT_MS }]);
+  });
 });
 
 function stmts(): string[] {

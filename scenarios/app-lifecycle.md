@@ -3424,6 +3424,7 @@ Scenario: [APP-LIFE-319] A cloud operator's uninstall finishes when one database
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/dsql-pool.test.ts › "createDsqlPool timeouts (STA-308) > fails a connect the server never answers within the connect timeout, as a retryable error (APP-LIFE-319)"
   # Test: packages/admin-installer/__tests__/dsql-pool.test.ts › "createDsqlPool timeouts (STA-308) > fails a statement the server never answers within the query timeout, as a retryable error (APP-LIFE-319)"
+  # Test: packages/admin-installer/__tests__/dsql-ddl.test.ts › "the connection probe > waits no longer for its answer than a connect may take (APP-LIFE-319)"
   # Result: passing since 2026-12-08 (unit, 74fc234b)
   # Coverage: partial. The tests stop a stand-in server from answering and check that the error is one the installer's retries take. No test runs an uninstall over a connection that stops answering.
   # Note: A connect gives up after 30 seconds and a statement after 6 minutes, longer than the database lets any transaction run. The same limits apply to every database connection the installer and the operator commands open.
