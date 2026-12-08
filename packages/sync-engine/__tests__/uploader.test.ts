@@ -424,7 +424,9 @@ describe.each(stores)("uploader (%s store)", (_name, makeStore) => {
 
   it("sends a pin whose bytes arrived after discovery passed its row (rule 2)", async () => {
     const w = await setup(makeStore);
-    const late = await w.seed(2 * MB, { held: false });
+    // Another node's row: discovery passes it over rather than queueing it as
+    // blocked, so only the pin check finds the bytes when they arrive.
+    const late = await w.seed(2 * MB, { held: false, author: "Q" });
     const after = await w.seed(2 * MB);
     await w.uploader.drain();
     expect(w.cloud.started).toEqual([after.key]);
