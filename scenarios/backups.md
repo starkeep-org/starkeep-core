@@ -347,7 +347,7 @@ Scenario: [BACKUP-025] A cloud operator sees in admin-web that the last backup f
   # Result: no test yet
   Given the cloud operator is signed in to admin-web with cloud operator rights
   When the cloud's last backup failed while backups are on
-  Then the Backups section shows "Last backup failed: <reason>." as an error
+  Then the Backups section shows "Last backup: <time>, failed: <reason>." as an error
   When instead no backup has succeeded for twice the interval while backups are on
   Then the Backups section shows "No backup has succeeded since <time>." as an error
 ```
