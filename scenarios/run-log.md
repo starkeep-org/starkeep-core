@@ -114,3 +114,6 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-09 | 3a919e44 | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | yes | 6091/0/0 |
 | 2026-12-09 | 9c962992 | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=none pnpm turbo run test:aws --continue` | yes | 61/1/65 |
 | 2026-12-09 | 5ac2012d | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=none pnpm turbo run test:aws --continue` | yes | 164/0/1 |
+| 2026-12-08 | c5944de0 | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5664/0/0 |
+| 2026-12-08 | c5944de0 | integration | `pnpm turbo run test:integration --continue --concurrency=2` | yes | 1042/0/0 |
+| 2026-12-08 | c5944de0 | e2e | `pnpm turbo run test:e2e --continue --env-mode=loose` | yes | 45/0/0 |
