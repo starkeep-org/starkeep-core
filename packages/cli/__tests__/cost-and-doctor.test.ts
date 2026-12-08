@@ -134,7 +134,8 @@ describe("cloud cost from Cost Explorer", () => {
     expect(out).toContain("Includes both Starkeep and non-Starkeep service costs.");
     expect(out).toMatch(/Lambda\s+\$1\.20\s+\$2\.40\n\s*S3\s+\$0\.30/);
     expect(out).toMatch(/Total\s+\$1\.50\s+\$3\.00/);
-    expect(out).toContain(`As of ${asOfLabel(asOf.toISOString(), asOf)}`);
+    // The command labels against the real clock, so the expectation does too.
+    expect(out).toContain(`As of ${asOfLabel(asOf.toISOString())}`);
   });
 
   it("adds source and asOf to the --json result", async () => {
