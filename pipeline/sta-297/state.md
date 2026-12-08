@@ -1,13 +1,13 @@
 # STA-297, STA-299 and STA-305: site uninstall defects and the broker's stale app session
 
 - ID: STA-297
-- Tickets: STA-297, STA-299, STA-305
+- Tickets: STA-297, STA-299, STA-305, STA-307, STA-308
 - Size: tiny (fast track, steps 1 to 4)
-- Step: 7 blocked for STA-305 (tier 3 red twice in the deciding step on new defects); draft PR #272 open
-- Next: fix STA-307 and STA-308 (on this branch or ahead of it), then tier 3 standard on sktest95 again
-- Blocked by: STA-307, STA-308
+- Step: 4 done for STA-307 and STA-308 (fast track); step 5 next; draft PR #272 open
+- Next: Reviewer A of the STA-307/308 commits, then tier 3 standard on sktest95
+- Blocked by: none
 - PR: #272 (draft)
-- IDs: CLOUD-RUN-100
+- IDs: CLOUD-RUN-100, APP-LIFE-318, APP-LIFE-319
 - Updated: 2026-12-08
 
 ## STA-305 notes
@@ -25,3 +25,10 @@
 - Run 2 hung in the step's uninstall on a DSQL connect that never resolved, until the 30-minute test timeout (STA-308). The uninstall stopped after the compute stack's destroy.
 - The broker's renewal fired in both runs' kept-data reinstall step (CloudWatch, `sktest95-app-cloud-data-server-api`): at 10:13:08 the second assume was denied for one request, and at 10:43:16 the renewed connect succeeded on attempt 2.
 - SITES-012's tier-3 steps and the STA-297 own-address retry passed in both runs.
+
+## STA-307 and STA-308 notes (2026-12-08)
+
+- Plan: sections "STA-307" and "STA-308" of `pipeline/sta-297/fast-track.md`, including the broker's denied renewal in subsection "The broker's denied renewal". Decisions: the coordinator's landing entry and four step-3 entries in `pipeline/sta-297/decisions.md`.
+- Commits: 24333beb (plan, decisions, scenarios, doc), e90ff746 (STA-307 fix and tests, the broker's bounded renewal), 74fc234b (STA-308 fix and tests), then the unit marks.
+- Filed: STA-310 for the cloud data server install, which hands one session of its recreated role to Pulumi.
+- Tier 3 standard on `sktest95` decides "cli-delete-app-data deletes probe's kept data, and only after an uninstall". The stack is up with probe part-way uninstalled (compute destroyed, role and kept data remain), so the rerun resumes that uninstall.
