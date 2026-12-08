@@ -158,7 +158,7 @@ The admin-app role gains these statements, in a managed policy `${StackPrefix}-a
 
 ## Modules touched by Slice A
 
-- `packages/aws-bootstrap/src/bootstrap/bootstrap-template.ts`: `BackupRole`, `AdminBackupsPolicy` (managed policy attached to `AdminAppRole`), output `BackupRoleArn`.
+- `packages/aws-bootstrap/src/bootstrap/bootstrap-template.ts`: `BackupRole`, `AdminBackupsPolicy` (managed policy attached to `AdminAppRole`). The output `BackupRoleArn` was dropped at review 2: no code reads it, and the template is near its inline cap.
 - `packages/aws-bootstrap/src/bootstrap/backup-role-policy.ts` and `admin-backups-policy.ts` (new).
 - `packages/admin-installer/src/backups.ts`, `backups-text.ts`, `backup-settings.ts` (frequencies, limits, cron mapping) (new).
 - `packages/admin-installer/src/operations/index.ts`, new `back-up-database.ts` and `ensure-backups.ts`; `install-cloud-data-server.ts` (summary and ensure step); `uninstall-cloud-data-server.ts` (warning and kept line).

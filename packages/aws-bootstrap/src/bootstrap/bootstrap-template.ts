@@ -708,10 +708,6 @@ Outputs:
     Description: ARN of the admin-app role (federated entry point)
     Value: !GetAtt AdminAppRole.Arn
 
-  BackupRoleArn:
-    Description: ARN of the AWS Backup service role
-    Value: !GetAtt BackupRole.Arn
-
   ManagerRoleArn:
     Description: ARN of the Manager role (pure-delegation install/uninstall)
     Value: !GetAtt ManagerRole.Arn
