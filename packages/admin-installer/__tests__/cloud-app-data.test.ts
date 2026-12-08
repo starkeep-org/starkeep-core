@@ -63,6 +63,8 @@ import {
 } from "../src/cloud-app-data";
 import type { Registry } from "../src/registry";
 import type { InstallerConfig } from "../src/orchestrator";
+import { deleteAppFilesObjects } from "../src/s3";
+import { roleChain } from "../src/session";
 
 const config = {
   stackPrefix: "starkeep",
@@ -87,6 +89,7 @@ function registry(options: { installed?: string[]; kept?: string[] } = {}): Regi
 
 beforeEach(() => {
   calls.length = 0;
+  vi.mocked(roleChain).mockClear();
   countAnswer = counts;
   failFiles = false;
 });
@@ -182,5 +185,30 @@ describe("deleteAppDataCloud", () => {
     expect(calls).toContain("delete role");
     expect(calls).not.toContain("drop schema");
     expect(calls.at(-1)).toBe("detach ddl");
+  });
+
+  // STA-307: a session of the recreated role can stay refused, so the files
+  // deletion opens a new session on each attempt, and the assume takes one
+  // attempt per hop inside the deletion's own retry budget.
+  it("hands the files deletion an opener that assumes the recreated role once per hop on each call (APP-LIFE-318)", async () => {
+    vi.mocked(deleteAppFilesObjects).mockImplementationOnce(
+      async (_appId, _bucket, _region, open) => {
+        await open();
+        await open();
+        calls.push("delete files");
+      },
+    );
+    await deleteAppDataCloud({
+      appId: "notes",
+      config,
+      registry: registry(),
+      confirm: async () => true,
+    });
+    const appRole = "arn:aws:iam::111122223333:role/starkeep-app-notes-role";
+    const appAssumes = vi.mocked(roleChain).mock.calls.filter(([arns]) => arns.at(-1) === appRole);
+    expect(appAssumes).toEqual([
+      [["arn:manager", appRole], { assumeAttempts: 1 }],
+      [["arn:manager", appRole], { assumeAttempts: 1 }],
+    ]);
   });
 });

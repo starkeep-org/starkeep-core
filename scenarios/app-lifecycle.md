@@ -3456,6 +3456,8 @@ Scenario Outline: [APP-LIFE-318] A cloud operator can <act on> a cloud app right
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/s3-retry.test.ts › "a session S3 keeps refusing after the app's role was recreated (STA-307) > deletes the kept files on a new session when S3 keeps refusing the first one (APP-LIFE-318)"
   # Test: packages/admin-installer/__tests__/s3-retry.test.ts › "a session S3 keeps refusing after the app's role was recreated (STA-307) > writes the keep file on a new session when S3 keeps refusing the first one (APP-LIFE-318)"
+  # Test: packages/admin-installer/__tests__/cloud-app-data.test.ts › "deleteAppDataCloud > hands the files deletion an opener that assumes the recreated role once per hop on each call (APP-LIFE-318)"
+  # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > hands the keep-file write an opener that assumes the app's role once per hop on each call (APP-LIFE-318)"
   # Result: passing since 2026-12-08 (unit, 74fc234b)
   # Coverage: partial. The unit tests refuse one session in a stand-in for S3. Only the tier-3 journey step "cli-delete-app-data deletes probe's kept data, and only after an uninstall" drives a real deletion right after an uninstall.
   # Note: Both commands create the app's cloud identity again under the name the uninstall deleted. A session of that identity taken too soon can stay refused, so the command takes a new session after each refusal.
