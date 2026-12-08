@@ -3395,16 +3395,16 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › a cached app session that the database refuses (STA-305) > assumes the app's role again when the database refuses the cached session's token (CLOUD-RUN-097)": {
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › a cached app session that the database refuses (STA-305) > assumes the app's role again when the database refuses the cached session's token (CLOUD-RUN-100)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "2a039c8a",
+    "commit": "43d253e1",
     "date": "2026-12-08"
   },
-  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › a cached app session that the database refuses (STA-305) > signs the request's storage calls with the new session (CLOUD-RUN-097)": {
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › a cached app session that the database refuses (STA-305) > signs the request's storage calls with the new session (CLOUD-RUN-100)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "2a039c8a",
+    "commit": "43d253e1",
     "date": "2026-12-08"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/cloudfront-signing.test.ts › signSharedCloudFrontUrl — no shard in the URL > signs a path with no shard segment for all 256 shards": {
