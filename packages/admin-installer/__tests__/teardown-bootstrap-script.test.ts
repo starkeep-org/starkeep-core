@@ -90,9 +90,101 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
     ]) {
       expect(output).toContain(id);
     }
+    for (const [label, name] of BOOTSTRAP_RESOURCES) {
+      expect(output).toContain(marked("present", label, name));
+    }
+    expect(output).toContain(marked("present", "Cognito User Pool", TEST_USER_POOL));
+    expect(output).toContain(marked("present", "Cognito Identity Pool", TEST_IDENTITY_POOL));
+    expect(output).toContain(marked("present", "SSM parameter", "/sktest/app-creds/photos"));
+    expect(output).toContain(marked("present", "Certificate", leftoverCert));
+    expect(output).not.toContain("Nothing to delete");
     expect(output).toContain("Dry run of Bootstrap teardown: nothing was deleted.");
     expect(destructive(calls)).toEqual([]);
     expect(account).toEqual(before);
+  });
+
+  // The bootstrap layer's resources that the teardown names without a lookup,
+  // as "<label>", "<name>" pairs of its listing.
+  const BOOTSTRAP_RESOURCES: [string, string][] = [
+    ["CloudFormation stack", `sktest-bootstrap  (region: ${REGION})`],
+    ...target.buckets
+      .filter((b) => /^sktest-(pulumi-state|artifacts|app-assets)-/.test(b))
+      .map((b): [string, string] => ["S3 bucket", b]),
+    ["SSM parameter", "/sktest/pulumi/passphrase"],
+    ...["app-admin", "manager", "install-ddl", "install-infra"].map((r): [string, string] => [
+      "IAM role",
+      `sktest-${r}-role`,
+    ]),
+    ...["app", "foundational", "install-ddl", "install-infra"].map((p): [string, string] => [
+      "IAM policy",
+      `sktest-${p}-permissions-boundary`,
+    ]),
+  ];
+  // One line of a dry run's bootstrap listing.
+  const marked = (mark: string, label: string, name: string) =>
+    `    ${mark.padEnd(8)} ${label.padEnd(21)}: ${name}`;
+
+  it("marks every bootstrap resource absent on --dry-run and says the layer holds nothing to delete", () => {
+    const before = mergeAccounts(live);
+    const { status, output, calls, account } = runTeardown("sktest", before, ["--dry-run"]);
+    expect(status, output).toBe(0);
+    for (const [label, name] of [
+      ...BOOTSTRAP_RESOURCES,
+      ["SSM parameters", "/sktest/app-creds/*"],
+      ["SSM parameters", "/sktest/platform/*"],
+      ["Certificates", "tagged starkeep:stackPrefix=sktest (us-east-1)"],
+      ["Cognito User Pool", "sktest-auth"],
+      ["Cognito Identity Pool", "sktest_admin"],
+    ]) {
+      expect(output).toContain(marked("absent", label, name));
+    }
+    expect(output).not.toMatch(/^ {4}present /m);
+    expect(output.trimEnd().split("\n").at(-1)).toBe("Nothing to delete in the bootstrap layer.");
+    expect(destructive(calls)).toEqual([]);
+    expect(account).toEqual(before);
+  });
+
+  it("marks each bootstrap resource present or absent on --dry-run of a partial teardown", () => {
+    const before = mergeAccounts(live, target);
+    delete before.stacks["sktest-bootstrap"];
+    before.roles = before.roles.filter((r) => !r.RoleName.startsWith("sktest-"));
+    before.buckets = before.buckets.filter((b) => !/^sktest-(pulumi-state|app-assets)-/.test(b));
+    before.policies = before.policies.filter(
+      (p) => !p.includes("/sktest-") || p.endsWith("/sktest-foundational-permissions-boundary"),
+    );
+    const { status, output } = runTeardown("sktest", before, ["--dry-run"]);
+    expect(status, output).toBe(0);
+    for (const [label, name] of BOOTSTRAP_RESOURCES) {
+      const left =
+        name.startsWith("sktest-artifacts-") ||
+        name === "sktest-foundational-permissions-boundary" ||
+        name === "/sktest/pulumi/passphrase";
+      expect(output).toContain(marked(left ? "present" : "absent", label, name));
+    }
+    expect(output).not.toContain("Nothing to delete");
+  });
+
+  it("prints the bootstrap listing without marks or presence reads on a real run", () => {
+    const { status, output, calls } = runTeardown("sktest", mergeAccounts(live, target), [
+      "--force",
+    ]);
+    expect(status, output).toBe(0);
+    expect(output).toContain(`    CloudFormation stack : sktest-bootstrap  (region: ${REGION})`);
+    expect(output).not.toMatch(/^ {4}(present|absent|unknown) /m);
+    expect(output).not.toContain("Nothing to delete");
+    // The bootstrap layer's own reads, before the cloud-data-server teardown
+    // starts with its own account lookup.
+    const lowerLayers = calls.indexOf("sts get-caller-identity --query Account --output text", 1);
+    expect(lowerLayers).toBeGreaterThan(0);
+    expect(
+      calls
+        .slice(0, lowerLayers)
+        .filter((c) =>
+          /^(cloudformation describe-stacks|s3api head-bucket|ssm get-parameter |iam get-(role|policy))/.test(
+            c,
+          ),
+        ),
+    ).toEqual([]);
   });
 
   it("treats a state bucket that disappears during the run as already deleted", () => {

@@ -191,8 +191,9 @@ print("  Bucket empty." if deleted == 0 else f"  Emptied {deleted} total version
 PYEOF
 }
 
-# finish_teardown <name>: lists the recorded failures and exits 1, or prints
-# "<name> complete.". A dry run reports that nothing was deleted instead.
+# finish_teardown <name> [<closing line>]: lists the recorded failures and
+# exits 1, or prints "<name> complete.". A dry run reports that nothing was
+# deleted instead, and then prints <closing line> when one is given.
 finish_teardown() {
   echo ""
   if [[ -s "$TEARDOWN_FAILURES" ]]; then
@@ -206,6 +207,7 @@ finish_teardown() {
   fi
   if [[ "$DRY_RUN" == "true" ]]; then
     echo "Dry run of $1: nothing was deleted."
+    [[ -n "${2:-}" ]] && echo "$2"
   else
     echo "$1 complete."
   fi

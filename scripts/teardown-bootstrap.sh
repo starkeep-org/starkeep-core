@@ -18,7 +18,9 @@
 #
 # --dry-run prints the resources the teardown would delete, including the lists
 # from teardown-cloud-data-server.sh and teardown-cloud-apps.sh, then exits
-# without deleting anything.
+# without deleting anything. It marks each bootstrap-layer resource present or
+# absent, through the same reads the real run makes, and ends with "Nothing to
+# delete in the bootstrap layer." when every one is absent.
 #
 # A failed AWS call does not stop the bootstrap layer's teardown. The script
 # lists each failure at the end and exits 1. A resource that is already gone is
@@ -310,6 +312,38 @@ for arn in $CERT_CANDIDATES; do
 done
 
 # ── Confirmation ────────────────────────────────────────────────────────────
+
+# item <label> <name> [<aws read args...>]: prints one line of the bootstrap
+# listing. A dry run marks the line present or absent: from the read when one
+# is given, and present when a lookup found the resource. A failed read marks
+# the line unknown and is recorded, so the dry run ends incomplete. A real run
+# prints the line unmarked and reads nothing.
+BOOTSTRAP_PRESENT=0
+item() {
+  local label="$1" name="$2" mark=present rc=0
+  shift 2
+  if [[ "$DRY_RUN" != "true" ]]; then
+    printf '    %-21s: %s\n' "$label" "$name"
+    return 0
+  fi
+  if [[ $# -gt 0 ]]; then
+    aws_call "$@" >/dev/null || rc=$?
+    case $rc in
+      0) ;;
+      1) mark=absent ;;
+      *) mark=unknown ;;
+    esac
+  fi
+  [[ "$mark" == "present" ]] && BOOTSTRAP_PRESENT=$((BOOTSTRAP_PRESENT + 1))
+  printf '    %-8s %-21s: %s\n' "$mark" "$label" "$name"
+}
+# none <label> <what>: in a dry run, marks a kind of resource that a lookup
+# found none of. A real run lists only what the lookups found.
+none() {
+  [[ "$DRY_RUN" == "true" ]] && printf '    %-8s %-21s: %s\n' absent "$1" "$2"
+  return 0
+}
+
 echo ""
 [[ "$DRY_RUN" == "true" ]] && echo "DRY RUN: nothing will be deleted. A real run would do the following."
 echo "This will permanently destroy ALL Starkeep resources in AWS:"
@@ -317,23 +351,28 @@ echo ""
 echo "  Phase 1 — apps         : all installed apps (photos, etc.)"
 echo "  Phase 2 — cloud-data-server: Lambda, API Gateway, DSQL, S3 app buckets, CUR"
 echo "  Phase 3 — bootstrap    :"
-echo "    CloudFormation stack : $STACK_NAME  (region: $REGION)"
-echo "    S3 bucket            : $BUCKET"
-echo "    S3 bucket            : $ARTIFACTS_BUCKET"
-echo "    S3 bucket            : $APP_ASSETS_BUCKET"
-echo "    SSM parameter        : $SSM_PARAM"
-for name in $APP_CREDS_NAMES $PLATFORM_NAMES; do echo "    SSM parameter        : $name"; done
-for arn in $CERT_ARNS; do echo "    Certificate          : $arn (us-east-1)"; done
-echo "    IAM role             : ${STACK_PREFIX}-app-admin-role"
-echo "    IAM role             : ${STACK_PREFIX}-manager-role"
-echo "    IAM role             : ${STACK_PREFIX}-install-ddl-role"
-echo "    IAM role             : ${STACK_PREFIX}-install-infra-role"
-echo "    IAM policy           : ${STACK_PREFIX}-app-permissions-boundary"
-echo "    IAM policy           : ${STACK_PREFIX}-foundational-permissions-boundary"
-echo "    IAM policy           : ${STACK_PREFIX}-install-ddl-permissions-boundary"
-echo "    IAM policy           : ${STACK_PREFIX}-install-infra-permissions-boundary"
-for id in $USER_POOL_IDS; do echo "    Cognito User Pool    : $id"; done
-for id in $IDENTITY_POOL_IDS; do echo "    Cognito Identity Pool: $id"; done
+item "CloudFormation stack" "$STACK_NAME  (region: $REGION)" \
+  cloudformation describe-stacks --stack-name "$STACK_NAME" --region "$REGION"
+item "S3 bucket" "$BUCKET" s3api head-bucket --bucket "$BUCKET"
+item "S3 bucket" "$ARTIFACTS_BUCKET" s3api head-bucket --bucket "$ARTIFACTS_BUCKET"
+item "S3 bucket" "$APP_ASSETS_BUCKET" s3api head-bucket --bucket "$APP_ASSETS_BUCKET"
+item "SSM parameter" "$SSM_PARAM" ssm get-parameter --name "$SSM_PARAM" --region "$REGION"
+for name in $APP_CREDS_NAMES $PLATFORM_NAMES; do item "SSM parameter" "$name"; done
+[[ -n "$APP_CREDS_NAMES" ]] || none "SSM parameters" "${APP_CREDS_PREFIX}*"
+[[ -n "$PLATFORM_NAMES" ]] || none "SSM parameters" "${PLATFORM_PREFIX}*"
+for arn in $CERT_ARNS; do item "Certificate" "$arn (us-east-1)"; done
+[[ -n "$CERT_ARNS" ]] || none "Certificates" "tagged starkeep:stackPrefix=${STACK_PREFIX} (us-east-1)"
+for role in app-admin manager install-ddl install-infra; do
+  item "IAM role" "${STACK_PREFIX}-${role}-role" iam get-role --role-name "${STACK_PREFIX}-${role}-role"
+done
+for boundary in app foundational install-ddl install-infra; do
+  item "IAM policy" "${STACK_PREFIX}-${boundary}-permissions-boundary" iam get-policy \
+    --policy-arn "arn:aws:iam::${ACCOUNT_ID}:policy/${STACK_PREFIX}-${boundary}-permissions-boundary"
+done
+for id in $USER_POOL_IDS; do item "Cognito User Pool" "$id"; done
+[[ -n "$USER_POOL_IDS" ]] || none "Cognito User Pool" "${STACK_PREFIX}-auth"
+for id in $IDENTITY_POOL_IDS; do item "Cognito Identity Pool" "$id"; done
+[[ -n "$IDENTITY_POOL_IDS" ]] || none "Cognito Identity Pool" "${STACK_PREFIX}_admin"
 echo ""
 while IFS=$'\t' read -r kind pid file cprefix; do
   [[ -z "${pid:-}" ]] && continue
@@ -368,6 +407,11 @@ if [[ "$DRY_RUN" == "true" ]]; then
   echo ">>> Running teardown-cloud-data-server.sh --dry-run..."
   "$SCRIPT_DIR/teardown-cloud-data-server.sh" --yes --dry-run $CDS_FORCE_FLAG \
     --prefix "$STACK_PREFIX" --region "$REGION"
+  # The line covers the bootstrap layer only: the lower layers' dry runs above
+  # list their resources without marks.
+  if [[ "$BOOTSTRAP_PRESENT" -eq 0 ]]; then
+    finish_teardown "Bootstrap teardown" "Nothing to delete in the bootstrap layer."
+  fi
   finish_teardown "Bootstrap teardown"
 fi
 
