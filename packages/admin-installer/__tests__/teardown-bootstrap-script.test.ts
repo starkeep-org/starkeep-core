@@ -9,6 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  ACCOUNT_ID,
   REGION,
   backupVault,
   SCRIPT_TEST_TIMEOUT,
@@ -653,6 +654,38 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
       const { status, output, account: after } = runTeardown("sktest", account, ["--force"]);
       expect(status, output).toBe(0);
       expect(vaultOf(after, "sktest")).toBeUndefined();
+    });
+
+    it("keeps a backup that finishes during the run without the flag, and says so, instead of failing (CLOUD-SETUP-245)", () => {
+      const account = mergeAccounts(live, target);
+      account.backupVaults = [backupVault("live"), backupVault("sktest", 0)];
+      // The backup lands once the schedule's deletion has finished.
+      account.changes = [
+        {
+          match: "delete-backup-plan --backup-plan-id sktest-plan-id",
+          after: 1,
+          data: {
+            vault: "sktest-backups",
+            point: {
+              RecoveryPointArn: `arn:aws:backup:${REGION}:${ACCOUNT_ID}:recovery-point:sktest-late`,
+              DeleteAt: "2027-01-07T05:00:00.000Z",
+            },
+          },
+          apply: (a, data) => {
+            const { vault, point } = data as {
+              vault: string;
+              point: { RecoveryPointArn: string; DeleteAt: string };
+            };
+            a.backupVaults.find((v) => v.BackupVaultName === vault)?.recoveryPoints.push(point);
+          },
+        },
+      ];
+      const { status, output, account: after } = runTeardown("sktest", account, ["--force"]);
+      expect(status, output).toBe(0);
+      expect(output).toContain("Kept 1 backup of the database. The last expires on 2027-01-07.");
+      expect(output).toContain("--delete-backups");
+      expect(output).not.toContain("still holds");
+      expect(vaultOf(after, "sktest")?.recoveryPoints).toHaveLength(1);
     });
 
     it("fails, and keeps the vault, when a backup cannot be deleted", () => {

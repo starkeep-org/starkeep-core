@@ -717,6 +717,11 @@ elif [[ "$DELETE_BACKUPS" == "true" || "$BACKUP_COUNT" -eq 0 ]]; then
   done
   if [[ "$remaining" == "0" ]]; then
     try_delete "backup vault $BACKUP_VAULT" backup delete-backup-vault --backup-vault-name "$BACKUP_VAULT"
+  elif [[ -n "$remaining" && "$DELETE_BACKUPS" != "true" ]]; then
+    # A backup finished during the run. Without --delete-backups it stays.
+    find_backups "$STACK_PREFIX"
+    echo "  $(kept_backups_line)"
+    echo "  Delete them sooner: scripts/teardown-bootstrap.sh --delete-backups --prefix $STACK_PREFIX --region $REGION"
   elif [[ -n "$remaining" ]]; then
     noun="backups"
     [[ "$remaining" == "1" ]] && noun="backup"
