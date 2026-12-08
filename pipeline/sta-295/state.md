@@ -6,11 +6,11 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Step: 3 finished (plan for PR A, outlines for PR B, PR C and PR D)
-- Next: step 4, implementer for PR A, after core #254 and STA-148 merge, or on their result (plan section "Collisions with open work"). F44 to F51 are Provisional; PR A builds the recommendations of F44 to F47 and F51.
-- Blocked by: —
+- Next: step 4, implementer for PR A, after core #254 and STA-148 merge, or on their result (plan section "Collisions with open work"). First record the owner's answers of 2026-12-08 in requirements.md and the plan: F45's note (each migration carries the browser copy's offline changes; reword SYNC-085), F49's question (a cloud that skipped release 1 reaches release 2 in one update; add the requirement and a scenario), F50's amendment (PR C's backup uses STA-309's backup on demand; PR C waits for STA-309). F51 is still Provisional.
+- Blocked by: PR C by STA-309
 - PR: —
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59
-- Updated: 2026-12-07 20:05
+- Updated: 2026-12-08 11:22
 
 ## Request
 
