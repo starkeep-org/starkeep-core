@@ -8,6 +8,7 @@
 import {
   BOOTSTRAP_PREDATES_COST_READ,
   COST_REPORT_DENIED_MESSAGE,
+  type CostReportCheck,
 } from "@starkeep/admin-installer/cost-report";
 import { readCostReportSwitch, readCosts, type ServiceCost } from "@starkeep/operator/costs";
 import { readConfig } from "@starkeep/operator/config";
@@ -164,11 +165,20 @@ export const cloudCostReportCommand: Command = {
     }
     const stackPrefix = cloudStackPrefix();
     const admin = await adminCredentialsOrSignIn(io);
-    const check = await readCostReportSwitch({
-      creds: admin.stsCredentials,
-      stackPrefix,
-      region: admin.region,
-    });
+    let check: CostReportCheck;
+    try {
+      check = await readCostReportSwitch({
+        creds: admin.stsCredentials,
+        stackPrefix,
+        region: admin.region,
+      });
+    } catch (err) {
+      if (value === undefined) throw err;
+      // A change starts nothing on a failed check, in the dashboard's words
+      // plus AWS's reason or the timeout sentence (CLOUD-SETUP-208).
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new CliError(`Could not check the cost report: ${reason}`);
+    }
     const current = check.on ? "on" : "off";
     if (value === undefined) {
       finishReport(io, current, false, `The cost report is ${current}.`);
