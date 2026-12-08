@@ -16,7 +16,7 @@ Related files:
 Scenario: [SITES-001] A visitor reads a public site's home page without signing in
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a visitor reads probe's public site signed out, served from S3"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: `e2e-aws/src/journey.ts` "a visitor reads probe's public site signed out, served from S3", tier-3 AWS, cloud; `packages/admin-installer/__tests__/site-paths-function.test.ts`, unit.
   Given a cloud operator installed an app whose manifest declares a public site
   And the visitor holds no account on the deployment
@@ -30,7 +30,7 @@ Scenario: [SITES-001] A visitor reads a public site's home page without signing 
 Scenario: [SITES-002] A visitor follows a link to a page in a site's subfolder
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a visitor reads probe's public site signed out, served from S3"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: `e2e-aws/src/journey.ts` "a visitor reads probe's public site signed out, served from S3", tier-3 AWS, cloud.
   Given a cloud operator installed an app whose public site holds an "about/" folder with its own home page
   When the visitor opens the site's home page
@@ -45,7 +45,7 @@ Scenario Outline: [SITES-003] A visitor who leaves off the trailing slash still 
   # Test: e2e/tests/public-sites.spec.ts › "a visitor who types /sites/blog lands on /sites/blog/"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a visitor reads probe's public site signed out, served from S3"
   # Test: packages/admin-installer/__tests__/site-paths-function.test.ts › "site-paths function > keeps the query string across the redirect"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: `e2e/tests/public-sites.spec.ts` "a visitor who types /sites/blog lands on /sites/blog/" and the tests beside it, tier-2 end-to-end, drive a browser through every address, with script and without it; `e2e-aws/src/journey.ts` "a visitor reads probe's public site signed out, served from S3", tier-3 AWS, cloud, checks the live redirect, page and image.
   # Note: The site's root answers a redirect. A folder deeper in the site answers a small page at its bare name that moves the browser, so the move needs script or a meta refresh. A name the site holds as a file loads that file, whatever its name (SITES-020).
   Given a cloud operator installed an app whose public site holds an "about/" folder with a page that shows an image by a relative link
@@ -69,7 +69,7 @@ Scenario: [SITES-020] A visitor opens a file whose name has no extension
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a visitor reads probe's public site signed out, served from S3"
   # Test: packages/admin-installer/__tests__/static-assets.test.ts › "collectStaticAssets: public site > serves a file whose name has no extension as itself"
   # Test: packages/admin-installer/__tests__/static-assets.test.ts › "collectStaticAssets: public site > types a site file by its name, and by its contents when the name has no extension"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: `e2e-aws/src/journey.ts` "a visitor reads probe's public site signed out, served from S3", tier-3 AWS, cloud, checks the type.
   # Note: Flutter's web build loads `assets/NOTICES` for its licenses page. An edge that already holds a file keeps its old content type when a platform update changes the type and the file's bytes stay the same, because the file's validator does not change.
   Given a cloud operator installed an app whose public site holds a file named "NOTICES"
@@ -82,7 +82,7 @@ Scenario: [SITES-020] A visitor opens a file whose name has no extension
 Scenario: [SITES-004] A visitor who opens a page the site does not have sees a not-found answer
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a visitor reads probe's public site signed out, served from S3"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: `e2e-aws/src/journey.ts` "a visitor reads probe's public site signed out, served from S3", tier-3 AWS, cloud asks for `missing.html`.
   Given a cloud operator installed an app whose public site has no "missing.html"
   When the visitor opens "https://<deployment>/sites/<appId>/missing.html"
@@ -95,7 +95,7 @@ Scenario: [SITES-019] A visitor sees the platform's plain not-found answer, not 
   # Intent: confirmed
   # Suboptimal: A site should be able to show its own not-found page. CloudFront's error pages apply to the whole deployment, so a per-site page needs a function on the origin's response.
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a page the site does not have answers the platform's 404, not the site's own"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: `e2e-aws/src/site-steps.ts` "a page the site does not have answers the platform's 404, not the site's own", tier-3 AWS, cloud.
   Given a cloud operator installed an app whose public site holds a "404.html" page
   When the visitor opens a page the site does not have
@@ -108,7 +108,7 @@ Scenario: [SITES-019] A visitor sees the platform's plain not-found answer, not 
 Scenario: [SITES-005] A signed-in member sees the same public site as a visitor
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a visitor reads probe's public site signed out, served from S3"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: `e2e-aws/src/journey.ts` "a visitor reads probe's public site signed out, served from S3", tier-3 AWS, cloud, fetches the home page with a member's session cookie and expects the visitor's exact page.
   Given a member is signed in to the deployment's cloud apps in a browser
   And a cloud operator installed an app whose manifest declares a public site
@@ -147,7 +147,7 @@ Scenario: [SITES-022] A public site's script cannot act as a member who opens th
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "/sites/* — public sites > reaches a site's _static/x.html only through /sites/*"
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "/sites/* — public sites > reaches a site's docs/_immutable/x.html only through /sites/*"
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "app build output — served from the app assets bucket > names only the two reserved prefixes under /apps/"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: `e2e/tests/public-sites.spec.ts` "a site's script cannot act as the member who opens the site" and "a site's background request carries no sign-in", tier-2 end-to-end, drive a browser through the attack; `packages/admin-installer/__tests__/site-headers-function.test.ts`, unit; `e2e-aws/src/journey.ts` "a visitor reads probe's public site signed out, served from S3", tier-3 AWS, cloud, checks that the deployment sends the header. `packages/admin-installer/__tests__/cloudfront-distribution.test.ts` "reaches a site's %s only through /sites/\*", unit, and the same tier-3 step check that no address under "/apps/" serves a site's page from a folder named "\_static" or "\_immutable".
   Given a cloud operator installed an app whose public site runs a script
   And a member is signed in to the deployment's cloud apps in a browser
@@ -193,7 +193,7 @@ Scenario: [SITES-028] A public site that turns the sandbox off can use the brows
   # Test: e2e/tests/public-sites.spec.ts › "a site that turns the sandbox off keeps storage between visits"
   # Test: e2e/tests/public-sites.spec.ts › "a site that turns the sandbox off can call a member's app as the member"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > turning the sandbox off reaches a visitor who holds the sandboxed page"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: `e2e-aws/src/site-steps.ts` "turning the sandbox off reaches a visitor who holds the sandboxed page", tier-3 AWS, cloud; `packages/admin-installer/__tests__/site-headers-function.test.ts` and `packages/admin-installer/__tests__/static-assets.test.ts`, unit.
   Given a cloud operator installed an app whose manifest sets the public site's "sandbox" to false
   When a visitor opens the site and the site's script writes to the browser's storage
@@ -207,7 +207,7 @@ Scenario: [SITES-029] Turning the sandbox back on reaches visitors who already h
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > turning the sandbox back on reaches a visitor who holds the unsandboxed page"
   # Test: e2e/tests/public-sites.spec.ts › "a site's script cannot act as the member who opens the site"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: `e2e-aws/src/site-steps.ts` "turning the sandbox back on reaches a visitor who holds the unsandboxed page", tier-3 AWS, cloud, revalidates the page the visitor holds and reads the sandbox header; `e2e/tests/public-sites.spec.ts` "a site's script cannot act as the member who opens the site", tier-2 end-to-end, shows what the header does.
   # Note: A service worker that the site registered while the sandbox was off keeps answering for the site until the visitor clears the site's data.
   Given a cloud operator installed an app whose manifest sets the public site's "sandbox" to false
@@ -278,7 +278,7 @@ Scenario: [SITES-008] The cloud install prints the site's address and checks tha
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs a site-only app: its site answers, and the app has no Lambda"
   # Test: packages/admin-installer/__tests__/public-site-probe.test.ts › "probePublicSite > reports the site's address and that it answered"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: `e2e-aws/src/site-steps.ts` "installs a site-only app: its site answers, and the app has no Lambda", tier-3 AWS, cloud, reads the install output.
   Given an app's manifest declares a public site
   When the cloud operator runs the app's cloud install
@@ -317,7 +317,7 @@ Scenario: [SITES-014] A site-only app installs without any Lambda
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs a site-only app: its site answers, and the app has no Lambda"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > installs a site-only app with no exec role, bundle or compute stack"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: `e2e-aws/src/site-steps.ts` "installs a site-only app: its site answers, and the app has no Lambda", tier-3 AWS, cloud.
   Given an app's manifest declares a public site and no compute
   When the cloud operator runs the app's cloud install
@@ -380,7 +380,7 @@ Scenario: [SITES-036] An install on a bootstrap stack that predates public sites
 Scenario: [SITES-010] A visitor sees an updated site soon after the cloud operator reinstalls the app
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a reinstall shows the new version and drops the page it removed"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: `e2e-aws/src/site-steps.ts` "a reinstall shows the new version and drops the page it removed", tier-3 AWS, cloud.
   Given a cloud operator installed an app whose public site's home page reads "Version one"
   And the app developer changed the home page to read "Version two"
@@ -395,7 +395,7 @@ Scenario: [SITES-011] A page the new version removed no longer loads
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a reinstall shows the new version and drops the page it removed"
   # Test: packages/admin-installer/__tests__/static-assets.test.ts › "uploadStaticAssets > drops a site page the new deployment removed at once, unlike build files"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: `e2e-aws/src/site-steps.ts` "a reinstall shows the new version and drops the page it removed", tier-3 AWS, cloud.
   Given a cloud operator installed an app whose public site holds "old.html"
   And the app developer removed "old.html" from the site
@@ -414,7 +414,7 @@ Scenario Outline: [SITES-012] A site disappears when the cloud operator uninstal
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > empties the site's files on uninstalling a site-only app"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > empties the app's files and compute even when the stored manifest declares neither"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > empties the site's files on removing a site-only app's web app alone"
-  # Result: not run yet
+  # Result: failing since 2026-12-07 (aws, 88dacd6c): test 1 fails: Error: cli-uninstall-app probe-site --app-dir /tmp/starkeep-probe-site-tjaRmg --web exited with c...
   # Note: Coverage before the migration: `e2e-aws/src/site-steps.ts` "removing the web app alone takes the site down, and an install brings it back" and "uninstalls the site-only app", tier-3 AWS, cloud; `e2e-aws/src/journey.ts` "uninstalls probe: app plane gone, shared records persist", tier-3 AWS, cloud.
   Given a cloud operator installed an app whose manifest declares a public site
   When the cloud operator runs "<command>"
