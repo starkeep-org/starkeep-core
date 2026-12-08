@@ -5,12 +5,12 @@
 - Ticket: STA-148
 - Size: normal
 - Order: 2
-- Step: 6 Review 4 finished (review 3's fixes and its unfinished checks)
-- Next: step 7 shipper (rebase on main, tier-3 standard and extended runs); review 4's fixes changed no logic. Three low scenario items wait for the coordinator (review 4, section "For the user").
+- Step: 6 Review 4 finished; the coordinator's rulings on its problems 6 to 8 applied
+- Next: step 7 shipper (rebase on main, tier-3 standard and extended runs). F34 stays open (Merge-safe, proceeding on option 1).
 - Blocked by: —
 - PR: —
 - IDs: CLOUD-RUN-090…099, CLOUD-SETUP-200…204, CLOUD-SETUP-205…209, CLOUD-SETUP-210 (taken by impl-148d, next free above every branch), F30…39
-- Updated: 2026-12-07 19:14
+- Updated: 2026-12-07 19:30
 
 ## Request
 
@@ -69,3 +69,5 @@ Look into STA-148. I didn't want to use cost explorer before because it's too ex
 - Review 3's problem 3 (coordinator's ruling): accept the reattach gap; decision of 19:08 in `decisions.md`.
 - Review 4: `pipeline/sta-148/review-4.md`. Format, lint and typecheck pass. Fixes: CLOUD-SETUP-209's mark reset and the unit marks run on `cde2196c` (5649 passed, 0 failed), the route's doc comment, a reuse of `busySlotRefusal` in `runCloud`, a free-slot test and the Manager hop in the plan's reachability pass. None changed logic. Open for the coordinator: problems 6 (CLOUD-SETUP-210's late-read row), 7 (the CLI's failed check has no scenario) and 8 (the CLI's sentence in the lock window).
 - `pnpm check:scenarios` on this branch still uses the old checker copy and reports F34; main's command (`--feature-questions pipeline`) passes and arrives with the rebase.
+- Review 4's problems 6 to 8 (coordinator's rulings, decisions of 19:19 to 19:21 in `decisions.md`): CLOUD-SETUP-210 is an outline with the late-read row and cites both route tests (`e37c6578`); `starkeep cloud cost report on|off` says "Could not check the cost report: <reason>" on a failed check, with a CLI row on CLOUD-SETUP-208 and a CLI test that failed before the change (`25157517`); CLOUD-SETUP-209 notes the lock holder's sentence in the sign-in window (`4d30f05d`).
+- Marks: `pnpm scenario-marks unit` on `4d30f05d` (5651 passed, 0 failed, 0 skipped) set CLOUD-SETUP-208 and 210 to passing.

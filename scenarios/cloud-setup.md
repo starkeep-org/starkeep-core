@@ -1803,7 +1803,7 @@ Scenario Outline: [CLOUD-SETUP-208] A cloud operator whose cost report check fai
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says it could not check the report when the check fails, and returns the switch"
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > says it could not check the report when the check fails, runs no update and exits 1 (report on, CLOUD-SETUP-208)"
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > says it could not check the report when the check fails, runs no update and exits 1 (report off, CLOUD-SETUP-208)"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, 4d30f05d)
   # Note: The check reads the account's report definitions before any update, so a failed or timed-out read starts nothing (CLOUD-SETUP-203). The command's reason is AWS's error, or "AWS did not answer in time." when AWS does not answer.
   Given AWS does not answer the cost report check, or answers it with an error
   When the cloud operator <changes the switch>
@@ -1854,7 +1854,7 @@ Scenario Outline: [CLOUD-SETUP-210] A cloud operator whose computer's code may d
   # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > says the code may differ when the cloud's code cannot be read, and still answers the check"
   # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > says the code may differ when the comparison does not answer within 20 seconds"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says the update also deploys this computer's code when that code differs from the cloud's (F34, CLOUD-SETUP-210)"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, 4d30f05d)
   # Coverage: partial. The comparison of this computer's code with the cloud's is stood in for.
   # Note: F34's recommended answer. The other answer shows the dialog without the sentence, as before. "starkeep cloud cost report on" prints its own note in the same case, as "starkeep cloud domain" does (CLOUD-SETUP-185). The dialog leaves the sentence out when this computer runs the cloud's code. A failed read of the cloud's code counts as a comparison that does not answer.
   Given the cloud's cost report is off
