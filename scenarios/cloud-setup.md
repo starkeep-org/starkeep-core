@@ -3285,13 +3285,16 @@ Scenario: [CLOUD-SETUP-245] A cloud operator who tears down everything keeps the
   # Intent: unclear F64
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > removes the schedule, the backup role and its policy, and keeps the backups until they expire (CLOUD-SETUP-245)"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > lists the backups as kept on a dry run, and deletes nothing (CLOUD-SETUP-245)"
-  # Result: passing since 2026-12-08 (unit, c5944de0)
+  # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > keeps a backup that finishes during the run without the flag, and says so, instead of failing (CLOUD-SETUP-245)"
+  # Result: not run yet
   Given the deployment holds 30 backups, and the newest expires on 2027-01-07
   When the cloud operator runs "scripts/teardown-bootstrap.sh" without "--delete-backups" and confirms
   Then the teardown removes the backup schedule and the backup role with the rest of the bootstrap layer
   And the output says "Kept 30 backups of the database. The last expires on 2027-01-07."
   And the output names "scripts/teardown-bootstrap.sh --delete-backups --prefix <prefix> --region <region>" to delete them sooner
   And a dry run lists the 30 backups as kept and deletes nothing
+  When instead the deployment held no backup, and a scheduled backup finishes during the teardown
+  Then the output says "Kept 1 backup of the database." with that backup's expiry, and the teardown succeeds
 ```
 
 ```gherkin
