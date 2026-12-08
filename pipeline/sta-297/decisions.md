@@ -23,3 +23,11 @@
 - Choice: hand it to the owner, because the defect sits in a different installer, needs a new local scenario, and is not the cloud tier-3 blocker this fast track exists to clear.
 - Cost to reverse: low, one ledger clear in `installLocal` in `packages/admin-installer/src/local/installer.ts` and a local twin of APP-LIFE-159.
 - Tags: ledger, scope
+
+### STA-297 · step 6 · 2026-12-07
+
+- Question: Does the branch need a third review after Reviewer B's commits?
+- Alternatives: no third review; Reviewer C on commits 21381dd7, 016ade47 and c13a93e4.
+- Choice: no third review, because Reviewer B's commits 21381dd7, 016ade47 and c13a93e4 add tests, a run-log line and a decision entry only, with no logic change. The coordinator decided.
+- Cost to reverse: low, one review of three small commits.
+- Tags: review, process
