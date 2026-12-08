@@ -2621,6 +2621,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/dsql-ddl.test.ts › the connection probe > still opens a new connection when a statement after the connect drops (APP-LIFE-319)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "39b45677",
+    "date": "2026-12-08"
+  },
   "packages/admin-installer/__tests__/dsql-ddl.test.ts › the connection probe > waits no longer for its answer than a connect may take (APP-LIFE-319)": {
     "status": "passing",
     "tier": "unit",

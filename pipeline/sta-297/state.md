@@ -3,8 +3,8 @@
 - ID: STA-297
 - Tickets: STA-297, STA-299, STA-305, STA-307, STA-308
 - Size: tiny (fast track, steps 1 to 4)
-- Step: 5 done for STA-307 and STA-308 (Reviewer A, review at ~/projects/starkeep/2026-12-08-sta-307-review-1.md); draft PR #272 open
-- Next: the coordinator routes Reviewer A's two items for the owner, then tier 3 standard on sktest95
+- Step: 6 Reviewer B done for STA-307 and STA-308 (review at ~/projects/starkeep/2026-12-08-sta-307-review-2.md); Reviewer C pending on 3fbc40fe and 39b45677; draft PR #272 open
+- Next: Reviewer C on 3fbc40fe and 39b45677, then tier 3 standard on sktest95
 - Blocked by: none
 - PR: #272 (draft)
 - IDs: CLOUD-RUN-100, APP-LIFE-318, APP-LIFE-319
@@ -33,3 +33,4 @@
 - Filed: STA-310 for the cloud data server install, which hands one session of its recreated role to Pulumi.
 - Tier 3 standard on `sktest95` decides "cli-delete-app-data deletes probe's kept data, and only after an uninstall". The stack is up with probe part-way uninstalled (compute destroyed, role and kept data remain), so the rerun resumes that uninstall.
 - Reviewer A (step 5): commits 2d0cd337 and 1cc7d906 add tests only; d56e2032 bounds `makeDb`'s connect probe at 30 s. Unit tier on d56e2032: 5525/0/0.
+- Reviewer B (step 6): 3fbc40fe (logic) makes a retry loop rethrow at once an error that an inner loop gave up on, so `makeDb`'s connect budget no longer runs five times (97 minutes down to about 20). 39b45677 (logging only) adds each refused attempt's error code and each dropped session to the retry log, for review 1's item 4. Filed: STA-311 for the kept-data deletion, which ignores `DeleteObjects` per-key errors.
