@@ -95,6 +95,29 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
     expect(account).toEqual(before);
   });
 
+  it("treats a state bucket that disappears during the run as already deleted", () => {
+    const account = mergeAccounts(live, target);
+    const stateBucket = target.buckets.find((b) => b.startsWith("sktest-pulumi-state-"))!;
+    // The cloud-data-server teardown reads the bucket first and the bootstrap
+    // layer's emptying step second. Someone else deletes the bucket after that.
+    account.changes = [
+      {
+        match: "s3api head-bucket --bucket sktest-pulumi-state-",
+        after: 2,
+        apply: (a) => {
+          a.buckets = a.buckets.filter((b) => !b.startsWith("sktest-pulumi-state-"));
+        },
+      },
+    ];
+    const { status, output, calls } = runTeardown("sktest", account, ["--force"]);
+    expect(status, output).toBe(0);
+    expect(output).toContain(`==> Deleting S3 bucket: ${stateBucket}\n  Not found, skipping.`);
+    expect(
+      calls.filter((c) => c.startsWith(`s3api head-bucket --bucket ${stateBucket}`)),
+    ).toHaveLength(3);
+    expect(calls).not.toContain(`s3api delete-bucket --bucket ${stateBucket} --region ${REGION}`);
+  });
+
   it("finds pools by prefix name and tag once the stack is gone", () => {
     const account = mergeAccounts(live, target);
     delete account.stacks["sktest-bootstrap"];
