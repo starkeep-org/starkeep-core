@@ -56,7 +56,7 @@ The change adds a call site of an existing role chain, so `docs/reachability-rev
 
 | Capability                                                                                              | Where it lives                                                                                                                                                              | Least-authenticated reachable caller                                                           |
 | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Assumes install-infra (admin → Manager → install-infra) and lists and deletes `apps/<appId>/` artifacts | `packages/admin-installer/src/s3.ts` (`deleteAppArtifactsObjects`), from `orchestrator.ts` (`tearDownCompute`)                                                              |
+| Assumes install-infra (admin → Manager → install-infra) and lists and deletes `apps/<appId>/` artifacts | `packages/admin-installer/src/s3.ts` (`deleteAppArtifactsObjects`), from `orchestrator.ts` (`tearDownCompute`)                                                              | a cloud operator with admin-app credentials, through the CLI or admin-web on their own machine |
 | Assumes install-infra and lists and deletes the app's build files and site in the app assets bucket     | `packages/admin-installer/src/static-assets.ts` (`deleteStaticAssets`, `deleteBuildFiles`, `deletePublicSiteFiles`), from `orchestrator.ts` (install and `tearDownCompute`) | a cloud operator with admin-app credentials, through the CLI or admin-web on their own machine |
 
 ## Files
@@ -118,3 +118,11 @@ The change adds a call site of an existing role chain, so `docs/reachability-rev
 - Choice: move them here, because the evidence behind R2 names install-infra sessions under a fresh temp policy, which is this step's situation, and SITES-012 depends on the site's deletion. The coordinator decided after review 1. The step 3 entry still holds for the certificate sweep.
 - Cost to reverse: low, the three functions take credentials again and the orchestrator passes `infraCreds`.
 - Tags: iam, retry, scope
+
+### STA-312 · step 6 · 2026-12-08
+
+- Question: Should a served-file deletion retry when S3 refuses its keys in the result of `DeleteObjects`, rather than with a thrown error?
+- Alternatives: check the result inside the retry, so a key refused with `AccessDenied` drops the session and the retry replays the batch; keep the check outside the retry, as before this branch.
+- Choice: check inside the retry, because S3 answers a refused batch delete with 200 and names each refused key, and each action's grant propagates on its own, so the listing can pass while `s3:DeleteObject` is still refused. Requirement R1 covers that refusal. The upload's prune shares `deleteKeys`, so it now waits out the same refusal on its one session. Reviewer B decided.
+- Cost to reverse: low, one block in `deleteKeys` in `packages/admin-installer/src/static-assets.ts`.
+- Tags: iam, retry
