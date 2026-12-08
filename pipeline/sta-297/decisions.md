@@ -71,3 +71,43 @@
 - Choice: no second review, because Reviewer A's commits 9e0171a2, 6f8207bf, e680e5c1 and 612522ec add tests, a decision entry, state and marks only, with no logic change, and Reviewer A found no defect in the fix logic. The coordinator decided.
 - Cost to reverse: low, one review of four small commits.
 - Tags: review, process
+
+### STA-307 · step 1 · 2026-12-08
+
+- Question: Where do the STA-307 and STA-308 fixes land?
+- Alternatives: on #272's branch `fix/sta-297-sta-299-site-uninstall`, as STA-305 did; separate PRs from `main`, with more PRs and more tier-3 cycles on the same journey step.
+- Choice: on #272's branch, because #272's tier 3 cannot pass without them. The coordinator decided.
+- Cost to reverse: low, move the commits.
+- Tags: process, scope
+
+### STA-307 · step 3 · 2026-12-08
+
+- Question: How does an installer call on a recreated app role recover from a session that S3 keeps refusing?
+- Alternatives: a shared `retryingSession` that assumes a new session after each refusal, with one attempt per hop inside the retry; wait longer on the same session; a fixed wait after the role's creation; a copy of the own-address store's loop in `s3.ts`.
+- Choice: the shared `retryingSession`, because the refused session stayed refused for 274 s, no fixed wait is known to suffice, and one helper keeps the own-address store and the S3 calls on one rule. Section "STA-307" of `pipeline/sta-297/fast-track.md` gives each reason.
+- Cost to reverse: low, `retryingSession` in `packages/admin-installer/src/retry-on-access-denied.ts` and the openers in `s3.ts`.
+- Tags: iam, retry
+
+### STA-307 · step 3 · 2026-12-08
+
+- Question: Should the broker's session renewal retry an AssumeRole that STS denies, as at 10:13:08 on `sktest95`?
+- Alternatives: retry the renewal on the connect loop's bounded backoff (about 12 s), for an STS AccessDenied only; leave the request to fail and let later requests renew.
+- Choice: retry on the bounded backoff, because the denial is the propagation case the loop already bounds for DSQL (CLOUD-RUN-024), the change reuses the loop's wait, and a request a reinstall made fail needlessly serves no app.
+- Cost to reverse: low, one block at the top of `createPgClient`'s loop in `packages/admin-installer/builtin-apps/cloud-data-server/src/api-handler.ts`.
+- Tags: iam, retry
+
+### STA-307 · step 3 · 2026-12-08
+
+- Question: Should this branch fix the cloud data server install, which hands one session of its recreated role to Pulumi?
+- Alternatives: fix it here; file a ticket.
+- Choice: file STA-310, because the single-call helper does not cover a session handed to Pulumi, no run has shown the failure, and the install is not on the tier-3 step this branch must clear.
+- Cost to reverse: low, the fix lands under STA-310.
+- Tags: iam, scope
+
+### STA-308 · step 3 · 2026-12-08
+
+- Question: Which timeouts bound the installer's DSQL connections?
+- Alternatives: a 30 s connect timeout and a 6-minute statement timeout on every `createDsqlPool`; a server-side `statement_timeout`; one deadline per installer operation; timeouts in `makeDb` only.
+- Choice: 30 s and 6 minutes on every pool, because a connect takes seconds at most, DSQL ends any transaction after five minutes, both errors already take the existing retries, and the registry and schema init hang the same way. The operator's `installerPool` opens through the same pool.
+- Cost to reverse: low, two constants in `packages/admin-installer/src/dsql-pool.ts`.
+- Tags: data, retry

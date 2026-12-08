@@ -3418,6 +3418,22 @@ Scenario Outline: [APP-LIFE-159] A cloud operator who uninstalls a reinstalled a
     | failed part-way through |
 ```
 
+```gherkin
+@cloud
+Scenario: [APP-LIFE-319] A cloud operator's uninstall finishes when one database connection stops answering
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/dsql-pool.test.ts › "createDsqlPool timeouts (STA-308) > fails a connect the server never answers within the connect timeout, as a retryable error (APP-LIFE-319)"
+  # Test: packages/admin-installer/__tests__/dsql-pool.test.ts › "createDsqlPool timeouts (STA-308) > fails a statement the server never answers within the query timeout, as a retryable error (APP-LIFE-319)"
+  # Result: not run yet
+  # Coverage: partial. The tests stop a stand-in server from answering and check that the error is one the installer's retries take. No test runs an uninstall over a connection that stops answering.
+  # Note: A connect gives up after 30 seconds and a statement after 6 minutes, longer than the database lets any transaction run. The same limits apply to every database connection the installer and the operator commands open.
+  Given "dice" is installed in the cloud
+  And the database stops answering one of the uninstall's connections, without closing it
+  When the cloud operator runs "starkeep uninstall dice --cloud"
+  Then the uninstall opens a new connection and goes on
+  And the output ends with "dice cloud uninstall complete. Its data stays in the cloud, and reinstalling dice gets it back. To delete it: starkeep uninstall dice --cloud --delete-data."
+```
+
 ### Deleting kept data in the cloud
 
 ```gherkin
@@ -3432,6 +3448,26 @@ Scenario: [APP-LIFE-160] A cloud operator deletes a cloud app's kept data only a
   And the command asks "Type dice to delete its cloud data:"
   When the cloud operator types "dice"
   Then the output says "dice's cloud data deleted."
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-LIFE-318] A cloud operator can <act on> a cloud app right after uninstalling it
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/s3-retry.test.ts › "a session S3 keeps refusing after the app's role was recreated (STA-307) > deletes the kept files on a new session when S3 keeps refusing the first one (APP-LIFE-318)"
+  # Test: packages/admin-installer/__tests__/s3-retry.test.ts › "a session S3 keeps refusing after the app's role was recreated (STA-307) > writes the keep file on a new session when S3 keeps refusing the first one (APP-LIFE-318)"
+  # Result: not run yet
+  # Coverage: partial. The unit tests refuse one session in a stand-in for S3. Only the tier-3 journey step "cli-delete-app-data deletes probe's kept data, and only after an uninstall" drives a real deletion right after an uninstall.
+  # Note: Both commands create the app's cloud identity again under the name the uninstall deleted. A session of that identity taken too soon can stay refused, so the command takes a new session after each refusal.
+  Given the cloud operator uninstalled "dice" from the cloud a moment ago
+  When the cloud operator runs "<command>"
+  Then the command finishes with exit status 0
+  And <outcome>
+
+  Examples:
+    | act on             | command                                             | outcome                                     |
+    | delete the data of | starkeep uninstall dice --cloud --delete-data --yes | the output says "dice's cloud data deleted." |
+    | reinstall          | starkeep install dice --cloud                       | "dice" answers at its cloud address again   |
 ```
 
 ```gherkin

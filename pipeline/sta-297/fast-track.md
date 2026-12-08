@@ -144,3 +144,123 @@ The change adds one call site of an existing role assumption, so `docs/reachabil
 - Unit: after the renewal, the request's S3 call signs with the new session. The health route builds its storage adapter after its connect, so the test would also pass with the old copied credentials. The data routes build storage before the first connect, and no unit test drives them over the real client factory, so the credential provider's part of R7 rests on review and on tier 3. Review 1 added a record-registration test that covers it (decision "STA-305 · step 5 · 2026-12-08").
 - Unit, R8: a connect error without the token signature leaves the session alone: the route answers 500 and assumes the role once.
 - Tiers: the cloud-data-server unit tier, typecheck, lint and the scenario checker on this branch. Tier 3 standard on `sktest95` later decides "cli-delete-app-data deletes probe's kept data, and only after an uninstall" with the test's wait unchanged.
+
+## STA-307
+
+### Problem
+
+5. `deleteAppDataCloud` in `packages/admin-installer/src/cloud-app-data.ts` recreates the app's data role under the name the uninstall deleted, assumes it once, and deletes the app's files under that one session. `deleteAppFilesObjects` in `packages/admin-installer/src/s3.ts` retries through `retryOnAccessDenied` on the same session, because its header assumed that a new principal's key only has to propagate. On 2026-12-08 (tier 3 standard on `sktest95`, commit 07da43de, run-log row for 07da43de) every S3 call in the deletion answered `InvalidAccessKeyId` for 30 attempts (274 s), and the command exited 1 with the kept data in place. STA-305 showed the same class in the broker: a session of a role deleted and created again under the same name can stay refused, while a new session succeeds.
+6. The install's `put_s3_keep_file` step in `packages/admin-installer/src/orchestrator.ts` has the same exposure: a reinstall right after an uninstall creates the role again, assumes it once, and retries the keep-file write on that session.
+
+### Requirements
+
+- R10. A files deletion or keep-file write on a recreated app role that meets AccessDenied or `InvalidAccessKeyId` assumes the role again and retries on the new session.
+- R11. One retry budget bounds the whole wait, the assume included: each hop of the role chain gets one attempt inside the retry, as STA-297's own-address store does (decision "STA-297 · step 5 · 2026-12-07", the second entry).
+- R12. No IAM grant, trust policy, permissions boundary or session tag changes.
+
+### Scenario changes
+
+- A new outline APP-LIFE-318 in `scenarios/app-lifecycle.md`, section "Deleting kept data in the cloud", states that a cloud operator can delete an app's kept data or reinstall the app right after uninstalling it. Intent is confirmed: a command that fails because it ran soon after the previous one serves no operator. The scenario cites the two new unit tests with `# Coverage: partial.`, because only tier 3 drives a real deletion right after an uninstall. APP-LIFE-318 is the next ID free above every open branch (#254 reaches APP-LIFE-317).
+
+### Plan
+
+- Chosen: move the session handling of STA-297's own-address store into a shared `retryingSession(open)` in `packages/admin-installer/src/retry-on-access-denied.ts`. Each call runs on the current session under `retryOnAccessDenied`; a call that meets AccessDenied, `InvalidAccessKeyId` included, drops the session, and the retry opens a new one. `own-address-access.ts` uses the helper with no change in behaviour. `deleteAppFilesObjects` and `putAppKeepFile` take an opener instead of credentials and build each S3 client from a new session. `deleteAppDataCloud` and the install pass `() => roleChain([manager, appRole], { assumeAttempts: 1 })`, so an assume that STS denies while the new role's trust propagates takes the same budget.
+- Alternative A: wait longer on the same session. Rejected, because the session stayed refused for 274 s, and STA-305 found such sessions refused for good.
+- Alternative B: wait a fixed time after `createAppRole` before the first assume. Rejected, because no wait is known to be long enough, and the wait costs every deletion and every install.
+- Alternative C: copy the own-address store's session loop into `s3.ts`. Rejected, because two copies of one rule drift apart; the helper serves both.
+
+### Other paths that assume a freshly recreated role
+
+- The broker (STA-305) renews its session on this branch already.
+- `installCloudDataServer` in `packages/admin-installer/src/builtin-installs.ts` assumes the recreated cloud data server role once and hands that session to Pulumi and to the certificate and DNS calls. The single-call helper does not cover a session handed to Pulumi, so STA-310 tracks the flaw.
+- The install-infra and install-ddl sessions belong to roles that exist since bootstrap, so no uninstall recreates them.
+
+### Alignment with `docs/data-roles-and-permissions.md`
+
+The fix repeats the role chain admin → Manager → the app's data role, which section "Phase 3 — App install (per app, repeatable)" already names for the install's keep file and for the kept-data deletion. The per-app boundary, the role's trust policy and its policies stay as they are, and the session carries no new tag. The section's kept-data paragraph gains one sentence: the deletion assumes the role again after each refusal.
+
+### Reachability
+
+The change adds call sites of an existing role chain, so `docs/reachability-review-requirement.md` applies. No caller got weaker: both paths start from the operator's admin-app credentials on the operator's machine.
+
+| Capability                                                                                                     | Where it lives                                                                                             | Least-authenticated reachable caller                                                                                           |
+| -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Assumes the app's data role again (admin → Manager → app role) and deletes `apps/<appId>/` in the files bucket | `packages/admin-installer/src/cloud-app-data.ts` (`deleteAppDataCloud`), `s3.ts` (`deleteAppFilesObjects`) | a cloud operator with admin-app credentials who runs `starkeep uninstall <app> --cloud --delete-data` or `cli:delete-app-data` |
+| Assumes the app's data role again and writes `apps/<appId>/.keep`                                              | `packages/admin-installer/src/orchestrator.ts` (`put_s3_keep_file`), `s3.ts` (`putAppKeepFile`)            | a cloud operator with admin-app credentials who runs an install                                                                |
+
+### Files
+
+- `packages/admin-installer/src/retry-on-access-denied.ts`: `retryingSession`, and the corrected header.
+- `packages/admin-installer/src/own-address-access.ts`: the store uses the helper.
+- `packages/admin-installer/src/s3.ts`, `cloud-app-data.ts`, `orchestrator.ts`: the opener.
+- `packages/admin-installer/__tests__/s3-retry.test.ts`: the new tests; `cloud-app-data.test.ts`: the mock calls the opener.
+- `scenarios/app-lifecycle.md`: APP-LIFE-318. `docs/data-roles-and-permissions.md`: one sentence.
+
+### Test plan
+
+- Unit: the files deletion with a first session that S3 keeps refusing with `InvalidAccessKeyId` deletes the files on a second session. Fails before the fix: all 30 attempts reuse the first session.
+- Unit: the keep-file write, the same case.
+- Unit: an assume that STS denies once is retried inside the same budget.
+- Unit: a deletion whose every session is refused gives up after 30 sessions.
+- Tiers: the admin-installer unit tier, typecheck, lint and the scenario checker. Tier 3 standard on `sktest95` decides "cli-delete-app-data deletes probe's kept data, and only after an uninstall".
+
+### The broker's denied renewal
+
+At 10:13:08 on 2026-12-08 the broker's STA-305 renewal ran an AssumeRole that STS denied, likely because the recreated role's trust policy had not propagated, and the request failed; later requests passed. The renewal now treats that denial as the connect retry treats a DSQL mapping that has not propagated (CLOUD-RUN-024): it waits on the same bounded backoff (about 12 s over 6 attempts, under the API Gateway limit of about 30 s) and renews again. Any other assume error still ends the request. The predicate `isAssumeRoleDenied` copies the role chain's `isPropagationError` in `packages/admin-installer/src/session.ts`, because the Lambda artifact cannot import the installer; both carry a note to keep them in step. CLOUD-RUN-100 cites the new test. The step-3 sentence of section "How data access actually flows at runtime" gains the bounded retry. The reachability row of section "STA-305" stays as it stands: the retry repeats the same assume for the same caller.
+
+## STA-308
+
+### Problem
+
+7. The installer opens every DSQL connection through `createDsqlPool` in `packages/admin-installer/src/dsql-pool.ts`, and the pool set no connect timeout and no statement timeout. On 2026-12-08 (tier 3 standard on `sktest95`, commit 10fffb68) a cloud uninstall's third `dsql:DbConnectAdmin` attempt in `makeDb` (`packages/admin-installer/src/dsql-ddl.ts`) opened a TCP connection and never got an answer. The process sat idle on the established socket until the 30-minute test timeout, and the uninstall stopped after the compute stack's destroy. The retries for AccessDenied and socket errors never ran, because no error arrived.
+8. `installerPool` in `packages/operator/src/installer-db.ts`, which the CLI's cloud commands and the browser-key actions use, opens a raw `pg.Pool` with the same gap.
+
+### Requirements
+
+- R13. A DSQL connect or statement that gets no answer fails within a bounded time, with an error that `isTransientConnectionError` takes, so the existing retries open a new connection.
+- R14. The bound never cuts off a legitimate slow statement or a slow first connect.
+
+### Scenario changes
+
+- A new scenario APP-LIFE-319 in `scenarios/app-lifecycle.md`, section "In the cloud" of "Uninstalling apps", states that a cloud uninstall finishes when one database connection stops answering. Intent is confirmed: a command that never ends serves no operator. The scenario cites the two new pool tests with `# Coverage: partial.`, because no test runs an uninstall over a connection that stops answering.
+
+### Plan
+
+- Chosen: `createDsqlPool` sets pg's `connectionTimeoutMillis` to `DSQL_CONNECT_TIMEOUT_MS` (30 s) and `query_timeout` to `DSQL_QUERY_TIMEOUT_MS` (6 minutes), with test overrides beside `closeGraceMs`. Both reject with a message that holds "timeout", which `isTransientConnectionError` already takes, so `makeDb`'s connect retry, `retryOnTransientDbError` and the registry's `withRetry` reconnect. Every installer pool gets the bounds: `makeDb`, the schema init and the registry. `installerPool` in the operator opens through `createDsqlPool`, which `@starkeep/admin-installer` now exports as `./dsql-pool`.
+- The connect value: a DSQL connect takes well under a second, and a first connect to an idle cluster a few seconds; DSQL is serverless with no paused state to resume. 30 s leaves ten times that, and a stalled attempt still leaves most of `makeDb`'s 274-second budget.
+- The statement value: DSQL ends any transaction that runs longer than five minutes, and a statement outside a transaction is its own transaction. A 6-minute bound therefore never ends a statement DSQL would let finish, migrations and data deletions included.
+- Alternative A: a server-side `statement_timeout`. Rejected, because it does not bound a connect, and DSQL's support for the setting is unverified.
+- Alternative B: one deadline around each whole installer operation. Rejected, because it would fail an uninstall that a reconnect could finish, and a legitimate Pulumi step runs for many minutes.
+- Alternative C: timeouts only in `makeDb`. Rejected, because the registry and the schema init open the same kind of pool and hang the same way.
+
+### Other DSQL connections
+
+- `createDsqlRegistry` (`registry.ts`) and the schema init (`dsql-schema-init.ts`) open through `createDsqlPool`, so the fix covers them. The registry's `withRetry` reopens on a transient error.
+- `installerPool` (`packages/operator/src/installer-db.ts`) is fixed here, problem 8.
+- The broker's connect in `cloud-data-server/src/api-handler.ts` runs inside a Lambda whose timeout bounds it. The debug scripts in `packages/admin-installer/scripts/` are operator tools outside the installer's paths.
+
+### Alignment with `docs/data-roles-and-permissions.md`
+
+The fix touches no identity, grant or token. The doc needs no change.
+
+### Files
+
+- `packages/admin-installer/src/dsql-pool.ts`: the two constants, the options and the pool config.
+- `packages/admin-installer/package.json`: the `./dsql-pool` export.
+- `packages/operator/src/installer-db.ts`: `installerPool` through `createDsqlPool`.
+- `packages/admin-installer/__tests__/dsql-pool.test.ts`, `packages/operator/__tests__/installer-db.test.ts`: the new tests.
+- `scenarios/app-lifecycle.md`: APP-LIFE-319.
+
+### Test plan
+
+- Unit: a pool on a server that accepts the TCP connection and never answers the startup rejects within the connect timeout, with an error `isTransientConnectionError` takes. Fails before the fix: the query never settles, and the test times out at 5 s.
+- Unit: a pool on a server that answers the handshake and never answers `SELECT 1`, the same with the statement timeout. Fails before the fix the same way.
+- Unit: every pool carries both defaults, and the statement bound exceeds five minutes. Fails before the fix: the options are unset.
+- Unit: `installerPool` carries both defaults. Fails before the fix.
+- Tiers: the admin-installer, cloud-data-server and operator unit tiers, typecheck, lint and the scenario checker. Tier 3 standard on `sktest95` decides the journey step.
+
+### Collisions with open PRs (STA-307 and STA-308)
+
+- #271 (`feat/sta-148-cost-source`) adds an export to `packages/admin-installer/package.json` near line 16 and edits `docs/data-roles-and-permissions.md` near line 130. This branch adds `./dsql-pool` at the end of the exports and edits the doc's lines 152 and 162, so the hunks do not overlap. #271 touches none of the other files.
+- #254 (`feat/sta-95-browser-node`) changes `cloud-data-server/src/api-handler.ts` near lines 4000 and 4200 and the doc near line 271. This branch changes the connect loop near line 1050 of `api-handler.ts`, so the hunks do not overlap. #254 reaches APP-LIFE-317, and this branch takes APP-LIFE-318 and APP-LIFE-319.
+- #270 (`fix/sta-95-watermark-step`) touches none of these files.
