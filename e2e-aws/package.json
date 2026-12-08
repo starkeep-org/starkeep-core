@@ -10,7 +10,8 @@
   "scripts": {
     "test": "vitest run src/region.unit.test.ts src/installers.unit.test.ts src/failure-record.unit.test.ts src/app-client-adoption.unit.test.ts",
     "test:aws": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src/"
   },
   "dependencies": {
     "@aws-sdk/client-cloudformation": "^3.700.0",
