@@ -167,3 +167,67 @@
 - Choice: The local zone with its name, because the cloud operator reads times against their own day.
 - Cost to reverse: low.
 - Tags: ui, cli
+
+### STA-309 · step 4 · 2026-12-08 — run slots and the lock for backups
+
+- Question: Which run slot and lock do `back-up-database` and `ensure-backups` take?
+- Alternatives: their own slots, `backup` and `backup-setup`, under the lock scope `backup`; the platform slot and the `platform` lock.
+- Choice: Their own slots under `backup`, because a backup changes no deployment, STA-295's update calls the backup while it holds the platform lock, and AWS queues a second backup of one cluster. A second `cloud backup now` from the same computer follows the running one, as other cloud runs do.
+- Cost to reverse: low, two map entries in `packages/operator/src/operation-runs.ts`.
+- Tags: cli, concurrency
+
+### STA-309 · step 4 · 2026-12-08 — the region's opt-in
+
+- Question: What do the install and the update do when the account has AWS Backup off for DSQL in the region?
+- Alternatives: succeed and say backups are not set up, with the console step and the update command; fail the install.
+- Choice: Succeed with the D9 line, as for a sign-in without the grants (BACKUP-004), because the database works without backups and the operator fixes the opt-in once.
+- Cost to reverse: low.
+- Tags: cli, upgrade
+
+### STA-309 · step 4 · 2026-12-08 — the bootstrap template's size
+
+- Question: How do the backup role's policy and the admin's backup policy fit under CloudFormation's 51,200-byte inline template cap?
+- Alternatives: render both as one-line JSON without statement IDs, merge statements, and drop the managed policy's description and the role's tags; upload the template to S3; move the grants into the admin-app role's inline policy.
+- Choice: One-line JSON, which leaves the worst case at 50,709 bytes. An S3 upload changes how every bootstrap runs, and the inline policy collides with #271 (STA-148).
+- Cost to reverse: low for the rendering; about 490 bytes of headroom remain, and #271 adds about 180, so the next bootstrap change likely needs the S3 upload.
+- Tags: iam, bootstrap
+
+### STA-309 · step 4 · 2026-12-08 — tagging a new plan
+
+- Question: May the sign-in tag any backup plan with the deployment's prefix?
+- Alternatives: tag a plan only in the request that creates it, with `aws:RequestTag/StackPrefix` and a `Null` condition on `aws:ResourceTag/StackPrefix`; tag any plan with that tag.
+- Choice: The `Null` condition, a tightening beyond plan D4, so the sign-in cannot claim another deployment's or an untagged plan by tagging it. Tier 3 must confirm that `CreateBackupPlan` with tags passes; the fallback drops the `Null` condition.
+- Cost to reverse: low, one condition in `admin-backups-policy.ts`.
+- Tags: iam
+
+### STA-309 · step 4 · 2026-12-08 — the simulator and TagResource
+
+- Question: How do the tests cover `backup:TagResource`, which the IAM simulator cannot evaluate ("multiple.resource.types")?
+- Alternatives: pin the statements in `policies.test.ts` and leave the action out of the simulator's expected calls; drop the action.
+- Choice: Pin the statements; tier 3 exercises the real call when the install creates the vault and the plan.
+- Cost to reverse: low.
+- Tags: iam, tests
+
+### STA-309 · step 4 · 2026-12-08 — the doctor's "off" line
+
+- Question: Which level does the doctor give backups that the operator turned off?
+- Alternatives: `ok` with the detail "off"; a new level.
+- Choice: `ok` with "off", because the doctor has only ok, warn and fail, and CLI-060 asks for no warning.
+- Cost to reverse: low.
+- Tags: cli
+
+### STA-309 · step 4 · 2026-12-08 — an empty vault at the bootstrap teardown
+
+- Question: Does `teardown-bootstrap.sh` without `--delete-backups` delete a vault that holds no backups?
+- Alternatives: delete it; keep it.
+- Choice: Delete it, because an empty vault keeps nothing for the operator, and a kept empty vault would make a later teardown look unfinished.
+- Cost to reverse: low.
+- Tags: teardown
+
+### STA-309 · step 4 · 2026-12-08 — the shared Backup stand-in
+
+- Question: Where does the in-memory AWS Backup client for tests live, now that the CLI's tests use it too?
+- Alternatives: `packages/admin-installer/src/testing/fake-backup-client.ts`, exported as a subpath of the private package; a copy in each package's tests.
+- Choice: The subpath, because the package is private and one stand-in keeps the two suites' AWS model the same.
+- Cost to reverse: low.
+- Tags: tests

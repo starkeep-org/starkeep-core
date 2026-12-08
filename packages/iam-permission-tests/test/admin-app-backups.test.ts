@@ -99,7 +99,7 @@ describe("backup role: the deployment's own cluster only", () => {
     expect(r.verdict).toBe("Allowed");
   });
 
-  test.each([{ "aws:ResourceTag/starkeep:stackPrefix": "other" }, {}])(
+  test.each<Record<string, string>>([{ "aws:ResourceTag/starkeep:stackPrefix": "other" }, {}])(
     "refuses a cluster tagged %j",
     async (context) => {
       const r = await simulateOne(
