@@ -2970,6 +2970,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/orchestrator.test.ts › the web app's address (STA-95) > removes the site and the entry when the web app alone goes and the store refuses its first call": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8bd3383",
+    "date": "2026-12-07"
+  },
   "packages/admin-installer/__tests__/orchestrator.test.ts › uninstall > empties the app's files and compute even when the stored manifest declares neither": {
     "status": "passing",
     "tier": "unit",
@@ -2987,6 +2993,24 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-installer/__tests__/orchestrator.test.ts › uninstall > removes everything again after a failed uninstall and a reinstall": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8bd3383",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/__tests__/orchestrator.test.ts › uninstall > removes everything again after a reinstall": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8bd3383",
+    "date": "2026-12-07"
+  },
+  "packages/admin-installer/__tests__/orchestrator.test.ts › uninstall > removes the site again when the web app alone goes after a failed removal and a reinstall": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c8bd3383",
+    "date": "2026-12-07"
   },
   "packages/admin-installer/__tests__/own-address-sync.test.ts › the effective address > names the record that keeps the wildcard name out (CLOUD-SETUP-177)": {
     "status": "passing",
