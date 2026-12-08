@@ -416,7 +416,7 @@ Scenario Outline: [SITES-012] A site disappears when the cloud operator uninstal
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > empties the site's files on removing a site-only app's web app alone"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > removes the site again when the web app alone goes after a failed removal and a reinstall"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "the web app's address (STA-95) > removes the site and the entry when the web app alone goes and the store refuses its first call"
-  # Result: failing since 2026-12-07 (aws, 88dacd6c): test 1 fails: Error: cli-uninstall-app probe-site --app-dir /tmp/starkeep-probe-site-tjaRmg --web exited with c...
+  # Result: passing since 2026-12-07 (aws, 02b449fc)
   # Note: Coverage before the migration: `e2e-aws/src/site-steps.ts` "removing the web app alone takes the site down, and an install brings it back" and "uninstalls the site-only app", tier-3 AWS, cloud; `e2e-aws/src/journey.ts` "uninstalls probe: app plane gone, shared records persist", tier-3 AWS, cloud.
   Given a cloud operator installed an app whose manifest declares a public site
   When the cloud operator runs "<command>"
@@ -436,7 +436,7 @@ Scenario: [SITES-013] A site disappears when a reinstall's manifest no longer de
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a reinstall whose manifest drops the site takes it down"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > deletes the site's files when a reinstall's manifest drops the site"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > deletes the site when a site-only app's manifest drops it"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 02b449fc)
   # Note: Coverage before the migration: `e2e-aws/src/site-steps.ts` "a reinstall whose manifest drops the site takes it down", tier-3 AWS, cloud, for a site-only app; `packages/admin-installer/__tests__/orchestrator.test.ts` "deletes the site's files when a reinstall's manifest drops the site" and "deletes the site when a site-only app's manifest drops it", unit, for an app with compute and one without.
   Given a cloud operator installed an app whose manifest declares a public site
   And the app developer removed the public site from the manifest
@@ -534,7 +534,7 @@ Scenario: [SITES-021] A reinstall whose manifest drops compute and keeps the sit
   # Intent: confirmed
   # Review: The migration could not match packages/admin-installer/__tests__/orchestrator.test.ts › "a manifest that drops compute" to one test; add the test line or correct the coverage.
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a reinstall whose manifest drops compute removes the Lambda and keeps the site"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 02b449fc)
   # Note: Coverage before the migration: `e2e-aws/src/site-steps.ts` "a reinstall whose manifest drops compute removes the Lambda and keeps the site", tier-3 AWS, cloud; `packages/admin-installer/__tests__/orchestrator.test.ts` "a manifest that drops compute", unit.
   # Note: An app that drops compute and has no site loses its Lambda the same way, and its web app then no longer shows as installed. Turning compute back on and reinstalling brings the app back.
   Given a cloud operator installed an app whose manifest declares compute and a public site
