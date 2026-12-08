@@ -654,7 +654,7 @@ describe("install", () => {
       "photos",
       "starkeep-app-assets-111122223333-us-east-1",
       "us-east-1",
-      expect.objectContaining({ accessKeyId: expect.any(String) }),
+      expect.any(Function),
     );
 
   it("empties the app's files when the Lambda serves every static file", async () => {
@@ -846,7 +846,7 @@ describe("install", () => {
       "photos",
       "starkeep-app-assets-111122223333-us-east-1",
       "us-east-1",
-      expect.objectContaining({ accessKeyId: expect.any(String) }),
+      expect.any(Function),
     );
 
   /** A web install that publishes a site, as an earlier version of the app did. */
@@ -1238,7 +1238,7 @@ describe("uninstall", () => {
       "photos",
       "starkeep-app-assets-111122223333-us-east-1",
       "us-east-1",
-      expect.objectContaining({ accessKeyId: expect.any(String) }),
+      expect.any(Function),
     );
   });
 
@@ -1273,6 +1273,37 @@ describe("uninstall", () => {
       "us-east-1",
       expect.any(Function),
     );
+    const opened = vi
+      .mocked(roleChain)
+      .mock.calls.filter(([, options]) => options?.assumeAttempts === 1);
+    expect(opened).toEqual([
+      [["arn:manager", "arn:install-infra"], { assumeAttempts: 1 }],
+      [["arn:manager", "arn:install-infra"], { assumeAttempts: 1 }],
+    ]);
+  });
+
+  // SITES-012, STA-312: the site's deletion runs on the same fresh temp policy
+  // as the bundle's, so it assumes install-infra again on each attempt too.
+  it("hands the site deletion an opener that assumes install-infra once per hop on each call", async () => {
+    vi.mocked(deleteStaticAssets).mockImplementationOnce(async (_appId, _bucket, _region, open) => {
+      await open();
+      await open();
+    });
+    vi.mocked(roleChain).mockClear();
+    await uninstallApp({
+      appId: "photos",
+      manifest: {
+        ...photosManifest,
+        infraRequirements: {
+          ...photosManifest.infraRequirements,
+          compute: { enabled: false, handlers: [] },
+          publicSite: { bundleDir: "site" },
+        },
+      },
+      config,
+      registryCredentials,
+    });
+    expect(doneSteps("uninstall")).toContain("delete_static_assets");
     const opened = vi
       .mocked(roleChain)
       .mock.calls.filter(([, options]) => options?.assumeAttempts === 1);
@@ -1321,7 +1352,7 @@ describe("uninstall", () => {
       "photos",
       "starkeep-app-assets-111122223333-us-east-1",
       "us-east-1",
-      expect.objectContaining({ accessKeyId: expect.any(String) }),
+      expect.any(Function),
     );
     expect(fakeRegistry.removeSurfaces).toHaveBeenCalledWith("photos", ["web"]);
     expect(runAppUninstallDdl).not.toHaveBeenCalled();

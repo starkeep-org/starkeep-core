@@ -47,7 +47,12 @@ import {
 } from "@starkeep/app-client/web";
 import { SITE_SANDBOX_METADATA, SITE_SANDBOX_OFF } from "./builtin-programs/site-headers-function";
 import type { AwsCredentials } from "./session";
-import { isAccessDeniedError, retryOnAccessDenied } from "./retry-on-access-denied";
+import {
+  isAccessDeniedError,
+  retryingSession,
+  retryOnAccessDenied,
+  type RetryOpts,
+} from "./retry-on-access-denied";
 
 /**
  * The largest file the installer lets a Lambda serve. Lambda caps a response
@@ -343,11 +348,35 @@ function explainMissingBucket(bucket: string, err: unknown): never {
   throw err;
 }
 
+const S3_RETRY: RetryOpts = { maxAttempts: 30, maxDelayMs: 10_000 };
+
 /** Each S3 action on a fresh temp policy propagates on its own; see retryOnAccessDenied. */
 function s3Call<T>(label: string, bucket: string, fn: () => Promise<T>): Promise<T> {
-  return retryOnAccessDenied(label, fn, { maxAttempts: 30, maxDelayMs: 10_000 }).catch((err) =>
-    explainMissingBucket(bucket, err),
-  );
+  return retryOnAccessDenied(label, fn, S3_RETRY).catch((err) => explainMissingBucket(bucket, err));
+}
+
+/** Runs one S3 call under a retry, on whichever client the retry hands it. */
+type S3Send = <T>(label: string, call: (s3: S3Client) => Promise<T>) => Promise<T>;
+
+/** Every call on one client, retried on that client. */
+function oneSession(s3: S3Client, bucket: string): S3Send {
+  return (label, call) => s3Call(label, bucket, () => call(s3));
+}
+
+/**
+ * Every call on a client of the current install-infra session, and a new
+ * session after each refusal (`retryingSession`). The deletions run seconds
+ * after the caller attached the temp policy, and an install-infra session that
+ * met a denial then can keep meeting stale ones (STA-297, STA-312).
+ */
+function newSessionPerRefusal(
+  openInfraCreds: () => Promise<AwsCredentials>,
+  region: string,
+  bucket: string,
+): S3Send {
+  const run = retryingSession(async () => makeS3Client(await openInfraCreds(), region));
+  return (label, call) =>
+    run(label, call, S3_RETRY).catch((err) => explainMissingBucket(bucket, err));
 }
 
 /**
@@ -373,11 +402,11 @@ async function readRecord(s3: S3Client, bucket: string, key: string): Promise<De
   };
 }
 
-async function listKeys(s3: S3Client, bucket: string, prefix: string): Promise<string[]> {
+async function listKeys(send: S3Send, bucket: string, prefix: string): Promise<string[]> {
   const keys: string[] = [];
   let continuationToken: string | undefined;
   do {
-    const page = await s3Call(`s3:ListBucket ${bucket}/${prefix}`, bucket, () =>
+    const page = await send(`s3:ListBucket ${bucket}/${prefix}`, (s3) =>
       s3.send(
         new ListObjectsV2Command({
           Bucket: bucket,
@@ -396,10 +425,10 @@ async function listKeys(s3: S3Client, bucket: string, prefix: string): Promise<s
  * Delete keys in batches of S3's 1,000-key cap. `DeleteObjects` reports a
  * refused key in its result rather than throwing, so the result is checked.
  */
-async function deleteKeys(s3: S3Client, bucket: string, keys: string[]): Promise<void> {
+async function deleteKeys(send: S3Send, bucket: string, keys: string[]): Promise<void> {
   for (let i = 0; i < keys.length; i += 1000) {
     const batch = keys.slice(i, i + 1000);
-    const res = await s3Call(`s3:DeleteObject ${bucket}`, bucket, () =>
+    const res = await send(`s3:DeleteObject ${bucket}`, (s3) =>
       s3.send(
         new DeleteObjectsCommand({
           Bucket: bucket,
@@ -508,13 +537,14 @@ export async function uploadStaticAssets(
   infraCreds: AwsCredentials,
 ): Promise<void> {
   const s3 = makeS3Client(infraCreds, region);
+  const send = oneSession(s3, bucket);
   const prefix = buildFilesPrefix(appId);
   const recordKey = `${prefix}${DEPLOYMENTS_RECORD}`;
   // List first: the prune needs the listing anyway, and it says whether the
   // record exists, so the record is never read blind (see readRecord).
   const existing = [
-    ...(await listKeys(s3, bucket, prefix)),
-    ...(await listKeys(s3, bucket, sitePrefix(appId))),
+    ...(await listKeys(send, bucket, prefix)),
+    ...(await listKeys(send, bucket, sitePrefix(appId))),
   ];
   const record = existing.includes(recordKey)
     ? await readRecord(s3, bucket, recordKey)
@@ -579,18 +609,23 @@ export async function uploadStaticAssets(
   // The listing predates this upload, which is safe: every key just put is in
   // `keep`, so only an older key can be stale.
   const stale = existing.filter((k) => !keep.has(k));
-  await deleteKeys(s3, bucket, stale);
+  await deleteKeys(send, bucket, stale);
 }
 
-/** Delete the app's build files and its public site. A missing bucket holds nothing. */
+/**
+ * Delete the app's build files and its public site. A missing bucket holds
+ * nothing. `openInfraCreds` assumes install-infra, and each refusal takes a
+ * new session (see `newSessionPerRefusal`).
+ */
 export async function deleteStaticAssets(
   appId: string,
   bucket: string,
   region: string,
-  infraCreds: AwsCredentials,
+  openInfraCreds: () => Promise<AwsCredentials>,
 ): Promise<void> {
-  await deleteBuildFiles(appId, bucket, region, infraCreds);
-  await deletePublicSiteFiles(appId, bucket, region, infraCreds);
+  const send = newSessionPerRefusal(openInfraCreds, region, bucket);
+  await deletePrefix(send, buildFilesPrefix(appId), bucket);
+  await deletePrefix(send, sitePrefix(appId), bucket);
 }
 
 /** Delete the app's build files, and leave its public site. A missing bucket holds nothing. */
@@ -598,9 +633,10 @@ export function deleteBuildFiles(
   appId: string,
   bucket: string,
   region: string,
-  infraCreds: AwsCredentials,
+  openInfraCreds: () => Promise<AwsCredentials>,
 ): Promise<void> {
-  return deletePrefix(buildFilesPrefix(appId), bucket, region, infraCreds);
+  const send = newSessionPerRefusal(openInfraCreds, region, bucket);
+  return deletePrefix(send, buildFilesPrefix(appId), bucket);
 }
 
 /** Delete the app's public site, and leave its build files. A missing bucket holds nothing. */
@@ -608,24 +644,19 @@ export function deletePublicSiteFiles(
   appId: string,
   bucket: string,
   region: string,
-  infraCreds: AwsCredentials,
+  openInfraCreds: () => Promise<AwsCredentials>,
 ): Promise<void> {
-  return deletePrefix(sitePrefix(appId), bucket, region, infraCreds);
+  const send = newSessionPerRefusal(openInfraCreds, region, bucket);
+  return deletePrefix(send, sitePrefix(appId), bucket);
 }
 
-async function deletePrefix(
-  prefix: string,
-  bucket: string,
-  region: string,
-  infraCreds: AwsCredentials,
-): Promise<void> {
-  const s3 = makeS3Client(infraCreds, region);
+async function deletePrefix(send: S3Send, prefix: string, bucket: string): Promise<void> {
   let keys: string[];
   try {
-    keys = await listKeys(s3, bucket, prefix);
+    keys = await listKeys(send, bucket, prefix);
   } catch (err) {
     if (err instanceof MissingAppAssetsBucketError) return;
     throw err;
   }
-  await deleteKeys(s3, bucket, keys);
+  await deleteKeys(send, bucket, keys);
 }
