@@ -70,8 +70,10 @@ None. No scenario cites the two row-ahead steps or the harness helpers, and no s
 
 ### Collisions with open PRs
 
-- #273 (STA-309, `feat/sta-309-database-backups`) rewrites the arguments and the error message of `runTeardownScript` in `e2e-aws/src/installers.ts`; this branch turns the same function async on the process module. The second branch to merge keeps both: the `--delete-backups` argument and the async call. #273 also adds a dependency next to the `scripts` block of `e2e-aws/package.json`, beside this branch's `lint` script. In `e2e-aws/src/journey.ts`, #273 adds an import at line 91 and `defineBackupSteps` near line 2677; this branch's hunks lie elsewhere.
-- #271 (STA-148, `feat/sta-148-cost-source`) adds an import at line 93, `costReport.defineBaseline()` after the update-bootstrap step near line 1027 and `costReport.defineAfterInstall()` near line 1065 in `e2e-aws/src/journey.ts`. This branch rewrites the update-bootstrap step just above line 1027, so the two hunks sit a few lines apart and may need a hand merge.
+`git merge-tree` of this branch's head `26481e86` with each PR's head (2026-12-08) shows the overlaps below. Both PRs also conflict in `scenarios/run-log.md`, which this branch leaves alone.
+
+- #273 (STA-309, `feat/sta-309-database-backups`) conflicts in `e2e-aws/src/installers.ts`: #273 adds the `--delete-backups` argument to `runTeardownScript` and to its hand-teardown message, and this branch makes the same function async on `runCliProcess`. The second branch to merge keeps both. `e2e-aws/package.json` and `e2e-aws/src/journey.ts` (#273's import near line 91 and `defineBackupSteps` near line 2677) merge cleanly.
+- #271 (STA-148, `feat/sta-148-cost-source`) conflicts in `e2e-aws/src/journey.ts` only at its `cost-report-steps.js` import beside `app-client-adoption.js`, a conflict #271 already has with `main`. Its `costReport.defineBaseline()` after the update-bootstrap step and `costReport.defineAfterInstall()` merge cleanly next to this branch's rewrite of the update-bootstrap step.
 
 ## Test plan
 
