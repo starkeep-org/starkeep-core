@@ -94,3 +94,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-07 | da05db1b | aws | `pnpm turbo run test:aws --continue` | yes | 77/1/8 |
 | 2026-12-08 | ca02716a | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5717/0/0 |
 | 2026-12-08 | 594b35dd | aws | `STARKEEP_AWS_STACK_PREFIX=sktest pnpm turbo run test:aws --continue` (extended, cold install; stopped on one ECONNRESET in "every app-facing data route answers through the cloud-served probe proxy") | yes | 39/1/46 |
+| 2026-12-08 | 4a2d4c87 | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 1063/0/0 |
