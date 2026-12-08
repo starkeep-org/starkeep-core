@@ -766,7 +766,7 @@ Scenario Outline: [CLOUD-SETUP-200] A cloud operator deploys a new cloud, in an 
   # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > starts a new deployment with the report off and no bucket (CLOUD-SETUP-200)"
   # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "the orphan cleaner's billing candidates > leaves the report and the billing bucket alone while the switch is off"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > starts a cold install without a cost report or billing bucket, and keeps a warm stack's switch (CLOUD-SETUP-200, CLOUD-SETUP-201)"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 1a10a057)
   # Coverage: partial. The unit tests assert the deploy program and the switch, with Pulumi and AWS stood in for. No test deploys into an account made with "aws signup" (the STA-149 live check), or asserts the sign-in page after a cold deploy.
   # Note: AWS's fixed policies for an account made with "aws signup" deny the legacy cost and usage report and Data Exports on both plans (STA-147, row D12). The account's project region is the one AWS assigned at sign-up. The STA-149 live check confirms the deploy there.
   # Note: The Costs section then asks Cost Explorer on a click (CLOUD-RUN-090). Where the account allows the report, the cloud operator may turn it on later (CLOUD-SETUP-202).
@@ -1453,7 +1453,7 @@ Scenario: [CLOUD-SETUP-201] A cloud operator updates a cloud whose earlier deplo
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the cost report switch (STA-148) > runs no check and passes no request when the input names none, so the install keeps the state's switch"
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > says whether the report is on and changes nothing (CLOUD-SETUP-201)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > starts a cold install without a cost report or billing bucket, and keeps a warm stack's switch (CLOUD-SETUP-200, CLOUD-SETUP-201)"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 1a10a057)
   # Coverage: partial. No unit test asserts that the update keeps the cloud's address, data and accounts.
   # Note: The owner's answer to F31 (2026-12-07): a deployment with a working report keeps the report on by default, so an update sheds nothing. The same holds for Redeploy in admin-web, for an install from the terminal, and for an update from a second computer that picked up the deployment. Turning the report off is CLOUD-SETUP-204.
   Given the cloud operator deployed the cloud with an earlier Starkeep version, whose deploy set up an AWS cost and usage report
