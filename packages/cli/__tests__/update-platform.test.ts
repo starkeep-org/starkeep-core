@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({
   runs: [] as { name: string; input: Record<string, unknown> }[],
   /** Each cloud operation's result data, by its name. */
   results: {} as Record<string, unknown>,
+  /** The progress lines each cloud operation prints, by its name. */
+  progress: {} as Record<string, string[]>,
   running: new Set<string>(),
   stopped: [] as string[],
   started: [] as string[],
@@ -35,8 +37,12 @@ vi.mock("@starkeep/operator/repo-root", async (original) => {
 vi.mock("../src/cloud", async (original) => ({
   ...(await original<typeof import("../src/cloud")>()),
   cloudInstalled: () => true,
-  runCloud: async (_io: unknown, run: { name: string; input: Record<string, unknown> }) => {
+  runCloud: async (
+    io: { event(e: unknown): void },
+    run: { name: string; input: Record<string, unknown> },
+  ) => {
     state.runs.push({ name: run.name, input: run.input });
+    for (const message of state.progress[run.name] ?? []) io.event({ type: "progress", message });
     return state.results[run.name] ?? {};
   },
 }));
@@ -102,6 +108,7 @@ const deploys = () => state.runs.filter((r) => r.name !== "ensure-backups");
 beforeEach(() => {
   state.runs = [];
   state.results = {};
+  state.progress = {};
   state.running = new Set();
   state.stopped = [];
   state.started = [];
@@ -612,6 +619,20 @@ describe("applyPlatform: the database's backups (STA-309)", () => {
     expect(t.out() + t.err()).toContain(
       "Backups: not set up. Run `starkeep update --platform --bootstrap` to set them up.",
     );
+  });
+
+  it("says once that backups are not set up when the redeploy's install already said so", async () => {
+    const notSetUp =
+      "Backups: not set up. Run `starkeep update --platform --bootstrap` to set them up.";
+    const ensured = { created: false, state: "not-set-up", line: notSetUp };
+    state.progress["install-cloud-data-server"] = [`Install complete.\n${notSetUp}`];
+    state.results["install-cloud-data-server"] = { backups: ensured };
+    state.results["ensure-backups"] = ensured;
+    const t = io();
+    expect((await applyPlatform(t.handle, { ...options, bootstrap: false })).backups).toBe(
+      "not set up",
+    );
+    expect((t.out() + t.err()).split(notSetUp)).toHaveLength(2);
   });
 
   it("leaves backups alone on a local update", async () => {
