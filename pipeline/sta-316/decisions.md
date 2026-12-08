@@ -23,3 +23,11 @@
 - Choice: leave the line as `main` has it, because the `write-scenarios` skill reserves `# Coverage: partial.` for what no test asserts, and the gate changes no assertion. The cited journey test is Probe's, and Probe always runs the step, so the scenario's coverage is unchanged. Reviewer A decided.
 - Cost to reverse: low, one sentence on one metadata line.
 - Tags: scenarios, e2e
+
+### STA-316 · step 6 · 2026-12-08
+
+- Question: Does #275 need a second review, and on which code does tier 3 run?
+- Alternatives: Reviewer B; tier 3 on #275 alone, which fails on #272's defects at SITES-012 and cli-delete-app-data.
+- Choice: No second review: review 1's commits f5ba1264..f3b175ed add tests, a rename and a scenario-metadata revert, with no logic change. Tier 3 runs on a local combination of #272 and #275, because #272 merges first and the rebased #275 then equals that combination. The coordinator decided.
+- Cost to reverse: one review; one run after #272 merges.
+- Tags: review, e2e
