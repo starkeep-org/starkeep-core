@@ -26,3 +26,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-07 | ac4bcedd | aws | `pnpm turbo run test:aws --continue` | yes | 11/0/72 |
 | 2026-12-07 | ac4bcedd | aws | `pnpm turbo run test:aws --continue` | yes | 11/0/72 |
 | 2026-12-07 | ac4bcedd | aws | `pnpm turbo run test:aws --continue` | yes | 11/0/72 |
+| 2026-12-08 | 38533602 | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 1029/0/0 |
