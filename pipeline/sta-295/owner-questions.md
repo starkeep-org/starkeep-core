@@ -4,7 +4,9 @@
 
 ## Proceeding on a recommendation
 
-### F51. Should the cloud's maintenance flag live in a table of the cloud database? — STA-295, Provisional
+## Answered
+
+### F51. Should the cloud's maintenance flag live in a table of the cloud database? — STA-295, Provisional (answered)
 
 During an upgrade that changes stored data, the cloud answers every request except its health checks with 503 "upgrading" (R27). The flag needs a place that the update can write and the cloud data server can read. A new database table is an architecture question.
 
@@ -13,9 +15,7 @@ During an upgrade that changes stored data, the cloud answers every request exce
 - Recommendation: Option 1, because release 1 then needs no bootstrap update, as the owner decided, and the read joins a query the cloud data server already makes.
 - Scope: Provisional. PR A builds option 1. Option 2 adds a bootstrap change and a second read path.
 
-Answer:
-
-## Answered
+Answer: Option 1 (owner, 2026-12-08).
 
 ### F50. Should the cloud update take an AWS Backup of the database before an upgrade that changes stored data? — STA-295, Provisional (answered)
 
