@@ -408,6 +408,13 @@ export interface UploaderOptions {
    * then, as a requester stops pushing rows when the cloud reports none.
    */
   readonly loadCloudBytes: () => Promise<Watermarks | null>;
+  /**
+   * This node's id, the author of the rows it writes. Discovery queues a file
+   * of this node's own row as blocked when the bytes are missing, so the bytes
+   * coming back send it. Rows by other nodes are theirs to send. Unset, a
+   * missing file is passed over, and only the pin check finds it again.
+   */
+  readonly localNodeId?: string;
   readonly timers?: UploaderTimers;
 }
 
@@ -480,7 +487,8 @@ function backoffFor(attempts: number): number {
 let batchCounter = 0;
 
 export function createUploader(options: UploaderOptions): UploaderInternals {
-  const { sources, records, localObjectStorage, target, store, loadCloudBytes } = options;
+  const { sources, records, localObjectStorage, target, store, loadCloudBytes, localNodeId } =
+    options;
   const timers = options.timers ?? realTimers;
   const now = () => timers.now();
 
@@ -635,6 +643,21 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
     })();
   }
 
+  /** The queue entry for a row that names a file. */
+  function queuedFileOf(row: FileRow): QueuedFile {
+    const manifest = row.manifest!;
+    return {
+      key: manifest.objectStorageKey,
+      hlc: row.hlc,
+      recordId: row.recordId,
+      itemId: row.itemId,
+      sizeBytes: manifest.sizeBytes,
+      fileHash: manifest.fileHash,
+      mimeType: manifest.mimeType ?? null,
+      tier: uploadTierOf(row.candidate?.parentId ?? null, manifest.sizeBytes),
+    };
+  }
+
   /**
    * Read one page of file rows above the discovery cursor and enqueue the
    * files this node holds and may send. True when another page may follow.
@@ -664,11 +687,19 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
     const rows = [...scan.rows].sort((a, b) => compareHLC(a.hlc, b.hlc));
     const processed = new Set<FileRow>();
     const held: FileRow[] = [];
+    // This node's own files whose bytes are missing. The cursor passes their
+    // rows, so they wait as blocked: otherwise bytes that come back later are
+    // found again only when the row is the cloud's pin, and a file lost for
+    // good below it would strand them.
+    const missing: FileRow[] = [];
     for (const row of rows) {
       // A stop between rows keeps the cursor short of what was not read, so
       // the next start picks up there.
       if (!active()) break;
-      if (row.manifest && (await localHas(row.manifest.objectStorageKey))) held.push(row);
+      if (row.manifest) {
+        if (await localHas(row.manifest.objectStorageKey)) held.push(row);
+        else if (row.hlc.nodeId === localNodeId) missing.push(row);
+      }
       processed.add(row);
     }
 
@@ -679,7 +710,7 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
           ? new Set()
           : await cloudExcludedRecords(
               records,
-              held.flatMap((row) => (row.recordId === null ? [] : [row.recordId])),
+              [...held, ...missing].flatMap((row) => (row.recordId === null ? [] : [row.recordId])),
             );
     } catch (err) {
       // An unread label might be the one that forbids the upload. Enqueue
@@ -691,17 +722,17 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
     let added = 0;
     for (const row of held) {
       if (row.recordId !== null && excluded.has(row.recordId)) continue;
-      const manifest = row.manifest!;
-      store.enqueue({
-        key: manifest.objectStorageKey,
-        hlc: row.hlc,
-        recordId: row.recordId,
-        itemId: row.itemId,
-        sizeBytes: manifest.sizeBytes,
-        fileHash: manifest.fileHash,
-        mimeType: manifest.mimeType ?? null,
-        tier: uploadTierOf(row.candidate?.parentId ?? null, manifest.sizeBytes),
-      });
+      store.enqueue(queuedFileOf(row));
+      added += 1;
+    }
+    for (const row of missing) {
+      if (row.recordId !== null && excluded.has(row.recordId)) continue;
+      const key = row.manifest!.objectStorageKey;
+      // A queued entry finds out at send time, and a sent one is the pin
+      // check's to send again.
+      if (store.get(key) || store.sent(key)) continue;
+      store.enqueue(queuedFileOf(row));
+      store.setState(key, "blocked-not-held");
       added += 1;
     }
 
@@ -750,8 +781,16 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
   async function recheckBlockedPage(): Promise<void> {
     const page = store.blocked(blockedRecheckAfter, BLOCKED_RECHECK_PAGE);
     blockedRecheckAfter = page.length === BLOCKED_RECHECK_PAGE ? page[page.length - 1]!.key : null;
+    const cloud = await loadCloudBytes();
     let moved = 0;
     for (const entry of page) {
+      // The cloud's walk passed the file, so the cloud holds it (rule 1).
+      const passed = cloud?.[entry.hlc.nodeId];
+      if (passed !== undefined && compareHLC(entry.hlc, passed) <= 0) {
+        store.remove(entry.key);
+        moved += 1;
+        continue;
+      }
       if (await localHas(entry.key)) {
         store.setState(entry.key, "ready");
         moved += 1;

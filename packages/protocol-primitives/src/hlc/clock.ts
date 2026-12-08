@@ -63,5 +63,5 @@ export function createHLCClock(options: ClockOptions): HLCClock {
     return { wallTime: lastWallTime, counter: lastCounter, nodeId };
   }
 
-  return { now, send, receive };
+  return { nodeId, now, send, receive };
 }
