@@ -335,3 +335,11 @@
 - Choice: accept the lock holder's sentence, because the outcome is right (exit 1, no update, the cost report keeps its state) and the window lasts only the other terminal's sign-in, seconds. A one-line `# Note:` on CLOUD-SETUP-209 names the sentence; no code changes. Decided by the coordinator.
 - Cost to reverse: low; one branch in the shared refusal of `runCloud` and its tests.
 - Tags: review, cli, concurrency, scenarios
+
+### STA-148 · step 7 · 2026-12-07 19:28
+
+- Question: Does impl-148e's code change `25157517` (the CLI prints "Could not check the cost report: <reason>") need a further review before the PR?
+- Alternatives: no further review; a fifth review.
+- Choice: no further review for impl-148e's code change `25157517`, because the change is a small fix whose tests failed before and pass after. Decided by the coordinator.
+- Cost to reverse: low; a fifth review can still run on the PR.
+- Tags: review, cli
