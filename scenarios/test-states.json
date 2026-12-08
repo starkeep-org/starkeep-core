@@ -3401,6 +3401,12 @@
     "commit": "43d253e1",
     "date": "2026-12-08"
   },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › a cached app session that the database refuses (STA-305) > signs a data route's storage calls with the new session, though its adapter was built before the renewal (CLOUD-RUN-100)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "6f8207bf",
+    "date": "2026-12-08"
+  },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › a cached app session that the database refuses (STA-305) > signs the request's storage calls with the new session (CLOUD-RUN-100)": {
     "status": "passing",
     "tier": "unit",
