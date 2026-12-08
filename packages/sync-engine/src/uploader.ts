@@ -768,6 +768,13 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
     return moved && scan.ceilings.size > 0;
   }
 
+  /** False once the entry's record is deleted or names another file. */
+  async function recordStillNames(entry: UploadQueueEntry): Promise<boolean> {
+    if (entry.recordId === null || records === null) return true;
+    const record = await records.get(entry.recordId);
+    return !!record && !record.deletedAt && record.objectStorageKey === entry.key;
+  }
+
   let rechecking: Promise<void> | null = null;
 
   /** Move blocked entries whose bytes are back to ready, a page per call. */
@@ -791,7 +798,12 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
     for (const entry of page) {
       // The cloud's walk passed the file, so the cloud holds it (rule 1).
       const passed = cloud?.[entry.hlc.nodeId];
-      if (passed !== undefined && compareHLC(entry.hlc, passed) <= 0) {
+      // A deleted item is a durable decision (rule 4), and its row may never
+      // let the walk pass: the tombstone can belong to another node.
+      if (
+        (passed !== undefined && compareHLC(entry.hlc, passed) <= 0) ||
+        !(await recordStillNames(entry))
+      ) {
         store.remove(entry.key);
         moved += 1;
         continue;
@@ -1084,13 +1096,10 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
   async function recheck(entries: readonly UploadQueueEntry[]): Promise<UploadItem[]> {
     const live: UploadQueueEntry[] = [];
     for (const entry of entries) {
-      if (entry.recordId !== null && records !== null) {
-        const record = await records.get(entry.recordId);
-        if (!record || record.deletedAt || record.objectStorageKey !== entry.key) {
-          store.remove(entry.key);
-          claimed.delete(entry.key);
-          continue;
-        }
+      if (!(await recordStillNames(entry))) {
+        store.remove(entry.key);
+        claimed.delete(entry.key);
+        continue;
       }
       if (!(await localHas(entry.key))) {
         store.setState(entry.key, "blocked-not-held");
