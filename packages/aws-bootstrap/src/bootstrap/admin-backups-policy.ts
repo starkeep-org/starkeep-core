@@ -81,9 +81,23 @@ export function adminBackupsPolicyStatements(stackPrefix: string): IamStatement[
         "backup:GetBackupSelection",
         "backup:CreateBackupSelection",
         "backup:DeleteBackupSelection",
+        "backup:ListTags",
       ],
       Resource: plans,
       Condition: { StringEquals: { "aws:ResourceTag/StackPrefix": stackPrefix } },
+    },
+    {
+      // "Off" marks the plan `starkeep:backups=off` (contingency C4), so a
+      // plan without its selection reads as "off" only by the operator's
+      // choice. The mark is the only key the sign-in may set or remove.
+      Sid: "BackupsMarkOwnPlanOff",
+      Effect: "Allow",
+      Action: ["backup:TagResource", "backup:UntagResource"],
+      Resource: plans,
+      Condition: {
+        StringEquals: { "aws:ResourceTag/StackPrefix": stackPrefix },
+        "ForAllValues:StringEquals": { "aws:TagKeys": ["starkeep:backups"] },
+      },
     },
     {
       Sid: "BackupsReadRecoveryPoints",

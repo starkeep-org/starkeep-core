@@ -70,11 +70,16 @@ Scenario: [BACKUP-004] A cloud operator whose cloud has no backups set up yet is
   # Test: packages/admin-installer/__tests__/backups.test.ts › "readBackupState > names the update command when backups are not set up (BACKUP-004)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: the database's backups (STA-309) > succeeds without the bootstrap's backup grants, and names the update that sets backups up (BACKUP-004)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp: backups (STA-309) > says backups are not set up, with the bootstrap update, and still succeeds on an older bootstrap (BACKUP-004)"
-  # Result: passing since 2026-12-08 (unit, c5944de0)
-  Given the cloud runs a commit from before database backups existed, or its update left out the part that sets backups up
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "readBackupState > reads a plan without its selection and without the operator's off mark as not set up"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "ensureBackups > finishes a setup that stopped between the plan and the selection, and says it set backups up"
+  # Result: not run yet
+  # Note: Only the cloud operator's own "starkeep cloud backup off" makes the status say "off".
+  Given the cloud runs a commit from before database backups existed, or its update left out the part that sets backups up, or stopped before it finished
   When the cloud operator runs "starkeep cloud backup"
   Then the output says "Backups: not set up. Run `<command>` to set them up." with the update command that sets them up
   And the command exits with status 0
+  When the cloud operator runs that command
+  Then "starkeep cloud backup" shows the backups as set up
 ```
 
 ```gherkin
@@ -188,8 +193,8 @@ Scenario: [BACKUP-009] A cloud operator changes how often the cloud backs up and
 Scenario: [BACKUP-010] A cloud operator who turns backups off or keeps them for less time finds the backups already taken kept until their own expiry
   # Intent: unclear F65
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup set, off and on > says backups already taken keep their expiry, and deletes none (BACKUP-010)"
-  # Test: packages/admin-installer/__tests__/backups.test.ts › "changing the schedule > turns scheduled backups off by deleting the selection only, and deletes no backup (BACKUP-010, BACKUP-012)"
-  # Result: passing since 2026-12-08 (unit, c5944de0)
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "changing the schedule > turns scheduled backups off by marking the plan off, then deleting the selection only, and deletes no backup (BACKUP-010, BACKUP-012)"
+  # Result: not run yet
   Given the deployment holds 30 daily backups, each kept for 30 days
   When the cloud operator runs "starkeep cloud backup set --keep 7"
   Then the output says "Backups already taken keep their expiry."
@@ -226,8 +231,8 @@ Scenario Outline: [BACKUP-011] A cloud operator who gives a schedule the cloud c
 Scenario: [BACKUP-012] A cloud operator who turns backups off gets no more scheduled backups
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup set, off and on > turns scheduled backups off without asking (BACKUP-012)"
-  # Test: packages/admin-installer/__tests__/backups.test.ts › "changing the schedule > turns scheduled backups off by deleting the selection only, and deletes no backup (BACKUP-010, BACKUP-012)"
-  # Result: passing since 2026-12-08 (unit, c5944de0)
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "changing the schedule > turns scheduled backups off by marking the plan off, then deleting the selection only, and deletes no backup (BACKUP-010, BACKUP-012)"
+  # Result: not run yet
   # Note: Typing the command is the confirmation, so the command asks nothing. Admin-web asks first (BACKUP-024).
   Given the cloud backs up daily
   When the cloud operator runs "starkeep cloud backup off"
@@ -242,7 +247,7 @@ Scenario: [BACKUP-013] A cloud operator who turns backups on again gets the sche
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup set, off and on > turns them on again with the saved schedule (BACKUP-013)"
   # Test: packages/admin-installer/__tests__/backups.test.ts › "changing the schedule > turns scheduled backups on again with the saved settings (BACKUP-013)"
-  # Result: passing since 2026-12-08 (unit, c5944de0)
+  # Result: not run yet
   Given the cloud backed up weekly with each backup kept for 90 days, and the cloud operator turned backups off
   When the cloud operator runs "starkeep cloud backup on"
   Then the output says "Backups: weekly, kept 90 days."
