@@ -233,6 +233,19 @@ describe("starkeep cloud backup list (BACKUP-018)", () => {
     expect(out.trimEnd().split("\n").at(-1)).toMatch(
       /^Restore steps: \/.+\/docs\/restoring-a-backup\.md$/,
     );
+    // One listing of the vault, and no job listing: the list needs neither twice.
+    expect(state.world.calls.filter((c) => c === "ListRecoveryPointsByBackupVault")).toHaveLength(
+      1,
+    );
+    expect(state.world.calls).not.toContain("ListBackupJobs");
+  });
+
+  it("says backups are not set up, lists nothing, and exits 0", async () => {
+    state.world.plan = null;
+    const { code, out } = await run(["cloud", "backup", "list"]);
+    expect(code).toBe(0);
+    expect(out).toContain("Backups: not set up. Run `starkeep update --platform` to set them up.");
+    expect(out).not.toContain("Restore steps");
   });
 });
 
