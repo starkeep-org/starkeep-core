@@ -44,7 +44,7 @@ import {
 import { createDsqlRegistry } from "../registry";
 import { addressDeployment, hiddenOwnAddressRecords } from "./install-cloud-app";
 import { ensureBackups } from "../backups";
-import { backupAwsFor, setupLine, type EnsureBackupsOpResult } from "./ensure-backups";
+import { backupAwsFor, ensureResult, type EnsureBackupsOpResult } from "./ensure-backups";
 
 export interface InstallCloudDataServerInput {
   /**
@@ -386,7 +386,7 @@ export const installCloudDataServerOp: Operation<
   let backupFailure: string | null = null;
   try {
     const ensured = await ensureBackups(await backupAwsFor(ctx, updated, { inLane: true }));
-    backups = { created: ensured.created, line: setupLine(ensured.setup) };
+    backups = ensureResult(ensured.created, ensured.setup);
   } catch (err) {
     backupFailure = err instanceof Error ? err.message : String(err);
   }

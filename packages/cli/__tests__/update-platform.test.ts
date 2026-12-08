@@ -13,6 +13,8 @@ process.env.STARKEEP_DIR = dir;
 
 const state = vi.hoisted(() => ({
   runs: [] as { name: string; input: Record<string, unknown> }[],
+  /** Each cloud operation's result data, by its name. */
+  results: {} as Record<string, unknown>,
   running: new Set<string>(),
   stopped: [] as string[],
   started: [] as string[],
@@ -35,7 +37,7 @@ vi.mock("../src/cloud", async (original) => ({
   cloudInstalled: () => true,
   runCloud: async (_io: unknown, run: { name: string; input: Record<string, unknown> }) => {
     state.runs.push({ name: run.name, input: run.input });
-    return {};
+    return state.results[run.name] ?? {};
   },
 }));
 vi.mock("../src/commands/cloud", async (original) => ({
@@ -94,8 +96,12 @@ function io() {
 
 const both = { local: true, cloud: true };
 
+/** The cloud runs that deploy something; every cloud update also ensures backups (STA-309). */
+const deploys = () => state.runs.filter((r) => r.name !== "ensure-backups");
+
 beforeEach(() => {
   state.runs = [];
+  state.results = {};
   state.running = new Set();
   state.stopped = [];
   state.started = [];
@@ -153,7 +159,7 @@ describe("applyPlatform", () => {
       bootstrap: true,
       held: null,
     });
-    expect(state.runs).toEqual([{ name: "install-cloud-data-server", input: {} }]);
+    expect(deploys()).toEqual([{ name: "install-cloud-data-server", input: {} }]);
     expect(outcome).toMatchObject({ cloudDataServer: "redeployed", drive: "up to date" });
   });
 
@@ -168,7 +174,7 @@ describe("applyPlatform", () => {
       bootstrap: true,
       held: null,
     });
-    expect(state.runs).toEqual([]);
+    expect(deploys()).toEqual([]);
     expect(outcome).toMatchObject({ cloudDataServer: "up to date", drive: "up to date" });
     expect(t.out() + t.err()).toContain("Cloud data server: current, abc (main).");
   });
@@ -184,7 +190,7 @@ describe("applyPlatform", () => {
       bootstrap: true,
       held: null,
     });
-    expect(state.runs.map((r) => r.name)).toEqual(["install-drive"]);
+    expect(deploys().map((r) => r.name)).toEqual(["install-drive"]);
     expect(t.out() + t.err()).toContain("Redeploying Drive…");
     expect(t.out() + t.err()).not.toContain("Redeploying the cloud data server");
   });
@@ -203,7 +209,7 @@ describe("applyPlatform", () => {
       bootstrap: true,
       held: null,
     });
-    expect(state.runs).toEqual([
+    expect(deploys()).toEqual([
       { name: "install-cloud-data-server", input: { allowBackward: true } },
     ]);
   });
@@ -226,7 +232,7 @@ describe("applyPlatform", () => {
         "Sign in to the deployment's AWS account in this terminal, then run `starkeep update --platform --bootstrap`.",
     );
     expect(t.err()).not.toContain("bootstrap-update");
-    expect(state.runs.map((r) => r.name)).toEqual(["install-cloud-data-server"]);
+    expect(deploys().map((r) => r.name)).toEqual(["install-cloud-data-server"]);
   });
 
   it("stops before the cloud data server when --bootstrap meets a terminal without AWS credentials (CLOUD-SETUP-171)", async () => {
@@ -248,7 +254,7 @@ describe("applyPlatform", () => {
         "Sign in to the deployment's AWS account in this terminal, then run the update again.",
       exitCode: 1,
     });
-    expect(state.runs).toEqual([]);
+    expect(deploys()).toEqual([]);
   });
 
   it("stops before the cloud data server when the bootstrap update is declined", async () => {
@@ -267,7 +273,7 @@ describe("applyPlatform", () => {
         "The bootstrap update was declined, so the update stopped before the cloud data server.",
       exitCode: 1,
     });
-    expect(state.runs).toEqual([]);
+    expect(deploys()).toEqual([]);
   });
 
   it("names a command that exists when the bootstrap update would replace a resource", async () => {
@@ -286,7 +292,7 @@ describe("applyPlatform", () => {
         "Review it with `starkeep cloud bootstrap-update`. If the change is intended, apply it with\n" +
         "`starkeep cloud bootstrap-update --apply --allow-replacement`, then run the update again.",
     );
-    expect(state.runs).toEqual([]);
+    expect(deploys()).toEqual([]);
   });
 
   it("leaves the cloud alone under --local", async () => {
@@ -298,7 +304,7 @@ describe("applyPlatform", () => {
       bootstrap: false,
       held: null,
     });
-    expect(state.runs).toEqual([]);
+    expect(deploys()).toEqual([]);
     expect(state.bootstrapApply).toBeNull();
   });
 
@@ -312,7 +318,7 @@ describe("applyPlatform", () => {
       held: null,
     });
     expect(state.bootstrapApply).toBe(true);
-    expect(state.runs).toEqual([]);
+    expect(deploys()).toEqual([]);
   });
 
   it("says nothing of a preview when --bootstrap applies the change", async () => {
@@ -357,7 +363,7 @@ describe("applyPlatform", () => {
         "Deploying this checkout would remove them.",
     );
     expect(t.out() + t.err()).not.toContain("10 to 20 minutes");
-    expect(state.runs).toEqual([]);
+    expect(deploys()).toEqual([]);
   });
 
   it("only previews the bootstrap change in an update of everything, and leaves the cloud redeploys for the owner (CLOUD-SETUP-170)", async () => {
@@ -381,7 +387,7 @@ describe("applyPlatform", () => {
     expect(output).not.toContain("were not applied");
     expect(output).not.toContain("bootstrap-update");
     expect(output).not.toContain("wait for it");
-    expect(state.runs).toEqual([]);
+    expect(deploys()).toEqual([]);
   });
 
   it("goes on to the cloud in an update of everything when the bootstrap stack has no change", async () => {
@@ -394,7 +400,7 @@ describe("applyPlatform", () => {
       held: null,
     });
     expect(state.bootstrapApply).toBe(false);
-    expect(state.runs.map((r) => r.name)).toEqual(["install-cloud-data-server"]);
+    expect(deploys().map((r) => r.name)).toEqual(["install-cloud-data-server"]);
   });
 
   it("after --to, leaves the bootstrap stack on its template, says so, and redeploys with the held commits (CLOUD-SETUP-168)", async () => {
@@ -411,7 +417,7 @@ describe("applyPlatform", () => {
     expect(t.out() + t.err()).toContain(
       "The bootstrap stack keeps the template it runs. Add --bootstrap to return it to this commit's template too.",
     );
-    expect(state.runs).toEqual([
+    expect(deploys()).toEqual([
       {
         name: "install-cloud-data-server",
         input: { heldCommits: ["n".repeat(40), "u".repeat(40)] },
@@ -468,7 +474,7 @@ describe("applyPlatform", () => {
       bootstrap: false,
       held: [head],
     });
-    expect(state.runs.map((r) => r.name)).toEqual(["install-cloud-data-server"]);
+    expect(deploys().map((r) => r.name)).toEqual(["install-cloud-data-server"]);
 
     state.runs = [];
     await expect(
@@ -481,7 +487,7 @@ describe("applyPlatform", () => {
         held: [older],
       }),
     ).rejects.toThrow("The cloud data server runs 1 commit(s) that this checkout lacks:");
-    expect(state.runs).toEqual([]);
+    expect(deploys()).toEqual([]);
   });
 
   it("restarts the services after a pull whose continued process stopped before the restart", async () => {
@@ -529,9 +535,87 @@ describe("update --bootstrap", () => {
     });
     expect(code).toBe(0);
     expect(state.bootstrapApply).toBe(true);
-    expect(state.runs).toEqual([]);
+    expect(deploys()).toEqual([]);
     expect(state.stopped).toEqual([]);
     expect(out).not.toContain("Fetching");
     expect(head()).toBe(before);
+  });
+});
+
+describe("applyPlatform: the database's backups (STA-309)", () => {
+  const options = {
+    scope: both,
+    yes: true,
+    force: false,
+    pulled: false,
+    bootstrap: true,
+    held: null,
+  };
+
+  it("sets backups up after the cloud data server and Drive, and says so once (CLOUD-SETUP-241)", async () => {
+    state.cloud = { platform: { kind: "current", record: RECORD }, drive: false, apps: [] };
+    state.results["ensure-backups"] = {
+      created: true,
+      state: "on",
+      line: "Backups: daily, kept 30 days.",
+      setUpLine: "Backups: daily, kept 30 days. Change with `starkeep cloud backup set`.",
+    };
+    const first = io();
+    const outcome = await applyPlatform(first.handle, options);
+    expect(state.runs.map((r) => r.name)).toEqual(["install-drive", "ensure-backups"]);
+    expect(outcome.backups).toBe("set up");
+    expect(first.out() + first.err()).toContain(
+      "Backups: daily, kept 30 days. Change with `starkeep cloud backup set`.",
+    );
+
+    state.results["ensure-backups"] = {
+      created: false,
+      state: "on",
+      line: "Backups: daily, kept 30 days.",
+    };
+    const again = io();
+    expect((await applyPlatform(again.handle, options)).backups).toBe("unchanged");
+    expect(again.out() + again.err()).not.toContain("Backups");
+  });
+
+  it("says so once when the redeploy's install set backups up", async () => {
+    state.results["install-cloud-data-server"] = {
+      backups: {
+        created: true,
+        state: "on",
+        line: "Backups: daily, kept 30 days.",
+        setUpLine: "Backups: daily, kept 30 days. Change with `starkeep cloud backup set`.",
+      },
+    };
+    state.results["ensure-backups"] = {
+      created: false,
+      state: "on",
+      line: "Backups: daily, kept 30 days.",
+    };
+    const t = io();
+    expect((await applyPlatform(t.handle, options)).backups).toBe("set up");
+    expect(state.runs.map((r) => r.name)).toEqual(["install-cloud-data-server", "ensure-backups"]);
+    expect(t.out() + t.err()).toContain("Change with `starkeep cloud backup set`.");
+  });
+
+  it("succeeds without the bootstrap's backup grants, and names the update that sets backups up (BACKUP-004)", async () => {
+    state.cloud = { platform: { kind: "current", record: RECORD }, drive: true, apps: [] };
+    state.results["ensure-backups"] = {
+      created: false,
+      state: "not-set-up",
+      line: "Backups: not set up. Run `starkeep update --platform --bootstrap` to set them up.",
+    };
+    const t = io();
+    expect((await applyPlatform(t.handle, { ...options, bootstrap: false })).backups).toBe(
+      "not set up",
+    );
+    expect(t.out() + t.err()).toContain(
+      "Backups: not set up. Run `starkeep update --platform --bootstrap` to set them up.",
+    );
+  });
+
+  it("leaves backups alone on a local update", async () => {
+    await applyPlatform(io().handle, { ...options, scope: { local: true, cloud: false } });
+    expect(state.runs).toEqual([]);
   });
 });

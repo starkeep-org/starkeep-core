@@ -64,6 +64,7 @@ vi.mock("../src/commands/platform", async (original) => ({
       bootstrap: continued.bootstrap,
       cloudDataServer: "skipped",
       drive: "skipped",
+      backups: "skipped",
     };
   },
 }));

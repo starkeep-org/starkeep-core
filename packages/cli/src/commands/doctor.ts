@@ -16,7 +16,13 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { adminSessionStatus } from "@starkeep/operator/admin-session";
+import { backupAwsForAdmin, readBackupState } from "@starkeep/admin-installer/backups";
+import {
+  BACK_UP_NOW_COMMAND,
+  formatBackupTime,
+  settingsWords,
+} from "@starkeep/admin-installer/backups-text";
+import { adminCredentials, adminSessionStatus } from "@starkeep/operator/admin-session";
 import { callerIdentity } from "@starkeep/operator/bootstrap";
 import { DAEMON_COMMANDS, daemonPort } from "@starkeep/operator/commands";
 import { configFile, readConfig, regionFromUserPoolId } from "@starkeep/operator/config";
@@ -280,7 +286,53 @@ export async function cloudChecks(io: Io): Promise<CheckResult[]> {
       ),
     );
   }
+  results.push(await backupsCheck(config));
   return results;
+}
+
+/**
+ * The database's backups (STA-309, CLI-060). Backups turned off are the
+ * operator's choice, so the line says "off" without a warning.
+ */
+async function backupsCheck(config: Record<string, unknown>): Promise<CheckResult> {
+  try {
+    const admin = await adminCredentials({ markUsed: false });
+    const aws = await backupAwsForAdmin(
+      config as Record<string, unknown> & { stackPrefix: string },
+      admin,
+    );
+    const state = await readBackupState(aws);
+    const setup = state.setup;
+    if (setup.state === "not-set-up")
+      return warn("Backups", setup.reason ?? "not set up", setup.command);
+    if (setup.state === "off") return ok("Backups", "off");
+    if (state.warning?.kind === "failed") {
+      return warn(
+        "Backups",
+        `the last scheduled backup failed at ${formatBackupTime(state.warning.at)}: ${state.warning.reason.replace(/\.+$/, "")}`,
+        BACK_UP_NOW_COMMAND,
+      );
+    }
+    if (state.warning?.kind === "stale") {
+      return warn(
+        "Backups",
+        state.warning.since
+          ? `no backup has succeeded since ${formatBackupTime(state.warning.since)}`
+          : "no backup has succeeded yet",
+        BACK_UP_NOW_COMMAND,
+      );
+    }
+    const last = state.lastSucceededAt
+      ? `last backup ${formatBackupTime(state.lastSucceededAt)}`
+      : "no backup yet";
+    return ok("Backups", `${settingsWords(setup.frequency, setup.keepDays)}; ${last}`);
+  } catch (err) {
+    return warn(
+      "Backups",
+      `could not read the backups: ${err instanceof Error ? err.message : String(err)}`,
+      "starkeep login --admin",
+    );
+  }
 }
 
 const MARK: Record<CheckLevel, string> = { ok: "ok  ", warn: "warn", fail: "FAIL" };

@@ -31,6 +31,7 @@ import { join } from "node:path";
 import { starkeepDir } from "@starkeep/app-client";
 import { assertNotBackward, withoutHeld } from "@starkeep/admin-installer/operations/deploy-guard";
 import { readConfig } from "@starkeep/operator/config";
+import type { EnsureBackupsOpResult } from "@starkeep/admin-installer/operations";
 import { PLATFORM_RUN_OWNERS } from "@starkeep/operator/operation-runs";
 import {
   platformLine,
@@ -91,6 +92,8 @@ export interface PlatformOutcome {
   bootstrap: string;
   cloudDataServer: "redeployed" | "up to date" | "skipped";
   drive: "redeployed" | "up to date" | "skipped";
+  /** The database's backups (STA-309): set up by this update, as they were, or not set up. */
+  backups: "set up" | "unchanged" | "not set up" | "skipped";
 }
 
 /**
@@ -172,6 +175,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     bootstrap: "skipped",
     cloudDataServer: "skipped",
     drive: "skipped",
+    backups: "skipped",
   };
 
   if (options.scope.local && (options.pulled || restartPending())) {
@@ -205,6 +209,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
   const state = await readCloudState(io, { signIn: true });
   if (!state) throw new CliError("Could not read the cloud. Run `starkeep login --admin`.");
   io.event({ type: "progress", message: `Cloud data server: ${platformLine(state.platform)}.` });
+  let installed: { backups?: EnsureBackupsOpResult } | null = null;
   if (platformNeedsDeploy(state.platform)) {
     // Refuse before the long redeploy is announced; the deploy checks again.
     if (!options.force) refuseBackward(state.platform, options.held ?? []);
@@ -212,7 +217,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
       type: "progress",
       message: "Redeploying the cloud data server. This takes 10 to 20 minutes.",
     });
-    await runCloud(io, {
+    installed = (await runCloud(io, {
       name: "install-cloud-data-server",
       input: {
         ...(options.force ? { allowBackward: true } : {}),
@@ -221,7 +226,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
       owner: PLATFORM_RUN_OWNERS.installCloudDataServer,
       lock: "platform",
       command: "starkeep update --platform",
-    });
+    })) as { backups?: EnsureBackupsOpResult } | null;
     outcome.cloudDataServer = "redeployed";
   } else {
     outcome.cloudDataServer = "up to date";
@@ -239,7 +244,38 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
   } else if (state.drive === true) {
     outcome.drive = "up to date";
   }
+  outcome.backups = await ensureBackupsStep(io, installed?.backups);
   return outcome;
+}
+
+/**
+ * Set the database's backups up, create-if-missing, after the cloud data
+ * server step, whether or not it redeployed (STA-309, plan D8). The update
+ * says so once, when it set them up (CLOUD-SETUP-241), and names the command
+ * that sets them up when the bootstrap's grants are missing (BACKUP-004);
+ * otherwise it says nothing about backups.
+ */
+async function ensureBackupsStep(
+  io: Io,
+  fromInstall: EnsureBackupsOpResult | undefined,
+): Promise<PlatformOutcome["backups"]> {
+  const ensured = ((await runCloud(io, {
+    name: "ensure-backups",
+    input: {},
+    owner: PLATFORM_RUN_OWNERS.ensureBackups,
+    lock: "backup",
+    command: "starkeep update --platform",
+  })) ?? {}) as Partial<EnsureBackupsOpResult>;
+  const setUpLine = ensured.setUpLine ?? fromInstall?.setUpLine;
+  if (setUpLine) {
+    io.event({ type: "progress", message: setUpLine });
+    return "set up";
+  }
+  if (ensured.state === "not-set-up" && ensured.line) {
+    io.event({ type: "progress", message: ensured.line });
+    return "not set up";
+  }
+  return "unchanged";
 }
 
 /**

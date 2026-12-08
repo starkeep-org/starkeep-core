@@ -40,6 +40,7 @@ import {
   type BackupRuleInput,
   type RecoveryPointByBackupVault,
 } from "@aws-sdk/client-backup";
+import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 import {
   COMPLETION_WINDOW_MINUTES,
   DEFAULT_BACKUP_SETTINGS,
@@ -91,6 +92,43 @@ export function createBackupClient(
   credentials?: { accessKeyId: string; secretAccessKey: string; sessionToken?: string },
 ): BackupClient {
   return new BackupClient({ region, ...(credentials ? { credentials } : {}) });
+}
+
+/**
+ * The Backup client a terminal or admin-web reads with: the admin session's
+ * credentials, and the deployment from `config.json`. The account comes from
+ * the config, or from the credentials when an older install left it out.
+ */
+export async function backupAwsForAdmin(
+  config: { stackPrefix: string; accountId?: unknown; auroraEndpoint?: unknown },
+  admin: {
+    region: string;
+    stsCredentials: { accessKeyId: string; secretAccessKey: string; sessionToken: string };
+  },
+): Promise<BackupAws> {
+  const credentials = {
+    accessKeyId: admin.stsCredentials.accessKeyId,
+    secretAccessKey: admin.stsCredentials.secretAccessKey,
+    sessionToken: admin.stsCredentials.sessionToken,
+  };
+  let accountId = typeof config.accountId === "string" ? config.accountId : "";
+  if (!accountId) {
+    const identity = await new STSClient({ region: admin.region, credentials }).send(
+      new GetCallerIdentityCommand({}),
+    );
+    accountId = identity.Account ?? "";
+  }
+  return {
+    client: createBackupClient(admin.region, credentials),
+    target: {
+      stackPrefix: config.stackPrefix,
+      region: admin.region,
+      accountId,
+      clusterId: clusterIdOf(
+        typeof config.auroraEndpoint === "string" ? config.auroraEndpoint : undefined,
+      ),
+    },
+  };
 }
 
 /** The names of a deployment's backup resources (plan D1). */

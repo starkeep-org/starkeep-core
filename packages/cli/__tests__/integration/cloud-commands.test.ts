@@ -54,7 +54,13 @@ vi.mock("../../src/commands/platform", async (original) => {
     // The platform's own steps have their tests; here only their place in the order matters.
     applyPlatform: async () => {
       cloud.timeline.push("platform");
-      return { restarted: [], bootstrap: "skipped", cloudDataServer: "skipped", drive: "skipped" };
+      return {
+        restarted: [],
+        bootstrap: "skipped",
+        cloudDataServer: "skipped",
+        drive: "skipped",
+        backups: "skipped",
+      };
     },
   };
 });
