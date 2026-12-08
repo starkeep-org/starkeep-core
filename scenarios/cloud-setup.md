@@ -3286,7 +3286,7 @@ Scenario: [CLOUD-SETUP-245] A cloud operator who tears down everything keeps the
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > removes the schedule, the backup role and its policy, and keeps the backups until they expire (CLOUD-SETUP-245)"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > lists the backups as kept on a dry run, and deletes nothing (CLOUD-SETUP-245)"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > keeps a backup that finishes during the run without the flag, and says so, instead of failing (CLOUD-SETUP-245)"
-  # Result: not run yet
+  # Result: passing since 2026-12-08 (unit, a9a229a6)
   Given the deployment holds 30 backups, and the newest expires on 2027-01-07
   When the cloud operator runs "scripts/teardown-bootstrap.sh" without "--delete-backups" and confirms
   Then the teardown removes the backup schedule and the backup role with the rest of the bootstrap layer

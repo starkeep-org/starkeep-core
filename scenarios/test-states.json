@@ -2435,10 +2435,10 @@
     "commit": "c5944de0",
     "date": "2026-12-08"
   },
-  "packages/admin-installer/__tests__/backups.test.ts › changing the schedule > turns scheduled backups off by deleting the selection only, and deletes no backup (BACKUP-010, BACKUP-012)": {
+  "packages/admin-installer/__tests__/backups.test.ts › changing the schedule > turns scheduled backups off by marking the plan off, then deleting the selection only, and deletes no backup (BACKUP-010, BACKUP-012)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
+    "commit": "a9a229a6",
     "date": "2026-12-08"
   },
   "packages/admin-installer/__tests__/backups.test.ts › changing the schedule > turns scheduled backups on again with the saved settings (BACKUP-013)": {
@@ -2453,16 +2453,34 @@
     "commit": "c5944de0",
     "date": "2026-12-08"
   },
+  "packages/admin-installer/__tests__/backups.test.ts › ensureBackups > finishes a setup that stopped between the plan and the selection, and says it set backups up": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "a9a229a6",
+    "date": "2026-12-08"
+  },
   "packages/admin-installer/__tests__/backups.test.ts › ensureBackups > leaves an existing plan untouched, and an existing plan without a selection off (CLOUD-SETUP-242)": {
     "status": "passing",
     "tier": "unit",
     "commit": "c5944de0",
     "date": "2026-12-08"
   },
+  "packages/admin-installer/__tests__/backups.test.ts › readBackupState > clears the warning once a later backup succeeds, of any kind, and names that backup as the last (BACKUP-002)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "a9a229a6",
+    "date": "2026-12-08"
+  },
   "packages/admin-installer/__tests__/backups.test.ts › readBackupState > names the update command when backups are not set up (BACKUP-004)": {
     "status": "passing",
     "tier": "unit",
     "commit": "c5944de0",
+    "date": "2026-12-08"
+  },
+  "packages/admin-installer/__tests__/backups.test.ts › readBackupState > reads a plan without its selection and without the operator's off mark as not set up": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "a9a229a6",
     "date": "2026-12-08"
   },
   "packages/admin-installer/__tests__/backups.test.ts › readBackupState > reads each backup's kind, with a tag read only for backups the schedule did not take (BACKUP-018)": {
@@ -2489,10 +2507,10 @@
     "commit": "c5944de0",
     "date": "2026-12-08"
   },
-  "packages/admin-installer/__tests__/backups.test.ts › readBackupState > warns when the last scheduled backup failed, with AWS's reason (BACKUP-002)": {
+  "packages/admin-installer/__tests__/backups.test.ts › readBackupState > warns when the last backup failed, with AWS's reason (BACKUP-002)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
+    "commit": "a9a229a6",
     "date": "2026-12-08"
   },
   "packages/admin-installer/__tests__/bootstrap-hint.test.ts › withBootstrapHint > leaves any other failure alone": {
@@ -3963,6 +3981,12 @@
     "status": "passing",
     "tier": "unit",
     "commit": "c5944de0",
+    "date": "2026-12-08"
+  },
+  "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > the database's backups (STA-309) > keeps a backup that finishes during the run without the flag, and says so, instead of failing (CLOUD-SETUP-245)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "a9a229a6",
     "date": "2026-12-08"
   },
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > the database's backups (STA-309) > lists the backups as deleted on a dry run with --delete-backups, and deletes nothing (CLOUD-SETUP-246)": {
@@ -5687,10 +5711,10 @@
     "commit": "c5944de0",
     "date": "2026-12-08"
   },
-  "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup > says the last scheduled backup failed, with AWS's reason and the command (BACKUP-002)": {
+  "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup > says the last backup failed, with AWS's reason and the command, until a later backup succeeds (BACKUP-002)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
+    "commit": "a9a229a6",
     "date": "2026-12-08"
   },
   "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup > shows a backup still running after its terminal closed (BACKUP-008)": {
@@ -6149,10 +6173,10 @@
     "commit": "c5944de0",
     "date": "2026-12-08"
   },
-  "packages/cli/__tests__/doctor-cloud.test.ts › the doctor's backups line (STA-309, CLI-060) > warns with the reason and the fix when the last scheduled backup failed": {
+  "packages/cli/__tests__/doctor-cloud.test.ts › the doctor's backups line (STA-309, CLI-060) > warns with the reason and the fix when the last backup failed": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
+    "commit": "a9a229a6",
     "date": "2026-12-08"
   },
   "packages/cli/__tests__/doctor-cloud.test.ts › the doctor's backups line (STA-309, CLI-060) > warns with the update command when backups are not set up": {
