@@ -231,3 +231,11 @@
 - Choice: The subpath, because the package is private and one stand-in keeps the two suites' AWS model the same.
 - Cost to reverse: low.
 - Tags: tests
+
+### STA-309 · step 5 · 2026-12-08 13:47 — review before the rebase onto #271
+
+- Question: Does Reviewer A review slice A before or after the rebase onto #271?
+- Alternatives: review before the rebase onto #271; hold step 5 until #271 merges.
+- Choice: Review before the rebase, decided by the coordinator. #271 has not merged and waits on #272. The plan keeps slice A's bootstrap change in a separate managed policy so the rebase stays mechanical, and the template keeps about 490 bytes of headroom against #271's 180.
+- Cost to reverse: a re-review of any non-mechanical rebase conflict.
+- Tags: process
