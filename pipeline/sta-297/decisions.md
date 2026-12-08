@@ -55,3 +55,11 @@
 - Choice: file STA-306, because a refetch on a failed signature lets any unsigned caller drive an SSM read per request, so the fix needs its own design, and the secret cache does not block tier 3, which sets its lifetime low.
 - Cost to reverse: low, the fix lands under STA-306.
 - Tags: cache, scope
+
+### STA-305 · step 5 · 2026-12-08
+
+- Question: Can a unit test cover the S3 credential provider's part of R7, which the plan left to review and tier 3?
+- Alternatives: leave it to tier 3; add a test seam that exposes `AppDsqlClientFactory` and `makeStorage`; let the stand-in `pg` client of `app-session-renewal.test.ts` answer a data route's statements from `FakeDsql`.
+- Choice: the stand-in `pg` client answers from `FakeDsql`, so a record registration runs through the real client factory and the real `makeStorage`, with no new production seam. The test fails when `makeStorage` copies the credentials. Reviewer A decided (commit 9e0171a2).
+- Cost to reverse: low, one test in `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts`.
+- Tags: test, review
