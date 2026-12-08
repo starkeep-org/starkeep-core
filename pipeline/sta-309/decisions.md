@@ -255,3 +255,11 @@
 - Choice: The second operation, because a separate slot neither follows nor refuses: AWS queues its job behind a running one (probe 10), and the update gets a backup of the state it upgrades from, listed as "before upgrade <id>". `back-up-database` refuses the `before-upgrade` kind, so no caller can reach the follow by mistake. D5's input, result and error codes stay as they were.
 - Cost to reverse: low before PR C lands; afterwards PR C's one call changes.
 - Tags: cli, concurrency, interface
+
+### STA-309 · step 4 (review 1) · 2026-12-08 — the failed-backup warning (U5)
+
+- Question: When does the status, and the doctor, warn that a backup failed?
+- Alternatives: (a) the newest finished backup, of any kind, failed while the schedule is on, so a later success clears the warning and "Last backup" names the newest finished backup; (b) keep warning about a failing schedule, with the newest job as "Last backup" and the failure on its own line; (c) warn whenever the last scheduled backup failed, as built.
+- Choice: (a), the coordinator's pick, because the warning's own advice, `starkeep cloud backup now`, then clears it, and the status agrees with the doctor while backups are off. Plan D6's "the last scheduled job failed" now reads "the newest finished backup failed". BACKUP-002, BACKUP-025 and CLI-060 say so.
+- Cost to reverse: low, one condition in `readBackupState`.
+- Tags: cli, ui

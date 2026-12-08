@@ -260,7 +260,7 @@ describe("readBackupState", () => {
     expect(backup.commandCalls(ListTagsCommand)).toEqual([]);
   });
 
-  it("warns when the last scheduled backup failed, with AWS's reason (BACKUP-002)", async () => {
+  it("warns when the last backup failed, with AWS's reason (BACKUP-002)", async () => {
     havePlan();
     haveRecoveryPoints([point(1, ago(30 * HOUR), true)]);
     haveJobs([
@@ -278,6 +278,60 @@ describe("readBackupState", () => {
       at: ago(7 * HOUR),
       reason: "Cluster is not available.",
     });
+  });
+
+  it("clears the warning once a later backup succeeds, of any kind, and names that backup as the last (BACKUP-002)", async () => {
+    havePlan();
+    haveRecoveryPoints([point(1, ago(30 * HOUR), true), point(2, ago(HOUR), false)]);
+    haveJobs([
+      {
+        BackupJobId: "j2",
+        State: "FAILED",
+        StatusMessage: "Cluster is not available.",
+        CreationDate: ago(7 * HOUR),
+        CreatedBy: { BackupPlanId: "plan-1" },
+      },
+      { BackupJobId: "j3", State: "COMPLETED", CreationDate: ago(HOUR) },
+    ]);
+    const state = await readBackupState(aws());
+    expect(state.warning).toBeNull();
+    expect(state.lastJob).toMatchObject({ id: "j3", state: "COMPLETED" });
+  });
+
+  it("warns when a backup on demand failed after the last success", async () => {
+    havePlan();
+    haveRecoveryPoints([point(1, ago(7 * HOUR), true)]);
+    haveJobs([
+      {
+        BackupJobId: "j1",
+        State: "COMPLETED",
+        CreationDate: ago(7 * HOUR),
+        CreatedBy: { BackupPlanId: "plan-1" },
+      },
+      { BackupJobId: "j4", State: "FAILED", StatusMessage: "Throttled.", CreationDate: ago(HOUR) },
+    ]);
+    expect((await readBackupState(aws())).warning).toEqual({
+      kind: "failed",
+      at: ago(HOUR),
+      reason: "Throttled.",
+    });
+  });
+
+  it("never warns while scheduled backups are off, even after a failed backup", async () => {
+    havePlan({ on: false });
+    haveRecoveryPoints([]);
+    haveJobs([
+      {
+        BackupJobId: "j2",
+        State: "FAILED",
+        StatusMessage: "Cluster is not available.",
+        CreationDate: ago(7 * HOUR),
+        CreatedBy: { BackupPlanId: "plan-1" },
+      },
+    ]);
+    const state = await readBackupState(aws());
+    expect(state.warning).toBeNull();
+    expect(state.lastJob).toMatchObject({ state: "FAILED" });
   });
 
   it.each(["EXPIRED", "ABORTED"])(
