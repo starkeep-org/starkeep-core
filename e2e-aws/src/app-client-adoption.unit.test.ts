@@ -1,14 +1,32 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { appClientServes } from "./app-client-adoption.js";
 import { probeApp } from "./probe-app.js";
+
+/** Every path the gate loads through `createRequire`. */
+const loaded = vi.hoisted(() => [] as string[]);
+
+vi.mock("node:module", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:module")>();
+  return {
+    ...actual,
+    createRequire: (from: string | URL) => {
+      const require = actual.createRequire(from);
+      return Object.assign((id: string) => {
+        loaded.push(id);
+        return require(id);
+      }, require);
+    },
+  };
+});
 
 const roots: string[] = [];
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  loaded.splice(0);
 });
 
 /** A fresh directory that the test removes afterwards. */
@@ -95,5 +113,6 @@ describe("appClientServes", () => {
     // The workspace app-client may have no dist/ outside a build, so the gate
     // must not load it; Probe runs every step and fails if a feature broke.
     expect(appClientServes(probeApp.appDir, "browserKey")).toEqual({ serves: true });
+    expect(loaded).toEqual([]);
   });
 });
