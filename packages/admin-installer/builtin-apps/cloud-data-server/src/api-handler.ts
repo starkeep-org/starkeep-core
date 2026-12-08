@@ -300,11 +300,24 @@ applyPgTypeParsers(pg);
 // Per-app credential cache (STS sessions ~15 min, refreshed at 14 min)
 // ---------------------------------------------------------------------------
 
+/** The app role and the user a session was assumed for. */
+interface AppSessionKey {
+  readonly appId: string;
+  readonly accountId: string;
+  readonly userId: string | null;
+}
+
+/**
+ * One app session. The fields change in place when `renewAppCreds` replaces
+ * a refused session, so every adapter built on the object signs with the
+ * session it holds at the time of the call.
+ */
 interface CachedCreds {
   accessKeyId: string;
   secretAccessKey: string;
   sessionToken: string;
   expiresAt: number; // ms epoch
+  readonly session: AppSessionKey;
 }
 
 /** Keyed by app and user: each user's session carries that user's tag. */
@@ -856,7 +869,7 @@ async function getAppCreds(
   accountId: string,
   userId: string | null,
 ): Promise<CachedCreds> {
-  const cacheKey = `${appId}\u0000${userId ?? ""}`;
+  const cacheKey = credentialCacheKey(appId, userId);
   const cached = credentialCache.get(cacheKey);
   if (cached && cached.expiresAt - Date.now() > CRED_REFRESH_BUFFER_MS) {
     return cached;
@@ -892,9 +905,52 @@ async function getAppCreds(
     secretAccessKey: ac.SecretAccessKey,
     sessionToken: ac.SessionToken,
     expiresAt: ac.Expiration.getTime(),
+    session: { appId, accountId, userId },
   };
   credentialCache.set(cacheKey, creds);
   return creds;
+}
+
+function credentialCacheKey(appId: string, userId: string | null): string {
+  return `${appId}\u0000${userId ?? ""}`;
+}
+
+/**
+ * Replace a session that a service refused as invalid or expired: drop the
+ * cache entry that still holds it, assume the app's role again, and copy the
+ * new session into `creds`, so the request's other adapters sign with it too.
+ *
+ * An uninstall deletes the app's role, and a reinstall creates it again under
+ * the same name with a new principal id. The old role's sessions stop working
+ * at once, while the cache would keep handing them out for up to 14 minutes
+ * (STA-305). A `creds` that no longer holds `refusedToken` was renewed
+ * already, by another client of the same request.
+ */
+async function renewAppCreds(creds: CachedCreds, refusedToken: string): Promise<void> {
+  if (creds.sessionToken !== refusedToken) return;
+  const { appId, accountId, userId } = creds.session;
+  const cacheKey = credentialCacheKey(appId, userId);
+  if (credentialCache.get(cacheKey)?.sessionToken === refusedToken) {
+    credentialCache.delete(cacheKey);
+  }
+  const fresh = await getAppCreds(appId, accountId, userId);
+  if (creds.sessionToken !== refusedToken) return;
+  creds.accessKeyId = fresh.accessKeyId;
+  creds.secretAccessKey = fresh.secretAccessKey;
+  creds.sessionToken = fresh.sessionToken;
+  creds.expiresAt = fresh.expiresAt;
+}
+
+/**
+ * Whether a connect failed because the database refused the session's token
+ * itself, as DSQL does for a session of a deleted role: "unable to accept
+ * connection, access denied" with the hint "The security token included in
+ * the request is invalid." An expired session reads "is expired".
+ */
+function isRefusedSessionToken(err: unknown): boolean {
+  const e = err as { message?: string; hint?: string; detail?: string };
+  const text = [e?.message, e?.hint, e?.detail].filter(Boolean).join(" ").toLowerCase();
+  return /security token included in the request is (invalid|expired)/.test(text);
 }
 
 // Account ID parsed from the Lambda invocation context's ARN. Lambda does not
@@ -988,12 +1044,20 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
     // well under the API Gateway ~30s integration timeout; propagation longer
     // than that is a gate-at-install concern, not something to absorb per
     // request.
+    //
+    // A connect refused for the session's token itself gets one renewal of
+    // the session first, with no wait: the cached session may belong to a
+    // role that a reinstall deleted and created again (STA-305). A refusal
+    // after the renewal takes the bounded retry with the new session, which
+    // covers a recreated role whose mapping DSQL has not yet propagated.
     const createPgClient = async (): Promise<pg.Client> => {
       const maxAttempts = 6;
       const maxDelayMs = 4000;
       let delay = 500;
+      let renewed = false;
       const start = Date.now();
       for (let attempt = 1; ; attempt++) {
+        const sessionToken = creds.sessionToken;
         try {
           const client = await connectOnce();
           if (attempt > 1) {
@@ -1004,6 +1068,15 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
           }
           return client;
         } catch (err) {
+          if (!renewed && attempt < maxAttempts && isRefusedSessionToken(err)) {
+            renewed = true;
+            console.warn(
+              `[cds] dsql connect for ${this.appId}: attempt ${attempt} refused the ` +
+                `session's token (${(err as Error).message}), assuming the app's role again`,
+            );
+            await renewAppCreds(creds, sessionToken);
+            continue;
+          }
           if (attempt >= maxAttempts || !isConnectAuthDenied(err)) throw err;
           const elapsed = ((Date.now() - start) / 1000).toFixed(1);
           console.warn(
@@ -1226,14 +1299,17 @@ function makeStorage(creds: CachedCreds): S3ObjectStorageAdapter {
   const region = process.env.AWS_REGION ?? "us-east-1";
   const s3Bucket = process.env.S3_BUCKET;
   if (!s3Bucket) throw new Error("S3_BUCKET env var is required");
+  // A provider, not a copy: the client reads the session at its first call,
+  // after a database connect may have renewed it (`renewAppCreds`).
   return new S3ObjectStorageAdapter({
     bucketName: s3Bucket,
     region,
-    credentials: {
-      accessKeyId: creds.accessKeyId,
-      secretAccessKey: creds.secretAccessKey,
-      sessionToken: creds.sessionToken,
-    },
+    credentialProvider: () =>
+      Promise.resolve({
+        accessKeyId: creds.accessKeyId,
+        secretAccessKey: creds.secretAccessKey,
+        sessionToken: creds.sessionToken,
+      }),
   });
 }
 
