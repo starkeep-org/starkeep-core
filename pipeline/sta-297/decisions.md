@@ -143,3 +143,10 @@
 - Choice: add the logging, with no change to the retry, because the run must tell an `InvalidAccessKeyId` on each new session apart from a slow policy. Tier 3 decides the behaviour. Reviewer B decided (commit 39b45677).
 - Cost to reverse: low, three log lines in `packages/admin-installer/src/retry-on-access-denied.ts`.
 - Tags: iam, retry
+
+### STA-297 · step 8 · 2026-12-08 14:54 — no extended rerun after the rebase onto #270
+
+- Question: Does #272 need tier 3 extended again after its rebase onto main 8e237295 (core #270)?
+- Alternatives: rerun tier 3 extended from a torn-down stack (about 90 minutes plus a teardown); accept the standard rerun.
+- Choice: Accept tier 3 standard on the rebased head (176879d2, 97/0/0 on sktest95) together with the extended runs before the rebase (73f5ed6f: cold 77/1/5 on STA-312 only, then 93/0/0 with teardown), because the rebase brought in only #270's test-harness change (failure record and cleanup of a failed row-ahead step) and no product code, and the rebase met no code conflicts. Decided by the coordinator.
+- Cost to reverse: one extended run.
