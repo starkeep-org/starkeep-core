@@ -309,7 +309,7 @@ async function backupsCheck(config: Record<string, unknown>): Promise<CheckResul
     if (state.warning?.kind === "failed") {
       return warn(
         "Backups",
-        `the last scheduled backup failed at ${formatBackupTime(state.warning.at)}: ${state.warning.reason.replace(/\.+$/, "")}`,
+        `the last backup failed at ${formatBackupTime(state.warning.at)}: ${state.warning.reason.replace(/\.+$/, "")}`,
         BACK_UP_NOW_COMMAND,
       );
     }

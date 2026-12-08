@@ -162,7 +162,7 @@ describe("the doctor's backups line (STA-309, CLI-060)", () => {
     expect(world.credentialReads).toEqual([{ markUsed: false }]);
   });
 
-  it("warns with the reason and the fix when the last scheduled backup failed", async () => {
+  it("warns with the reason and the fix when the last backup failed", async () => {
     world.backups = backupState({
       warning: {
         kind: "failed",
@@ -173,7 +173,7 @@ describe("the doctor's backups line (STA-309, CLI-060)", () => {
     expect(await line()).toEqual({
       name: "Backups",
       level: "warn",
-      detail: "the last scheduled backup failed at 2026-12-08 05:00 UTC: Cluster is not available",
+      detail: "the last backup failed at 2026-12-08 05:00 UTC: Cluster is not available",
       fix: "starkeep cloud backup now",
     });
   });

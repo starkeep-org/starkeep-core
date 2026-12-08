@@ -113,9 +113,7 @@ const iso = (d: Date | null) => (d ? d.toISOString() : null);
 function statusLines(state: BackupState): string[] {
   const lines = [setupLine(state.setup)];
   if (state.setup.state === "not-set-up") return lines;
-  if (state.warning?.kind === "failed") {
-    lines.push(lastBackupLine(state.warning.at, state.warning.reason));
-  } else if (state.lastJob) {
+  if (state.lastJob) {
     const failed =
       state.lastJob.state === "COMPLETED"
         ? null

@@ -30,15 +30,21 @@ Scenario: [BACKUP-001] A cloud operator sees the backup schedule, the last backu
 
 ```gherkin
 @cloud
-Scenario: [BACKUP-002] A cloud operator whose last scheduled backup failed sees the reason and the command that backs up now
+Scenario: [BACKUP-002] A cloud operator whose last backup failed sees the reason and the command that backs up now, until a backup succeeds
   # Intent: confirmed
-  # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup > says the last scheduled backup failed, with AWS's reason and the command (BACKUP-002)"
-  # Test: packages/admin-installer/__tests__/backups.test.ts › "readBackupState > warns when the last scheduled backup failed, with AWS's reason (BACKUP-002)"
-  # Result: passing since 2026-12-08 (unit, c5944de0)
-  Given the cloud's last scheduled backup failed
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup > says the last backup failed, with AWS's reason and the command, until a later backup succeeds (BACKUP-002)"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "readBackupState > warns when the last backup failed, with AWS's reason (BACKUP-002)"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "readBackupState > clears the warning once a later backup succeeds, of any kind, and names that backup as the last (BACKUP-002)"
+  # Result: not run yet
+  # Note: Backups turned off give no such warning (BACKUP-003).
+  Given the cloud backs up daily
+  And the cloud's last backup failed
   When the cloud operator runs "starkeep cloud backup"
   Then the output says "Last backup: <time>, failed: <reason>."
   And the output says "Run `starkeep cloud backup now` to back up now."
+  When the cloud operator runs "starkeep cloud backup now" and the backup succeeds
+  Then "starkeep cloud backup" says "Last backup: <time>, succeeded." for that backup
+  And the output gives no warning
 ```
 
 ```gherkin
@@ -335,7 +341,7 @@ Scenario: [BACKUP-025] A cloud operator sees in admin-web that the last backup f
   # Intent: confirmed
   # Result: no test yet
   Given the cloud operator is signed in to admin-web with cloud operator rights
-  When the cloud's last scheduled backup failed
+  When the cloud's last backup failed while backups are on
   Then the Backups section shows "Last backup failed: <reason>." as an error
   When instead no backup has succeeded for twice the interval while backups are on
   Then the Backups section shows "No backup has succeeded since <time>." as an error

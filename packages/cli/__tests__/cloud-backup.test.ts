@@ -149,7 +149,7 @@ describe("starkeep cloud backup", () => {
     expect(writes()).toEqual([]);
   });
 
-  it("says the last scheduled backup failed, with AWS's reason and the command (BACKUP-002)", async () => {
+  it("says the last backup failed, with AWS's reason and the command, until a later backup succeeds (BACKUP-002)", async () => {
     state.world.jobs = [
       {
         id: "j1",
@@ -159,10 +159,19 @@ describe("starkeep cloud backup", () => {
         reason: "Cluster is not available.",
       },
     ];
-    const { code, out } = await run(["cloud", "backup"]);
-    expect(code).toBe(0);
-    expect(out).toContain("Last backup: 2026-12-08 05:00 UTC, failed: Cluster is not available.");
-    expect(out).toContain("Run `starkeep cloud backup now` to back up now.");
+    const failed = await run(["cloud", "backup"]);
+    expect(failed.code).toBe(0);
+    expect(failed.out).toContain(
+      "Last backup: 2026-12-08 05:00 UTC, failed: Cluster is not available.",
+    );
+    expect(failed.out).toContain("Run `starkeep cloud backup now` to back up now.");
+
+    expect((await run(["cloud", "backup", "now"])).code).toBe(0);
+    state.world.jobs.push({ id: "j2", state: "COMPLETED", createdAt: ago(HOUR) });
+    const after = await run(["cloud", "backup"]);
+    expect(after.out).toContain("Last backup: 2026-12-08 11:00 UTC, succeeded.");
+    expect(after.out).not.toContain("failed");
+    expect(after.out).not.toContain("Run `starkeep cloud backup now`");
   });
 
   it("warns when no backup succeeded for twice the interval, and not while off (BACKUP-003)", async () => {

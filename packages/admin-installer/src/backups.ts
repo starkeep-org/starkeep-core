@@ -620,10 +620,11 @@ export async function listKeptBackups(
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Everything `starkeep cloud backup` shows (R14, R16). The warning: the last
- * scheduled backup failed, or the schedule is on and no backup succeeded for
- * twice the interval. A plan younger than twice the interval gets no "no
- * backup" warning, and "off" never warns.
+ * Everything `starkeep cloud backup` shows (R14, R16). The warning, only
+ * while the schedule is on: the newest finished backup, of any kind, failed;
+ * or no backup succeeded for twice the interval. A later success clears the
+ * first, and a plan younger than twice the interval gets no "no backup"
+ * warning. "Off" never warns.
  */
 export async function readBackupState(
   aws: BackupAws,
@@ -653,19 +654,21 @@ export async function readBackupState(
   const running = jobs.find((j) => RUNNING_STATES.has(j.state)) ?? null;
   const ended = jobs.filter((j) => !RUNNING_STATES.has(j.state));
   const lastJob = ended[0] ?? null;
-  const lastScheduled = ended.find((j) => j.scheduled) ?? null;
   const succeededTimes = [
     ...kept.map((k) => k.takenAt.getTime()),
     ...ended.filter((j) => j.state === "COMPLETED").map((j) => j.createdAt.getTime()),
   ];
   const lastSucceededAt = succeededTimes.length > 0 ? new Date(Math.max(...succeededTimes)) : null;
 
+  // "Off" is the operator's choice and never warns. The newest finished
+  // backup, of any kind, decides the failure warning, so a later success
+  // clears it (review decision U5).
   let warning: BackupWarning | null = null;
-  if (lastScheduled && FAILED_STATES.has(lastScheduled.state)) {
+  if (setup.state === "on" && lastJob && FAILED_STATES.has(lastJob.state)) {
     warning = {
       kind: "failed",
-      at: lastScheduled.createdAt,
-      reason: lastScheduled.reason ?? lastScheduled.state.toLowerCase(),
+      at: lastJob.finishedAt ?? lastJob.createdAt,
+      reason: lastJob.reason ?? lastJob.state.toLowerCase(),
     };
   } else if (setup.state === "on") {
     const since = now.getTime() - 2 * interval;
