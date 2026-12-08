@@ -61,6 +61,7 @@ import {
 } from "@starkeep/protocol-primitives";
 import { appSyncableTableName, sqliteCompiler } from "@starkeep/storage-sqlite";
 import { AWS_TESTS_ENABLED, STACK_PREFIX, REGION, TEARDOWN } from "./env.js";
+import { recordStepFailure, type FailedAssertion } from "./failure-record.js";
 import {
   E2E_DEPLOYMENT_NAME,
   ensureBootstrapStack,
@@ -458,7 +459,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
   /** One Drive-channel round from the desktop. */
   async function syncDesktop(): Promise<void> {
     const res = await drive.fetch("/sync/now", { method: "POST" });
-    expect(res.status).toBe(200);
+    expect(res.status, `the desktop's sync round answered: ${await res.clone().text()}`).toBe(200);
   }
 
   /**
@@ -567,6 +568,65 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
     ).toBe(where === "past");
   }
 
+  /**
+   * Record a failed row-ahead step: its failed assertions, and what the
+   * desktop, the cloud and S3 hold for each file the step wrote. The record
+   * lands in the run-state folder's `failures/` and in the run's output.
+   */
+  async function recordRowAheadFailure(
+    step: string,
+    errors: ReadonlyArray<FailedAssertion> | undefined,
+    files: ReadonlyArray<{ id: string; key: string; path: string | null }>,
+  ): Promise<void> {
+    const perFile = (read: (file: (typeof files)[number]) => Promise<unknown>) => async () =>
+      Object.fromEntries(
+        await Promise.all(
+          files.map(async (file) => {
+            try {
+              return [file.id, await read(file)] as const;
+            } catch (err) {
+              return [file.id, { probeError: (err as Error).message }] as const;
+            }
+          }),
+        ),
+      );
+    const { text } = await recordStepFailure({
+      runStateDir: paths.dataDir,
+      step,
+      errors,
+      probes: {
+        localVersion: perFile(async (file) => localVersionOf("shared_records", file.id)),
+        bytesOnDisk: perFile(async (file) => (file.path ? existsSync(file.path) : "no path")),
+        inS3: perFile(async (file) => inS3(file.key)),
+        cloudRecord: perFile(async (file) => {
+          const res = await cloudApp(drive).fetch(`/data/records/${encodeURIComponent(file.id)}`);
+          return { status: res.status, body: await res.text() };
+        }),
+        cloudCoverage: async () => {
+          const res = await cloudApp(drive).fetch("/sync/exchange", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ watermarks: {}, limit: 1 }),
+          });
+          const body = (await res.json()) as {
+            responderWatermarks?: Record<string, unknown>;
+            responderByteWatermarks?: Record<string, unknown>;
+          };
+          return {
+            status: res.status,
+            rows: body.responderWatermarks,
+            bytes: body.responderByteWatermarks,
+          };
+        },
+        desktopSync: async () => {
+          const res = await drive.fetch("/sync/status");
+          return { status: res.status, body: await res.json() };
+        },
+      },
+    });
+    console.error(text);
+  }
+
   /** One file of a record whose row reached the cloud ahead of it. */
   interface OwedFile {
     id: string;
@@ -596,6 +656,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
     const pause = await drive.fetch("/sync/pause", { method: "POST" });
     expect(pause.status, await pause.clone().text()).toBe(200);
     const written: Array<{ id: string; key: string; type: string; bytes: Buffer }> = [];
+    // Every file the step wrote, with the path its bytes had, for the failure record.
+    const onDisk: Array<{ id: string; key: string; path: string | null }> = [];
     try {
       const originalWrite = {
         type: "image/jpeg",
@@ -606,13 +668,23 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       const original = await writeRecord(appUnderTest, originalWrite);
       expectCreated(original, "the original whose bytes go missing");
       const originalId = original.body.record!.id;
+      onDisk.push({
+        id: originalId,
+        key: (original.body.record as unknown as { object_storage_key: string }).object_storage_key,
+        path: (original.body.record as unknown as { path: string | null }).path,
+      });
       // A red run must not leave these two files lost for good. The next run
       // empties this node's store and keeps its node id, so no node could send
       // them, and the cloud's walk over this node's files would wait at them on
       // every later run (#269). Deleting the item is a person's remedy for a lost
       // file, and the deletion ships before the journey stops. The hook goes
       // in before any bytes go, so no failure after the first unlink escapes.
-      onTestFailed(async () => {
+      //
+      // Before the cleanup changes anything, the hook records the failed
+      // assertion and the state the step saw. A Photos run on 2026-11-30 failed
+      // in this step, and no log kept its assertion (#269).
+      onTestFailed(async (ctx) => {
+        await recordRowAheadFailure(ctx.task.name, ctx.task.result?.errors, onDisk);
         try {
           const res = await appUnderTest.fetch(`/data/records/${encodeURIComponent(originalId)}`, {
             method: "DELETE",
@@ -648,6 +720,9 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           object_storage_key: string;
           path: string | null;
         };
+        if (!onDisk.some((f) => f.id === record.id)) {
+          onDisk.push({ id: record.id, key: record.object_storage_key, path: record.path });
+        }
         expect(record.path, JSON.stringify(record)).toBeTruthy();
         unlinkSync(record.path!);
         written.push({ id: record.id, key: record.object_storage_key, type, bytes: fileBytes });
