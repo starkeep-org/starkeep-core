@@ -48,6 +48,8 @@ export const RUN_SLOTS = {
   // A backup on demand takes no platform lock: it changes no deployment
   // (STA-309). The setup runs inside a platform update, under its lock.
   "back-up-database": "backup",
+  // A backup before an upgrade never follows a backup on demand.
+  "back-up-before-upgrade": "backup-before-upgrade",
   "ensure-backups": "backup-setup",
 } as const;
 
@@ -62,6 +64,7 @@ export const PLATFORM_RUN_OWNERS = {
   uninstallCloudDataServer: "cloud data server uninstall",
   installDrive: "Drive install",
   backUpDatabase: "database backup",
+  backUpBeforeUpgrade: "database backup before an upgrade",
   ensureBackups: "backup setup",
 } as const;
 

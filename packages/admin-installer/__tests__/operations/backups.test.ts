@@ -16,6 +16,7 @@ import {
 
 const backUp = OPERATIONS["back-up-database"];
 const ensure = OPERATIONS["ensure-backups"];
+const backUpBeforeUpgrade = OPERATIONS["back-up-before-upgrade"];
 
 describe("back-up-database", () => {
   it("backs up the cluster the config names, and returns the backup's id, time and expiry (BACKUP-005)", async () => {
@@ -64,6 +65,37 @@ describe("back-up-database", () => {
   ])("refuses the input %j", async (input) => {
     const t = testContext(starkeepDirWith(INSTALLED_CONFIG));
     await expect(backUp(t.ctx, input as never, t.emit)).rejects.toEqual(withCode("INVALID_INPUT"));
+  });
+});
+
+describe("back-up-before-upgrade (STA-295's interface, plan D5)", () => {
+  it("takes its own backup, tagged with the upgrade", async () => {
+    const world = fakeBackupWorld();
+    const t = testContext(starkeepDirWith(INSTALLED_CONFIG), {
+      backupClient: fakeBackupClient(world),
+    });
+    const result = await backUpBeforeUpgrade(
+      t.ctx,
+      { kind: "before-upgrade", upgradeId: "0007-prefix-move" },
+      t.emit,
+    );
+    expect(result.backupId).toMatch(/recovery-point:new$/);
+    expect(world.inputs.StartBackupJob?.[0]).toMatchObject({
+      RecoveryPointTags: {
+        "starkeep:backupKind": "before-upgrade",
+        "starkeep:upgradeId": "0007-prefix-move",
+      },
+    });
+  });
+
+  it("is the only operation that takes a backup before an upgrade, so the update never follows a backup on demand", async () => {
+    const t = testContext(starkeepDirWith(INSTALLED_CONFIG));
+    await expect(
+      backUp(t.ctx, { kind: "before-upgrade", upgradeId: "0007-prefix-move" }, t.emit),
+    ).rejects.toEqual(withCode("INVALID_INPUT"));
+    await expect(
+      backUpBeforeUpgrade(t.ctx, { kind: "on-demand" } as never, t.emit),
+    ).rejects.toEqual(withCode("INVALID_INPUT"));
   });
 });
 

@@ -91,6 +91,7 @@ interface BackUpResult {
 - AWS queues a second job behind a running one (probe 10), so the operation needs no wait loop of its own; the message tells the operator why the backup takes longer.
 - The operation keeps no state on the computer. A closed terminal leaves the job running in AWS, and `cloud backup` finds it through `ListBackupJobs` (R10, BACKUP-008). A failed job leaves no completed recovery point, so the caller cleans up nothing (R11).
 - The operation takes no platform lock: it changes no deployment, AWS orders concurrent backups, and STA-295's update calls it while it holds the platform lock.
+- Amended at review 1 (decision "a backup before an upgrade never follows", U2): the `before-upgrade` kind runs as its own operation, `back-up-before-upgrade`, in its own run slot, with the same input, result and errors. PR C calls `backUpBeforeUpgrade(io, upgradeId)` from `packages/cli/src/commands/backup.ts`, which runs it under the platform lock. `back-up-database` takes `on-demand` only.
 - STA-295's PR C calls it in `applyPlatform` after it sets the maintenance flag and waits one cache period, and before `install-cloud-data-server` with `allowBreaking` (STA-295 D11 step 4). On `BACKUP_FAILED`, PR C clears the flag, prints "Backup failed: <reason>. The upgrade did not start." and "The cloud is back in service.", and exits 1 (CLOUD-SETUP-251). The `upgradeId` is the breaking migration's ID.
 
 ### D6. Reading the backups (R14 to R16, R18)

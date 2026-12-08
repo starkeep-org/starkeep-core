@@ -4,7 +4,7 @@
  * events and a typed result. `run.ts` runs one by name.
  */
 import type { Operation } from "./context";
-import { backUpDatabaseOp } from "./back-up-database";
+import { backUpBeforeUpgradeOp, backUpDatabaseOp } from "./back-up-database";
 import { ensureBackupsOp } from "./ensure-backups";
 import { deleteAppDataOp } from "./delete-app-data";
 import { installCloudAppOp } from "./install-cloud-app";
@@ -25,6 +25,7 @@ export const OPERATIONS = {
   "uninstall-cloud-data-server": uninstallCloudDataServerOp,
   "delete-app-data": deleteAppDataOp,
   "back-up-database": backUpDatabaseOp,
+  "back-up-before-upgrade": backUpBeforeUpgradeOp,
   "ensure-backups": ensureBackupsOp,
 } as const satisfies Record<string, Operation<never, unknown>>;
 
