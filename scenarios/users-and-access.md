@@ -1995,7 +1995,7 @@ Scenario: [ACCESS-241] An app developer registers a browser's key for the signed
   # Test: packages/app-client/__tests__/browser-keys.test.ts › "POST /api/session/browser-key > refuses a body without a key"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a browser registers an offline-copy key for probe and syncs both channels with it (STA-95)"
   # Result: passing since 2026-12-07 (aws, 88dacd6c)
-  # Coverage: partial. The tier-3 journey registers a key in a real browser and runs one exchange on each channel. No test syncs a browser's copy of the member's rows yet.
+  # Coverage: partial. The tier-3 journey registers a key in a real browser and runs one exchange on each channel. No test syncs a browser's copy of the member's rows yet. The journey runs the step for Probe and for each app whose app-client serves browser keys, and skips it with a reason for any other app.
   Given a member is signed in to an app developer's offline-ready app in a browser
   When the app's client makes a key in the browser and registers it through the app's server half
   Then the browser's copy syncs the member's rows and records for the app

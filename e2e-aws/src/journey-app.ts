@@ -50,6 +50,9 @@ export interface JourneyJwtRoute {
  * Every field here is about locating things on a page, because that is the only
  * part of a browser journey an app cannot share. The sign-in form itself is the
  * platform's, so the journey drives it directly.
+ *
+ * A browser step that needs an app-client feature newer than the app's pinned
+ * app-client skips with the reason; see `app-client-adoption.ts`.
  */
 export interface JourneyBrowserSurface {
   /** Accessible name of the control that proves sign-in completed. */
