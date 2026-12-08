@@ -6,7 +6,11 @@
  * - A backup on demand finishes, and the list names it "on demand" with its
  *   expiry (BACKUP-005, BACKUP-018).
  * - The sign-in may start and list backups but never restore, delete or copy
- *   one (CLOUD-SETUP-253). The backup role's refusal of another resource
+ *   one (CLOUD-SETUP-253).
+ * - The sign-in turns scheduled backups off and on through the plan's off
+ *   mark, and may not remove the plan's prefix tag (BACKUP-012, BACKUP-013).
+ *   The IAM simulator cannot evaluate the tag grants, so only this step
+ *   checks them. The backup role's refusal of another resource
  *   starts a job that fails later, so the IAM simulator tests cover it
  *   (`iam-permission-tests`).
  *
@@ -18,13 +22,17 @@ import {
   DeleteRecoveryPointCommand,
   StartCopyJobCommand,
   StartRestoreJobCommand,
+  TagResourceCommand,
+  UntagResourceCommand,
 } from "@aws-sdk/client-backup";
 import {
   backUpCloudDatabase,
   backupAwsForAdmin,
   backupNames,
   listKeptBackups,
+  readBackupSetup,
   readBackupState,
+  setScheduledBackups,
   type BackupAws,
   type BackUpResult,
 } from "@starkeep/admin-installer/backups";
@@ -121,4 +129,30 @@ export function defineBackupSteps(s: BackupStepsContext): void {
       ),
     ).toBe("AccessDeniedException");
   });
+
+  it(
+    "turns scheduled backups off and on, and may not untag the plan's prefix (BACKUP-012, BACKUP-013)",
+    async () => {
+      const off = await setScheduledBackups(aws, false);
+      expect(off).toMatchObject({ state: "off", frequency: "daily", keepDays: 30 });
+      expect((await readBackupSetup(aws)).state).toBe("off");
+      const on = await setScheduledBackups(aws, true);
+      expect(on).toMatchObject({ state: "on", frequency: "daily", keepDays: 30 });
+      if (on.state === "not-set-up") return;
+      const untagged = await refusal(
+        new UntagResourceCommand({ ResourceArn: on.planArn, TagKeyList: ["StackPrefix"] }),
+      );
+      if (untagged === "allowed") {
+        // Put the prefix back, so the deployment keeps its plan.
+        await signInClient().send(
+          new TagResourceCommand({
+            ResourceArn: on.planArn,
+            Tags: { StackPrefix: aws.target.stackPrefix },
+          }),
+        );
+      }
+      expect(untagged).toBe("AccessDeniedException");
+    },
+    2 * 60 * 1000,
+  );
 }
