@@ -1077,7 +1077,10 @@ Scenario: [CLOUD-SETUP-058] A cloud operator sees the cloud's address, file buck
 @cloud
 Scenario: [CLOUD-SETUP-240] A cloud operator finds a new cloud backed up daily, with each backup kept for 30 days
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp: backups (STA-309) > sets up daily backups kept 30 days on a new cloud, and names them in the summary (CLOUD-SETUP-240)"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "ensureBackups > creates the vault, then the plan with daily backups kept 30 days, then its selection (CLOUD-SETUP-240)"
   # Result: no test yet
+  # Coverage: partial. No unit test waits a day for the first scheduled backup; the tier-3 journey checks the settings on real AWS.
   # Note: The same holds for a first deploy from the wizard's Deploy step and from "starkeep cloud setup".
   Given the AWS account holds no Starkeep cloud data server for this deployment
   When the cloud operator installs the cloud data server and waits for the install to finish
@@ -1221,7 +1224,10 @@ Scenario: [CLOUD-SETUP-067] A cloud operator whose Drive uninstall fails is warn
 @cloud
 Scenario: [CLOUD-SETUP-243] A cloud operator who uninstalls the cloud data server keeps the database's backups, and is told until when
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › "uninstallCloudDataServerOp: the database's backups (STA-309, CLOUD-SETUP-243) > warns that the backups are kept until they expire"
+  # Test: packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › "uninstallCloudDataServerOp: the database's backups (STA-309, CLOUD-SETUP-243) > says how many backups it kept and when the last expires, and deletes none"
   # Result: no test yet
+  # Coverage: partial. No test reinstalls after the uninstall, or watches for a backup failure about the removed database.
   Given the deployment holds 30 backups, and the newest expires on 2027-01-07
   When the cloud operator runs the uninstall command
   Then the warning also says "The database's backups are kept until they expire."
@@ -1497,6 +1503,8 @@ Scenario: [CLOUD-SETUP-201] A cloud operator updates a cloud whose earlier deplo
 @cloud
 Scenario: [CLOUD-SETUP-241] A cloud operator whose cloud predates backups finds daily backups kept for 30 days after the next platform update, and is told once
   # Intent: confirmed
+  # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: the database's backups (STA-309) > sets backups up after the cloud data server and Drive, and says so once (CLOUD-SETUP-241)"
+  # Test: packages/admin-installer/__tests__/operations/backups.test.ts › "ensure-backups > sets up daily backups kept 30 days once, and says so (CLOUD-SETUP-241)"
   # Result: no test yet
   # Note: When backups need a part of the update that the run left out, such as the bootstrap stack, "starkeep cloud backup" names the command that sets them up (BACKUP-004).
   Given the cloud runs a commit from before database backups existed
@@ -1511,6 +1519,8 @@ Scenario: [CLOUD-SETUP-241] A cloud operator whose cloud predates backups finds 
 @cloud
 Scenario: [CLOUD-SETUP-242] A cloud operator finds the backup settings as saved after a redeploy, a platform update, or a reinstall
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp: backups (STA-309) > keeps the saved settings on a redeploy, off included (CLOUD-SETUP-242)"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "ensureBackups > leaves an existing plan untouched, and an existing plan without a selection off (CLOUD-SETUP-242)"
   # Result: no test yet
   Given the cloud operator ran "starkeep cloud backup set --frequency weekly --keep 90"
   When the cloud operator redeploys from admin-web, runs "starkeep update --platform", or uninstalls and installs the cloud data server again
@@ -2074,7 +2084,12 @@ Scenario: [CLOUD-SETUP-085] A cloud operator signs in with cloud operator rights
 @cloud
 Scenario: [CLOUD-SETUP-253] A cloud operator who uses the sign-in's AWS credentials can start and list backups, but cannot restore, delete, or copy one
   # Intent: confirmed
+  # Test: packages/aws-bootstrap/__tests__/policies.test.ts › "backup grants (STA-309, CLOUD-SETUP-253) > no bootstrap policy allows a restore, a delete or a copy of a backup"
+  # Test: packages/aws-bootstrap/__tests__/policies.test.ts › "backup grants (STA-309, CLOUD-SETUP-253) > starts backups only into the deployment's own vault"
+  # Test: packages/aws-bootstrap/__tests__/policies.test.ts › "backup grants (STA-309, CLOUD-SETUP-253) > lets the backup role back up only clusters tagged with the deployment's prefix"
+  # Test: packages/iam-permission-tests/test/admin-app-backups.test.ts › "backup role: the deployment's own cluster only > backs up a cluster tagged with the deployment's prefix"
   # Result: no test yet
+  # Coverage: partial. The unit tests read the policies and the IAM simulator; the tier-3 journey's refusals on real AWS are not cited here.
   Given the cloud operator signed in with an account that has cloud operator rights
   When the cloud operator uses that sign-in's AWS credentials directly
   Then starting a backup of the deployment's database and listing its backups succeed
@@ -3057,7 +3072,10 @@ Scenario: [CLOUD-SETUP-124] A cloud operator finds the cloud's outputs cleared f
 @cloud
 Scenario: [CLOUD-SETUP-244] A cloud operator who tears down the cloud data server keeps the database's backups, and sees them listed as kept
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the database's backups (STA-309, CLOUD-SETUP-244) > keeps the backups and the schedule, and says how many it kept and until when"
+  # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the database's backups (STA-309, CLOUD-SETUP-244) > lists the backups as kept on a dry run, and deletes nothing"
   # Result: no test yet
+  # Coverage: partial. No test watches for a backup failure about the removed database.
   Given the deployment holds 30 backups, and the newest expires on 2027-01-07
   When the cloud operator runs "scripts/teardown-cloud-data-server.sh --dry-run"
   Then the list shows the 30 backups as kept, and nothing is deleted
@@ -3265,6 +3283,8 @@ Scenario: [CLOUD-SETUP-135] A cloud operator who tears down a deployment with a 
 @cloud
 Scenario: [CLOUD-SETUP-245] A cloud operator who tears down everything keeps the database's backups until they expire, and is told how to delete them sooner
   # Intent: unclear F64
+  # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > removes the schedule, the backup role and its policy, and keeps the backups until they expire (CLOUD-SETUP-245)"
+  # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > lists the backups as kept on a dry run, and deletes nothing (CLOUD-SETUP-245)"
   # Result: no test yet
   Given the deployment holds 30 backups, and the newest expires on 2027-01-07
   When the cloud operator runs "scripts/teardown-bootstrap.sh" without "--delete-backups" and confirms
@@ -3278,6 +3298,8 @@ Scenario: [CLOUD-SETUP-245] A cloud operator who tears down everything keeps the
 @cloud
 Scenario: [CLOUD-SETUP-246] A cloud operator who tears down everything with --delete-backups finds no backup left
   # Intent: unclear F64
+  # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > deletes every backup and the vault with --delete-backups, and no other deployment's (CLOUD-SETUP-246)"
+  # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > lists the backups as deleted on a dry run with --delete-backups, and deletes nothing (CLOUD-SETUP-246)"
   # Result: no test yet
   Given the deployment holds 30 backups
   When the cloud operator runs "scripts/teardown-bootstrap.sh --delete-backups" and confirms
@@ -3289,6 +3311,7 @@ Scenario: [CLOUD-SETUP-246] A cloud operator who tears down everything with --de
 @cloud
 Scenario: [CLOUD-SETUP-247] A cloud operator deletes kept backups by running the teardown again after the deployment is gone
   # Intent: unclear F64
+  # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > deletes kept backups on a rerun after the deployment is gone (CLOUD-SETUP-247)"
   # Result: no test yet
   Given an earlier teardown removed the deployment and kept its backups
   When the cloud operator runs "scripts/teardown-bootstrap.sh --delete-backups" with the same prefix and region

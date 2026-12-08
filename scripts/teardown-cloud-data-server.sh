@@ -6,6 +6,10 @@
 #   2. cloud-data-server: Lambdas, log groups, the jobs tick rule, API Gateway, DSQL cluster,
 #      files bucket, billing bucket, CUR report, IAM role
 #
+# The database's backups and their schedule stay: they belong to the
+# bootstrap layer, and the backups outlive the cluster until each expires.
+# The run lists them and says how many it kept.
+#
 # --prefix and --region are both required: they scope the teardown to one
 # deployment in one place and neither is ever inferred from config. A
 # config-derived or CLI-default region can silently target the wrong region
@@ -422,6 +426,12 @@ for arn in $CERT_CANDIDATES; do
   fi
 done
 
+# The database's backups outlive the cluster until each one expires
+# (STA-309): this teardown keeps them and the schedule, which belong to the
+# bootstrap layer, and lists them. teardown-bootstrap.sh --delete-backups
+# deletes them.
+find_backups "$STACK_PREFIX"
+
 # ── Confirmation ──────────────────────────────────────────────────────────────
 
 echo ""
@@ -450,6 +460,12 @@ echo "  S3 buckets   : $FILES_BUCKET, $BILLING_BUCKET"
 echo "  CUR report   : $CUR_REPORT"
 echo "  IAM role     : $CDS_ROLE"
 echo "  Pulumi locks : s3://${PULUMI_STATE_BUCKET}/.pulumi/locks/ (cleared, bucket kept)"
+if [[ "$BACKUP_COUNT" -gt 0 ]]; then
+  echo "  Backups      : $BACKUP_VAULT, $BACKUP_COUNT backups, kept until each expires"
+  list_backups
+else
+  echo "  Backups      : <none>"
+fi
 if [[ "$CONFIG_MATCHES_TEARDOWN" == "true" ]]; then
   echo "  Config keys  : stale cloud-data-server keys stripped from $CONFIG_FILE"
 else
@@ -1106,6 +1122,12 @@ PYEOF
 else
   step "Clearing stale cloud-data-server keys from $CONFIG_FILE"
   skip
+fi
+
+if [[ "$BACKUP_COUNT" -gt 0 ]]; then
+  step "Backups of the database: $BACKUP_VAULT"
+  echo "  $(kept_backups_line)"
+  echo "  Delete them sooner: scripts/teardown-bootstrap.sh --delete-backups --prefix $STACK_PREFIX --region $REGION"
 fi
 
 finish_teardown "Cloud-data-server teardown"

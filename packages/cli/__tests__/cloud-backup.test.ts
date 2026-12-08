@@ -174,19 +174,17 @@ describe("starkeep cloud backup", () => {
     expect(off.out).not.toContain("No backup has succeeded");
   });
 
-  it.each([
-    [true, "starkeep update --platform --bootstrap"],
-    [false, "starkeep update --platform"],
-  ])(
-    "says backups are not set up with the update command, and exits 0 (BACKUP-004, sign-in denied %s)",
-    async (deny, command) => {
-      state.world.deny = deny;
-      if (!deny) state.world.plan = null;
+  it("says backups are not set up with the update command, and exits 0 (BACKUP-004)", async () => {
+    for (const [deny, command] of [
+      [true, "starkeep update --platform --bootstrap"],
+      [false, "starkeep update --platform"],
+    ] as const) {
+      state.world = fakeBackupWorld({ ...thirtyDaily(), deny, ...(deny ? {} : { plan: null }) });
       const { code, out } = await run(["cloud", "backup"]);
       expect(code).toBe(0);
       expect(out).toContain(`Backups: not set up. Run \`${command}\` to set them up.`);
-    },
-  );
+    }
+  });
 
   it("shows a backup still running after its terminal closed (BACKUP-008)", async () => {
     state.world.jobs.push({ id: "j2", state: "RUNNING", createdAt: ago(5 * 60 * 1000) });
@@ -298,28 +296,30 @@ describe("starkeep cloud backup set, off and on", () => {
     ).toEqual([]);
   });
 
-  it.each([
-    [
-      ["--frequency", "fortnightly"],
-      "Frequency must be hourly, twice-daily, daily, weekly, or monthly.",
-    ],
-    [["--keep", "0"], "Keep must be 1 to 3650 days."],
-    [["--keep", "4000"], "Keep must be 1 to 3650 days."],
-    [["--frequency", "weekly", "--keep", "3"], "Keep backups at least 7 days for weekly backups."],
-    [
-      ["--frequency", "monthly", "--keep", "30"],
-      "Keep backups at least 31 days for monthly backups.",
-    ],
-  ])(
-    "refuses %j with the limit, exits 2, and changes nothing (BACKUP-011)",
-    async (flags, message) => {
+  it("refuses a schedule the cloud cannot keep with the limit, exits 2, and changes nothing (BACKUP-011)", async () => {
+    for (const [flags, message] of [
+      [
+        ["--frequency", "fortnightly"],
+        "Frequency must be hourly, twice-daily, daily, weekly, or monthly.",
+      ],
+      [["--keep", "0"], "Keep must be 1 to 3650 days."],
+      [["--keep", "4000"], "Keep must be 1 to 3650 days."],
+      [
+        ["--frequency", "weekly", "--keep", "3"],
+        "Keep backups at least 7 days for weekly backups.",
+      ],
+      [
+        ["--frequency", "monthly", "--keep", "30"],
+        "Keep backups at least 31 days for monthly backups.",
+      ],
+    ] as const) {
       const { code, out, err } = await run(["cloud", "backup", "set", ...flags]);
-      expect(code).toBe(2);
+      expect(code, flags.join(" ")).toBe(2);
       expect(out + err).toContain(message);
       expect(writes()).toEqual([]);
       expect((await run(["cloud", "backup"])).out).toContain("Backups: daily, kept 30 days.");
-    },
-  );
+    }
+  });
 
   it("refuses set with neither flag as a usage error", async () => {
     const { code } = await run(["cloud", "backup", "set"]);

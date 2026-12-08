@@ -200,10 +200,21 @@ export async function runTeardownScript(
   paths: RunPaths,
   options: { readonly timeoutMs?: number } = {},
 ): Promise<void> {
+  // A test deployment leaves no backup behind (STA-309, CLOUD-SETUP-248);
+  // the bootstrap teardown deletes them only on request.
+  const deleteBackups = script === "teardown-bootstrap.sh" ? ["--delete-backups"] : [];
   try {
     await runCliProcess(
       "bash",
-      [join(REPO_ROOT, "scripts", script), "--yes", "--prefix", STACK_PREFIX, "--region", REGION],
+      [
+        join(REPO_ROOT, "scripts", script),
+        "--yes",
+        ...deleteBackups,
+        "--prefix",
+        STACK_PREFIX,
+        "--region",
+        REGION,
+      ],
       {
         label: script,
         timeoutMs: options.timeoutMs ?? TEARDOWN_TIMEOUT_MS,
@@ -217,7 +228,10 @@ export async function runTeardownScript(
     throw new Error(
       `${err.message}\n` +
         "To finish by hand, preview the teardown, then run it without --dry-run: " +
-        `STARKEEP_DIR=${paths.dataDir} scripts/${script} --dry-run --prefix ${STACK_PREFIX} --region ${REGION}`,
+        `STARKEEP_DIR=${paths.dataDir} scripts/${script} --dry-run ${deleteBackups.join(" ")} --prefix ${STACK_PREFIX} --region ${REGION}`.replace(
+          "  ",
+          " ",
+        ),
       { cause: err },
     );
   }

@@ -592,6 +592,11 @@ Scenario: [CLI-029] A cloud operator sees the cloud's drift among the doctor's c
 @cloud
 Scenario: [CLI-060] A cloud operator sees the state of the cloud's backups among the doctor's checks
   # Intent: confirmed
+  # Test: packages/cli/__tests__/doctor-cloud.test.ts › "the doctor's backups line (STA-309, CLI-060) > says ok with the last backup's time, and reads without counting as a use of the session"
+  # Test: packages/cli/__tests__/doctor-cloud.test.ts › "the doctor's backups line (STA-309, CLI-060) > warns with the reason and the fix when the last scheduled backup failed"
+  # Test: packages/cli/__tests__/doctor-cloud.test.ts › "the doctor's backups line (STA-309, CLI-060) > warns with the fix when no backup succeeded for twice the interval"
+  # Test: packages/cli/__tests__/doctor-cloud.test.ts › "the doctor's backups line (STA-309, CLI-060) > warns with the update command when backups are not set up"
+  # Test: packages/cli/__tests__/doctor-cloud.test.ts › "the doctor's backups line (STA-309, CLI-060) > says off without a warning"
   # Result: no test yet
   # Note: Backups that the cloud operator turned off count as a choice, not a problem, so the line says "off" without a warning.
   Given this computer deployed the cloud, and the cloud operator is signed in as the admin

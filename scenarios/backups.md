@@ -16,6 +16,8 @@ Related files:
 @cloud
 Scenario: [BACKUP-001] A cloud operator sees the backup schedule, the last backup, and the kept backups in the terminal
   # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup > shows the settings, the last backup and the kept backups, and changes nothing (BACKUP-001)"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "readBackupState > reads the settings, the last backup and the kept backups (BACKUP-001)"
   # Result: no test yet
   Given the cloud backs up daily and keeps each backup for 30 days
   And the cloud holds 30 backups, and the newest succeeded
@@ -30,6 +32,8 @@ Scenario: [BACKUP-001] A cloud operator sees the backup schedule, the last backu
 @cloud
 Scenario: [BACKUP-002] A cloud operator whose last scheduled backup failed sees the reason and the command that backs up now
   # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup > says the last scheduled backup failed, with AWS's reason and the command (BACKUP-002)"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "readBackupState > warns when the last scheduled backup failed, with AWS's reason (BACKUP-002)"
   # Result: no test yet
   Given the cloud's last scheduled backup failed
   When the cloud operator runs "starkeep cloud backup"
@@ -41,6 +45,8 @@ Scenario: [BACKUP-002] A cloud operator whose last scheduled backup failed sees 
 @cloud
 Scenario: [BACKUP-003] A cloud operator whose backups have not succeeded for twice the interval is warned
   # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup > warns when no backup succeeded for twice the interval, and not while off (BACKUP-003)"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "readBackupState > warns when no backup succeeded for twice the interval, and not while off (BACKUP-003)"
   # Result: no test yet
   Given the cloud backs up daily
   And the newest successful backup is more than two days old
@@ -54,6 +60,10 @@ Scenario: [BACKUP-003] A cloud operator whose backups have not succeeded for twi
 @cloud
 Scenario: [BACKUP-004] A cloud operator whose cloud has no backups set up yet is told the command that sets them up
   # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup > says backups are not set up with the update command, and exits 0 (BACKUP-004)"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "readBackupState > names the update command when backups are not set up (BACKUP-004)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: the database's backups (STA-309) > succeeds without the bootstrap's backup grants, and names the update that sets backups up (BACKUP-004)"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp: backups (STA-309) > says backups are not set up, with the bootstrap update, and still succeeds on an older bootstrap (BACKUP-004)"
   # Result: no test yet
   Given the cloud runs a commit from before database backups existed, or its update left out the part that sets backups up
   When the cloud operator runs "starkeep cloud backup"
@@ -65,6 +75,8 @@ Scenario: [BACKUP-004] A cloud operator whose cloud has no backups set up yet is
 @cloud
 Scenario: [BACKUP-018] A cloud operator lists every kept backup with its kind and expiry, and finds the restore steps
   # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup list (BACKUP-018) > lists every kept backup newest first, with its time, kind, expiry and ID, then the restore steps"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "readBackupState > reads each backup's kind, with a tag read only for backups the schedule did not take (BACKUP-018)"
   # Result: no test yet
   Given the cloud holds scheduled backups, a backup on demand, and a backup taken before an upgrade
   When the cloud operator runs "starkeep cloud backup list"
@@ -79,6 +91,9 @@ Scenario: [BACKUP-018] A cloud operator lists every kept backup with its kind an
 @cloud
 Scenario: [BACKUP-005] A cloud operator backs up the cloud database on demand and waits for it to finish
   # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup now > backs up with the progress and says when the backup is kept until (BACKUP-005)"
+  # Test: packages/admin-installer/__tests__/operations/backups.test.ts › "back-up-database > backs up the cluster the config names, and returns the backup's id, time and expiry (BACKUP-005)"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "backUpCloudDatabase > starts a backup with the saved time kept, waits for it, and returns its id, time and expiry (BACKUP-005)"
   # Result: no test yet
   Given the cloud keeps each backup for 30 days
   When the cloud operator runs "starkeep cloud backup now"
@@ -92,6 +107,8 @@ Scenario: [BACKUP-005] A cloud operator backs up the cloud database on demand an
 @cloud
 Scenario: [BACKUP-006] A cloud operator whose backup on demand fails sees the reason and a failing exit status
   # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup now > says why a backup failed and exits 1 (BACKUP-006)"
+  # Test: packages/admin-installer/__tests__/operations/backups.test.ts › "back-up-database > fails with AWS's reason (BACKUP-006)"
   # Result: no test yet
   Given AWS refuses or fails the backup
   When the cloud operator runs "starkeep cloud backup now"
@@ -103,7 +120,10 @@ Scenario: [BACKUP-006] A cloud operator whose backup on demand fails sees the re
 @cloud
 Scenario: [BACKUP-007] A cloud operator who backs up while another backup runs gets a backup of their own after the running one
   # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup now > waits for a running backup, then takes its own (BACKUP-007)"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "backUpCloudDatabase > says it waits for a running backup, then takes its own (BACKUP-007)"
   # Result: no test yet
+  # Coverage: partial. No test lists both backups afterwards.
   Given a scheduled backup is running
   When the cloud operator runs "starkeep cloud backup now"
   Then the output says "Waiting for the running backup to finish."
@@ -115,7 +135,10 @@ Scenario: [BACKUP-007] A cloud operator who backs up while another backup runs g
 @cloud
 Scenario: [BACKUP-008] A cloud operator whose terminal closes during a backup finds the backup still running, then finished
   # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup > shows a backup still running after its terminal closed (BACKUP-008)"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "readBackupState > shows a running backup from AWS alone, with no state on this computer (BACKUP-008)"
   # Result: no test yet
+  # Coverage: partial. No test lists the backup once it finishes.
   Given the cloud operator ran "starkeep cloud backup now"
   When the terminal closes before the backup finishes
   And the cloud operator runs "starkeep cloud backup" in a new terminal
@@ -127,6 +150,8 @@ Scenario: [BACKUP-008] A cloud operator whose terminal closes during a backup fi
 @cloud
 Scenario: [BACKUP-014] A cloud operator backs up on demand while scheduled backups are off
   # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup now > keeps the saved time kept while backups are off, and leaves them off (BACKUP-014)"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "backUpCloudDatabase > keeps the saved time kept while the schedule is off (BACKUP-014, R7)"
   # Result: no test yet
   Given the cloud operator turned backups off after keeping them for 14 days
   When the cloud operator runs "starkeep cloud backup now"
@@ -140,6 +165,8 @@ Scenario: [BACKUP-014] A cloud operator backs up on demand while scheduled backu
 @cloud
 Scenario: [BACKUP-009] A cloud operator changes how often the cloud backs up and how long each backup stays
   # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup set, off and on > changes the frequency and the time kept, and either alone keeps the other (BACKUP-009)"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "changing the schedule > changes the frequency and the time kept, and either alone keeps the other (BACKUP-009)"
   # Result: no test yet
   # Note: The frequencies are hourly, twice-daily, daily, weekly, and monthly. Either flag alone changes only its own setting.
   Given the cloud backs up daily and keeps each backup for 30 days
@@ -154,6 +181,8 @@ Scenario: [BACKUP-009] A cloud operator changes how often the cloud backs up and
 @cloud
 Scenario: [BACKUP-010] A cloud operator who turns backups off or keeps them for less time finds the backups already taken kept until their own expiry
   # Intent: unclear F65
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup set, off and on > says backups already taken keep their expiry, and deletes none (BACKUP-010)"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "changing the schedule > turns scheduled backups off by deleting the selection only, and deletes no backup (BACKUP-010, BACKUP-012)"
   # Result: no test yet
   Given the deployment holds 30 daily backups, each kept for 30 days
   When the cloud operator runs "starkeep cloud backup set --keep 7"
@@ -168,6 +197,8 @@ Scenario: [BACKUP-010] A cloud operator who turns backups off or keeps them for 
 @cloud
 Scenario Outline: [BACKUP-011] A cloud operator who gives a schedule the cloud cannot keep is told the limit, and nothing changes
   # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup set, off and on > refuses a schedule the cloud cannot keep with the limit, exits 2, and changes nothing (BACKUP-011)"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "changing the schedule > refuses a time kept shorter than the interval, and changes nothing (BACKUP-011)"
   # Result: no test yet
   Given the cloud backs up daily and keeps each backup for 30 days
   When the cloud operator runs "starkeep cloud backup set <flags>"
@@ -188,6 +219,8 @@ Scenario Outline: [BACKUP-011] A cloud operator who gives a schedule the cloud c
 @cloud
 Scenario: [BACKUP-012] A cloud operator who turns backups off gets no more scheduled backups
   # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup set, off and on > turns scheduled backups off without asking (BACKUP-012)"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "changing the schedule > turns scheduled backups off by deleting the selection only, and deletes no backup (BACKUP-010, BACKUP-012)"
   # Result: no test yet
   # Note: Typing the command is the confirmation, so the command asks nothing. Admin-web asks first (BACKUP-024).
   Given the cloud backs up daily
@@ -201,6 +234,8 @@ Scenario: [BACKUP-012] A cloud operator who turns backups off gets no more sched
 @cloud
 Scenario: [BACKUP-013] A cloud operator who turns backups on again gets the schedule saved before they were turned off
   # Intent: confirmed
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup set, off and on > turns them on again with the saved schedule (BACKUP-013)"
+  # Test: packages/admin-installer/__tests__/backups.test.ts › "changing the schedule > turns scheduled backups on again with the saved settings (BACKUP-013)"
   # Result: no test yet
   Given the cloud backed up weekly with each backup kept for 90 days, and the cloud operator turned backups off
   When the cloud operator runs "starkeep cloud backup on"
