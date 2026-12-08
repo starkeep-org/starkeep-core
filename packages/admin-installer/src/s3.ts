@@ -24,14 +24,15 @@ function makeS3Client(creds: AwsCredentials, region: string): S3Client {
 }
 
 /**
- * S3 clients on sessions of an app role that may have been created a moment
- * ago, a new session after each refusal (`retryingSession`). `openAppCreds`
- * assumes the role; a reinstall or a kept-data deletion creates the role again
- * under the name the uninstall deleted, and a session minted then can stay
- * refused (STA-307).
+ * S3 clients on sessions that S3 may refuse for a while, a new session after
+ * each refusal (`retryingSession`). `openCreds` assumes the role. Two cases
+ * need it: an app role that a reinstall or a kept-data deletion creates again
+ * under the name the uninstall deleted, whose early sessions can stay refused
+ * (STA-307), and install-infra right after a temp policy was attached, whose
+ * sessions can keep meeting stale denials (STA-297, STA-312).
  */
-function appRoleS3(openAppCreds: () => Promise<AwsCredentials>, region: string) {
-  return retryingSession(async () => makeS3Client(await openAppCreds(), region));
+function retryingS3(openCreds: () => Promise<AwsCredentials>, region: string) {
+  return retryingSession(async () => makeS3Client(await openCreds(), region));
 }
 
 /** Create the zero-byte sentinel that marks the app's S3 presence. */
@@ -50,7 +51,7 @@ export async function putAppKeepFile(
   // class as the PutRolePolicy propagation retryOnAccessDenied already
   // absorbs. Without the retry a cold role fails the whole install on the very
   // first data-plane write.
-  await appRoleS3(openAppCreds, region)(
+  await retryingS3(openAppCreds, region)(
     `s3:PutObject ${filesBucket}/${key}`,
     async (s3) => {
       await s3.send(
@@ -136,7 +137,7 @@ export async function deleteAppFilesObjects(
   region: string,
   openAppCreds: () => Promise<AwsCredentials>,
 ): Promise<void> {
-  await appRoleS3(openAppCreds, region)(
+  await retryingS3(openAppCreds, region)(
     `delete ${filesBucket}/apps/${appId}/`,
     (s3) => deletePrefix(s3, filesBucket, `apps/${appId}/`),
     { maxAttempts: 30, maxDelayMs: 10_000 },
@@ -148,13 +149,22 @@ export async function deleteAppFilesObjects(
  * install-infra credentials — per-app roles no longer carry artifacts-bucket
  * access in their permanent boundary; artifact lifecycle is install-time
  * concern owned by install-infra.
+ *
+ * The caller attached the temp policy that grants the prefix a moment before,
+ * so S3 may refuse until IAM propagates it (STA-312), and an install-infra
+ * session that met a denial can keep meeting stale ones (STA-297).
+ * `openInfraCreds` assumes install-infra, and each refusal takes a new
+ * session. A replay lists the prefix again.
  */
 export async function deleteAppArtifactsObjects(
   appId: string,
   artifactsBucket: string,
   region: string,
-  infraCreds: AwsCredentials,
+  openInfraCreds: () => Promise<AwsCredentials>,
 ): Promise<void> {
-  const s3 = makeS3Client(infraCreds, region);
-  await deletePrefix(s3, artifactsBucket, `apps/${appId}/`);
+  await retryingS3(openInfraCreds, region)(
+    `delete ${artifactsBucket}/apps/${appId}/`,
+    (s3) => deletePrefix(s3, artifactsBucket, `apps/${appId}/`),
+    { maxAttempts: 30, maxDelayMs: 10_000 },
+  );
 }
