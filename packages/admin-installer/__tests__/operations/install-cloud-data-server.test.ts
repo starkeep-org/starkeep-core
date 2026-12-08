@@ -8,6 +8,8 @@ import type { CloudDataServerInstallOutputs } from "../../src/builtin-installs.j
 import { platformFingerprint, type PlatformDeployRecord } from "../../src/deployed-source.js";
 import {
   INSTALLED_CONFIG,
+  fakeBackupClient,
+  fakeBackupWorld,
   platformRepo,
   readConfigIn,
   starkeepDirWith,
@@ -604,5 +606,73 @@ describe("installCloudDataServerOp and the cost report switch (STA-148)", () => 
       installCloudDataServerOp(t.ctx, { costReport: "yes" as never }, t.emit),
     ).rejects.toEqual(withCode("INVALID_INPUT"));
     expect(calls).toEqual([]);
+  });
+});
+
+describe("installCloudDataServerOp: backups (STA-309)", () => {
+  it("sets up daily backups kept 30 days on a new cloud, and names them in the summary (CLOUD-SETUP-240)", async () => {
+    const dir = starkeepDirWith(BOOTSTRAPPED);
+    const world = fakeBackupWorld({ plan: null, selection: false });
+    const t = testContext(dir, { ...stubs([]), backupClient: fakeBackupClient(world) } as never);
+    const result = await installCloudDataServerOp(t.ctx, {}, t.emit);
+    expect(t.progress()).toContain("Backups: daily, kept 30 days.");
+    expect(result.backups).toEqual({ created: true, line: "Backups: daily, kept 30 days." });
+    expect(world.inputs.CreateBackupSelection?.[0]).toMatchObject({
+      BackupSelection: { SelectionName: "sktest-database" },
+    });
+  });
+
+  it("keeps the saved settings on a redeploy, off included (CLOUD-SETUP-242)", async () => {
+    const dir = starkeepDirWith(BOOTSTRAPPED);
+    const world = fakeBackupWorld({
+      plan: {
+        id: "plan-1",
+        schedule: "cron(0 5 ? * SUN *)",
+        keepDays: 90,
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+      },
+      selection: false,
+    });
+    const t = testContext(dir, { ...stubs([]), backupClient: fakeBackupClient(world) } as never);
+    const result = await installCloudDataServerOp(t.ctx, {}, t.emit);
+    expect(result.backups).toEqual({ created: false, line: "Backups: off." });
+    expect(world.calls).not.toContain("UpdateBackupPlan");
+    expect(world.calls).not.toContain("CreateBackupSelection");
+  });
+
+  it("says backups are not set up, with the bootstrap update, and still succeeds on an older bootstrap (BACKUP-004)", async () => {
+    const dir = starkeepDirWith(BOOTSTRAPPED);
+    const t = testContext(dir, {
+      ...stubs([]),
+      backupClient: fakeBackupClient(fakeBackupWorld({ deny: true })),
+    } as never);
+    const result = await installCloudDataServerOp(t.ctx, {}, t.emit);
+    expect(t.progress()).toContain(
+      "Backups: not set up. Run `starkeep update --platform --bootstrap` to set them up.",
+    );
+    expect(result.backups?.created).toBe(false);
+  });
+
+  it("fails after the install when backups could not be set up for another reason", async () => {
+    const dir = starkeepDirWith(BOOTSTRAPPED);
+    const t = testContext(dir, {
+      ...stubs([]),
+      backupClient: {
+        send: async () => {
+          throw Object.assign(new Error("Internal failure"), {
+            name: "ServiceUnavailableException",
+          });
+        },
+      },
+    } as never);
+    await expect(installCloudDataServerOp(t.ctx, {}, t.emit)).rejects.toEqual(
+      expect.objectContaining({
+        code: "INSTALL_FAILED",
+        message: expect.stringContaining(
+          "The cloud data server is installed, but backups were not set up: Internal failure",
+        ),
+      }),
+    );
+    expect(readConfigIn(dir)).toMatchObject({ auroraEndpoint: "new.dsql.us-east-1.on.aws" });
   });
 });

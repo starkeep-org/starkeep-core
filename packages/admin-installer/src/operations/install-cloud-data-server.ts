@@ -43,6 +43,8 @@ import {
 } from "../own-address-sync";
 import { createDsqlRegistry } from "../registry";
 import { addressDeployment, hiddenOwnAddressRecords } from "./install-cloud-app";
+import { ensureBackups } from "../backups";
+import { backupAwsFor, setupLine, type EnsureBackupsOpResult } from "./ensure-backups";
 
 export interface InstallCloudDataServerInput {
   /**
@@ -84,6 +86,8 @@ export interface InstallCloudDataServerResult {
   s3Bucket: string;
   auroraEndpoint: string;
   customDomain?: CloudDataServerInstallOutputs["customDomain"];
+  /** The database's backups after the install (STA-309); absent when setting them up failed. */
+  backups?: EnsureBackupsOpResult;
 }
 
 /** The record's store: SSM through Manager, unless a test passes its own. */
@@ -376,6 +380,17 @@ export const installCloudDataServerOp: Operation<
     );
   }
 
+  // Backups of the database, create-if-missing (STA-309, CLOUD-SETUP-240).
+  // An older bootstrap leaves them "not set up", and the install goes on.
+  let backups: EnsureBackupsOpResult | undefined;
+  let backupFailure: string | null = null;
+  try {
+    const ensured = await ensureBackups(await backupAwsFor(ctx, updated, { inLane: true }));
+    backups = { created: ensured.created, line: setupLine(ensured.setup) };
+  } catch (err) {
+    backupFailure = err instanceof Error ? err.message : String(err);
+  }
+
   const lines = [
     `Install complete. Updated ${installerConfigPath(dir)}:`,
     `  apiGatewayUrl  : ${outputs.apiGatewayUrl}`,
@@ -422,12 +437,19 @@ export const installCloudDataServerOp: Operation<
       lines.push(`    ${move.appId} -> ${base}/apps/${move.appId}`);
     }
   }
+  if (backups) lines.push(backups.line);
   emit({ type: "progress", message: lines.join("\n") });
 
   // Work the update left undone fails it. A DNS lookup that did not answer
   // moves no app, so a rerun checks those apps again. An app kept off a hidden
   // own address names the record to remove (APP-LIFE-301).
   const undone: string[] = [];
+  if (backupFailure !== null) {
+    undone.push(
+      `The cloud data server is installed, but backups were not set up: ${backupFailure}\n` +
+        "Run the install again.",
+    );
+  }
   if (unchecked.length > 0) {
     undone.push(
       "The cloud data server is installed, but DNS did not answer for some apps' own addresses:\n" +
@@ -453,5 +475,6 @@ export const installCloudDataServerOp: Operation<
     s3Bucket: outputs.bucketName,
     auroraEndpoint: outputs.auroraHostname,
     ...(outputs.customDomain ? { customDomain: outputs.customDomain } : {}),
+    ...(backups ? { backups } : {}),
   };
 };
