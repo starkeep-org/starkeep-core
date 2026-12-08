@@ -82,6 +82,25 @@ export interface Account {
    * `error`. With `times`, the error fires that many times and then stops.
    */
   errors: { match: string; error: string; times?: number }[];
+  /**
+   * Changes to the account during a run, such as a backup that completes
+   * mid-teardown. Set it after `mergeAccounts`, which drops it.
+   */
+  changes?: StateChange[];
+}
+
+/**
+ * One change to the account during a run: after the `after`-th call whose
+ * joined arguments contain `match` has finished, `apply` changes the account
+ * once. That call sees the account before the change, and every later call
+ * sees it after. `apply` runs inside the fake CLI, from its source text, so it
+ * can use only its argument, never the test's variables or imports. An `apply`
+ * that throws fails the call with `FakeStateChange`.
+ */
+export interface StateChange {
+  match: string;
+  after: number;
+  apply: (account: Account) => void;
 }
 
 export function emptyAccount(): Account {
@@ -239,6 +258,25 @@ const st = JSON.parse(fs.readFileSync(statePath, "utf8"));
 const [service, op] = args;
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
 const opName = op.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join("");
+// Account.changes: count this call against each change, and run a change once
+// its after-th matching call has finished. Every exit of the call runs the
+// handler, so the account the call left behind gets the change.
+const dueChanges = [];
+for (const c of st.changes || []) {
+  if ((c.seen || 0) >= c.after || !args.join(" ").includes(c.match)) continue;
+  c.seen = (c.seen || 0) + 1;
+  if (c.seen === c.after) dueChanges.push(c);
+  fs.writeFileSync(statePath, JSON.stringify(st));
+}
+if (dueChanges.length) process.on("exit", () => {
+  try {
+    for (const c of dueChanges) new Function("return (" + c.apply + ")")()(st);
+  } catch (err) {
+    process.stderr.write("\nAn error occurred (FakeStateChange): " + err.message + "\n");
+    process.exitCode = 254;
+  }
+  fs.writeFileSync(statePath, JSON.stringify(st));
+});
 
 function fail(code, message) {
   process.stderr.write("\nAn error occurred (" + code + ") when calling the " + opName + " operation: " + message + "\n");
@@ -522,7 +560,11 @@ export function createSandbox(
     run(script, args, account) {
       const state = join(dir, "state.json");
       const log = join(dir, "aws.log");
-      writeFileSync(state, JSON.stringify(account));
+      // A state change's function goes into the state file as its source text.
+      writeFileSync(
+        state,
+        JSON.stringify(account, (_key, v: unknown) => (typeof v === "function" ? String(v) : v)),
+      );
       writeFileSync(log, "");
       const result = spawnSync("bash", [join(dir, "scripts", script), ...args], {
         encoding: "utf8",
@@ -536,11 +578,14 @@ export function createSandbox(
           FAKE_AWS_JMESPATH: JMESPATH,
         },
       });
+      const after = JSON.parse(readFileSync(state, "utf8")) as Account;
+      // The changes come back as source text and counts, which no test reads.
+      delete after.changes;
       return {
         status: result.status,
         output: result.stdout + result.stderr,
         calls: readFileSync(log, "utf8").split("\n").filter(Boolean),
-        account: JSON.parse(readFileSync(state, "utf8")) as Account,
+        account: after,
       };
     },
     cleanup() {
