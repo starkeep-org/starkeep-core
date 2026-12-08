@@ -68,6 +68,7 @@ vi.mock("../src/own-address-sync", () => ({
 }));
 
 import { withOwnAddressStore } from "../src/own-address-access";
+import { roleChain } from "../src/session";
 
 const access = {
   stackPrefix: "sk",
@@ -82,6 +83,7 @@ beforeEach(() => {
   aws.sessions = 0;
   aws.denied.clear();
   aws.dropped = 0;
+  vi.mocked(roleChain).mockClear();
   vi.useFakeTimers();
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
@@ -121,6 +123,18 @@ describe("withOwnAddressStore", () => {
       "get app:a as infra-1",
       "delete temp-own-address-platform",
     ]);
+  });
+
+  // Both roles exist since bootstrap, so a denied assume is a real defect. The
+  // store's own retry already waits out propagation; a second retry inside the
+  // role chain would multiply the wait before the defect shows.
+  it("assumes install-infra with one attempt per hop, inside the store's retry", async () => {
+    const done = withOwnAddressStore(access, (store) => store.get("app:a"));
+    await vi.runAllTimersAsync();
+    await done;
+    expect(roleChain).toHaveBeenCalledWith([access.managerRoleArn, access.installInfraRoleArn], {
+      assumeAttempts: 1,
+    });
   });
 
   it("keeps one session while the store answers", async () => {
