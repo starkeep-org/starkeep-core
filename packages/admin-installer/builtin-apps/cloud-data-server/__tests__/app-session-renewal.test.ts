@@ -1,6 +1,6 @@
 /**
  * The broker's cached app sessions after the app's role is recreated
- * (STA-305, CLOUD-RUN-097).
+ * (STA-305, CLOUD-RUN-100).
  *
  * An uninstall deletes an app's IAM role, and a later install creates it
  * again under the same name with a new principal id. The old role's sessions
@@ -142,7 +142,7 @@ function healthEvent(appId: string): APIGatewayEvent {
 }
 
 describe("a cached app session that the database refuses (STA-305)", () => {
-  it("assumes the app's role again when the database refuses the cached session's token (CLOUD-RUN-097)", async () => {
+  it("assumes the app's role again when the database refuses the cached session's token (CLOUD-RUN-100)", async () => {
     scriptSessions("old-role-session", "new-role-session");
     const event = healthEvent("app-recreated");
 
@@ -166,7 +166,7 @@ describe("a cached app session that the database refuses (STA-305)", () => {
     expect(db.connects.at(-1)).toBe("new-role-session");
   });
 
-  it("signs the request's storage calls with the new session (CLOUD-RUN-097)", async () => {
+  it("signs the request's storage calls with the new session (CLOUD-RUN-100)", async () => {
     scriptSessions("old-storage-session", "new-storage-session");
     const event = healthEvent("app-recreated-storage");
     expect((await handler(event, context)).statusCode).toBe(200);
