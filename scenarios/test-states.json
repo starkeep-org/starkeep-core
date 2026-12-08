@@ -3227,16 +3227,16 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "packages/admin-installer/__tests__/static-assets.test.ts › deleting the app's served files while IAM propagates the temp policy (STA-312) > gives up within the budget when S3 refuses every session": {
+  "packages/admin-installer/__tests__/static-assets.test.ts › deleting the app's served files while IAM propagates the temp policy (STA-312) > removes the build files and the site on a new session when S3 refuses the first one": {
     "status": "passing",
     "tier": "unit",
     "commit": "b6253006",
     "date": "2026-12-08"
   },
-  "packages/admin-installer/__tests__/static-assets.test.ts › deleting the app's served files while IAM propagates the temp policy (STA-312) > removes the build files and the site on a new session when S3 refuses the first one": {
+  "packages/admin-installer/__tests__/static-assets.test.ts › deleting the app's served files while IAM propagates the temp policy (STA-312) > removes the build files and the site on a new session when S3 refuses the first session's deletes": {
     "status": "passing",
     "tier": "unit",
-    "commit": "b6253006",
+    "commit": "ba654d8e",
     "date": "2026-12-08"
   },
   "packages/admin-installer/__tests__/static-assets.test.ts › deleting the app's served files while IAM propagates the temp policy (STA-312) > removes the site alone on a new session when S3 refuses the first one": {
