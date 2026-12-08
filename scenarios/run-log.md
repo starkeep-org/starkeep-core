@@ -19,3 +19,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-07 | 5e22e065 | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5506/0/0 |
 | 2026-12-07 | 8a5be05c | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5509/1/0 |
 | 2026-12-07 | 8a5be05c | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 19/0/0 |
+| 2026-12-07 | 74929767 | aws | `pnpm turbo run test:aws --continue` | no: sktest DSQL cluster at its 10-schema limit (STA-296): the cloud-data-server install's shared-schema DDL refused with 'more than 10 schemas not allowed'; 3 passed, 1 failed, 79 skipped | 0/0/0 |
