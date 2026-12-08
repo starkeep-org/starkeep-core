@@ -606,6 +606,29 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       const original = await writeRecord(appUnderTest, originalWrite);
       expectCreated(original, "the original whose bytes go missing");
       const originalId = original.body.record!.id;
+      // A red run must not leave these two files lost for good. The next run
+      // empties this node's store and keeps its node id, so no node could send
+      // them, and the cloud's walk over this node's files would wait at them on
+      // every later run (#269). Deleting the item is a person's remedy for a lost
+      // file, and the deletion ships before the journey stops. The hook goes
+      // in before any bytes go, so no failure after the first unlink escapes.
+      onTestFailed(async () => {
+        try {
+          const res = await appUnderTest.fetch(`/data/records/${encodeURIComponent(originalId)}`, {
+            method: "DELETE",
+          });
+          if (res.status !== 200 && res.status !== 404) {
+            throw new Error(`delete answered ${res.status}: ${await res.text()}`);
+          }
+          await syncDesktop();
+        } catch (err) {
+          console.warn(
+            `[e2e-aws] could not delete ${originalId} after the failure, so its files stay owed: ` +
+              (err as Error).message,
+          );
+        }
+      });
+
       const standInBytes = randomBytes(12_000);
       const standIn = await writeRecord(appUnderTest, {
         type: "image/avif",
@@ -637,28 +660,6 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       ...file,
       version: localVersionOf("shared_records", file.id),
     })) as [OwedFile, OwedFile];
-
-    // A red run must not leave these two files lost for good. The next run
-    // empties this node's store and keeps its node id, so no node could send
-    // them, and the cloud's walk over this node's files would wait at them on
-    // every later run (#269). Deleting the item is a person's remedy for a lost
-    // file, and the deletion ships before the journey stops.
-    onTestFailed(async () => {
-      try {
-        const res = await appUnderTest.fetch(`/data/records/${encodeURIComponent(original.id)}`, {
-          method: "DELETE",
-        });
-        if (res.status !== 200 && res.status !== 404) {
-          throw new Error(`delete answered ${res.status}: ${await res.text()}`);
-        }
-        await syncDesktop();
-      } catch (err) {
-        console.warn(
-          `[e2e-aws] could not delete ${original.id} after the failure, so its files stay owed: ` +
-            (err as Error).message,
-        );
-      }
-    });
 
     await eventually(
       async () => {
