@@ -127,3 +127,19 @@
 - Choice: keep the copies, because the predicate is two lines, the repository already keeps `isRetryableDsqlConflict` and the app-ID patterns as noted copies across the same artifact boundary, and a shared module would add a cross-package dependency for one function. Reviewer A decided.
 - Cost to reverse: low, one shared function and two imports.
 - Tags: iam, retry
+
+### STA-308 · step 6 · 2026-12-08
+
+- Question: Should `makeDb`'s 30-attempt connect retry inside the DDL's 5-attempt transient retry collapse to one budget now, or go to a ticket (review 1, item 5)?
+- Alternatives: collapse now, with every retry loop rethrowing at once an error that an inner loop gave up on; collapse by dropping the transient retry from `makeDb`, so the outer loop alone reconnects; file a ticket and keep the 97-minute bound.
+- Choice: collapse now with the give-up rule, because it removes only replays of an exhausted budget. `makeDb` keeps its socket-error protection during an IAM propagation wait, which the second alternative cuts to the outer loop's 12 s, and a cluster that never answers fails after about 20 minutes, under tier 3's 30-minute test timeout. Reviewer B decided (commit 3fbc40fe).
+- Cost to reverse: low, one `WeakSet` and two checks in `retryWhile` in `packages/admin-installer/src/retry-on-access-denied.ts`.
+- Tags: data, retry
+
+### STA-307 · step 6 · 2026-12-08
+
+- Question: Would tier 3's log show a fresh-role write that fails because S3 accepts a new key only after it ages (review 1, item 4)?
+- Alternatives: add the error code to each retry line and a line for each dropped session; leave the log as it was, which named every refusal "AccessDenied" and did not show the new sessions.
+- Choice: add the logging, with no change to the retry, because the run must tell an `InvalidAccessKeyId` on each new session apart from a slow policy. Tier 3 decides the behaviour. Reviewer B decided (commit 39b45677).
+- Cost to reverse: low, three log lines in `packages/admin-installer/src/retry-on-access-denied.ts`.
+- Tags: iam, retry
