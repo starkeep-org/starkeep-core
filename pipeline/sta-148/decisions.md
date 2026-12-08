@@ -303,3 +303,11 @@
 - Choice: where the run starts. Admin-web's `installStream` takes `refuseRunning`, and the CLI's `runCloud` takes `refuseRunning` and checks after `adminCredentialsOrSignIn`; with the platform lock held elsewhere, it refuses instead of following. An update that starts during the sign-in is then refused, not followed. The CLI keeps its early check, so a busy slot still refuses before the update note. The `codeDiffers` comparison now runs beside the report check and counts as a difference after 20 seconds, so the 17:19 bound holds.
 - Cost to reverse: low; one option in two functions and a timer in one route.
 - Tags: review, concurrency, cli, admin-web, robustness
+
+### STA-148 · step 6 · 2026-12-07 19:08
+
+- Question: May a `refuseRunning` reattach from the switch follow another caller's update (review 3, problem 3; coordinator's ruling)?
+- Alternatives: accept the gap; refuse a `refuseRunning` reattach whose `resumeFrom` names another run, which changes the reattach contract.
+- Choice: accept the reattach gap, because the gap needs a narrow sequence: admin-web restarts at the end of the switch's run, and a second update starts within seconds. Only then may the switch's reattach follow the other caller's update. Decided by the coordinator.
+- Cost to reverse: low; one route change and a test.
+- Tags: review, concurrency, admin-web
