@@ -3053,6 +3053,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/orchestrator.test.ts › uninstall > hands the bundle deletion an opener that assumes install-infra once per hop on each call": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "42ab107d",
+    "date": "2026-12-08"
+  },
   "packages/admin-installer/__tests__/orchestrator.test.ts › uninstall > removes everything again after a failed uninstall and a reinstall": {
     "status": "passing",
     "tier": "unit",
@@ -3135,6 +3141,18 @@
     "status": "passing",
     "tier": "unit",
     "commit": "74fc234b",
+    "date": "2026-12-08"
+  },
+  "packages/admin-installer/__tests__/s3-retry.test.ts › deleteAppArtifactsObjects while IAM propagates the temp uninstall policy (STA-312) > deletes the bundle when S3 refuses the first calls": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "42ab107d",
+    "date": "2026-12-08"
+  },
+  "packages/admin-installer/__tests__/s3-retry.test.ts › deleteAppArtifactsObjects while IAM propagates the temp uninstall policy (STA-312) > takes a new install-infra session after each refusal": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "42ab107d",
     "date": "2026-12-08"
   },
   "packages/admin-installer/__tests__/s3-retry.test.ts › putAppKeepFile > retries the keep-file PutObject through the fresh-role InvalidAccessKeyId window": {
