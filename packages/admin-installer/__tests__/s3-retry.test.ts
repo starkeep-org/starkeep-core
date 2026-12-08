@@ -262,4 +262,16 @@ describe("deleteAppArtifactsObjects while IAM propagates the temp uninstall poli
       input: { Bucket: "starkeep-artifacts-x", Prefix: "apps/probe-site/" },
     });
   });
+
+  // A grant that never arrives is a policy defect, not propagation: the
+  // uninstall must stop with S3's refusal once the budget is spent.
+  it("fails with S3's refusal after 30 sessions when S3 refuses every one", async () => {
+    send.mockRejectedValue(accessDenied());
+    const { opened, open } = sessions();
+
+    await expect(
+      deleteAppArtifactsObjects("probe-site", "starkeep-artifacts-x", "us-east-1", open),
+    ).rejects.toThrow("Access Denied");
+    expect(opened).toHaveLength(30);
+  });
 });
