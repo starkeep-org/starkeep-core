@@ -1832,6 +1832,7 @@ Scenario Outline: [CLOUD-SETUP-209] A cloud operator cannot change the cost repo
   # Result: passing since 2026-12-07 (unit, cde2196c)
   # Coverage: partial. The running update is stood in for, and no test reads "starkeep cloud cost report" after the refusal.
   # Note: Every update of the cloud data server counts: the setup wizard, Redeploy, the custom domain, "starkeep update --platform", "starkeep cloud domain", and a cost report change on the other surface. Such an update carries no cost report change, so following it would report a change that never happened. The cloud operator changes the switch again once the update ends.
+  # Note: While another terminal's update holds the platform lock and still signs in, the command says "Another operation holds platform (pid …: …). Try again once it ends." instead, with the same outcome.
   Given another update of the cloud data server is running, such as "starkeep update --platform"
   And the cloud's cost report is off
   When the cloud operator <turns the report on>

@@ -327,3 +327,11 @@
 - Choice: "Could not check the cost report: <reason>", exit 1 and no update, because both surfaces then use the same words. CLOUD-SETUP-208 is now an outline with a CLI row, and a CLI test of a failed and a timed-out check failed before the change. The command without an argument changes nothing and keeps the bare reason, because the ruling covers only a change. Decided by the coordinator.
 - Cost to reverse: low; one catch in the command, one test and one scenario row.
 - Tags: review, cli, copy, scenarios
+
+### STA-148 · step 4 · 2026-12-07 19:21
+
+- Question: Which sentence does `starkeep cloud cost report on|off` print while another terminal's update holds the platform lock and still signs in, before its run starts (review 4, problem 8; coordinator's ruling)?
+- Alternatives: accept the lock holder's sentence, "Another operation holds platform (pid …: …). Try again once it ends.", for that window; change the shared refusal of every CLI cloud operation to CLOUD-SETUP-209's sentence.
+- Choice: accept the lock holder's sentence, because the outcome is right (exit 1, no update, the cost report keeps its state) and the window lasts only the other terminal's sign-in, seconds. A one-line `# Note:` on CLOUD-SETUP-209 names the sentence; no code changes. Decided by the coordinator.
+- Cost to reverse: low; one branch in the shared refusal of `runCloud` and its tests.
+- Tags: review, cli, concurrency, scenarios
