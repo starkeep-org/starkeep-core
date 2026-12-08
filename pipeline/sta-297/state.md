@@ -3,7 +3,7 @@
 - ID: STA-297
 - Tickets: STA-297, STA-299, STA-305, STA-307, STA-308
 - Size: tiny (fast track, steps 1 to 4)
-- Step: 7 tier 3 done for STA-307 and STA-308 (93/0/0 on `sktest` at 4a3a0687); draft PR #272 open
+- Step: 7 tier 3 standard and extended done (extended: 77/1/5 cold on `sktest` at 67a8d952, then 93/0/0 with teardown at 73f5ed6f); draft PR #272 open
 - Next: merge gate (coordinator)
 - Blocked by: none
 - PR: #272 (draft)
@@ -43,3 +43,12 @@
 - Both kept-data deletions retried the files deletion on `AccessDenied` (4 and 3 refusals, done in 18.3 s and 9.9 s). No attempt logged a dropped session, so each refusal came from the recreated role's assume and no S3 call refused a fresh session. No `InvalidAccessKeyId` appeared anywhere in the run.
 - The broker's renewal did not fire: `/aws/lambda/sktest-app-cloud-data-server-api` holds no `[cds] dsql connect` line in the run's window, although the run deployed this branch's broker code. No DSQL connect or statement hit the new timeouts.
 - The journey step "cli-delete-app-data deletes probe's kept data, and only after an uninstall" appears only in Coverage notes, not on a `# Test:` line, so its result changes no mark.
+
+## Step 7 notes, extended shipper (2026-12-08)
+
+- The previewed `teardown-bootstrap.sh` removed the warm `sktest` stack (Drive, the cloud data server, CloudFront, DSQL cluster efujjunra7jp2bnxtf7j3gccjm, the bootstrap stack, its buckets, SSM parameters, IAM roles and policies, and both Cognito pools). The dry run listed only `sktest` resources; it skipped the `sktest95` DSQL cluster and kept the `starkeep` pools, which the script checked at the end.
+- Run 1 (cold) on 67a8d952: 77/1/5. The bootstrap and the cloud data server install passed from scratch. The cloud data server install ran on a role recreated about 10 minutes after the teardown deleted it, logged no retry, dropped session or `InvalidAccessKeyId`, and passed in 348 s, so STA-310 did not show.
+- Run 1 failed "uninstalls the site-only app" 7.8 s into `cli-uninstall-app probe-site`: `AccessDenied` on `s3:ListBucket` of `sktest-artifacts-026090522855-us-west-2` in `delete_s3_artifacts`, which has no retry, while IAM propagated `temp-uninstall-infra-probe-site` (the policy grants the action). The defect is on main; filed STA-312, and SITES-012 names it. The four later steps were skipped.
+- Run 2 (rerun on the warm red stack) on 73f5ed6f: 93/0/0, and the green run tore `sktest` down. Run 1 covers the cold install, and run 2 covers the whole lifecycle and the teardown.
+- Both kept-data deletions in run 2 retried the files deletion on `AccessDenied` (3 refusals each, done in 9.8 s and 10.6 s). No attempt logged a dropped session for the files deletion, and neither run logged `InvalidAccessKeyId`. The own-address store dropped a refused session twice per run and succeeded on attempt 3.
+- The broker's renewal did not fire in run 1: `/aws/lambda/sktest-app-cloud-data-server-api` held no `dsql connect` line from 17:55 UTC on. Run 2's green teardown deleted that log group before it could be read, so run 2 gives no renewal evidence.

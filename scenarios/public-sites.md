@@ -416,7 +416,7 @@ Scenario Outline: [SITES-012] A site disappears when the cloud operator uninstal
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > empties the site's files on removing a site-only app's web app alone"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > removes the site again when the web app alone goes after a failed removal and a reinstall"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "the web app's address (STA-95) > removes the site and the entry when the web app alone goes and the store refuses its first call"
-  # Result: failing since 2026-12-08 (aws, 67a8d952): test 2 fails: Error: cli-uninstall-app probe-site --app-dir /tmp/starkeep-probe-site-SwHGrx exited with code 1
+  # Result: passing since 2026-12-08 (aws, 73f5ed6f)
   # Defect: STA-312. An uninstall can fail part-way with AccessDenied while IAM propagates its temp policy, and leaves the app half removed until a rerun.
   # Note: Coverage before the migration: `e2e-aws/src/site-steps.ts` "removing the web app alone takes the site down, and an install brings it back" and "uninstalls the site-only app", tier-3 AWS, cloud; `e2e-aws/src/journey.ts` "uninstalls probe: app plane gone, shared records persist", tier-3 AWS, cloud.
   Given a cloud operator installed an app whose manifest declares a public site
