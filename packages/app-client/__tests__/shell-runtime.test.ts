@@ -307,6 +307,50 @@ describe("a retired origin", () => {
     }
   });
 
+  it("tells the pages of the move only once the navigation's new page exists, so the page it replaces never reloads (STA-294)", async () => {
+    const { caches, env, config } = setup();
+    caches.put(cacheName("fixture", "b2"), SCOPE, "shell b2");
+    const listeners = new Map<string, (event: Event) => void>();
+    let arrived = false;
+    const heard: string[] = [];
+    startShellWorker(
+      {
+        caches: env.caches,
+        fetch: async (request) =>
+          request.url === ADDRESS
+            ? Response.json({ address: NEW, drainUntil: 1_900_000_000 })
+            : new Response("network"),
+        registration: { scope: SCOPE },
+        clients: {
+          claim: async () => {},
+          // The page the navigation replaces, until the new page runs.
+          matchAll: async () => [
+            arrived
+              ? { id: "new-page", postMessage: () => heard.push("new page") }
+              : { id: "old-page", postMessage: () => heard.push("page it replaces") },
+          ],
+        },
+        skipWaiting: async () => {},
+        addEventListener: (type, listener) => listeners.set(type, listener),
+      },
+      config,
+    );
+    const waited: Promise<unknown>[] = [];
+    listeners.get("fetch")!({
+      request: navigate(),
+      resultingClientId: "new-page",
+      respondWith: () => {},
+      waitUntil: (p: Promise<unknown>) => waited.push(p),
+    } as never);
+
+    await vi.waitFor(async () => expect(await retiredTo(env, config)).not.toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(heard).toEqual([]);
+    arrived = true;
+    await Promise.all(waited);
+    expect(heard).toEqual(["new page"]);
+  });
+
   it("answers the sign-in page with the moving page once the check the last navigation started has recorded the move (APP-LIFE-315)", async () => {
     const { env, config } = moved({ address: NEW, drainUntil: 1_900_000_000 });
     const check = checkMoved(env, config);

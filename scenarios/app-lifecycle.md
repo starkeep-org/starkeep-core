@@ -3165,6 +3165,9 @@ Scenario: [APP-LIFE-316] A member whose browser kept a moved app's pages for off
   # Intent: confirmed
   # Test: packages/app-client/__tests__/shell/shell.spec.ts › "lands a browser with no waiting changes on the new address, and keeps nothing on the old one (APP-LIFE-316)"
   # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > records the new address after a navigation and tells the pages, when the edge names another origin (APP-LIFE-316)"
+  # Test: packages/app-client/__tests__/shell/shell.spec.ts › "lands on the page the member opened, not the page the member left, when the worker learns of the move during that navigation (APP-LIFE-316, STA-294)"
+  # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > tells the pages of the move only once the navigation's new page exists, so the page it replaces never reloads (STA-294)"
+  # Test: packages/app-client/__tests__/browser-shell-register.test.ts › "registerShellWorker > reloads once when the worker's answer to the page and its message to every page both arrive (STA-294)"
   # Result: not run yet
   # Coverage: partial. The browser test checks that origin A keeps no worker and no cache of the app; it does not inspect the origin's file system for the copy.
   # Note: Without this, the browser would keep showing the old address's stored pages after the move.
