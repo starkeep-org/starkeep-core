@@ -11,7 +11,7 @@ Related files:
 - [local-data-server.md](local-data-server.md): the events stream, watched folders, and the Clear local data dialog.
 - [app-data.md](app-data.md): an app's own tables and rows, and the row and query APIs.
 - [app-lifecycle.md](app-lifecycle.md): installing and updating apps, the update dialog's version-skew warning, and protocol-version refusals.
-- [data-upgrades.md](data-upgrades.md): upgrades of each device's stored data, and what the move to the common data layout leaves on each device.
+- [data-upgrades.md](data-upgrades.md): upgrades of each device's stored data.
 
 ## Changes reaching other devices
 
@@ -821,28 +821,6 @@ Scenario: [SYNC-086] A member's computer and phone keep working while the cloud 
   Then the computer and the phone show no "Update required"
   And the document and the photo reach the member's other devices after the upgrade ends
   And nobody restarted the computer's data server or Photos
-```
-
-```gherkin
-@mobile @cloud
-Scenario: [SYNC-087] A member's video uploading while the cloud moves to the common data layout reaches the cloud after the move
-  # Intent: confirmed
-  # Result: no test yet
-  # Note: The update cancels uploads in progress before it moves stored files. The phone sends the video again once the phone runs the cloud's sync version.
-  Given a member's phone was uploading a long video when the cloud operator's update started the move to the common data layout
-  When the member updates Photos after the move
-  Then Photos on the member's computer shows the video with its original after the next sync
-```
-
-```gherkin
-@mobile @local @cloud
-Scenario: [SYNC-088] A member's photos taken on a phone that updates long after the move to the common data layout reach the member's computer
-  # Intent: confirmed
-  # Result: no test yet
-  Given the cloud moved to the common data layout
-  And the member's phone kept an older Photos for weeks, showing "Update required", while the member took photos
-  When the member updates Photos and opens it
-  Then Photos on the member's computer shows every photo taken in those weeks after the next sync
 ```
 
 ## Check sync integrity

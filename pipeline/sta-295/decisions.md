@@ -87,3 +87,83 @@
 - Choice: No warning, because such a device keeps every change and recovers by updating, and the plan names no such report.
 - Cost to reverse: low, an extra report line.
 - Tags: data
+
+### STA-295 · step 3 · 2026-12-07 20:02 — late requirement: STA-296 joins STA-295
+
+- Question: Where does the fix for DSQL's limit of 10 schemas, which the owner folded into STA-295 through the coordinator, live?
+- Alternatives: a fourth slice, PR D, with requirements R51 to R57 and scenarios APP-DATA-161 to APP-DATA-163, MIGRATE-025 and MIGRATE-026; folding the work into PR C.
+- Choice: PR D, because the move of app tables is a separate breaking migration with its own grants and refusals, and PR C stays reviewable. The requirements went into `requirements.md` and the scenarios into `scenarios-later.md` in the same commit as the plan, by section "Requirements that arrive late" of the `development-process` skill. F48 and F49 hold the owner's choices.
+- Cost to reverse: low, the slices can merge.
+- Tags: data, process
+
+### STA-295 · step 3 · 2026-12-07 20:02 — PR C's and PR D's scenarios leave PR A's branch
+
+- Question: How does PR A's branch pass the merge gate, which allows no related scenario with `# Result: no test yet` unless it is out of scope?
+- Alternatives: move PR C's scenarios into `pipeline/sta-295/scenarios-later.md` and write PR D's there; mark them `# Out of scope:` on PR A's branch.
+- Choice: Move them, because the scenario standard allows no scenario for a feature that nobody has started, and an out-of-scope line would claim an owner choice that nobody made. The file keeps each block and its section text, so PR C and PR D restore them unchanged. The six Photos-on-a-phone scenarios stay and get `# Out of scope:` with PR A-apps named, after APP-LIFE-293's precedent, because their behaviour ships in release 1.
+- Cost to reverse: low, the blocks move back.
+- Tags: process, scenarios
+
+### STA-295 · step 3 · 2026-12-07 20:02 — step kinds split between PR A and PR C
+
+- Question: Does PR A ship every step kind, as R4 said?
+- Alternatives: PR A ships the database step kinds and PR C ships `moveObjects` and `dropSource` with the code that calls them, and `copyTable` is dropped; PR A ships all eleven kinds.
+- Choice: The split, because CLAUDE.md requires built code to be hooked up, and nothing in release 1 calls the object movers or the cleanup. The probe showed that DSQL moves and renames tables and schemas in place, so `copyTable` has no use. R4, R8 and R10 changed in `requirements.md`.
+- Cost to reverse: low, the movers can land earlier.
+- Tags: process, data
+
+### STA-295 · step 3 · 2026-12-07 20:02 — the bootstrap version output waits for PR C
+
+- Question: Does release 1's bootstrap template add the `BootstrapVersion` output, as R25 said?
+- Alternatives: PR A ships the reader, the recording into `config.json` and a minimum of 0, and PR C's phase-one template adds the output and `BOOTSTRAP_VERSION`; PR A adds the output.
+- Choice: Wait for PR C, because the probe showed that an output-only template change yields an executable change set, which `starkeep update --platform` treats as a pending bootstrap change. Adding the output in release 1 would force every operator through `--bootstrap`, against the owner's decision that release 1 needs no bootstrap update. R25 changed in `requirements.md`.
+- Cost to reverse: low, one template output.
+- Tags: infrastructure
+
+### STA-295 · step 3 · 2026-12-07 20:02 — the sync header covers two routes
+
+- Question: Which routes carry and check the sync version, given that starkeep-core holds no capability broker credential route?
+- Alternatives: the header on the two sync transports and the gate on `/sync/exchange` and `/files/*`; the header and the gate on every route.
+- Choice: The two sync routes, because only the platform's sync clients call them, and a gate on app routes would refuse apps built on an older app-client once release 2 counts a missing header as version 1. R19 changed in `requirements.md`.
+- Cost to reverse: low, one route list.
+- Tags: protocol
+
+### STA-295 · step 3 · 2026-12-07 20:02 — the guards move into an adopt routine
+
+- Question: What happens to a store whose tables predate the columns that today's temporary guards add?
+- Alternatives: an adopt routine runs the old guards, checks the shape and stamps the baseline; the runner refuses such a store, as the owner's plan reads literally.
+- Choice: The adopt routine, because an operator who skipped updates since before 2026-11-13 would otherwise have only a fresh start, and the guards add nullable columns without changing a row.
+- Cost to reverse: low.
+- Tags: data
+
+### STA-295 · step 3 · 2026-12-07 20:02 — consumers require the newest migration they know
+
+- Question: How does each consumer declare the migration it needs (R15)?
+- Alternatives: the newest migration in its build; a hand-kept constant per consumer.
+- Choice: The newest migration in its build, because a forgotten constant brings back raw SQL errors, and every consumer ships from the checkout that holds the migrations.
+- Cost to reverse: low.
+- Tags: data
+
+### STA-295 · step 3 · 2026-12-07 20:02 — the local data server reports its upgrade through a state file
+
+- Question: How does the Data Server card learn that the local data server is upgrading, or why it stopped?
+- Alternatives: a state file in `STARKEEP_DIR` that the server writes while it migrates and on a failure; binding the port first and answering `/health` with 503.
+- Choice: The state file, because admin-web's start button would spawn a second server on a 503, and a failure has to outlive the process that failed.
+- Cost to reverse: low.
+- Tags: ui, device
+
+### STA-295 · step 3 · 2026-12-07 20:02 — no backup for the browser's copy
+
+- Question: Does a browser's offline copy back up its database before a breaking migration?
+- Alternatives: no backup; a `VACUUM INTO` copy in the browser's storage pool.
+- Choice: No backup, because the browser's migration runs in one transaction that rolls back whole, and its files stay in the cloud. The copy's unsynced rows survive a failed migration through the rollback.
+- Cost to reverse: low, one option.
+- Tags: device
+
+### STA-295 · step 3 · 2026-12-07 20:02 — app table names in the one schema
+
+- Question: How are app tables named inside `app_data` (PR D)?
+- Alternatives: `<app id>__<table>`; the SQLite form `<app id>_syncable_<table>`.
+- Choice: `<app id>__<table>`, because Postgres truncates names at 63 bytes and the shorter separator leaves app IDs up to 36 characters room beside the longest platform table. Install refuses a name that passes 63 bytes or matches another app's table.
+- Cost to reverse: low before PR D ships.
+- Tags: data

@@ -1743,34 +1743,6 @@ Scenario: [SHARED-106] A member who leaves a video halfway through its download 
   Then the next photo or video the member opens loads normally
 ```
 
-### File URLs after the move to the common data layout
-
-The update that moves a deployment to the common data layout (CLOUD-SETUP-220 to CLOUD-SETUP-227 in [cloud-setup.md](cloud-setup.md)) moves the cloud's file paths from `/shared/` to `/common-data/`. Links under the old path stop working, with no redirect.
-
-```gherkin
-@cloud
-Scenario: [SHARED-215] An app developer's app gets file URLs under the common data path after the cloud's move
-  # Intent: confirmed
-  # Result: no test yet
-  Given the cloud moved to the common data layout
-  And a member's library holds a photo that an app can read
-  When the app asks the cloud for the photo's file URL
-  Then the app receives a URL whose path starts with "/common-data/"
-  And the app's page loads the photo's bytes from the URL without further sign-in
-```
-
-```gherkin
-@cloud
-Scenario: [SHARED-216] A member who opens a file link saved before the cloud's move gets no file
-  # Intent: confirmed
-  # Result: no test yet
-  # Note: The owner chose no redirect from the old path. An app that asks again gets a working link (SHARED-215).
-  Given a member saved a signed link to a photo on "https://cloud.example.com/shared/<link>" before the cloud moved to the common data layout
-  When the member opens the saved link after the move
-  Then the browser shows an error page
-  And the browser receives none of the photo's bytes
-```
-
 ## Deleting records
 
 A deletion puts a record in the Trash: the record stays restorable until the trash window ends. [drive.md](drive.md) owns Drive's Trash view, and [local-data-server.md](local-data-server.md) owns what a deletion does to a file in a watched folder.
@@ -2908,17 +2880,6 @@ Scenario: [SHARED-169] A visitor of a label link gets no file from its direct fi
   Given a member made a public link to an album
   When a visitor opens the link's direct file address
   Then the visitor receives no file
-```
-
-```gherkin
-@cloud
-Scenario: [SHARED-217] A visitor opens a public link created before the cloud's move to the common data layout and sees its photos
-  # Intent: confirmed
-  # Result: no test yet
-  # Note: A public link names records, not stored file paths, so the move leaves it working.
-  Given a member created a public link to a photo before the cloud moved to the common data layout
-  When a visitor opens the link after the move
-  Then the visitor sees the photo
 ```
 
 ### Refusals and unavailable content

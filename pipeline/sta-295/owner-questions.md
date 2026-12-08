@@ -39,6 +39,7 @@ Scenario: [SYNC-084] A member's computer updated to sync version 1 keeps syncing
   Then the document reaches the cloud and the member's other devices
   And the Data Server card shows no "Update required"
 ```
+
 Answer:
 
 ### F45. How should a browser's offline copy of an app take part in sync versions and upgrades? — STA-295, Provisional
@@ -64,6 +65,7 @@ Scenario: [SYNC-085] A member whose open offline-ready app meets a cloud with a 
   Then the app shows "Update required" with a "Reload" button
   And after the member presses "Reload", the member's offline changes reach the cloud
 ```
+
 Answer:
 
 ### F46. What should a member see in a cloud app while the cloud upgrades? — STA-295, Provisional
@@ -88,6 +90,7 @@ Scenario: [MIGRATE-022] A member using a cloud app while the cloud upgrades find
   Then Photos shows its own message for a cloud it cannot reach while the upgrade runs
   And Photos shows the member's photos again after the upgrade, without a reload
 ```
+
 Answer:
 
 ### F47. How should a cloud operator recover from an upgrade that changed stored data, and may `--to` return past it? — STA-295, Provisional
@@ -112,6 +115,52 @@ Scenario: [CLOUD-SETUP-219] A cloud operator cannot return the cloud to code fro
   And the cloud operator finds the checkout, the cloud's database and the cloud data server as they were
   And the command exits with status 1
 ```
+
+Answer:
+
+### F48. Should one `app_data` schema hold every app's own tables in the cloud, in place of one schema per app? — STA-296 folded into STA-295, Provisional
+
+Aurora DSQL allows at most 10 schemas per database besides `public`, and AWS does not raise the limit. Every cloud install creates a schema, and uninstall keeps it with the app's data, so a deployment holds about six apps, counting kept data, and the `sktest` cluster already hit the limit. The step-3 probe confirmed that DSQL enforces table-level grants, so apps can share a schema and still reach only their own rows. Plan section "One schema for app tables (STA-296)" holds the details.
+
+- Option 1: One schema `app_data` holds every app's tables, named `<app id>__<table>`, and each app's role holds grants on its own tables only. A deployment holds any number of apps up to the database's 1,000 tables. An app's role can see other apps' table names but none of their rows. A breaking migration moves existing tables in release 2.
+- Option 2: Keep one schema per app, and refuse an install at the limit with a message that names delete-data. Nothing moves, but a deployment still stops at about six apps counting kept data.
+- Option 3: One database cluster per app. No limit per app, but a cluster, a mapping and a pool per app, and an app's tables could no longer join common data in one query.
+- Recommendation: Option 1, because members can keep every app they install and the confinement of rows stays enforced by the database. Option 2 keeps the limit that STA-296 asks to end.
+- Scope: Provisional. PR D builds option 1. Option 2 replaces PR D with an install refusal; option 3 changes the deployment's infrastructure. PR A does not depend on the answer.
+
+Answer:
+
+### F49. Should the move of app tables ship in release 2 with the rename, in one maintenance window? — STA-296 folded into STA-295, Provisional
+
+The move of app tables changes stored data, so it needs release 1's ledger and maintenance window. Release 2 already holds one such change, the rename to common data. Until the move ships, a deployment stays limited to about six apps.
+
+- Option 1: A separate PR D in release 2, beside the rename's PR C. One `starkeep update --platform` runs both upgrades in one maintenance window, and operators update the cloud twice in total.
+- Option 2: Its own release between release 1 and release 2. Deployments get relief one release earlier, at the cost of a second maintenance window and a third upgrade for every operator.
+- Recommendation: Option 1, because members see one upgrade window instead of two, and PR D is built after the rename's code change either way, since both edit the same files.
+- Scope: Provisional. Option 2 moves PR D's release forward and adds one release to the plan.
+
+Answer:
+
+### F50. Should the cloud update take an AWS Backup of the database before an upgrade that changes stored data? — STA-295, Provisional
+
+The step-3 probe showed that AWS Backup takes on-demand backups of a DSQL cluster (3.6 minutes for a small one) and restores only into a new cluster. Release 2's upgrade rewrites every stored key in place, and the cloud keeps the `shared/` files but not the old rows. The account holds no backup vault or backup role today.
+
+- Option 1: The update takes an on-demand backup before the first breaking step and keeps it for 30 days. The bootstrap stack gains a vault and a role, and the teardown deletes both. A restore serves manual recovery into a new cluster, in line with F47's forward-only answer.
+- Option 2: No backup. A failed upgrade finishes forward by running the update again (F47), and a wrong migration has no copy of the old rows.
+- Recommendation: Option 1, because a wrong key rewrite would otherwise leave no copy of members' records, and the cost is a few minutes inside the window and a small storage charge.
+- Scope: Provisional. PR C builds option 1; option 2 removes one step and the bootstrap resources. PR A does not depend on the answer.
+
+Answer:
+
+### F51. Should the cloud's maintenance flag live in a table of the cloud database? — STA-295, Provisional
+
+During an upgrade that changes stored data, the cloud answers every request except its health checks with 503 "upgrading" (R27). The flag needs a place that the update can write and the cloud data server can read. A new database table is an architecture question.
+
+- Option 1: A one-row table `platform.maintenance`, which the update writes through the installer's connection and the cloud data server reads with the ledger, cached for 10 seconds. No permission changes, so release 1 needs no bootstrap update.
+- Option 2: An SSM parameter. The update and the cloud data server need new permissions on a new path, which changes the bootstrap stack in release 1.
+- Recommendation: Option 1, because release 1 then needs no bootstrap update, as the owner decided, and the read joins a query the cloud data server already makes.
+- Scope: Provisional. PR A builds option 1. Option 2 adds a bootstrap change and a second read path.
+
 Answer:
 
 ## Answered
