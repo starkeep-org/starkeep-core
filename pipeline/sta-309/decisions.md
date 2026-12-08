@@ -239,3 +239,11 @@
 - Choice: Review before the rebase, decided by the coordinator. #271 has not merged and waits on #272. The plan keeps slice A's bootstrap change in a separate managed policy so the rebase stays mechanical, and the template keeps about 490 bytes of headroom against #271's 180.
 - Cost to reverse: a re-review of any non-mechanical rebase conflict.
 - Tags: process
+
+### STA-309 · step 4 (review 1) · 2026-12-08 — the setup's lock (U1)
+
+- Question: Which lock does the update's `ensure-backups` step take?
+- Alternatives: the `platform` lock, as the install's own setup step holds; keep the `backup` lock and report backups as unchanged when a backup on demand holds it.
+- Choice: The `platform` lock, because the `backup` lock belongs to a backup on demand that may run for many minutes, and a redeploy that finished must not exit 1 over it. This amends "run slots and the lock for backups": the slots stay, and only the backup on demand holds `backup`.
+- Cost to reverse: low, one argument in `ensureBackupsStep`.
+- Tags: cli, concurrency

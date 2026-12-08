@@ -263,7 +263,9 @@ async function ensureBackupsStep(
     name: "ensure-backups",
     input: {},
     owner: PLATFORM_RUN_OWNERS.ensureBackups,
-    lock: "backup",
+    // The platform lock, as the install's own setup step holds: the backup
+    // lock belongs to a backup on demand, which may run for many minutes.
+    lock: "platform",
     command: "starkeep update --platform",
   })) ?? {}) as Partial<EnsureBackupsOpResult>;
   const setUpLine = ensured.setUpLine ?? fromInstall?.setUpLine;
