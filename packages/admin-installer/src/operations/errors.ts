@@ -32,7 +32,11 @@ export type OperationErrorCode =
   /** The cloud runs patches the checkout lacks, so the deploy would remove them. */
   | "DEPLOY_BACKWARD"
   /** The AWS account does not allow the cost report that the operator turned on. */
-  | "COST_REPORT_DENIED";
+  | "COST_REPORT_DENIED"
+  /** The cloud has no backup plan, or the sign-in may not read it: an update sets backups up. */
+  | "BACKUPS_NOT_SET_UP"
+  /** AWS refused or failed a backup; the message carries AWS's reason. */
+  | "BACKUP_FAILED";
 
 export class OperationError extends Error {
   constructor(
