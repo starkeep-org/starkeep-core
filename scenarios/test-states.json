@@ -5297,6 +5297,18 @@
     "commit": "be375e20",
     "date": "2026-12-07"
   },
+  "packages/app-client/__tests__/shell-runtime.test.ts › a retired origin > tells the app's other tabs of the move too, once the navigation's new page exists (STA-294)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "4c234304",
+    "date": "2026-12-07"
+  },
+  "packages/app-client/__tests__/shell-runtime.test.ts › a retired origin > tells the open pages after ten seconds when the navigation's new page never runs, as after the member stopped it (STA-294)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "4c234304",
+    "date": "2026-12-07"
+  },
   "packages/app-client/__tests__/shell-runtime.test.ts › a retired origin > tells the pages of the move only once the navigation's new page exists, so the page it replaces never reloads (STA-294)": {
     "status": "passing",
     "tier": "unit",
