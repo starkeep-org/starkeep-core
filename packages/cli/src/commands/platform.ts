@@ -272,7 +272,8 @@ async function ensureBackupsStep(
     return "set up";
   }
   if (ensured.state === "not-set-up" && ensured.line) {
-    io.event({ type: "progress", message: ensured.line });
+    // A redeploy's install summary already holds the same line.
+    if (ensured.line !== fromInstall?.line) io.event({ type: "progress", message: ensured.line });
     return "not set up";
   }
   return "unchanged";
