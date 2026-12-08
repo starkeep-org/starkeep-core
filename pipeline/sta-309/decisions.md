@@ -1,5 +1,53 @@
 # STA-309 decisions
 
+### STA-309 · step 3 · 2026-12-08 11:58 — where the backup resources live
+
+- Question: Do the vault, the backup role and the schedule live in the bootstrap stack, in the cloud data server's Pulumi program, or elsewhere?
+- Alternatives: the backup role and the sign-in's grants in the bootstrap stack, with the vault, the plan and the selection created by the installer with the admin session, create-if-missing; everything in the bootstrap stack; everything in the Pulumi program.
+- Choice: The split, because the plan holds the operator's settings, which a CloudFormation update would overwrite, and the vault must outlive a teardown that keeps backups without blocking a new bootstrap of the same prefix. The Pulumi program would need the foundational boundary changed, which has under 150 characters to spare. Every alternative needs one bootstrap update, because no Starkeep identity may call AWS Backup today (plan, problem 8, and D1).
+- Cost to reverse: medium, the resources move between the template and the installer, and the teardown follows.
+- Tags: iam, data, upgrade
+
+### STA-309 · step 3 · 2026-12-08 11:58 — the record of the backup settings
+
+- Question: Where do the frequency, the time kept and "off" live?
+- Alternatives: the AWS Backup plan itself, with "off" as a missing selection; a settings document in SSM under `/<prefix>/platform/backups`, written through Manager.
+- Choice: The plan, because it survives redeploys, platform updates and the cloud data server's uninstall untouched, and a second record could disagree with it after a failed write.
+- Cost to reverse: low, one reader and one writer.
+- Tags: data
+
+### STA-309 · step 3 · 2026-12-08 11:58 — the backup role's reach
+
+- Question: Which permissions does the AWS Backup service role hold?
+- Alternatives: a scoped inline policy that backs up only DSQL clusters tagged with the deployment's prefix; the managed `AWSBackupServiceRolePolicyForBackup`.
+- Choice: The scoped policy, because `StartBackupJob` authorizes against the vault only, so the role's reach decides what a sign-in can back up, and the managed policy reaches every resource type in the account. The probe showed a job for another prefix's cluster fail at once.
+- Cost to reverse: low, one policy.
+- Tags: iam
+
+### STA-309 · step 3 · 2026-12-08 11:58 — the sign-in's backup grants as a managed policy
+
+- Question: Do the sign-in's backup grants join the admin-app role's inline policy or a managed policy of their own?
+- Alternatives: a managed policy `${StackPrefix}-admin-backups` attached to the admin-app role; more statements in the inline policy.
+- Choice: The managed policy, because the inline policy shares a 10,240-character quota that #271 also grows, and a separate policy keeps the two changes apart in review and in merges.
+- Cost to reverse: low.
+- Tags: iam
+
+### STA-309 · step 3 · 2026-12-08 11:58 — what the uninstall does with the schedule
+
+- Question: Does the cloud data server's uninstall delete the plan or the selection to stop the schedule?
+- Alternatives: leave both, since the tag-based selection then matches no cluster and starts no job; delete the selection at the uninstall and create it at the install.
+- Choice: Leave both, because a reinstall's cluster carries the same tag and resumes the saved schedule with no step, and the uninstall then needs no backup permission. Contingency C4 of the plan switches if a removed cluster's job fails in tier 3.
+- Cost to reverse: low.
+- Tags: data
+
+### STA-309 · step 3 · 2026-12-08 11:58 — no platform lock for a backup
+
+- Question: Does the backup on demand take the platform lock?
+- Alternatives: no lock; the platform lock.
+- Choice: No lock, because a backup changes no deployment, AWS queues concurrent backups of one cluster, and STA-295's update calls the backup while it holds the platform lock.
+- Cost to reverse: low.
+- Tags: cli
+
 ### STA-309 · step 2 · 2026-12-08 11:28 — where the backup scenarios live
 
 - Question: Which scenario file owns the backup schedule, backups on demand, the backup list, warnings, alerts and restore?

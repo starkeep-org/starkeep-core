@@ -5,12 +5,12 @@
 - Ticket: STA-309
 - Size: normal
 - Order: 3
-- Step: 2 done
-- Next: 3 Plan (F62 to F66 Provisional; no Blocking question)
+- Step: 3 done (plan.md, probes.md)
+- Next: 4 Implementation of slice A (plan.md section "Steps for Slice A"; rebase onto main after #271 merges, before step 5; F62 to F66 Provisional, built on their recommendations)
 - Blocked by: —
 - PR: —
 - IDs: CLOUD-SETUP-240…259, CLI-060…069, F62…69
-- Updated: 2026-12-08 11:33
+- Updated: 2026-12-08 12:52
 
 ## Request
 
