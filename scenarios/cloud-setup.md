@@ -1822,7 +1822,7 @@ Scenario Outline: [CLOUD-SETUP-209] A cloud operator cannot change the cost repo
   # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud for a run that must not follow another > refuses another terminal's run of the same operation instead of following it"
   # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud for a run that must not follow another > refuses a run that admin-web started after the command's own check"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says another cloud install is running when the install route refuses the change, and returns the switch (CLOUD-SETUP-209)"
-  # Result: passing since 2026-12-07 (unit, 67471f5a)
+  # Result: passing since 2026-12-07 (unit, cde2196c)
   # Coverage: partial. The running update is stood in for, and no test reads "starkeep cloud cost report" after the refusal.
   # Note: Every update of the cloud data server counts: the setup wizard, Redeploy, the custom domain, "starkeep update --platform", "starkeep cloud domain", and a cost report change on the other surface. Such an update carries no cost report change, so following it would report a change that never happened. The cloud operator changes the switch again once the update ends.
   Given another update of the cloud data server is running, such as "starkeep update --platform"
