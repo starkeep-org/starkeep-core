@@ -15,3 +15,11 @@
 - Choice: one attempt per hop, because Manager and install-infra exist since bootstrap, `RoleChainOptions.assumeAttempts` in `packages/admin-installer/src/session.ts` prescribes one attempt for that case, and the nested retry turned a real trust defect into a wait of well over an hour. The store's retry still waits about 3.5 minutes on a denied assume, which covers a trust policy that has not propagated.
 - Cost to reverse: low, one option in `installInfraOwnAddressStore`.
 - Tags: iam, retry
+
+### STA-297 · step 6 · 2026-12-07
+
+- Question: Should the second review fix the local installer's copy of the STA-299 ledger hole on this branch?
+- Alternatives: clear the local uninstall ledger at the start of `installLocal` here, with a new local scenario and test; hand the defect to the owner for a ticket.
+- Choice: hand it to the owner, because the defect sits in a different installer, needs a new local scenario, and is not the cloud tier-3 blocker this fast track exists to clear.
+- Cost to reverse: low, one ledger clear in `installLocal` in `packages/admin-installer/src/local/installer.ts` and a local twin of APP-LIFE-159.
+- Tags: ledger, scope
