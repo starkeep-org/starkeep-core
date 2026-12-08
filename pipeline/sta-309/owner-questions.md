@@ -183,12 +183,12 @@ Answer:
 
 ### F68. May the cloud operator's sign-in take over a backup plan in the AWS account that names no deployment? — STA-309, Provisional
 
-Starkeep sets backups up with the cloud operator's own sign-in, which may create a backup plan only when the plan names the deployment. AWS treats that name as a second step, and the permission for the second step cannot tell a new plan from an older plan that names no deployment. The account owner may keep such a plan for other data in the same AWS account. Anyone holding the cloud operator's sign-in could then mark that plan as the deployment's, change its schedule or stop its backups. No backup gets deleted, and other deployments' plans stay out of reach.
+Starkeep sets backups up with the cloud operator's own sign-in, which may create a backup plan only when the plan names the deployment. AWS treats that name as a second step, and the permission for the second step cannot tell a new plan from an older plan that names no deployment. The account owner may keep such a plan for other data in the same AWS account. Anyone holding the cloud operator's sign-in could then mark that plan as the deployment's, change its schedule, stop its backups, or keep each new backup for as little as one day. Backups already taken keep their expiry, and other deployments' plans stay out of reach.
 
 - Option 1: Keep the permission, and state the reach in the security documentation. Nothing changes for the cloud operator.
 - Option 2: Create the backup plan with the bootstrap stack, which runs on the AWS account's own credentials, and take the plan-creating permission away from the sign-in. Every operator runs the bootstrap update again, and changes of the schedule drift from the bootstrap's copy of the plan.
 - Option 3: Create the plan through a short-lived install step on its own role, and take the permission away from the sign-in. Installs and updates gain a role and a step.
-- Recommendation: Option 1, because Starkeep's cloud operator holds the AWS account, the reach stops backups without deleting any, and options 2 and 3 add a bootstrap update or a role for a plan the cloud operator could stop with the account's own credentials anyway.
+- Recommendation: Option 1, because Starkeep's cloud operator holds the AWS account, the reach changes or stops future backups but never deletes one already taken, and options 2 and 3 add a bootstrap update or a role for a plan the cloud operator could stop with the account's own credentials anyway.
 - Scope: Provisional. Option 2 or 3 moves the plan's creation and changes the bootstrap stack or the install, with a reachability pass of its own.
 
 Answer:
