@@ -3,8 +3,8 @@
 - ID: STA-297
 - Tickets: STA-297, STA-299, STA-305, STA-307, STA-308
 - Size: tiny (fast track, steps 1 to 4)
-- Step: 6 done for STA-307 and STA-308 (Reviewer C, review at ~/projects/starkeep/2026-12-08-sta-307-review-3.md); draft PR #272 open
-- Next: tier 3 standard on sktest95
+- Step: 7 tier 3 done for STA-307 and STA-308 (93/0/0 on `sktest` at 4a3a0687); draft PR #272 open
+- Next: merge gate (coordinator)
 - Blocked by: none
 - PR: #272 (draft)
 - IDs: CLOUD-RUN-100, APP-LIFE-318, APP-LIFE-319
@@ -35,3 +35,11 @@
 - Reviewer A (step 5): commits 2d0cd337 and 1cc7d906 add tests only; d56e2032 bounds `makeDb`'s connect probe at 30 s. Unit tier on d56e2032: 5525/0/0.
 - Reviewer B (step 6): 3fbc40fe (logic) makes a retry loop rethrow at once an error that an inner loop gave up on, so `makeDb`'s connect budget no longer runs five times (97 minutes down to about 20). 39b45677 (logging only) adds each refused attempt's error code and each dropped session to the retry log, for review 1's item 4. Filed: STA-311 for the kept-data deletion, which ignores `DeleteObjects` per-key errors.
 - Reviewer C (step 6): 55e25f39 (scenario note) corrects APP-LIFE-319's bound: about 3 minutes at the uninstall's first ledger read, or within about 25 minutes during the schema step. 9045f350 (logging only) names a code-less timeout in the retry log. No logic changed. Unit tier on 9045f350: 5529/0/0.
+
+## Step 7 notes, second shipper (2026-12-08)
+
+- Tier 3 standard on `sktest` (not `sktest95`) ran once on 4a3a0687: 93/0/0. The stack came from core #270 with probe-site half-uninstalled, the STA-299 state; the first probe-site install succeeded over it.
+- SITES-012's step "removing the web app alone takes the site down, and an install brings it back" passed, and "cli-delete-app-data deletes probe's kept data, and only after an uninstall" passed in 324 s.
+- Both kept-data deletions retried the files deletion on `AccessDenied` (4 and 3 refusals, done in 18.3 s and 9.9 s). No attempt logged a dropped session, so each refusal came from the recreated role's assume and no S3 call refused a fresh session. No `InvalidAccessKeyId` appeared anywhere in the run.
+- The broker's renewal did not fire: `/aws/lambda/sktest-app-cloud-data-server-api` holds no `[cds] dsql connect` line in the run's window, although the run deployed this branch's broker code. No DSQL connect or statement hit the new timeouts.
+- The journey step "cli-delete-app-data deletes probe's kept data, and only after an uninstall" appears only in Coverage notes, not on a `# Test:` line, so its result changes no mark.
