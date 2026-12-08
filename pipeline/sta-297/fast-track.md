@@ -94,7 +94,7 @@ Tier 3 standard on `sktest95` failed twice on this branch (02b449fc and 7a610f19
 
 ### Scenario change
 
-A new scenario CLOUD-RUN-097 in `scenarios/cloud-runtime.md`, after CLOUD-RUN-025, states that an app's data request succeeds right after a reinstall that recreated the app's role. Intent is confirmed: an app that keeps failing for 14 minutes after a successful install serves no user. The scenario cites the new unit test with `# Coverage: partial.`, because the unit test refuses the session in a stand-in database, and only the tier-3 journey drives a real reinstall. #271 uses CLOUD-RUN IDs up to 096, so this branch takes 097.
+A new scenario CLOUD-RUN-100 in `scenarios/cloud-runtime.md`, after CLOUD-RUN-025, states that an app's data request succeeds right after a reinstall that recreated the app's role. Intent is confirmed: an app that keeps failing for 14 minutes after a successful install serves no user. The scenario cites the new unit tests with `# Coverage: partial.`, because the unit tests refuse the session in a stand-in database, and only the tier-3 journey drives a real reinstall. #271 reserves CLOUD-RUN-090 to CLOUD-RUN-099 (board row STA-148), so this branch takes CLOUD-RUN-100, the next ID free above every branch.
 
 ### Plan
 
@@ -129,12 +129,12 @@ The change adds one call site of an existing role assumption, so `docs/reachabil
 
 - `packages/admin-installer/builtin-apps/cloud-data-server/src/api-handler.ts`: `renewAppCreds`, the session key on `CachedCreds`, the factory's retry, and the S3 credential provider.
 - `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts`: the new tests.
-- `scenarios/cloud-runtime.md`: CLOUD-RUN-097.
+- `scenarios/cloud-runtime.md`: CLOUD-RUN-100.
 - `docs/data-roles-and-permissions.md`: one sentence in section "How data access actually flows at runtime", step 3.
 
 ### Collisions with open PRs
 
-- #271 (STA-148, `feat/sta-148-cost-source`) adds CLOUD-RUN-081 to CLOUD-RUN-096 in `scenarios/cloud-runtime.md` and edits `docs/data-roles-and-permissions.md` near line 130. This branch adds CLOUD-RUN-097 after CLOUD-RUN-025 and edits step 3 of the runtime flow near line 162, so the two merge without a shared hunk unless #271's edit reaches step 3.
+- #271 (STA-148, `feat/sta-148-cost-source`) adds CLOUD-RUN IDs up to CLOUD-RUN-096 in `scenarios/cloud-runtime.md` and reserves up to CLOUD-RUN-099, and it edits `docs/data-roles-and-permissions.md` near line 130. This branch adds CLOUD-RUN-100 after CLOUD-RUN-025 and edits step 3 of the runtime flow near line 162, so the two merge without a shared hunk unless #271's edit reaches step 3.
 - #254 (STA-95 PR 9, `feat/sta-95-browser-node`) changes `api-handler.ts` in its imports and in `handleEvent` near lines 4000 and 4200, and `docs/data-roles-and-permissions.md` near line 271. This branch changes lines 300 to 1240 of `api-handler.ts` and step 3 of the doc, so the hunks do not overlap.
 - #270 (`fix/sta-95-watermark-step`) touches none of these files.
 
