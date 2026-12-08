@@ -247,3 +247,11 @@
 - Choice: The `platform` lock, because the `backup` lock belongs to a backup on demand that may run for many minutes, and a redeploy that finished must not exit 1 over it. This amends "run slots and the lock for backups": the slots stay, and only the backup on demand holds `backup`.
 - Cost to reverse: low, one argument in `ensureBackupsStep`.
 - Tags: cli, concurrency
+
+### STA-309 · step 4 (review 1) · 2026-12-08 — a backup before an upgrade never follows (U2)
+
+- Question: How does STA-295's pre-upgrade backup avoid following a backup on demand that started before the maintenance flag?
+- Alternatives: a second operation, `back-up-before-upgrade`, with the same input, result and errors, in its own run slot, called through `backUpBeforeUpgrade(io, upgradeId)` under the platform lock; one operation whose owner names the kind, with the follow limited to `on-demand`, which a busy slot would refuse instead of queueing.
+- Choice: The second operation, because a separate slot neither follows nor refuses: AWS queues its job behind a running one (probe 10), and the update gets a backup of the state it upgrades from, listed as "before upgrade <id>". `back-up-database` refuses the `before-upgrade` kind, so no caller can reach the follow by mistake. D5's input, result and error codes stay as they were.
+- Cost to reverse: low before PR C lands; afterwards PR C's one call changes.
+- Tags: cli, concurrency, interface

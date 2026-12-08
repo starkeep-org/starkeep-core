@@ -83,6 +83,8 @@ vi.mock("@starkeep/admin-installer/backups", async (original) => {
 
 const { fakeBackupWorld } = await import("@starkeep/admin-installer/testing/fake-backup-client");
 const { main } = await import("../src/main");
+const { backUpBeforeUpgrade } = await import("../src/commands/backup");
+const { RUN_SLOTS } = await import("@starkeep/operator/operation-runs");
 
 const point = (n: number, at: Date, extra: Partial<FakeBackupWorld["recoveryPoints"][0]> = {}) => ({
   arn: `arn:aws:backup:us-east-2:123:recovery-point:rp-${n}`,
@@ -365,5 +367,33 @@ describe("starkeep cloud backup set, off and on", () => {
     expect(out + err).toContain(
       "Backups: not set up. Run `starkeep update --platform` to set them up.",
     );
+  });
+});
+
+describe("a backup before an upgrade (STA-295's interface, plan D5)", () => {
+  it("runs in its own slot under the platform lock, so it never follows a backup on demand", async () => {
+    let out = "";
+    const { createIo } = await import("../src/io");
+    const io = createIo({
+      json: false,
+      cwd: dir,
+      interactive: false,
+      stdout: (t) => void (out += t),
+      stderr: () => {},
+    });
+    const result = await backUpBeforeUpgrade(io, "0007-prefix-move");
+    expect(result.backupId).toMatch(/recovery-point:new$/);
+    expect(state.runs).toEqual([
+      {
+        name: "back-up-before-upgrade",
+        input: { kind: "before-upgrade", upgradeId: "0007-prefix-move" },
+        lock: "platform",
+      },
+    ]);
+    expect(RUN_SLOTS["back-up-before-upgrade"]).not.toBe(RUN_SLOTS["back-up-database"]);
+    expect(state.world.inputs.StartBackupJob?.[0]).toMatchObject({
+      RecoveryPointTags: { "starkeep:backupKind": "before-upgrade" },
+    });
+    expect(out).toContain("Backing up the cloud database.");
   });
 });
