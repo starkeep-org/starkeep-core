@@ -3428,7 +3428,7 @@ Scenario: [APP-LIFE-319] A cloud operator's uninstall finishes when one database
   # Test: packages/admin-installer/__tests__/dsql-ddl.test.ts › "the connection probe > still opens a new connection when a statement after the connect drops (APP-LIFE-319)"
   # Result: passing since 2026-12-08 (unit, 74fc234b)
   # Coverage: partial. The tests stop a stand-in server from answering and check that the error is one the installer's retries take. No test runs an uninstall over a connection that stops answering.
-  # Note: A connect gives up after 30 seconds and a statement after 6 minutes, longer than the database lets any transaction run. The same limits apply to every database connection the installer and the operator commands open. When the database stops answering every connection, the uninstall fails after about 20 minutes.
+  # Note: A connect gives up after 30 seconds and a statement after 6 minutes, longer than the database lets any transaction run. The same limits apply to every database connection the installer and the operator commands open. When the database stops answering every connection, the uninstall fails: after about 3 minutes if the database stopped before the uninstall began, and within about 25 minutes if it stopped during the schema step.
   Given "dice" is installed in the cloud
   And the database stops answering one of the uninstall's connections, without closing it
   When the cloud operator runs "starkeep uninstall dice --cloud"
