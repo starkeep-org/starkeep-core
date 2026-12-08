@@ -26,8 +26,8 @@ Scenario: [BACKUP-017] A cloud operator restores a backup into a new database an
   And the cloud keeps serving members from its own database, with no change
 ```
 
-
 Owner, 2026-12-08, verbatim: "This an important problem. I think we need to come up with a more specific plan to apply the backup before deciding which of these options is best, it's hard to say until we know what would be involved." Coordinator: a restore plan that details what each option involves (steps, code, tests, teardown, effect on members' devices) comes first; this question then returns with the plan's findings. Work proceeds on option 1's document meanwhile, because every option needs those steps.
+
 Answer:
 
 ### F66. How should a cloud operator learn that a backup failed? — STA-309, Provisional
