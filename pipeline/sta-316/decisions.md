@@ -15,3 +15,11 @@
 - Choice: the resolved app-client, because the app's dependency already states the adoption, core keeps no per-app list, and a bump of the dependency turns the step on with no other edit. The workspace app-client always counts as serving every feature, so Probe fails rather than skips when the feature breaks. A route probe would let a broken Probe skip.
 - Cost to reverse: low, one function in `e2e-aws/src/app-client-adoption.ts`.
 - Tags: e2e, app-client
+
+### STA-316 · step 5 · 2026-12-08
+
+- Question: Does ACCESS-241's `# Coverage:` line state that the journey skips the step for an app whose app-client lacks browser keys, as section "Scenario change" of `fast-track.md` planned?
+- Alternatives: keep the added sentence; reword the sentence as a gap; leave the line as `main` has it.
+- Choice: leave the line as `main` has it, because the `write-scenarios` skill reserves `# Coverage: partial.` for what no test asserts, and the gate changes no assertion. The cited journey test is Probe's, and Probe always runs the step, so the scenario's coverage is unchanged. Reviewer A decided.
+- Cost to reverse: low, one sentence on one metadata line.
+- Tags: scenarios, e2e
