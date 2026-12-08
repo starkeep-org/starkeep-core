@@ -102,6 +102,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  vi.useRealTimers();
   ssmMock.reset();
   stsMock.reset();
   s3Mock.reset();
@@ -191,6 +192,18 @@ function registerEvent(appId: string): APIGatewayEvent {
   };
 }
 
+/** Run `request` to its end, with the connect retry's waits on fake timers. */
+async function withoutWaits<T>(request: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  try {
+    const pending = request();
+    await vi.advanceTimersByTimeAsync(60_000);
+    return await pending;
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 describe("a cached app session that the database refuses (STA-305)", () => {
   it("assumes the app's role again when the database refuses the cached session's token (CLOUD-RUN-100)", async () => {
     scriptSessions("old-role-session", "new-role-session");
@@ -241,6 +254,41 @@ describe("a cached app session that the database refuses (STA-305)", () => {
 
     expect(db.connects).toContain("new-data-session");
     expect(db.s3Sessions).toEqual(["old-data-session", "new-data-session"]);
+  });
+
+  it("assumes the role again at most once per connection, when the new session is refused too", async () => {
+    scriptSessions("old-twice-session", "new-twice-session", "third-twice-session");
+    const event = healthEvent("app-refused-twice");
+    expect((await handler(event, context)).statusCode).toBe(200);
+
+    // The recreated role's sessions are refused too, as when DSQL has not yet
+    // propagated the new role: the new session takes the bounded connect retry.
+    db.refusedSessions.add("old-twice-session");
+    db.refusedSessions.add("new-twice-session");
+    expect((await withoutWaits(() => handler(event, context))).statusCode).toBe(500);
+    expect(stsMock.commandCalls(AssumeRoleCommand)).toHaveLength(2);
+    expect(db.connects).toEqual([
+      "old-twice-session",
+      "old-twice-session",
+      ...Array<string>(5).fill("new-twice-session"),
+    ]);
+  });
+
+  it("keeps the cached session when the database denies access without the token signature", async () => {
+    scriptSessions("kept-denied-session", "unused-denied-session");
+    const event = healthEvent("app-denied");
+    expect((await handler(event, context)).statusCode).toBe(200);
+
+    // A refusal of the role itself, such as a missing database grant.
+    db.connectError = Object.assign(new Error("unable to accept connection, access denied"), {
+      code: "28000",
+    });
+    expect((await withoutWaits(() => handler(event, context))).statusCode).toBe(500);
+    expect(stsMock.commandCalls(AssumeRoleCommand)).toHaveLength(1);
+    expect(db.connects).toEqual([
+      "kept-denied-session",
+      ...Array<string>(6).fill("kept-denied-session"),
+    ]);
   });
 
   it("keeps the cached session after a connect error without the token signature", async () => {
