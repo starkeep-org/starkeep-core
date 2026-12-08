@@ -1817,6 +1817,18 @@
     "commit": "88dacd6c",
     "date": "2026-12-07"
   },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > a reinstall whose manifest drops compute removes the Lambda and keeps the site": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "02b449fc",
+    "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > a reinstall whose manifest drops the site takes it down": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "02b449fc",
+    "date": "2026-12-07"
+  },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > a visitor reads probe's public site signed out, served from S3": {
     "status": "passing",
     "tier": "aws",
@@ -1860,11 +1872,10 @@
     "date": "2026-12-07"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > removing the web app alone takes the site down, and an install brings it back": {
-    "status": "failing",
+    "status": "passing",
     "tier": "aws",
-    "commit": "88dacd6c",
-    "date": "2026-12-07",
-    "message": "Error: cli-uninstall-app probe-site --app-dir /tmp/starkeep-probe-site-tjaRmg --web exited with c..."
+    "commit": "02b449fc",
+    "date": "2026-12-07"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > scripts/update-bootstrap.sh finds nothing to change on the stack just verified": {
     "status": "passing",
@@ -1888,6 +1899,18 @@
     "status": "passing",
     "tier": "aws",
     "commit": "88dacd6c",
+    "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > uninstalls probe: app plane gone, shared records persist": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "02b449fc",
+    "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > uninstalls the site-only app": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "02b449fc",
     "date": "2026-12-07"
   },
   "e2e-aws/src/region.unit.test.ts › liveDeployments > reads the region from the user pool ID of the home config and STARKEEP_DIR's config": {
