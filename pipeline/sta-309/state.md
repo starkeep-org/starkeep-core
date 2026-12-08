@@ -20,3 +20,7 @@ Owner, verbatim (2026-12-08, answer to STA-295's F50): "Option 1, however instea
 
 - STA-309 blocks STA-295's PR C, whose pre-upgrade backup uses this feature's backup on demand (STA-295 `pipeline/sta-295/owner-questions.md`, F50 under "Answered").
 - STA-295's step-3 probe (plan on `feat/sta-295-versioned-migrations`) found that AWS Backup takes on-demand backups of a DSQL cluster (3.6 minutes for a small one) and restores only into a new cluster, and that the account holds no backup vault or backup role today.
+
+## Slice B note
+
+- The busy message of `runCloud` says "follow it in admin-web", but slice A builds no admin-web view of backup runs. Slice B adds the view or changes the message (Reviewer C item C2, ~/projects/starkeep/2026-12-08-sta-309-review-3.md).
