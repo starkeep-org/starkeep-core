@@ -45,7 +45,8 @@ export const RUN_SLOTS = {
   "uninstall-cloud-app": "app",
   "set-cloud-app-address": "app",
   "delete-app-data": "app",
-  // A backup takes no platform lock: it changes no deployment (STA-309).
+  // A backup on demand takes no platform lock: it changes no deployment
+  // (STA-309). The setup runs inside a platform update, under its lock.
   "back-up-database": "backup",
   "ensure-backups": "backup-setup",
 } as const;

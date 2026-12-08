@@ -13,6 +13,8 @@ process.env.STARKEEP_DIR = dir;
 
 const state = vi.hoisted(() => ({
   runs: [] as { name: string; input: Record<string, unknown> }[],
+  /** Each cloud run's lock scope, by the run's name. */
+  locks: {} as Record<string, string>,
   /** Each cloud operation's result data, by its name. */
   results: {} as Record<string, unknown>,
   /** The progress lines each cloud operation prints, by its name. */
@@ -39,9 +41,10 @@ vi.mock("../src/cloud", async (original) => ({
   cloudInstalled: () => true,
   runCloud: async (
     io: { event(e: unknown): void },
-    run: { name: string; input: Record<string, unknown> },
+    run: { name: string; input: Record<string, unknown>; lock: string },
   ) => {
     state.runs.push({ name: run.name, input: run.input });
+    state.locks[run.name] = run.lock;
     for (const message of state.progress[run.name] ?? []) io.event({ type: "progress", message });
     return state.results[run.name] ?? {};
   },
@@ -108,6 +111,7 @@ const deploys = () => state.runs.filter((r) => r.name !== "ensure-backups");
 beforeEach(() => {
   state.runs = [];
   state.results = {};
+  state.locks = {};
   state.progress = {};
   state.running = new Set();
   state.stopped = [];
@@ -633,6 +637,12 @@ describe("applyPlatform: the database's backups (STA-309)", () => {
       "not set up",
     );
     expect((t.out() + t.err()).split(notSetUp)).toHaveLength(2);
+  });
+
+  it("sets backups up under the platform lock, so a backup on demand in another terminal does not fail the update", async () => {
+    await applyPlatform(io().handle, options);
+    expect(state.locks["ensure-backups"]).toBe("platform");
+    expect(state.locks["install-cloud-data-server"]).toBe("platform");
   });
 
   it("leaves backups alone on a local update", async () => {
