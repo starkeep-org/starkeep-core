@@ -84,8 +84,8 @@ export async function ensureAdminUser(
   }
 
   // The saved password is missing, or belongs to a pool that is gone. Both
-  // directions of drift land here — the .run dir deleted while the stack stayed
-  // up, and the stack rebuilt while the .run dir stayed put — and setting a
+  // directions of drift land here — the run-state dir deleted while the stack stayed
+  // up, and the stack rebuilt while the run-state dir stayed put — and setting a
   // fresh permanent password re-syncs either without recreating the user.
   const creds: AdminCredentials = {
     email: TEST_ADMIN_EMAIL,

@@ -14,7 +14,6 @@
  * co-locate exactly as they do under ~/.starkeep in production.
  */
 
-import { spawn, spawnSync } from "node:child_process";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -25,6 +24,9 @@ import {
 import { passwordSignIn } from "./password-sign-in.js";
 import type { AdminCredentials, RunPaths, TestStackConfig } from "./run-state.js";
 import { HMAC_CACHE_TTL_MS, REGION, STACK_PREFIX } from "./env.js";
+import { CliFailure, runCliProcess } from "./cli-process.js";
+
+export { CliFailure, CliTimeout, stopLiveCliProcesses } from "./cli-process.js";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const INSTALLER_DIR = resolve(REPO_ROOT, "packages/admin-installer");
@@ -59,16 +61,6 @@ export async function signInAdmin(
   };
 }
 
-/** A CLI run that exited non-zero, with what it printed. */
-export class CliFailure extends Error {
-  constructor(
-    message: string,
-    readonly output: string,
-  ) {
-    super(message);
-  }
-}
-
 /** The installer CLIs that refuse a deploy that drops commits the cloud runs. */
 const GUARDED = new Set(["cli-install-cloud-data-server", "cli-install-app"]);
 
@@ -83,23 +75,48 @@ export function guardArgs(script: string): string[] {
   return GUARDED.has(script) ? ["--allow-backward"] : [];
 }
 
+export type InstallerScript =
+  | "cli-install-cloud-data-server"
+  | "cli-install-drive"
+  | "cli-install-app"
+  | "cli-uninstall-app"
+  | "cli-delete-app-data"
+  | "cli-set-app-address";
+
+const MINUTE = 60_000;
+
+/**
+ * How long each installer CLI may run. The journey's steps allow 30 minutes,
+ * so a hung call fails with its own output well before its step does. The
+ * cloud data server's first install creates the DSQL cluster and takes the
+ * longest. A caller whose steps allow more, such as the custom-domain suite,
+ * passes its own limit.
+ */
+export const INSTALLER_TIMEOUT_MS: Readonly<Record<InstallerScript, number>> = {
+  "cli-install-cloud-data-server": 25 * MINUTE,
+  "cli-install-app": 20 * MINUTE,
+  "cli-uninstall-app": 20 * MINUTE,
+  "cli-set-app-address": 20 * MINUTE,
+  "cli-install-drive": 15 * MINUTE,
+  "cli-delete-app-data": 10 * MINUTE,
+};
+
+/** How long a teardown script may run, below the journey's 30-minute `afterAll`. */
+export const TEARDOWN_TIMEOUT_MS = 25 * MINUTE;
+
 /**
  * Run one installer CLI and resolve with everything it printed, which also
  * streams to this process as it arrives. A non-zero exit rejects with a
  * {@link CliFailure} carrying the same output, so a step can assert on the
- * message a refusal printed.
+ * message a refusal printed. A call past its limit rejects with a
+ * `CliTimeout`, after the harness stopped the call's whole process group.
  */
 export async function runInstallCli(
-  script:
-    | "cli-install-cloud-data-server"
-    | "cli-install-drive"
-    | "cli-install-app"
-    | "cli-uninstall-app"
-    | "cli-delete-app-data"
-    | "cli-set-app-address",
+  script: InstallerScript,
   args: string[],
   paths: RunPaths,
   session: AdminSession,
+  options: { readonly timeoutMs?: number } = {},
 ): Promise<string> {
   const pnpmArgs = [
     "tsx",
@@ -111,43 +128,27 @@ export async function runInstallCli(
   const label = `${script} ${args.join(" ")}`.trim();
   console.log(`\n[e2e-aws] pnpm ${pnpmArgs.join(" ")}`);
 
-  return new Promise<string>((resolveDone, rejectDone) => {
-    const chunks: Buffer[] = [];
-    const child = spawn("pnpm", pnpmArgs, {
-      cwd: INSTALLER_DIR,
-      stdio: ["inherit", "pipe", "pipe"],
-      env: {
-        ...process.env,
-        STARKEEP_DIR: paths.dataDir,
-        AWS_ACCESS_KEY_ID: session.awsCredentials.accessKeyId,
-        AWS_SECRET_ACCESS_KEY: session.awsCredentials.secretAccessKey,
-        AWS_SESSION_TOKEN: session.awsCredentials.sessionToken,
-        AWS_REGION: session.region,
-        // Note: ephemerality is signalled by the explicit `--ephemeral` CLI
-        // flag on the cloud-data-server install (see journey.test.ts), NOT an
-        // env var — an env var would leak through admin-web's inherited
-        // process.env on real installs. Don't reintroduce one here.
-        //
-        // Baked into the broker Lambda by the cloud-data-server install (the
-        // pulumi program forwards it); shortens the HMAC secret cache so signed
-        // calls right after an install/uninstall aren't served a stale secret.
-        HMAC_CACHE_TTL_MS,
-      },
-    });
-    child.stdout.on("data", (chunk: Buffer) => {
-      chunks.push(chunk);
-      process.stdout.write(chunk);
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      chunks.push(chunk);
-      process.stderr.write(chunk);
-    });
-    child.once("error", rejectDone);
-    child.once("close", (code) => {
-      const output = Buffer.concat(chunks).toString("utf-8");
-      if (code === 0) resolveDone(output);
-      else rejectDone(new CliFailure(`${label} exited with code ${code}`, output));
-    });
+  return runCliProcess("pnpm", pnpmArgs, {
+    label,
+    timeoutMs: options.timeoutMs ?? INSTALLER_TIMEOUT_MS[script],
+    cwd: INSTALLER_DIR,
+    env: {
+      ...process.env,
+      STARKEEP_DIR: paths.dataDir,
+      AWS_ACCESS_KEY_ID: session.awsCredentials.accessKeyId,
+      AWS_SECRET_ACCESS_KEY: session.awsCredentials.secretAccessKey,
+      AWS_SESSION_TOKEN: session.awsCredentials.sessionToken,
+      AWS_REGION: session.region,
+      // Note: ephemerality is signalled by the explicit `--ephemeral` CLI
+      // flag on the cloud-data-server install (see journey.test.ts), NOT an
+      // env var — an env var would leak through admin-web's inherited
+      // process.env on real installs. Don't reintroduce one here.
+      //
+      // Baked into the broker Lambda by the cloud-data-server install (the
+      // pulumi program forwards it); shortens the HMAC secret cache so signed
+      // calls right after an install/uninstall aren't served a stale secret.
+      HMAC_CACHE_TTL_MS,
+    },
   });
 }
 
@@ -156,25 +157,30 @@ export async function runInstallCli(
  * operator would, with this run's state dir as STARKEEP_DIR. The script prints
  * the resolved resource list before it deletes anything, so the log records it.
  */
-export function runTeardownScript(
+export async function runTeardownScript(
   script: "teardown-cloud-data-server.sh" | "teardown-bootstrap.sh",
   paths: RunPaths,
-): void {
-  const result = spawnSync(
-    "bash",
-    [join(REPO_ROOT, "scripts", script), "--yes", "--prefix", STACK_PREFIX, "--region", REGION],
-    {
-      stdio: "inherit",
-      env: { ...process.env, STARKEEP_DIR: paths.dataDir, AWS_REGION: REGION },
-    },
-  );
-  if (result.status !== 0) {
+  options: { readonly timeoutMs?: number } = {},
+): Promise<void> {
+  try {
+    await runCliProcess(
+      "bash",
+      [join(REPO_ROOT, "scripts", script), "--yes", "--prefix", STACK_PREFIX, "--region", REGION],
+      {
+        label: script,
+        timeoutMs: options.timeoutMs ?? TEARDOWN_TIMEOUT_MS,
+        env: { ...process.env, STARKEEP_DIR: paths.dataDir, AWS_REGION: REGION },
+      },
+    );
+  } catch (err) {
+    if (!(err instanceof CliFailure)) throw err;
     // The stack is left partly torn down. Name the command that finishes it
     // safely, with this run's STARKEEP_DIR, so nobody has to rebuild it.
     throw new Error(
-      `${script} exited with code ${result.status}. ` +
+      `${err.message}\n` +
         "To finish by hand, preview the teardown, then run it without --dry-run: " +
         `STARKEEP_DIR=${paths.dataDir} scripts/${script} --dry-run --prefix ${STACK_PREFIX} --region ${REGION}`,
+      { cause: err },
     );
   }
 }

@@ -56,7 +56,7 @@ None. No scenario cites the two row-ahead steps or the harness helpers, and no s
 
 ### Fix 5: profile (problem 4, R8)
 
-- `skill-profiles/test-changes.md` section "Development environments" names the run-state path, its variable and the migration. A new bullet says that a tier-3 run builds packages in its worktree, so builds, typechecks, lint and other tiers wait for the run or use another worktree. Section "Shared test environments" names the new folder in its "in use" rule.
+- `skill-profiles/test-changes.md` section "Development environments" names the run-state path, its variable and the migration. A new bullet says that a tier-3 run builds packages in its worktree, so builds, typechecks, lint and other tiers wait for the run or use another worktree. Section "Environments" names the new folder in its "in use" rule.
 
 ### Files
 

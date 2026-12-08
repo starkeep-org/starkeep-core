@@ -4,8 +4,9 @@
  *
  * Consume it the way `starkeep-apps` consumes `@starkeep/e2e` at tier 2: link
  * this package, describe the app as a `JourneyApp`, and call
- * `defineCloudJourney` from a `.test.ts` file. Pass `runStateDir` so the run's
- * cloud credentials and registry land in your checkout rather than in core's.
+ * `defineCloudJourney` from a `.test.ts` file. Without `runStateDir`, the run
+ * keeps its state at `<runStateRoot()>/<prefix>`, outside every checkout; pass
+ * `runStateDir` to keep it under `<runStateDir>/.run/<prefix>` instead.
  */
 
 export { defineCloudJourney, type CloudJourneyOptions } from "./journey.js";
@@ -21,6 +22,7 @@ export {
 export { AWS_TESTS_ENABLED, STACK_PREFIX, REGION, TEARDOWN, APP_DIR } from "./env.js";
 export {
   runPaths,
+  runStateRoot,
   readConfig,
   writeConfig,
   type RunPaths,
@@ -30,8 +32,10 @@ export {
 export {
   type AdminSession,
   CliFailure,
+  CliTimeout,
   runInstallCli,
   runTeardownScript,
+  stopLiveCliProcesses,
   signInAdmin,
 } from "./installers.js";
 /**

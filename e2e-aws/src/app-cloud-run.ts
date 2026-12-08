@@ -53,7 +53,13 @@ import { chromium, signInWithBrowser, watchPageProblems } from "./browser.js";
 import { createDelegationToken } from "./delegation-steps.js";
 import { AWS_TESTS_ENABLED, REGION, STACK_PREFIX, TEARDOWN } from "./env.js";
 import { runInstallCli, runTeardownScript } from "./installers.js";
-import { readConfig, runPaths, writeConfig, type RunPaths } from "./run-state.js";
+import {
+  legacyRunStateNotice,
+  readConfig,
+  runPaths,
+  writeConfig,
+  type RunPaths,
+} from "./run-state.js";
 
 /** What `prepare` writes for the suite, and `finish` reads back. */
 export type AppCloudRun =
@@ -71,8 +77,8 @@ export type AppCloudRun =
       readonly user: { readonly email: string; readonly password: string };
       /** Delegation tokens for the app's delegated routes, one per mode. */
       readonly delegationTokens: { readonly read: string; readonly readwrite: string };
-      /** The run-state directory, so `finish` tears down the same stack. */
-      readonly runStateDir: string;
+      /** The run-state base directory a caller passed, so `finish` tears down the same stack. */
+      readonly runStateDir?: string;
       readonly userPoolId: string;
     };
 
@@ -87,14 +93,13 @@ export interface PrepareAppCloudRunOptions {
    */
   readonly signedInControl: string;
   /**
-   * The run-state base directory, as for `runPaths`. Defaults to this
-   * package, which the journey and the custom-domain suite use too, so a
-   * stack one of them kept up serves this run.
+   * The run-state base directory, as for `runPaths`. Defaults to the
+   * prefix's folder outside every checkout, which the journey and the
+   * custom-domain suite use too, so a stack one of them kept up serves this
+   * run.
    */
   readonly runStateDir?: string;
 }
-
-const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Bring up the stack, install the app, and sign a fresh user in to it. */
 export async function prepareAppCloudRun(options: PrepareAppCloudRunOptions): Promise<AppCloudRun> {
@@ -110,8 +115,12 @@ export async function prepareAppCloudRun(options: PrepareAppCloudRunOptions): Pr
 
   const appDir = resolve(options.appDir);
   const appId = manifestId(appDir);
-  const runStateDir = resolve(options.runStateDir ?? PACKAGE_ROOT);
+  const runStateDir = options.runStateDir === undefined ? undefined : resolve(options.runStateDir);
   const paths = runPaths(STACK_PREFIX, runStateDir);
+  if (runStateDir === undefined) {
+    const notice = legacyRunStateNotice(STACK_PREFIX);
+    if (notice) console.log(notice);
+  }
 
   const { outputs, created } = await ensureBootstrapStack({
     stackPrefix: STACK_PREFIX,
@@ -172,7 +181,7 @@ export async function prepareAppCloudRun(options: PrepareAppCloudRunOptions): Pr
       storageState,
       user,
       delegationTokens,
-      runStateDir,
+      ...(runStateDir === undefined ? {} : { runStateDir }),
       userPoolId: config.userPoolId,
     };
     // The file holds a password and session cookies for the disposable test
@@ -219,7 +228,7 @@ export async function finishAppCloudRun(options: {
     console.log("[app-cloud-run] STARKEEP_AWS_TEARDOWN=none; leaving the stack up");
     return;
   }
-  runTeardownScript(
+  await runTeardownScript(
     TEARDOWN === "apps" ? "teardown-cloud-data-server.sh" : "teardown-bootstrap.sh",
     paths,
   );
