@@ -437,6 +437,22 @@ describe.each(stores)("uploader (%s store)", (_name, makeStore) => {
     expect(w.cloud.started).toEqual([after.key, late.key]);
   });
 
+  it("sends this node's blocked pin at the next exchange once its bytes are back (rule 2)", async () => {
+    const w = await setup(makeStore);
+    const late = await w.seed(2 * MB, { held: false });
+    // A running uploader: a drain then starts no blocked recheck of its own,
+    // so before the backstop only the exchange's pin check can find the bytes.
+    w.uploader.start();
+    await w.uploader.drain();
+    expect(w.store.get(late.key)?.state).toBe("blocked-not-held");
+
+    await w.local.put(late.key, new Uint8Array(8));
+    w.afterExchange(w.clock.now());
+    await w.uploader.drain();
+    w.uploader.stop();
+    expect(w.cloud.started).toEqual([late.key]);
+  });
+
   it("sends a file whose bytes came back behind a file lost for good", async () => {
     const w = await setup(makeStore);
     // The cloud's walk stops at `lost` on every exchange from now on, so the
