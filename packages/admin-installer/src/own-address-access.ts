@@ -72,12 +72,17 @@ function retrying(open: () => Promise<OwnAddressStore>): OwnAddressStore {
 /**
  * The store as install-infra, under a temp policy the caller attached a moment
  * before. Every call retries on a new session while IAM propagates the grant.
+ * Each hop of the chain gets one attempt: Manager and install-infra exist
+ * since bootstrap, so a denied assume is a real defect, and the store's retry
+ * already bounds the wait before it shows.
  */
 export function installInfraOwnAddressStore(
   storeArn: string,
   roleChainArns: readonly [managerRoleArn: string, installInfraRoleArn: string],
 ): OwnAddressStore {
-  return retrying(async () => keyValueStore(storeArn, await roleChain([...roleChainArns])));
+  return retrying(async () =>
+    keyValueStore(storeArn, await roleChain([...roleChainArns], { assumeAttempts: 1 })),
+  );
 }
 
 export async function withOwnAddressStore<T>(
