@@ -131,11 +131,17 @@ const exhausted = new WeakSet<object>();
 /**
  * The error's name and code for a log line, such as `InvalidAccessKeyId` or
  * `error/28000`, so a run's log shows which refusal each attempt met.
+ *
+ * pg's timeouts carry neither, so a socket or timeout error without them shows
+ * its message, such as `Query read timeout`. The driver writes those messages,
+ * and they hold no credential. Any other error's message stays out of the log.
  */
 function errorCode(err: unknown): string {
-  const e = err as { name?: string; code?: string };
+  const e = err as { name?: string; code?: string; message?: string };
   const parts = [e?.name, e?.code].filter((p): p is string => !!p && p !== "Error");
-  return parts.length > 0 ? parts.join("/") : "?";
+  if (parts.length > 0) return parts.join("/");
+  if (isTransientConnectionError(err) && e?.message) return e.message.slice(0, 80);
+  return "?";
 }
 
 function isExhausted(err: unknown): boolean {

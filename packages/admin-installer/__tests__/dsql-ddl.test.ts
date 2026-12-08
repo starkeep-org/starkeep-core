@@ -154,6 +154,22 @@ describe("the connection probe", () => {
     expect(state.queryTimeouts).toHaveLength(30);
   });
 
+  // A driver timeout carries no name or code, so the retry log names it by
+  // its message: the run's log then tells a stalled connect from a stalled probe.
+  it("names a timeout that carries no code in each retry line", async () => {
+    state.probeErrors = [new Error("Query read timeout")];
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await withoutWaits(() => countRetainedAppDataDsql(opts, "photos"));
+      const lines = log.mock.calls.map((args) => String(args[0]));
+      expect(lines).toContainEqual(
+        expect.stringContaining("attempt 1 transient-connection-error (Query read timeout)"),
+      );
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("still opens a new connection when a statement after the connect drops (APP-LIFE-319)", async () => {
     state.statementErrors = [Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" })];
     await withoutWaits(() => countRetainedAppDataDsql(opts, "photos"));
