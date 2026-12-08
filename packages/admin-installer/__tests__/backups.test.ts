@@ -246,6 +246,16 @@ describe("ensureBackups", () => {
     expect(backup.commandCalls(CreateBackupSelectionCommand)).toHaveLength(3);
   });
 
+  it("does not retry the selection on a refusal that propagation does not explain", async () => {
+    backup.on(CreateBackupPlanCommand).resolves({ BackupPlanId: "plan-1" });
+    backup
+      .on(CreateBackupSelectionCommand)
+      .rejects(Object.assign(new Error("Too many selections"), { name: "LimitExceededException" }));
+    havePlanAfterCreate();
+    await expect(ensureBackups(aws())).rejects.toThrow("Too many selections");
+    expect(backup.commandCalls(CreateBackupSelectionCommand)).toHaveLength(1);
+  });
+
   it("finishes a setup that stopped between the plan and the selection, and says it set backups up", async () => {
     havePlan({ on: false, offTag: false });
     backup.on(CreateBackupSelectionCommand).resolves({ SelectionId: "sel-1" });
@@ -569,6 +579,11 @@ describe("changing the schedule", () => {
       ResourceArn: PLAN_ARN,
       TagKeyList: ["starkeep:backups"],
     });
+    // The mark goes last, so a half-done "on" still reads as "off", never as not set up.
+    const order = backup.calls().map((c) => c.args[0].constructor.name);
+    expect(order.indexOf("CreateBackupSelectionCommand")).toBeLessThan(
+      order.indexOf("UntagResourceCommand"),
+    );
     expect(backup.commandCalls(UpdateBackupPlanCommand)).toEqual([]);
   });
 });
