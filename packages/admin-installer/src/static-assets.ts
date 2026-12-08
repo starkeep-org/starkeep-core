@@ -424,26 +424,29 @@ async function listKeys(send: S3Send, bucket: string, prefix: string): Promise<s
 /**
  * Delete keys in batches of S3's 1,000-key cap. `DeleteObjects` reports a
  * refused key in its result rather than throwing, so the result is checked.
+ * The check runs inside the retry: the error names S3's code, so a key refused
+ * while `s3:DeleteObject` propagates counts as AccessDenied, and the retry
+ * replays the batch (STA-312).
  */
 async function deleteKeys(send: S3Send, bucket: string, keys: string[]): Promise<void> {
   for (let i = 0; i < keys.length; i += 1000) {
     const batch = keys.slice(i, i + 1000);
-    const res = await send(`s3:DeleteObject ${bucket}`, (s3) =>
-      s3.send(
+    await send(`s3:DeleteObject ${bucket}`, async (s3) => {
+      const res = await s3.send(
         new DeleteObjectsCommand({
           Bucket: bucket,
           Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true },
         }),
-      ),
-    );
-    const failed = res.Errors ?? [];
-    if (failed.length > 0) {
-      const first = failed[0]!;
-      throw new Error(
-        `Could not delete ${failed.length} object(s) from ${bucket}, starting with ` +
-          `${first.Key}: ${first.Code} ${first.Message ?? ""}`.trim(),
       );
-    }
+      const failed = res.Errors ?? [];
+      if (failed.length > 0) {
+        const first = failed[0]!;
+        throw new Error(
+          `Could not delete ${failed.length} object(s) from ${bucket}, starting with ` +
+            `${first.Key}: ${first.Code} ${first.Message ?? ""}`.trim(),
+        );
+      }
+    });
   }
 }
 
