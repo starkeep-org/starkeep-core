@@ -1793,6 +1793,103 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > Part B: shared bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "88dacd6c",
+    "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > a browser registers an offline-copy key for probe and syncs both channels with it (STA-95)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "88dacd6c",
+    "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > a page the site does not have answers the platform's 404, not the site's own": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "88dacd6c",
+    "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > a reinstall shows the new version and drops the page it removed": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "88dacd6c",
+    "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > a visitor reads probe's public site signed out, served from S3": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "88dacd6c",
+    "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > bootstrap stack: create if missing, verify outputs": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "88dacd6c",
+    "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "88dacd6c",
+    "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "88dacd6c",
+    "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > installs Drive in the cloud (User-Data-Owner identity)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "88dacd6c",
+    "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > installs a site-only app: its site answers, and the app has no Lambda": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "88dacd6c",
+    "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "88dacd6c",
+    "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > removing the web app alone takes the site down, and an install brings it back": {
+    "status": "failing",
+    "tier": "aws",
+    "commit": "88dacd6c",
+    "date": "2026-12-07",
+    "message": "Error: cli-uninstall-app probe-site --app-dir /tmp/starkeep-probe-site-tjaRmg --web exited with c..."
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > scripts/update-bootstrap.sh finds nothing to change on the stack just verified": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "88dacd6c",
+    "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > serves discovery: a bare 401, then both metadata documents": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "88dacd6c",
+    "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > turning the sandbox back on reaches a visitor who holds the unsandboxed page": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "88dacd6c",
+    "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > turning the sandbox off reaches a visitor who holds the sandboxed page": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "88dacd6c",
+    "date": "2026-12-07"
+  },
   "e2e-aws/src/region.unit.test.ts › liveDeployments > reads the region from the user pool ID of the home config and STARKEEP_DIR's config": {
     "status": "passing",
     "tier": "unit",

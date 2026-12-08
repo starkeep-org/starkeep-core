@@ -387,7 +387,7 @@ Scenario: [CLOUD-SETUP-023] A cloud operator finds every value the wizard and th
   # Intent: confirmed
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "stack outputs > exposes every output the wizard and installer consume"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > bootstrap stack: create if missing, verify outputs"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. `e2e-aws/src/journey.test.ts` › "bootstrap stack: create if missing, verify outputs" (tier-3 AWS, cloud) passes but checks only the user pool ID.
   Given the cloud operator created the bootstrap stack
   When the cloud operator opens the stack's Outputs tab
@@ -608,7 +608,7 @@ Scenario: [CLOUD-SETUP-040] A cloud operator who deploys watches the cloud data 
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the deploy, end to end > shows the installer's own log lines while it runs"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs Drive in the cloud (User-Data-Owner identity)"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "the deploy, end to end runs both passes, restarts the daemon once, then offers Continue" and "the deploy, end to end shows the installer's own log lines while it runs" (unit, local) stub the installer. `e2e-aws/src/journey.test.ts` › "installs cloud-data-server via the real CLI" and "installs Drive in the cloud (User-Data-Owner identity)" (tier-3 AWS, cloud) passes but run the real installers from the command line, not from the wizard.
   # Note: Drive's own behavior once installed belongs to drive.md.
   Given the cloud operator signed in on the wizard with an account that has cloud operator rights, and the lookup succeeded
@@ -723,7 +723,7 @@ Scenario: [CLOUD-SETUP-048] A cloud operator who redeploys updates the existing 
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the deploy, end to end > runs both passes, restarts the daemon once, then offers Continue"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "the deploy, end to end runs both passes, restarts the daemon once, then offers Continue" (unit, local) drives Redeploy with a stubbed installer. `e2e-aws/src/journey.test.ts` › "installs cloud-data-server via the real CLI" (tier-3 AWS, cloud) passes and checks that the live function runs the freshly built bundle, but runs the installer from the command line.
   Given the cloud operator deployed the cloud from this computer and pulled newer Starkeep code
   When the cloud operator clicks "Redeploy" on the deploy step
@@ -1038,7 +1038,7 @@ Scenario: [CLOUD-SETUP-057] A cloud operator who runs a non-interactive install 
 Scenario: [CLOUD-SETUP-058] A cloud operator sees the cloud's address, file bucket, and database, and any custom-domain step left to do, when the install finishes
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. `e2e-aws/src/journey.test.ts` › "installs cloud-data-server via the real CLI" (tier-3 AWS, cloud) checks that the configuration gains the gateway address and the database endpoint, and that the cloud answers its health check. No test reads the printed summary or a custom-domain hint.
   Given the cloud operator finished steps 1 to 3 of the cloud setup wizard on this computer
   When the cloud operator, signed in with an account that has cloud operator rights, runs the install command and waits for it to finish
@@ -1112,7 +1112,7 @@ Scenario: [CLOUD-SETUP-063] A cloud operator sees an install finish through AWS'
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI"
   # Test: packages/admin-installer/__tests__/s3-retry.test.ts › "putAppKeepFile > retries the keep-file PutObject through the fresh-role InvalidAccessKeyId window"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. `e2e-aws/src/journey.test.ts` › "installs cloud-data-server via the real CLI" (tier-3 AWS, cloud) finishes an install against fresh grants, but does not force a delay. `packages/admin-installer/__tests__/s3-retry.test.ts` › "putAppKeepFile retries the keep-file PutObject through the fresh-role InvalidAccessKeyId window" (unit) covers the same wait for an app's role only.
   Given AWS refuses the install's fresh temporary permissions for up to a few minutes after the install grants them
   When the cloud operator installs the cloud data server
@@ -1439,7 +1439,7 @@ Scenario: [CLOUD-SETUP-068] A cloud operator previews the bootstrap change set w
 Scenario: [CLOUD-SETUP-069] A cloud operator whose stack already matches the checkout's template is told there is nothing to do
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > scripts/update-bootstrap.sh finds nothing to change on the stack just verified"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   Given the live bootstrap stack matches the template this checkout renders
   When the cloud operator runs "scripts/update-bootstrap.sh"
   Then the script prints "The stack already matches this template. Nothing to do."
@@ -1627,7 +1627,7 @@ Scenario: [CLOUD-SETUP-081] A cloud operator with a current bootstrap stack neve
   # Test: packages/iam-permission-tests/test/expected-calls.test.ts › "modeled calls are within policy ∩ boundary > install-cloud-data-server"
   # Test: packages/iam-permission-tests/test/expected-calls.test.ts › "modeled calls are within policy ∩ boundary > install-cloud-data-server-custom-domain"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: `packages/admin-installer/__tests__/temp-policy-symmetry.test.ts` › "temp/runtime policies are subsumed by their boundaries temp-install-ddl ⊆ install-ddl boundary", "temp-install-infra ⊆ install-infra boundary", "temp-uninstall-infra ⊆ install-infra boundary", "temp-install-cloud-data-server ⊆ foundational boundary", "temp-install-cloud-data-server with a custom domain", and "per-app runtime policy ⊆ per-app boundary" (unit); `packages/admin-installer/__tests__/policy-subsumption.test.ts` (unit, 8 tests on the action comparison).
   # Note: The boundaries' contents per app and per user are not scenarios here. CLOUD-SETUP-064 covers the message an outdated bootstrap's refusal produces.
   Given the bootstrap stack matches the checkout's template
@@ -2050,7 +2050,7 @@ Scenario: [CLOUD-SETUP-105] An app developer sees OAuth discovery on each host n
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/oauth-metadata.test.ts › "protected resource metadata > names the resource on the viewer's host and the issuer"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > serves discovery: a bare 401, then both metadata documents"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > serves OAuth discovery on the custom domain, naming that host"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. `e2e-aws/src/journey.test.ts` › "serves discovery: a bare 401, then both metadata documents" (tier-3 AWS, cloud) on the cloudfront.net address only. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "serves OAuth discovery on the custom domain, naming that host" (tier-3 AWS, cloud) covers the custom domain, but nobody has run the suite to confirm it passes.
   # Note: The rest of the delegation flow belongs to users-and-access.md.
   Given the app developer's app declares a delegated route, and the cloud answers on "photos.example.com"
