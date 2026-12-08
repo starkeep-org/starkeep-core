@@ -5,12 +5,12 @@
 - Ticket: STA-309
 - Size: normal
 - Order: 3
-- Step: 6 Reviewer B done (~/projects/starkeep/2026-12-08-sta-309-review-2.md; seven commits af5ee2fa..1b492c8f, two of which change logic: af5ee2fa, ca873884; tier 3 not run)
-- Next: 6 Reviewer C on Reviewer B's commits; then rebase onto main after #271 merges (real worst-case template headroom about 68 bytes after #271); tier 3 must run the new off/on step (review 2, V2); F62 to F68 still Provisional, F68's text corrected at review 2; the restore document awaits one run on a throwaway cluster, with U6's two checks
+- Step: 6 Reviewer C done (~/projects/starkeep/2026-12-08-sta-309-review-3.md; four commits 2871c4c5..7c99736c, one of which changes logic: 42e078ec adds the error code BUSY to runCloud's busy refusals; tier 3 not run)
+- Next: 7 rebase onto main after #271 merges (real worst-case template headroom about 68 bytes after #271), then tier 3 standard and extended, which must run the off/on step (review 2, V2; cleanup added at review 3); PR C must decide the update's handling of BUSY (review 3, C1); F62 to F68 still Provisional, F68's text completed at review 3; the restore document awaits one run on a throwaway cluster, with U6's two checks
 - Blocked by: —
 - PR: #273 (draft)
 - IDs: CLOUD-SETUP-240…259, CLI-060…069, F62…69
-- Updated: 2026-12-08 (review 2 done)
+- Updated: 2026-12-08 (review 3 done)
 
 ## Request
 
