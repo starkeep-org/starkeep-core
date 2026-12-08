@@ -88,3 +88,24 @@ function quoteKey(k: string): string {
 function escapeSingleQuoted(s: string): string {
   return s.replace(/'/g, "''");
 }
+
+/**
+ * A policy document as one line of JSON, which YAML reads as a flow mapping.
+ * It takes about two thirds of the block form's bytes, for policies added to
+ * a template that is near CloudFormation's inline cap. Each statement drops
+ * its `Sid`, which the policy builders and their tests keep. Only statements
+ * whose values are plain strings fit: a CloudFormation intrinsic would render
+ * as an object.
+ */
+export function renderPolicyDocumentJson(statements: IamStatement[]): string {
+  for (const s of statements) {
+    const values = [s.Resource, ...Object.values(s.Condition ?? {}).flatMap(Object.values)].flat();
+    if (values.some((v) => typeof v !== "string")) {
+      throw new Error(`Statement ${s.Sid} holds a CloudFormation intrinsic; render it as YAML.`);
+    }
+  }
+  return JSON.stringify({
+    Version: "2012-10-17",
+    Statement: statements.map(({ Sid: _sid, ...rest }) => rest),
+  });
+}

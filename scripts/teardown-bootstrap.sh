@@ -14,7 +14,14 @@
 # cluster can actually be removed (threaded through to
 # teardown-cloud-data-server.sh, which runs unattended here).
 #
-# Usage: ./teardown-bootstrap.sh [--yes|-y] [--force] [--dry-run] --prefix <stack-prefix> --region <region>
+# Usage: ./teardown-bootstrap.sh [--yes|-y] [--force] [--dry-run] [--delete-backups] --prefix <stack-prefix> --region <region>
+#
+# The database's backups: the teardown always removes the backup schedule (the
+# plan <prefix>-backups and its selection), the backup role and the admin's
+# backup policy. It keeps the backups themselves, in the vault <prefix>-backups,
+# until each one expires, and says how many it kept. --delete-backups deletes
+# them and the vault too. The script finds every backup resource by name, so a
+# rerun with --delete-backups after the stack is gone still finds a kept vault.
 #
 # --dry-run prints the resources the teardown would delete, including the lists
 # from teardown-cloud-data-server.sh and teardown-cloud-apps.sh, then exits
@@ -72,6 +79,7 @@ CONFIG_FILE="$STARKEEP_DIR/config.json"
 
 YES=false
 FORCE=false
+DELETE_BACKUPS=false
 FLAG_PREFIX=""
 FLAG_REGION=""
 
@@ -79,6 +87,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --yes|-y) YES=true; shift ;;
     --force) FORCE=true; shift ;;
+    --delete-backups) DELETE_BACKUPS=true; shift ;;
     --dry-run) DRY_RUN=true; shift ;;
     --prefix) FLAG_PREFIX="$2"; shift 2 ;;
     --region) FLAG_REGION="$2"; shift 2 ;;
@@ -331,6 +340,49 @@ for arn in $CERT_CANDIDATES; do
 done
 CERTS_EMPTY_MARK=$(empty_mark "$LOOKUP_START")
 
+# ── Find this deployment's backup schedule and backups ───────────────────────
+# By name, never from the stack or the config: the vault outlives both when an
+# earlier teardown kept the backups.
+BACKUP_PLAN_NAME="${STACK_PREFIX}-backups"
+BACKUP_VAULT="${STACK_PREFIX}-backups"
+LOOKUP_START=$(failures_recorded)
+BACKUP_PLAN_IDS=$(aws_call backup list-backup-plans \
+  --query "BackupPlansList[?BackupPlanName=='${BACKUP_PLAN_NAME}'].BackupPlanId" --output text) || true
+[[ "$BACKUP_PLAN_IDS" == "None" ]] && BACKUP_PLAN_IDS=""
+BACKUP_PLANS_EMPTY_MARK=$(empty_mark "$LOOKUP_START")
+
+BACKUP_VAULT_FOUND=false
+BACKUP_ROWS=""        # one "<recovery point ARN>\t<expiry>" per line
+BACKUP_COUNT=0
+BACKUP_LAST_EXPIRY=""
+rc=0
+aws_probe backup describe-backup-vault --backup-vault-name "$BACKUP_VAULT" >/dev/null || rc=$?
+case $rc in
+  0) BACKUP_VAULT_FOUND=true ;;
+  1) ;;
+  *) record_failure "could not read the backup vault $BACKUP_VAULT: ${AWS_ERROR//$'\n'/ }" ;;
+esac
+if [[ "$BACKUP_VAULT_FOUND" == "true" ]]; then
+  BACKUP_ROWS=$(aws_call backup list-recovery-points-by-backup-vault --backup-vault-name "$BACKUP_VAULT" \
+    --query 'RecoveryPoints[].[RecoveryPointArn,CalculatedLifecycle.DeleteAt]' --output text) || true
+  while IFS=$'\t' read -r arn expiry; do
+    [[ -z "${arn:-}" || "$arn" == "None" ]] && continue
+    BACKUP_COUNT=$((BACKUP_COUNT + 1))
+    if [[ -n "${expiry:-}" && "$expiry" != "None" && "$expiry" > "$BACKUP_LAST_EXPIRY" ]]; then
+      BACKUP_LAST_EXPIRY="$expiry"
+    fi
+  done <<< "$BACKUP_ROWS"
+fi
+BACKUP_VERDICT="kept"
+[[ "$DELETE_BACKUPS" == "true" ]] && BACKUP_VERDICT="deleted"
+
+# "Kept <n> backups of the database. The last expires on <date>."
+kept_backups_line() {
+  local line="Kept $BACKUP_COUNT backups of the database."
+  [[ -n "$BACKUP_LAST_EXPIRY" ]] && line+=" The last expires on ${BACKUP_LAST_EXPIRY:0:10}."
+  printf '%s' "$line"
+}
+
 # ── Confirmation ────────────────────────────────────────────────────────────
 
 # item <label> <name> [<aws read args...>]: prints one line of the bootstrap
@@ -384,9 +436,11 @@ for name in $APP_CREDS_NAMES $PLATFORM_NAMES; do item "SSM parameter" "$name"; d
 for arn in $CERT_ARNS; do item "Certificate" "$arn (us-east-1)"; done
 [[ -n "$CERT_ARNS" ]] || none "Certificates" "tagged starkeep:stackPrefix=${STACK_PREFIX} (us-east-1)" \
   "$CERTS_EMPTY_MARK"
-for role in app-admin manager install-ddl install-infra; do
+for role in app-admin manager install-ddl install-infra backup; do
   item "IAM role" "${STACK_PREFIX}-${role}-role" iam get-role --role-name "${STACK_PREFIX}-${role}-role"
 done
+item "IAM policy" "${STACK_PREFIX}-admin-backups" iam get-policy \
+  --policy-arn "arn:aws:iam::${ACCOUNT_ID}:policy/${STACK_PREFIX}-admin-backups"
 for boundary in app foundational install-ddl install-infra; do
   item "IAM policy" "${STACK_PREFIX}-${boundary}-permissions-boundary" iam get-policy \
     --policy-arn "arn:aws:iam::${ACCOUNT_ID}:policy/${STACK_PREFIX}-${boundary}-permissions-boundary"
@@ -396,6 +450,21 @@ for id in $USER_POOL_IDS; do item "Cognito User Pool" "$id"; done
 for id in $IDENTITY_POOL_IDS; do item "Cognito Identity Pool" "$id"; done
 [[ -n "$IDENTITY_POOL_IDS" ]] || none "Cognito Identity Pool" "${STACK_PREFIX}_admin" \
   "$IDENTITY_POOLS_EMPTY_MARK"
+for id in $BACKUP_PLAN_IDS; do item "Backup schedule" "$BACKUP_PLAN_NAME ($id)"; done
+[[ -n "$BACKUP_PLAN_IDS" ]] || none "Backup schedule" "$BACKUP_PLAN_NAME" "$BACKUP_PLANS_EMPTY_MARK"
+if [[ "$BACKUP_VAULT_FOUND" == "true" ]]; then
+  # Kept backups are nothing to delete; only --delete-backups counts the vault.
+  [[ "$DELETE_BACKUPS" == "true" ]] && BOOTSTRAP_PRESENT=$((BOOTSTRAP_PRESENT + 1))
+  echo ""
+  echo "  Backups of the database: $BACKUP_VAULT, $BACKUP_COUNT backups, $BACKUP_VERDICT"
+  while IFS=$'\t' read -r arn expiry; do
+    [[ -z "${arn:-}" || "$arn" == "None" ]] && continue
+    echo "    $arn (expires ${expiry:0:10})"
+  done <<< "$BACKUP_ROWS"
+  if [[ "$DELETE_BACKUPS" != "true" && "$BACKUP_COUNT" -gt 0 ]]; then
+    echo "  Add --delete-backups to delete them and the vault."
+  fi
+fi
 echo ""
 while IFS=$'\t' read -r kind pid file cprefix; do
   [[ -z "${pid:-}" ]] && continue
@@ -645,6 +714,49 @@ for arn in $CERT_ARNS; do
 done
 [[ -n "$CERT_ARNS" ]] || skip
 
+# ── Step 2d: Delete the backup schedule, and the backups on request ─────────
+# The selection goes before the plan: AWS refuses to delete a plan that still
+# has one. A vault deletes only once it holds no backup; a deleted backup goes
+# within seconds, so the wait is short.
+step "Deleting the backup schedule: $BACKUP_PLAN_NAME"
+for id in $BACKUP_PLAN_IDS; do
+  selections=$(aws_call backup list-backup-selections --backup-plan-id "$id" \
+    --query 'BackupSelectionsList[].SelectionId' --output text) || true
+  for sel in $selections; do
+    [[ "$sel" == "None" ]] && continue
+    try_delete "backup selection $sel" backup delete-backup-selection \
+      --backup-plan-id "$id" --selection-id "$sel"
+  done
+  try_delete "backup plan $id" backup delete-backup-plan --backup-plan-id "$id"
+done
+[[ -n "$BACKUP_PLAN_IDS" ]] || skip
+
+step "Backups of the database: $BACKUP_VAULT"
+if [[ "$BACKUP_VAULT_FOUND" != "true" ]]; then
+  skip
+elif [[ "$DELETE_BACKUPS" == "true" || "$BACKUP_COUNT" -eq 0 ]]; then
+  while IFS=$'\t' read -r arn expiry; do
+    [[ -z "${arn:-}" || "$arn" == "None" ]] && continue
+    try_delete "backup $arn" backup delete-recovery-point \
+      --backup-vault-name "$BACKUP_VAULT" --recovery-point-arn "$arn"
+  done <<< "$BACKUP_ROWS"
+  remaining=""
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    remaining=$(aws_call backup list-recovery-points-by-backup-vault --backup-vault-name "$BACKUP_VAULT" \
+      --query 'length(RecoveryPoints)' --output text) || true
+    [[ "$remaining" == "0" || -z "$remaining" ]] && break
+    sleep 2
+  done
+  if [[ "$remaining" == "0" ]]; then
+    try_delete "backup vault $BACKUP_VAULT" backup delete-backup-vault --backup-vault-name "$BACKUP_VAULT"
+  elif [[ -n "$remaining" ]]; then
+    record_failure "the backup vault $BACKUP_VAULT still holds $remaining backups; run this script with --delete-backups again"
+  fi
+else
+  echo "  $(kept_backups_line)"
+  echo "  Delete them sooner: scripts/teardown-bootstrap.sh --delete-backups --prefix $STACK_PREFIX --region $REGION"
+fi
+
 # ── Step 3: Delete IAM roles and policies manually ───────────────────────────
 # Done before CF deletion so CF never races against us or gets stuck on
 # dependency errors (e.g. can't delete a policy while a role holds it as a
@@ -653,6 +765,8 @@ delete_role "${STACK_PREFIX}-app-admin-role"
 delete_role "${STACK_PREFIX}-manager-role"
 delete_role "${STACK_PREFIX}-install-ddl-role"
 delete_role "${STACK_PREFIX}-install-infra-role"
+delete_role "${STACK_PREFIX}-backup-role"
+delete_managed_policy "${STACK_PREFIX}-admin-backups"
 delete_managed_policy "${STACK_PREFIX}-app-permissions-boundary"
 delete_managed_policy "${STACK_PREFIX}-foundational-permissions-boundary"
 delete_managed_policy "${STACK_PREFIX}-install-ddl-permissions-boundary"

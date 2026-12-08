@@ -18,3 +18,5 @@ export { appPermissionsBoundaryStatements } from "./permissions-boundary.js";
 export { foundationalPermissionsBoundaryStatements } from "./foundational-permissions-boundary.js";
 export { installDdlBoundaryStatements } from "./install-ddl-boundary.js";
 export { installInfraBoundaryStatements } from "./install-infra-boundary.js";
+export { adminBackupsPolicyStatements, REFUSED_BACKUP_ACTIONS } from "./admin-backups-policy.js";
+export { backupRolePolicyStatements } from "./backup-role-policy.js";

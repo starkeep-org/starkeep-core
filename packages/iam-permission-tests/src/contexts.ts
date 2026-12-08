@@ -27,6 +27,8 @@ import {
 } from "../../admin-installer/src/temp-policies";
 import { buildBrokerPowerPolicy } from "../../admin-installer/src/iam";
 import { adminAppPolicyStatements } from "../../aws-bootstrap/src/bootstrap/admin-app-policy";
+import { adminBackupsPolicyStatements } from "../../aws-bootstrap/src/bootstrap/admin-backups-policy";
+import { backupRolePolicyStatements } from "../../aws-bootstrap/src/bootstrap/backup-role-policy";
 import { foundationalPermissionsBoundaryStatements } from "../../aws-bootstrap/src/bootstrap/foundational-permissions-boundary";
 import { installDdlBoundaryStatements } from "../../aws-bootstrap/src/bootstrap/install-ddl-boundary";
 import { installInfraBoundaryStatements } from "../../aws-bootstrap/src/bootstrap/install-infra-boundary";
@@ -145,6 +147,81 @@ function installCloudDataServerContext(
       "aws:PrincipalTag/starkeep:appId": "cloud-data-server",
     },
   };
+}
+
+/**
+ * The AWS Backup calls the sign-in makes (STA-309, `backups.ts`). The
+ * simulator cannot evaluate `backup:TagResource` (several resource types), so
+ * `policies.test.ts` in aws-bootstrap pins the tagging statements instead.
+ */
+function backupCalls({ stackPrefix, accountId, region }: ContextInput): ExpectedCall[] {
+  const arn = `arn:aws:backup:${region}:${accountId}`;
+  const vault = `${arn}:backup-vault:${stackPrefix}-backups`;
+  const plan = `${arn}:backup-plan:11111111-2222-3333-4444-555555555555`;
+  const ownPlan = { "aws:ResourceTag/StackPrefix": stackPrefix };
+  return [
+    ...[
+      "backup:CreateBackupVault",
+      "backup:StartBackupJob",
+      "backup:ListRecoveryPointsByBackupVault",
+    ].map((action) => ({
+      action,
+      resource: vault,
+      why: "ensureBackups creates the vault; a backup on demand and the list use it.",
+    })),
+    {
+      action: "backup-storage:MountCapsule",
+      resource: "*",
+      why: "CreateBackupVault mounts the vault's storage.",
+    },
+    ...["kms:CreateGrant", "kms:GenerateDataKey", "kms:Decrypt", "kms:DescribeKey"].map(
+      (action) => ({
+        action,
+        resource: "*",
+        contextVariables: { "kms:ViaService": `backup.${region}.amazonaws.com` },
+        why: "CreateBackupVault sets up the vault's key through AWS Backup (probe 14).",
+      }),
+    ),
+    {
+      action: "backup:CreateBackupPlan",
+      resource: "*",
+      contextVariables: { "aws:RequestTag/StackPrefix": stackPrefix },
+      why: "ensureBackups creates the plan with the default schedule, tagged with the prefix.",
+    },
+    ...[
+      "backup:GetBackupPlan",
+      "backup:UpdateBackupPlan",
+      "backup:ListBackupSelections",
+      "backup:CreateBackupSelection",
+      "backup:DeleteBackupSelection",
+    ].map((action) => ({
+      action,
+      resource: plan,
+      contextVariables: ownPlan,
+      why: "`cloud backup set`, `off` and `on` change the deployment's own plan.",
+    })),
+    {
+      action: "iam:PassRole",
+      resource: `arn:aws:iam::${accountId}:role/${stackPrefix}-backup-role`,
+      contextVariables: { "iam:PassedToService": "backup.amazonaws.com" },
+      why: "A backup on demand and the plan's selection pass the backup role.",
+    },
+    ...["backup:DescribeRecoveryPoint", "backup:ListTags"].map((action) => ({
+      action,
+      resource: `${arn}:recovery-point:abcd`,
+      why: "The list reads each backup's expiry and kind.",
+    })),
+    ...[
+      "backup:ListBackupPlans",
+      "backup:ListBackupJobs",
+      "backup:DescribeBackupJob",
+      "backup:DescribeRegionSettings",
+    ].map((action) => ({
+      action,
+      resource: "*",
+      why: "The status finds the plan, the running and the last job, and the region's opt-in.",
+    })),
+  ];
 }
 
 function assumedRoleArn(accountId: string, roleName: string, session = "test"): string {
@@ -323,7 +400,17 @@ const CONTEXTS: Record<string, ContextBuilder> = {
       return {
         principalArn: assumedRoleArn(accountId, roleName, "install"),
         principalRoleName: roleName,
-        identityPolicies: [adminAppPolicy(stackPrefix, accountId, region)],
+        identityPolicies: [
+          adminAppPolicy(stackPrefix, accountId, region),
+          // The managed policy the bootstrap attaches for backups (STA-309).
+          {
+            name: `${stackPrefix}-admin-backups`,
+            policy: {
+              Version: "2012-10-17",
+              Statement: resolveCfnValues(adminBackupsPolicyStatements(stackPrefix)),
+            },
+          },
+        ],
         // Admin-app is bootstrap-created (same as Manager) with no boundary.
         permissionBoundaryPolicies: [],
         contextVariables: {
@@ -443,6 +530,63 @@ const CONTEXTS: Record<string, ContextBuilder> = {
           why:
             "installCloudDataServer's roleChain([managerRoleArn]) hops admin-app → Manager " +
             "before any provisioning runs. Without this the install never reaches Pulumi.",
+        },
+        ...backupCalls({ stackPrefix, accountId, region }),
+      ];
+    },
+  },
+
+  "backup-role": {
+    description:
+      "The role AWS Backup assumes to back up the deployment's DSQL cluster (STA-309). " +
+      "Bootstrap-created, with no boundary; only AWS Backup may assume it.",
+    build({ stackPrefix, accountId }) {
+      const roleName = `${stackPrefix}-backup-role`;
+      return {
+        principalArn: assumedRoleArn(accountId, roleName, "AWSBackup"),
+        principalRoleName: roleName,
+        identityPolicies: [
+          {
+            name: "StarkeepBackupRolePolicy",
+            policy: {
+              Version: "2012-10-17",
+              Statement: resolveCfnValues(backupRolePolicyStatements(stackPrefix)),
+            },
+          },
+        ],
+        permissionBoundaryPolicies: [],
+        contextVariables: {},
+      };
+    },
+    expectedCalls({ stackPrefix, accountId, region }): ExpectedCall[] {
+      const cluster = `arn:aws:dsql:${region}:${accountId}:cluster/abc`;
+      return [
+        {
+          action: "dsql:StartBackupJob",
+          resource: cluster,
+          contextVariables: { "aws:ResourceTag/starkeep:stackPrefix": stackPrefix },
+          why: "A scheduled or on-demand job backs up the deployment's own cluster.",
+        },
+        ...["dsql:GetBackupJob", "dsql:GetCluster", "dsql:ListTagsForResource"].map((action) => ({
+          action,
+          resource: cluster,
+          why: "AWS Backup reads the cluster and follows the DSQL backup job.",
+        })),
+        {
+          action: "kms:Decrypt",
+          resource: "*",
+          contextVariables: { "kms:ViaService": `dsql.${region}.amazonaws.com` },
+          why: "The backup reads the cluster's data through DSQL's key.",
+        },
+        {
+          action: "backup:DescribeBackupVault",
+          resource: `arn:aws:backup:${region}:${accountId}:backup-vault:${stackPrefix}-backups`,
+          why: "AWS Backup checks the target vault.",
+        },
+        {
+          action: "tag:GetResources",
+          resource: "*",
+          why: "The plan's selection finds the cluster by its starkeep:stackPrefix tag.",
         },
       ];
     },
