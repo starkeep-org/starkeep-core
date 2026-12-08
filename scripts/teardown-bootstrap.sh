@@ -718,7 +718,9 @@ elif [[ "$DELETE_BACKUPS" == "true" || "$BACKUP_COUNT" -eq 0 ]]; then
   if [[ "$remaining" == "0" ]]; then
     try_delete "backup vault $BACKUP_VAULT" backup delete-backup-vault --backup-vault-name "$BACKUP_VAULT"
   elif [[ -n "$remaining" ]]; then
-    record_failure "the backup vault $BACKUP_VAULT still holds $remaining backups; run this script with --delete-backups again"
+    noun="backups"
+    [[ "$remaining" == "1" ]] && noun="backup"
+    record_failure "the backup vault $BACKUP_VAULT still holds $remaining $noun; run this script with --delete-backups again"
   fi
 else
   echo "  $(kept_backups_line)"

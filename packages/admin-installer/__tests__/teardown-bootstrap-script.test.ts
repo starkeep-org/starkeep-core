@@ -669,7 +669,7 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
         account: after,
       } = runTeardown("sktest", account, ["--force", "--delete-backups"]);
       expect(status, output).toBe(1);
-      expect(output).toContain("sktest-backups still holds 1 backups");
+      expect(output).toContain("sktest-backups still holds 1 backup;");
       expect(vaultOf(after, "sktest")?.recoveryPoints).toHaveLength(1);
     });
   });
