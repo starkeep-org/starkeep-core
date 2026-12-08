@@ -1840,17 +1840,24 @@ Scenario Outline: [CLOUD-SETUP-209] A cloud operator cannot change the cost repo
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-SETUP-210] A cloud operator whose computer's code differs from the cloud's is told in the cost report dialog that the update also deploys that code
+Scenario Outline: [CLOUD-SETUP-210] A cloud operator whose computer's code may differ from the cloud's is told in the cost report dialog that the update also deploys that code
   # Intent: unclear F34
   # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > says whether the update also changes the code the cloud runs (F34, CLOUD-SETUP-210)"
+  # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > says the code may differ when the cloud's code cannot be read, and still answers the check"
+  # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > says the code may differ when the comparison does not answer within 20 seconds"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says the update also deploys this computer's code when that code differs from the cloud's (F34, CLOUD-SETUP-210)"
-  # Result: passing since 2026-12-07 (unit, 67471f5a)
+  # Result: not run yet
   # Coverage: partial. The comparison of this computer's code with the cloud's is stood in for.
-  # Note: F34's recommended answer. The other answer shows the dialog without the sentence, as before. "starkeep cloud cost report on" prints its own note in the same case, as "starkeep cloud domain" does (CLOUD-SETUP-185). The dialog leaves the sentence out when this computer runs the cloud's code, and shows it when the cloud's code cannot be read within 20 seconds.
+  # Note: F34's recommended answer. The other answer shows the dialog without the sentence, as before. "starkeep cloud cost report on" prints its own note in the same case, as "starkeep cloud domain" does (CLOUD-SETUP-185). The dialog leaves the sentence out when this computer runs the cloud's code. A failed read of the cloud's code counts as a comparison that does not answer.
   Given the cloud's cost report is off
-  And the Starkeep code on this computer differs from the code the cloud data server runs
+  And the Starkeep code on this computer <compares with the cloud's>
   When the cloud operator turns the "Cost report" switch on in the dashboard's Costs section
   Then the dialog says "The cloud update takes 10 to 20 minutes." and "The update also deploys this computer's code."
+
+  Examples:
+    | compares with the cloud's                             |
+    | differs from the cloud's                              |
+    | cannot be compared with the cloud's within 20 seconds |
 ```
 
 ## Permission limits

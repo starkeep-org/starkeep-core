@@ -311,3 +311,11 @@
 - Choice: accept the reattach gap, because the gap needs a narrow sequence: admin-web restarts at the end of the switch's run, and a second update starts within seconds. Only then may the switch's reattach follow the other caller's update. Decided by the coordinator.
 - Cost to reverse: low; one route change and a test.
 - Tags: review, concurrency, admin-web
+
+### STA-148 · step 4 · 2026-12-07 19:19
+
+- Question: Does CLOUD-SETUP-210 state the dialog's sentence for a cloud whose code cannot be compared within 20 seconds, while F34 stays open (review 4, problem 6; coordinator's ruling)?
+- Alternatives: turn CLOUD-SETUP-210 into an outline now, with the rows "differs from the cloud's" and "cannot be compared with the cloud's within 20 seconds", and cite both route tests of the late and failed read; wait for F34's answer.
+- Choice: the outline now, because a Merge-safe scenario follows the recommended answer, and the late-read row is part of that answer. The scenario keeps `# Intent: unclear F34`, and F34 stays open (Merge-safe, proceeding on option 1). The quote in `owner-questions.md` follows the outline. Decided by the coordinator.
+- Cost to reverse: low; one scenario's rows and test lines.
+- Tags: review, scenarios
