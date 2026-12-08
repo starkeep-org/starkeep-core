@@ -21,6 +21,7 @@ import {
   backupAwsForAdmin,
   changeBackupSettings,
   listKeptBackups,
+  readBackupSetup,
   readBackupState,
   setScheduledBackups,
   type BackupAws,
@@ -199,10 +200,10 @@ export const cloudBackupListCommand: Command = {
   async run(io, args) {
     noSubcommand("cloud backup list", args);
     const aws = await backupAws(io);
-    const state = await readBackupState(aws);
+    const setup = await readBackupSetup(aws);
     const document = join(repoRoot(), RESTORE_DOCUMENT);
-    if (state.setup.state === "not-set-up") {
-      finish(io, [setupLine(state.setup)], { ...setupData(state.setup), backups: [] });
+    if (setup.state === "not-set-up") {
+      finish(io, [setupLine(setup)], { ...setupData(setup), backups: [] });
       return;
     }
     const kept = await listKeptBackups(aws, { kinds: true });
