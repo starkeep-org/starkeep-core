@@ -475,6 +475,32 @@ describe.each(stores)("uploader (%s store)", (_name, makeStore) => {
     expect(w.uploader.stats().blocked.count).toBe(0);
   });
 
+  it("keeps a blocked file whose row moved up when the cloud's walk passes the old version", async () => {
+    const w = await setup(makeStore);
+    const edited = await w.seed(2 * MB, { held: false, at: 1 });
+    const sent = await w.seed(2 * MB, { at: 2 });
+    await w.seed(2 * MB, { held: false, at: 3 });
+    await w.uploader.drain();
+    expect(w.cloud.started).toEqual([sent.key]);
+
+    // This node edits the item while its bytes are still missing, so the row
+    // moves above the lost file, and the cloud's walk passes the old version.
+    const record = (await w.db.get(edited.id))!;
+    const moved = { wallTime: 4, counter: 0, nodeId: AUTHOR };
+    await w.db.put({ ...record, updatedAt: moved });
+    await w.uploader.drain();
+    w.setCloudBytes({ [AUTHOR]: sent.hlc });
+    w.uploader.nudge();
+    await w.uploader.drain();
+    expect(w.store.get(edited.key)?.state).toBe("blocked-not-held");
+
+    await w.local.put(edited.key, new Uint8Array(8));
+    w.afterExchange(w.clock.now());
+    w.uploader.nudge();
+    await w.uploader.drain();
+    expect(w.cloud.started).toEqual([sent.key, edited.key]);
+  });
+
   it("reports its activity on each request, and batches an earlier run left open", async () => {
     const store = makeStore();
     store.openBatch({ id: "earlier", startedAt: 5_000, items: 3 });

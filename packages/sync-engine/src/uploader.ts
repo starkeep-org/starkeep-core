@@ -728,11 +728,16 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
     for (const row of missing) {
       if (row.recordId !== null && excluded.has(row.recordId)) continue;
       const key = row.manifest!.objectStorageKey;
-      // A queued entry finds out at send time, and a sent one is the pin
-      // check's to send again.
-      if (store.get(key) || store.sent(key)) continue;
+      // A sent file is the pin check's to send again.
+      if (store.sent(key)) continue;
+      // A queued entry takes the newer row version, because the recheck
+      // forgets a blocked entry once the cloud's walk passes its version. A
+      // ready entry stays ready and finds out at send time.
+      const current = store.get(key);
       store.enqueue(queuedFileOf(row));
-      store.setState(key, "blocked-not-held");
+      if (!current || current.state === "blocked-not-held") {
+        store.setState(key, "blocked-not-held");
+      }
       added += 1;
     }
 
