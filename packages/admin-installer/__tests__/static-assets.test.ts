@@ -25,6 +25,11 @@ let refuseDeletes = false;
 let denySites = false;
 /** S3 refuses every call signed with one of these access keys, as for a stale session. */
 const refusedKeys = new Set<string>();
+/**
+ * S3 reports each key of a batch delete as refused under these access keys, as
+ * for a session that may list before its `s3:DeleteObject` grant propagates.
+ */
+const deleteRefusedKeys = new Set<string>();
 
 function s3Error(name: string): Error {
   const err = new Error(name);
@@ -119,7 +124,7 @@ vi.mock("@aws-sdk/client-s3", () => {
         }
         if (cmd instanceof DeleteObjectsCommand) {
           const keys = (input.Delete.Objects as { Key: string }[]).map((o) => o.Key);
-          if (refuseDeletes) {
+          if (refuseDeletes || deleteRefusedKeys.has(this.config?.credentials?.accessKeyId ?? "")) {
             return { Errors: keys.map((Key) => ({ Key, Code: "AccessDenied", Message: "no" })) };
           }
           for (const key of keys) objects.delete(key);
@@ -197,6 +202,7 @@ beforeEach(() => {
   refuseDeletes = false;
   denySites = false;
   refusedKeys.clear();
+  deleteRefusedKeys.clear();
   vi.stubGlobal("setTimeout", (fn: () => void) => {
     fn();
     return 0 as unknown as NodeJS.Timeout;
@@ -828,6 +834,21 @@ describe("deleting the app's served files while IAM propagates the temp policy (
     await deletePublicSiteFiles("dice", BUCKET, "us-east-1", open);
 
     expect([...objects.keys()]).toEqual(["apps/dice/_static/a.js"]);
+    expect(opened).toEqual(["AK1", "AK2"]);
+  });
+
+  // S3 answers a refused batch delete with 200 and lists each key as refused,
+  // and each action's grant propagates on its own, so the listing can pass
+  // while the deletes are still refused.
+  it("removes the build files and the site on a new session when S3 refuses the first session's deletes", async () => {
+    objects.set("apps/dice/_static/a.js", { body: "a" });
+    objects.set("sites/dice/index.html", { body: "a" });
+    deleteRefusedKeys.add("AK1");
+    const { opened, open } = sessions();
+
+    await expect(deleteStaticAssets("dice", BUCKET, "us-east-1", open)).resolves.toBeUndefined();
+
+    expect([...objects.keys()]).toEqual([]);
     expect(opened).toEqual(["AK1", "AK2"]);
   });
 
