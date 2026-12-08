@@ -71,6 +71,7 @@ Rules for Starkeep's actors:
 | `example-app-e2e-cloud` | `pnpm --dir example-app test:e2e:cloud`, the same suite against a deployed cloud |
 | `aws`                   | `pnpm test:aws`, the tier-3 journey on a real AWS account                        |
 | `aws-custom-domain`     | `pnpm test:aws:custom-domain`, the live custom-domain suite                      |
+| `browser`               | `pnpm turbo run test:browser`, the suites that run in real browsers              |
 
 ## Review kinds
 
@@ -94,9 +95,11 @@ STA issues in the project's issue tracker, with IDs such as `STA-143`.
 ## Tooling
 
 - Check: `pnpm check:scenarios` runs `scripts/check-scenarios.mjs`, a copy of the `write-scenarios` checker, with `--questions --feature-questions pipeline`, so a branch may cite an open question that still lives in `pipeline/<feature>/owner-questions.md`. `pnpm check:scenarios:strict` drops `--feature-questions`; CI runs it on main, and the merge gate runs it before a PR is marked ready. The copy's second line names the amkoller/skills commit that the copy came from. A change to the standard replaces the copy.
-- Marks: `pnpm scenario-marks <tier>` runs the tier with JSON reports and rewrites the result lines. `pnpm scenario-marks <tier> --reports <file>...` reads saved reports instead. The tool keeps every cited test's latest state in `test-states.json` and logs each run in `run-log.md`. A failing mark names the failing tests by their position among the scenario's `# Test:` lines.
+- Marks: `pnpm scenario-marks <tier>` runs the tier with JSON reports and rewrites the result lines. `--filter <package>` runs one package's tests, `--workers <n>` limits Vitest's workers (default `VITEST_MAX_WORKERS`), and arguments after `--` go to the test runner, such as `-t "<pattern>"` or test files. The tool keeps every cited test's latest state in `test-states.json` and logs each run in `run-log.md`, with the command that ran; a cloud tier's row starts with the stack prefix, the region and the teardown mode. A failing mark names the failing tests by their position among the scenario's `# Test:` lines.
+- `pnpm scenario-marks <tier> --reports <file>... --command "<command>"` reads saved reports instead, and logs the command that wrote them. The tool's own reports need no `--command`, because the tool records the commit and the command when its run starts. The tool refuses a `HEAD` newer than the reports unless `--commit <sha>` names the commit that ran.
 - The marks tool lists every `# Test:` line whose file ran but whose test reported no result. Such a line names a renamed or removed test; correct it in the same change.
-- After an inconclusive run, discard the tool's changes and log the run with `pnpm scenario-marks <tier> --inconclusive "<reason>"`.
+- After an inconclusive run, discard the tool's changes and log the run with `pnpm scenario-marks <tier> --inconclusive "<reason>"`. The row names the commit and the command of the tool's last run of the tier; after a run by hand, add `--command` and `--commit`.
+- Merges: `.gitattributes` merges `run-log.md` by union and sends `test-states.json` and the area files through the marks tool's merge driver. The driver resolves conflicts in test states and `# Result:` lines, and leaves every other conflict to a person. `pnpm scenario-marks install-merge-driver` registers the driver once per clone.
 
 ## Development rule
 

@@ -20,7 +20,7 @@
 
 - Question: How does the `browser` tier write reports for a `test:browser` script that chains Vitest and Playwright with `&&`?
 - Alternatives: run each part of each package's script through `pnpm --filter <package> exec` with its own JSON reporter; `pnpm turbo run test:browser -- <reporter arguments>`; a reporter path read from an environment variable in every browser config.
-- Choice: run each part, after a build of the selected packages, and log the equivalent `pnpm turbo run test:browser --continue` command. Turbo appends arguments to the last part only, so Vitest would get no reporter and Playwright would get Vitest's flags. Config changes would repeat in every package and touch #254's files.
+- Choice: run each part, after a build of the selected packages, and log the build and the parts as they ran, joined by `; `. Turbo appends arguments to the last part only, so Vitest would get no reporter and Playwright would get Vitest's flags. Config changes would repeat in every package and touch #254's files.
 - Cost to reverse: low, one tier definition.
 - Tags: tooling, browser
 

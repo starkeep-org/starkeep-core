@@ -11,7 +11,7 @@ This profile holds Starkeep's values for the `development-process` skill and the
 - `<duplicate search>`: no; file a ticket directly
 - `<prose style>`: complete sentences, active voice, no teaser phrases, few pronouns and relative clauses
 - `<operator channel>`: flag the step to the owner in chat; the owner picks the channel
-- `<worktree setup>`: `pnpm install --frozen-lockfile`; copy `.env.local` from the main worktree, because git ignores the file and it holds `STARKEEP_AWS_E2E_REGION`; install the Playwright browsers that CI installs, with `pnpm --filter @starkeep/storage-sqlite exec playwright install chromium firefox webkit` and `pnpm --filter @starkeep/e2e exec playwright install chromium`.
+- `<worktree setup>`: `pnpm install --frozen-lockfile`; copy `.env.local` from the main worktree, because git ignores the file and it holds `STARKEEP_AWS_E2E_REGION`; install the Playwright browsers that CI installs, with `pnpm --filter @starkeep/storage-sqlite exec playwright install chromium firefox webkit` and `pnpm --filter @starkeep/e2e exec playwright install chromium`; and register the scenario-marks merge driver with `pnpm scenario-marks install-merge-driver`, once per clone.
 
 ## Design rules
 

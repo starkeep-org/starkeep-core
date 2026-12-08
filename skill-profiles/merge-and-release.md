@@ -11,6 +11,11 @@ This profile holds Starkeep's values for the `merge-and-release` skill.
 - `<upgrade policy>`: none yet. Other people run Starkeep, so a change that breaks existing deployments names its upgrade path in the plan, and the owner approves it.
 - `<release process>`: add a changeset with the change, merge the version PR, and the owner runs `pnpm release:publish`. An agent never releases (section "Permission levels" of the development-process profile).
 
+## Rebases
+
+- `scenarios/run-log.md` merges by union, and the marks tool's merge driver merges `scenarios/test-states.json` and the `# Result:` lines of the area files. Register the driver once per clone with `pnpm scenario-marks install-merge-driver`; git falls back to a text merge without it. A rebase then stops only on conflicts outside marks.
+- When both sides changed one test's state or one scenario's mark, the driver keeps the earlier date for the same state, the later date for different states, and the failing state on a same-day tie. After the rebase, rerun the tiers on the rebased commit; the new run corrects any mark the merge picked.
+
 ## Changesets and dependencies
 
 - Only published packages take changesets. A change to a private package, such as `@starkeep/admin-installer`, gets no changeset; describe it in the changeset text of a published package the same change touches, or in the PR.

@@ -60,7 +60,7 @@ pnpm scenario-marks install-merge-driver
 
 ### Browser tier (problem 5)
 
-- Chosen: the `browser` tier reads every workspace package's `test:browser` script, splits it at `&&`, and runs each `vitest` or `playwright test` part with `pnpm --filter <package> exec`, adding a JSON reporter with its own report file. A build of the selected packages (`pnpm turbo run build --filter=<package>`) runs first, as turbo's `test:browser` task would. The log names the equivalent `pnpm turbo run test:browser --continue` with its filters. A part that is neither runner stops the tier with an error.
+- Chosen: the `browser` tier reads every workspace package's `test:browser` script, splits it at `&&`, and runs each `vitest` or `playwright test` part with `pnpm --filter <package> exec`, adding a JSON reporter with its own report file. A build of the selected packages (`pnpm turbo run build --filter=<package>`) runs first, as turbo's `test:browser` task would. The log names the build and each part as it ran, joined by `; `, without the reporter arguments, because no single turbo command runs the parts the same way. A part that is neither runner stops the tier with an error.
 - Alternative A: `pnpm turbo run test:browser -- <reporter arguments>`. Rejected, because turbo appends the arguments to the script's last part only, so app-client's `vitest ... && playwright ...` would hand Vitest's reporter flags to Playwright and leave Vitest without a report.
 - Alternative B: have each browser config read a reporter path from an environment variable. Rejected, because every package with browser suites would need the same config code, and app-client's configs live on the open #254 branch.
 
@@ -93,7 +93,7 @@ Tests live in `packages/cli/__tests__/scenario-marks.test.ts` and run the script
 - `--inconclusive` after a tool run logs the run's start commit and command, counts its reports, and deletes the record (R3).
 - `--reports` refuses a `HEAD` newer than the reports without `--commit` (R3).
 - A zero-result file raises no warning (R4).
-- The `browser` tier runs a Vitest part and a Playwright part and marks from both (R5).
+- The `browser` tier builds, runs a Vitest part and a Playwright part, logs them, and marks from both (R5); a part that is neither runner stops the tier.
 - The merge driver: JSON merges per test by the rule; an area-file conflict in `# Result:` lines resolves; any other conflict stays with exit 1 (R6).
 - A failing mark becomes `not run yet` when its failing test passes and another test never ran (R7).
 - A real rebase of #271, #254 and #273 onto this branch in a scratch clone, with the driver registered, stops on no file under `scenarios/` except for conflicts outside marks (R6).
