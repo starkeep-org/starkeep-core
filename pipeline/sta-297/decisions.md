@@ -63,3 +63,11 @@
 - Choice: the stand-in `pg` client answers from `FakeDsql`, so a record registration runs through the real client factory and the real `makeStorage`, with no new production seam. The test fails when `makeStorage` copies the credentials. Reviewer A decided (commit 9e0171a2).
 - Cost to reverse: low, one test in `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts`.
 - Tags: test, review
+
+### STA-305 · step 6 · 2026-12-08
+
+- Question: Does the branch need a second review after Reviewer A's commits?
+- Alternatives: no second review; Reviewer B on d6c24d21..612522ec.
+- Choice: no second review, because Reviewer A's commits 9e0171a2, 6f8207bf, e680e5c1 and 612522ec add tests, a decision entry, state and marks only, with no logic change, and Reviewer A found no defect in the fix logic. The coordinator decided.
+- Cost to reverse: low, one review of four small commits.
+- Tags: review, process
