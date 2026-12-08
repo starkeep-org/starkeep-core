@@ -2687,14 +2687,30 @@ Scenario: [CLOUD-SETUP-125] A cloud operator must give teardown-bootstrap.sh --p
 Scenario: [CLOUD-SETUP-126] A cloud operator sees every layer's resources in a bootstrap teardown dry run, and nothing is deleted
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > lists every layer's resources on --dry-run and deletes nothing"
-  # Result: passing since 2026-12-03 (unit, f754629c)
-  # Coverage: partial. `packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts` › "teardown-bootstrap.sh lists every layer's resources on --dry-run and deletes nothing" (unit, against a stubbed AWS CLI) checks the pools, the certificates, the stored parameters, the lower layers' resources, and that nothing is deleted. No test checks the line about the local configuration.
+  # Result: not run yet
+  # Coverage: partial. `packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts` › "teardown-bootstrap.sh lists every layer's resources on --dry-run and deletes nothing" (unit, against a stubbed AWS CLI) checks the pools, the certificates, the stored parameters, the present marks, the lower layers' resources, and that nothing is deleted. No test checks the line about the local configuration.
   # Note: The tier-3 suites print this list before every run's teardown (`e2e-aws/src/journey.ts`), but they assert nothing about it.
   Given the deployment holds cloud apps, the cloud data server, and the bootstrap layer
   When the cloud operator runs "scripts/teardown-bootstrap.sh --dry-run"
-  Then the script lists the bootstrap stack, the state bucket, the stored passphrase, the certificates, the roles, the policies, and the Cognito pools
+  Then the script lists the bootstrap stack, the state bucket, the stored passphrase, the certificates, the roles, the policies, and the Cognito pools, and marks each one present
   And the script lists the cloud data server's and the cloud apps' resources
   And the script says whether the local configuration would be cleared
+  And nothing is deleted
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-190] A cloud operator previewing the teardown of a partly or wholly removed deployment sees which bootstrap resources are left
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > marks every bootstrap resource absent on --dry-run and says the layer holds nothing to delete"
+  # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > marks each bootstrap resource present or absent on --dry-run of a partial teardown"
+  # Result: not run yet
+  # Coverage: partial. Both tests run against a stubbed AWS CLI (unit). No test runs the dry run against AWS.
+  # Note: The closing line covers the bootstrap layer only, because the cloud data server's and the cloud apps' dry runs list their resources without marks.
+  Given an earlier teardown removed part or all of the deployment's bootstrap layer
+  When the cloud operator runs "scripts/teardown-bootstrap.sh --dry-run"
+  Then the script marks each bootstrap resource that is left present and each one that is gone absent
+  And the script ends with "Nothing to delete in the bootstrap layer." only when every bootstrap resource is absent
   And nothing is deleted
 ```
 
