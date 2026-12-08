@@ -12,12 +12,19 @@ const aws = vi.hoisted(() => ({
   sessions: 0,
   /** Sessions whose every store call meets AccessDenied. */
   denied: new Set<string>(),
+  /** How many install-infra role chains still drop their connection. */
+  dropped: 0,
 }));
 
 vi.mock("../src/session", () => ({
   roleChain: vi.fn(async (arns: string[]) => {
     const role = arns.at(-1)!;
     if (!role.endsWith("install-infra-role")) return { accessKeyId: "manager" };
+    if (aws.dropped > 0) {
+      aws.dropped -= 1;
+      aws.calls.push("assume infra dropped");
+      throw Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+    }
     aws.sessions += 1;
     aws.calls.push(`assume infra ${aws.sessions}`);
     return { accessKeyId: `infra-${aws.sessions}` };
@@ -74,6 +81,7 @@ beforeEach(() => {
   aws.calls.length = 0;
   aws.sessions = 0;
   aws.denied.clear();
+  aws.dropped = 0;
   vi.useFakeTimers();
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
@@ -96,6 +104,21 @@ describe("withOwnAddressStore", () => {
       "update app:probe as infra-1",
       "assume infra 2",
       "update app:probe as infra-2",
+      "delete temp-own-address-platform",
+    ]);
+  });
+
+  it("assumes a new install-infra session after the assume itself dropped its connection", async () => {
+    aws.dropped = 1;
+    const done = withOwnAddressStore(access, (store) => store.get("app:a"));
+    const outcome = expect(done).resolves.toBe("shared");
+    await vi.runAllTimersAsync();
+    await outcome;
+    expect(aws.calls).toEqual([
+      "put temp-own-address-platform",
+      "assume infra dropped",
+      "assume infra 1",
+      "get app:a as infra-1",
       "delete temp-own-address-platform",
     ]);
   });
