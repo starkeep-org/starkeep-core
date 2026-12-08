@@ -300,6 +300,52 @@ describe("a cached app session that the database refuses (STA-305)", () => {
     expect(db.connects).toEqual(["old-trust-session", "old-trust-session", "new-trust-session"]);
   });
 
+  it("fails the request within the bounded connect wait when STS keeps denying the renewal", async () => {
+    const denied = Object.assign(
+      new Error(`User: x is not authorized to perform: sts:AssumeRole on resource: y`),
+      { name: "AccessDenied" },
+    );
+    stsMock.on(AssumeRoleCommand).resolvesOnce(sessionAnswer("old-denied-session")).rejects(denied);
+    const event = healthEvent("app-trust-denied");
+    expect((await handler(event, context)).statusCode).toBe(200);
+
+    db.refusedSessions.add("old-denied-session");
+    const waits: number[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+      fn: () => void,
+      ms?: number,
+    ) => {
+      waits.push(ms ?? 0);
+      return realSetTimeout(fn, 0);
+    }) as typeof setTimeout);
+    try {
+      // The handler answers an AccessDenied from AWS as 403.
+      expect((await handler(event, context)).statusCode).toBe(403);
+    } finally {
+      spy.mockRestore();
+    }
+    // One assume for the first request, then a renewal on each of the
+    // connect's five remaining attempts, with the loop's own backoff between.
+    expect(stsMock.commandCalls(AssumeRoleCommand)).toHaveLength(6);
+    expect(db.connects).toEqual(["old-denied-session", "old-denied-session"]);
+    expect(waits.reduce((a, b) => a + b, 0)).toBeLessThan(15_000);
+  });
+
+  it("fails the request without a wait when STS refuses the renewal for another reason", async () => {
+    const throttled = Object.assign(new Error("Rate exceeded"), { name: "Throttling" });
+    stsMock
+      .on(AssumeRoleCommand)
+      .resolvesOnce(sessionAnswer("old-throttled-session"))
+      .rejects(throttled);
+    const event = healthEvent("app-trust-throttled");
+    expect((await handler(event, context)).statusCode).toBe(200);
+
+    db.refusedSessions.add("old-throttled-session");
+    expect((await withoutWaits(() => handler(event, context))).statusCode).toBe(500);
+    expect(stsMock.commandCalls(AssumeRoleCommand)).toHaveLength(2);
+  });
+
   it("keeps the cached session when the database denies access without the token signature", async () => {
     scriptSessions("kept-denied-session", "unused-denied-session");
     const event = healthEvent("app-denied");
