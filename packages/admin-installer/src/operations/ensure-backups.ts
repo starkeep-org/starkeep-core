@@ -12,7 +12,7 @@ import {
   type BackupAws,
   type BackupSetup,
 } from "../backups";
-import { OFF_LINE, notSetUpLine, settingsLine } from "../backups-text";
+import { OFF_LINE, notSetUpLine, setUpOnceLine, settingsLine } from "../backups-text";
 import type { Operation, OperationContext } from "./context";
 import {
   loadInstallerConfig,
@@ -55,8 +55,23 @@ export function setupLine(setup: BackupSetup): string {
 export interface EnsureBackupsOpResult {
   /** Whether this run set backups up for the first time. */
   created: boolean;
+  state: BackupSetup["state"];
   /** The settings as one line. */
   line: string;
+  /** The update's one-time line, when this run set backups up (CLOUD-SETUP-241). */
+  setUpLine?: string;
+}
+
+/** The operation's result for an ensured setup. */
+export function ensureResult(created: boolean, setup: BackupSetup): EnsureBackupsOpResult {
+  return {
+    created,
+    state: setup.state,
+    line: setupLine(setup),
+    ...(created && setup.state !== "not-set-up"
+      ? { setUpLine: setUpOnceLine(setup.frequency, setup.keepDays) }
+      : {}),
+  };
 }
 
 export const ensureBackupsOp: Operation<Record<string, never>, EnsureBackupsOpResult> = async (
@@ -64,5 +79,5 @@ export const ensureBackupsOp: Operation<Record<string, never>, EnsureBackupsOpRe
 ) => {
   const config = loadInstallerConfig(ctx.starkeepDir);
   const result = await ensureBackups(await backupAwsFor(ctx, config));
-  return { created: result.created, line: setupLine(result.setup) };
+  return ensureResult(result.created, result.setup);
 };

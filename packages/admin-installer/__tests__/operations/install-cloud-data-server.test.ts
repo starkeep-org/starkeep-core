@@ -616,7 +616,7 @@ describe("installCloudDataServerOp: backups (STA-309)", () => {
     const t = testContext(dir, { ...stubs([]), backupClient: fakeBackupClient(world) } as never);
     const result = await installCloudDataServerOp(t.ctx, {}, t.emit);
     expect(t.progress()).toContain("Backups: daily, kept 30 days.");
-    expect(result.backups).toEqual({ created: true, line: "Backups: daily, kept 30 days." });
+    expect(result.backups).toMatchObject({ created: true, line: "Backups: daily, kept 30 days." });
     expect(world.inputs.CreateBackupSelection?.[0]).toMatchObject({
       BackupSelection: { SelectionName: "sktest-database" },
     });
@@ -635,7 +635,7 @@ describe("installCloudDataServerOp: backups (STA-309)", () => {
     });
     const t = testContext(dir, { ...stubs([]), backupClient: fakeBackupClient(world) } as never);
     const result = await installCloudDataServerOp(t.ctx, {}, t.emit);
-    expect(result.backups).toEqual({ created: false, line: "Backups: off." });
+    expect(result.backups).toMatchObject({ created: false, line: "Backups: off." });
     expect(world.calls).not.toContain("UpdateBackupPlan");
     expect(world.calls).not.toContain("CreateBackupSelection");
   });

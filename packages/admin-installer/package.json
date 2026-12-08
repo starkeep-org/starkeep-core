@@ -19,6 +19,7 @@
     "./backups": "./src/backups.ts",
     "./backups-text": "./src/backups-text.ts",
     "./backup-settings": "./src/backup-settings.ts",
+    "./testing/fake-backup-client": "./src/testing/fake-backup-client.ts",
     "./session": "./src/session.ts",
     "./admin-session": "./src/admin-session.ts",
     "./operations": "./src/operations/index.ts",

@@ -75,10 +75,13 @@ describe("ensure-backups", () => {
     });
     expect(await ensure(t.ctx, {}, t.emit)).toEqual({
       created: true,
+      state: "on",
       line: "Backups: daily, kept 30 days.",
+      setUpLine: "Backups: daily, kept 30 days. Change with `starkeep cloud backup set`.",
     });
     expect(await ensure(t.ctx, {}, t.emit)).toEqual({
       created: false,
+      state: "on",
       line: "Backups: daily, kept 30 days.",
     });
     expect(world.calls.filter((c) => c === "CreateBackupPlan")).toHaveLength(1);
@@ -88,7 +91,7 @@ describe("ensure-backups", () => {
     const t = testContext(starkeepDirWith(INSTALLED_CONFIG), {
       backupClient: fakeBackupClient(fakeBackupWorld({ deny: true })),
     });
-    expect(await ensure(t.ctx, {}, t.emit)).toEqual({
+    expect(await ensure(t.ctx, {}, t.emit)).toMatchObject({
       created: false,
       line: "Backups: not set up. Run `starkeep update --platform --bootstrap` to set them up.",
     });

@@ -14,6 +14,7 @@ import { loginCommand, logoutCommand } from "./account";
 import { cloudBootstrapUpdateCommand, cloudStatusCommand } from "./cloud";
 import { cloudCostCommand, cloudCostReportCommand } from "./costs";
 import { doctorCommand } from "./doctor";
+import { BACKUP_COMMANDS } from "./backup";
 import { DOMAIN_COMMANDS } from "./domain";
 import { FOLDER_COMMANDS } from "./folders";
 import { USER_COMMANDS } from "./users";
@@ -40,6 +41,7 @@ export const COMMANDS: Command[] = [
   cloudStatusCommand,
   cloudBootstrapUpdateCommand,
   ...DOMAIN_COMMANDS,
+  ...BACKUP_COMMANDS,
   cloudCostCommand,
   cloudCostReportCommand,
   ...USER_COMMANDS,
