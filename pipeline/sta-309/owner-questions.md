@@ -6,13 +6,14 @@
 
 ### F62. How should a cloud operator get data back from a backup? — STA-309, Provisional
 
-A backup helps only when the cloud operator can get data out of it. AWS restores a backup of the cloud database only into a new database, never into the running one. Members' computers and phones keep syncing with the cloud, so a cloud that switched to an older database would meet devices that hold newer records. F47's answer settled the upgrade case as forward only, with backups for manual recovery.
+A restore always creates a new database beside the running one, and only the AWS account's credentials may start it. The restore plan (`pipeline/sta-309/restore-plan.md`) found two facts that decide the choice. First, members' computers, phones and browser copies re-send every change newer than the cloud's database, deletions included, so a cloud switched to an older database ends up with the mistake again wherever a device synced it, and its cloud-only tables roll back: apps installed since fail, and revoked access returns. Second, rows copied by hand from a restored copy into the running database bypass sync's clocks, so devices never receive them or later overwrite them. Changes written with a new clock stamp, as the Trash's restore writes them, reach every device.
 
-- Option 1: A document gives the steps that restore a backup into a new database with the AWS account's own credentials and read the rows there. The cloud keeps running on its own database, and the cloud operator repairs what was lost from the copy. `starkeep cloud backup list` names the document.
-- Option 2: A command restores a backup into a new database and prints how to reach it. The cloud still keeps running on its own database. The teardown must then find and remove restored databases too.
-- Option 3: A command restores a backup and switches the cloud to the restored database. Members' changes since the backup are lost, and every device must reconcile with a cloud that went back in time.
-- Recommendation: Option 1, because members' devices never meet a cloud that went back in time, as F47 chose, and the cloud operator still gets every row of the backup. Option 2 saves a few console steps for the same outcome, and adds restored databases that the teardown would have to remove.
-- Scope: Provisional. Option 2 adds a command and a teardown step; option 3 adds a restore flow with device reconciliation, a separate design.
+- Option 1: A document only. It restores a backup into a new database, reads its rows, lists the first-resort paths (the Trash, the integrity check's repair), and warns against writing rows into the running database by hand.
+- Option 2: Option 1 now, and a follow-up command, `starkeep cloud backup recover <backup> --member <email>`, which restores into a side database, shows what differs for that member, and writes the chosen rows into the running cloud as new changes that sync carries to every device.
+- Option 3: A command that restores a backup into a new database and prints how to reach it. The teardown finds and deletes such copies.
+- Option 4: A command that restores a backup and switches the cloud to it. Every device re-sends its newer changes, deletions included, and the cloud-only tables roll back to the backup.
+- Recommendation: Option 2, because it is the only path that undoes a mistake that reached members' devices without rolling anything else back, and the document covers reading a backup until the command exists. Option 3 saves console steps but repairs nothing. Option 4 fits only a lost database, and even then rolls back apps and access.
+- Scope: Provisional. Slice A ships the document under every option. Option 2 adds a ticket after STA-295's PR C, because backups from before release 2 hold keys in the old format. Option 4 adds a separate design.
 
 ```gherkin
 @cloud
@@ -24,9 +25,35 @@ Scenario: [BACKUP-017] A cloud operator restores a backup into a new database an
   When the cloud operator follows the restore steps that "starkeep cloud backup list" names, for yesterday's backup
   Then the cloud operator finds a new database that holds the deleted records as they were at the backup
   And the cloud keeps serving members from its own database, with no change
+  And the cloud operator deletes the new database with the document's last step
 ```
 
-Owner, 2026-12-08, verbatim: "This an important problem. I think we need to come up with a more specific plan to apply the backup before deciding which of these options is best, it's hard to say until we know what would be involved." Coordinator: a restore plan that details what each option involves (steps, code, tests, teardown, effect on members' devices) comes first; this question then returns with the plan's findings. Work proceeds on option 1's document meanwhile, because every option needs those steps.
+```gherkin
+@cloud
+Scenario: [BACKUP-015] A member finds photos deleted past the trash window back on every device after the cloud operator recovers them from a backup
+  # Intent: unclear F62
+  # Result: no test yet
+  Given the cloud operator keeps backups for 90 days and the trash window is 30 days
+  And a member deleted 200 photos 40 days ago, and a backup from 41 days ago holds them
+  And the cloud operator holds the AWS account's credentials
+  When the cloud operator runs "starkeep cloud backup recover <backup> --member <email> --deleted" and confirms
+  Then the output says "Recovered 200 records for <email>."
+  And the member finds the 200 photos in Drive on a computer and on a phone after each one's next sync
+  And the cloud operator finds no restored database left in the account
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-016] A cloud operator sees what a recovery would change before it changes anything
+  # Intent: unclear F62
+  # Result: no test yet
+  Given a backup holds 200 photos and 3 documents that a member deleted since the backup
+  When the cloud operator runs "starkeep cloud backup recover <backup> --member <email> --deleted" and declines
+  Then the output lists "200 photos" and "3 documents" with the dates of their deletion
+  And the member's library does not change
+```
+
+Owner, 2026-12-08, verbatim: "This an important problem. I think we need to come up with a more specific plan to apply the backup before deciding which of these options is best, it's hard to say until we know what would be involved." The restore plan answers this request; this entry replaces the earlier one.
 
 Answer:
 
