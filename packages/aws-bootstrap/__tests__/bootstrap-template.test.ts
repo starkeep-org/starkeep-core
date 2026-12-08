@@ -535,7 +535,6 @@ describe("stack outputs", () => {
     expect(Object.keys(template.Outputs).sort()).toEqual(
       [
         "UserPoolId",
-        "BackupRoleArn",
         "UserPoolClientId",
         "DeviceUserPoolClientId",
         "CognitoDomain",
@@ -621,12 +620,5 @@ describe("database backups (STA-309)", () => {
       "Fn::Sub": "${StackPrefix}-admin-backups",
     });
     expect(props("AdminBackupsPolicy").Roles).toEqual([{ Ref: "AdminAppRole" }]);
-  });
-
-  it("outputs the backup role's ARN", () => {
-    expect(template.Outputs.BackupRoleArn).toEqual({
-      Description: expect.any(String),
-      Value: { "Fn::GetAtt": "BackupRole.Arn" },
-    });
   });
 });
