@@ -26,7 +26,8 @@
     "./platform-env": "./src/platform-env.ts",
     "./deployed-source": "./src/deployed-source.ts",
     "./operations/deploy-guard": "./src/operations/deploy-guard.ts",
-    "./drive-manifest": "./src/drive-manifest.ts"
+    "./drive-manifest": "./src/drive-manifest.ts",
+    "./dsql-pool": "./src/dsql-pool.ts"
   },
   "scripts": {
     "cli:install-cloud-data-server": "tsx scripts/cli-install-cloud-data-server.ts",
