@@ -5,12 +5,12 @@
 - Ticket: STA-148
 - Size: normal
 - Order: 2
-- Step: 6 Review 2 fixes (problems 1, 4 and 5)
-- Next: a second review of slices 1 to 3, then the shipper's tier-3 standard and extended runs
+- Step: 6 Review 4 finished (review 3's fixes and its unfinished checks)
+- Next: step 7 shipper (rebase on main, tier-3 standard and extended runs); review 4's fixes changed no logic. Three low scenario items wait for the coordinator (review 4, section "For the user").
 - Blocked by: —
 - PR: —
 - IDs: CLOUD-RUN-090…099, CLOUD-SETUP-200…204, CLOUD-SETUP-205…209, CLOUD-SETUP-210 (taken by impl-148d, next free above every branch), F30…39
-- Updated: 2026-12-07 16:47
+- Updated: 2026-12-07 19:14
 
 ## Request
 
@@ -65,3 +65,7 @@ Look into STA-148. I didn't want to use cost explorer before because it's too ex
 - Problem 1 (coordinator's ruling): a cost report change while any cloud data server update runs meets "Another cloud install is running (…). Try again once it ends." in both surfaces, from `busySlotRefusal` in `packages/operator/src/operation-runs.ts`. Scenario CLOUD-SETUP-209, the last reserved ID.
 - Problem 4 is owner question F34 (Merge-safe, proceeding on option 1): admin-web's cost report dialog adds "The update also deploys this computer's code." when this computer's code differs from the cloud's. `POST /api/costs/report` answers `codeDiffers` from `updateChangesCloudCode` in `packages/operator/src/deployment-state.ts`. Scenario CLOUD-SETUP-210, unclear F34; impl-148d took ID 210, the next free CLOUD-SETUP ID above every branch's and worktree's highest (208), beyond the reserved range. `pnpm check:scenarios` reports F34 as not in `questions.md` while F34 stays open; the checker without `--questions` passes.
 - Problem 5: a follow-up decision corrects the step 5 timeout decision's bound to two to three minutes for the switch's report check; no code.
+- Review 3: ~/projects/starkeep/2026-12-07-sta-148-review-3.md. The busy check now runs where each surface starts the run (`7f0d96ea`, `96c77c5f`), and the `codeDiffers` comparison runs beside the report check with a 20-second bound (`006dda64`). The owner's pause cut the review short.
+- Review 3's problem 3 (coordinator's ruling): accept the reattach gap; decision of 19:08 in `decisions.md`.
+- Review 4: `pipeline/sta-148/review-4.md`. Format, lint and typecheck pass. Fixes: CLOUD-SETUP-209's mark reset and the unit marks run on `cde2196c` (5649 passed, 0 failed), the route's doc comment, a reuse of `busySlotRefusal` in `runCloud`, a free-slot test and the Manager hop in the plan's reachability pass. None changed logic. Open for the coordinator: problems 6 (CLOUD-SETUP-210's late-read row), 7 (the CLI's failed check has no scenario) and 8 (the CLI's sentence in the lock window).
+- `pnpm check:scenarios` on this branch still uses the old checker copy and reports F34; main's command (`--feature-questions pipeline`) passes and arrives with the rebase.
