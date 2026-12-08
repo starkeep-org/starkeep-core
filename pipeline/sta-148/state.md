@@ -5,12 +5,12 @@
 - Ticket: STA-148
 - Size: normal
 - Order: 2
-- Step: 7 Tier-3 runs done; draft PR #271 open
-- Next: step 8 merge gate once CI is green. F34 stays open as repository question Q59 (Merge-safe).
+- Step: 7 done; tier 3 extended green on `sktest` after the rebase onto 36c5d4cd; draft PR #271 open
+- Next: step 8 merge gate once CI is green on the head commit.
 - Blocked by: —
 - PR: #271 (draft)
 - IDs: CLOUD-RUN-090…099, CLOUD-SETUP-200…204, CLOUD-SETUP-205…209, CLOUD-SETUP-210 (taken by impl-148d, next free above every branch), F30…39
-- Updated: 2026-12-07 21:00
+- Updated: 2026-12-08
 
 ## Request
 
@@ -79,3 +79,12 @@ Look into STA-148. I didn't want to use cost explorer before because it's too ex
 - A CLI test compared the "As of" label against the answer time instead of the clock and failed in CI after midnight UTC; `d9843430` fixes the test.
 - Tier 3 on `sktest95`: the cold standard run on `1a10a057` (76/1/9), the warm standard run on `0acc96a5` (76/1/9), an inconclusive standard run on `5a3abe97` (network outage), and the extended run on `da05db1b` (77/1/8). The cost report steps passed: CLOUD-SETUP-200, 201, 202, 204 and 206.
 - Each conclusive run stopped at SITES-012's step "removing the web app alone takes the site down" on main's defects STA-297 and STA-299 (defect lines on SITES-012). The coordinator ruled them known failures. The extended run's teardown did not run, so `sktest95` stays up, and the next run on it may meet STA-299.
+
+## Step 7 notes, second shipper (2026-12-08)
+
+- The owner answered F34 (Q59) with option 1; CLOUD-SETUP-210 is confirmed.
+- Rebased onto main `83597c17` (STA-297 and STA-299 fixed): only scenario marks and the run log conflicted. SITES-012 lost its STA-297 and STA-299 defect lines and keeps main's marks. Unit run on `ca02716a`: 5717 passed, 0 failed. Format, lint, typecheck and the strict scenario checker pass.
+- Tier 3 extended on `sktest`, cold install, on `594b35dd`: 39 passed, 1 failed, 46 skipped. The cost report steps passed; the step "every app-facing data route answers through the cloud-served probe proxy" stopped on one client-side `ECONNRESET` (suspected flake).
+- Rebased onto main `36c5d4cd` (STA-312): only the run log conflicted; main's new commits change only `packages/admin-installer` code. The admin-installer unit run on `4a2d4c87`: 1063 passed, 0 failed.
+- Tier 3 extended rerun on `sktest`, warm, on `ea6aa437`: 100 passed, 0 failed, 0 skipped, with SITES-012, the app uninstalls and the teardown. The teardown removed the whole `sktest` stack.
+- SHARED-148 keeps the mark "failing since 2026-12-08 (aws, 594b35dd)" although its tier-3 test passed in the rerun. The tool leaves a failing mark alone when another cited test (the example app's cloud spec) has never run; a later `example-app-e2e-cloud` run clears it.
