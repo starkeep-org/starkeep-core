@@ -444,6 +444,22 @@ Scenario: [CLOUD-RUN-025] An app's next request succeeds after an idle database 
   Then the app receives its answer as usual
 ```
 
+```gherkin
+@cloud
+Scenario: [CLOUD-RUN-097] An app's data request succeeds right after a reinstall that recreated the app's cloud identity
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › "a cached app session that the database refuses (STA-305) > assumes the app's role again when the database refuses the cached session's token (CLOUD-RUN-097)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › "a cached app session that the database refuses (STA-305) > signs the request's storage calls with the new session (CLOUD-RUN-097)"
+  # Result: not run yet
+  # Coverage: partial. The unit tests refuse the old session in a stand-in database on the health route. Only the tier-3 journey step "cli-delete-app-data deletes probe's kept data, and only after an uninstall" drives a real reinstall and a data route.
+  # Note: A warm cloud data server function keeps each app's session for up to 14 minutes. An uninstall deletes the app's role, and the reinstall creates it again with a new identity, so the database refuses the old session as "The security token included in the request is invalid." The data server then assumes the app's role again once and connects with the new session.
+  Given an app developer's app answered data requests in the cloud
+  And the cloud operator uninstalled the app, deleted its cloud data, and installed it again
+  And the database accepts the app's new database identity
+  When the app sends a data request
+  Then the app receives its answer as usual
+```
+
 ## Errors an app receives
 
 These are the cloud data server's answers for failures that no route answers in its own terms. Each route's own refusals belong to the file that owns the route.
