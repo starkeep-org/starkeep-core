@@ -24,6 +24,10 @@ const state = {
   retainedTableMissing: false,
   /** Statements sent with their own `query_timeout`, and that timeout. */
   queryTimeouts: [] as Array<{ text: string; ms: number | undefined }>,
+  /** Errors the connection probe throws, one per probe, before it answers. */
+  probeErrors: [] as Error[],
+  /** Errors the next statements after the probe throw, one per statement. */
+  statementErrors: [] as Error[],
 };
 
 vi.mock("@aws-sdk/dsql-signer", () => ({
@@ -39,6 +43,8 @@ vi.mock("pg", () => {
     async query(config: string | { text: string; query_timeout?: number }, params?: unknown[]) {
       if (typeof config === "string") return handleQuery(config, params);
       state.queryTimeouts.push({ text: config.text, ms: config.query_timeout });
+      const probeError = state.probeErrors.shift();
+      if (probeError) throw probeError;
       return handleQuery(config.text, params);
     }
     async connect() {
@@ -56,6 +62,8 @@ vi.mock("pg", () => {
     const normalized = text.replace(/\s+/g, " ").trim();
     state.statements.push(normalized);
     state.queries.push({ text: normalized, params: params ?? [] });
+    const statementError = normalized === "SELECT 1" ? undefined : state.statementErrors.shift();
+    if (statementError) throw statementError;
     if (state.retainedTableMissing && normalized.includes('"shared"."retained_app_data"')) {
       throw Object.assign(new Error('relation "shared.retained_app_data" does not exist'), {
         code: "42P01",
@@ -122,6 +130,8 @@ beforeEach(() => {
   state.statements = [];
   state.queries = [];
   state.queryTimeouts = [];
+  state.probeErrors = [];
+  state.statementErrors = [];
 });
 
 // STA-308: the probe forces the connect, and a server that stops answering
@@ -132,7 +142,37 @@ describe("the connection probe", () => {
     await countRetainedAppDataDsql(opts, "photos");
     expect(state.queryTimeouts).toEqual([{ text: "SELECT 1", ms: DSQL_CONNECT_TIMEOUT_MS }]);
   });
+
+  // STA-308: the connect retry sits inside the statements' transient retry.
+  // A cluster that never answers must spend the connect retry's budget once,
+  // not once per attempt of the outer retry (about 97 minutes before).
+  it("gives up after the connect retry's own attempts when the cluster never answers", async () => {
+    state.probeErrors = Array.from({ length: 200 }, () => new Error("Query read timeout"));
+    await expect(withoutWaits(() => countRetainedAppDataDsql(opts, "photos"))).rejects.toThrow(
+      "Query read timeout",
+    );
+    expect(state.queryTimeouts).toHaveLength(30);
+  });
+
+  it("still opens a new connection when a statement after the connect drops (APP-LIFE-319)", async () => {
+    state.statementErrors = [Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" })];
+    await withoutWaits(() => countRetainedAppDataDsql(opts, "photos"));
+    expect(state.queryTimeouts).toHaveLength(2);
+  });
 });
+
+/** Run `fn` with every retry backoff firing at once. */
+async function withoutWaits<T>(fn: () => Promise<T>): Promise<T> {
+  const realSetTimeout = globalThis.setTimeout;
+  const spy = vi
+    .spyOn(globalThis, "setTimeout")
+    .mockImplementation(((cb: () => void) => realSetTimeout(cb, 0)) as typeof setTimeout);
+  try {
+    return await fn();
+  } finally {
+    spy.mockRestore();
+  }
+}
 
 function stmts(): string[] {
   // Drop the connection probe; the sequence under test starts after connect.

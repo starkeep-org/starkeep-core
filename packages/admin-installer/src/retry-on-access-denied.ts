@@ -120,6 +120,19 @@ export function isRetryableDsqlConflict(err: unknown): boolean {
 }
 
 /**
+ * Errors that a retry loop gave up on. An enclosing loop rethrows such an
+ * error at once, because nested budgets multiply: `makeDb`'s connect retry
+ * runs inside the DDL's transient retry, and a cluster that never answered
+ * cost five full connect budgets, about 97 minutes (STA-308). The inner loop
+ * spent the budget meant for that error, so the outer one has none to add.
+ */
+const exhausted = new WeakSet<object>();
+
+function isExhausted(err: unknown): boolean {
+  return typeof err === "object" && err !== null && exhausted.has(err);
+}
+
+/**
  * Core retry loop: retry `fn` while `shouldRetry(err)` holds, with exponential
  * backoff. `retryOnAccessDenied` and `retryOnTransientDbError` are thin wrappers
  * that fix the predicate (and the diagnostic label prefix) for their case.
@@ -145,6 +158,12 @@ async function retryWhile<T>(
       return result;
     } catch (err) {
       const elapsed = ((Date.now() - start) / 1000).toFixed(1);
+      if (isExhausted(err)) {
+        console.log(
+          `[diag] ${label}: attempt ${attempt} met an error an inner retry gave up on, after ${elapsed}s`,
+        );
+        throw err;
+      }
       if (!shouldRetry(err)) {
         const name = (err as { name?: string })?.name;
         console.log(
@@ -154,6 +173,7 @@ async function retryWhile<T>(
       }
       if (attempt === maxAttempts) {
         console.log(`[diag] ${label}: gave up after ${attempt} attempts / ${elapsed}s`);
+        if (typeof err === "object" && err !== null) exhausted.add(err);
         throw err;
       }
       console.log(
