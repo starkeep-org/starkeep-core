@@ -1908,10 +1908,11 @@
     "date": "2026-12-07"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > uninstalls the site-only app": {
-    "status": "passing",
+    "status": "failing",
     "tier": "aws",
-    "commit": "02b449fc",
-    "date": "2026-12-07"
+    "commit": "67a8d952",
+    "date": "2026-12-08",
+    "message": "Error: cli-uninstall-app probe-site --app-dir /tmp/starkeep-probe-site-SwHGrx exited with code 1"
   },
   "e2e-aws/src/region.unit.test.ts › liveDeployments > reads the region from the user pool ID of the home config and STARKEEP_DIR's config": {
     "status": "passing",
