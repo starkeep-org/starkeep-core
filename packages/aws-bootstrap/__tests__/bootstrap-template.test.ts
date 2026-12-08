@@ -173,11 +173,13 @@ describe("template size", () => {
     // `e2e-aws` creates and updates the stack with `TemplateBody`, which
     // CloudFormation refuses past 51,200 bytes before creating anything. The
     // worst case: every `${stackPrefix}` at the longest prefix allowed, the
-    // longest name, and the longest address an email can have.
+    // longest name, and the longest address an email can have, as escaped.
     const raw = generateBootstrapTemplate({
       stackPrefix: "s".repeat(MAX_STACK_PREFIX_LENGTH),
       deploymentName: "x".repeat(MAX_DEPLOYMENT_NAME_LENGTH),
-      adminEmail: `${"a".repeat(64)}@${"b".repeat(185)}.com`,
+      // The address goes into a single-quoted scalar, which doubles each
+      // apostrophe, so the longest local part is all apostrophes.
+      adminEmail: `${"'".repeat(64)}@${"b".repeat(185)}.com`,
     });
     const bytes = Buffer.byteLength(inlineTemplateBody(raw), "utf8");
     // Straight to stdout: Vitest's reporter for coding agents hides the console
