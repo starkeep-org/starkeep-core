@@ -173,6 +173,18 @@
     "commit": "be375e20",
     "date": "2026-12-07"
   },
+  "apps/admin-web/__tests__/cloud-apps-section.test.tsx › an app's own address (STA-95) > asks when the cloud runs the offline flag that the folder drops (APP-LIFE-312)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "6c47feb0",
+    "date": "2026-12-07"
+  },
+  "apps/admin-web/__tests__/cloud-apps-section.test.tsx › an app's own address (STA-95) > moves at once when only the folder adds the offline flag (APP-LIFE-312)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "6c47feb0",
+    "date": "2026-12-07"
+  },
   "apps/admin-web/__tests__/cloud-apps-section.test.tsx › an app's own address (STA-95) > opens an app on its own address, and moves it back to the shared address (APP-LIFE-292)": {
     "status": "passing",
     "tier": "unit",
@@ -5224,6 +5236,36 @@
     "tier": "unit",
     "commit": "24db525c",
     "date": "2026-12-04"
+  },
+  "packages/app-client/__tests__/shell-moving.test.ts › drainForMove > asks a signed-out member to sign in inside the window (APP-LIFE-315)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "6c47feb0",
+    "date": "2026-12-07"
+  },
+  "packages/app-client/__tests__/shell-moving.test.ts › drainForMove > discards only after a drain that keeps the changes fails past the window (APP-LIFE-317)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "6c47feb0",
+    "date": "2026-12-07"
+  },
+  "packages/app-client/__tests__/shell-moving.test.ts › drainForMove > leaves once the changes moved, without discarding (APP-LIFE-293)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "6c47feb0",
+    "date": "2026-12-07"
+  },
+  "packages/app-client/__tests__/shell-moving.test.ts › drainForMove > moves the changes first, though the browser's clock puts the window behind it (APP-LIFE-293)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "6c47feb0",
+    "date": "2026-12-07"
+  },
+  "packages/app-client/__tests__/shell-moving.test.ts › drainForMove > offers Try again and keeps the changes after a failed round inside the window (APP-LIFE-314)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "6c47feb0",
+    "date": "2026-12-07"
   },
   "packages/app-client/__tests__/shell-runtime.test.ts › a retired origin > answers the sign-in page with the moving page once the check the last navigation started has recorded the move (APP-LIFE-315)": {
     "status": "passing",
