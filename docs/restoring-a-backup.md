@@ -28,7 +28,7 @@ POINT=<the backup's ID>
 
 aws backup get-recovery-point-restore-metadata --region "$REGION" \
   --backup-vault-name "$VAULT" --recovery-point-arn "$POINT" \
-  --query RestoreMetadata > restore-metadata.json
+  --query RestoreMetadata --output json > restore-metadata.json
 
 aws backup start-restore-job --region "$REGION" \
   --recovery-point-arn "$POINT" \
