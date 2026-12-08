@@ -30,6 +30,8 @@ const refusedKeys = new Set<string>();
  * for a session that may list before its `s3:DeleteObject` grant propagates.
  */
 const deleteRefusedKeys = new Set<string>();
+/** S3 reports each key of this many next batch deletes as refused, whatever the session. */
+let deleteRefusals = 0;
 
 function s3Error(name: string): Error {
   const err = new Error(name);
@@ -124,6 +126,10 @@ vi.mock("@aws-sdk/client-s3", () => {
         }
         if (cmd instanceof DeleteObjectsCommand) {
           const keys = (input.Delete.Objects as { Key: string }[]).map((o) => o.Key);
+          if (deleteRefusals > 0) {
+            deleteRefusals -= 1;
+            return { Errors: keys.map((Key) => ({ Key, Code: "AccessDenied", Message: "no" })) };
+          }
           if (refuseDeletes || deleteRefusedKeys.has(this.config?.credentials?.accessKeyId ?? "")) {
             return { Errors: keys.map((Key) => ({ Key, Code: "AccessDenied", Message: "no" })) };
           }
@@ -203,6 +209,7 @@ beforeEach(() => {
   denySites = false;
   refusedKeys.clear();
   deleteRefusedKeys.clear();
+  deleteRefusals = 0;
   vi.stubGlobal("setTimeout", (fn: () => void) => {
     fn();
     return 0 as unknown as NodeJS.Timeout;
@@ -727,6 +734,21 @@ describe("uploadStaticAssets", () => {
     await expect(
       uploadStaticAssets("dice", BUCKET, [asset("_static/a.js")], "us-east-1", creds),
     ).rejects.toThrow(/update the bootstrap stack/);
+  });
+
+  // The prune runs seconds after the temp policy's attach, so S3 may still
+  // refuse its keys while `s3:DeleteObject` propagates (STA-312).
+  it("prunes the stale files once S3 stops refusing their deletes", async () => {
+    await uploadStaticAssets("dice", BUCKET, [asset("_immutable/v1.js")], "us-east-1", creds);
+    await uploadStaticAssets("dice", BUCKET, [asset("_immutable/v2.js")], "us-east-1", creds);
+    deleteRefusals = 2;
+    await uploadStaticAssets("dice", BUCKET, [asset("_immutable/v3.js")], "us-east-1", creds);
+    expect(deleteRefusals).toBe(0);
+    expect(keys()).toEqual([
+      "apps/dice/.deployments.json",
+      "apps/dice/_immutable/v2.js",
+      "apps/dice/_immutable/v3.js",
+    ]);
   });
 
   it("fails when S3 refuses a delete rather than reporting success", async () => {
