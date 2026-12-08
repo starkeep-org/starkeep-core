@@ -6922,5 +6922,17 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/sync-engine/__tests__/uploader.test.ts › uploader (sqlite store) > blocks a file whose bytes went away, and readies it when they return": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "e4c27cf4",
+    "date": "2026-12-07"
+  },
+  "packages/sync-engine/__tests__/uploader.test.ts › uploader (sqlite store) > sends a file whose bytes came back behind a file lost for good": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "e4c27cf4",
+    "date": "2026-12-07"
   }
 }
