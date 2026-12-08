@@ -44,6 +44,15 @@ The STA-148 shipper's tier-3 runs on `sktest95` (run-log rows for `1a10a057`, `0
 
 Fix 1 keeps every grant: install-infra still gains the store's data plane only through the per-app temp install or uninstall policy, on the deployment's one store, for the bracket's lifetime (section "Phase 3 — App install (per app, repeatable)", step 5, and section "An app's own address", paragraph "Choosing an app's address"). The change only retries a call under that policy and assumes a new install-infra session through the same role chain (admin → Manager → install-infra). Fix 2 touches no identity. The Phase 3 introduction gains one sentence: an install forgets the progress of an earlier uninstall.
 
+### Reachability
+
+The change adds call sites of an existing role chain, so `docs/reachability-review-requirement.md` applies. No row's caller got weaker: every path still starts from the operator's admin-app credentials on the operator's machine.
+
+| Capability                                                                                            | Where it lives                                                                                                                     | Least-authenticated reachable caller                                                           |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Assumes install-infra (admin → Manager → install-infra) and reads, writes or deletes own-address keys | `packages/admin-installer/src/own-address-access.ts` (`installInfraOwnAddressStore`), from `orchestrator.ts` install and uninstall | a cloud operator with admin-app credentials, through the CLI or admin-web on their own machine |
+| Deletes the app's uninstall ledger rows in `shared.app_install_steps`                                 | `packages/admin-installer/src/orchestrator.ts` (`installAppInner`, `registry.clearSteps`)                                          | a cloud operator with admin-app credentials who runs an install                                |
+
 ### Files
 
 - `packages/admin-installer/src/own-address-access.ts`: the exported factory.
