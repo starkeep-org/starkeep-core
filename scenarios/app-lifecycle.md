@@ -3404,7 +3404,7 @@ Scenario Outline: [APP-LIFE-159] A cloud operator who uninstalls a reinstalled a
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > removes everything again after a reinstall"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > removes everything again after a failed uninstall and a reinstall"
-  # Result: not run yet
+  # Result: passing since 2026-12-07 (unit, c8bd3383)
   # Coverage: partial. The tests assert the uninstall's teardown steps, not the app's address or the dashboard's tiles.
   Given the cloud operator's uninstall of "dice" from the cloud <ended>
   And the cloud operator installed "dice" in the cloud again
