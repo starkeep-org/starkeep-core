@@ -24,6 +24,7 @@ This README has two parts. The project part lists this project's files, actors, 
 | [drive.md](drive.md)                                     | `DRIVE`       | The Drive app                                                                                                             |
 | [app-development.md](app-development.md)                 | `APP-DEV`     | Building a Starkeep app: the app client, the SDK, the test kit, and the example app                                       |
 | [command-line.md](command-line.md)                       | `CLI`         | Getting the `starkeep` command, setting up a computer with it, and the conventions every command shares                   |
+| [backups.md](backups.md)                                 | `BACKUP`      | Backups of the cloud database: the schedule, backups on demand, the backup list, warnings, alerts, and restoring          |
 
 IDs carry three digits, such as `SYNC-014`.
 

@@ -1,6 +1,6 @@
 # Cloud setup
 
-This file specifies how a cloud operator brings a Starkeep deployment up in an AWS account, keeps its bootstrap layer current, and removes it again. The cloud operator works in admin-web's cloud setup wizard, in the AWS CloudFormation console, and with the scripts in `scripts/` and the installer commands in `packages/admin-installer`. The bootstrap stack creates the cloud operator's account, and the cloud operator signs in with it during setup. The file covers the bootstrap stack, the wizard's four steps, the cloud data server install and uninstall, the cloud address, custom domains, the permission limits as the cloud operator meets them, and teardown.
+This file specifies how a cloud operator brings a Starkeep deployment up in an AWS account, keeps its bootstrap layer current, and removes it again. The cloud operator works in admin-web's cloud setup wizard, in the AWS CloudFormation console, and with the scripts in `scripts/` and the installer commands in `packages/admin-installer`. The bootstrap stack creates the cloud operator's account, and the cloud operator signs in with it during setup. The file covers the bootstrap stack, the wizard's four steps, the cloud data server install and uninstall, the cloud address, custom domains, the permission limits as the cloud operator meets them, and teardown, including what each install, update and teardown does with the database's backups.
 
 Related files:
 
@@ -8,6 +8,7 @@ Related files:
 - [users-and-access.md](users-and-access.md): admin-web sign-in and its refusal of an account without cloud operator rights, roles, the identity pool's credentials, which only cloud operator rights receive, device sign-in, and the sign-in page.
 - [local-data-server.md](local-data-server.md): joining a cloud by its address, and `scripts/reset-local-data.sh`.
 - [residency-and-stand-ins.md](residency-and-stand-ins.md): the deployment's library settings, which a first deploy seeds.
+- [backups.md](backups.md): the database's backup schedule, backups on demand, the backup list and restoring a backup.
 - [cloud-runtime.md](cloud-runtime.md): the dashboard's view of the running cloud, including the Data Server card's online state and costs.
 - [drive.md](drive.md): what Drive does once the deploy has installed it.
 - [app-data.md](app-data.md), [shared-data.md](shared-data.md), and [uploads-and-file-bytes.md](uploads-and-file-bytes.md): which data each session reaches, and signed file links on the cloudfront.net address.
@@ -1074,6 +1075,19 @@ Scenario: [CLOUD-SETUP-058] A cloud operator sees the cloud's address, file buck
 
 ```gherkin
 @cloud
+Scenario: [CLOUD-SETUP-240] A cloud operator finds a new cloud backed up daily, with each backup kept for 30 days
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The same holds for a first deploy from the wizard's Deploy step and from "starkeep cloud setup".
+  Given the AWS account holds no Starkeep cloud data server for this deployment
+  When the cloud operator installs the cloud data server and waits for the install to finish
+  Then the install's summary says "Backups: daily, kept 30 days."
+  And "starkeep cloud backup" shows "Backups: daily, kept 30 days."
+  And a day later "starkeep cloud backup list" shows one scheduled backup that expires 30 days after it was taken
+```
+
+```gherkin
+@cloud
 Scenario: [CLOUD-SETUP-059] A cloud operator whose install fails sees the error and a non-zero exit status
   # Intent: confirmed
   # Result: no test yet
@@ -1201,6 +1215,20 @@ Scenario: [CLOUD-SETUP-067] A cloud operator whose Drive uninstall fails is warn
   When the cloud operator confirms the uninstall
   Then the command warns "Starkeep Drive uninstall failed:" with the reason and says manual cleanup of the role may be needed
   And the command still removes the cloud data server
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-243] A cloud operator who uninstalls the cloud data server keeps the database's backups, and is told until when
+  # Intent: confirmed
+  # Result: no test yet
+  Given the deployment holds 30 backups, and the newest expires on 2027-01-07
+  When the cloud operator runs the uninstall command
+  Then the warning also says "The database's backups are kept until they expire."
+  When the cloud operator confirms the uninstall
+  Then the output says "Kept 30 backups of the database. The last expires on 2027-01-07."
+  And "starkeep cloud backup list" after a reinstall still shows the 30 backups
+  And no backup failure is reported for the removed database
 ```
 
 ## Updating the platform from the terminal
@@ -1463,6 +1491,74 @@ Scenario: [CLOUD-SETUP-201] A cloud operator updates a cloud whose earlier deplo
   And the cloud keeps its address, its data, and its accounts
   And "starkeep cloud cost report" says the cost report is on
   And the dashboard's Costs section shows the report's table when it opens, with no "Show costs" button
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-241] A cloud operator whose cloud predates backups finds daily backups kept for 30 days after the next platform update, and is told once
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: When backups need a part of the update that the run left out, such as the bootstrap stack, "starkeep cloud backup" names the command that sets them up (BACKUP-004).
+  Given the cloud runs a commit from before database backups existed
+  When the cloud operator runs "starkeep update --platform" and the update finishes
+  Then the output says "Backups: daily, kept 30 days. Change with `starkeep cloud backup set`."
+  And "starkeep cloud backup" shows "Backups: daily, kept 30 days."
+  When the cloud operator runs "starkeep update --platform" again
+  Then the output says nothing about backups
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-242] A cloud operator finds the backup settings as saved after a redeploy, a platform update, or a reinstall
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud operator ran "starkeep cloud backup set --frequency weekly --keep 90"
+  When the cloud operator redeploys from admin-web, runs "starkeep update --platform", or uninstalls and installs the cloud data server again
+  Then "starkeep cloud backup" shows "Backups: weekly, kept 90 days."
+  When the cloud operator instead turned backups off before the redeploy, the update, or the reinstall
+  Then "starkeep cloud backup" shows "Backups: off."
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-250] A cloud operator's update backs up the cloud database before an upgrade that changes stored data
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: STA-295's PR C builds the update's upgrade and calls this feature's backup on demand; its tests decide this scenario. The backup runs while the cloud answers no requests, so the backup holds the exact state before the upgrade.
+  Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
+  When the cloud operator runs "starkeep update --platform" and answers yes
+  Then the output says "The cloud is upgrading." and then "Backing up the cloud database."
+  And the output says "Backup taken at <time>, kept until <date>." before the upgrade changes any stored data
+  And "starkeep cloud backup list" shows the backup with the kind "before upgrade <upgrade>"
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-251] A cloud operator whose pre-upgrade backup fails finds the cloud back in service with its data unchanged
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: STA-295's PR C builds the update's upgrade; its tests decide this scenario.
+  Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
+  And AWS refuses or fails the backup
+  When the cloud operator runs "starkeep update --platform" and answers yes
+  Then the output says "Backup failed: <reason>. The upgrade did not start."
+  And the output says "The cloud is back in service."
+  And the cloud's database still lacks the upgrade, and members' records read as before
+  And the command exits with status 1
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-252] A cloud operator whose scheduled backups are off still gets a backup before an upgrade that changes stored data
+  # Intent: unclear F63
+  # Result: no test yet
+  # Note: STA-295's PR C builds the update's upgrade; its tests decide this scenario.
+  Given the cloud operator turned scheduled backups off
+  And the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
+  When the cloud operator runs "starkeep update --platform" and answers yes
+  Then the output says "Backups are off. Backing up before the upgrade."
+  And "starkeep cloud backup list" shows the backup with the kind "before upgrade <upgrade>"
+  And scheduled backups stay off
 ```
 
 ## Updating the bootstrap stack
@@ -1972,6 +2068,18 @@ Scenario: [CLOUD-SETUP-085] A cloud operator signs in with cloud operator rights
   Then the script says to sign in first with "starkeep login --admin", and asks for no password
   When the cloud operator passes an IAM user's own access keys instead
   Then the script's first step, assuming the Manager role, is refused
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-253] A cloud operator who uses the sign-in's AWS credentials can start and list backups, but cannot restore, delete, or copy one
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud operator signed in with an account that has cloud operator rights
+  When the cloud operator uses that sign-in's AWS credentials directly
+  Then starting a backup of the deployment's database and listing its backups succeed
+  And restoring a backup, deleting a backup, and copying a backup are refused
+  And starting a backup of any other resource in the account is refused
 ```
 
 ## Custom domain
@@ -2945,6 +3053,20 @@ Scenario: [CLOUD-SETUP-124] A cloud operator finds the cloud's outputs cleared f
   Then the teardown leaves the configuration untouched and says so in its list
 ```
 
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-244] A cloud operator who tears down the cloud data server keeps the database's backups, and sees them listed as kept
+  # Intent: confirmed
+  # Result: no test yet
+  Given the deployment holds 30 backups, and the newest expires on 2027-01-07
+  When the cloud operator runs "scripts/teardown-cloud-data-server.sh --dry-run"
+  Then the list shows the 30 backups as kept, and nothing is deleted
+  When the cloud operator runs the teardown and confirms
+  Then the output says "Kept 30 backups of the database. The last expires on 2027-01-07."
+  And the cloud operator finds the 30 backups still in the account
+  And no backup failure is reported for the removed database
+```
+
 ### Removing everything
 
 ```gherkin
@@ -3139,6 +3261,41 @@ Scenario: [CLOUD-SETUP-135] A cloud operator who tears down a deployment with a 
   And the zone holds no record of the domain that the install wrote
 ```
 
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-245] A cloud operator who tears down everything keeps the database's backups until they expire, and is told how to delete them sooner
+  # Intent: unclear F64
+  # Result: no test yet
+  Given the deployment holds 30 backups, and the newest expires on 2027-01-07
+  When the cloud operator runs "scripts/teardown-bootstrap.sh" without "--delete-backups" and confirms
+  Then the teardown removes the backup schedule and the backup role with the rest of the bootstrap layer
+  And the output says "Kept 30 backups of the database. The last expires on 2027-01-07."
+  And the output names "scripts/teardown-bootstrap.sh --delete-backups --prefix <prefix> --region <region>" to delete them sooner
+  And a dry run lists the 30 backups as kept and deletes nothing
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-246] A cloud operator who tears down everything with --delete-backups finds no backup left
+  # Intent: unclear F64
+  # Result: no test yet
+  Given the deployment holds 30 backups
+  When the cloud operator runs "scripts/teardown-bootstrap.sh --delete-backups" and confirms
+  Then the cloud operator finds no backup of the deployment's database and no backup vault in the account
+  And a dry run with "--delete-backups" lists the 30 backups as deleted and deletes nothing
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-247] A cloud operator deletes kept backups by running the teardown again after the deployment is gone
+  # Intent: unclear F64
+  # Result: no test yet
+  Given an earlier teardown removed the deployment and kept its backups
+  When the cloud operator runs "scripts/teardown-bootstrap.sh --delete-backups" with the same prefix and region
+  Then the cloud operator finds the kept backups and their vault deleted
+  And the teardown succeeds
+```
+
 ## Test deployments beside a live one
 
 The cloud operator who runs the cloud test suites against the same AWS account as a live deployment meets these guards.
@@ -3210,4 +3367,15 @@ Scenario: [CLOUD-SETUP-139] A cloud operator cannot create a test zone for a nam
   And the script creates no zone
   When the cloud operator runs "scripts/setup-e2e-dns-zone.sh --delete e2e.example.com" while the zone holds records besides NS and SOA
   Then the script lists the records, says a test run may still be using the zone, and deletes nothing
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-248] A cloud operator whose cloud test suite tears down its deployment finds no backup of it left
+  # Intent: confirmed
+  # Result: no test yet
+  Given a cloud test suite deployed a test deployment, which took at least one backup
+  When the suite tears the test deployment down
+  Then the cloud operator finds no backup and no backup vault of the test deployment in the account
+  And every backup of another deployment in the account is still there
 ```
