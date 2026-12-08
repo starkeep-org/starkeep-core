@@ -4,6 +4,18 @@
 
 ## Proceeding on a recommendation
 
+### F67. Which release should carry STA-309's slice A, which needs a bootstrap update? — STA-309, Merge-safe
+
+Slice A adds a backup role and a managed policy to the bootstrap stack, because no Starkeep identity can call AWS Backup today (plan section "D2"). Each operator then runs `starkeep update --platform --bootstrap` once; without it, backups show "not set up" and nothing else breaks. Core #271 (STA-148, the cost source) already adds a bootstrap grant and needs the same update. STA-295 planned release 1 without a bootstrap update, and its release 2 (PR C) needs this feature's backup on demand.
+
+- Option 1: Ship slice A in the same release as #271. Operators update the bootstrap once for both. If that release is STA-295's release 1, release 1 needs a bootstrap update after all.
+- Option 2: Ship slice A with STA-295's release 2. Release 2 then needs a bootstrap update, and members get scheduled backups only from release 2 on.
+- Option 3: Ship slice A in its own release as soon as it merges. Backups arrive earliest, at the cost of one more bootstrap update for operators.
+- Recommendation: Option 1, because #271 already forces one bootstrap update, and slice A adds nothing more for the operator to do in that release.
+- Scope: Merge-safe. The code is the same under every option; the answer sets the release grouping.
+
+Answer:
+
 ### F62. How should a cloud operator get data back from a backup? — STA-309, Provisional
 
 A backup helps only when the cloud operator can get data out of it. AWS restores a backup of the cloud database only into a new database, never into the running one. Members' computers and phones keep syncing with the cloud, so a cloud that switched to an older database would meet devices that hold newer records. F47's answer settled the upgrade case as forward only, with backups for manual recovery.
