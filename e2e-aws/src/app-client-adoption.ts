@@ -20,12 +20,13 @@ import { fileURLToPath } from "node:url";
 
 /**
  * The app-client features the journey drives through an app's own server.
- * `marker` is the export that a version serving the feature carries.
+ * `action` names what the feature serves, for the skip reason. `marker` is
+ * the export that a version serving the feature carries.
  */
 const FEATURES = {
   browserKey: {
     marker: "registerBrowserKey",
-    serves: "the browser-key session action POST /api/session/browser-key (STA-95)",
+    action: "the browser-key session action POST /api/session/browser-key (STA-95)",
   },
 } as const;
 
@@ -56,12 +57,12 @@ function findAppClient(appDir: string): string | undefined {
 
 /** Whether the app in `appDir` serves `feature`, and why not when it does not. */
 export function appClientServes(appDir: string, feature: AppClientFeature): AppClientAdoption {
-  const { marker, serves } = FEATURES[feature];
+  const { marker, action } = FEATURES[feature];
   const pkgDir = findAppClient(appDir);
   if (!pkgDir) {
     return {
       serves: false,
-      reason: `${appDir} resolves no @starkeep/app-client, so the app does not serve ${serves}.`,
+      reason: `${appDir} resolves no @starkeep/app-client, so the app does not serve ${action}.`,
     };
   }
   // The workspace package may have no dist/ outside a build, so it is never
@@ -79,12 +80,12 @@ export function appClientServes(appDir: string, feature: AppClientFeature): AppC
   } catch (err) {
     return {
       serves: false,
-      reason: `${label} failed to load (${err instanceof Error ? err.message : String(err)}), so the journey cannot tell whether the app serves ${serves}.`,
+      reason: `${label} failed to load (${err instanceof Error ? err.message : String(err)}), so the journey cannot tell whether the app serves ${action}.`,
     };
   }
   if (typeof exported[marker] === "function") return { serves: true };
   return {
     serves: false,
-    reason: `${label} does not export ${marker}, so the app does not serve ${serves}. The step runs once the app adopts an app-client release that has it.`,
+    reason: `${label} does not export ${marker}, so the app does not serve ${action}. The step runs once the app adopts an app-client release that has it.`,
   };
 }
