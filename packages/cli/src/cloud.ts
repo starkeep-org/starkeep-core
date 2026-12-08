@@ -19,7 +19,7 @@ import {
 import { readConfig } from "@starkeep/operator/config";
 import { acquireLock } from "@starkeep/operator/locks";
 import {
-  anotherInstallRunning,
+  busySlotRefusal,
   followOperation,
   RUN_SLOTS,
   runOperationInSlot,
@@ -84,9 +84,7 @@ export interface CloudRun {
 
 /** The refusal of a run that must not follow the one in its slot, or null. */
 function runningRefusal(run: CloudRun): string | null {
-  if (!run.refuseRunning) return null;
-  const current = runStatus(RUN_SLOTS[run.name]);
-  return current.state === "running" ? anotherInstallRunning(current.owner) : null;
+  return run.refuseRunning ? busySlotRefusal(RUN_SLOTS[run.name]) : null;
 }
 
 /** Run one cloud operation to its end and return its result's data. */
