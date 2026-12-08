@@ -244,6 +244,25 @@ const config: InstallerConfig = {
 
 const registryCredentials = { accessKeyId: "AK", secretAccessKey: "SK" };
 
+/**
+ * Asserts that every call of a served-file deletion got an opener that assumes
+ * install-infra anew on each call, with one attempt per hop. The deletions run
+ * seconds after a temp policy's attach and retry on a new session (STA-312).
+ */
+async function expectInstallInfraOpeners(deletion: { mock: { calls: unknown[][] } }) {
+  const openers = deletion.mock.calls.map((call) => call[3] as () => Promise<unknown>);
+  expect(openers.length).toBeGreaterThan(0);
+  for (const open of openers) {
+    vi.mocked(roleChain).mockClear();
+    await open();
+    await open();
+    expect(vi.mocked(roleChain).mock.calls).toEqual([
+      [["arn:manager", "arn:install-infra"], { assumeAttempts: 1 }],
+      [["arn:manager", "arn:install-infra"], { assumeAttempts: 1 }],
+    ]);
+  }
+}
+
 /** Photos as a public site with no compute. */
 const siteOnlyManifest: AppManifest = {
   ...photosManifest,
@@ -649,13 +668,15 @@ describe("install", () => {
     photosWithStatic({ staticAssetPaths: ["/_immutable/*"], bundleAssetsDir: "assets" });
 
   /** Where a web install that serves nothing from the bucket must empty it. */
-  const expectEmptied = () =>
+  const expectEmptied = async () => {
     expect(deleteStaticAssets).toHaveBeenCalledWith(
       "photos",
       "starkeep-app-assets-111122223333-us-east-1",
       "us-east-1",
       expect.any(Function),
     );
+    await expectInstallInfraOpeners(vi.mocked(deleteStaticAssets));
+  };
 
   it("empties the app's files when the Lambda serves every static file", async () => {
     await installApp({
@@ -673,7 +694,7 @@ describe("install", () => {
       registryCredentials,
     });
     expect(uploadStaticAssets).not.toHaveBeenCalled();
-    expectEmptied();
+    await expectEmptied();
   });
 
   it("empties the app's files after the compute stack, whatever the last install recorded", async () => {
@@ -688,7 +709,7 @@ describe("install", () => {
       registryCredentials,
     });
     expect(uploadStaticAssets).not.toHaveBeenCalled();
-    expectEmptied();
+    await expectEmptied();
     // The old Lambda's shell names those files until the new one replaces it.
     const steps = doneSteps("install");
     expect(steps.indexOf("delete_static_assets")).toBeGreaterThan(
@@ -841,13 +862,15 @@ describe("install", () => {
       ...(fields.site ? { publicSite: { bundleDir: "site" } } : {}),
     },
   });
-  const expectSiteRemoved = () =>
+  const expectSiteRemoved = async () => {
     expect(deletePublicSiteFiles).toHaveBeenCalledWith(
       "photos",
       "starkeep-app-assets-111122223333-us-east-1",
       "us-east-1",
       expect.any(Function),
     );
+    await expectInstallInfraOpeners(vi.mocked(deletePublicSiteFiles));
+  };
 
   /** A web install that publishes a site, as an earlier version of the app did. */
   const publishSite = async ({ compute }: { compute: boolean }) => {
@@ -890,7 +913,7 @@ describe("install", () => {
       registryCredentials,
     });
     expect(deleteStaticAssets).toHaveBeenCalledTimes(1);
-    expectEmptied();
+    await expectEmptied();
   });
 
   // SITES-013: a site-only app that drops its site offers no web surface.
@@ -909,7 +932,7 @@ describe("install", () => {
       config,
       registryCredentials,
     });
-    expectSiteRemoved();
+    await expectSiteRemoved();
     expect(doneSteps("install").slice(-4)).toEqual([
       "attach_temp_install_infra_policy",
       "delete_public_site",
@@ -924,7 +947,7 @@ describe("install", () => {
     async ({ surfaces }) => {
       await publishSite({ compute: true });
       await installWithoutSite(surfaces);
-      expectSiteRemoved();
+      await expectSiteRemoved();
       expect(deleteStaticAssets).not.toHaveBeenCalled();
       expect(installComputeStack).not.toHaveBeenCalled();
     },
@@ -935,7 +958,7 @@ describe("install", () => {
     vi.mocked(uploadStaticAssets).mockRejectedValueOnce(new Error("s3 down"));
     await expect(publishSite({ compute: true })).rejects.toThrow("s3 down");
     await installWithoutSite(["mobile"]);
-    expectSiteRemoved();
+    await expectSiteRemoved();
   });
 
   // SITES-032
@@ -949,7 +972,7 @@ describe("install", () => {
       surfaces: ["mobile"],
     });
     await installWithoutSite(["mobile"]);
-    expectSiteRemoved();
+    await expectSiteRemoved();
   });
 
   // SITES-032: a rerun must not take a failed delete for a finished one.
@@ -959,7 +982,7 @@ describe("install", () => {
     await expect(installWithoutSite(["mobile"])).rejects.toThrow("s3 down");
     vi.mocked(deletePublicSiteFiles).mockClear();
     await installWithoutSite(["mobile"]);
-    expectSiteRemoved();
+    await expectSiteRemoved();
   });
 
   // SITES-032: such an install uploads and deletes nothing, so the site is still up.
@@ -975,7 +998,7 @@ describe("install", () => {
     });
     expect(deleteStaticAssets).not.toHaveBeenCalled();
     await installWithoutSite(["mobile"]);
-    expectSiteRemoved();
+    await expectSiteRemoved();
   });
 
   // SITES-038
@@ -1090,8 +1113,9 @@ describe("install", () => {
         "photos",
         bucket,
         "us-east-1",
-        expect.anything(),
+        expect.any(Function),
       );
+      await expectInstallInfraOpeners(vi.mocked(deleteBuildFiles));
       expect(deleteStaticAssets).not.toHaveBeenCalled();
       expect(deletePublicSiteFiles).not.toHaveBeenCalled();
       const steps = history.filter((e) => e.status === "done").map((e) => e.step);
