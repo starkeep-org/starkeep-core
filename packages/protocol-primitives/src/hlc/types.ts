@@ -5,6 +5,8 @@ export interface HLCTimestamp {
 }
 
 export interface HLCClock {
+  /** The node every timestamp this clock issues names as its author. */
+  readonly nodeId: string;
   now(): HLCTimestamp;
   send(): HLCTimestamp;
   receive(remote: HLCTimestamp): HLCTimestamp;

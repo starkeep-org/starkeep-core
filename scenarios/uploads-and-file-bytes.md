@@ -116,7 +116,11 @@ Scenario: [BYTES-009] A member's uploads resume within a minute after the networ
 @local
 Scenario: [BYTES-010] A member's file that was missing from the computer when its turn came uploads once the file is back
   # Intent: confirmed
-  # Note: The computer looks again for missing files once a minute. The same outcome holds when the bytes turn up after the computer first passed over the document.
+  # Test: packages/sync-engine/__tests__/uploader.test.ts › "uploader (sqlite store) > blocks a file whose bytes went away, and readies it when they return"
+  # Test: packages/sync-engine/__tests__/uploader.test.ts › "uploader (sqlite store) > sends a file whose bytes came back behind a file lost for good"
+  # Result: not run yet
+  # Coverage: partial. The tests drive the computer's uploader against a scripted cloud; no test opens the document in Drive in the cloud.
+  # Note: The computer looks again for missing files once a minute. The same outcome holds when the bytes turn up after the computer first passed over the document, and while an older file of the computer's stays missing for good.
   Given the bytes of a member's new document disappeared from the computer's data folder before the document uploaded
   When the member puts the bytes back into the data folder from a backup
   Then the document opens in Drive in the cloud within a few minutes

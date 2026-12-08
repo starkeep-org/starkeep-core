@@ -446,6 +446,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       const peer = await loadPeerByteWatermarks();
       return peer === null ? null : lowerBytesToFloors(peer, await loadRepairFloors());
     },
+    localNodeId: clock.nodeId,
     ...(options.uploaderTimers ? { timers: options.uploaderTimers } : {}),
   });
 
