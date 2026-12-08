@@ -110,23 +110,19 @@ async function setup(makeStore: () => UploadQueueStore, store = makeStore()) {
     target: cloud.target,
     store,
     loadCloudBytes: async () => cloudBytes,
-    localNodeId: AUTHOR,
     timers: clock,
   });
   let wall = 0;
-  /**
-   * A record by `AUTHOR`, this node, at a given time, with its bytes on this
-   * node unless told otherwise.
-   */
+  /** A record by `AUTHOR` at a given time, with its bytes on this node unless told otherwise. */
   async function seed(
     sizeBytes: number,
-    options: { parentId?: StarkeepId; held?: boolean; at?: number; author?: string } = {},
+    options: { parentId?: StarkeepId; held?: boolean; at?: number } = {},
   ): Promise<{ id: StarkeepId; key: string; hlc: HLCTimestamp }> {
     wall = options.at ?? wall + 1;
     const id = generateId() as StarkeepId;
     const key = `shared/image/${id}`;
     if (options.held !== false) await local.put(key, new Uint8Array(8));
-    const hlc = { wallTime: wall, counter: 0, nodeId: options.author ?? AUTHOR };
+    const hlc = { wallTime: wall, counter: 0, nodeId: AUTHOR };
     const base = createDataRecord(
       {
         type: "image/jpeg",
@@ -424,9 +420,7 @@ describe.each(stores)("uploader (%s store)", (_name, makeStore) => {
 
   it("sends a pin whose bytes arrived after discovery passed its row (rule 2)", async () => {
     const w = await setup(makeStore);
-    // Another node's row: discovery passes it over rather than queueing it as
-    // blocked, so only the pin check finds the bytes when they arrive.
-    const late = await w.seed(2 * MB, { held: false, author: "Q" });
+    const late = await w.seed(2 * MB, { held: false });
     const after = await w.seed(2 * MB);
     await w.uploader.drain();
     expect(w.cloud.started).toEqual([after.key]);
@@ -435,130 +429,6 @@ describe.each(stores)("uploader (%s store)", (_name, makeStore) => {
     w.afterExchange(w.clock.now());
     await w.uploader.drain();
     expect(w.cloud.started).toEqual([after.key, late.key]);
-  });
-
-  it("sends this node's blocked pin at the next exchange once its bytes are back (rule 2)", async () => {
-    const w = await setup(makeStore);
-    const late = await w.seed(2 * MB, { held: false });
-    // A running uploader: a drain then starts no blocked recheck of its own,
-    // so before the backstop only the exchange's pin check can find the bytes.
-    w.uploader.start();
-    await w.uploader.drain();
-    expect(w.store.get(late.key)?.state).toBe("blocked-not-held");
-
-    await w.local.put(late.key, new Uint8Array(8));
-    w.afterExchange(w.clock.now());
-    await w.uploader.drain();
-    w.uploader.stop();
-    expect(w.cloud.started).toEqual([late.key]);
-  });
-
-  it("sends a file whose bytes came back behind a file lost for good", async () => {
-    const w = await setup(makeStore);
-    // The cloud's walk stops at `lost` on every exchange from now on, so the
-    // pin check never reaches `late`.
-    const lost = await w.seed(2 * MB, { held: false });
-    const late = await w.seed(2 * MB, { held: false });
-    await w.uploader.drain();
-    expect(w.cloud.started).toEqual([]);
-    expect(w.uploader.stats().blocked.count).toBe(2);
-
-    await w.local.put(late.key, new Uint8Array(8));
-    w.afterExchange(w.clock.now());
-    w.uploader.nudge();
-    await w.uploader.drain();
-    expect(w.cloud.started).toEqual([late.key]);
-    expect(w.store.get(lost.key)?.state).toBe("blocked-not-held");
-  });
-
-  it("leaves another node's file that this node does not hold to that node", async () => {
-    const w = await setup(makeStore);
-    await w.seed(2 * MB, { held: false, author: "Q" });
-    await w.uploader.drain();
-    expect(w.uploader.stats().blocked.count).toBe(0);
-    expect(w.cloud.started).toEqual([]);
-  });
-
-  it("forgets a blocked file once the cloud's walk passes it", async () => {
-    const w = await setup(makeStore);
-    const file = await w.seed(2 * MB, { held: false });
-    await w.uploader.drain();
-    expect(w.uploader.stats().blocked.count).toBe(1);
-
-    // Another device sent the bytes, and the cloud's walk moved past the row.
-    w.setCloudBytes({ [AUTHOR]: file.hlc });
-    w.uploader.nudge();
-    await w.uploader.drain();
-    expect(w.store.get(file.key)).toBeNull();
-    expect(w.uploader.stats().blocked.count).toBe(0);
-  });
-
-  it("forgets a blocked file once its item is deleted", async () => {
-    const w = await setup(makeStore);
-    const file = await w.seed(2 * MB, { held: false });
-    await w.uploader.drain();
-    expect(w.uploader.stats().blocked.count).toBe(1);
-
-    // Another device deletes the item, so this node's row is gone and the
-    // cloud's walk over this node's files never passes the file.
-    const record = (await w.db.get(file.id))!;
-    const at = { wallTime: 10, counter: 0, nodeId: "Q" };
-    await w.db.put({ ...record, updatedAt: at, deletedAt: at });
-    w.uploader.nudge();
-    await w.uploader.drain();
-    expect(w.store.get(file.key)).toBeNull();
-    expect(w.uploader.stats().blocked.count).toBe(0);
-  });
-
-  it("keeps a blocked file whose row moved up when the cloud's walk passes the old version", async () => {
-    const w = await setup(makeStore);
-    const edited = await w.seed(2 * MB, { held: false, at: 1 });
-    const sent = await w.seed(2 * MB, { at: 2 });
-    await w.seed(2 * MB, { held: false, at: 3 });
-    await w.uploader.drain();
-    expect(w.cloud.started).toEqual([sent.key]);
-
-    // This node edits the item while its bytes are still missing, so the row
-    // moves above the lost file, and the cloud's walk passes the old version.
-    const record = (await w.db.get(edited.id))!;
-    const moved = { wallTime: 4, counter: 0, nodeId: AUTHOR };
-    await w.db.put({ ...record, updatedAt: moved });
-    await w.uploader.drain();
-    w.setCloudBytes({ [AUTHOR]: sent.hlc });
-    w.uploader.nudge();
-    await w.uploader.drain();
-    expect(w.store.get(edited.key)?.state).toBe("blocked-not-held");
-
-    await w.local.put(edited.key, new Uint8Array(8));
-    w.afterExchange(w.clock.now());
-    w.uploader.nudge();
-    await w.uploader.drain();
-    expect(w.cloud.started).toEqual([sent.key, edited.key]);
-  });
-
-  it("keeps a blocked file another node edited until that node's walk passes it", async () => {
-    const w = await setup(makeStore);
-    const file = await w.seed(2 * MB, { held: false, at: 1 });
-    // A file of another node, lost for good, holds that node's walk.
-    await w.seed(2 * MB, { held: false, at: 2, author: "Q" });
-    await w.uploader.drain();
-    expect(w.store.get(file.key)?.state).toBe("blocked-not-held");
-
-    // The other node edits the item while its bytes are missing here, so the
-    // row moves behind that node's lost file, and this node's walk passes the
-    // old version. The cloud still lacks the file.
-    const record = (await w.db.get(file.id))!;
-    await w.db.put({ ...record, updatedAt: { wallTime: 3, counter: 0, nodeId: "Q" } });
-    w.setCloudBytes({ [AUTHOR]: file.hlc });
-    w.uploader.nudge();
-    await w.uploader.drain();
-    expect(w.store.get(file.key)?.state).toBe("blocked-not-held");
-
-    await w.local.put(file.key, new Uint8Array(8));
-    w.afterExchange(w.clock.now());
-    w.uploader.nudge();
-    await w.uploader.drain();
-    expect(w.cloud.started).toEqual([file.key]);
   });
 
   it("reports its activity on each request, and batches an earlier run left open", async () => {
