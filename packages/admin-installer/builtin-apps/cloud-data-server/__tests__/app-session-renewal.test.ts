@@ -6,18 +6,19 @@
  * again under the same name with a new principal id. The old role's sessions
  * stop working at once, but a warm instance caches each session for about 14
  * minutes. These tests drive the real DSQL client factory through the health
- * route, over a stand-in `pg` client and a stand-in DSQL signer whose token
- * names the session that signed it, so the stand-in database can refuse the
- * old role's sessions the way DSQL does.
+ * route and a data route, over a stand-in `pg` client and a stand-in DSQL
+ * signer whose token names the session that signed it, so the stand-in
+ * database can refuse the old role's sessions the way DSQL does.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
 import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
 import { STSClient, AssumeRoleCommand } from "@aws-sdk/client-sts";
-import { S3Client, HeadBucketCommand } from "@aws-sdk/client-s3";
+import { S3Client, HeadBucketCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { signRequest } from "@starkeep/app-client";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import { installUserTokenFixture } from "./user-token.js";
+import { fakeDsqlWithGrants } from "./fake-dsql.js";
 
 /** The stand-in database's state: which sessions it refuses, and how. */
 const db = vi.hoisted(() => ({
@@ -27,8 +28,10 @@ const db = vi.hoisted(() => ({
   connectError: null as Error | null,
   /** The session token of each connect attempt, in order. */
   connects: [] as string[],
-  /** The session token each HeadBucket call signed with, read at the call. */
+  /** The session token each HeadBucket or HeadObject call signed with, read at the call. */
   s3Sessions: [] as string[],
+  /** The answers to a data route's statements; null answers every statement with one row. */
+  query: null as ((text: string, values?: unknown[]) => Promise<{ rows: unknown[] }>) | null,
 }));
 
 vi.mock("@aws-sdk/dsql-signer", () => ({
@@ -63,7 +66,8 @@ vi.mock("pg", async (importOriginal) => {
       }
       return Promise.resolve();
     }
-    query(): Promise<{ rows: unknown[] }> {
+    query(text: string, values?: unknown[]): Promise<{ rows: unknown[] }> {
+      if (db.query) return db.query(text, values);
       return Promise.resolve({ rows: [{ "?column?": 1 }] });
     }
     end(): Promise<void> {
@@ -101,30 +105,51 @@ beforeEach(() => {
   ssmMock.reset();
   stsMock.reset();
   s3Mock.reset();
-  s3Mock.on(HeadBucketCommand).callsFake(async (_input, getClient: () => S3Client) => {
+  const recordS3Session = async (_input: unknown, getClient: () => S3Client) => {
     const identity = await getClient().config.credentials();
     db.s3Sessions.push(identity.sessionToken ?? "");
     return {};
-  });
+  };
+  s3Mock.on(HeadBucketCommand).callsFake(recordS3Session);
+  s3Mock.on(HeadObjectCommand).callsFake(recordS3Session);
   db.refusedSessions.clear();
   db.connectError = null;
   db.connects.length = 0;
   db.s3Sessions.length = 0;
+  db.query = null;
 });
+
+/** An AssumeRole answer that hands out the session `token`. */
+function sessionAnswer(token: string) {
+  return {
+    Credentials: {
+      AccessKeyId: `AKIA-${token}`,
+      SecretAccessKey: `secret-${token}`,
+      SessionToken: token,
+      Expiration: new Date(Date.now() + 900_000),
+    },
+  };
+}
 
 /** Each AssumeRole answers the next session in `tokens`. */
 function scriptSessions(...tokens: string[]) {
   let chain = stsMock.on(AssumeRoleCommand);
-  for (const token of tokens) {
-    chain = chain.resolvesOnce({
-      Credentials: {
-        AccessKeyId: `AKIA-${token}`,
-        SecretAccessKey: `secret-${token}`,
-        SessionToken: token,
-        Expiration: new Date(Date.now() + 900_000),
-      },
-    });
-  }
+  for (const token of tokens) chain = chain.resolvesOnce(sessionAnswer(token));
+}
+
+/**
+ * Each AssumeRole of `appId`'s role answers the next session in `tokens`, and
+ * Starkeep Drive's role, which a data route also assumes, gets one session.
+ */
+function scriptAppSessions(appId: string, ...tokens: string[]) {
+  const appRole = `arn:aws:iam::${ACCOUNT_ID}:role/teststack-app-${appId}-role`;
+  const remaining = [...tokens];
+  stsMock.on(AssumeRoleCommand).callsFake(async (input: { RoleArn?: string }) => {
+    if (input.RoleArn !== appRole) return sessionAnswer("drive-session");
+    const token = remaining.shift();
+    if (!token) throw new Error(`no session left for ${appId}`);
+    return sessionAnswer(token);
+  });
 }
 
 /** A signed health request for `appId`, the route that connects as the app's role. */
@@ -138,6 +163,31 @@ function healthEvent(appId: string): APIGatewayEvent {
     rawPath: `/apps/${appId}/health`,
     requestContext: { http: { method: "GET" } },
     headers: { "X-Starkeep-User-Token": userToken, ...headers },
+  };
+}
+
+/**
+ * A signed record registration for `appId`: a data route, which builds its
+ * storage adapter before its first database connect and checks the blob in S3
+ * after it.
+ */
+function registerEvent(appId: string): APIGatewayEvent {
+  const hmacSecret = `secret-${appId}`;
+  ssmMock
+    .on(GetParameterCommand, { Name: `/teststack/app-creds/${appId}`, WithDecryption: true })
+    .resolves({ Parameter: { Value: JSON.stringify({ hmacSecret }) } });
+  const body = JSON.stringify({
+    type: "image/jpeg",
+    contentType: "image/jpeg",
+    contentHash: "b".repeat(64),
+    sizeBytes: 3,
+  });
+  const headers = signRequest({ appId, hmacSecret, method: "POST", path: "/data/records", body });
+  return {
+    rawPath: `/apps/${appId}/data/records`,
+    requestContext: { http: { method: "POST" } },
+    headers: { "X-Starkeep-User-Token": userToken, ...headers },
+    body,
   };
 }
 
@@ -175,6 +225,22 @@ describe("a cached app session that the database refuses (STA-305)", () => {
     expect((await handler(event, context)).statusCode).toBe(200);
 
     expect(db.s3Sessions).toEqual(["old-storage-session", "new-storage-session"]);
+  });
+
+  it("signs a data route's storage calls with the new session, though its adapter was built before the renewal (CLOUD-RUN-100)", async () => {
+    scriptAppSessions("app-recreated-data", "old-data-session", "new-data-session");
+    const sql = await fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }])
+      .on(/insert into "shared"\."records"/, [])
+      .createClient({ hostname: "dsql.test.localdomain", region: "us-east-1" });
+    db.query = (text, values) => sql.query(text, values);
+    const event = registerEvent("app-recreated-data");
+    expect((await handler(event, context)).statusCode).toBe(201);
+
+    db.refusedSessions.add("old-data-session");
+    expect((await handler(event, context)).statusCode).toBe(201);
+
+    expect(db.connects).toContain("new-data-session");
+    expect(db.s3Sessions).toEqual(["old-data-session", "new-data-session"]);
   });
 
   it("keeps the cached session after a connect error without the token signature", async () => {
