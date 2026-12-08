@@ -1,0 +1,143 @@
+# STA-295 requirements: versioned migrations, and renaming shared data to common data
+
+Source: the owner's plan ~/projects/starkeep/plan-common-data-rename-and-versioning-2026-12-07.md. The owner's ten decisions of 2026-12-07 (plan section "Decisions") are settled. This document turns the plan into testable requirements and three slices. Owner questions F44 to F47 cover the gaps the plan leaves open and one departure from the plan's text; `owner-questions.md` in this folder holds them in full, and section "Owner questions" below lists them.
+
+## Problems
+
+1. No data store records its schema version. A cloud operator, a local operator and the code itself cannot tell whether the cloud database, a computer's `data.db` or a phone's database is behind the code that reads it. All three people who run code against a store are affected: the cloud operator, the local operator and the member whose phone runs Photos.
+2. Starkeep has no way to ship a breaking change to stored data. The local schema follows a fresh-start contract that tells the local operator to delete `data.db`, and the cloud follows "fix deployments in place". Other operators have run Starkeep since 2026-11-09, so a breaking change today would cost them their local data or a hand-run fix. The cloud operator and the local operator are affected.
+3. A mismatch between code and schema surfaces as a raw SQL error, such as 42703, at the first query. The cloud operator reads an error that names a column, not the update to run.
+4. Sync peers agree on no version. A migrated cloud and an unmigrated phone would mix old and new object keys without any error. The member loses files silently, and no device tells the member that an update is due.
+5. Nothing tells the cloud operator that the bootstrap stack is too old for the checkout's code. A missing permission surfaces as an AccessDenied at runtime.
+6. "Shared data" means cross-app data in Starkeep, while "sharing" conventionally means person-to-person sharing. App developers and the owner misread the term, and the planned account features add much more person-to-person sharing.
+7. The `shared/` object-key prefix and the `shared` names in every store, the permission boundaries, the edge and the public file path carry the old term. Moving them breaks stored data on three kinds of object store and in app-private phone tables, so the move needs problems 1 to 5 solved first. The cloud operator, the local operator and the member are affected.
+
+## Goals
+
+- Every store carries a migration ledger: the cloud database, each computer's `data.db`, each phone's database, and each browser's offline copy if the owner answers F45 by the recommendation.
+- One runner design applies typed, idempotent migration steps, additive and breaking, and resumes after a crash at any point.
+- Each consumer declares the migration it needs, and a version mismatch produces one clear message that names the update to run.
+- Devices and the cloud agree on an integer sync protocol version, and a mismatch stops sync without losing data and tells the person which side must update.
+- The cloud operator learns before any change that the bootstrap stack is too old, and the release-2 upgrade runs in one command with a confirmation, a maintenance window and a separate, confirmed cleanup.
+- The term "common data" replaces "shared data" in code, docs, scenarios, the npm package and finally the stored names and the object-key prefix.
+
+## Non-goals
+
+- No down migrations. A failed migration resumes forward. F47 asks whether a cloud upgrade needs a rollback command.
+- No change to the app contract's `PROTOCOL_VERSION`, which stays at 1.1.0 (decision 3). The opaque-key contract rule stays out (plan section "The opaque-key rule").
+- No version for the cloud data server stack, Cognito, the SSM build record or `config.json` (plan section "Needs no version").
+- No migration of per-app schemas in the cloud or on computers. App-registered migrations exist only for app-private tables on the phone.
+- No redirect from the old `/shared/<userId>/...` public file path (decision 4).
+- No warning in the release-2 upgrade about devices that never ran release 1. Such a device stays refused, keeps its unsynced changes, and shows raw errors instead of "Update required" until it updates.
+- No upgrade of the test stacks `sk95j`, `sk112`, `sk112p` and `sk95` (decision 9). The plan records all four as torn down on 2026-12-07, so us-west-2 holds only `sktest` and `sktest95`.
+- No UI/UX design process; the coordinator's UI copy rules apply.
+
+## Requirements
+
+Each requirement names its slice. Scenario IDs follow each requirement where a scenario states the behaviour.
+
+### The ledger and the baseline (PR A)
+
+- R1. The cloud database keeps a ledger table `platform.schema_migrations`, each computer's `data.db` a table `platform_schema_migrations`, and each phone's database the same table through `SqliteDriver`. Each ledger row records the migration ID, the time it finished and the build that ran it. (MIGRATE-001 to MIGRATE-004)
+- R2. Migration `0001_baseline` holds today's full DDL for each store. The two upgrade blocks in `packages/admin-installer/src/dsql-schema-init.ts` and the two temporary guards in `packages/storage-sqlite/src/schema/bootstrap.ts` fold into the `CREATE TABLE` statements. A fresh store runs every migration in order. (MIGRATE-002)
+- R3. A store whose tables exist without a ledger gets stamped at `0001_baseline` after the runner checks for the columns the old guards add. The stamp changes no data. A store that matches no known shape gets refused with a message that names the store, and stays unchanged. (MIGRATE-001, MIGRATE-003, MIGRATE-004, MIGRATE-005, MIGRATE-006)
+
+### Steps and runners (PR A)
+
+- R4. A migration is a list of typed steps: `createTable`, `createIndex` (non-unique), `addColumn` (nullable), `backfill`, `grant`, `renameTable`, `copyTable`, `renameColumn`, `rewriteKeyPrefix`, `moveObjects` and `dropSource`. A migration with any of the last six steps is breaking. PR A ships every step kind with unit tests; PR C ships the first real breaking migration.
+- R5. Every step is idempotent. A crash after any step leaves a state that the next run finishes, with no lost and no duplicated record. (MIGRATE-010, MIGRATE-016, CLOUD-SETUP-216)
+- R6. The DSQL runner applies one DDL statement per transaction, batches row updates under DSQL's per-transaction row limit, and writes the ledger row after the last step.
+- R7. The SQLite runner runs on `node:sqlite` and on op-sqlite through `SqliteDriver`. It applies each migration in one transaction, apart from object moves, which run first and are idempotent.
+- R8. The object movers sit behind `storage-s3`, `storage-fs` and the phone's Expo storage. The S3 mover copies, keeps the original and passes each object's storage class. The filesystem and phone movers rename.
+- R9. The phone runner accepts migrations an app registers under its own namespace, such as `example/0001`. App migrations run after the platform migrations of the same launch, once each. (MIGRATE-017)
+- R10. `dropSource` runs only from `starkeep update --cleanup` (R31). Computers and phones need no `dropSource`.
+
+### Migrations at start (PR A)
+
+- R11. The local data server runs pending migrations at start, before it serves any request. (MIGRATE-007)
+- R12. Before a breaking migration, a computer copies `data.db` to `data.db.before-<migration ID>` in the data folder, and a phone copies its database file the same way. The copy stays until the next successful start after the migration. (MIGRATE-008, MIGRATE-009)
+- R13. During a migration at start, the Data Server card shows "Upgrading" and does not time out. A failed migration stops the start, shows the reason on the card, and the next start retries. (MIGRATE-011, MIGRATE-014)
+- R14. Photos mobile runs pending migrations on launch, before it shows the library. This requirement lands in the dependent starkeep-apps change of PR A (section "Slices"). (MIGRATE-003, MIGRATE-015, MIGRATE-016)
+
+### Required versions (PR A)
+
+- R15. The cloud data server Lambda, admin-web and the installer declare the newest cloud-database migration they need. The local data server declares one for `data.db`, and Photos mobile one for the phone database.
+- R16. A store behind its code produces one message of the form "The cloud database is at 0001 and this build needs 0002. Run `starkeep update --platform`." in place of a raw SQL error. (MIGRATE-019, MIGRATE-021)
+- R17. A store ahead of its code passes when every unknown migration is additive, and gets refused with a message naming the update when any unknown migration is breaking. (MIGRATE-012, MIGRATE-013, MIGRATE-018, MIGRATE-020)
+
+### The sync protocol version (PR A)
+
+- R18. `@starkeep/protocol-primitives` exports an integer `SYNC_PROTOCOL_VERSION`, 1 in release 1. A breaking migration that changes what crosses the wire raises it.
+- R19. Every device sends the version in a `Starkeep-Sync-Version` header on sync exchanges, file routes and capability broker credential requests. Both data servers report it as `syncProtocolVersion` on `GET /health`. (SYNC-081)
+- R20. The cloud answers a request whose version differs from its own with HTTP 426 and a message that names which side must update. (SYNC-082)
+- R21. A device reads the cloud's `/health` before syncing and stops syncing when the versions differ. Either refusal keeps every unsynced change on the device, and sync resumes without a restart once the versions match. (SYNC-075 to SYNC-080)
+- R22. A computer shows "Update required" on the Data Server card with one sentence naming the side to update. Photos on a phone shows an "Update required" banner the same way. (SYNC-075, SYNC-077, SYNC-078, SYNC-079)
+- R23. A missing header or a missing `/health` field counts as version 1 on both sides, so release 1 refuses no device and no cloud. This requirement departs from the plan's text ("A missing header counts as version 0") and holds on F44. (SYNC-083, SYNC-084)
+- R24. A browser's offline copy of an offline-ready app takes part in the sync version and the migrations like a phone, and an old open page that meets a newer cloud offers a reload. This requirement holds on F45. (SYNC-085)
+
+### The bootstrap version (PR A)
+
+- R25. `packages/aws-bootstrap` exports an integer `BOOTSTRAP_VERSION`, written into a stack output, and each template change raises it. The installer and admin-web declare the minimum version their code needs. Release 1's code needs no minimum, so release 1 requires no bootstrap update, and a stack without the output passes.
+- R26. `starkeep update --platform` refuses before the cloud database and the cloud data server when the stack reports a version below the minimum, and names `starkeep update --platform --bootstrap`. The check works whether or not the terminal holds AWS credentials. (CLOUD-SETUP-217)
+
+### The maintenance flag and `starkeep update` (PR A)
+
+- R27. The cloud data server gains a maintenance flag. While the flag is set, every route except `/health` answers 503 "upgrading", and devices retry as they do for any 503. (CLOUD-SETUP-214, SYNC-086)
+- R28. `starkeep update --platform` applies pending cloud-database migrations before it redeploys the cloud data server. An additive migration runs without the flag. A breaking migration asks first, sets the flag, runs, deploys, clears the flag and checks `/health` and a sample read. (CLOUD-SETUP-211 to CLOUD-SETUP-215)
+- R29. An update that stopped during a breaking migration leaves the flag set, and the next `starkeep update --platform` finishes the migration and clears the flag. (CLOUD-SETUP-216)
+- R30. `starkeep update --platform --to <commit>` refuses a commit whose code does not know a breaking migration the cloud database holds. This requirement holds on F47. Admin-web's cloud redeploy refuses a pending breaking migration and names `starkeep update --platform`. (CLOUD-SETUP-218, CLOUD-SETUP-219)
+- R31. PR A replaces the "migrations are not needed in development" line in `CLAUDE.md` with the rule that released schemas change only through ledger migrations, and removes the fresh-start contract from `packages/storage-sqlite/src/schema/bootstrap.ts` (decision 10).
+
+### The rename in code, docs and scenarios (PR B)
+
+- R32. PR B renames the term in code, docs and scenarios by the plan's section "Vocabulary": "common data", "common records", "the common plane". Uses of "shared" with the ordinary meaning stay: the shared API Gateway, the shared origin (`address: "shared"`, `HostMode`), "shared by", and the manifest's `sharedResources`. The edit is semantic, file by file, not a search and replace.
+- R33. PR B publishes `@starkeep/shared-space-api` under the new name `@starkeep/common-data-api`, with `createCommonDataApi`, `CommonDataApi` and `CommonDataQueryPlan`. The release and `npm deprecate` of the old name are owner actions, listed in the report.
+- R34. PR B never names a module, schema, folder or prefix plain `common`.
+- R35. PR B leaves every stored name unchanged: the DSQL schema `shared`, the SQLite table names, the `shared/` prefix, the `/shared/` public path and the ledger IDs. Release 1's ledger, sync version and bootstrap version stay as they are.
+- R36. User-visible copy avoids "shared" in the common-data sense and uses plain words, such as "files" or "library", not "common data". Drive's empty Library view changes from "No shared records yet." to "No files yet." (DRIVE-016).
+- R37. PR B renames the scenarios as follows, and keeps every scenario ID, because IDs never change and starkeep-apps links to 27 `SHARED-` IDs:
+  - `scenarios/shared-data.md` becomes `scenarios/common-data.md`, titled "Common data", and keeps the `SHARED` prefix. The README's files table names the new file with the prefix `SHARED` and the cover "Common records, types, labels, deletion and trash, and public links".
+  - Headings and prose that say "shared records", "shared data" or "the shared query grammar" change in `common-data.md` (289 lines hold "shared"), `app-data.md`, `app-lifecycle.md`, `users-and-access.md`, `sync.md`, `drive.md`, `residency-and-stand-ins.md`, `uploads-and-file-bytes.md`, `cloud-runtime.md`, `cloud-setup.md`, `app-development.md`, `public-sites.md`, `README.md` and `questions.md`.
+  - Scenario titles or steps change in at least APP-LIFE-141, APP-LIFE-154, ACCESS-100, DRIVE-016 and SYNC-045 ("120 shared records"), plus every `SHARED-` scenario whose title says "shared". Each such edit removes the scenario's `# Reviewed:` lines.
+  - A renamed test file or test name changes its `# Test:` line, which resets the mark to `not run yet`; PR B runs the marks tool for each affected tier.
+  - Links to `shared-data.md` from starkeep-apps and other app repositories change in a dependent change per repository (section "Slices").
+  - Scenarios that name stored names or the `/shared/` path (CLOUD-RUN-080, SHARED-215 to SHARED-217) keep them until PR C.
+
+### The breaking migration and the prefix move (PR C)
+
+- R38. The cloud migration splits the `shared` schema: `common_data` takes `records`, `record_labels`, `object_availability`, the per-category metadata tables and the node watermark tables; `platform` takes `app_registry`, `access_grants`, `app_install_steps`, `app_syncable_namespaces`, `app_label_keys`, `app_mobile_identities` and `retained_app_data`. The migration grants again on every moved table (per-app grants, `PUBLIC` grants and the installer's grants). The `sktest` probe of `ALTER TABLE ... SET SCHEMA` picks `renameTable` or `copyTable`.
+- R39. The SQLite tables follow: `shared_records` becomes `common_data_records`, `shared_app_registry` becomes `platform_app_registry`, and so on for every `shared_` table.
+- R40. Every key column on every store moves from `shared/` to `common-data/` through `rewriteKeyPrefix`, and the objects move through `moveObjects`: S3 copies, `~/.starkeep/objects/shared` renames to `objects/common-data` on a computer, and the phone's object directory renames. (MIGRATE-023, MIGRATE-024)
+- R41. Every reference to the prefix changes: the bootstrap permission boundaries, `temp-policies.ts`, the per-app S3 policy, the CloudFront behaviour, the S3 event notification filter, the inventory and lifecycle filters, the `shared-file-path` edge function, the `startsWith("shared/")` checks, and `sharedObjectPrefix`, `userIdFromObjectKey` and `rebindObjectKey`.
+- R42. The public file path becomes `/common-data/<userId>/...`, and `/shared/...` stops working without a redirect. Stored `/shared/` URLs found by the audit get rewritten by the migration. Public share links keep working, because they store record IDs. (SHARED-215, SHARED-216, SHARED-217)
+- R43. `SYNC_PROTOCOL_VERSION` becomes 2 in release 2. (SYNC-077, SYNC-079, SYNC-088)
+- R44. The bootstrap template has two phases. Phase one allows both prefixes, and release 2's code requires the phase-one `BOOTSTRAP_VERSION`. Phase two drops `shared/`, and `starkeep update --bootstrap` applies phase two only after the cloud ledger records the cleanup. (CLOUD-SETUP-217, CLOUD-SETUP-226, CLOUD-SETUP-227)
+- R45. Before it copies, `starkeep update --platform` reports the object count, the size and the archived objects under `shared/`, and asks to continue. The command refuses, and changes nothing, while any object needs a restore. (CLOUD-SETUP-220, CLOUD-SETUP-221)
+- R46. The upgrade runs the plan's section "Release 2: the rename" steps 3 to 7 in order: set the flag, abort in-progress multipart uploads under `shared/`, copy the objects, migrate the database, deploy, clear the flag and check. A device retries an aborted upload, and the retry lands under `common-data/`. (CLOUD-SETUP-222, CLOUD-SETUP-223, SYNC-087)
+- R47. `starkeep update --cleanup` reports what it deletes (the `shared/` originals and any old schema), asks for confirmation, runs `dropSource`, records the cleanup in the ledger, and names the phase-two bootstrap update. The command refuses before the release-2 upgrade finished. (CLOUD-SETUP-224, CLOUD-SETUP-225)
+- R48. Photos mobile replaces the hand-built key at `photos-mobile/src/library-binding.ts:58` with the platform helper, adopts the platform's release-2 migration, and registers its own migration `photos-mobile/0001` that rewrites the keys in its media alias table and its motion index. This requirement lands in the dependent starkeep-apps change of PR C.
+- R49. The audit in the plan's section "Verification needed before building" confirms that no app or core module stores keys or `/shared/` URLs outside the tables named here, including Drive's local state, the Photos web URL builder, delegation scopes and `retained_app_data`. A finding adds a step to the migration.
+- R50. PR C changes IAM boundaries and an edge function, so PR C needs the reachability pass in `docs/reachability-review-requirement.md` and alignment with `docs/data-roles-and-permissions.md`.
+
+## Slices
+
+The slices follow the plan's section "Delivery". Each PR updates its scenarios first.
+
+1. **PR A, the versioning foundation (release 1).** R1 to R31. The PR merges and releases alone. Its scenarios: MIGRATE-001 to MIGRATE-022, SYNC-075 to SYNC-086, CLOUD-SETUP-211 to CLOUD-SETUP-219. PR A waits for core #254 (STA-95 PR 9) and STA-148 to merge, or plans on their result, because both touch `starkeep update`, the bootstrap and sync.
+   - **PR A-apps, a dependent starkeep-apps change.** Photos mobile adopts the phone ledger and runner, the baseline stamp, the `Starkeep-Sync-Version` header, the `/health` check and the "Update required" banner (R14, R21, R22). The change follows core's release 1, because committed app code uses published core. The phone's scenarios that name Photos (SYNC-078 to SYNC-080, MIGRATE-003, MIGRATE-015, MIGRATE-016) get their tests in this change.
+2. **PR B, the rename with stored names unchanged.** R32 to R37. The PR merges alone and waits for every open core PR to merge, because it touches the whole tree. Dependent changes in starkeep-apps and other app repositories move to `@starkeep/common-data-api` once the owner releases it, and update their links to `common-data.md`.
+3. **PR C, the breaking migration and the prefix move (release 2).** R38 to R50. Its scenarios: MIGRATE-023, MIGRATE-024, SYNC-087, SYNC-088, CLOUD-SETUP-220 to CLOUD-SETUP-227, SHARED-215 to SHARED-217, and an edit of CLOUD-RUN-080's link path from `/shared/` to `/common-data/`.
+   - **PR C-apps, a dependent starkeep-apps change.** Photos mobile's key rewrite and the platform helper (R48), released with release 2. Its scenarios belong in starkeep-apps `scenarios/photos-mobile-sync.md`: a member's motion photos still play and media aliases still resolve after the update. Other app repositories make the matching changes the audit finds.
+
+## Verification before building
+
+Step 3 runs the plan's probes on `sktest` or with uniquely named objects: DSQL `ALTER TABLE ... SET SCHEMA` and `ALTER SCHEMA ... RENAME`, DSQL's per-transaction row limit, AWS Backup on-demand backups of DSQL, the key audit (R49), and the abort of multipart uploads.
+
+## Owner questions
+
+`owner-questions.md` in this folder holds each question with its options and the scenarios it leaves unclear.
+
+- F44. Should a missing sync version count as version 1, so release 1 refuses no device and no cloud? Provisional, PR A. (SYNC-083, SYNC-084)
+- F45. How should a browser's offline copy of an app take part in sync versions and migrations? Provisional, PR A and PR C. (SYNC-085)
+- F46. What should a member see in a cloud app while the cloud upgrades? Provisional, PR A. (MIGRATE-022)
+- F47. How should a cloud operator recover from a breaking upgrade that fails, and may `--to` return past a breaking migration? Provisional, PR A's `--to` guard and PR C. (CLOUD-SETUP-219)
