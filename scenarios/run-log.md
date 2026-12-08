@@ -91,3 +91,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-07 | 1a10a057 | aws | `pnpm turbo run test:aws --continue` | yes | 76/1/9 |
 | 2026-12-07 | 0acc96a5 | aws | `pnpm turbo run test:aws --continue` | yes | 76/1/9 |
 | 2026-12-07 | 5a3abe97 | aws | `pnpm turbo run test:aws --continue` | no: network outage: getaddrinfo ENOTFOUND sts.us-west-2.amazonaws.com during the cloud data server install | 0/0/0 |
+| 2026-12-07 | da05db1b | aws | `pnpm turbo run test:aws --continue` | yes | 77/1/8 |
