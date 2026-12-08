@@ -108,3 +108,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-07 | 4c234304 | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5676/0/0 |
 | 2026-12-08 | f2e1d1a9 | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5713/0/0 |
 | 2026-12-08 | 86aebdea | aws | `STARKEEP_AWS_STACK_PREFIX=sktest95 pnpm turbo run test:aws --continue` (standard; the row-ahead step failed with 9 files owed, bail skipped the rest) | yes | 14/1/68 |
+| 2026-12-08 | f4970784 | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5724/0/0 |
