@@ -9,6 +9,7 @@ import {
   cacheName,
   checkMoved,
   installShell,
+  NEW_PAGE_WAIT_MS,
   stillMoved,
   respond,
   retiredTo,
@@ -307,12 +308,21 @@ describe("a retired origin", () => {
     }
   });
 
-  it("tells the pages of the move only once the navigation's new page exists, so the page it replaces never reloads (STA-294)", async () => {
+  type Page = { id: string; postMessage(message: unknown): void };
+  const page = (id: string, heard: string[], name: string): Page => ({
+    id,
+    postMessage: () => heard.push(name),
+  });
+
+  /**
+   * A worker whose edge names another origin, with `pages()` as its open
+   * pages, after a navigation whose new page is `new-page`. `done` settles
+   * with the check that navigation started.
+   */
+  function navigatedWorker(pages: () => Page[]) {
     const { caches, env, config } = setup();
     caches.put(cacheName("fixture", "b2"), SCOPE, "shell b2");
     const listeners = new Map<string, (event: Event) => void>();
-    let arrived = false;
-    const heard: string[] = [];
     startShellWorker(
       {
         caches: env.caches,
@@ -321,15 +331,7 @@ describe("a retired origin", () => {
             ? Response.json({ address: NEW, drainUntil: 1_900_000_000 })
             : new Response("network"),
         registration: { scope: SCOPE },
-        clients: {
-          claim: async () => {},
-          // The page the navigation replaces, until the new page runs.
-          matchAll: async () => [
-            arrived
-              ? { id: "new-page", postMessage: () => heard.push("new page") }
-              : { id: "old-page", postMessage: () => heard.push("page it replaces") },
-          ],
-        },
+        clients: { claim: async () => {}, matchAll: async () => pages() },
         skipWaiting: async () => {},
         addEventListener: (type, listener) => listeners.set(type, listener),
       },
@@ -342,13 +344,57 @@ describe("a retired origin", () => {
       respondWith: () => {},
       waitUntil: (p: Promise<unknown>) => waited.push(p),
     } as never);
+    return { env, config, done: () => Promise.all(waited) };
+  }
+
+  it("tells the pages of the move only once the navigation's new page exists, so the page it replaces never reloads (STA-294)", async () => {
+    let arrived = false;
+    const heard: string[] = [];
+    // The page the navigation replaces, until the new page runs.
+    const { env, config, done } = navigatedWorker(() => [
+      arrived ? page("new-page", heard, "new page") : page("old-page", heard, "page it replaces"),
+    ]);
 
     await vi.waitFor(async () => expect(await retiredTo(env, config)).not.toBeNull());
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(heard).toEqual([]);
     arrived = true;
-    await Promise.all(waited);
+    await done();
     expect(heard).toEqual(["new page"]);
+  });
+
+  it("tells the app's other tabs of the move too, once the navigation's new page exists (STA-294)", async () => {
+    let arrived = false;
+    const heard: string[] = [];
+    const other = page("other-tab", heard, "other tab");
+    const { env, config, done } = navigatedWorker(() => [
+      other,
+      arrived ? page("new-page", heard, "new page") : page("old-page", heard, "page it replaces"),
+    ]);
+
+    await vi.waitFor(async () => expect(await retiredTo(env, config)).not.toBeNull());
+    arrived = true;
+    await done();
+    expect(heard).toEqual(["other tab", "new page"]);
+  });
+
+  it("tells the open pages after ten seconds when the navigation's new page never runs, as after the member stopped it (STA-294)", async () => {
+    vi.useFakeTimers();
+    try {
+      const heard: string[] = [];
+      const { env, config, done } = navigatedWorker(() => [
+        page("old-page", heard, "page the member stayed on"),
+      ]);
+      await vi.waitFor(async () => expect(await retiredTo(env, config)).not.toBeNull());
+
+      await vi.advanceTimersByTimeAsync(NEW_PAGE_WAIT_MS - 200);
+      expect(heard).toEqual([]);
+      await vi.advanceTimersByTimeAsync(400);
+      await done();
+      expect(heard).toEqual(["page the member stayed on"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("answers the sign-in page with the moving page once the check the last navigation started has recorded the move (APP-LIFE-315)", async () => {
