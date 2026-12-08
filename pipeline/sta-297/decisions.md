@@ -31,3 +31,27 @@
 - Choice: no third review, because Reviewer B's commits 21381dd7, 016ade47 and c13a93e4 add tests, a run-log line and a decision entry only, with no logic change. The coordinator decided.
 - Cost to reverse: low, one review of three small commits.
 - Tags: review, process
+
+### STA-305 · step 1 · 2026-12-08
+
+- Question: Where does the STA-305 fix land?
+- Alternatives: on #272's branch `fix/sta-297-sta-299-site-uninstall`; a separate PR from `main`, with one more PR and one more tier-3 cycle.
+- Choice: on #272's branch, because #272 cannot pass tier 3 without the fix, and the combined PR needs one tier-3 run. The coordinator decided.
+- Cost to reverse: low, move the STA-305 commits to their own branch.
+- Tags: process, scope
+
+### STA-305 · step 3 · 2026-12-08
+
+- Question: How does the broker recover from a cached app session that the database refuses as an invalid or expired token?
+- Alternatives: drop the cache entry, assume the role again and retry the connect once, on the token signature only; key the cache on the role's principal id; check each cached session with `sts:GetCallerIdentity`; shorten the cache lifetime; retry the whole request.
+- Choice: drop the entry and retry the connect once, because the fix costs nothing on the common path, needs no new grant, and repeats no write. The other options add an IAM or STS call per request, still fail for a shorter window, or repeat writes. Section "STA-305" of `pipeline/sta-297/fast-track.md` gives each reason.
+- Cost to reverse: low, `renewAppCreds` and one branch in `AppDsqlClientFactory` in `packages/admin-installer/builtin-apps/cloud-data-server/src/api-handler.ts`.
+- Tags: iam, retry, cache
+
+### STA-305 · step 3 · 2026-12-08
+
+- Question: Should the STA-305 change also fix the HMAC secret cache, which outlives a reinstall the same way?
+- Alternatives: refetch the secret once after a failed signature, on this branch; file a ticket.
+- Choice: file STA-306, because a refetch on a failed signature lets any unsigned caller drive an SSM read per request, so the fix needs its own design, and the secret cache does not block tier 3, which sets its lifetime low.
+- Cost to reverse: low, the fix lands under STA-306.
+- Tags: cache, scope
