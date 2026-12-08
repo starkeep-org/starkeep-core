@@ -5,12 +5,12 @@
 - Ticket: STA-309
 - Size: normal
 - Order: 3
-- Step: 5 done (review 1 at ~/projects/starkeep/2026-12-08-sta-309-review-1.md: 7 fixes committed, 7 design findings U1 to U7 for the implementer; tier 3 not run)
-- Next: implementer addresses review 1's U1 to U7, then 6 Reviewer B (rebase onto main after #271 merges; F62 to F67 still Provisional; the restore document awaits one run on a throwaway cluster, with U6's checks)
+- Step: 5 done, and review 1 settled (U1 to U7 addressed by the implementer: fe2f7219, 46725da3, 596dca1e, 31ac130d, a9a229a6; tier 3 not run)
+- Next: 6 Reviewer B (rebase onto main after #271 merges, which leaves about 28 bytes of template headroom; F62 to F68 still Provisional, F68 added at review 1; the restore document awaits one run on a throwaway cluster, with U6's two checks)
 - Blocked by: —
 - PR: #273 (draft)
 - IDs: CLOUD-SETUP-240…259, CLI-060…069, F62…69
-- Updated: 2026-12-08 (step 5)
+- Updated: 2026-12-08 (review 1 settled)
 
 ## Request
 
