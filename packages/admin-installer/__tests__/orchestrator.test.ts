@@ -179,6 +179,7 @@ import {
 import { deleteAppCredsParameter, deleteAppVault, ensureAppCredsParameter } from "../src/app-creds";
 import { runAppInstallDdl, runAppUninstallDdl } from "../src/dsql-ddl";
 import { deleteAppFilesObjects, putAppKeepFile, uploadAppBundle } from "../src/s3";
+import { roleChain } from "../src/session";
 import { installComputeStack, uninstallComputeStack } from "../src/compute-stack";
 import { setMobileAppCallback } from "../src/app-sign-in-clients";
 import { validateManifest, type AppManifest } from "@starkeep/admin-manifest";
@@ -361,6 +362,33 @@ describe("install", () => {
       expect.objectContaining({ appId: "photos", stackPrefix: "starkeep", region: "us-east-1" }),
     );
     expect(readdirSync(dataDir)).toEqual([]);
+  });
+
+  // STA-307: a reinstall creates the app's role again under the name the
+  // uninstall deleted, and a session minted then can stay refused. The
+  // keep-file write therefore gets an opener that assumes the role on each
+  // call, one attempt per hop inside the write's own retry budget.
+  it("hands the keep-file write an opener that assumes the app's role once per hop on each call (APP-LIFE-318)", async () => {
+    vi.mocked(putAppKeepFile).mockImplementationOnce(
+      async (_prefix, _appId, _bucket, _region, open) => {
+        await open();
+        await open();
+      },
+    );
+    await installApp({
+      appId: "photos",
+      manifest: photosManifest,
+      zipBuffer: Buffer.from("zip"),
+      version: "0.1.0",
+      config,
+      registryCredentials,
+    });
+    const appRole = "arn:aws:iam::111122223333:role/starkeep-app-photos-role";
+    const appAssumes = vi.mocked(roleChain).mock.calls.filter(([arns]) => arns.at(-1) === appRole);
+    expect(appAssumes).toEqual([
+      [["arn:manager", appRole], { assumeAttempts: 1 }],
+      [["arn:manager", appRole], { assumeAttempts: 1 }],
+    ]);
   });
 
   it("records a mid-run failure and resumes from the failed step on re-drive", async () => {
