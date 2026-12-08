@@ -23,6 +23,8 @@ const calls: string[] = [];
 let missingBucket = false;
 let refuseDeletes = false;
 let denySites = false;
+/** S3 refuses every call signed with one of these access keys, as for a stale session. */
+const refusedKeys = new Set<string>();
 
 function s3Error(name: string): Error {
   const err = new Error(name);
@@ -50,10 +52,14 @@ vi.mock("@aws-sdk/client-s3", () => {
     ListObjectsV2Command,
     DeleteObjectsCommand,
     S3Client: class {
+      constructor(private readonly config?: { credentials?: { accessKeyId?: string } }) {}
       async send(cmd: Command) {
         const input = cmd.input as Record<string, any>;
         calls.push(cmd.constructor.name);
         if (missingBucket) throw s3Error("NoSuchBucket");
+        if (refusedKeys.has(this.config?.credentials?.accessKeyId ?? "")) {
+          throw s3Error("AccessDenied");
+        }
         if (denySites && String(input.Key).startsWith("sites/")) throw s3Error("AccessDenied");
         if (cmd instanceof GetObjectCommand) {
           const obj = objects.get(input.Key);
@@ -139,6 +145,8 @@ import {
 } from "../src/static-assets";
 
 const creds = { accessKeyId: "AK", secretAccessKey: "SK", sessionToken: "ST" };
+/** Opens install-infra sessions for the deletions, which assume the role per attempt. */
+const openCreds = async () => creds;
 const BUCKET = "starkeep-app-assets-111122223333-us-east-1";
 
 function manifest(handler: Record<string, unknown> = {}): AppManifest {
@@ -188,6 +196,7 @@ beforeEach(() => {
   missingBucket = false;
   refuseDeletes = false;
   denySites = false;
+  refusedKeys.clear();
   vi.stubGlobal("setTimeout", (fn: () => void) => {
     fn();
     return 0 as unknown as NodeJS.Timeout;
@@ -736,7 +745,7 @@ describe("deletePublicSiteFiles", () => {
     ]) {
       objects.set(key, { body: key });
     }
-    await deletePublicSiteFiles("dice", BUCKET, "us-east-1", creds);
+    await deletePublicSiteFiles("dice", BUCKET, "us-east-1", openCreds);
     expect([...objects.keys()].sort()).toEqual([
       "apps/dice/.deployments.json",
       "apps/dice/_immutable/a.js",
@@ -747,7 +756,7 @@ describe("deletePublicSiteFiles", () => {
   it("finds nothing in a deployment without the bucket", async () => {
     missingBucket = true;
     await expect(
-      deletePublicSiteFiles("dice", BUCKET, "us-east-1", creds),
+      deletePublicSiteFiles("dice", BUCKET, "us-east-1", openCreds),
     ).resolves.toBeUndefined();
   });
 });
@@ -759,7 +768,7 @@ describe("deleteStaticAssets", () => {
     objects.set("sites/other/index.html", { body: "x" });
     objects.set("apps/dice/.deployments.json", { body: "{}" });
     objects.set("apps/other/_static/x.js", { body: "x" });
-    await deleteStaticAssets("dice", BUCKET, "us-east-1", creds);
+    await deleteStaticAssets("dice", BUCKET, "us-east-1", openCreds);
     expect([...objects.keys()].sort()).toEqual([
       "apps/other/_static/x.js",
       "sites/other/index.html",
@@ -770,13 +779,71 @@ describe("deleteStaticAssets", () => {
   it("deleteBuildFiles removes the build files alone", async () => {
     objects.set("apps/dice/_static/a.js", { body: "a" });
     objects.set("sites/dice/index.html", { body: "a" });
-    await deleteBuildFiles("dice", BUCKET, "us-east-1", creds);
+    await deleteBuildFiles("dice", BUCKET, "us-east-1", openCreds);
     expect([...objects.keys()]).toEqual(["sites/dice/index.html"]);
   });
 
   it("treats a missing bucket as nothing to delete", async () => {
     missingBucket = true;
-    await expect(deleteStaticAssets("dice", BUCKET, "us-east-1", creds)).resolves.toBeUndefined();
+    await expect(
+      deleteStaticAssets("dice", BUCKET, "us-east-1", openCreds),
+    ).resolves.toBeUndefined();
     expect(new MissingAppAssetsBucketError(BUCKET).message).toMatch(/does not exist/);
+  });
+});
+
+// SITES-012, STA-312: the deletion runs seconds after the temp policy's
+// attach, and an install-infra session that met a denial can keep meeting
+// stale ones (STA-297).
+describe("deleting the app's served files while IAM propagates the temp policy (STA-312)", () => {
+  /** An opener that hands out a new session per call, and the keys it handed out. */
+  function sessions() {
+    const opened: string[] = [];
+    const open = async () => {
+      const accessKeyId = `AK${opened.length + 1}`;
+      opened.push(accessKeyId);
+      return { ...creds, accessKeyId };
+    };
+    return { opened, open };
+  }
+
+  it("removes the build files and the site on a new session when S3 refuses the first one", async () => {
+    objects.set("apps/dice/_static/a.js", { body: "a" });
+    objects.set("sites/dice/index.html", { body: "a" });
+    refusedKeys.add("AK1");
+    const { opened, open } = sessions();
+
+    await expect(deleteStaticAssets("dice", BUCKET, "us-east-1", open)).resolves.toBeUndefined();
+
+    expect([...objects.keys()]).toEqual([]);
+    expect(opened).toEqual(["AK1", "AK2"]);
+  });
+
+  it("removes the site alone on a new session when S3 refuses the first one", async () => {
+    objects.set("sites/dice/index.html", { body: "a" });
+    objects.set("apps/dice/_static/a.js", { body: "a" });
+    refusedKeys.add("AK1");
+    const { opened, open } = sessions();
+
+    await deletePublicSiteFiles("dice", BUCKET, "us-east-1", open);
+
+    expect([...objects.keys()]).toEqual(["apps/dice/_static/a.js"]);
+    expect(opened).toEqual(["AK1", "AK2"]);
+  });
+
+  it("gives up within the budget when S3 refuses every session", async () => {
+    objects.set("sites/dice/index.html", { body: "a" });
+    const { opened, open } = sessions();
+    const refuseAll = async () => {
+      const session = await open();
+      refusedKeys.add(session.accessKeyId);
+      return session;
+    };
+
+    await expect(deleteStaticAssets("dice", BUCKET, "us-east-1", refuseAll)).rejects.toThrow(
+      /AccessDenied/,
+    );
+    expect(opened).toHaveLength(30);
+    expect([...objects.keys()]).toEqual(["sites/dice/index.html"]);
   });
 });

@@ -6,6 +6,9 @@ This fast-track document replaces steps 1 to 3 (requirements, scenarios, plan) f
 
 1. The uninstall step `delete_s3_artifacts` lists and deletes `apps/<appId>/` in the artifacts bucket with no retry. The step runs as install-infra under the temp policy `temp-uninstall-infra-<appId>`, which Manager attached seconds before. When the compute stack's destroy finishes quickly, S3 refuses `s3:ListBucket` with `AccessDenied` while IAM propagates the grant, and the uninstall fails part-way (STA-312).
 2. An install whose manifest drops compute runs the same step through `tearDownCompute`, under the temp install policy attached in the same run, so the install has the same exposure.
+3. The step after it, `delete_static_assets`, retries on the one install-infra session minted seconds after the attach. For a site-only app, this step takes the site down. The install's `delete_static_assets` and `delete_public_site` steps share the exposure. Review 1 raised the point in section "2.2 `delete_static_assets` keeps one session" of ~/projects/starkeep/2026-12-08-sta-312-review-1.md, and the coordinator moved it into this branch.
+
+Review 1 also found that install-infra holds no `s3:DeleteObject` grant on the artifacts bucket, so `delete_s3_artifacts` lists the bundle but deletes nothing, and `deletePrefix` in `packages/admin-installer/src/s3.ts` ignores the refused keys. STA-313 tracks that defect; the fix needs a permissions boundary change and an upgrade path, so it stays out of this branch (requirement R4).
 
 ## Evidence
 
@@ -13,14 +16,14 @@ Tier 3 extended on `sktest` at `67a8d952` (2026-12-08, run 1, cold) failed "unin
 
 ## Requirements
 
-- R1. The artifacts deletion survives IAM propagation of the temp policy: a call that meets `AccessDenied` retries within a bounded budget, in the uninstall and in the install that drops compute.
+- R1. The artifacts deletion and the deletions of the app's served files survive IAM propagation of the temp policy: a call that meets `AccessDenied` retries within a bounded budget, in the uninstall and in the install.
 - R2. A retry after `AccessDenied` runs on a new install-infra session, as the own-address store does (requirement R2 of `pipeline/sta-297/fast-track.md`, section "Requirements"). A probe on a live stack (2026-12-04) found that an install-infra session which met a denial right after a grant went on meeting stale denials.
 - R3. One retry budget bounds the whole wait: each hop of the role chain gets one attempt inside the retry (decision "STA-297 · step 5 · 2026-12-07", the second entry, in `pipeline/sta-297/decisions.md`).
 - R4. No IAM grant, temp policy, trust policy or permissions boundary changes.
 
 ## Scenario change
 
-SITES-012 (`scenarios/public-sites.md`) keeps its steps and its confirmed intent. The scenario loses its `# Defect: STA-312` line and gains `# Test:` lines for the two new unit tests: the artifacts deletion whose first S3 calls meet `AccessDenied`, and the orchestrator's hand-off of an install-infra opener to that deletion. No other scenario names STA-312.
+SITES-012 (`scenarios/public-sites.md`) keeps its steps and its confirmed intent. The scenario loses its `# Defect: STA-312` line and gains `# Test:` lines for the new unit tests: the artifacts deletion whose first S3 calls meet `AccessDenied`, the served-file deletion on a new session and its budget, and the orchestrator's hand-off of an install-infra opener to both deletions. SITES-032 gains the site deletion's new-session test, which its step `delete_public_site` runs. No other scenario names STA-312.
 
 ## Plan
 
@@ -28,11 +31,12 @@ SITES-012 (`scenarios/public-sites.md`) keeps its steps and its confirmed intent
 - Alternative A: wrap the deletion in `retryOnAccessDenied` on the existing `infraCreds` session, as `delete_static_assets` and the bundle upload do. Rejected, because of R2: a session that met a denial right after a grant can keep meeting stale ones, and run 2 showed the own-address store needing new sessions in the same uninstall.
 - Alternative B: probe `s3:ListBucket` before the step, as `compute-stack.ts` probes the Pulumi state bucket. Rejected, because each (action, resource) pair propagates on its own, so a passing probe says nothing about `s3:DeleteObject`, and a retry around the calls covers both.
 - Alternative C: branch from `main` and duplicate the retry helper. Rejected by the coordinator; see section "Decisions".
+- Problem 3: `deleteStaticAssets`, `deleteBuildFiles` and `deletePublicSiteFiles` in `packages/admin-installer/src/static-assets.ts` take the same opener. Their list and delete calls run through `retryingSession` with the same budget, and a missing bucket still counts as nothing to delete. The uploads keep their one session, because the coordinator scoped this change to the deletions. The orchestrator builds every opener with one helper, `installInfraOpener`. The fourth decision in section "Decisions" records the change of course.
 
 ## Other steps that act on a fresh grant
 
 - `uninstall_compute_stack` and the install's Pulumi run read the passphrase and probe the state bucket under `retryOnAccessDenied` (`packages/admin-installer/src/compute-stack.ts`). Covered.
-- `delete_static_assets` retries every S3 call through `s3Call` in `packages/admin-installer/src/static-assets.ts`, on the one `infraCreds` session. Covered by a retry; every tier-3 run so far passed the step.
+- `delete_static_assets` and `delete_public_site` now retry on a new session (problem 3). Covered.
 - `forget_own_address` and `write_own_address` retry on a new session (STA-297). Covered.
 - `run_dsql_uninstall_ddl` and the kept-data deletion connect through `makeDb`, which retries `dsql:DbConnectAdmin` (`packages/admin-installer/src/dsql-ddl.ts`). Covered.
 - `cli:delete-app-data` deletes the files on a new session after each refusal (STA-307). Covered.
@@ -40,7 +44,7 @@ SITES-012 (`scenarios/public-sites.md`) keeps its steps and its confirmed intent
 - `uninstallCloudDataServer` in `packages/admin-installer/src/builtin-installs.ts` sweeps certificates with no retry, but only after a 60 s wait for a changed policy and a full Pulumi destroy under the same grant. No ticket; see section "Decisions".
 - The teardown scripts in `scripts/` run with the operator's own credentials and attach no temp policy.
 
-No step needs a ticket.
+No step needs a ticket for propagation. STA-313 tracks the missing `s3:DeleteObject` grant.
 
 ## Alignment with `docs/data-roles-and-permissions.md`
 
@@ -50,16 +54,18 @@ The fix keeps every grant. Install-infra still gains the artifacts-bucket prefix
 
 The change adds a call site of an existing role chain, so `docs/reachability-review-requirement.md` applies. No caller got weaker: the path still starts from the operator's admin-app credentials on the operator's machine.
 
-| Capability                                                                                              | Where it lives                                                                                                 | Least-authenticated reachable caller                                                           |
-| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Assumes install-infra (admin → Manager → install-infra) and lists and deletes `apps/<appId>/` artifacts | `packages/admin-installer/src/s3.ts` (`deleteAppArtifactsObjects`), from `orchestrator.ts` (`tearDownCompute`) | a cloud operator with admin-app credentials, through the CLI or admin-web on their own machine |
+| Capability                                                                                              | Where it lives                                                                                                                                                              | Least-authenticated reachable caller                                                           |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Assumes install-infra (admin → Manager → install-infra) and lists and deletes `apps/<appId>/` artifacts | `packages/admin-installer/src/s3.ts` (`deleteAppArtifactsObjects`), from `orchestrator.ts` (`tearDownCompute`)                                                              |
+| Assumes install-infra and lists and deletes the app's build files and site in the app assets bucket     | `packages/admin-installer/src/static-assets.ts` (`deleteStaticAssets`, `deleteBuildFiles`, `deletePublicSiteFiles`), from `orchestrator.ts` (install and `tearDownCompute`) | a cloud operator with admin-app credentials, through the CLI or admin-web on their own machine |
 
 ## Files
 
-- `packages/admin-installer/src/s3.ts`: the deletion's opener and retry.
-- `packages/admin-installer/src/orchestrator.ts`: the opener the step passes.
-- `packages/admin-installer/__tests__/s3-retry.test.ts`, `packages/admin-installer/__tests__/orchestrator.test.ts`: the new tests.
-- `scenarios/public-sites.md`: SITES-012's lines.
+- `packages/admin-installer/src/s3.ts`: the bundle deletion's opener and retry.
+- `packages/admin-installer/src/static-assets.ts`: the served-file deletions' opener and retry.
+- `packages/admin-installer/src/orchestrator.ts`: the openers the steps pass.
+- `packages/admin-installer/__tests__/s3-retry.test.ts`, `packages/admin-installer/__tests__/static-assets.test.ts`, `packages/admin-installer/__tests__/orchestrator.test.ts`: the new tests.
+- `scenarios/public-sites.md`: SITES-012's and SITES-032's lines.
 - `docs/data-roles-and-permissions.md`: the uninstall paragraph of section "Phase 3 — App install (per app, repeatable)".
 
 ## Collisions with open PRs
@@ -68,13 +74,15 @@ The change adds a call site of an existing role chain, so `docs/reachability-rev
 - #271 (STA-148, `feat/sta-148-cost-source`) changes SITES-012's lines at line 414 of `scenarios/public-sites.md` and adds `# Defect:` lines for STA-297 and STA-299. The second branch to merge keeps the `# Test:` lines of both and drops every `# Defect:` line that #272 and this branch fix. #271's hunks in `docs/data-roles-and-permissions.md` end before line 140, above the uninstall paragraph.
 - #254 (STA-95 PR 9, `feat/sta-95-browser-node`) changes `scenarios/public-sites.md` near lines 227 and 613 to 637 and `docs/data-roles-and-permissions.md` near lines 271 to 291. No overlap.
 - #273 (STA-309, `feat/sta-309-database-backups`) changes `docs/data-roles-and-permissions.md` near lines 85 to 137. No overlap with the uninstall paragraph.
-- None of the three touches `s3.ts`, `orchestrator.ts` or their tests.
+- None of the three touches `s3.ts`, `static-assets.ts`, `orchestrator.ts` or their tests.
 
 ## Test plan
 
 - Unit, `s3-retry.test.ts`: an artifacts deletion whose first two S3 calls meet `AccessDenied` finishes and deletes the listed bundle keys. Fails before the fix with the `AccessDenied`.
 - Unit, `s3-retry.test.ts`: an artifacts deletion that S3 refuses on the first session takes a new session and finishes. Fails before the fix.
 - Unit, `orchestrator.test.ts`: a site-only app's uninstall hands the bundle deletion an opener that assumes install-infra with one attempt per hop on each call. Fails before the fix, because the step passes a session.
+- Unit, `static-assets.test.ts`: the deletion of the build files and the site, and the deletion of the site alone, each finish on a new session when S3 refuses the first one. A deletion that S3 refuses on every session gives up after 30 sessions. All three fail before the fix.
+- Unit, `orchestrator.test.ts`: a site-only app's uninstall hands the served-file deletion an opener that assumes install-infra with one attempt per hop on each call. The existing tests that checked a session argument for the served-file deletions now check an opener. All fail before the fix.
 - Tiers: the unit tier for `@starkeep/admin-installer`, typecheck, lint and the scenario checker on this branch. Tier 3 extended on a granted stack later decides SITES-012's "uninstalls the site-only app" on a cold stack.
 
 ## Decisions
@@ -101,4 +109,12 @@ The change adds a call site of an existing role chain, so `docs/reachability-rev
 - Alternatives: file a ticket for each; file none and record why.
 - Choice: file none, because the certificate sweep runs after a 60 s wait for a changed policy and a full Pulumi destroy under the same grant, and the static-asset deletion already retries and has passed every tier-3 run. Neither is a step with no propagation retry, as the brief scopes the check.
 - Cost to reverse: low, one ticket each.
+- Tags: iam, retry, scope
+
+### STA-312 · step 5 · 2026-12-08
+
+- Question: Should the served-file deletions move onto a new session after each refusal, which reverses the second step 3 entry above for `delete_static_assets`?
+- Alternatives: move `deleteStaticAssets`, `deleteBuildFiles` and `deletePublicSiteFiles` onto `retryingSession` here; file a ticket and keep the single session; keep the decision and wait for a tier-3 failure.
+- Choice: move them here, because the evidence behind R2 names install-infra sessions under a fresh temp policy, which is this step's situation, and SITES-012 depends on the site's deletion. The coordinator decided after review 1. The step 3 entry still holds for the certificate sweep.
+- Cost to reverse: low, the three functions take credentials again and the orchestrator passes `infraCreds`.
 - Tags: iam, retry, scope
