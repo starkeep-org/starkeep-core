@@ -497,6 +497,7 @@ Scenario: [APP-DEV-138] An app developer whose manifest does not ask for an offl
 @local
 Scenario: [APP-DEV-139] An app developer's offline data client on a member's computer answers from the browser's copy while the computer's data server is stopped
   # Intent: confirmed
+  # Out of scope: 2026-12-07. STA-146 builds the member's-computer path.
   # Result: no test yet
   # Note: On a member's computer, the copy syncs with the computer's data server. STA-146 builds this path.
   Given an app developer's offline-ready app runs on a member's computer, and the member opened it once while the computer's data server ran
