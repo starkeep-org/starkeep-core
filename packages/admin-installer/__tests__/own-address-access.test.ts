@@ -14,6 +14,8 @@ const aws = vi.hoisted(() => ({
   denied: new Set<string>(),
   /** How many install-infra role chains still drop their connection. */
   dropped: 0,
+  /** How many install-infra role chains STS still denies. */
+  assumeDenied: 0,
 }));
 
 vi.mock("../src/session", () => ({
@@ -24,6 +26,14 @@ vi.mock("../src/session", () => ({
       aws.dropped -= 1;
       aws.calls.push("assume infra dropped");
       throw Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+    }
+    if (aws.assumeDenied > 0) {
+      aws.assumeDenied -= 1;
+      aws.calls.push("assume infra denied");
+      throw Object.assign(
+        new Error("sk-manager-role is not authorized to perform: sts:AssumeRole"),
+        { name: "AccessDenied" },
+      );
     }
     aws.sessions += 1;
     aws.calls.push(`assume infra ${aws.sessions}`);
@@ -83,6 +93,7 @@ beforeEach(() => {
   aws.sessions = 0;
   aws.denied.clear();
   aws.dropped = 0;
+  aws.assumeDenied = 0;
   vi.mocked(roleChain).mockClear();
   vi.useFakeTimers();
   vi.spyOn(console, "log").mockImplementation(() => {});
@@ -135,6 +146,36 @@ describe("withOwnAddressStore", () => {
     expect(roleChain).toHaveBeenCalledWith([access.managerRoleArn, access.installInfraRoleArn], {
       assumeAttempts: 1,
     });
+  });
+
+  // The role chain makes one attempt per hop, so the store's retry alone waits
+  // out a trust policy that has not propagated.
+  it("assumes install-infra again after STS denies the assume", async () => {
+    aws.assumeDenied = 2;
+    const done = withOwnAddressStore(access, (store) => store.get("app:a"));
+    const outcome = expect(done).resolves.toBe("shared");
+    await vi.runAllTimersAsync();
+    await outcome;
+    expect(aws.calls).toEqual([
+      "put temp-own-address-platform",
+      "assume infra denied",
+      "assume infra denied",
+      "assume infra 1",
+      "get app:a as infra-1",
+      "delete temp-own-address-platform",
+    ]);
+  });
+
+  it("fails within the store's budget when STS keeps denying the assume", async () => {
+    aws.assumeDenied = Number.POSITIVE_INFINITY;
+    const start = Date.now();
+    const done = withOwnAddressStore(access, (store) => store.get("app:a"));
+    const outcome = expect(done).rejects.toThrow("sts:AssumeRole");
+    await vi.runAllTimersAsync();
+    await outcome;
+    expect(aws.calls.filter((c) => c === "assume infra denied")).toHaveLength(24);
+    expect(Date.now() - start).toBeLessThan(4 * 60_000);
+    expect(aws.calls.at(-1)).toBe("delete temp-own-address-platform");
   });
 
   it("keeps one session while the store answers", async () => {
