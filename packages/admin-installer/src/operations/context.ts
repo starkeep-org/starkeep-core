@@ -39,6 +39,10 @@ import type { PlatformDeployRecord, SourceCommit } from "../deployed-source";
  */
 export interface OperationOverrides {
   sts?: Pick<STSClient, "send">;
+  /** The AWS Backup client (`backups.ts`). */
+  backupClient?: { send(command: never): Promise<unknown> };
+  /** Waits between a backup's polls. */
+  sleep?: (ms: number) => Promise<void>;
   fetch?: typeof fetch;
   runCommand?: RunCommand;
   installApp?: typeof installApp;

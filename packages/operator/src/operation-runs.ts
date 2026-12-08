@@ -45,6 +45,9 @@ export const RUN_SLOTS = {
   "uninstall-cloud-app": "app",
   "set-cloud-app-address": "app",
   "delete-app-data": "app",
+  // A backup takes no platform lock: it changes no deployment (STA-309).
+  "back-up-database": "backup",
+  "ensure-backups": "backup-setup",
 } as const;
 
 export type SlotOperation = keyof typeof RUN_SLOTS;
@@ -57,6 +60,8 @@ export const PLATFORM_RUN_OWNERS = {
   installCloudDataServer: "cloud data server install",
   uninstallCloudDataServer: "cloud data server uninstall",
   installDrive: "Drive install",
+  backUpDatabase: "database backup",
+  ensureBackups: "backup setup",
 } as const;
 
 export type ResultEvent = Extract<OperationEvent, { type: "result" }>;

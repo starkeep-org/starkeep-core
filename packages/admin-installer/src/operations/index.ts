@@ -4,6 +4,8 @@
  * events and a typed result. `run.ts` runs one by name.
  */
 import type { Operation } from "./context";
+import { backUpDatabaseOp } from "./back-up-database";
+import { ensureBackupsOp } from "./ensure-backups";
 import { deleteAppDataOp } from "./delete-app-data";
 import { installCloudAppOp } from "./install-cloud-app";
 import { installCloudDataServerOp } from "./install-cloud-data-server";
@@ -22,6 +24,8 @@ export const OPERATIONS = {
   "uninstall-cloud-app": uninstallCloudAppOp,
   "uninstall-cloud-data-server": uninstallCloudDataServerOp,
   "delete-app-data": deleteAppDataOp,
+  "back-up-database": backUpDatabaseOp,
+  "ensure-backups": ensureBackupsOp,
 } as const satisfies Record<string, Operation<never, unknown>>;
 
 export type OperationName = keyof typeof OPERATIONS;
@@ -46,3 +50,5 @@ export type { UninstallCloudAppInput } from "./uninstall-cloud-app";
 export type { SetCloudAppAddressInput, SetCloudAppAddressResult } from "./set-cloud-app-address";
 export type { DeleteAppDataInput, DeleteAppDataResult } from "./delete-app-data";
 export type { InstallLocalAppInput } from "./install-local-app";
+export type { BackUpInput, BackUpResult } from "./back-up-database";
+export type { EnsureBackupsOpResult } from "./ensure-backups";
