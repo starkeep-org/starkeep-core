@@ -121,7 +121,7 @@ The admin's sign-in holds `${stackPrefix}-admin-backups`, a managed policy separ
 
 - **Any identity that holds the sign-in can start backups.** Each backup costs storage until it expires. Starkeep's commands keep a backup at most 3,650 days, but AWS accepts up to 36,500 days from the sign-in's own calls.
 - **The sign-in can shorten the time kept for new backups.** Backups already taken keep their expiry, and the sign-in cannot change it.
-- **The sign-in can claim a backup plan that carries no `StackPrefix` tag.** The grant that tags a new plan with the prefix cannot tell the plan's creation from a later tag, so the sign-in can tag any untagged plan in the account, such as one the account owner made for other resources. It can then rewrite that plan's rules or delete its selections, which stops the plan's backups; it deletes no backup. Another deployment's plan carries its own prefix and stays out of reach. Owner question F68 asks whether to keep this reach.
+- **The sign-in can claim a backup plan that carries no `StackPrefix` tag.** The grant that tags a new plan with the prefix cannot tell the plan's creation from a later tag, so the sign-in can tag any untagged plan in the account, such as one the account owner made for other resources. It can then rewrite that plan's rules or delete its selections. A rewrite can stop the plan's backups, keep each new backup for as little as one day before AWS deletes it, send new backups into another vault in the account, the deployment's own included, or copy them to another region. Backups the plan already took keep their vault and their expiry. Another deployment's plan carries its own prefix and stays out of reach. Owner question F68 asks whether to keep this reach.
 
 ---
 
