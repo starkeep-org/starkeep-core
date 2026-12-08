@@ -17,9 +17,9 @@
  *    saved watermarks, and the round never reads what it writes.
  * 3. Every action is idempotent and safe on a stale read. The presign pins
  *    the checksum, so a re-upload sends the same bytes.
- * 4. A file leaves the queue only on proof (the cloud answers *present*, or a
- *    PUT answers 2xx) or on a durable decision (the record was deleted, or
- *    carries a no-cloud label). A failure, a skip or an interruption never
+ * 4. A file leaves the queue only on proof (the cloud answers *present*, a
+ *    PUT answers 2xx, or the cloud's walk passes the file's row) or on a
+ *    durable decision (the record was deleted, or carries a no-cloud label). A failure, a skip or an interruption never
  *    removes a file.
  */
 
@@ -913,16 +913,7 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
       console.warn(
         `[upload] the cloud's walk stopped at ${key}, which this node holds; sending it`,
       );
-      store.enqueueFront({
-        key,
-        hlc: pin.hlc,
-        recordId: pin.recordId,
-        itemId: pin.itemId,
-        sizeBytes: pin.manifest!.sizeBytes,
-        fileHash: pin.manifest!.fileHash,
-        mimeType: pin.manifest!.mimeType ?? null,
-        tier: uploadTierOf(pin.candidate?.parentId ?? null, pin.manifest!.sizeBytes),
-      });
+      store.enqueueFront(queuedFileOf(pin));
     }
   }
 
