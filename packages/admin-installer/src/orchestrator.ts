@@ -3,7 +3,8 @@
  *
  * Each step is idempotent: completed steps (status='done' in app_install_steps)
  * are skipped on retry. Steps are recorded before execution (pending) and after
- * (done or failed).
+ * (done or failed). An install forgets the steps of an earlier uninstall, so
+ * the next uninstall removes what the install made.
  *
  * This runs in a local pnpm CLI subprocess that admin-web spawns from its
  * install routes (see apps/admin-web/src/routes/apps-install.ts). The
@@ -64,11 +65,11 @@ import {
 import { createDsqlRegistry, type AppSurface, type Registry } from "./registry";
 import {
   forgetAppAddress,
-  keyValueStore,
   writeAppAddress,
   type AddressChoice,
   type OwnAddressStore,
 } from "./own-address-sync";
+import { installInfraOwnAddressStore } from "./own-address-access";
 import { setMobileAppCallback } from "./app-sign-in-clients";
 
 /**
@@ -339,6 +340,12 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   // recorded a manifest without deleting anything. A deployment whose
   // bootstrap stack predates the bucket reads as holding nothing.
   const usesAssetsBucket = web && manifestUsesAppAssetsBucket(manifest);
+  // The install brings the app back, so an earlier uninstall's recorded
+  // progress describes resources this install may make again. Left in place,
+  // those records would make the next uninstall skip their teardown and leave
+  // the compute stack and the site up (STA-299). Before the first step, so an
+  // install that fails part-way leaves a clean uninstall ledger too.
+  await registry.clearSteps(appId, "uninstall");
   const done = await registry.getCompletedSteps(appId, "install");
   const thirdParty = !RESERVED_APP_IDS.has(appId);
   // A manifest that dropped compute takes the Lambda with it. The ledger says
@@ -647,9 +654,15 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
     }
 
     // The entry's write runs after `record_address` below, under this run's
-    // temp install-infra grant, which the install detaches last.
+    // temp install-infra grant, which the install detaches last. The store
+    // retries on a new session while IAM propagates the grant (STA-297).
     const storeArn = config.ownAddressStoreArn;
-    if (storeArn) ownAddressStore = keyValueStore(storeArn, infraCreds);
+    if (storeArn) {
+      ownAddressStore = installInfraOwnAddressStore(storeArn, [
+        config.managerRoleArn,
+        config.installInfraRoleArn,
+      ]);
+    }
 
     // The app does not use the bucket, so any files there are public paths no
     // manifest names any more. After the compute stack, because the old
@@ -1016,11 +1029,15 @@ async function removeComputeSteps(
 
   // After the compute stack: a stack from before PR 5 owned the entry, and
   // its destroy deletes it. Uninstall only; an install whose manifest drops
-  // compute keeps the app's recorded address.
+  // compute keeps the app's recorded address. The store retries on a new
+  // session while IAM propagates the grant attached above (STA-297).
   const storeArn = config.ownAddressStoreArn;
   if (storeArn) {
     await step("forget_own_address", () =>
-      forgetAppAddress(keyValueStore(storeArn, infraCreds), appId),
+      forgetAppAddress(
+        installInfraOwnAddressStore(storeArn, [config.managerRoleArn, config.installInfraRoleArn]),
+        appId,
+      ),
     );
   }
 

@@ -63,6 +63,26 @@ const fakeRegistry = {
 /** The edge's own-address store, as the installer writes it. */
 const storeEntries = new Map<string, string>();
 const storeArns: string[] = [];
+/**
+ * How many store calls still answer AccessDenied, as calls do while IAM
+ * propagates a temp policy attached a moment before (STA-297).
+ */
+const store = { denials: 0 };
+
+function storeCall<T>(answer: () => T): Promise<T> {
+  if (store.denials > 0) {
+    store.denials -= 1;
+    return Promise.reject(
+      Object.assign(
+        new Error(
+          "install-infra-role is not authorized to perform: cloudfront-keyvaluestore:GetKey",
+        ),
+        { name: "AccessDeniedException" },
+      ),
+    );
+  }
+  return Promise.resolve(answer());
+}
 
 vi.mock("../src/registry", () => ({
   createDsqlRegistry: () => fakeRegistry,
@@ -130,9 +150,9 @@ vi.mock("../src/own-address-sync", async (importOriginal) => {
     keyValueStore: (arn: string) => {
       storeArns.push(arn);
       return {
-        get: async (k: string) => storeEntries.get(k),
-        put: async (k: string, v: string) => void storeEntries.set(k, v),
-        delete: async (k: string) => void storeEntries.delete(k),
+        get: (k: string) => storeCall(() => storeEntries.get(k)),
+        put: (k: string, v: string) => storeCall(() => void storeEntries.set(k, v)),
+        delete: (k: string) => storeCall(() => void storeEntries.delete(k)),
       };
     },
   };
@@ -152,6 +172,7 @@ import {
   deleteAppRoleWithPolicies,
   attachTempInstallInfraPolicy,
   detachTempInstallInfraPolicy,
+  detachTempUninstallInfraPolicy,
   attachTempInstallDdlPolicy,
   detachTempInstallDdlPolicy,
 } from "../src/iam";
@@ -217,6 +238,32 @@ const config: InstallerConfig = {
 
 const registryCredentials = { accessKeyId: "AK", secretAccessKey: "SK" };
 
+/** Photos as a public site with no compute. */
+const siteOnlyManifest: AppManifest = {
+  ...photosManifest,
+  infraRequirements: {
+    ...photosManifest.infraRequirements,
+    compute: { enabled: false, handlers: [] },
+    publicSite: { bundleDir: "site" },
+  },
+};
+const siteBundle = () => Buffer.from(zipSync({ "site/index.html": new Uint8Array([1]) }));
+
+/** Drive `run` to its end while a store retry waits out its backoff. */
+async function withRetryBackoff<T>(run: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers();
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    const result = run();
+    result.catch(() => {});
+    await vi.runAllTimersAsync();
+    return await result;
+  } finally {
+    log.mockRestore();
+    vi.useRealTimers();
+  }
+}
+
 let dataDir: string;
 
 beforeEach(() => {
@@ -224,6 +271,7 @@ beforeEach(() => {
   history.length = 0;
   storeEntries.clear();
   storeArns.length = 0;
+  store.denials = 0;
   vi.clearAllMocks();
   // An empty Starkeep directory: no data.db, no creds files. A cloud install
   // must need nothing from a local install and write nothing beside one.
@@ -1258,6 +1306,81 @@ describe("uninstall", () => {
     expect(deleteAppCredsParameter).toHaveBeenCalledTimes(2);
   });
 
+  // SITES-012, STA-299
+  it("removes the site again when the web app alone goes after a failed removal and a reinstall", async () => {
+    const installSite = () =>
+      installApp({
+        appId: "photos",
+        manifest: siteOnlyManifest,
+        zipBuffer: siteBundle(),
+        version: "0.1.0",
+        config,
+        registryCredentials,
+        surfaces: ["web"],
+      });
+    const removeWeb = () =>
+      uninstallApp({
+        appId: "photos",
+        manifest: siteOnlyManifest,
+        config,
+        registryCredentials,
+        surfaces: ["web"],
+      });
+    await installSite();
+    // Fails after the site's files are gone, as a lapsed grant did on tier 3.
+    vi.mocked(detachTempUninstallInfraPolicy).mockRejectedValueOnce(new Error("detach failed"));
+    await expect(removeWeb()).rejects.toThrow(/detach failed/);
+    expect(deleteStaticAssets).toHaveBeenCalledTimes(1);
+
+    await installSite();
+    await removeWeb();
+    expect(deleteStaticAssets).toHaveBeenCalledTimes(2);
+    expect(uploadStaticAssets).toHaveBeenCalledTimes(2);
+  });
+
+  // APP-LIFE-159, STA-299
+  it("removes everything again after a failed uninstall and a reinstall", async () => {
+    const install = () =>
+      installApp({
+        appId: "photos",
+        manifest: photosManifest,
+        version: "0.1.0",
+        config,
+        registryCredentials,
+      });
+    const uninstall = () =>
+      uninstallApp({ appId: "photos", manifest: photosManifest, config, registryCredentials });
+    await install();
+    vi.mocked(runAppUninstallDdl).mockRejectedValueOnce(new Error("DDL failed"));
+    await expect(uninstall()).rejects.toThrow(/DDL failed/);
+    expect(uninstallComputeStack).toHaveBeenCalledTimes(1);
+
+    await install();
+    await uninstall();
+    expect(uninstallComputeStack).toHaveBeenCalledTimes(2);
+    expect(deleteStaticAssets).toHaveBeenCalledTimes(2);
+    expect(fakeRegistry.deleteAppRegistryEntry).toHaveBeenCalledTimes(1);
+    expect(deleteAppRoleWithPolicies).toHaveBeenCalledTimes(1);
+    expect(ledger).toEqual([]);
+  });
+
+  it("keeps a failed uninstall's progress when an install refuses its bundle before any step", async () => {
+    await fakeRegistry.recordStep("photos", "uninstall", "uninstall_compute_stack", "done");
+    await expect(
+      installApp({
+        appId: "photos",
+        manifest: siteOnlyManifest,
+        zipBuffer: Buffer.from(zipSync({ "site/about/index.html": new Uint8Array([1]) })),
+        version: "0.1.0",
+        config,
+        registryCredentials,
+      }),
+    ).rejects.toThrow(/has no index.html/);
+    expect(await fakeRegistry.getCompletedSteps("photos", "uninstall")).toEqual(
+      new Set(["uninstall_compute_stack"]),
+    );
+  });
+
   it("keeps the app's files and passes its name to the kept-data record", async () => {
     await uninstallApp({ appId: "photos", manifest: photosManifest, config, registryCredentials });
     expect(deleteAppFilesObjects).not.toHaveBeenCalled();
@@ -1634,6 +1757,35 @@ describe("the web app's address (STA-95)", () => {
     await install({ choice: null, ownAddress: "photos.cloud.example.com" });
     await install({ choice: "shared", ownAddress: null });
     expect(storeEntries.get("app:photos")).toBe("shared");
+  });
+
+  // STA-297: the first call lands inside IAM's propagation of the temp policy.
+  it("writes the entry when the store refuses its first call", async () => {
+    store.denials = 1;
+    await withRetryBackoff(() => install({ choice: null, ownAddress: "photos.cloud.example.com" }));
+    expect(storeEntries.get("app:photos")).toBe("photos.cloud.example.com");
+    // The retry opened the store on a new install-infra session.
+    expect(storeArns).toEqual([STORE, STORE]);
+  });
+
+  // SITES-012, STA-297
+  it("removes the site and the entry when the web app alone goes and the store refuses its first call", async () => {
+    storeEntries.set("app:photos", "shared");
+    store.denials = 1;
+    await withRetryBackoff(() =>
+      uninstallApp({
+        appId: "photos",
+        manifest: siteOnlyManifest,
+        config: withStore,
+        registryCredentials,
+        surfaces: ["web"],
+      }),
+    );
+    expect(deleteStaticAssets).toHaveBeenCalledTimes(1);
+    expect(storeEntries.size).toBe(0);
+    expect(storeArns).toEqual([STORE, STORE]);
+    expect(doneSteps("uninstall")).toContain("forget_own_address");
+    expect(fakeRegistry.removeSurfaces).toHaveBeenCalledWith("photos", ["web"]);
   });
 
   it("deletes the entry when the app goes", async () => {

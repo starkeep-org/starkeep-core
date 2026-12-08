@@ -3400,12 +3400,22 @@ Scenario: [APP-LIFE-158] A cloud operator whose deployment lacks the kept-data t
 
 ```gherkin
 @cloud
-Scenario: [APP-LIFE-159] A cloud operator who uninstalls a reinstalled app removes everything again
+Scenario Outline: [APP-LIFE-159] A cloud operator who uninstalls a reinstalled app removes everything again
   # Intent: confirmed
-  Given the cloud operator uninstalled "dice" from the cloud and installed it again
-  When the cloud operator uninstalls "dice" a second time
+  # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > removes everything again after a reinstall"
+  # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > removes everything again after a failed uninstall and a reinstall"
+  # Result: not run yet
+  # Coverage: partial. The tests assert the uninstall's teardown steps, not the app's address or the dashboard's tiles.
+  Given the cloud operator's uninstall of "dice" from the cloud <ended>
+  And the cloud operator installed "dice" in the cloud again
+  When the cloud operator uninstalls "dice" from the cloud
   Then the app's address no longer reaches the app
   And the dashboard's Dice tiles read Not installed and Not registered
+
+  Examples:
+    | ended                   |
+    | finished                |
+    | failed part-way through |
 ```
 
 ### Deleting kept data in the cloud

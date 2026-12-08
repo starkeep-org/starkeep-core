@@ -1,7 +1,9 @@
 /**
- * The own-address store under install-infra, for a write that deploys
- * nothing: an address change (`set-cloud-app-address`) or the platform's sync
- * at the end of a cloud data server install (STA-95).
+ * The own-address store under install-infra. `withOwnAddressStore` serves a
+ * write that deploys nothing: an address change (`set-cloud-app-address`) or
+ * the platform's sync at the end of a cloud data server install (STA-95).
+ * `installInfraOwnAddressStore` serves an app install or uninstall, which
+ * attaches its own temp policy (STA-297).
  *
  * install-infra holds no standing power. The caller attaches a temp policy
  * that grants the store's data plane on the deployment's one store, writes,
@@ -58,6 +60,17 @@ function retrying(open: () => Promise<OwnAddressStore>): OwnAddressStore {
   };
 }
 
+/**
+ * The store as install-infra, under a temp policy the caller attached a moment
+ * before. Every call retries on a new session while IAM propagates the grant.
+ */
+export function installInfraOwnAddressStore(
+  storeArn: string,
+  roleChainArns: readonly [managerRoleArn: string, installInfraRoleArn: string],
+): OwnAddressStore {
+  return retrying(async () => keyValueStore(storeArn, await roleChain([...roleChainArns])));
+}
+
 export async function withOwnAddressStore<T>(
   access: OwnAddressAccess,
   fn: (store: OwnAddressStore) => Promise<T>,
@@ -74,12 +87,12 @@ export async function withOwnAddressStore<T>(
     }),
   );
   try {
-    const open = async () =>
-      keyValueStore(
-        access.storeArn,
-        await roleChain([access.managerRoleArn, access.installInfraRoleArn]),
-      );
-    return await fn(retrying(open));
+    return await fn(
+      installInfraOwnAddressStore(access.storeArn, [
+        access.managerRoleArn,
+        access.installInfraRoleArn,
+      ]),
+    );
   } finally {
     try {
       await iam.send(new DeleteRolePolicyCommand({ RoleName, PolicyName }));
