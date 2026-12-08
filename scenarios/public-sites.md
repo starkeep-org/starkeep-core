@@ -414,6 +414,8 @@ Scenario Outline: [SITES-012] A site disappears when the cloud operator uninstal
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > empties the site's files on uninstalling a site-only app"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > empties the app's files and compute even when the stored manifest declares neither"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > empties the site's files on removing a site-only app's web app alone"
+  # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > removes the site again when the web app alone goes after a failed removal and a reinstall"
+  # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "the web app's address (STA-95) > removes the site and the entry when the web app alone goes and the store refuses its first call"
   # Result: failing since 2026-12-07 (aws, 88dacd6c): test 1 fails: Error: cli-uninstall-app probe-site --app-dir /tmp/starkeep-probe-site-tjaRmg --web exited with c...
   # Note: Coverage before the migration: `e2e-aws/src/site-steps.ts` "removing the web app alone takes the site down, and an install brings it back" and "uninstalls the site-only app", tier-3 AWS, cloud; `e2e-aws/src/journey.ts` "uninstalls probe: app plane gone, shared records persist", tier-3 AWS, cloud.
   Given a cloud operator installed an app whose manifest declares a public site
