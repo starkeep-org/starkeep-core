@@ -420,7 +420,6 @@ Scenario Outline: [SITES-012] A site disappears when the cloud operator uninstal
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > hands the site deletion an opener that assumes install-infra once per hop on each call"
   # Test: packages/admin-installer/__tests__/static-assets.test.ts › "deleting the app's served files while IAM propagates the temp policy (STA-312) > removes the build files and the site on a new session when S3 refuses the first one"
   # Test: packages/admin-installer/__tests__/static-assets.test.ts › "deleting the app's served files while IAM propagates the temp policy (STA-312) > removes the build files and the site on a new session when S3 refuses the first session's deletes"
-  # Test: packages/admin-installer/__tests__/static-assets.test.ts › "deleting the app's served files while IAM propagates the temp policy (STA-312) > gives up within the budget when S3 refuses every session"
   # Test: packages/admin-installer/__tests__/s3-retry.test.ts › "deleteAppArtifactsObjects while IAM propagates the temp uninstall policy (STA-312) > deletes the bundle when S3 refuses the first calls"
   # Test: packages/admin-installer/__tests__/s3-retry.test.ts › "deleteAppArtifactsObjects while IAM propagates the temp uninstall policy (STA-312) > takes a new install-infra session after each refusal"
   # Result: passing since 2026-12-08 (aws, 73f5ed6f)
