@@ -4,7 +4,9 @@
 
 ## Proceeding on a recommendation
 
-### F34. Should admin-web's cost report dialog say that the update also deploys this computer's newer cloud data server code? — STA-148, Merge-safe (repository ID Q59)
+## Answered
+
+### F34. Should admin-web's cost report dialog say that the update also deploys this computer's newer cloud data server code? — STA-148, Merge-safe (repository ID Q59) (answered)
 
 Turning the cost report on or off runs an update of the cloud data server, and every such update deploys the Starkeep code on the operator's computer. When that code differs from the code the cloud runs, the update changes more than the report. `starkeep cloud cost report on|off` says so before the update. Admin-web's dialog said only "The cloud update takes 10 to 20 minutes." A computer whose code lacks changes the cloud runs meets the deploy guard's refusal in both surfaces, so the case concerns only code that the cloud does not run yet. Admin-web's custom domain section has the same gap and would follow the answer. Source: ~/projects/starkeep/2026-12-07-sta-148-review-2.md, section "What deploys, and when the checkout differs from the cloud (problem 4)".
 
@@ -18,7 +20,7 @@ The scenario this question leaves unclear:
 ```gherkin
 @cloud
 Scenario Outline: [CLOUD-SETUP-210] A cloud operator whose computer's code may differ from the cloud's is told in the cost report dialog that the update also deploys that code
-  # Intent: unclear F34
+  # Intent: confirmed
   Given the cloud's cost report is off
   And the Starkeep code on this computer <compares with the cloud's>
   When the cloud operator turns the "Cost report" switch on in the dashboard's Costs section
@@ -30,7 +32,7 @@ Scenario Outline: [CLOUD-SETUP-210] A cloud operator whose computer's code may d
     | cannot be compared with the cloud's within 20 seconds |
 ```
 
-## Answered
+Answer: Option 1 (owner, 2026-12-08). The dialog adds "The update also deploys this computer's code." when this computer's code differs from the cloud's, as the branch builds.
 
 ### F32. Under which name should a service outside Starkeep appear in the cost table under Cost Explorer? — STA-148, Merge-safe (answered)
 

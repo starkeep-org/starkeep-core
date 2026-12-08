@@ -340,13 +340,15 @@ Scenarios: none
 
 Recommendation: Keep the button as built, in the custom-domain section of admin-web.
 
+## Answered
+
 ### Q59. Should admin-web's cost report dialog say that the update also deploys this computer's newer cloud data server code?
 
 Scenarios: [CLOUD-SETUP-210] in [cloud-setup.md](cloud-setup.md)
 
 Recommendation: Add "The update also deploys this computer's code." when this computer's code differs from the cloud's, as the CLI's note does.
 
-## Answered
+Answer: Option 1 (owner, 2026-12-08). The dialog adds "The update also deploys this computer's code." when this computer's code differs from the cloud's, as the branch builds.
 
 ### Q52. What should an offline-ready app's data client do on a member's computer?
 
