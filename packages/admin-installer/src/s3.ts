@@ -10,7 +10,7 @@ import {
   DeleteObjectsCommand,
 } from "@aws-sdk/client-s3";
 import type { AwsCredentials } from "./session";
-import { retryOnAccessDenied } from "./retry-on-access-denied";
+import { retryOnAccessDenied, retryingSession } from "./retry-on-access-denied";
 
 function makeS3Client(creds: AwsCredentials, region: string): S3Client {
   return new S3Client({
@@ -23,27 +23,36 @@ function makeS3Client(creds: AwsCredentials, region: string): S3Client {
   });
 }
 
+/**
+ * S3 clients on sessions of an app role that may have been created a moment
+ * ago, a new session after each refusal (`retryingSession`). `openAppCreds`
+ * assumes the role; a reinstall or a kept-data deletion creates the role again
+ * under the name the uninstall deleted, and a session minted then can stay
+ * refused (STA-307).
+ */
+function appRoleS3(openAppCreds: () => Promise<AwsCredentials>, region: string) {
+  return retryingSession(async () => makeS3Client(await openAppCreds(), region));
+}
+
 /** Create the zero-byte sentinel that marks the app's S3 presence. */
 export async function putAppKeepFile(
   _stackPrefix: string,
   appId: string,
   filesBucket: string,
   region: string,
-  appCreds: AwsCredentials,
+  openAppCreds: () => Promise<AwsCredentials>,
 ): Promise<void> {
-  const s3 = makeS3Client(appCreds, region);
   const key = `apps/${appId}/.keep`;
   // First S3 call made on the freshly-created app role's assumed-session creds
-  // (the orchestrator assumes the role immediately after createAppRole). A
-  // just-created IAM principal isn't recognized globally for a few seconds, so
-  // this can fail `InvalidAccessKeyId` until it converges — same eventual-
-  // consistency class as the PutRolePolicy propagation retryOnAccessDenied
-  // already absorbs. Without this wrapper a cold role fails the whole install
-  // on the very first data-plane write (the bundle upload below is already
-  // wrapped; this one wasn't, and that was the gap).
-  await retryOnAccessDenied(
+  // (the install creates or rewrites the role a moment before). A just-created
+  // IAM principal isn't recognized globally for a few seconds, so this can
+  // fail `InvalidAccessKeyId` until it converges — same eventual-consistency
+  // class as the PutRolePolicy propagation retryOnAccessDenied already
+  // absorbs. Without the retry a cold role fails the whole install on the very
+  // first data-plane write.
+  await appRoleS3(openAppCreds, region)(
     `s3:PutObject ${filesBucket}/${key}`,
-    async () => {
+    async (s3) => {
       await s3.send(
         new PutObjectCommand({
           Bucket: filesBucket,
@@ -118,18 +127,18 @@ async function deletePrefix(s3: S3Client, bucket: string, prefix: string): Promi
 /**
  * Delete all objects under apps/<appId>/ in the files bucket (app-owned data).
  * `cli:delete-app-data` runs it under an app role it has just created, so S3
- * may refuse until the role's policy propagates.
+ * may refuse until the role's policy propagates, and may refuse a session
+ * minted too early for good (STA-307). A replay lists the prefix again.
  */
 export async function deleteAppFilesObjects(
   appId: string,
   filesBucket: string,
   region: string,
-  appCreds: AwsCredentials,
+  openAppCreds: () => Promise<AwsCredentials>,
 ): Promise<void> {
-  const s3 = makeS3Client(appCreds, region);
-  await retryOnAccessDenied(
+  await appRoleS3(openAppCreds, region)(
     `delete ${filesBucket}/apps/${appId}/`,
-    () => deletePrefix(s3, filesBucket, `apps/${appId}/`),
+    (s3) => deletePrefix(s3, filesBucket, `apps/${appId}/`),
     { maxAttempts: 30, maxDelayMs: 10_000 },
   );
 }

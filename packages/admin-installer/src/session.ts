@@ -21,6 +21,10 @@ export interface AwsCredentials {
  * bounded backoff. Worst-case total: ~3 minutes (~30 attempts × 10s cap),
  * matching the DSQL connect retry budget. Other failures throw immediately
  * so a real policy bug isn't masked.
+ *
+ * The cloud data server keeps a copy of `isPropagationError`
+ * (`isAssumeRoleDenied` in `builtin-apps/cloud-data-server/src/api-handler.ts`),
+ * because its Lambda artifact cannot import the installer. Keep them in step.
  */
 const ASSUME_ROLE_MAX_ATTEMPTS = 30;
 const ASSUME_ROLE_INITIAL_DELAY_MS = 1000;

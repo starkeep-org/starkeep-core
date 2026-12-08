@@ -47,10 +47,13 @@ vi.mock("../src/dsql-ddl", () => ({
 
 let failFiles = false;
 vi.mock("../src/s3", () => ({
-  deleteAppFilesObjects: vi.fn(async () => {
-    calls.push("delete files");
-    if (failFiles) throw new Error("S3 says no");
-  }),
+  deleteAppFilesObjects: vi.fn(
+    async (_appId: string, _bucket: string, _region: string, open: () => Promise<unknown>) => {
+      await open();
+      calls.push("delete files");
+      if (failFiles) throw new Error("S3 says no");
+    },
+  ),
 }));
 
 import {

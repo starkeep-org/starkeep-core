@@ -274,6 +274,32 @@ describe("a cached app session that the database refuses (STA-305)", () => {
     ]);
   });
 
+  it("waits and assumes the role again when STS denies the renewal while the recreated role's trust propagates (CLOUD-RUN-100)", async () => {
+    // Observed on sktest95 (2026-12-08): the renewal's AssumeRole met
+    // AccessDenied once, because the recreated role's trust policy had not yet
+    // propagated, and the request answered 500.
+    const trustNotPropagated = Object.assign(
+      new Error(
+        `User: arn:aws:sts::${ACCOUNT_ID}:assumed-role/teststack-cloud-data-server-role/x is not ` +
+          `authorized to perform: sts:AssumeRole on resource: arn:aws:iam::${ACCOUNT_ID}:role/teststack-app-app-trust-role`,
+      ),
+      { name: "AccessDenied" },
+    );
+    stsMock
+      .on(AssumeRoleCommand)
+      .resolvesOnce(sessionAnswer("old-trust-session"))
+      .rejectsOnce(trustNotPropagated)
+      .resolvesOnce(sessionAnswer("new-trust-session"));
+    const event = healthEvent("app-trust");
+    expect((await handler(event, context)).statusCode).toBe(200);
+
+    db.refusedSessions.add("old-trust-session");
+    const second = await withoutWaits(() => handler(event, context));
+    expect(second.statusCode).toBe(200);
+    expect(stsMock.commandCalls(AssumeRoleCommand)).toHaveLength(3);
+    expect(db.connects).toEqual(["old-trust-session", "old-trust-session", "new-trust-session"]);
+  });
+
   it("keeps the cached session when the database denies access without the token signature", async () => {
     scriptSessions("kept-denied-session", "unused-denied-session");
     const event = healthEvent("app-denied");

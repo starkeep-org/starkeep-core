@@ -12,7 +12,7 @@
  */
 import { DeleteRolePolicyCommand, IAMClient, PutRolePolicyCommand } from "@aws-sdk/client-iam";
 import { keyValueStore, type OwnAddressStore } from "./own-address-sync";
-import { isAccessDeniedError, retryOnAccessDenied } from "./retry-on-access-denied";
+import { retryingSession } from "./retry-on-access-denied";
 import { roleChain } from "./session";
 import { buildTempOwnAddressPolicy } from "./temp-policies";
 
@@ -31,41 +31,17 @@ export function ownAddressPolicyName(holder: string): string {
 }
 
 /**
- * A store whose calls retry while the fresh grant propagates. A call that
- * meets AccessDenied drops its session, and the retry assumes a new one. A
- * probe on a live stack (2026-12-04) found that a session which met a denial
- * right after the grant went on meeting stale denials for its later calls,
- * while every session assumed later succeeded. A platform sync that retried
- * one session got AccessDenied for its whole 209-second budget. An open that
- * failed, on a dropped connection for example, is dropped too, because its
- * promise would hand every retry the same failure.
+ * A store whose calls retry while the fresh grant propagates, each on a new
+ * session after a denial (`retryingSession`). A platform sync that retried
+ * one session got AccessDenied for its whole 209-second budget.
  */
 function retrying(open: () => Promise<OwnAddressStore>): OwnAddressStore {
-  let current: Promise<OwnAddressStore> | undefined;
-  const call =
-    <T>(label: string, use: (store: OwnAddressStore) => Promise<T>) =>
-    () =>
-      retryOnAccessDenied(label, async () => {
-        const session = (current ??= open());
-        let store: OwnAddressStore;
-        try {
-          store = await session;
-        } catch (err) {
-          if (current === session) current = undefined;
-          throw err;
-        }
-        try {
-          return await use(store);
-        } catch (err) {
-          if (isAccessDeniedError(err) && current === session) current = undefined;
-          throw err;
-        }
-      });
+  const run = retryingSession(open);
   return {
-    get: (key) => call(`own-address get ${key}`, (s) => s.get(key))(),
-    put: (key, value) => call(`own-address put ${key}`, (s) => s.put(key, value))(),
-    delete: (key) => call(`own-address delete ${key}`, (s) => s.delete(key))(),
-    update: (key, decide) => call(`own-address update ${key}`, (s) => s.update(key, decide))(),
+    get: (key) => run(`own-address get ${key}`, (s) => s.get(key)),
+    put: (key, value) => run(`own-address put ${key}`, (s) => s.put(key, value)),
+    delete: (key) => run(`own-address delete ${key}`, (s) => s.delete(key)),
+    update: (key, decide) => run(`own-address update ${key}`, (s) => s.update(key, decide)),
   };
 }
 

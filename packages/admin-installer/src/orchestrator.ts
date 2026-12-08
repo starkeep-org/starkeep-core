@@ -508,10 +508,13 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   // App creds: derived fresh (not persisted) — always re-assume on resume.
   // The per-app role's runtime policy (attached at createAppRole time) covers
   // the data-plane writes done by this orchestrator step (put_s3_keep_file).
-  const appCreds: AwsCredentials = await roleChain([config.managerRoleArn, appRoleArn]);
-
+  // A reinstall creates the role again under the name the uninstall deleted,
+  // and a session minted then can stay refused, so the write assumes the role
+  // again after each refusal, one attempt per hop inside its retry (STA-307).
   await runStep(registry, appId, "install", "put_s3_keep_file", done, () =>
-    putAppKeepFile(config.stackPrefix, appId, config.filesBucket, config.region, appCreds),
+    putAppKeepFile(config.stackPrefix, appId, config.filesBucket, config.region, () =>
+      roleChain([config.managerRoleArn, appRoleArn], { assumeAttempts: 1 }),
+    ),
   );
 
   let receipt: InstallReceipt | null = null;
