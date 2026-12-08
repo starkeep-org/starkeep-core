@@ -17,13 +17,13 @@
  *    saved watermarks, and the round never reads what it writes.
  * 3. Every action is idempotent and safe on a stale read. The presign pins
  *    the checksum, so a re-upload sends the same bytes.
- * 4. A file leaves the queue only on proof (the cloud answers *present*, a
- *    PUT answers 2xx, or the cloud's walk passes the file's row) or on a
- *    durable decision (the record was deleted, or carries a no-cloud label). A failure, a skip or an interruption never
+ * 4. A file leaves the queue only on proof (the cloud answers *present*, or a
+ *    PUT answers 2xx) or on a durable decision (the record was deleted, or
+ *    carries a no-cloud label). A failure, a skip or an interruption never
  *    removes a file.
  */
 
-import { compareHLC, type HLCTimestamp, type StarkeepId } from "@starkeep/protocol-primitives";
+import { compareHLC, type StarkeepId } from "@starkeep/protocol-primitives";
 import {
   MULTIPART_PART_BYTES,
   type DatabaseAdapter,
@@ -408,13 +408,6 @@ export interface UploaderOptions {
    * then, as a requester stops pushing rows when the cloud reports none.
    */
   readonly loadCloudBytes: () => Promise<Watermarks | null>;
-  /**
-   * This node's id, the author of the rows it writes. Discovery queues a file
-   * of this node's own row as blocked when the bytes are missing, so the bytes
-   * coming back send it. Rows by other nodes are theirs to send. Unset, a
-   * missing file is passed over, and only the pin check finds it again.
-   */
-  readonly localNodeId?: string;
   readonly timers?: UploaderTimers;
 }
 
@@ -487,8 +480,7 @@ function backoffFor(attempts: number): number {
 let batchCounter = 0;
 
 export function createUploader(options: UploaderOptions): UploaderInternals {
-  const { sources, records, localObjectStorage, target, store, loadCloudBytes, localNodeId } =
-    options;
+  const { sources, records, localObjectStorage, target, store, loadCloudBytes } = options;
   const timers = options.timers ?? realTimers;
   const now = () => timers.now();
 
@@ -643,21 +635,6 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
     })();
   }
 
-  /** The queue entry for a row that names a file. */
-  function queuedFileOf(row: FileRow): QueuedFile {
-    const manifest = row.manifest!;
-    return {
-      key: manifest.objectStorageKey,
-      hlc: row.hlc,
-      recordId: row.recordId,
-      itemId: row.itemId,
-      sizeBytes: manifest.sizeBytes,
-      fileHash: manifest.fileHash,
-      mimeType: manifest.mimeType ?? null,
-      tier: uploadTierOf(row.candidate?.parentId ?? null, manifest.sizeBytes),
-    };
-  }
-
   /**
    * Read one page of file rows above the discovery cursor and enqueue the
    * files this node holds and may send. True when another page may follow.
@@ -687,19 +664,11 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
     const rows = [...scan.rows].sort((a, b) => compareHLC(a.hlc, b.hlc));
     const processed = new Set<FileRow>();
     const held: FileRow[] = [];
-    // This node's own files whose bytes are missing. The cursor passes their
-    // rows, so they wait as blocked: otherwise bytes that come back later are
-    // found again only when the row is the cloud's pin, and a file lost for
-    // good below it would strand them.
-    const missing: FileRow[] = [];
     for (const row of rows) {
       // A stop between rows keeps the cursor short of what was not read, so
       // the next start picks up there.
       if (!active()) break;
-      if (row.manifest) {
-        if (await localHas(row.manifest.objectStorageKey)) held.push(row);
-        else if (row.hlc.nodeId === localNodeId) missing.push(row);
-      }
+      if (row.manifest && (await localHas(row.manifest.objectStorageKey))) held.push(row);
       processed.add(row);
     }
 
@@ -710,7 +679,7 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
           ? new Set()
           : await cloudExcludedRecords(
               records,
-              [...held, ...missing].flatMap((row) => (row.recordId === null ? [] : [row.recordId])),
+              held.flatMap((row) => (row.recordId === null ? [] : [row.recordId])),
             );
     } catch (err) {
       // An unread label might be the one that forbids the upload. Enqueue
@@ -722,23 +691,17 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
     let added = 0;
     for (const row of held) {
       if (row.recordId !== null && excluded.has(row.recordId)) continue;
-      store.enqueue(queuedFileOf(row));
-      added += 1;
-    }
-    for (const row of missing) {
-      if (row.recordId !== null && excluded.has(row.recordId)) continue;
-      const key = row.manifest!.objectStorageKey;
-      // A sent file is the pin check's to send again.
-      if (store.sent(key)) continue;
-      // A queued entry takes the newer row version, so its place in the
-      // queue and its sent record, which rule 1 prunes and drops by author,
-      // follow the row. The blocked recheck reads the record's version
-      // itself. A ready entry stays ready and finds out at send time.
-      const current = store.get(key);
-      store.enqueue(queuedFileOf(row));
-      if (!current || current.state === "blocked-not-held") {
-        store.setState(key, "blocked-not-held");
-      }
+      const manifest = row.manifest!;
+      store.enqueue({
+        key: manifest.objectStorageKey,
+        hlc: row.hlc,
+        recordId: row.recordId,
+        itemId: row.itemId,
+        sizeBytes: manifest.sizeBytes,
+        fileHash: manifest.fileHash,
+        mimeType: manifest.mimeType ?? null,
+        tier: uploadTierOf(row.candidate?.parentId ?? null, manifest.sizeBytes),
+      });
       added += 1;
     }
 
@@ -769,19 +732,6 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
     return moved && scan.ceilings.size > 0;
   }
 
-  /**
-   * The current version of the row that names the entry's file, or null once
-   * the record is deleted or names another file. An entry without a record
-   * keeps its own version.
-   */
-  async function namingVersionOf(entry: UploadQueueEntry): Promise<HLCTimestamp | null> {
-    if (entry.recordId === null || records === null) return entry.hlc;
-    const record = await records.get(entry.recordId);
-    return record && !record.deletedAt && record.objectStorageKey === entry.key
-      ? record.updatedAt
-      : null;
-  }
-
   let rechecking: Promise<void> | null = null;
 
   /** Move blocked entries whose bytes are back to ready, a page per call. */
@@ -800,21 +750,8 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
   async function recheckBlockedPage(): Promise<void> {
     const page = store.blocked(blockedRecheckAfter, BLOCKED_RECHECK_PAGE);
     blockedRecheckAfter = page.length === BLOCKED_RECHECK_PAGE ? page[page.length - 1]!.key : null;
-    const cloud = await loadCloudBytes();
     let moved = 0;
     for (const entry of page) {
-      // A deleted item is a durable decision (rule 4), and its row may never
-      // let the walk pass: the tombstone can belong to another node.
-      const version = await namingVersionOf(entry);
-      // The cloud's walk passed the row that names the file, so the cloud
-      // holds it (rule 1). The row's current version counts: an edit by
-      // another node moves the row to that node's walk.
-      const passed = version === null ? undefined : cloud?.[version.nodeId];
-      if (version === null || (passed !== undefined && compareHLC(version, passed) <= 0)) {
-        store.remove(entry.key);
-        moved += 1;
-        continue;
-      }
       if (await localHas(entry.key)) {
         store.setState(entry.key, "ready");
         moved += 1;
@@ -879,11 +816,10 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
    *
    * - This uploader sent it before that exchange began, so the cloud lost it
    *   or never stored it.
-   * - This node holds it and has not queued it, or queued it as blocked.
-   *   Discovery read the row while the bytes were missing, or a local check
-   *   failed, and the cursor moved on. Without this, a file whose bytes
-   *   turned up late would pin the cloud's watermark forever, or until the
-   *   blocked recheck's pages reached it.
+   * - This node holds it and has not queued it. Discovery read the row while
+   *   the bytes were missing, or a local check failed, and the cursor moved
+   *   on. Without this, a file whose bytes turned up late would pin the
+   *   cloud's watermark forever.
    *
    * One short scan per exchange, and one local check per author.
    */
@@ -910,10 +846,7 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
         }
         continue;
       }
-      // A blocked entry goes now too: the blocked recheck reaches it only a
-      // page a minute, and this file holds the walk.
-      const queued = store.get(key);
-      if ((queued && queued.state !== "blocked-not-held") || !(await localHas(key))) continue;
+      if (store.get(key) || !(await localHas(key))) continue;
       if (pin.recordId !== null && records !== null) {
         try {
           if ((await cloudExcludedRecords(records, [pin.recordId])).has(pin.recordId)) continue;
@@ -924,7 +857,16 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
       console.warn(
         `[upload] the cloud's walk stopped at ${key}, which this node holds; sending it`,
       );
-      store.enqueueFront(queuedFileOf(pin));
+      store.enqueueFront({
+        key,
+        hlc: pin.hlc,
+        recordId: pin.recordId,
+        itemId: pin.itemId,
+        sizeBytes: pin.manifest!.sizeBytes,
+        fileHash: pin.manifest!.fileHash,
+        mimeType: pin.manifest!.mimeType ?? null,
+        tier: uploadTierOf(pin.candidate?.parentId ?? null, pin.manifest!.sizeBytes),
+      });
     }
   }
 
@@ -1098,10 +1040,13 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
   async function recheck(entries: readonly UploadQueueEntry[]): Promise<UploadItem[]> {
     const live: UploadQueueEntry[] = [];
     for (const entry of entries) {
-      if ((await namingVersionOf(entry)) === null) {
-        store.remove(entry.key);
-        claimed.delete(entry.key);
-        continue;
+      if (entry.recordId !== null && records !== null) {
+        const record = await records.get(entry.recordId);
+        if (!record || record.deletedAt || record.objectStorageKey !== entry.key) {
+          store.remove(entry.key);
+          claimed.delete(entry.key);
+          continue;
+        }
       }
       if (!(await localHas(entry.key))) {
         store.setState(entry.key, "blocked-not-held");
