@@ -6,6 +6,10 @@
  * the whole install on the keep-file PutObject), while still surfacing genuine
  * non-retryable errors immediately.
  *
+ * A session minted right after the role was deleted and created again under
+ * the same name can stay refused for good (STA-307), so a refused session is
+ * replaced, not retried. The S3 stand-in answers by the client's access key.
+ *
  * setTimeout is stubbed to fire immediately so the backoff loop doesn't add
  * real wall-clock delay to the test.
  */
@@ -15,23 +19,51 @@ const send = vi.fn();
 
 vi.mock("@aws-sdk/client-s3", () => ({
   S3Client: class {
-    send = send;
+    constructor(private readonly config: { credentials: { accessKeyId: string } }) {}
+    send = (command: unknown) => send(command, this.config.credentials.accessKeyId);
   },
   PutObjectCommand: class {
     constructor(public input: unknown) {}
   },
-  ListObjectsV2Command: class {},
-  DeleteObjectsCommand: class {},
+  ListObjectsV2Command: class {
+    constructor(public input: unknown) {}
+  },
+  DeleteObjectsCommand: class {
+    constructor(public input: unknown) {}
+  },
 }));
 
-import { putAppKeepFile } from "../src/s3";
+import { deleteAppFilesObjects, putAppKeepFile } from "../src/s3";
 
-const appCreds = {
-  accessKeyId: "AK",
-  secretAccessKey: "SK",
-  sessionToken: "ST",
-  expiration: new Date(Date.now() + 3600 * 1000),
-};
+function session(accessKeyId: string) {
+  return {
+    accessKeyId,
+    secretAccessKey: `SK-${accessKeyId}`,
+    sessionToken: `ST-${accessKeyId}`,
+    expiration: new Date(Date.now() + 3600 * 1000),
+  };
+}
+
+const appCreds = async () => session("AK");
+
+/** An opener that hands out a new session per call, and the keys it handed out. */
+function sessions() {
+  const opened: string[] = [];
+  const open = async () => {
+    const key = `AK${opened.length + 1}`;
+    opened.push(key);
+    return session(key);
+  };
+  return { opened, open };
+}
+
+/** S3 refuses every call signed with one of `refusedKeys`, as for a session of the deleted role. */
+function refuseSessions(...refusedKeys: string[]) {
+  send.mockImplementation(async (_command: unknown, accessKeyId: string) => {
+    if (refusedKeys.includes(accessKeyId)) throw invalidAccessKeyId();
+    return { Contents: [], IsTruncated: false };
+  });
+}
 
 function invalidAccessKeyId(): Error {
   // Shape the AWS SDK throws for a not-yet-recognized principal.
@@ -101,5 +133,61 @@ describe("putAppKeepFile", () => {
       putAppKeepFile("starkeep", "photos", "starkeep-files-x", "us-east-1", appCreds),
     ).rejects.toThrow(/does not exist/);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a session S3 keeps refusing after the app's role was recreated (STA-307)", () => {
+  it("deletes the kept files on a new session when S3 keeps refusing the first one (APP-LIFE-318)", async () => {
+    refuseSessions("AK1");
+    const { opened, open } = sessions();
+
+    await expect(
+      deleteAppFilesObjects("notes", "starkeep-files-x", "us-east-1", open),
+    ).resolves.toBeUndefined();
+
+    expect(opened).toEqual(["AK1", "AK2"]);
+    const listed = send.mock.calls.filter(([, key]) => key === "AK2");
+    expect(listed[0][0]).toMatchObject({
+      input: { Bucket: "starkeep-files-x", Prefix: "apps/notes/" },
+    });
+  });
+
+  it("writes the keep file on a new session when S3 keeps refusing the first one (APP-LIFE-318)", async () => {
+    refuseSessions("AK1");
+    const { opened, open } = sessions();
+
+    await expect(
+      putAppKeepFile("starkeep", "notes", "starkeep-files-x", "us-east-1", open),
+    ).resolves.toBeUndefined();
+    expect(opened).toEqual(["AK1", "AK2"]);
+  });
+
+  it("assumes the role again inside the same budget when STS denies the first assume", async () => {
+    refuseSessions();
+    const { opened, open } = sessions();
+    let denials = 1;
+    const deniedOnce = async () => {
+      if (denials-- > 0) {
+        throw Object.assign(new Error("User: x is not authorized to perform: sts:AssumeRole"), {
+          name: "AccessDenied",
+        });
+      }
+      return open();
+    };
+
+    await expect(
+      deleteAppFilesObjects("notes", "starkeep-files-x", "us-east-1", deniedOnce),
+    ).resolves.toBeUndefined();
+    expect(opened).toEqual(["AK1"]);
+  });
+
+  it("gives up within the budget when every session is refused", async () => {
+    send.mockRejectedValue(invalidAccessKeyId());
+    const { opened, open } = sessions();
+
+    await expect(
+      deleteAppFilesObjects("notes", "starkeep-files-x", "us-east-1", open),
+    ).rejects.toThrow(/does not exist in our records/);
+    expect(opened).toHaveLength(30);
   });
 });

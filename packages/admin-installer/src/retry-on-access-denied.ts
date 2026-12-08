@@ -27,9 +27,12 @@
  *                  provided does not exist in our records.` This is the same
  *                  eventual-consistency class as PutRolePolicy propagation
  *                  (the principal exists, its identity just hasn't converged),
- *                  so it belongs on the same retry budget. Retrying the same
- *                  creds is correct — re-assuming only mints an equally-fresh
- *                  key; we wait for S3 to recognize the one we have.
+ *                  so it belongs on the same retry budget. A session minted
+ *                  right after the role was deleted and created again under
+ *                  the same name can stay refused for good (STA-307), so a
+ *                  caller on a recreated role retries through
+ *                  `retryingSession`, which assumes a new session after each
+ *                  refusal.
  *
  * The loop also retries transient socket errors (`isTransientConnectionError`).
  * A propagation wait can run four minutes, and a local network blip in that
@@ -39,7 +42,7 @@
  * idempotent call, so replaying it after a socket error is safe.
  */
 
-interface RetryOpts {
+export interface RetryOpts {
   maxAttempts?: number;
   maxDelayMs?: number;
 }
@@ -175,6 +178,50 @@ export async function retryOnAccessDenied<T>(
     fn,
     opts,
   );
+}
+
+/**
+ * Run calls on one session at a time, under `retryOnAccessDenied`. A call
+ * that meets AccessDenied drops its session, and the retry opens a new one.
+ * An open that failed is dropped too, because its promise would hand every
+ * retry the same failure. A session whose call met a socket error stays.
+ *
+ * Two cases need a new session, not a wait. A probe on a live stack
+ * (2026-12-04) found that an install-infra session which met a denial right
+ * after a grant went on meeting stale denials, while every session assumed
+ * later succeeded (STA-297). A session of an app role that was deleted and
+ * created again under the same name met `InvalidAccessKeyId` on every S3 call
+ * for 274 seconds (STA-307).
+ *
+ * `open` should assume each hop once: the retry here bounds the wait for a
+ * trust policy that has not propagated, and a nested retry would multiply the
+ * two budgets.
+ */
+export function retryingSession<S>(
+  open: () => Promise<S>,
+): <T>(label: string, use: (session: S) => Promise<T>, opts?: RetryOpts) => Promise<T> {
+  let current: Promise<S> | undefined;
+  return (label, use, opts = {}) =>
+    retryOnAccessDenied(
+      label,
+      async () => {
+        const opening = (current ??= open());
+        let session: S;
+        try {
+          session = await opening;
+        } catch (err) {
+          if (current === opening) current = undefined;
+          throw err;
+        }
+        try {
+          return await use(session);
+        } catch (err) {
+          if (isAccessDeniedError(err) && current === opening) current = undefined;
+          throw err;
+        }
+      },
+      opts,
+    );
 }
 
 /**

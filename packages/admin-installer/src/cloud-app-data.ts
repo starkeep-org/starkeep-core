@@ -65,7 +65,9 @@ export interface DeleteAppDataCloudInput {
  * The files need an identity that can reach `apps/<appId>/` in the files
  * bucket, and the uninstall deleted the app's own role. So this recreates the
  * app's data role with no file grants, under the per-app permissions boundary,
- * deletes the files as that role, and deletes the role again. Every verb it
+ * deletes the files as that role, and deletes the role again. A session of
+ * the role minted right after its creation can stay refused, so the deletion
+ * assumes the role again after each refusal (STA-307). Every verb it
  * uses is one the install and uninstall already use.
  */
 export async function deleteAppDataCloud(
@@ -111,8 +113,11 @@ export async function deleteAppDataCloud(
       managerCreds,
     });
     try {
-      const appCreds = await roleChain([config.managerRoleArn, appRoleArn]);
-      await deleteAppFilesObjects(appId, config.filesBucket, config.region, appCreds);
+      // One attempt per hop: the files deletion's retry bounds the wait for
+      // the new role's trust, and assumes a new session after each refusal.
+      await deleteAppFilesObjects(appId, config.filesBucket, config.region, () =>
+        roleChain([config.managerRoleArn, appRoleArn], { assumeAttempts: 1 }),
+      );
     } finally {
       await deleteAppRoleWithPolicies(config.stackPrefix, appId, managerCreds);
     }

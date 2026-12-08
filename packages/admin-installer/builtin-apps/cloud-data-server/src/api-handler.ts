@@ -953,6 +953,19 @@ function isRefusedSessionToken(err: unknown): boolean {
   return /security token included in the request is (invalid|expired)/.test(text);
 }
 
+/**
+ * Whether STS denied an AssumeRole, as it does for a role created a moment ago
+ * whose trust policy has not yet propagated. The installer's role chain
+ * retries the same signature (`isPropagationError` in
+ * `admin-installer/src/session.ts`); the Lambda artifact cannot import the
+ * installer, so the two copies stay in step by hand.
+ */
+function isAssumeRoleDenied(err: unknown): boolean {
+  const name = (err as { name?: string })?.name;
+  const message = (err as { message?: string })?.message ?? "";
+  return name === "AccessDenied" || /not authorized to perform: sts:AssumeRole/i.test(message);
+}
+
 // Account ID parsed from the Lambda invocation context's ARN. Lambda does not
 // expose the function ARN as an env var — only the invocation context does
 // (`context.invokedFunctionArn`), so the caller must thread it in.
@@ -1049,14 +1062,36 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
     // the session first, with no wait: the cached session may belong to a
     // role that a reinstall deleted and created again (STA-305). A refusal
     // after the renewal takes the bounded retry with the new session, which
-    // covers a recreated role whose mapping DSQL has not yet propagated.
+    // covers a recreated role whose mapping DSQL has not yet propagated. A
+    // renewal that STS denies, because the recreated role's trust policy has
+    // not yet propagated, takes the same bounded retry and renews again.
     const createPgClient = async (): Promise<pg.Client> => {
       const maxAttempts = 6;
       const maxDelayMs = 4000;
       let delay = 500;
       let renewed = false;
+      let refusedToken: string | undefined;
       const start = Date.now();
+      const wait = async () => {
+        await new Promise((r) => setTimeout(r, delay));
+        delay = Math.min(delay * 2, maxDelayMs);
+      };
       for (let attempt = 1; ; attempt++) {
+        if (refusedToken !== undefined) {
+          try {
+            await renewAppCreds(creds, refusedToken);
+            refusedToken = undefined;
+          } catch (err) {
+            if (attempt >= maxAttempts || !isAssumeRoleDenied(err)) throw err;
+            const elapsed = ((Date.now() - start) / 1000).toFixed(1);
+            console.warn(
+              `[cds] dsql connect for ${this.appId}: attempt ${attempt} could not assume the ` +
+                `app's role (${(err as Error).message}) at ${elapsed}s, retrying in ${(delay / 1000).toFixed(1)}s`,
+            );
+            await wait();
+            continue;
+          }
+        }
         const sessionToken = creds.sessionToken;
         try {
           const client = await connectOnce();
@@ -1070,11 +1105,11 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
         } catch (err) {
           if (!renewed && attempt < maxAttempts && isRefusedSessionToken(err)) {
             renewed = true;
+            refusedToken = sessionToken;
             console.warn(
               `[cds] dsql connect for ${this.appId}: attempt ${attempt} refused the ` +
                 `session's token (${(err as Error).message}), assuming the app's role again`,
             );
-            await renewAppCreds(creds, sessionToken);
             continue;
           }
           if (attempt >= maxAttempts || !isConnectAuthDenied(err)) throw err;
@@ -1083,8 +1118,7 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
             `[cds] dsql connect for ${this.appId}: attempt ${attempt} refused ` +
               `(${(err as Error).message}) at ${elapsed}s, retrying in ${(delay / 1000).toFixed(1)}s`,
           );
-          await new Promise((r) => setTimeout(r, delay));
-          delay = Math.min(delay * 2, maxDelayMs);
+          await wait();
         }
       }
     };
