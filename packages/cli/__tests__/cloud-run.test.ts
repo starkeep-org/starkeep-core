@@ -198,4 +198,17 @@ describe("runCloud for a run that must not follow another", () => {
     expect(world.started).toBe(0);
     expect(world.released).toBe(1);
   });
+
+  it("starts the run when no run holds the slot", async () => {
+    world.lockFree = true;
+    world.slot = { state: "none", owner: null };
+    world.run = () => ({
+      result: { type: "result", ok: true, data: { costReport: "on" } },
+      logPath: "/logs/app.log",
+      followed: false,
+    });
+    await expect(runCloud(io().io, CHANGE)).resolves.toEqual({ costReport: "on" });
+    expect(world.started).toBe(1);
+    expect(world.released).toBe(1);
+  });
 });
