@@ -31,7 +31,7 @@ names. `scripts/teardown-bootstrap.sh` prints the same kind of warning when
 `--region` holds another deployment.
 
 To move an existing test stack, tear it down in its old region first. The run
-state in `.run/<prefix>/` describes one region at a time.
+state in `~/.local/state/starkeep-e2e/<prefix>/` describes one region at a time.
 
 Custom domains have a live suite of their own, `e2e-aws-custom-domain`, which
 needs a DNS zone you control and never runs under `pnpm test:aws`. Its
@@ -75,8 +75,10 @@ import { defineCloudJourney } from "@starkeep/e2e-aws";
 defineCloudJourney(myApp, { runStateDir: resolve(APP_DIR, "e2e-aws") });
 ```
 
-Pass `runStateDir`: the dir holds that run's Cognito admin password and its
-registry database, which must not land in a checkout you do not own.
+With `runStateDir`, the run keeps its state in `<runStateDir>/.run/<prefix>/`:
+the dir holds that run's Cognito admin password and its registry database,
+which must not land in a checkout you do not own. Without it, the run shares
+core's folder for the prefix (section "Run state").
 
 ## An app's own browser suite in the cloud
 
@@ -188,14 +190,15 @@ example.
 
 ## Environment contract (`src/env.ts`)
 
-| Var                         | Default             | Meaning                                                                                                                                                                                                                                            |
-| --------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `STARKEEP_AWS_TESTS`        | _(unset)_           | Must be `1` to run; otherwise the suite skips.                                                                                                                                                                                                     |
-| `STARKEEP_AWS_APP_DIR`      | _(unset)_           | The app to run against. Unset selects `test-apps/probe`. A path with no manifest fails the run.                                                                                                                                                    |
-| `STARKEEP_AWS_STACK_PREFIX` | `sktest`            | Dedicated test stack prefix. **Never** point this at a live deployment's prefix.                                                                                                                                                                   |
-| `STARKEEP_AWS_E2E_REGION`   | _(required)_        | The region of the test stack. Choose one that no live deployment uses (see "The test region").                                                                                                                                                     |
-| `STARKEEP_AWS_TEARDOWN`     | `all`               | What to tear down **after a fully passing run**: `all` → `teardown-bootstrap.sh`; `apps` → `teardown-cloud-data-server.sh`; `none` → keep everything up. A run with **any failed step never tears down**, so a broken stack is left for debugging. |
-| `HMAC_CACHE_TTL_MS`         | `0` (in this suite) | Baked into the broker Lambda at install. The suite sets `0` so a just-rotated/revoked app secret isn't served from the broker's cache. Real installs leave it unset → broker keeps its 5-min default.                                              |
+| Var                         | Default                       | Meaning                                                                                                                                                                                                                                            |
+| --------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STARKEEP_AWS_TESTS`        | _(unset)_                     | Must be `1` to run; otherwise the suite skips.                                                                                                                                                                                                     |
+| `STARKEEP_AWS_APP_DIR`      | _(unset)_                     | The app to run against. Unset selects `test-apps/probe`. A path with no manifest fails the run.                                                                                                                                                    |
+| `STARKEEP_AWS_STACK_PREFIX` | `sktest`                      | Dedicated test stack prefix. **Never** point this at a live deployment's prefix.                                                                                                                                                                   |
+| `STARKEEP_AWS_E2E_REGION`   | _(required)_                  | The region of the test stack. Choose one that no live deployment uses (see "The test region").                                                                                                                                                     |
+| `STARKEEP_AWS_TEARDOWN`     | `all`                         | What to tear down **after a fully passing run**: `all` → `teardown-bootstrap.sh`; `apps` → `teardown-cloud-data-server.sh`; `none` → keep everything up. A run with **any failed step never tears down**, so a broken stack is left for debugging. |
+| `STARKEEP_E2E_STATE_DIR`    | `~/.local/state/starkeep-e2e` | The folder that holds each prefix's run state (see "Run state").                                                                                                                                                                                   |
+| `HMAC_CACHE_TTL_MS`         | `0` (in this suite)           | Baked into the broker Lambda at install. The suite sets `0` so a just-rotated/revoked app secret isn't served from the broker's cache. Real installs leave it unset → broker keeps its 5-min default.                                              |
 
 AWS credentials come from the ambient profile/role (the default profile during
 development). The runner authenticates the admin user itself and hands the
@@ -208,14 +211,42 @@ and the suite silently skips.
 
 ## Run state (`src/run-state.ts`)
 
-Per-prefix state lives in `<runStateDir>/.run/<prefix>/` (gitignored; the
-default `runStateDir` is this package) and doubles as `STARKEEP_DIR` for the
+Per-prefix state lives in `~/.local/state/starkeep-e2e/<prefix>/`, outside every
+checkout, so every worktree that runs a prefix reads the one stack's state.
+`STARKEEP_E2E_STATE_DIR` replaces the root folder. A caller that passes
+`runStateDir` keeps its state in `<runStateDir>/.run/<prefix>/` (gitignored)
+instead. The folder doubles as `STARKEEP_DIR` for the
 spawned CLIs **and** the booted LDS — they read and rewrite `config.json` and
 share the registry `data.db`, so a dedicated shared dir is what keeps a run from
 clobbering the operator's live `~/.starkeep`. This one-dir layout mirrors
 production, where config.json and data.db both live under `~/.starkeep`.
 `admin.json` (0600) holds the generated test-admin password; it unlocks only the
 disposable test stack.
+
+Until STA-324, the state lived in the worktree that last ran the prefix, at
+`e2e-aws/.run/<prefix>/`. A run whose new folder holds no `config.json` while
+its own checkout's old folder holds one prints the copy command. To move a
+kept-up stack's state from any worktree, copy the two files that outlive a run
+and leave the old folder alone:
+
+```bash
+PREFIX=sktest95
+FROM=<worktree>/e2e-aws/.run/$PREFIX
+TO=${STARKEEP_E2E_STATE_DIR:-$HOME/.local/state/starkeep-e2e}/$PREFIX
+mkdir -p "$TO" && cp -p "$FROM/config.json" "$FROM/admin.json" "$TO/"
+```
+
+A run without the copy still works: it re-seeds `config.json` from the stack
+and sets a new admin password.
+
+## Command-line children (`src/cli-process.ts`)
+
+Each installer CLI, teardown script and the update-bootstrap preview runs in
+its own process group under a limit below its step's timeout
+(`INSTALLER_TIMEOUT_MS` and `TEARDOWN_TIMEOUT_MS` in `src/installers.ts`). A call
+past its limit fails with the last lines of its output, and the harness stops
+the call's whole process group. The journey's `afterAll` stops every group that
+still runs, so nothing a timed-out step started outlives the run.
 
 ## Cost / time / lifecycle
 

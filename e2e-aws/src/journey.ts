@@ -28,7 +28,6 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { request as httpsRequest } from "node:https";
 import { DatabaseSync } from "node:sqlite";
@@ -73,14 +72,18 @@ import {
   signInThisMachine,
   runInstallCli,
   runTeardownScript,
+  stopLiveCliProcesses,
   type AdminSession,
 } from "./installers.js";
+import { runCliProcess } from "./cli-process.js";
+import { filesOwedSince, type OwedFiles } from "./owed-files.js";
 import { cloudAppTokens, sessionCookieHeader } from "./cloud-app-session.js";
 import {
   runPaths,
   readConfig,
   writeConfig,
   resetLocalNodeState,
+  legacyRunStateNotice,
   type TestStackConfig,
   type AdminCredentials,
 } from "./run-state.js";
@@ -96,9 +99,10 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 export interface CloudJourneyOptions {
   /**
-   * Where this run keeps its state (`<baseDir>/.run/<prefix>`). Defaults to the
-   * e2e-aws package. A journey driven from another repository passes its own
-   * directory: the dir holds that run's Cognito admin password and its registry
+   * Where this run keeps its state (`<baseDir>/.run/<prefix>`). Defaults to
+   * `<runStateRoot()>/<prefix>`, outside every checkout (see `run-state.ts`). A
+   * journey driven from another repository may pass its own directory: the dir
+   * holds that run's Cognito admin password and its registry
    * database, and writing those into a checkout the caller does not own would
    * put one repository's cloud credentials inside another's working tree.
    */
@@ -886,20 +890,36 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
    * from the integrity check the operator runs. The check sends a row-less
    * exchange, so it also moves the cloud's walk.
    */
-  async function driveFilesOwed(): Promise<number> {
+  async function driveFilesOwed(): Promise<OwedFiles> {
     const res = await drive.fetch("/sync/verify", { method: "POST" });
     const text = await res.text();
     expect(res.status, text).toBe(200);
     const { channels } = JSON.parse(text) as {
       channels: Array<{
         appId: string;
-        result: { supported: boolean; filesOwed: number } | null;
+        result: { supported: boolean; filesOwed: number; filesOwedCapped: boolean } | null;
         error: string | null;
       }>;
     };
     const channel = channels.find((c) => c.appId === "starkeep-drive");
     expect(channel?.result?.supported, text).toBe(true);
-    return channel!.result!.filesOwed;
+    return { count: channel!.result!.filesOwed, capped: channel!.result!.filesOwedCapped };
+  }
+
+  /**
+   * The owed-file count before a step writes its own files. A warm stack may
+   * hold files an earlier run lost for good, which stay owed on every later run
+   * (STA-321); the step judges only the change from here.
+   */
+  async function owedAtStepStart(): Promise<OwedFiles> {
+    const start = await driveFilesOwed();
+    if (start.count > 0) {
+      console.log(
+        `[e2e-aws] ${start.count} file(s) already owed before this step, left by earlier runs; ` +
+          "the step judges only the change from this count",
+      );
+    }
+    return start;
   }
 
   // The title stays the same on every run, because scenarios cite these tests
@@ -957,6 +977,10 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         // app's directory, say — costs fifteen minutes and one Pulumi-provisioned
         // stack to discover any later.
         await app.preflight?.();
+        if (options.runStateDir === undefined) {
+          const notice = legacyRunStateNotice(STACK_PREFIX);
+          if (notice) console.log(notice);
+        }
         resetLocalNodeState(paths);
         // Everything above succeeded, so the run is back to being judged by its
         // tests.
@@ -964,6 +988,9 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       });
 
       afterAll(async () => {
+        // A CLI call that a timed-out step left running must not outlive the
+        // journey, nor run on while a teardown deletes what it works on.
+        await stopLiveCliProcesses();
         await lds?.stop();
         if (anyFailed) {
           console.log(
@@ -977,8 +1004,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           console.log("[e2e-aws] STARKEEP_AWS_TEARDOWN=none — leaving cloud resources up");
           return;
         }
-        if (TEARDOWN === "apps") runTeardownScript("teardown-cloud-data-server.sh", paths);
-        if (TEARDOWN === "all") runTeardownScript("teardown-bootstrap.sh", paths);
+        if (TEARDOWN === "apps") await runTeardownScript("teardown-cloud-data-server.sh", paths);
+        if (TEARDOWN === "all") await runTeardownScript("teardown-bootstrap.sh", paths);
       });
 
       it("bootstrap stack: create if missing, verify outputs", async () => {
@@ -1000,7 +1027,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         // operator's update script must preview no change. A difference means
         // the script renders a template the suite does not deploy, and every
         // live deployment would take an update nobody tested.
-        const result = spawnSync(
+        const output = await runCliProcess(
           "bash",
           [
             join(REPO_ROOT, "scripts", "update-bootstrap.sh"),
@@ -1012,13 +1039,11 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
             E2E_DEPLOYMENT_NAME,
           ],
           {
-            encoding: "utf-8",
+            label: "update-bootstrap.sh",
+            timeoutMs: 10 * 60_000,
             env: { ...process.env, STARKEEP_DIR: paths.dataDir, AWS_REGION: REGION },
           },
         );
-        const output = `${result.stdout}${result.stderr}`;
-        console.log(output);
-        expect(result.status, output).toBe(0);
         expect(output).toContain("The stack already matches this template.");
       });
 
@@ -1413,6 +1438,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           // uploads. The real parts under test are the `_starkeep_byte_coverage`
           // table in Drive's schema under Drive's role, and the cloud's walk,
           // which checks each file with an S3 HEAD.
+          const owedAtStart = await owedAtStepStart();
           const files = await rowAheadOfItsFile(randomBytes(64_000));
           const { original, standIn } = files;
           await expectBytesWatermark(drive, original.version, "below");
@@ -1433,9 +1459,9 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
             await restoreDesktopBytes(original);
             await restoreDesktopBytes(standIn);
             expect(
-              await driveFilesOwed(),
-              "the desktop counts no file owed to the cloud",
-            ).toBeGreaterThan(0);
+              filesOwedSince(owedAtStart, await driveFilesOwed()),
+              "the desktop counts the step's two files as owed to the cloud",
+            ).toBeGreaterThanOrEqual(2);
           } finally {
             const resume = await drive.fetch("/sync/resume", { method: "POST" });
             expect(resume.status, await resume.clone().text()).toBe(200);
@@ -1454,7 +1480,10 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
             { timeoutMs: 120_000, intervalMs: 3_000 },
           );
           await expectCloudReads(files, { original: "served", standIn: "served" });
-          expect(await driveFilesOwed(), "files still owed once the walk passed every row").toBe(0);
+          expect(
+            filesOwedSince(owedAtStart, await driveFilesOwed()),
+            "files still owed once the walk passed the step's rows",
+          ).toBe(0);
         },
       );
 
@@ -1471,6 +1500,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           // route instead, with the desktop paused, so no exchange reaches the
           // cloud in between. They go
           // up in the phone's order: the stand-in first, then the original.
+          const owedAtStart = await owedAtStepStart();
           const files = await rowAheadOfItsFile(randomBytes(56_000));
           const { original, standIn } = files;
           await expectCloudReads(files, {
@@ -1502,7 +1532,10 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
             const resume = await drive.fetch("/sync/resume", { method: "POST" });
             expect(resume.status, await resume.clone().text()).toBe(200);
           }
-          expect(await driveFilesOwed(), "files still owed once the walk passed every row").toBe(0);
+          expect(
+            filesOwedSince(owedAtStart, await driveFilesOwed()),
+            "files still owed once the walk passed the step's rows",
+          ).toBe(0);
         },
       );
 

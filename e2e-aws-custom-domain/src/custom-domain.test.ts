@@ -40,6 +40,7 @@ import {
   signInTestAdmin,
   signInWithBrowser,
   stackConfigFrom,
+  stopLiveCliProcesses,
   watchPageProblems,
   writeConfig,
   type AdminCredentials,
@@ -87,6 +88,11 @@ const FIRST = `${RUN_PREFIX}.${ZONE}`;
 const SECOND = `${RUN_PREFIX}-b.${ZONE}`;
 /** TEST-NET-1: routes nowhere. */
 const FOREIGN_ADDRESS = "192.0.2.1";
+/**
+ * Each CLI call's limit, below the suite's 60-minute steps: a certificate
+ * validation and a CloudFront change outlast the journey's limits.
+ */
+const CLI_LIMIT = { timeoutMs: 50 * 60_000 };
 
 /** The operator's own deployments, which the run must leave exactly as it found them. */
 function liveConfigs(): Array<{ path: string; config: Config }> {
@@ -239,6 +245,8 @@ const EDGE_STEADY = 10;
     // Postconditions. They run whatever happened above, and only read: a
     // failed run tears nothing down, and leaves the stack for inspection.
     afterAll(async () => {
+      // Nothing a timed-out step left running may outlive the suite.
+      await stopLiveCliProcesses();
       if (anyFailed) {
         console.log(
           "[custom-domain] run failed; leaving the test stack and its records up for debugging. " +
@@ -263,6 +271,7 @@ const EDGE_STEADY = 10;
         ["--ephemeral"],
         paths,
         session,
+        CLI_LIMIT,
       );
       config = readConfig(paths) as Config;
       return output;
@@ -470,10 +479,16 @@ const EDGE_STEADY = 10;
     it("installs Drive and the probe app in the cloud", async () => {
       // Drive first: the broker reads the app registry and the OAuth metadata
       // as Drive, so a stack no journey run kept warm needs it too.
-      await runInstallCli("cli-install-drive", [], paths, session);
+      await runInstallCli("cli-install-drive", [], paths, session, CLI_LIMIT);
       // On the shared address, which the sessions below sign in on. The
       // app's own address comes in step 5 (APP-LIFE-291's --shared-address).
-      await runInstallCli("cli-install-app", [probeApp.appId, "--shared-address"], paths, session);
+      await runInstallCli(
+        "cli-install-app",
+        [probeApp.appId, "--shared-address"],
+        paths,
+        session,
+        CLI_LIMIT,
+      );
       // On a kept stack the probe app may already be installed and following
       // the default, so the domain attach above moved it to its own address.
       // The reinstall writes `shared` back; wait until every edge server reads
@@ -743,6 +758,7 @@ const EDGE_STEADY = 10;
           [probeApp.appId, "default"],
           paths,
           session,
+          CLI_LIMIT,
         );
         expect(output).toContain(`https://${own()}${page}`);
         ({ idToken } = await cloudAppTokens(config, admin.email, admin.password));
@@ -946,7 +962,13 @@ const EDGE_STEADY = 10;
       });
 
       it("returns the probe app to the shared address, and the old address forwards a bookmark (APP-LIFE-292)", async () => {
-        await runInstallCli("cli-set-app-address", [probeApp.appId, "shared"], paths, session);
+        await runInstallCli(
+          "cli-set-app-address",
+          [probeApp.appId, "shared"],
+          paths,
+          session,
+          CLI_LIMIT,
+        );
         const bookmark = `${page}/scores?week=3`;
         await fetchEventually(
           `https://${own()}${bookmark}`,
@@ -1041,7 +1063,13 @@ const EDGE_STEADY = 10;
       });
 
       it("puts the probe app back on the default, so a domain change moves it (APP-LIFE-295)", async () => {
-        await runInstallCli("cli-set-app-address", [probeApp.appId, "default"], paths, session);
+        await runInstallCli(
+          "cli-set-app-address",
+          [probeApp.appId, "default"],
+          paths,
+          session,
+          CLI_LIMIT,
+        );
         await fetchEventually(
           `https://${own()}${gated}`,
           { headers: { cookie: `__Host-sk_token=${idToken}` } },
@@ -1165,9 +1193,10 @@ const EDGE_STEADY = 10;
         expect(config.customDomainKept).toBeUndefined();
         // The teardown deletes the distribution, which releases its
         // certificate at once, then every certificate of the stack.
-        runTeardownScript(
+        await runTeardownScript(
           TEARDOWN === "all" ? "teardown-bootstrap.sh" : "teardown-cloud-data-server.sh",
           paths,
+          CLI_LIMIT,
         );
         await expectGone(FIRST);
         await expectGone(SECOND);

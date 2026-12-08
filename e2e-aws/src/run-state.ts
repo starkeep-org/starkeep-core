@@ -1,6 +1,8 @@
 /**
- * Per-prefix run state for the Tier-3 runner, kept under `e2e-aws/.run/<prefix>/`
- * (gitignored). The directory doubles as STARKEEP_DIR for the install CLIs and
+ * Per-prefix run state for the Tier-3 runner, kept outside every checkout at
+ * `~/.local/state/starkeep-e2e/<prefix>/` (`STARKEEP_E2E_STATE_DIR` replaces the
+ * root). A prefix names one cloud stack, so every worktree that runs the prefix
+ * reads the same state. The directory doubles as STARKEEP_DIR for the install CLIs and
  * the booted LDS: they read AND rewrite `$STARKEEP_DIR/config.json` and the
  * registry `$STARKEEP_DIR/data.db`, so giving them a dedicated shared dir is what
  * keeps a test run from clobbering the operator's live ~/.starkeep.
@@ -20,6 +22,7 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
@@ -27,28 +30,61 @@ import { randomBytes } from "node:crypto";
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 export interface RunPaths {
-  /** <baseDir>/.run/<prefix> — also the STARKEEP_DIR for spawned CLIs and the LDS. */
+  /** The prefix's run-state folder, also the STARKEEP_DIR for spawned CLIs and the LDS. */
   dataDir: string;
   configPath: string;
   adminPath: string;
 }
 
 /**
+ * The folder that holds every prefix's run state: `STARKEEP_E2E_STATE_DIR`, or
+ * `~/.local/state/starkeep-e2e`.
+ */
+export function runStateRoot(env: NodeJS.ProcessEnv = process.env): string {
+  return env.STARKEEP_E2E_STATE_DIR || join(homedir(), ".local", "state", "starkeep-e2e");
+}
+
+/**
  * Where a run keeps its state.
  *
- * `baseDir` defaults to this package, which is right for core's own run. A
- * journey driven from another repository must pass its own directory: the dir
- * holds that run's Cognito admin password and its registry database, and
- * writing those into a checkout the caller does not own would put one
- * repository's cloud credentials inside another's working tree.
+ * Without `baseDir`, the state lives at `<runStateRoot()>/<prefix>`, outside
+ * every checkout. A journey driven from another repository may pass its own
+ * directory instead and gets `<baseDir>/.run/<prefix>`: the dir holds that
+ * run's Cognito admin password and its registry database, and writing those
+ * into a checkout the caller does not own would put one repository's cloud
+ * credentials inside another's working tree.
  */
-export function runPaths(stackPrefix: string, baseDir: string = PACKAGE_ROOT): RunPaths {
-  const dataDir = join(baseDir, ".run", stackPrefix);
+export function runPaths(stackPrefix: string, baseDir?: string): RunPaths {
+  const dataDir =
+    baseDir === undefined ? join(runStateRoot(), stackPrefix) : join(baseDir, ".run", stackPrefix);
   return {
     dataDir,
     configPath: join(dataDir, "config.json"),
     adminPath: join(dataDir, "admin.json"),
   };
+}
+
+/**
+ * The copy command for a kept-up stack whose state still sits in this
+ * checkout's old folder `e2e-aws/.run/<prefix>/`, or `undefined` when there is
+ * nothing to move. Run state lived in the worktree that last ran the prefix
+ * until STA-324. The harness never copies it by itself: several worktrees may
+ * hold an old folder for one prefix, and the operator picks the current one.
+ */
+export function legacyRunStateNotice(
+  stackPrefix: string,
+  legacyBase: string = PACKAGE_ROOT,
+  dataDir: string = runPaths(stackPrefix).dataDir,
+): string | undefined {
+  const legacyDir = join(legacyBase, ".run", stackPrefix);
+  if (existsSync(join(dataDir, "config.json"))) return undefined;
+  if (!existsSync(join(legacyDir, "config.json"))) return undefined;
+  return (
+    `[e2e-aws] ${stackPrefix}'s run state now lives in ${dataDir}, but only this checkout's old ` +
+    `folder ${legacyDir} holds it. This run re-seeds the state from the stack and sets a new admin ` +
+    `password. To reuse the old state instead, stop the run and copy it: ` +
+    `mkdir -p ${dataDir} && cp -p ${legacyDir}/config.json ${legacyDir}/admin.json ${dataDir}/`
+  );
 }
 
 /** Mirrors the StarkeepConfig the install CLIs read from config.json. */
