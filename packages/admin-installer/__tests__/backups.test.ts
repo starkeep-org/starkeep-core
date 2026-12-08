@@ -280,6 +280,27 @@ describe("readBackupState", () => {
     });
   });
 
+  it.each(["EXPIRED", "ABORTED"])(
+    "warns when the last scheduled backup ended %s, which leaves no backup",
+    async (ended) => {
+      havePlan();
+      haveRecoveryPoints([point(1, ago(30 * HOUR), true)]);
+      haveJobs([
+        {
+          BackupJobId: "j2",
+          State: ended,
+          CreationDate: ago(7 * HOUR),
+          CreatedBy: { BackupPlanId: "plan-1" },
+        },
+      ]);
+      expect((await readBackupState(aws())).warning).toEqual({
+        kind: "failed",
+        at: ago(7 * HOUR),
+        reason: ended.toLowerCase(),
+      });
+    },
+  );
+
   it("warns when no backup succeeded for twice the interval, and not while off (BACKUP-003)", async () => {
     havePlan();
     haveRecoveryPoints([point(1, ago(2 * DAY + HOUR), true)]);
