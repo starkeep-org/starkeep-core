@@ -126,3 +126,11 @@ The change adds a call site of an existing role chain, so `docs/reachability-rev
 - Choice: check inside the retry, because S3 answers a refused batch delete with 200 and names each refused key, and each action's grant propagates on its own, so the listing can pass while `s3:DeleteObject` is still refused. Requirement R1 covers that refusal. The upload's prune shares `deleteKeys`, so it now waits out the same refusal on its one session. Reviewer B decided.
 - Cost to reverse: low, one block in `deleteKeys` in `packages/admin-installer/src/static-assets.ts`.
 - Tags: iam, retry
+
+### STA-312 · step 6 · 2026-12-08
+
+- Question: Should the served-file retry stop classifying a per-key refusal by its message, which review 3 raised as its problem 3?
+- Alternatives: no change now, and classify by the key's `Code` under STA-313; change it now and run another review.
+- Choice: no change now. The served-file retry classifies a per-key refusal by its message, which holds the key's name, so a key named like `AccessDenied.html` would make another per-key code retry within the bounded budget. The cost is a bounded wait on a rare name. The fix, classifying by the key's `Code`, is small and can join STA-313, which reworks per-key errors in the artifacts deletion. The coordinator decided.
+- Cost to reverse: low.
+- Tags: retry, scope
