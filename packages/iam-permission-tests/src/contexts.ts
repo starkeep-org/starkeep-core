@@ -201,6 +201,12 @@ function backupCalls({ stackPrefix, accountId, region }: ContextInput): Expected
       why: "`cloud backup set`, `off` and `on` change the deployment's own plan.",
     })),
     {
+      action: "backup:ListTags",
+      resource: plan,
+      contextVariables: ownPlan,
+      why: "The status reads the plan's off mark, which tells the operator's off from a half-made setup.",
+    },
+    {
       action: "iam:PassRole",
       resource: `arn:aws:iam::${accountId}:role/${stackPrefix}-backup-role`,
       contextVariables: { "iam:PassedToService": "backup.amazonaws.com" },

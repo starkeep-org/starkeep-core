@@ -263,3 +263,19 @@
 - Choice: (a), the coordinator's pick, because the warning's own advice, `starkeep cloud backup now`, then clears it, and the status agrees with the doctor while backups are off. Plan D6's "the last scheduled job failed" now reads "the newest finished backup failed". BACKUP-002, BACKUP-025 and CLI-060 say so.
 - Cost to reverse: low, one condition in `readBackupState`.
 - Tags: cli, ui
+
+### STA-309 · step 4 (review 1) · 2026-12-08 — only the operator turns backups off (U3)
+
+- Question: How does a plan without its selection stop reading as "off" when the setup failed half way, such as when IAM propagation refuses the selection right after `--bootstrap`?
+- Alternatives: contingency C4's plan tag `starkeep:backups=off` with a retry of the selection's create; a retry alone, which still leaves "off" after a longer outage; a settings record outside the plan, which D3 refused.
+- Choice: The tag and the retry, at the coordinator's request. "Off" tags the plan, then deletes the selection; "on" creates the selection, then removes the tag. A plan with neither reads as "not set up" with `starkeep update --platform`, and `ensureBackups` finishes it. The selection's create retries for about 30 seconds on the refusals `retryOnAccessDenied` treats as propagation, plus `InvalidParameterValueException`, with the module's injected wait. The sign-in gains `backup:ListTags` on its own plans and a `BackupsMarkOwnPlanOff` statement, which allows only the key `starkeep:backups`. The worst-case template now measures 50,992 of 51,200 bytes.
+- Cost to reverse: medium; the IAM statement needs a bootstrap update to remove, and deployments that turned backups off would read "not set up" without the tag.
+- Tags: iam, cli, data
+
+### STA-309 · step 4 (review 1) · 2026-12-08 — the plan-claim reach (U4)
+
+- Question: Can an IAM condition stop `BackupsTagNewPlan` from tagging an untagged plan that the deployment did not create?
+- Alternatives: a condition on the request tag and the resource tag, which cannot tell creation from a later tag because both see an untagged plan, and plan ARNs carry only an ID; `aws:CalledVia`, which AWS Backup does not set; moving the plan's creation to the bootstrap stack or an install role.
+- Choice: No IAM condition closes it without a design change, so the reach stays, recorded in the plan's reachability pass and in `docs/data-roles-and-permissions.md`, section "The database's backups". Owner question F68 (Provisional) offers the two moves, with option 1, keep the reach, as the recommendation. Nothing was probed on AWS under this step's locks.
+- Cost to reverse: by F68's options 2 or 3, a bootstrap or install change.
+- Tags: iam, security

@@ -478,7 +478,7 @@ describe("backup grants (STA-309, CLOUD-SETUP-253)", () => {
     });
   });
 
-  it("tags only its own vault, and only new plans, with the deployment's prefix", () => {
+  it("tags only its own vault, new plans with the deployment's prefix, and its own plans with the off mark alone", () => {
     const tagging = admin.filter((s) => actionsOf([s]).includes("backup:TagResource"));
     expect(tagging.map((s) => [s.Resource, s.Condition ?? null])).toEqual([
       ["arn:aws:backup:*:*:backup-vault:starkeep-backups", null],
@@ -489,7 +489,20 @@ describe("backup grants (STA-309, CLOUD-SETUP-253)", () => {
           Null: { "aws:ResourceTag/StackPrefix": "true" },
         },
       ],
+      [
+        "arn:aws:backup:*:*:backup-plan:*",
+        {
+          StringEquals: { "aws:ResourceTag/StackPrefix": "starkeep" },
+          "ForAllValues:StringEquals": { "aws:TagKeys": ["starkeep:backups"] },
+        },
+      ],
     ]);
+    const untagging = admin.filter((s) => actionsOf([s]).includes("backup:UntagResource"));
+    expect(untagging).toEqual([byId(admin, "BackupsMarkOwnPlanOff")]);
+  });
+
+  it("reads the tags of its own plans only", () => {
+    expect(actionsOf([byId(admin, "BackupsOwnPlan")])).toContain("backup:ListTags");
   });
 
   it("passes only the backup role, and only to AWS Backup", () => {

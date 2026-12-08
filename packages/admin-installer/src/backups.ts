@@ -12,8 +12,11 @@
  *   frequency and the time kept. The plan is the only record of the settings,
  *   so a redeploy, an update or a reinstall keeps them (R3, plan D3);
  * - the plan's selection `<prefix>-database`, which picks the cluster by its
- *   `starkeep:stackPrefix` tag. "On" means the selection exists; "off" deletes
- *   it and keeps the plan, so "on" restores the saved settings (R5).
+ *   `starkeep:stackPrefix` tag. "On" means the selection exists; "off" marks
+ *   the plan with `starkeep:backups=off`, deletes the selection and keeps the
+ *   plan, so "on" restores the saved settings (R5). A plan with neither is a
+ *   setup that stopped half way, which reads as "not set up" until the next
+ *   install or update finishes it (contingency C4).
  *
  * No function here deletes a backup: a settings change or "off" leaves every
  * backup to its own expiry (R6), and the sign-in holds no delete grant.
@@ -34,6 +37,8 @@ import {
   ListRecoveryPointsByBackupVaultCommand,
   ListTagsCommand,
   StartBackupJobCommand,
+  TagResourceCommand,
+  UntagResourceCommand,
   UpdateBackupPlanCommand,
   type BackupJob,
   type BackupRule,
@@ -63,6 +68,7 @@ import {
   regionOffLine,
 } from "./backups-text";
 import { OperationError } from "./operations/errors";
+import { isAccessDeniedError } from "./retry-on-access-denied";
 import type { Emit } from "./operations/events";
 
 export { BackupClient };
@@ -166,6 +172,12 @@ const KIND_TAG = "starkeep:backupKind";
 const UPGRADE_TAG = "starkeep:upgradeId";
 /** The tag that scopes the sign-in's plan grants (`admin-backups-policy.ts`). */
 const PLAN_TAG = "StackPrefix";
+/**
+ * The plan's mark that the operator turned scheduled backups off (plan
+ * contingency C4). A plan without its selection and without the mark is a
+ * setup that stopped half way, which reads as "not set up", never as "off".
+ */
+const OFF_TAG = "starkeep:backups";
 
 const RUNNING_STATES = new Set(["CREATED", "PENDING", "RUNNING", "ABORTING"]);
 const FAILED_STATES = new Set(["FAILED", "ABORTED", "EXPIRED"]);
@@ -227,6 +239,7 @@ export type BackupSetup =
       frequency: BackupFrequency | "custom";
       keepDays: number;
       planId: string;
+      planArn: string;
       /** When the plan was created, so a new plan's first interval warns about nothing. */
       planCreatedAt: Date | null;
       selectionId: string | null;
@@ -242,7 +255,7 @@ const notSetUp = (command: string, reason?: string): BackupSetup => ({
 
 async function findPlan(
   aws: BackupAws,
-): Promise<{ planId: string; createdAt: Date | null } | null> {
+): Promise<{ planId: string; planArn: string; createdAt: Date | null } | null> {
   const name = backupNames(aws.target.stackPrefix).plan;
   let token: string | undefined;
   do {
@@ -250,12 +263,22 @@ async function findPlan(
       BackupPlansList?: Array<{
         BackupPlanName?: string;
         BackupPlanId?: string;
+        BackupPlanArn?: string;
         CreationDate?: Date;
       }>;
       NextToken?: string;
     }>(aws, new ListBackupPlansCommand({ ...(token ? { NextToken: token } : {}) }));
     const found = page.BackupPlansList?.find((p) => p.BackupPlanName === name && p.BackupPlanId);
-    if (found) return { planId: found.BackupPlanId!, createdAt: found.CreationDate ?? null };
+    if (found) {
+      const planId = found.BackupPlanId!;
+      return {
+        planId,
+        planArn:
+          found.BackupPlanArn ??
+          `arn:aws:backup:${aws.target.region}:${aws.target.accountId}:backup-plan:${planId}`,
+        createdAt: found.CreationDate ?? null,
+      };
+    }
     token = page.NextToken;
   } while (token);
   return null;
@@ -304,15 +327,26 @@ export async function readBackupSetup(aws: BackupAws): Promise<BackupSetup> {
   const rule = rules.find((r) => r.RuleName === RULE_NAME) ?? rules[0];
   const scheduleExpression = rule?.ScheduleExpression ?? "";
   const selectionId = await findSelection(aws, plan.planId);
+  if (!selectionId && !(await markedOff(aws, plan.planArn))) return notSetUp(SET_UP_WITH_UPDATE);
   return {
     state: selectionId ? "on" : "off",
     frequency: frequencyOfSchedule(scheduleExpression),
     keepDays: rule?.Lifecycle?.DeleteAfterDays ?? DEFAULT_BACKUP_SETTINGS.keepDays,
     planId: plan.planId,
+    planArn: plan.planArn,
     planCreatedAt: plan.createdAt,
     selectionId,
     scheduleExpression,
   };
+}
+
+/** Whether the operator turned scheduled backups off: the plan carries the off mark. */
+async function markedOff(aws: BackupAws, planArn: string): Promise<boolean> {
+  const tags = await send<{ Tags?: Record<string, string> }>(
+    aws,
+    new ListTagsCommand({ ResourceArn: planArn }),
+  );
+  return tags.Tags?.[OFF_TAG] === "off";
 }
 
 function ruleInput(vault: string, scheduleExpression: string, keepDays: number): BackupRuleInput {
@@ -350,6 +384,29 @@ async function createSelection(aws: BackupAws, planId: string): Promise<string |
     }),
   );
   return created.SelectionId ?? null;
+}
+
+/**
+ * Create the selection, tried again for about 30 seconds while a refusal can
+ * be IAM propagation: right after a bootstrap update attaches the sign-in's
+ * grants, `iam:PassRole` to the backup role may still be refused, and AWS
+ * Backup may not yet assume the new role. The same refusals as
+ * `retryOnAccessDenied` (`retry-on-access-denied.ts`), with this module's
+ * injected wait.
+ */
+async function createSelectionPatiently(aws: BackupAws, planId: string): Promise<void> {
+  const sleep = aws.sleep ?? realSleep;
+  for (const delay of [1000, 2000, 4000, 8000, 15000, null]) {
+    try {
+      await createSelection(aws, planId);
+      return;
+    } catch (err) {
+      const propagating =
+        isAccessDeniedError(err) || errorName(err) === "InvalidParameterValueException";
+      if (delay === null || !propagating) throw err;
+      await sleep(delay);
+    }
+  }
 }
 
 export interface EnsureBackupsResult {
@@ -390,7 +447,13 @@ export async function ensureBackups(aws: BackupAws): Promise<EnsureBackupsResult
       if (errorName(err) !== "AlreadyExistsException") throw err;
     }
     const existing = await findPlan(aws);
-    if (existing) return { created: false, setup: await readBackupSetup(aws) };
+    if (existing) {
+      const setup = await readBackupSetup(aws);
+      if (setup.state !== "not-set-up") return { created: false, setup };
+      // A setup that stopped between the plan and its selection.
+      await createSelectionPatiently(aws, existing.planId);
+      return { created: true, setup: await readBackupSetup(aws) };
+    }
     const plan = await send<{ BackupPlanId?: string }>(
       aws,
       new CreateBackupPlanCommand({
@@ -408,7 +471,7 @@ export async function ensureBackups(aws: BackupAws): Promise<EnsureBackupsResult
       }),
     );
     if (!plan.BackupPlanId) throw new Error("AWS Backup created the plan but returned no id.");
-    await createSelection(aws, plan.BackupPlanId);
+    await createSelectionPatiently(aws, plan.BackupPlanId);
   } catch (err) {
     if (isAccessDenied(err)) return { created: false, setup: notSetUp(SET_UP_WITH_BOOTSTRAP) };
     throw err;
@@ -462,22 +525,35 @@ export async function changeBackupSettings(
 }
 
 /**
- * Turn scheduled backups on or off (BACKUP-012, BACKUP-013). Off deletes the
- * selection only; the plan keeps the settings for the next "on", and backups
- * on demand still work (BACKUP-014).
+ * Turn scheduled backups on or off (BACKUP-012, BACKUP-013). Off marks the
+ * plan off and deletes the selection only; the plan keeps the settings for
+ * the next "on", and backups on demand still work (BACKUP-014).
  */
 export async function setScheduledBackups(aws: BackupAws, on: boolean): Promise<BackupSetup> {
   const setup = await readBackupSetup(aws);
   requireSetUp(setup);
-  if (on && !setup.selectionId) await createSelection(aws, setup.planId);
-  if (!on && setup.selectionId) {
+  // The order keeps a half-done change readable: "on" while the selection
+  // exists, whatever the mark says; "off" only once the mark is set.
+  if (on) {
+    if (!setup.selectionId) await createSelectionPatiently(aws, setup.planId);
     await send(
       aws,
-      new DeleteBackupSelectionCommand({
-        BackupPlanId: setup.planId,
-        SelectionId: setup.selectionId,
-      }),
+      new UntagResourceCommand({ ResourceArn: setup.planArn, TagKeyList: [OFF_TAG] }),
     );
+  } else {
+    await send(
+      aws,
+      new TagResourceCommand({ ResourceArn: setup.planArn, Tags: { [OFF_TAG]: "off" } }),
+    );
+    if (setup.selectionId) {
+      await send(
+        aws,
+        new DeleteBackupSelectionCommand({
+          BackupPlanId: setup.planId,
+          SelectionId: setup.selectionId,
+        }),
+      );
+    }
   }
   return readBackupSetup(aws);
 }

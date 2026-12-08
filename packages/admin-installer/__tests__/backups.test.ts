@@ -19,6 +19,8 @@ import {
   ListRecoveryPointsByBackupVaultCommand,
   ListTagsCommand,
   StartBackupJobCommand,
+  TagResourceCommand,
+  UntagResourceCommand,
   UpdateBackupPlanCommand,
 } from "@aws-sdk/client-backup";
 import { mockClient } from "aws-sdk-client-mock";
@@ -57,16 +59,32 @@ const accessDenied = () =>
   Object.assign(new Error("User is not authorized"), { name: "AccessDeniedException" });
 
 /** A plan with the given rule and, when `on`, its selection. */
-function havePlan(opts: { schedule?: string; keep?: number; on?: boolean; createdAt?: Date } = {}) {
+const PLAN_ARN = "arn:aws:backup:us-east-2:123456789012:backup-plan:plan-1";
+
+/**
+ * A plan with the given rule and, when `on`, its selection. A plan without
+ * its selection carries the operator's "off" tag unless `offTag` is false,
+ * as a setup that stopped between the plan and the selection leaves it.
+ */
+function havePlan(
+  opts: { schedule?: string; keep?: number; on?: boolean; createdAt?: Date; offTag?: boolean } = {},
+) {
   backup.on(ListBackupPlansCommand).resolves({
     BackupPlansList: [
       { BackupPlanName: "other-backups", BackupPlanId: "other-plan" },
       {
         BackupPlanName: "sk-backups",
         BackupPlanId: "plan-1",
+        BackupPlanArn: PLAN_ARN,
         CreationDate: opts.createdAt ?? ago(90 * DAY),
       },
     ],
+  });
+  backup.on(ListTagsCommand, { ResourceArn: PLAN_ARN }).resolves({
+    Tags: {
+      StackPrefix: "sk",
+      ...((opts.offTag ?? opts.on === false) ? { "starkeep:backups": "off" } : {}),
+    },
   });
   backup.on(GetBackupPlanCommand).resolves({
     BackupPlan: {
@@ -209,6 +227,32 @@ describe("ensureBackups", () => {
     expect(backup.commandCalls(CreateBackupPlanCommand)).toEqual([]);
     expect(backup.commandCalls(UpdateBackupPlanCommand)).toEqual([]);
     expect(backup.commandCalls(CreateBackupSelectionCommand)).toEqual([]);
+  });
+
+  it("retries the selection while the bootstrap's new grants propagate", async () => {
+    backup.on(CreateBackupPlanCommand).resolves({ BackupPlanId: "plan-1" });
+    backup
+      .on(CreateBackupSelectionCommand)
+      .rejectsOnce(accessDenied())
+      .rejectsOnce(
+        Object.assign(new Error("Role cannot be assumed"), {
+          name: "InvalidParameterValueException",
+        }),
+      )
+      .resolves({ SelectionId: "sel-1" });
+    havePlanAfterCreate();
+    const result = await ensureBackups(aws());
+    expect(result).toMatchObject({ created: true, setup: { state: "on" } });
+    expect(backup.commandCalls(CreateBackupSelectionCommand)).toHaveLength(3);
+  });
+
+  it("finishes a setup that stopped between the plan and the selection, and says it set backups up", async () => {
+    havePlan({ on: false, offTag: false });
+    backup.on(CreateBackupSelectionCommand).resolves({ SelectionId: "sel-1" });
+    const result = await ensureBackups(aws());
+    expect(result.created).toBe(true);
+    expect(backup.commandCalls(CreateBackupSelectionCommand)).toHaveLength(1);
+    expect(backup.commandCalls(CreateBackupPlanCommand)).toEqual([]);
   });
 
   it("reads a sign-in without the grants as not set up, with the bootstrap update (BACKUP-004)", async () => {
@@ -385,6 +429,16 @@ describe("readBackupState", () => {
     expect((await readBackupState(aws())).warning).toBeNull();
   });
 
+  it("reads a plan without its selection and without the operator's off mark as not set up", async () => {
+    havePlan({ on: false, offTag: false });
+    haveRecoveryPoints([]);
+    haveJobs([]);
+    expect((await readBackupState(aws())).setup).toEqual({
+      state: "not-set-up",
+      command: "starkeep update --platform",
+    });
+  });
+
   it("names the update command when backups are not set up (BACKUP-004)", async () => {
     backup.on(ListBackupPlansCommand).rejects(accessDenied());
     expect((await readBackupState(aws())).setup).toEqual({
@@ -483,10 +537,19 @@ describe("changing the schedule", () => {
     ).toBe("cron(30 2 ? * * *)");
   });
 
-  it("turns scheduled backups off by deleting the selection only, and deletes no backup (BACKUP-010, BACKUP-012)", async () => {
+  it("turns scheduled backups off by marking the plan off, then deleting the selection only, and deletes no backup (BACKUP-010, BACKUP-012)", async () => {
     havePlan();
     backup.on(DeleteBackupSelectionCommand).resolves({});
+    backup.on(TagResourceCommand).resolves({});
     await setScheduledBackups(aws(), false);
+    expect(backup.commandCalls(TagResourceCommand)[0]!.args[0].input).toEqual({
+      ResourceArn: PLAN_ARN,
+      Tags: { "starkeep:backups": "off" },
+    });
+    const order = backup.calls().map((c) => c.args[0].constructor.name);
+    expect(order.indexOf("TagResourceCommand")).toBeLessThan(
+      order.indexOf("DeleteBackupSelectionCommand"),
+    );
     expect(backup.commandCalls(DeleteBackupSelectionCommand)[0]!.args[0].input).toEqual({
       BackupPlanId: "plan-1",
       SelectionId: "sel-1",
@@ -499,8 +562,13 @@ describe("changing the schedule", () => {
   it("turns scheduled backups on again with the saved settings (BACKUP-013)", async () => {
     havePlan({ schedule: "cron(0 5 ? * SUN *)", keep: 90, on: false });
     backup.on(CreateBackupSelectionCommand).resolves({ SelectionId: "sel-2" });
+    backup.on(UntagResourceCommand).resolves({});
     await setScheduledBackups(aws(), true);
     expect(backup.commandCalls(CreateBackupSelectionCommand)).toHaveLength(1);
+    expect(backup.commandCalls(UntagResourceCommand)[0]!.args[0].input).toEqual({
+      ResourceArn: PLAN_ARN,
+      TagKeyList: ["starkeep:backups"],
+    });
     expect(backup.commandCalls(UpdateBackupPlanCommand)).toEqual([]);
   });
 });

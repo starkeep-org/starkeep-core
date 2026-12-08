@@ -13,6 +13,12 @@ export interface FakeBackupWorld {
   prefix: string;
   plan: { id: string; schedule: string; keepDays: number; createdAt: Date } | null;
   selection: boolean;
+  /**
+   * The plan's off mark. Unset, it follows the selection: a plan without one
+   * reads as the operator's "off". False with no selection is a setup that
+   * stopped half way.
+   */
+  offTag?: boolean;
   recoveryPoints: Array<{
     arn: string;
     createdAt: Date;
@@ -63,12 +69,14 @@ export function fakeBackupClient(world: FakeBackupWorld): {
       if (world.deny) {
         throw Object.assign(new Error("not authorized"), { name: "AccessDeniedException" });
       }
+      const planArn = () => `arn:aws:backup:us-east-1:123456789012:backup-plan:${world.plan?.id}`;
       const planList = () =>
         world.plan
           ? [
               {
                 BackupPlanName: `${world.prefix}-backups`,
                 BackupPlanId: world.plan.id,
+                BackupPlanArn: planArn(),
                 CreationDate: world.plan.createdAt,
               },
             ]
@@ -128,7 +136,21 @@ export function fakeBackupClient(world: FakeBackupWorld): {
               ...(r.scheduled ? { CreatedBy: { BackupPlanId: world.plan?.id } } : {}),
             })),
           };
+        case "TagResource":
+          if (input.ResourceArn === planArn()) world.offTag = true;
+          return {};
+        case "UntagResource":
+          if (input.ResourceArn === planArn()) world.offTag = false;
+          return {};
         case "ListTags":
+          if (input.ResourceArn === planArn()) {
+            return {
+              Tags: {
+                StackPrefix: world.prefix,
+                ...((world.offTag ?? !world.selection) ? { "starkeep:backups": "off" } : {}),
+              },
+            };
+          }
           return {
             Tags: world.recoveryPoints.find((r) => r.arn === input.ResourceArn)?.tags ?? {},
           };
