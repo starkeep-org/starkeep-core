@@ -3032,8 +3032,8 @@
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > deletes the config's own deployment when the config describes the target": {
     "status": "passing",
     "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "8a5be05c",
+    "date": "2026-12-07"
   },
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > deletes the target deployment and never changes the config's deployment": {
     "status": "passing",
