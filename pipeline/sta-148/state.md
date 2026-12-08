@@ -5,12 +5,12 @@
 - Ticket: STA-148
 - Size: normal
 - Order: 2
-- Step: 6 Review 4 finished; the coordinator's rulings on its problems 6 to 8 applied
-- Next: step 7 shipper (rebase on main, tier-3 standard and extended runs). F34 stays open (Merge-safe, proceeding on option 1).
+- Step: 7 Tier-3 runs done; draft PR #271 open
+- Next: step 8 merge gate once CI is green. F34 stays open as repository question Q59 (Merge-safe).
 - Blocked by: —
-- PR: —
+- PR: #271 (draft)
 - IDs: CLOUD-RUN-090…099, CLOUD-SETUP-200…204, CLOUD-SETUP-205…209, CLOUD-SETUP-210 (taken by impl-148d, next free above every branch), F30…39
-- Updated: 2026-12-07 19:30
+- Updated: 2026-12-07 21:00
 
 ## Request
 
@@ -71,3 +71,11 @@ Look into STA-148. I didn't want to use cost explorer before because it's too ex
 - `pnpm check:scenarios` on this branch still uses the old checker copy and reports F34; main's command (`--feature-questions pipeline`) passes and arrives with the rebase.
 - Review 4's problems 6 to 8 (coordinator's rulings, decisions of 19:19 to 19:21 in `decisions.md`): CLOUD-SETUP-210 is an outline with the late-read row and cites both route tests (`e37c6578`); `starkeep cloud cost report on|off` says "Could not check the cost report: <reason>" on a failed check, with a CLI row on CLOUD-SETUP-208 and a CLI test that failed before the change (`25157517`); CLOUD-SETUP-209 notes the lock holder's sentence in the sign-in window (`4d30f05d`).
 - Marks: `pnpm scenario-marks unit` on `4d30f05d` (5651 passed, 0 failed, 0 skipped) set CLOUD-SETUP-208 and 210 to passing.
+
+## Step 7 notes
+
+- Rebased onto main `102d94f1` without conflicts. Unit run on `3174fc55`: 5680 passed, 0 failed, 0 skipped.
+- F34 is repository question Q59 in `scenarios/questions.md`; CLOUD-SETUP-210 cites Q59, and the strict checker passes.
+- A CLI test compared the "As of" label against the answer time instead of the clock and failed in CI after midnight UTC; `d9843430` fixes the test.
+- Tier 3 on `sktest95`: the cold standard run on `1a10a057` (76/1/9), the warm standard run on `0acc96a5` (76/1/9), an inconclusive standard run on `5a3abe97` (network outage), and the extended run on `da05db1b` (77/1/8). The cost report steps passed: CLOUD-SETUP-200, 201, 202, 204 and 206.
+- Each conclusive run stopped at SITES-012's step "removing the web app alone takes the site down" on main's defects STA-297 and STA-299 (defect lines on SITES-012). The coordinator ruled them known failures. The extended run's teardown did not run, so `sktest95` stays up, and the next run on it may meet STA-299.
