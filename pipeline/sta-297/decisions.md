@@ -1,0 +1,17 @@
+# STA-297 and STA-299: decisions
+
+### STA-297 · step 5 · 2026-12-07
+
+- Question: How should the retrying own-address store recover from a session open that failed on a dropped connection?
+- Alternatives: drop the session only when the open fails, and keep it on a transient error from a store call; drop the session on every failure.
+- Choice: drop the session only when the open fails, because a failed open's promise can never succeed, while a session whose store call met a socket error stays good, and keeping it saves two AssumeRole calls per retry.
+- Cost to reverse: low, one `catch` in `retrying` in `packages/admin-installer/src/own-address-access.ts`.
+- Tags: iam, retry
+
+### STA-297 · step 5 · 2026-12-07
+
+- Question: How many attempts should each AssumeRole hop get when the retrying store opens an install-infra session?
+- Alternatives: the role chain's default of 30 attempts per hop, inside the store's 24-attempt retry; one attempt per hop, with the store's retry alone covering propagation.
+- Choice: one attempt per hop, because Manager and install-infra exist since bootstrap, `RoleChainOptions.assumeAttempts` in `packages/admin-installer/src/session.ts` prescribes one attempt for that case, and the nested retry turned a real trust defect into a wait of well over an hour. The store's retry still waits about 3.5 minutes on a denied assume, which covers a trust policy that has not propagated.
+- Cost to reverse: low, one option in `installInfraOwnAddressStore`.
+- Tags: iam, retry
