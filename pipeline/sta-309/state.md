@@ -5,12 +5,12 @@
 - Ticket: STA-309
 - Size: normal
 - Order: 3
-- Step: 3 done (plan.md, probes.md)
-- Next: 4 Implementation of slice A (plan.md section "Steps for Slice A"; rebase onto main after #271 merges, before step 5; F62 to F66 Provisional, built on their recommendations)
+- Step: 4 done (slice A implemented on PR #273; unit, integration and tier 2 run locally; tier 3 not run)
+- Next: 5 Reviewer A (rebase onto main after #271 merges, before step 5; F62 to F67 still Provisional; the restore document awaits one run on a throwaway cluster)
 - Blocked by: —
-- PR: —
+- PR: #273 (draft)
 - IDs: CLOUD-SETUP-240…259, CLI-060…069, F62…69
-- Updated: 2026-12-08 12:52
+- Updated: 2026-12-08 (step 4)
 
 ## Request
 
