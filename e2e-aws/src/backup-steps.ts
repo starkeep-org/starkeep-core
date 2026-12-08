@@ -133,10 +133,16 @@ export function defineBackupSteps(s: BackupStepsContext): void {
   it(
     "turns scheduled backups off and on, and may not untag the plan's prefix (BACKUP-012, BACKUP-013)",
     async () => {
-      const off = await setScheduledBackups(aws, false);
-      expect(off).toMatchObject({ state: "off", frequency: "daily", keepDays: 30 });
-      expect((await readBackupSetup(aws)).state).toBe("off");
-      const on = await setScheduledBackups(aws, true);
+      let on: Awaited<ReturnType<typeof setScheduledBackups>>;
+      try {
+        const off = await setScheduledBackups(aws, false);
+        expect(off).toMatchObject({ state: "off", frequency: "daily", keepDays: 30 });
+        expect((await readBackupSetup(aws)).state).toBe("off");
+      } finally {
+        // Backups go back on even when a check above fails: the standard run
+        // keeps the stack, and the next run's first step expects them on.
+        on = await setScheduledBackups(aws, true);
+      }
       expect(on).toMatchObject({ state: "on", frequency: "daily", keepDays: 30 });
       if (on.state === "not-set-up") return;
       const untagged = await refusal(
