@@ -23,7 +23,7 @@
  *    removes a file.
  */
 
-import { compareHLC, type StarkeepId } from "@starkeep/protocol-primitives";
+import { compareHLC, type HLCTimestamp, type StarkeepId } from "@starkeep/protocol-primitives";
 import {
   MULTIPART_PART_BYTES,
   type DatabaseAdapter,
@@ -768,11 +768,17 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
     return moved && scan.ceilings.size > 0;
   }
 
-  /** False once the entry's record is deleted or names another file. */
-  async function recordStillNames(entry: UploadQueueEntry): Promise<boolean> {
-    if (entry.recordId === null || records === null) return true;
+  /**
+   * The current version of the row that names the entry's file, or null once
+   * the record is deleted or names another file. An entry without a record
+   * keeps its own version.
+   */
+  async function namingVersionOf(entry: UploadQueueEntry): Promise<HLCTimestamp | null> {
+    if (entry.recordId === null || records === null) return entry.hlc;
     const record = await records.get(entry.recordId);
-    return !!record && !record.deletedAt && record.objectStorageKey === entry.key;
+    return record && !record.deletedAt && record.objectStorageKey === entry.key
+      ? record.updatedAt
+      : null;
   }
 
   let rechecking: Promise<void> | null = null;
@@ -796,14 +802,14 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
     const cloud = await loadCloudBytes();
     let moved = 0;
     for (const entry of page) {
-      // The cloud's walk passed the file, so the cloud holds it (rule 1).
-      const passed = cloud?.[entry.hlc.nodeId];
       // A deleted item is a durable decision (rule 4), and its row may never
       // let the walk pass: the tombstone can belong to another node.
-      if (
-        (passed !== undefined && compareHLC(entry.hlc, passed) <= 0) ||
-        !(await recordStillNames(entry))
-      ) {
+      const version = await namingVersionOf(entry);
+      // The cloud's walk passed the row that names the file, so the cloud
+      // holds it (rule 1). The row's current version counts: an edit by
+      // another node moves the row to that node's walk.
+      const passed = version === null ? undefined : cloud?.[version.nodeId];
+      if (version === null || (passed !== undefined && compareHLC(version, passed) <= 0)) {
         store.remove(entry.key);
         moved += 1;
         continue;
@@ -1091,7 +1097,7 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
   async function recheck(entries: readonly UploadQueueEntry[]): Promise<UploadItem[]> {
     const live: UploadQueueEntry[] = [];
     for (const entry of entries) {
-      if (!(await recordStillNames(entry))) {
+      if ((await namingVersionOf(entry)) === null) {
         store.remove(entry.key);
         claimed.delete(entry.key);
         continue;
