@@ -319,3 +319,11 @@
 - Choice: the outline now, because a Merge-safe scenario follows the recommended answer, and the late-read row is part of that answer. The scenario keeps `# Intent: unclear F34`, and F34 stays open (Merge-safe, proceeding on option 1). The quote in `owner-questions.md` follows the outline. Decided by the coordinator.
 - Cost to reverse: low; one scenario's rows and test lines.
 - Tags: review, scenarios
+
+### STA-148 · step 4 · 2026-12-07 19:20
+
+- Question: What does `starkeep cloud cost report on|off` say when it cannot read the cost report check (review 4, problem 7; coordinator's ruling)?
+- Alternatives: "Could not check the cost report: <reason>", the dashboard's words plus AWS's reason or "AWS did not answer in time."; keep the bare reason.
+- Choice: "Could not check the cost report: <reason>", exit 1 and no update, because both surfaces then use the same words. CLOUD-SETUP-208 is now an outline with a CLI row, and a CLI test of a failed and a timed-out check failed before the change. The command without an argument changes nothing and keeps the bare reason, because the ruling covers only a change. Decided by the coordinator.
+- Cost to reverse: low; one catch in the command, one test and one scenario row.
+- Tags: review, cli, copy, scenarios

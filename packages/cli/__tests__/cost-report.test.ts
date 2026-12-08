@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
   },
   /** Thrown by the install's stand-in, as a failed operation would. */
   runError: null as Error | null,
+  /** Thrown by the report check's stand-in, as a failed or timed-out read would. */
+  checkError: null as Error | null,
   platform: { kind: "current", record: {} } as Record<string, unknown>,
 }));
 
@@ -51,7 +53,10 @@ vi.mock("../src/commands/cloud", async (original) => ({
 }));
 vi.mock("@starkeep/operator/costs", async (original) => ({
   ...(await original<typeof import("@starkeep/operator/costs")>()),
-  readCostReportSwitch: async () => state.check,
+  readCostReportSwitch: async () => {
+    if (state.checkError) throw state.checkError;
+    return state.check;
+  },
 }));
 
 const { main } = await import("../src/main");
@@ -85,6 +90,7 @@ beforeEach(() => {
   state.runs = [];
   state.check = { on: true, allowed: true, bootstrapPredates: false };
   state.runError = null;
+  state.checkError = null;
   state.platform = { kind: "current", record: {} };
   writeFileSync(
     join(dir, "config.json"),
@@ -167,6 +173,21 @@ describe("starkeep cloud cost report", () => {
     expect(err).toContain("This AWS account does not allow cost reports.");
     expect(out).not.toContain("The cost report is on.");
   });
+
+  it.each([
+    ["on", "Rate exceeded"],
+    ["off", "AWS did not answer in time."],
+  ] as const)(
+    "says it could not check the report when the check fails, runs no update and exits 1 (report %s, CLOUD-SETUP-208)",
+    async (value, reason) => {
+      state.checkError = new Error(reason);
+      const { code, err, out } = await run(["cloud", "cost", "report", value]);
+      expect(code).toBe(1);
+      expect(err).toContain(`Could not check the cost report: ${reason}`);
+      expect(out).not.toContain(`The cost report is ${value}.`);
+      expect(state.runs).toEqual([]);
+    },
+  );
 
   it.each(["on", "off"] as const)(
     "refuses to turn the report %s while another cloud data server update runs, runs no update and exits 1 (CLOUD-SETUP-209)",

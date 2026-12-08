@@ -1798,16 +1798,23 @@ Scenario Outline: [CLOUD-SETUP-207] A cloud operator whose bootstrap stack preda
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-SETUP-208] A cloud operator whose cost report check fails is told so, and the switch changes nothing
+Scenario Outline: [CLOUD-SETUP-208] A cloud operator whose cost report check fails is told so, and the switch changes nothing
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says it could not check the report when the check fails, and returns the switch"
-  # Result: passing since 2026-12-07 (unit, 4143f036)
-  # Note: The check reads the account's report definitions before any update, so a failed or timed-out read starts nothing (CLOUD-SETUP-203).
+  # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > says it could not check the report when the check fails, runs no update and exits 1 (report on, CLOUD-SETUP-208)"
+  # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > says it could not check the report when the check fails, runs no update and exits 1 (report off, CLOUD-SETUP-208)"
+  # Result: not run yet
+  # Note: The check reads the account's report definitions before any update, so a failed or timed-out read starts nothing (CLOUD-SETUP-203). The command's reason is AWS's error, or "AWS did not answer in time." when AWS does not answer.
   Given AWS does not answer the cost report check, or answers it with an error
-  When the cloud operator turns the "Cost report" switch in the dashboard's Costs section
-  Then the section says "Could not check the cost report."
-  And the "Cost report" switch returns, with no dialog
+  When the cloud operator <changes the switch>
+  Then <the message>
   And no update runs
+  And <the end>
+
+  Examples:
+    | changes the switch                                                        | the message                                                          | the end                                          |
+    | runs "starkeep cloud cost report on" or "starkeep cloud cost report off"  | the output says "Could not check the cost report:" and AWS's reason  | the command exits with status 1                  |
+    | turns the "Cost report" switch on or off in the dashboard's Costs section | the section says "Could not check the cost report."                  | the "Cost report" switch returns, with no dialog |
 ```
 
 ```gherkin
