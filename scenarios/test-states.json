@@ -5231,6 +5231,12 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
+  "packages/app-client/__tests__/browser-shell-register.test.ts › registerShellWorker > reloads once when the worker's answer to the page and its message to every page both arrive (STA-294)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "d23819c9",
+    "date": "2026-12-07"
+  },
   "packages/app-client/__tests__/integration/browser-node-sync.test.ts › two browser nodes of one member > write offline, sync, and converge on one merged result": {
     "status": "passing",
     "tier": "unit",
@@ -5289,6 +5295,12 @@
     "status": "passing",
     "tier": "unit",
     "commit": "be375e20",
+    "date": "2026-12-07"
+  },
+  "packages/app-client/__tests__/shell-runtime.test.ts › a retired origin > tells the pages of the move only once the navigation's new page exists, so the page it replaces never reloads (STA-294)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "d23819c9",
     "date": "2026-12-07"
   },
   "packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › console URL helpers > builds the create-stack URL with an optional stack name": {
