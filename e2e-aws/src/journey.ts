@@ -90,6 +90,7 @@ import { defineSiteSteps } from "./site-steps.js";
 import { defineDelegationSteps } from "./delegation-steps.js";
 import { defineOAuthSteps } from "./oauth-steps.js";
 import { defineJobSteps, expectNoEnrollment, expectNoVault } from "./job-steps.js";
+import { appClientServes } from "./app-client-adoption.js";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -2002,7 +2003,16 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
 
       browserSteps(
         `a browser registers an offline-copy key for ${app.appId} and syncs both channels with it (STA-95)`,
-        async () => {
+        async (ctx) => {
+          // The app's server registers the key through app-client's session
+          // routes. An app that pins an app-client release without them skips
+          // the step with the reason, until it adopts one (STA-316). Probe's
+          // workspace app-client always serves them, so Probe never skips.
+          const adoption = appClientServes(app.appDir, "browserKey");
+          if (!adoption.serves) {
+            console.warn(`Skipping the browser-key step for ${app.appId}: ${adoption.reason}`);
+            ctx.skip(adoption.reason);
+          }
           // A browser's offline copy signs its exchanges with a WebCrypto key
           // that the app's server registered for the signed-in member. The
           // page does all of it, as the offline client will: the key never
