@@ -4,7 +4,7 @@
 
 ## Proceeding on a recommendation
 
-### F34. Should admin-web's cost report dialog say that the update also deploys this computer's newer cloud data server code? — STA-148, Merge-safe
+### F34. Should admin-web's cost report dialog say that the update also deploys this computer's newer cloud data server code? — STA-148, Merge-safe (repository ID Q59)
 
 Turning the cost report on or off runs an update of the cloud data server, and every such update deploys the Starkeep code on the operator's computer. When that code differs from the code the cloud runs, the update changes more than the report. `starkeep cloud cost report on|off` says so before the update. Admin-web's dialog said only "The cloud update takes 10 to 20 minutes." A computer whose code lacks changes the cloud runs meets the deploy guard's refusal in both surfaces, so the case concerns only code that the cloud does not run yet. Admin-web's custom domain section has the same gap and would follow the answer. Source: ~/projects/starkeep/2026-12-07-sta-148-review-2.md, section "What deploys, and when the checkout differs from the cloud (problem 4)".
 
