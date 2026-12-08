@@ -71,7 +71,7 @@ With no flags, `setup` installs the workspace, starts the data server and Drive,
 
 #### `doctor`
 
-`starkeep doctor` checks Node, pnpm, git, the checkout's install, the services' ports and `config.json`, and says how to fix each problem. On a computer with a cloud, the command also checks the admin sign-in, your terminal's AWS credentials, the bootstrap stack's drift and the cloud data server's version. The command never signs in or changes anything.
+`starkeep doctor` checks Node, pnpm, git, the checkout's install, the services' ports and `config.json`, and says how to fix each problem. On a computer with a cloud, the command also checks the admin sign-in, your terminal's AWS credentials, the bootstrap stack's drift, the cloud data server's version and the database's backups. The command never signs in or changes anything.
 
 ### Services
 
@@ -185,6 +185,21 @@ The `cloud domain` commands manage the cloud's custom domain, as Admin's Custom 
 | `starkeep cloud domain remove`       | Shows which links stop working and which records go, asks, then clears the domain and updates the cloud.                                                                                  |
 
 Each update deploys this checkout's cloud data server, and the question before it says so when the cloud runs other code. `--yes` approves without asking.
+
+#### `cloud backup`
+
+The `cloud backup` commands manage the backups of the cloud database. AWS Backup takes them on a schedule. A new cloud backs up daily and keeps each backup for 30 days.
+
+| Command                                                   | What it does                                                                                                                              |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `starkeep cloud backup`                                   | Shows the schedule, the last backup, a running backup and the kept backups. It warns when the last scheduled backup failed or is overdue. |
+| `starkeep cloud backup list`                              | Lists every kept backup with its time, kind, expiry and ID, then names the document with the restore steps.                               |
+| `starkeep cloud backup now`                               | Backs up now and waits for the backup to finish.                                                                                          |
+| `starkeep cloud backup set [--frequency f] [--keep days]` | Changes the schedule for new backups. Backups already taken keep their expiry.                                                            |
+| `starkeep cloud backup off`                               | Stops scheduled backups and keeps the schedule. Kept backups expire as scheduled.                                                         |
+| `starkeep cloud backup on`                                | Starts scheduled backups again with the saved schedule.                                                                                   |
+
+The frequency is `hourly`, `twice-daily`, `daily`, `weekly` or `monthly`. A restore needs the AWS account's own credentials; `docs/restoring-a-backup.md` gives the steps.
 
 #### `cloud bootstrap-update`
 

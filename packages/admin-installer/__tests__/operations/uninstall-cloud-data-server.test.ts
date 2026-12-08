@@ -9,16 +9,19 @@ import {
 } from "../../src/operations/uninstall-cloud-data-server.js";
 import {
   INSTALLED_CONFIG,
+  fakeBackupClient,
+  fakeBackupWorld,
   readConfigIn,
   starkeepDirWith,
   testContext,
   withCode,
 } from "./helpers.js";
 
-function setup(config: Record<string, unknown>, driveFails = false) {
+function setup(config: Record<string, unknown>, driveFails = false, backups = fakeBackupWorld()) {
   const calls: string[] = [];
   const dir = starkeepDirWith(config);
   const t = testContext(dir, {
+    backupClient: fakeBackupClient(backups),
     uninstallDrive: async () => {
       calls.push("drive");
       if (driveFails) throw new Error("role busy");
@@ -84,7 +87,7 @@ describe("the uninstall warning (CLOUD-SETUP-065)", () => {
     const dir = starkeepDirWith(INSTALLED_CONFIG);
     expect(await uninstallWarning({ starkeepDir: dir, creds })).toBe(
       "This will permanently destroy the DSQL cluster, files bucket, billing bucket, Lambda, " +
-        "API Gateway, and the app IAM role.",
+        "API Gateway, and the app IAM role. The database's backups are kept until they expire.",
     );
     expect(s3.commandCalls(HeadBucketCommand)[0]!.args[0].input).toEqual({
       Bucket: `sktest-billing-${INSTALLED_CONFIG.accountId}-us-east-1`,
@@ -96,7 +99,7 @@ describe("the uninstall warning (CLOUD-SETUP-065)", () => {
     const dir = starkeepDirWith(INSTALLED_CONFIG);
     expect(await uninstallWarning({ starkeepDir: dir, creds })).toBe(
       "This will permanently destroy the DSQL cluster, files bucket, Lambda, API Gateway, " +
-        "and the app IAM role.",
+        "and the app IAM role. The database's backups are kept until they expire.",
     );
   });
 
@@ -108,5 +111,45 @@ describe("the uninstall warning (CLOUD-SETUP-065)", () => {
       destroyWarning("unknown"),
     );
     expect(destroyWarning("unknown")).toContain("any billing bucket");
+  });
+});
+
+describe("uninstallCloudDataServerOp: the database's backups (STA-309, CLOUD-SETUP-243)", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const thirty = () =>
+    Array.from({ length: 30 }, (_, i) => ({
+      arn: `arn:aws:backup:us-east-1:123456789012:recovery-point:rp-${i}`,
+      createdAt: new Date(Date.parse("2026-12-08T05:00:00Z") - i * DAY),
+      deleteAt: new Date(Date.parse("2027-01-07T05:00:00Z") - i * DAY),
+      scheduled: true,
+    }));
+
+  it("warns that the backups are kept until they expire", () => {
+    expect(destroyWarning(true)).toContain("The database's backups are kept until they expire.");
+  });
+
+  it("says how many backups it kept and when the last expires, and deletes none", async () => {
+    const world = fakeBackupWorld({ recoveryPoints: thirty() });
+    const { t } = setup(INSTALLED_CONFIG, false, world);
+    await uninstallCloudDataServerOp(t.ctx, { confirm: true }, t.emit);
+    expect(t.progress()).toMatch(
+      /Kept 30 backups of the database\. The last expires on 2027-01-0[67]\./,
+    );
+    expect(world.calls.filter((c) => c.startsWith("Delete"))).toEqual([]);
+  });
+
+  it("says nothing about backups when none are kept", async () => {
+    const { t } = setup(INSTALLED_CONFIG);
+    await uninstallCloudDataServerOp(t.ctx, { confirm: true }, t.emit);
+    expect(t.progress()).not.toContain("Kept");
+  });
+
+  it("finishes the uninstall when the backups cannot be listed", async () => {
+    const { t } = setup(INSTALLED_CONFIG, false, fakeBackupWorld({ deny: true }));
+    await expect(
+      uninstallCloudDataServerOp(t.ctx, { confirm: true }, t.emit),
+    ).resolves.toMatchObject({
+      uninstalled: true,
+    });
   });
 });

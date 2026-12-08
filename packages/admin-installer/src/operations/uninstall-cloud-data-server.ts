@@ -5,6 +5,9 @@
  *
  * It destroys the deployment's data, so the input must say `confirm: true`.
  */
+import { listKeptBackups } from "../backups";
+import { KEPT_ON_UNINSTALL_LINE, keptAfterRemovalLine } from "../backups-text";
+import { backupAwsFor } from "./ensure-backups";
 import { deriveInstallerArns } from "../app-cli-config";
 import { uninstallCloudDataServer, uninstallDrive } from "../builtin-installs";
 import { customDomainInstallInput } from "../custom-domain";
@@ -30,14 +33,15 @@ export interface UninstallCloudDataServerInput {
  * What the uninstall destroys. The billing bucket exists only while the cost
  * report is on, or after turning the report off kept it (STA-148), so the
  * warning names it only where the account holds one, and names "any" billing
- * bucket when the check could not tell.
+ * bucket when the check could not tell. The database's backups outlive the
+ * uninstall (STA-309, CLOUD-SETUP-243), and the warning says so.
  */
 export function destroyWarning(billingBucket: boolean | "unknown"): string {
   const bucket =
     billingBucket === "unknown" ? "any billing bucket, " : billingBucket ? "billing bucket, " : "";
   return (
     `This will permanently destroy the DSQL cluster, files bucket, ${bucket}Lambda, ` +
-    "API Gateway, and the app IAM role."
+    `API Gateway, and the app IAM role. ${KEPT_ON_UNINSTALL_LINE}`
   );
 }
 
@@ -157,6 +161,26 @@ export const uninstallCloudDataServerOp: Operation<
   delete cleared.customDomainKept;
   delete cleared.cloudfrontDomain;
   writeInstallerConfig(ctx.starkeepDir, cleared);
+
+  // The backups outlive the database until each one expires (STA-309,
+  // CLOUD-SETUP-243). A failed listing leaves the uninstall done.
+  try {
+    const kept = await listKeptBackups(await backupAwsFor(ctx, config, { inLane: true }), {
+      kinds: false,
+    });
+    if (kept.length > 0) {
+      const lastExpiry = kept
+        .map((k) => k.expiresAt)
+        .filter((d): d is Date => d !== null)
+        .sort((a, b) => b.getTime() - a.getTime())[0];
+      emit({ type: "progress", message: keptAfterRemovalLine(kept.length, lastExpiry ?? null) });
+    }
+  } catch (err) {
+    emit({
+      type: "progress",
+      message: `Warning: could not list the database's backups: ${err instanceof Error ? err.message : String(err)}`,
+    });
+  }
   emit({ type: "progress", message: "Uninstall complete." });
   return { uninstalled: true, driveUninstalled };
 };

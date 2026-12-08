@@ -213,3 +213,52 @@ finish_teardown() {
   fi
   exit 0
 }
+
+# ── The database's backups (STA-309) ─────────────────────────────────────────
+# find_backups <prefix>: finds the backup vault <prefix>-backups by name, never
+# from a stack or the config, since the vault outlives both when a teardown
+# keeps the backups. Sets BACKUP_VAULT, BACKUP_VAULT_FOUND, BACKUP_ROWS (one
+# "<recovery point ARN>\t<expiry>" per line), BACKUP_COUNT and
+# BACKUP_LAST_EXPIRY. A failed read is a recorded failure.
+find_backups() {
+  BACKUP_VAULT="$1-backups"
+  BACKUP_VAULT_FOUND=false
+  BACKUP_ROWS=""
+  BACKUP_COUNT=0
+  BACKUP_LAST_EXPIRY=""
+  local rc=0 arn expiry
+  aws_probe backup describe-backup-vault --backup-vault-name "$BACKUP_VAULT" >/dev/null || rc=$?
+  case $rc in
+    0) BACKUP_VAULT_FOUND=true ;;
+    1) ;;
+    *) record_failure "could not read the backup vault $BACKUP_VAULT: ${AWS_ERROR//$'\n'/ }" ;;
+  esac
+  [[ "$BACKUP_VAULT_FOUND" == "true" ]] || return 0
+  BACKUP_ROWS=$(aws_call backup list-recovery-points-by-backup-vault --backup-vault-name "$BACKUP_VAULT" \
+    --query 'RecoveryPoints[].[RecoveryPointArn,CalculatedLifecycle.DeleteAt]' --output text) || true
+  while IFS=$'\t' read -r arn expiry; do
+    [[ -z "${arn:-}" || "$arn" == "None" ]] && continue
+    BACKUP_COUNT=$((BACKUP_COUNT + 1))
+    if [[ -n "${expiry:-}" && "$expiry" != "None" && "$expiry" > "$BACKUP_LAST_EXPIRY" ]]; then
+      BACKUP_LAST_EXPIRY="$expiry"
+    fi
+  done <<< "$BACKUP_ROWS"
+}
+
+# list_backups: one line per backup find_backups found, with its expiry date.
+list_backups() {
+  local arn expiry
+  while IFS=$'\t' read -r arn expiry; do
+    [[ -z "${arn:-}" || "$arn" == "None" ]] && continue
+    echo "    $arn (expires ${expiry:0:10})"
+  done <<< "$BACKUP_ROWS"
+}
+
+# kept_backups_line: "Kept <n> backups of the database. The last expires on <date>."
+kept_backups_line() {
+  local noun="backups"
+  [[ "$BACKUP_COUNT" -eq 1 ]] && noun="backup"
+  local line="Kept $BACKUP_COUNT $noun of the database."
+  [[ -n "$BACKUP_LAST_EXPIRY" ]] && line+=" The last expires on ${BACKUP_LAST_EXPIRY:0:10}."
+  printf '%s' "$line"
+}

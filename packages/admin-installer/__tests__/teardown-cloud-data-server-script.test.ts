@@ -16,6 +16,7 @@ import { cloudFrontSigningParameterName, delegationSigningParameterName } from "
 import {
   REGION,
   SCRIPT_TEST_TIMEOUT,
+  backupVault,
   createSandbox,
   deployment,
   identifiersOf,
@@ -314,5 +315,46 @@ describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () =
     const { status, output } = run(["--force"], mergeAccounts(live));
     expect(status, output).toBe(0);
     expect(output).toContain("Cloud-data-server teardown complete.");
+  });
+
+  describe("the database's backups (STA-309, CLOUD-SETUP-244)", () => {
+    const withThirty = () => {
+      const before = mergeAccounts(live, target);
+      before.backupVaults = [backupVault("live"), backupVault("sktest", 30)];
+      return before;
+    };
+
+    it("keeps the backups and the schedule, and says how many it kept and until when", () => {
+      const before = withThirty();
+      const { status, output, calls, account } = run(["--force"], before);
+      expect(status, output).toBe(0);
+      expect(output).toContain("Kept 30 backups of the database. The last expires on 2027-01-07.");
+      expect(calls.filter((c) => c.startsWith("backup delete-"))).toEqual([]);
+      expect(account.backupVaults).toEqual(before.backupVaults);
+      expect(account.backupPlans).toEqual(before.backupPlans);
+    });
+
+    it("lists the backups as kept on a dry run, and deletes nothing", () => {
+      const before = withThirty();
+      const { status, output, calls, account } = run(["--dry-run", "--force"], before);
+      expect(status, output).toBe(0);
+      expect(output).toContain(
+        "Backups      : sktest-backups, 30 backups, kept until each expires",
+      );
+      expect(output).toContain("sktest-rp30 (expires 2027-01-07)");
+      expect(calls.filter((c) => !isReadCall(c))).toEqual([]);
+      expect(account).toEqual(before);
+    });
+
+    it("says nothing about kept backups when the deployment has none", () => {
+      const before = mergeAccounts(live, target);
+      before.backupVaults = before.backupVaults.filter(
+        (v) => v.BackupVaultName !== "sktest-backups",
+      );
+      const { status, output } = run(["--force"], before);
+      expect(status, output).toBe(0);
+      expect(output).not.toContain("Kept ");
+      expect(output).toContain("Backups      : <none>");
+    });
   });
 });

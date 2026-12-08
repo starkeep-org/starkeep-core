@@ -344,44 +344,15 @@ CERTS_EMPTY_MARK=$(empty_mark "$LOOKUP_START")
 # By name, never from the stack or the config: the vault outlives both when an
 # earlier teardown kept the backups.
 BACKUP_PLAN_NAME="${STACK_PREFIX}-backups"
-BACKUP_VAULT="${STACK_PREFIX}-backups"
 LOOKUP_START=$(failures_recorded)
 BACKUP_PLAN_IDS=$(aws_call backup list-backup-plans \
   --query "BackupPlansList[?BackupPlanName=='${BACKUP_PLAN_NAME}'].BackupPlanId" --output text) || true
 [[ "$BACKUP_PLAN_IDS" == "None" ]] && BACKUP_PLAN_IDS=""
 BACKUP_PLANS_EMPTY_MARK=$(empty_mark "$LOOKUP_START")
 
-BACKUP_VAULT_FOUND=false
-BACKUP_ROWS=""        # one "<recovery point ARN>\t<expiry>" per line
-BACKUP_COUNT=0
-BACKUP_LAST_EXPIRY=""
-rc=0
-aws_probe backup describe-backup-vault --backup-vault-name "$BACKUP_VAULT" >/dev/null || rc=$?
-case $rc in
-  0) BACKUP_VAULT_FOUND=true ;;
-  1) ;;
-  *) record_failure "could not read the backup vault $BACKUP_VAULT: ${AWS_ERROR//$'\n'/ }" ;;
-esac
-if [[ "$BACKUP_VAULT_FOUND" == "true" ]]; then
-  BACKUP_ROWS=$(aws_call backup list-recovery-points-by-backup-vault --backup-vault-name "$BACKUP_VAULT" \
-    --query 'RecoveryPoints[].[RecoveryPointArn,CalculatedLifecycle.DeleteAt]' --output text) || true
-  while IFS=$'\t' read -r arn expiry; do
-    [[ -z "${arn:-}" || "$arn" == "None" ]] && continue
-    BACKUP_COUNT=$((BACKUP_COUNT + 1))
-    if [[ -n "${expiry:-}" && "$expiry" != "None" && "$expiry" > "$BACKUP_LAST_EXPIRY" ]]; then
-      BACKUP_LAST_EXPIRY="$expiry"
-    fi
-  done <<< "$BACKUP_ROWS"
-fi
+find_backups "$STACK_PREFIX"
 BACKUP_VERDICT="kept"
 [[ "$DELETE_BACKUPS" == "true" ]] && BACKUP_VERDICT="deleted"
-
-# "Kept <n> backups of the database. The last expires on <date>."
-kept_backups_line() {
-  local line="Kept $BACKUP_COUNT backups of the database."
-  [[ -n "$BACKUP_LAST_EXPIRY" ]] && line+=" The last expires on ${BACKUP_LAST_EXPIRY:0:10}."
-  printf '%s' "$line"
-}
 
 # ── Confirmation ────────────────────────────────────────────────────────────
 
@@ -457,10 +428,7 @@ if [[ "$BACKUP_VAULT_FOUND" == "true" ]]; then
   [[ "$DELETE_BACKUPS" == "true" ]] && BOOTSTRAP_PRESENT=$((BOOTSTRAP_PRESENT + 1))
   echo ""
   echo "  Backups of the database: $BACKUP_VAULT, $BACKUP_COUNT backups, $BACKUP_VERDICT"
-  while IFS=$'\t' read -r arn expiry; do
-    [[ -z "${arn:-}" || "$arn" == "None" ]] && continue
-    echo "    $arn (expires ${expiry:0:10})"
-  done <<< "$BACKUP_ROWS"
+  list_backups
   if [[ "$DELETE_BACKUPS" != "true" && "$BACKUP_COUNT" -gt 0 ]]; then
     echo "  Add --delete-backups to delete them and the vault."
   fi

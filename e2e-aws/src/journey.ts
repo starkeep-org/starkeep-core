@@ -95,6 +95,7 @@ import { defineMemberSteps } from "./member-steps.js";
 import { defineSiteSteps } from "./site-steps.js";
 import { defineDelegationSteps } from "./delegation-steps.js";
 import { defineOAuthSteps } from "./oauth-steps.js";
+import { defineBackupSteps } from "./backup-steps.js";
 import { defineJobSteps, expectNoEnrollment, expectNoVault } from "./job-steps.js";
 import { appClientServes } from "./app-client-adoption.js";
 import { costReportSteps } from "./cost-report-steps.js";
@@ -2852,6 +2853,9 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           }),
         });
       }
+
+      // The cloud database's backups, with the sign-in's credentials (STA-309).
+      defineBackupSteps({ config: () => config, session: () => session });
 
       // A second account, end to end: a member created by the admin, a second
       // machine that signs in as the member, and two libraries kept apart.
