@@ -11,6 +11,7 @@ Related files:
 - [local-data-server.md](local-data-server.md): the events stream, watched folders, and the Clear local data dialog.
 - [app-data.md](app-data.md): an app's own tables and rows, and the row and query APIs.
 - [app-lifecycle.md](app-lifecycle.md): installing and updating apps, the update dialog's version-skew warning, and protocol-version refusals.
+- [data-upgrades.md](data-upgrades.md): upgrades of each device's stored data, and what the move to the common data layout leaves on each device.
 
 ## Changes reaching other devices
 
@@ -664,6 +665,184 @@ Scenario: [SYNC-044] A cloud operator's upgrade of an older deployment leaves de
   When the cloud operator redeploys the cloud with the current build
   Then members' devices go on syncing their new changes
   And the cloud's sync log shows no device sending its whole library again
+```
+
+### The sync version
+
+Every device and the cloud agree on one sync version, a whole number that changes only when an upgrade changes what devices and the cloud exchange. A device checks the cloud's version before it syncs, and the cloud refuses a device whose version differs. A refused device keeps every change it holds and syncs again, without a restart, once both sides run the same version. [data-upgrades.md](data-upgrades.md) owns the upgrades of each device's stored data.
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-075] A local operator whose computer runs a newer sync version than the cloud sees "Update required" on the Data Server card, naming the cloud
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud runs sync version 1
+  And the local operator updated a member's computer to a build with sync version 2
+  When the local operator starts the computer's data server
+  Then the Data Server card shows "Update required" and says "The cloud needs an update."
+  And the member's apps on the computer still open, add and change documents
+  And documents added on the computer stay off the cloud
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-076] A member's changes made on a computer while sync waited for the cloud reach the member's other devices after the cloud updates
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member's computer stopped syncing because the cloud runs an older sync version
+  And the member added documents on the computer since
+  When the cloud operator updates the cloud to the computer's sync version
+  Then the documents appear on the member's other devices after their next sync
+  And nobody restarted the computer's data server
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-077] A local operator whose computer runs an older sync version than the cloud sees "Update required" on the Data Server card, naming this computer
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud runs sync version 2
+  And a member's computer runs a build with sync version 1
+  When the computer next syncs
+  Then the Data Server card shows "Update required" and says "This computer needs an update. Run `starkeep update --platform`."
+  And documents added on the computer stay on the computer, and reach the cloud after the local operator updates the computer
+```
+
+```gherkin
+@mobile @cloud
+Scenario: [SYNC-078] A member whose phone runs a newer sync version than the cloud sees "Update required" in Photos, naming the cloud
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud runs sync version 1
+  And the member updated Photos on the phone to a version with sync version 2
+  When the member opens Photos
+  Then Photos shows a banner "Update required" that says "The cloud needs an update."
+  And Photos still shows every photo on the phone and takes new ones
+```
+
+```gherkin
+@mobile @cloud
+Scenario: [SYNC-079] A member whose phone runs an older sync version than the cloud sees "Update required" in Photos, naming Photos
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud runs sync version 2
+  And the member's phone runs a version of Photos with sync version 1
+  When the member opens Photos
+  Then Photos shows a banner "Update required" that says "Update Photos."
+  And Photos still shows every photo on the phone
+```
+
+```gherkin
+@mobile @local @cloud
+Scenario: [SYNC-080] A member's photos taken while the phone waited for an update reach the member's computer once the versions match
+  # Intent: confirmed
+  # Result: no test yet
+  Given Photos on the member's phone shows "Update required"
+  And the member took photos with Photos since
+  When the side the banner named updates
+  Then the banner goes away
+  And Photos on the member's computer shows the new photos after the phone and then the computer sync
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-081] An app developer reads the sync version from either data server's health
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The sync version differs from the protocol version an app depends on (SYNC-043). Apps never send the sync version; the platform's sync clients do.
+  Given an app developer's app talks to a member's local data server and to the cloud data server
+  When the app asks each data server for its health
+  Then the app receives "syncProtocolVersion" 1 from each, beside the protocol version "1.1.0"
+```
+
+```gherkin
+@cloud
+Scenario Outline: [SYNC-082] An app developer whose phone app sends another sync version to the cloud gets 426 and a message naming the side to update
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A phone app that hosts the phone's library, as Photos does, sends the version in the "Starkeep-Sync-Version" header on sync exchanges, file requests and capability credential requests. The cloud answers each of them the same way.
+  Given the cloud runs sync version 2
+  When the app sends a sync exchange with "Starkeep-Sync-Version: <sent>"
+  Then the app receives HTTP 426 with the message "This device uses sync version <sent>, and the cloud uses 2. <update>"
+  And the member's cloud library stays unchanged
+
+  Examples:
+    | sent | update             |
+    | 1    | Update this device. |
+    | 3    | Update the cloud.   |
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-083] A member's computer from before sync versions keeps syncing with a cloud that runs sync version 1
+  # Intent: unclear F44
+  # Result: no test yet
+  # Note: Such a computer sends no sync version. The first build with sync versions changes nothing that devices and the cloud exchange.
+  Given the cloud operator updated the cloud to the first build with sync versions
+  And a member's computer still runs a build from before sync versions
+  When the member adds a document on the computer
+  Then the document reaches the cloud and the member's other devices
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-084] A member's computer updated to sync version 1 keeps syncing with a cloud from before sync versions
+  # Intent: unclear F44
+  # Result: no test yet
+  # Note: Such a cloud reports no sync version on its health.
+  Given the local operator updated a member's computer to the first build with sync versions
+  And the cloud still runs a build from before sync versions
+  When the member adds a document on the computer
+  Then the document reaches the cloud and the member's other devices
+  And the Data Server card shows no "Update required"
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-085] A member whose open offline-ready app meets a cloud with a newer sync version reloads the app and keeps every offline change
+  # Intent: unclear F45
+  # Result: no test yet
+  # Note: The browser's copy upgrades its stored data on the first load of the app's new version, as a phone does.
+  Given a member has an offline-ready app open in a browser, with changes made offline
+  And the cloud operator updated the cloud to a newer sync version meanwhile
+  When the browser reconnects
+  Then the app shows "Update required" with a "Reload" button
+  And after the member presses "Reload", the member's offline changes reach the cloud
+```
+
+```gherkin
+@local @mobile @cloud
+Scenario: [SYNC-086] A member's computer and phone keep working while the cloud upgrades, and catch up afterwards without a restart
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: During the upgrade, the cloud answers every request except its health check with "upgrading". Devices wait and try again, as for any busy cloud. [CLOUD-SETUP-214](cloud-setup.md) states what the cloud operator sees.
+  Given the cloud operator's update set the cloud to upgrading for an upgrade that keeps the sync version
+  When the member adds a document on the computer and takes a photo with Photos on the phone
+  Then the computer and the phone show no "Update required"
+  And the document and the photo reach the member's other devices after the upgrade ends
+  And nobody restarted the computer's data server or Photos
+```
+
+```gherkin
+@mobile @cloud
+Scenario: [SYNC-087] A member's video uploading while the cloud moves to the common data layout reaches the cloud after the move
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The update cancels uploads in progress before it moves stored files. The phone sends the video again once the phone runs the cloud's sync version.
+  Given a member's phone was uploading a long video when the cloud operator's update started the move to the common data layout
+  When the member updates Photos after the move
+  Then Photos on the member's computer shows the video with its original after the next sync
+```
+
+```gherkin
+@mobile @local @cloud
+Scenario: [SYNC-088] A member's photos taken on a phone that updates long after the move to the common data layout reach the member's computer
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud moved to the common data layout
+  And the member's phone kept an older Photos for weeks, showing "Update required", while the member took photos
+  When the member updates Photos and opens it
+  Then Photos on the member's computer shows every photo taken in those weeks after the next sync
 ```
 
 ## Check sync integrity

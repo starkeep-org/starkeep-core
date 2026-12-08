@@ -1,0 +1,297 @@
+# Data upgrades
+
+This file specifies how Starkeep upgrades the data each store holds when the code changes the store's layout. The stores are the cloud's database, the database on each of a member's computers, and the database of Photos on each phone. Each store records which upgrades it has run, runs the missing ones in order, and resumes an upgrade that stopped partway. A local operator sees a computer's data server upgrade its data at start, a member sees Photos on a phone do the same at launch, and a cloud operator sees the cloud's database upgrade during `starkeep update --platform`. A store whose layout the code does not know produces one message that names the update to run. An app developer registers upgrades for an app's own phone tables. The last section states what the move from the old storage layout to the common data layout leaves on each device.
+
+Related files:
+
+- [cloud-setup.md](cloud-setup.md): `starkeep update --platform`, which runs the cloud's upgrades, the confirmation before an upgrade that changes stored data, the upgrading window, the bootstrap version, and the cleanup of the old layout
+- [sync.md](sync.md): the sync version, "Update required" on a computer and a phone, and sync during the cloud's upgrade
+- [local-data-server.md](local-data-server.md): starting and stopping the data server, and the Data Server card
+- [shared-data.md](shared-data.md): file links and public links after the move to the common data layout
+
+## Versions of stored data
+
+```gherkin
+@local
+Scenario: [MIGRATE-001] A local operator's computer from before upgrade records keeps its library when the data server first starts on a build that records them
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The data server stamps the existing database at the first upgrade, "0001_baseline", after it checks that the database has every column the earlier builds added.
+  Given a member's computer holds a library written by a build from before upgrade records
+  When the local operator starts the data server on a build that records upgrades
+  Then the data server's log says "data.db: recorded at 0001_baseline."
+  And the member's apps on the computer show the same documents, photos and app rows as before
+```
+
+```gherkin
+@local
+Scenario: [MIGRATE-002] A local operator's new computer starts with its data at the newest upgrade
+  # Intent: confirmed
+  # Result: no test yet
+  Given the computer has never run the data server
+  When the local operator starts the data server
+  Then the data server's log says "data.db: created at <newest upgrade>."
+  And the Data Server card shows "Running"
+```
+
+```gherkin
+@mobile
+Scenario: [MIGRATE-003] A member keeps every photo on the phone after the Photos update that records upgrades
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Photos stamps the phone's existing database at "0001_baseline" on the first launch of the new version.
+  Given a member's phone runs a version of Photos from before upgrade records, with photos not yet synced
+  When the member updates Photos and opens it
+  Then Photos shows every photo it showed before
+  And the photos not yet synced reach the member's computer after the next sync
+```
+
+```gherkin
+@cloud
+Scenario: [MIGRATE-004] A cloud operator's first update that records upgrades stamps the cloud's database and leaves members' data as it was
+  # Intent: confirmed
+  # Result: no test yet
+  Given a deployment installed before the cloud's database recorded upgrades
+  When the cloud operator runs "starkeep update --platform"
+  Then the output says "Cloud database: recorded at 0001_baseline."
+  And Drive in the cloud lists the same files as before the update
+```
+
+```gherkin
+@local
+Scenario: [MIGRATE-005] A local operator whose data matches no known Starkeep layout is told so, and the data stays untouched
+  # Intent: confirmed
+  # Result: no test yet
+  Given the computer's "data.db" holds tables that no Starkeep build wrote, or lacks a column that every known layout has
+  When the local operator presses "Start Data Server"
+  Then the Data Server card says "data.db matches no known Starkeep layout. Nothing was changed."
+  And the local operator finds "data.db" unchanged, and no data server process running
+```
+
+```gherkin
+@cloud
+Scenario: [MIGRATE-006] A cloud operator whose cloud database matches no known Starkeep layout is told so before any change
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud's database holds tables that match no known Starkeep layout
+  When the cloud operator runs "starkeep update --platform"
+  Then the output says "The cloud database matches no known Starkeep layout. Nothing was changed."
+  And the cloud operator finds the cloud's database and the cloud data server as they were
+  And the command exits with status 1
+```
+
+## Upgrades on a computer
+
+```gherkin
+@local
+Scenario: [MIGRATE-007] A local operator whose data server starts on a build with a new upgrade finds the library intact and the upgrade recorded
+  # Intent: confirmed
+  # Result: no test yet
+  Given the computer's data is one upgrade behind the build the local operator just installed
+  When the local operator starts the data server
+  Then the data server's log says "data.db: upgraded <old upgrade> → <new upgrade>."
+  And the member's apps on the computer show the same documents, photos and app rows as before
+```
+
+```gherkin
+@local
+Scenario: [MIGRATE-008] A local operator finds a copy of the data from before an upgrade that changes stored data
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: An upgrade that only adds tables or columns makes no copy, because it cannot lose data.
+  Given the build the local operator just installed holds an upgrade that renames or moves stored data
+  When the local operator starts the data server
+  Then the local operator finds "data.db.before-<upgrade>" beside "data.db" in the data folder
+  And the copy opens as the library from before the upgrade
+```
+
+```gherkin
+@local
+Scenario: [MIGRATE-009] A local operator's copy from before an upgrade goes away at the next successful start
+  # Intent: confirmed
+  # Result: no test yet
+  Given the data server finished an upgrade that left "data.db.before-<upgrade>" in the data folder
+  When the local operator stops the data server and starts it again
+  Then the local operator finds no "data.db.before-<upgrade>" in the data folder
+```
+
+```gherkin
+@local
+Scenario: [MIGRATE-010] A local operator whose computer stopped during an upgrade finds the upgrade finished at the next start, with nothing lost or doubled
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Every upgrade step can run again safely, so a stop after any step leaves data the next start finishes.
+  Given the computer lost power while the data server was upgrading its data
+  When the local operator starts the data server again
+  Then the data server's log says "data.db: upgraded <old upgrade> → <new upgrade>."
+  And the member's apps on the computer show every document and photo once
+```
+
+```gherkin
+@local
+Scenario: [MIGRATE-011] A local operator sees the Data Server card say "Upgrading" while the data server upgrades its data
+  # Intent: confirmed
+  # Result: no test yet
+  Given the build the local operator just installed holds an upgrade the computer's data lacks
+  When the local operator presses "Start Data Server"
+  Then the card's badge shows "Upgrading" until the upgrade finishes, however long it takes
+  And the badge then changes to "Running"
+```
+
+```gherkin
+@local
+Scenario: [MIGRATE-012] A local operator who returned a computer to an older build is told to update instead of starting on data the build cannot read
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The producing path is "starkeep update --platform --to <older commit>" past an upgrade that renamed or moved stored data.
+  Given the computer's data holds an upgrade that renames or moves stored data
+  And the local operator returned the computer to a build from before that upgrade
+  When the local operator presses "Start Data Server"
+  Then the Data Server card says "data.db holds upgrade <upgrade>, which this build does not know. Run `starkeep update --platform`."
+  And the local operator finds "data.db" unchanged, and no data server process running
+```
+
+```gherkin
+@local
+Scenario: [MIGRATE-013] A local operator who returned a computer to an older build across an upgrade that only added tables starts the data server normally
+  # Intent: confirmed
+  # Result: no test yet
+  Given the computer's data holds an upgrade that only adds tables or columns
+  And the local operator returned the computer to a build from before that upgrade
+  When the local operator starts the data server
+  Then the Data Server card shows "Running"
+  And the member's apps on the computer show the same documents as before
+```
+
+```gherkin
+@local
+Scenario: [MIGRATE-014] A local operator whose upgrade fails reads the reason on the card, and the next start tries again
+  # Intent: confirmed
+  # Result: no test yet
+  Given the computer's disk fills up while the data server upgrades its data
+  When the local operator presses "Start Data Server"
+  Then the Data Server card says "Upgrade <upgrade> failed: <reason>."
+  And after the local operator frees disk space and presses "Start Data Server" again, the card shows "Running"
+```
+
+## Upgrades on a phone
+
+```gherkin
+@mobile
+Scenario: [MIGRATE-015] A member who opens Photos after an update that changes its stored data finds every photo
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Photos copies the phone's database before an upgrade that renames or moves stored data, and keeps the copy until the next launch that opens the library.
+  Given the new version of Photos holds an upgrade the phone's data lacks
+  When the member opens Photos for the first time after the update
+  Then Photos shows every photo it showed before the update
+  And photos taken on the phone after the update reach the member's computer
+```
+
+```gherkin
+@mobile
+Scenario: [MIGRATE-016] A member whose phone closed Photos during an upgrade finds every photo once at the next launch
+  # Intent: confirmed
+  # Result: no test yet
+  Given the phone closed Photos while Photos was upgrading its data
+  When the member opens Photos again
+  Then Photos shows every photo once
+```
+
+```gherkin
+@mobile
+Scenario: [MIGRATE-017] An app developer's own upgrades run once, after the platform's upgrades of the same launch
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: An app registers its upgrades under its own name, such as "example/0001", for tables the app keeps on the phone.
+  Given an app developer's phone app registers the upgrade "example/0001" for one of its own tables
+  And the app's new version also brings a platform upgrade that rewrites the platform's stored values
+  When a member opens the app for the first time after the update
+  Then the app's upgrade receives the platform's rewritten values
+  And the app's upgrade does not run again at the next launch
+```
+
+## Required versions in the cloud
+
+```gherkin
+@cloud
+Scenario: [MIGRATE-018] A cloud operator whose checkout is older than the cloud's database by an upgrade that changed stored data is told to update this checkout
+  # Intent: confirmed
+  # Result: no test yet
+  Given another computer's update upgraded the cloud's database with an upgrade that renames or moves stored data
+  And this computer's checkout predates that upgrade
+  When the cloud operator opens admin-web's cloud sections on this computer
+  Then admin-web says "The cloud database holds upgrade <upgrade>, which this checkout does not know. Run `starkeep update --platform`."
+```
+
+```gherkin
+@cloud
+Scenario: [MIGRATE-019] A cloud operator whose checkout needs a newer cloud database is told the command, not a database error
+  # Intent: confirmed
+  # Result: no test yet
+  Given this computer's checkout holds an upgrade that the cloud's database lacks
+  When the cloud operator opens admin-web's cloud sections on this computer
+  Then admin-web says "The cloud database is at <old upgrade> and this build needs <new upgrade>. Run `starkeep update --platform`."
+  And admin-web shows no database error
+```
+
+```gherkin
+@cloud
+Scenario: [MIGRATE-020] A cloud operator whose checkout is older than the cloud's database by an upgrade that only added tables works as before
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud's database holds an upgrade that only adds tables or columns
+  And this computer's checkout predates that upgrade
+  When the cloud operator opens admin-web's cloud sections on this computer
+  Then admin-web lists the cloud's apps and users as before
+```
+
+```gherkin
+@cloud
+Scenario: [MIGRATE-021] A cloud operator whose cloud data server needs a newer database reads the command in the cloud's log, not a database error
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The producing path is a cloud data server deployed without its database upgrade, such as an upgrade that failed before the deploy finished.
+  Given the cloud data server runs code that needs an upgrade the cloud's database lacks
+  When a member opens a cloud app
+  Then the cloud operator finds in the cloud data server's log "The cloud database is at <old upgrade> and this build needs <new upgrade>. Run `starkeep update --platform`."
+  And the log holds no database error for the member's request
+```
+
+## During the cloud's upgrade
+
+```gherkin
+@cloud
+Scenario: [MIGRATE-022] A member using a cloud app while the cloud upgrades finds the app working again afterwards without a reload
+  # Intent: unclear F46
+  # Result: no test yet
+  # Note: [SYNC-086](sync.md) states what a member's computer and phone do during the upgrade.
+  Given a member has Photos open in the cloud
+  When the cloud operator's update sets the cloud to upgrading for a few minutes
+  Then Photos shows its own message for a cloud it cannot reach while the upgrade runs
+  And Photos shows the member's photos again after the upgrade, without a reload
+```
+
+## The move to the common data layout
+
+```gherkin
+@local @cloud @mobile
+Scenario: [MIGRATE-023] A member finds every photo and document on every device after the move to the common data layout
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud operator ran the update that moves the deployment to the common data layout
+  And the member's computer and phone then updated
+  When the member opens Photos on the computer, Photos on the phone, and Drive in the cloud
+  Then each shows every photo and document it showed before the update, each with its original file
+```
+
+```gherkin
+@local
+Scenario: [MIGRATE-024] A local operator finds the computer's stored files in the common data folder after the update
+  # Intent: confirmed
+  # Result: no test yet
+  Given the local operator updated the computer to the build that moves to the common data layout
+  When the local operator starts the data server
+  Then the local operator finds the member's stored files under "objects/common-data/" in the data folder, and no "objects/shared/" folder
+  And the local operator finds "data.db.before-<upgrade>" beside "data.db"
+```
