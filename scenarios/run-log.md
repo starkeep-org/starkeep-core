@@ -44,3 +44,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-08 | 9045f350 | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5529/0/0 |
 | 2026-12-08 | 4a3a0687 | aws | `STARKEEP_AWS_STACK_PREFIX=sktest pnpm turbo run test:aws --continue` | yes | 93/0/0 |
 | 2026-12-08 | 67a8d952 | aws | `STARKEEP_AWS_STACK_PREFIX=sktest pnpm turbo run test:aws --continue` (extended, cold install) | yes | 77/1/5 |
+| 2026-12-08 | 73f5ed6f | aws | `STARKEEP_AWS_STACK_PREFIX=sktest pnpm turbo run test:aws --continue` (extended, warm rerun, teardown) | yes | 93/0/0 |
