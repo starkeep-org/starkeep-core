@@ -36,7 +36,9 @@ export function ownAddressPolicyName(holder: string): string {
  * probe on a live stack (2026-12-04) found that a session which met a denial
  * right after the grant went on meeting stale denials for its later calls,
  * while every session assumed later succeeded. A platform sync that retried
- * one session got AccessDenied for its whole 209-second budget.
+ * one session got AccessDenied for its whole 209-second budget. An open that
+ * failed, on a dropped connection for example, is dropped too, because its
+ * promise would hand every retry the same failure.
  */
 function retrying(open: () => Promise<OwnAddressStore>): OwnAddressStore {
   let current: Promise<OwnAddressStore> | undefined;
@@ -45,8 +47,15 @@ function retrying(open: () => Promise<OwnAddressStore>): OwnAddressStore {
     () =>
       retryOnAccessDenied(label, async () => {
         const session = (current ??= open());
+        let store: OwnAddressStore;
         try {
-          return await use(await session);
+          store = await session;
+        } catch (err) {
+          if (current === session) current = undefined;
+          throw err;
+        }
+        try {
+          return await use(store);
         } catch (err) {
           if (isAccessDeniedError(err) && current === session) current = undefined;
           throw err;
