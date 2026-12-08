@@ -24,7 +24,7 @@ Source: the owner's plan ~/projects/starkeep/plan-common-data-rename-and-version
 ## Non-goals
 
 - No down migrations. A failed migration resumes forward. F47 asks whether a cloud upgrade needs a rollback command.
-- No change to the app contract's `PROTOCOL_VERSION`, which stays at 1.1.0 (decision 3). The opaque-key contract rule stays out (plan section "The opaque-key rule").
+- No change to the app contract's `PROTOCOL_VERSION` from this feature (decision 3). Core #254 (STA-95) raises it to 1.2.0 for its own reasons, and SYNC-081 follows that value. The opaque-key contract rule stays out (plan section "The opaque-key rule").
 - No version for the cloud data server stack, Cognito, the SSM build record or `config.json` (plan section "Needs no version").
 - No migration of per-app schemas in the cloud or on computers. App-registered migrations exist only for app-private tables on the phone.
 - No redirect from the old `/shared/<userId>/...` public file path (decision 4).
@@ -44,13 +44,13 @@ Each requirement names its slice. Scenario IDs follow each requirement where a s
 
 ### Steps and runners (PR A)
 
-- R4. A migration is a list of typed steps: `createTable`, `createIndex` (non-unique), `addColumn` (nullable), `backfill`, `grant`, `renameTable`, `copyTable`, `renameColumn`, `rewriteKeyPrefix`, `moveObjects` and `dropSource`. A migration with any of the last six steps is breaking. PR A ships every step kind with unit tests; PR C ships the first real breaking migration.
+- R4. A migration is a list of typed steps: `baseline`, `createTable`, `createIndex` (non-unique), `addColumn` (nullable), `backfill`, `grant`, `renameTable` (in place or into another schema), `renameColumn`, `rewriteKeyPrefix`, `moveObjects` and `dropSource`. A migration with any of the last five steps is breaking. PR A ships the kinds up to `rewriteKeyPrefix`, each with unit tests and a test-only breaking migration that exercises the breaking path. PR C ships `moveObjects` and `dropSource` with the code that calls them, and the first real breaking migration. `copyTable` is dropped: the step-3 probe found that DSQL accepts `ALTER TABLE ... SET SCHEMA` and `ALTER SCHEMA ... RENAME` (plan section "Probes").
 - R5. Every step is idempotent. A crash after any step leaves a state that the next run finishes, with no lost and no duplicated record. (MIGRATE-010, MIGRATE-016, CLOUD-SETUP-216)
 - R6. The DSQL runner applies one DDL statement per transaction, batches row updates under DSQL's per-transaction row limit, and writes the ledger row after the last step.
 - R7. The SQLite runner runs on `node:sqlite` and on op-sqlite through `SqliteDriver`. It applies each migration in one transaction, apart from object moves, which run first and are idempotent.
-- R8. The object movers sit behind `storage-s3`, `storage-fs` and the phone's Expo storage. The S3 mover copies, keeps the original and passes each object's storage class. The filesystem and phone movers rename.
+- R8. (PR C) The object movers sit behind `storage-s3`, `storage-fs` and the phone's Expo storage. The S3 mover copies, keeps the original and passes each object's storage class. The filesystem and phone movers rename.
 - R9. The phone runner accepts migrations an app registers under its own namespace, such as `example/0001`. App migrations run after the platform migrations of the same launch, once each. (MIGRATE-017)
-- R10. `dropSource` runs only from `starkeep update --cleanup` (R31). Computers and phones need no `dropSource`.
+- R10. (PR C) `dropSource` runs only from `starkeep update --cleanup` (R47). Computers and phones need no `dropSource`.
 
 ### Migrations at start (PR A)
 
@@ -68,7 +68,7 @@ Each requirement names its slice. Scenario IDs follow each requirement where a s
 ### The sync protocol version (PR A)
 
 - R18. `@starkeep/protocol-primitives` exports an integer `SYNC_PROTOCOL_VERSION`, 1 in release 1. A breaking migration that changes what crosses the wire raises it.
-- R19. Every device sends the version in a `Starkeep-Sync-Version` header on sync exchanges, file routes and capability broker credential requests. Both data servers report it as `syncProtocolVersion` on `GET /health`. (SYNC-081)
+- R19. Every device sends the version in a `Starkeep-Sync-Version` header on sync exchanges and file routes, the only routes the platform's sync clients call. starkeep-core holds no capability broker credential route at commit 43fb7203, so a later credential route sends the header when it lands. Both data servers report it as `syncProtocolVersion` on `GET /health`. (SYNC-081)
 - R20. The cloud answers a request whose version differs from its own with HTTP 426 and a message that names which side must update. (SYNC-082)
 - R21. A device reads the cloud's `/health` before syncing and stops syncing when the versions differ. Either refusal keeps every unsynced change on the device, and sync resumes without a restart once the versions match. (SYNC-075 to SYNC-080)
 - R22. A computer shows "Update required" on the Data Server card with one sentence naming the side to update. Photos on a phone shows an "Update required" banner the same way. (SYNC-075, SYNC-077, SYNC-078, SYNC-079)
@@ -77,7 +77,7 @@ Each requirement names its slice. Scenario IDs follow each requirement where a s
 
 ### The bootstrap version (PR A)
 
-- R25. `packages/aws-bootstrap` exports an integer `BOOTSTRAP_VERSION`, written into a stack output, and each template change raises it. The installer and admin-web declare the minimum version their code needs. Release 1's code needs no minimum, so release 1 requires no bootstrap update, and a stack without the output passes.
+- R25. The installer and admin-web declare the minimum bootstrap version their code needs, and read the stack's version from the output `BootstrapVersion`, with a missing output counting as 0. Release 1's minimum is 0, so release 1 requires no bootstrap update. `packages/aws-bootstrap` exports the integer `BOOTSTRAP_VERSION` and writes the output from PR C's phase-one template on, and each later template change raises it. The step-3 probe showed that a template change to outputs alone yields an executable change set, which `starkeep update --platform` treats as a pending bootstrap change, so adding the output in release 1 would force a bootstrap update (decision "The bootstrap version output waits for PR C").
 - R26. `starkeep update --platform` refuses before the cloud database and the cloud data server when the stack reports a version below the minimum, and names `starkeep update --platform --bootstrap`. The check works whether or not the terminal holds AWS credentials. (CLOUD-SETUP-217)
 
 ### The maintenance flag and `starkeep update` (PR A)
@@ -126,12 +126,26 @@ The slices follow the plan's section "Delivery". Each PR updates its scenarios f
 1. **PR A, the versioning foundation (release 1).** R1 to R31. The PR merges and releases alone. Its scenarios: MIGRATE-001 to MIGRATE-022, SYNC-075 to SYNC-086, CLOUD-SETUP-211 to CLOUD-SETUP-219. PR A waits for core #254 (STA-95 PR 9) and STA-148 to merge, or plans on their result, because both touch `starkeep update`, the bootstrap and sync.
    - **PR A-apps, a dependent starkeep-apps change.** Photos mobile adopts the phone ledger and runner, the baseline stamp, the `Starkeep-Sync-Version` header, the `/health` check and the "Update required" banner (R14, R21, R22). The change follows core's release 1, because committed app code uses published core. The phone's scenarios that name Photos (SYNC-078 to SYNC-080, MIGRATE-003, MIGRATE-015, MIGRATE-016) get their tests in this change.
 2. **PR B, the rename with stored names unchanged.** R32 to R37. The PR merges alone and waits for every open core PR to merge, because it touches the whole tree. Dependent changes in starkeep-apps and other app repositories move to `@starkeep/common-data-api` once the owner releases it, and update their links to `common-data.md`.
-3. **PR C, the breaking migration and the prefix move (release 2).** R38 to R50. Its scenarios: MIGRATE-023, MIGRATE-024, SYNC-087, SYNC-088, CLOUD-SETUP-220 to CLOUD-SETUP-227, SHARED-215 to SHARED-217, and an edit of CLOUD-RUN-080's link path from `/shared/` to `/common-data/`.
+3. **PR C, the breaking migration and the prefix move (release 2).** R4's `moveObjects` and `dropSource`, R8, R10 and R38 to R50. Its scenarios: MIGRATE-023, MIGRATE-024, SYNC-087, SYNC-088, CLOUD-SETUP-220 to CLOUD-SETUP-227, SHARED-215 to SHARED-217, and an edit of CLOUD-RUN-080's link path from `/shared/` to `/common-data/`. The scenarios wait in `pipeline/sta-295/scenarios-later.md` until PR C starts.
    - **PR C-apps, a dependent starkeep-apps change.** Photos mobile's key rewrite and the platform helper (R48), released with release 2. Its scenarios belong in starkeep-apps `scenarios/photos-mobile-sync.md`: a member's motion photos still play and media aliases still resolve after the update. Other app repositories make the matching changes the audit finds.
+
+4. **PR D, one schema for every app's own tables (release 2, STA-296).** R51 to R57. Its scenarios: APP-DATA-161 to APP-DATA-163, MIGRATE-025 and MIGRATE-026, waiting in `pipeline/sta-295/scenarios-later.md`. PR D follows PR B, and its migration runs in the same maintenance window as PR C's (F49).
 
 ## Verification before building
 
 Step 3 runs the plan's probes on `sktest` or with uniquely named objects: DSQL `ALTER TABLE ... SET SCHEMA` and `ALTER SCHEMA ... RENAME`, DSQL's per-transaction row limit, AWS Backup on-demand backups of DSQL, the key audit (R49), and the abort of multipart uploads.
+
+### One schema for every app's own tables (PR D, late requirement STA-296)
+
+The owner folded STA-296 into this feature on 2026-12-07. Aurora DSQL holds at most 10 schemas per database besides `public`, a limit AWS does not raise, and every cloud install creates a schema `app_<appId>` that uninstall keeps. A deployment therefore holds about six apps, counting kept data. The plan's section "One schema for app tables (STA-296)" holds the design, and F48 and F49 hold the owner's choices.
+
+- R51. The cloud database keeps every app's own tables, the platform's per-app tables included, in one schema `app_data`, named `<app id>__<table>` with hyphens as underscores. No install creates a schema. (APP-DATA-161, MIGRATE-025)
+- R52. Each app's Postgres role holds `USAGE` on `app_data` and grants on its own tables only. Drive's byte-coverage table keeps its `SELECT` for `PUBLIC`. Another app's role reaches none of an app's rows. (APP-DATA-162)
+- R53. A breaking cloud migration moves every `app_<appId>` schema's tables, for installed apps and for kept data alike, into `app_data` with a rename and `SET SCHEMA`, keeps their grants and rows, and drops each emptied schema. The migration creates no schema before it frees one, so it runs on a database at the schema limit. (MIGRATE-025, MIGRATE-026)
+- R54. A cloud install refuses before any change when the app's tables would pass the database's 1,000 tables, when a table name would pass 63 bytes, or when a name matches another app's table, and the message names the cause. (APP-DATA-163)
+- R55. Uninstall keeps an app's tables, as today. Deleting an uninstalled app's data drops the app's tables and its Postgres role, and leaves no schema.
+- R56. `docs/system-design.md` and `docs/data-roles-and-permissions.md` describe the new layout. PR D changes Postgres grants, so PR D needs the reachability pass and the alignment check of R50.
+- R57. PR D's migration runs in the same release and maintenance window as PR C's, unless the owner answers F49 otherwise.
 
 ## Owner questions
 
@@ -141,3 +155,7 @@ Step 3 runs the plan's probes on `sktest` or with uniquely named objects: DSQL `
 - F45. How should a browser's offline copy of an app take part in sync versions and migrations? Provisional, PR A and PR C. (SYNC-085)
 - F46. What should a member see in a cloud app while the cloud upgrades? Provisional, PR A. (MIGRATE-022)
 - F47. How should a cloud operator recover from a breaking upgrade that fails, and may `--to` return past a breaking migration? Provisional, PR A's `--to` guard and PR C. (CLOUD-SETUP-219)
+- F48. Should one `app_data` schema hold every app's own tables in the cloud, in place of one schema per app? Provisional, PR D.
+- F49. Should the move of app tables ship in release 2 with the rename, in one maintenance window? Provisional, PR D.
+- F50. Should the cloud update take an AWS Backup of the database before an upgrade that changes stored data? Provisional, PR C.
+- F51. Should the cloud's maintenance flag live in a table of the cloud database? Provisional, PR A.
