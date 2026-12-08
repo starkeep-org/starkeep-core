@@ -730,9 +730,10 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
       const key = row.manifest!.objectStorageKey;
       // A sent file is the pin check's to send again.
       if (store.sent(key)) continue;
-      // A queued entry takes the newer row version, because the recheck
-      // forgets a blocked entry once the cloud's walk passes its version. A
-      // ready entry stays ready and finds out at send time.
+      // A queued entry takes the newer row version, so its place in the
+      // queue and its sent record, which rule 1 prunes and drops by author,
+      // follow the row. The blocked recheck reads the record's version
+      // itself. A ready entry stays ready and finds out at send time.
       const current = store.get(key);
       store.enqueue(queuedFileOf(row));
       if (!current || current.state === "blocked-not-held") {
