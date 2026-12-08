@@ -9,6 +9,7 @@ export default [
       "packages/admin-installer/builtin-apps/*/src/**/*.ts",
       "apps/*/src/**/*.ts",
       "apps/*/*.ts",
+      "e2e-aws/src/**/*.ts",
     ],
     languageOptions: {
       parser: tsparser,
