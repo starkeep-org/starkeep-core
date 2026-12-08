@@ -238,6 +238,33 @@ describe("a backup before an upgrade (STA-309, plan D5)", () => {
     });
   });
 
+  it("never returns the backup of the same upgrade that an earlier update's process left going", async () => {
+    // The earlier update, in another process, starts the run; then its process dies.
+    world.lockFree = true;
+    let earlier = "";
+    world.run = ({ owner }) => {
+      earlier = owner;
+      return leftoverResult;
+    };
+    const pid = process.pid;
+    Object.defineProperty(process, "pid", { value: pid + 1, configurable: true });
+    try {
+      await backUpBeforeUpgrade(io().io, "0007-prefix-move");
+    } finally {
+      Object.defineProperty(process, "pid", { value: pid, configurable: true });
+    }
+    // This update runs the same upgrade while the earlier run still goes.
+    world.slot = { state: "running", owner: earlier };
+    world.run = ({ owner }) => {
+      if (owner === earlier) return leftoverResult;
+      throw new SlotBusyError("backup-before-upgrade", earlier);
+    };
+    await expect(backUpBeforeUpgrade(io().io, "0007-prefix-move")).rejects.toMatchObject({
+      message: expect.stringContaining("Another cloud operation is running"),
+      exitCode: 1,
+    });
+  });
+
   it("never follows a backup before an upgrade that another process runs under the platform lock", async () => {
     world.slot = leftover;
     await expect(backUpBeforeUpgrade(io().io, "0007-prefix-move")).rejects.toThrow(
