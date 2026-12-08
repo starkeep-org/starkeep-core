@@ -111,3 +111,19 @@
 - Choice: 30 s and 6 minutes on every pool, because a connect takes seconds at most, DSQL ends any transaction after five minutes, both errors already take the existing retries, and the registry and schema init hang the same way. The operator's `installerPool` opens through the same pool.
 - Cost to reverse: low, two constants in `packages/admin-installer/src/dsql-pool.ts`.
 - Tags: data, retry
+
+### STA-308 · step 5 · 2026-12-08
+
+- Question: How long may `makeDb`'s connect probe `SELECT 1` wait for its answer?
+- Alternatives: the connect timeout (30 s), through a per-query `query_timeout`; the pool's six-minute statement limit, as step 4 left it.
+- Choice: the connect timeout, because the probe checks the connect, DSQL answers it in milliseconds, and a server that stops answering after the handshake otherwise holds each of the 30 attempts for six minutes. Reviewer A decided (commit d56e2032).
+- Cost to reverse: low, one query config in `packages/admin-installer/src/dsql-ddl.ts`.
+- Tags: data, retry
+
+### STA-307 · step 5 · 2026-12-08
+
+- Question: Should the broker share `isAssumeRoleDenied` with the installer's `isPropagationError` through one module?
+- Alternatives: keep the two copies with keep-in-step notes; import one module into the broker's esbuild bundle by relative path; move the predicate into a workspace package both depend on.
+- Choice: keep the copies, because the predicate is two lines, the repository already keeps `isRetryableDsqlConflict` and the app-ID patterns as noted copies across the same artifact boundary, and a shared module would add a cross-package dependency for one function. Reviewer A decided.
+- Cost to reverse: low, one shared function and two imports.
+- Tags: iam, retry

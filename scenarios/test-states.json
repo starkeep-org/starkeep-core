@@ -2111,6 +2111,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/cloud-app-data.test.ts › deleteAppDataCloud > hands the files deletion an opener that assumes the recreated role once per hop on each call (APP-LIFE-318)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "d56e2032",
+    "date": "2026-12-08"
+  },
   "packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › ephemeral e2e installs (ephemeral=true) skip hardening > leaves the DSQL cluster unprotected so teardown can drop it": {
     "status": "passing",
     "tier": "unit",
@@ -2615,6 +2621,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/dsql-ddl.test.ts › the connection probe > waits no longer for its answer than a connect may take (APP-LIFE-319)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "d56e2032",
+    "date": "2026-12-08"
+  },
   "packages/admin-installer/__tests__/dsql-ddl.test.ts › uninstall DDL > deletes the app's public shares, its capability, its delegations, their OAuth rows, its job enrollments and its browser keys": {
     "status": "passing",
     "tier": "unit",
@@ -2986,6 +2998,12 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-installer/__tests__/orchestrator.test.ts › install > hands the keep-file write an opener that assumes the app's role once per hop on each call (APP-LIFE-318)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "d56e2032",
+    "date": "2026-12-08"
   },
   "packages/admin-installer/__tests__/orchestrator.test.ts › install > installs a site-only app with no exec role, bundle or compute stack": {
     "status": "passing",
