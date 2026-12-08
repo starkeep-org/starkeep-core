@@ -181,6 +181,31 @@ describe("a session S3 keeps refusing after the app's role was recreated (STA-30
     expect(opened).toEqual(["AK1"]);
   });
 
+  // Tier 3 decides whether a session refused at once can still pass later.
+  // The run's log must show, per attempt, the error S3 gave and that the next
+  // attempt took a new session.
+  it("logs each refused attempt's error code and the new session it takes next", async () => {
+    refuseSessions("AK1", "AK2");
+    const { open } = sessions();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await deleteAppFilesObjects("notes", "starkeep-files-x", "us-east-1", open);
+      const lines = log.mock.calls.map((args) => String(args[0]));
+      const label = "delete starkeep-files-x/apps/notes/";
+      for (const attempt of [1, 2]) {
+        expect(lines).toContainEqual(
+          expect.stringContaining(`${label}: attempt ${attempt} AccessDenied (InvalidAccessKeyId)`),
+        );
+      }
+      expect(
+        lines.filter((line) => line.includes(`${label}: dropped the refused session`)),
+      ).toHaveLength(2);
+      expect(lines).toContainEqual(expect.stringContaining(`${label}: succeeded on attempt 3`));
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("gives up within the budget when every session is refused", async () => {
     send.mockRejectedValue(invalidAccessKeyId());
     const { opened, open } = sessions();
