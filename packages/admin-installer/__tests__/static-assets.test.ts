@@ -867,4 +867,20 @@ describe("deleting the app's served files while IAM propagates the temp policy (
     expect(opened).toHaveLength(30);
     expect([...objects.keys()]).toEqual(["sites/dice/index.html"]);
   });
+
+  it("gives up within the budget when S3 refuses every session's deletes, and names a refused key", async () => {
+    objects.set("sites/dice/index.html", { body: "a" });
+    const { opened, open } = sessions();
+    const refuseAllDeletes = async () => {
+      const session = await open();
+      deleteRefusedKeys.add(session.accessKeyId);
+      return session;
+    };
+
+    await expect(deleteStaticAssets("dice", BUCKET, "us-east-1", refuseAllDeletes)).rejects.toThrow(
+      `Could not delete 1 object(s) from ${BUCKET}, starting with sites/dice/index.html: AccessDenied`,
+    );
+    expect(opened).toHaveLength(30);
+    expect([...objects.keys()]).toEqual(["sites/dice/index.html"]);
+  });
 });
