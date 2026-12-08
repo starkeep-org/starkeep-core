@@ -31,3 +31,10 @@
 - Choice: No second review: review 1's commits f5ba1264..f3b175ed add tests, a rename and a scenario-metadata revert, with no logic change. Tier 3 runs on a local combination of #272 and #275, because #272 merges first and the rebased #275 then equals that combination. The coordinator decided.
 - Cost to reverse: one review; one run after #272 merges.
 - Tags: review, e2e
+
+### STA-316 · step 8 · 2026-12-08 — no tier-3 rerun after the rebase onto #274
+
+Decided by the coordinator. The core tier-3 run on the local combination 4bdd4aa4 (103/0/0) covers head bcd5073e without a rerun. bcd5073e differs from 4bdd4aa4 only by #274's own changes (admin-installer bundle and served-file deletion retries, its docs and scenario lines), byte for byte as #274 merged them. #274 passed a cold extended tier 3 (97/0/0 with teardown) with main's journey, and this branch changes only the e2e harness, whose gate returns "serves" for Probe's workspace app-client, so core's own journey runs exactly as on main. The two changes share no file.
+
+- Alternatives: core tier 3 standard on `sktest95` at bcd5073e (about 40 minutes of the stack, which #254's step 7 holds now).
+- Cost to reverse: one standard run on `sktest95`.
