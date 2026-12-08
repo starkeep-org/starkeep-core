@@ -1092,8 +1092,13 @@ async function tearDownCompute(
     return uninstallComputeStack(computeCtx);
   });
 
+  // A new install-infra session after each refusal, while IAM propagates the
+  // temp policy the caller attached (STA-312). One attempt per hop: both roles
+  // exist since bootstrap, and the deletion's retry bounds the wait.
   await step("delete_s3_artifacts", () =>
-    deleteAppArtifactsObjects(appId, config.artifactsBucket, config.region, infraCreds),
+    deleteAppArtifactsObjects(appId, config.artifactsBucket, config.region, () =>
+      roleChain([config.managerRoleArn, config.installInfraRoleArn], { assumeAttempts: 1 }),
+    ),
   );
 
   await step("delete_static_assets", () =>

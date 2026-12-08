@@ -178,7 +178,12 @@ import {
 } from "../src/iam";
 import { deleteAppCredsParameter, deleteAppVault, ensureAppCredsParameter } from "../src/app-creds";
 import { runAppInstallDdl, runAppUninstallDdl } from "../src/dsql-ddl";
-import { deleteAppFilesObjects, putAppKeepFile, uploadAppBundle } from "../src/s3";
+import {
+  deleteAppArtifactsObjects,
+  deleteAppFilesObjects,
+  putAppKeepFile,
+  uploadAppBundle,
+} from "../src/s3";
 import { roleChain } from "../src/session";
 import { installComputeStack, uninstallComputeStack } from "../src/compute-stack";
 import { setMobileAppCallback } from "../src/app-sign-in-clients";
@@ -1235,6 +1240,46 @@ describe("uninstall", () => {
       "us-east-1",
       expect.objectContaining({ accessKeyId: expect.any(String) }),
     );
+  });
+
+  // SITES-012, STA-312: the bundle deletion runs on a temp policy attached a
+  // moment before, so each retry assumes install-infra again, one attempt per
+  // hop inside the deletion's own retry budget.
+  it("hands the bundle deletion an opener that assumes install-infra once per hop on each call", async () => {
+    vi.mocked(deleteAppArtifactsObjects).mockImplementationOnce(
+      async (_appId, _bucket, _region, open) => {
+        await open();
+        await open();
+      },
+    );
+    vi.mocked(roleChain).mockClear();
+    await uninstallApp({
+      appId: "photos",
+      manifest: {
+        ...photosManifest,
+        infraRequirements: {
+          ...photosManifest.infraRequirements,
+          compute: { enabled: false, handlers: [] },
+          publicSite: { bundleDir: "site" },
+        },
+      },
+      config,
+      registryCredentials,
+    });
+    expect(doneSteps("uninstall")).toContain("delete_s3_artifacts");
+    expect(deleteAppArtifactsObjects).toHaveBeenCalledWith(
+      "photos",
+      config.artifactsBucket,
+      "us-east-1",
+      expect.any(Function),
+    );
+    const opened = vi
+      .mocked(roleChain)
+      .mock.calls.filter(([, options]) => options?.assumeAttempts === 1);
+    expect(opened).toEqual([
+      [["arn:manager", "arn:install-infra"], { assumeAttempts: 1 }],
+      [["arn:manager", "arn:install-infra"], { assumeAttempts: 1 }],
+    ]);
   });
 
   // SITES-012: the stored manifest may have dropped what an earlier install

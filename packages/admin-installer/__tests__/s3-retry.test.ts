@@ -33,7 +33,7 @@ vi.mock("@aws-sdk/client-s3", () => ({
   },
 }));
 
-import { deleteAppFilesObjects, putAppKeepFile } from "../src/s3";
+import { deleteAppArtifactsObjects, deleteAppFilesObjects, putAppKeepFile } from "../src/s3";
 
 function session(accessKeyId: string) {
   return {
@@ -214,5 +214,52 @@ describe("a session S3 keeps refusing after the app's role was recreated (STA-30
       deleteAppFilesObjects("notes", "starkeep-files-x", "us-east-1", open),
     ).rejects.toThrow(/does not exist in our records/);
     expect(opened).toHaveLength(30);
+  });
+});
+
+describe("deleteAppArtifactsObjects while IAM propagates the temp uninstall policy (STA-312)", () => {
+  function accessDenied(): Error {
+    return Object.assign(new Error("Access Denied"), { name: "AccessDenied" });
+  }
+
+  it("deletes the bundle when S3 refuses the first calls", async () => {
+    send
+      .mockRejectedValueOnce(accessDenied())
+      .mockRejectedValueOnce(accessDenied())
+      .mockResolvedValueOnce({
+        Contents: [{ Key: "apps/probe-site/latest/dist.zip" }],
+        IsTruncated: false,
+      })
+      .mockResolvedValueOnce({});
+    const { open } = sessions();
+
+    await expect(
+      deleteAppArtifactsObjects("probe-site", "starkeep-artifacts-x", "us-east-1", open),
+    ).resolves.toBeUndefined();
+
+    expect(send.mock.calls.at(-1)?.[0]).toMatchObject({
+      input: {
+        Bucket: "starkeep-artifacts-x",
+        Delete: { Objects: [{ Key: "apps/probe-site/latest/dist.zip" }] },
+      },
+    });
+  });
+
+  it("takes a new install-infra session after each refusal", async () => {
+    send.mockImplementation(async (_command: unknown, accessKeyId: string) => {
+      if (accessKeyId === "AK1") throw accessDenied();
+      return { Contents: [], IsTruncated: false };
+    });
+    const { opened, open } = sessions();
+
+    await expect(
+      deleteAppArtifactsObjects("probe-site", "starkeep-artifacts-x", "us-east-1", open),
+    ).resolves.toBeUndefined();
+
+    expect(opened).toEqual(["AK1", "AK2"]);
+    const listed = send.mock.calls.filter(([, key]) => key === "AK2");
+    expect(listed[0][0]).toMatchObject({
+      input: { Bucket: "starkeep-artifacts-x", Prefix: "apps/probe-site/" },
+    });
   });
 });
