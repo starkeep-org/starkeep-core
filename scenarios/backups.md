@@ -191,10 +191,11 @@ Scenario: [BACKUP-009] A cloud operator changes how often the cloud backs up and
 ```gherkin
 @cloud
 Scenario: [BACKUP-010] A cloud operator who turns backups off or keeps them for less time finds the backups already taken kept until their own expiry
-  # Intent: unclear F65
+  # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup set, off and on > says backups already taken keep their expiry, and deletes none (BACKUP-010)"
   # Test: packages/admin-installer/__tests__/backups.test.ts › "changing the schedule > turns scheduled backups off by marking the plan off, then deleting the selection only, and deletes no backup (BACKUP-010, BACKUP-012)"
   # Result: passing since 2026-12-08 (unit, a9a229a6)
+  # Note: The owner's answer to F65 (2026-12-08): a settings change never deletes a backup already taken; each one keeps its own expiry.
   Given the deployment holds 30 daily backups, each kept for 30 days
   When the cloud operator runs "starkeep cloud backup set --keep 7"
   Then the output says "Backups already taken keep their expiry."

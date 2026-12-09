@@ -39,7 +39,7 @@ Spec agent `spec-309`, steps 1 and 2, 2026-12-08. Branch `feat/sta-309-database-
 - R3. A redeploy, a platform update and a reinstall after an uninstall keep the cloud operator's saved settings, including "off" (CLOUD-SETUP-242).
 - R4. The cloud operator picks the frequency from hourly, twice daily, daily, weekly and monthly, and the time kept from 1 to 3,650 days. A time kept shorter than the interval is refused, because the deployment would spend time with no backup (BACKUP-009, BACKUP-011).
 - R5. The cloud operator turns scheduled backups off and on again. "Off" stops scheduled backups only. The saved frequency and time kept stay for the next "on", and backups on demand still work (BACKUP-012, BACKUP-013, BACKUP-014).
-- R6. A change of settings or "off" never deletes a backup already taken. Each backup keeps the expiry it got when it was taken (BACKUP-010, F65).
+- R6. A change of settings or "off" never deletes a backup already taken. Each backup keeps the expiry it got when it was taken (BACKUP-010; F65, option 1, owner 2026-12-08).
 - R7. Every backup on demand, the pre-upgrade backup included, keeps the saved time kept, whether scheduled backups are on or off.
 
 ### Backup on demand
@@ -49,7 +49,7 @@ Spec agent `spec-309`, steps 1 and 2, 2026-12-08. Branch `feat/sta-309-database-
 - R10. A backup keeps running in AWS when the terminal closes, and `starkeep cloud backup` shows it as running (BACKUP-008).
 - R11. The installer exposes the backup on demand as one operation that the CLI, admin-web and STA-295's update call. The operation takes the admin session and a kind (`on demand`, or `before upgrade <upgrade ID>`), waits for the backup to finish, and returns the backup's ID, its finish time and its expiry. On failure the operation raises an error that carries AWS's reason and leaves no partial state for the caller to clean up. The kind appears in the backup list, so the cloud operator finds the pre-upgrade backup by its upgrade (BACKUP-018).
 - R12. STA-295's update takes the pre-upgrade backup after the cloud enters its upgrading state and before the first step that changes stored data, so the backup holds the exact state before the upgrade. A failed backup stops the update before any such step, returns the cloud to service with its data unchanged, and exits 1 (CLOUD-SETUP-250, CLOUD-SETUP-251).
-- R13. The pre-upgrade backup when scheduled backups are off follows F63 (CLOUD-SETUP-252).
+- R13. When scheduled backups are off, the update asks "Backups are off. Back up first? [Y/n]" before an upgrade that changes stored data, with Yes as the default, and `--yes` takes the backup (CLOUD-SETUP-252; F63, option 2, owner 2026-12-08). STA-295's PR C builds the step.
 
 ### Seeing backups
 
@@ -77,7 +77,7 @@ Spec agent `spec-309`, steps 1 and 2, 2026-12-08. Branch `feat/sta-309-database-
 ### Teardown and uninstall
 
 - R25. The cloud data server's uninstall and `scripts/teardown-cloud-data-server.sh` keep every backup, stop the schedule with the database, and say how many backups they kept and when the last one expires. No failure alert follows the database's removal (CLOUD-SETUP-243, CLOUD-SETUP-244).
-- R26. `scripts/teardown-bootstrap.sh` removes the schedule, the backup role and every other backup resource the install created, and follows F64 for the backups themselves. On the recommendation, the teardown keeps the backups unless the cloud operator passes `--delete-backups`, says how many it kept and when the last one expires, and names the command that deletes them sooner. Kept backups expire on their own, so their storage charge ends at the last expiry (CLOUD-SETUP-245 to CLOUD-SETUP-247).
+- R26. `scripts/teardown-bootstrap.sh` removes the schedule, the backup role and every other backup resource the install created, and follows F64 for the backups themselves. By the owner's answer (option 1, 2026-12-08), the teardown keeps the backups unless the cloud operator passes `--delete-backups`, says how many it kept and when the last one expires, and names the command that deletes them sooner. Kept backups expire on their own, so their storage charge ends at the last expiry (CLOUD-SETUP-245 to CLOUD-SETUP-247).
 - R27. `--dry-run` of each teardown lists the backups it would keep or delete, and deletes nothing (CLOUD-SETUP-245, CLOUD-SETUP-246).
 - R28. The tier-3 test suites' teardown deletes the test deployment's backups, so test runs leave no storage charge behind (CLOUD-SETUP-248).
 - R29. `scripts/teardown-bootstrap.sh` changes in lockstep with every backup resource the bootstrap stack gains, by the design rule of `skill-profiles/development-process.md`.

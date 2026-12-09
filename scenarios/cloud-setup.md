@@ -1559,16 +1559,22 @@ Scenario: [CLOUD-SETUP-251] A cloud operator whose pre-upgrade backup fails find
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-SETUP-252] A cloud operator whose scheduled backups are off still gets a backup before an upgrade that changes stored data
-  # Intent: unclear F63
+Scenario: [CLOUD-SETUP-252] A cloud operator whose scheduled backups are off is asked whether to back up before an upgrade that changes stored data
+  # Intent: confirmed
   # Result: no test yet
   # Note: STA-295's PR C builds the update's upgrade; its tests decide this scenario.
+  # Note: The owner's answer to F63 (2026-12-08): the update asks, with Yes as the default, because turning backups off and then declining are two deliberate choices that the update should not override.
   Given the cloud operator turned scheduled backups off
   And the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
-  When the cloud operator runs "starkeep update --platform" and answers yes
-  Then the output says "Backups are off. Backing up before the upgrade."
-  And "starkeep cloud backup list" shows the backup with the kind "before upgrade <upgrade>"
+  When the cloud operator runs "starkeep update --platform"
+  Then the update asks "Backups are off. Back up first? [Y/n]"
+  When the cloud operator presses Enter
+  Then "starkeep cloud backup list" shows the backup with the kind "before upgrade <upgrade>"
   And scheduled backups stay off
+  When the cloud operator instead runs "starkeep update --platform --yes"
+  Then the update takes the backup without asking
+  When the cloud operator instead answers "n"
+  Then the upgrade runs without a backup
 ```
 
 ## Updating the bootstrap stack
@@ -3282,11 +3288,12 @@ Scenario: [CLOUD-SETUP-135] A cloud operator who tears down a deployment with a 
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-245] A cloud operator who tears down everything keeps the database's backups until they expire, and is told how to delete them sooner
-  # Intent: unclear F64
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > removes the schedule, the backup role and its policy, and keeps the backups until they expire (CLOUD-SETUP-245)"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > lists the backups as kept on a dry run, and deletes nothing (CLOUD-SETUP-245)"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > keeps a backup that finishes during the run without the flag, and says so, instead of failing (CLOUD-SETUP-245)"
   # Result: passing since 2026-12-08 (unit, a9a229a6)
+  # Note: The owner chose option 1 of F64 (2026-12-08): the teardown keeps the backups unless the cloud operator passes "--delete-backups".
   Given the deployment holds 30 backups, and the newest expires on 2027-01-07
   When the cloud operator runs "scripts/teardown-bootstrap.sh" without "--delete-backups" and confirms
   Then the teardown removes the backup schedule and the backup role with the rest of the bootstrap layer
@@ -3300,10 +3307,11 @@ Scenario: [CLOUD-SETUP-245] A cloud operator who tears down everything keeps the
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-246] A cloud operator who tears down everything with --delete-backups finds no backup left
-  # Intent: unclear F64
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > deletes every backup and the vault with --delete-backups, and no other deployment's (CLOUD-SETUP-246)"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > lists the backups as deleted on a dry run with --delete-backups, and deletes nothing (CLOUD-SETUP-246)"
   # Result: passing since 2026-12-08 (unit, c5944de0)
+  # Note: The owner chose option 1 of F64 (2026-12-08): the teardown keeps the backups unless the cloud operator passes "--delete-backups".
   Given the deployment holds 30 backups
   When the cloud operator runs "scripts/teardown-bootstrap.sh --delete-backups" and confirms
   Then the cloud operator finds no backup of the deployment's database and no backup vault in the account
@@ -3313,9 +3321,10 @@ Scenario: [CLOUD-SETUP-246] A cloud operator who tears down everything with --de
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-247] A cloud operator deletes kept backups by running the teardown again after the deployment is gone
-  # Intent: unclear F64
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > deletes kept backups on a rerun after the deployment is gone (CLOUD-SETUP-247)"
   # Result: passing since 2026-12-08 (unit, c5944de0)
+  # Note: The owner chose option 1 of F64 (2026-12-08): the teardown keeps the backups unless the cloud operator passes "--delete-backups".
   Given an earlier teardown removed the deployment and kept its backups
   When the cloud operator runs "scripts/teardown-bootstrap.sh --delete-backups" with the same prefix and region
   Then the cloud operator finds the kept backups and their vault deleted
