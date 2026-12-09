@@ -256,9 +256,11 @@ alone, and the journey's teardown hook allows 90. A call past its limit fails
 with the last lines of its output. The harness sends the call's process group
 SIGTERM, then SIGKILL after 10 seconds. Pulumi starts its plugins in process
 groups of their own and stops them itself on SIGTERM; before a SIGKILL, the
-harness finds them by ancestry and kills them too. A Pulumi update killed midway leaves its stack locked until `pulumi cancel` clears the lock. The
-journey's `afterAll` stops every group that still runs, so nothing a timed-out
-step started outlives the run.
+harness finds them by ancestry and kills them too. An installer call stopped
+midway leaves its Pulumi stack locked, so the next install fails with "the stack
+is currently locked". The call's failure message names the command that deletes
+the lock; a teardown deletes it too. The journey's `afterAll` stops every group
+that still runs, so nothing a timed-out step started outlives the run.
 
 ## Cost / time / lifecycle
 

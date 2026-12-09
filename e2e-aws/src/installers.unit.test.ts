@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { TEARDOWN_HOOK_TIMEOUT_MS, TEARDOWN_TIMEOUT_MS, guardArgs } from "./installers.js";
+import {
+  TEARDOWN_HOOK_TIMEOUT_MS,
+  TEARDOWN_TIMEOUT_MS,
+  guardArgs,
+  pulumiLockNote,
+} from "./installers.js";
 
 describe("guardArgs", () => {
   it("lets the guarded installers deploy past the backward-deploy guard on the test stack", () => {
@@ -21,5 +26,17 @@ describe("the teardown limits", () => {
 
   it("give the journey's teardown hook room for the teardown, the stop grace and the server's stop", () => {
     expect(TEARDOWN_HOOK_TIMEOUT_MS - TEARDOWN_TIMEOUT_MS).toBeGreaterThanOrEqual(10 * 60_000);
+  });
+});
+
+describe("pulumiLockNote", () => {
+  it("names the command that clears a stopped update's lock in the prefix's state bucket", () => {
+    expect(pulumiLockNote("sktest95-pulumi-state-1-us-east-2", "us-east-2")).toContain(
+      "aws s3 rm --recursive s3://sktest95-pulumi-state-1-us-east-2/.pulumi/locks/ --region us-east-2",
+    );
+  });
+
+  it("names the lock folder when the run state holds no bucket", () => {
+    expect(pulumiLockNote(undefined, "us-east-2")).toContain(".pulumi/locks/");
   });
 });
