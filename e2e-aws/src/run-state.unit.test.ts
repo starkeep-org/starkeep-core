@@ -1,12 +1,16 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { legacyRunStateNotice, runPaths, runStateRoot } from "./run-state.js";
 
 describe("runStateRoot", () => {
   it("takes STARKEEP_E2E_STATE_DIR when set", () => {
     expect(runStateRoot({ STARKEEP_E2E_STATE_DIR: "/somewhere/e2e" })).toBe("/somewhere/e2e");
+  });
+
+  it("resolves a relative STARKEEP_E2E_STATE_DIR, so a CLI with another working directory finds the same folder", () => {
+    expect(runStateRoot({ STARKEEP_E2E_STATE_DIR: "state/e2e" })).toBe(resolve("state/e2e"));
   });
 
   it("defaults to ~/.local/state/starkeep-e2e, outside every checkout", () => {

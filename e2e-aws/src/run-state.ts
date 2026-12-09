@@ -38,10 +38,13 @@ export interface RunPaths {
 
 /**
  * The folder that holds every prefix's run state: `STARKEEP_E2E_STATE_DIR`, or
- * `~/.local/state/starkeep-e2e`.
+ * `~/.local/state/starkeep-e2e`. A relative variable resolves against this
+ * process's working directory, because the installer CLIs get the folder as
+ * `STARKEEP_DIR` and run in another one.
  */
 export function runStateRoot(env: NodeJS.ProcessEnv = process.env): string {
-  return env.STARKEEP_E2E_STATE_DIR || join(homedir(), ".local", "state", "starkeep-e2e");
+  const root = env.STARKEEP_E2E_STATE_DIR;
+  return root ? resolve(root) : join(homedir(), ".local", "state", "starkeep-e2e");
 }
 
 /**
