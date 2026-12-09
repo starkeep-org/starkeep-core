@@ -30,6 +30,7 @@
 - Alternatives: the earlier date for the same state and the later date for different states, failing first on a tie; the newest state always; the side being replayed always.
 - Choice: the first rule, because a mark's date and commit name the run that first showed the state (scenarios README, section "Result marks"), and a newer observation of a different state replaces an older one. Failing wins a same-day tie, because a stale red mark prompts a rerun, while a stale green mark hides a failure. A dated mark beats `not run yet` and `no test yet`.
 - Cost to reverse: low, one comparison function.
+- Superseded: by the step-6 decision on states that differ; failing now wins whatever the dates.
 - Tags: tooling, scenarios, git
 
 ### STA-323 · step 3 · 2026-12-08
@@ -47,3 +48,35 @@
 - Choice: leave the item on STA-290. Under rebase-only merges every branch mark names a commit that leaves the branch at each rebase, so the rewrite needs a rule for what the new mark states, which none of STA-323's changes decide. The worker limit and the package filter fall out of the logged-command change, so this change takes those two.
 - Cost to reverse: low.
 - Tags: tooling, scope
+
+### STA-323 · step 6 · 2026-12-08
+
+- Question: Which state wins when the two sides of a rebase hold different states for one test or one scenario's mark (review 1, problem 7)?
+- Alternatives: failing wins whatever the dates, and the same state keeps the earlier date; the later date wins, with failing on a same-day tie (the step-3 rule).
+- Choice: failing wins whatever the dates, because the merged `# Result:` line must agree with `test-states.json`, and a later passing run on one side says nothing about a failure the other side saw. Under the step-3 rule a scenario could read passing while a cited test failed in the merged states. This replaces the step-3 decision "Which mark wins when both sides of a rebase changed the same test's state or the same `# Result:` line?". The coordinator decided.
+- Cost to reverse: low, one comparison in `pickObservation` in `scripts/scenario-marks.mjs` and one sentence in section "Rebases" of `skill-profiles/merge-and-release.md`.
+- Tags: tooling, scenarios, git
+
+### STA-323 · step 6 · 2026-12-08
+
+- Question: How do the `browser` tier's marks relate to the `unit` tier's marks for the same tests (review 1, problem 8)?
+- Alternatives: share one state per test and document it, with a ticket for browser-only failures; store browser states under tier-qualified keys, which changes the stored format of `test-states.json`; let the browser tier mark only tests the unit tier does not run.
+- Choice: share one state per test, documented in section "Tooling" of `scenarios/README.md` and section "Tiers" of `skill-profiles/test-changes.md`, with STA-330 for keeping browser-only failures. No scenario cites a browser-only test today, so no mark is wrong yet. The coordinator decided.
+- Cost to reverse: medium, STA-330 changes how states combine across tiers.
+- Tags: tooling, scenarios, browser
+
+### STA-323 · step 6 · 2026-12-08
+
+- Question: How do runner arguments after `--` reach a `test:browser` script that mixes Vitest and Playwright parts (review 1, problem 9)?
+- Alternatives: pass `-t "<pattern>"` to Vitest parts and translate it to `--grep` for Playwright parts, and refuse an option that a part's runner does not take; refuse every runner argument for mixed parts; document that runner arguments suit single-runner packages only.
+- Choice: translate `-t` and refuse what a part's runner does not take, with a message that names the part, because a name filter is the common partial rerun and both runners can honour it. Test files reach every part. Each part's logged command shows the arguments that part received. The coordinator decided.
+- Cost to reverse: low, two helpers in `scripts/scenario-marks.mjs`.
+- Tags: tooling, browser
+
+### STA-323 · step 6 · 2026-12-08
+
+- Question: Which labels do the driver's conflict markers carry (review 1, nit)?
+- Alternatives: git's own labels through `%S`, `%X` and `%Y`, with `ours`, `base` and `theirs` when git leaves them unexpanded; the plain labels always.
+- Choice: git's labels with the fallback, because in a rebase `ours` is the upstream, and git's own `HEAD` and replayed-commit labels keep a person from mistaking the sides. The installed git 2.50 expands them, as a probe on 2026-12-08 showed (`X=['HEAD'] Y=['<sha> (<subject>)']`). The coordinator decided.
+- Cost to reverse: low, the driver string and one helper.
+- Tags: tooling, git
