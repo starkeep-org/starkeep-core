@@ -2129,6 +2129,12 @@
     "commit": "88dacd6c",
     "date": "2026-12-07"
   },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > backs up the cloud database on demand, and lists the backup with its kind and expiry (BACKUP-005, BACKUP-018)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "c6ee3aab",
+    "date": "2026-12-09"
+  },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > bootstrap stack: create if missing, verify outputs": {
     "status": "passing",
     "tier": "aws",
@@ -2189,6 +2195,18 @@
     "commit": "da07bc61",
     "date": "2026-12-09"
   },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > the install set up daily backups, each kept 30 days (CLOUD-SETUP-240)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "c6ee3aab",
+    "date": "2026-12-09"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > the sign-in cannot restore, delete or copy a backup (CLOUD-SETUP-253)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "c6ee3aab",
+    "date": "2026-12-09"
+  },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > turning the sandbox back on reaches a visitor who holds the unsandboxed page": {
     "status": "passing",
     "tier": "aws",
@@ -2200,6 +2218,12 @@
     "tier": "aws",
     "commit": "88dacd6c",
     "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > turns scheduled backups off and on, and may not untag the plan's prefix (BACKUP-012, BACKUP-013)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "c6ee3aab",
+    "date": "2026-12-09"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > turns the cost report on, off and on again, and keeps the bucket's files at each turn (CLOUD-SETUP-202, CLOUD-SETUP-204, CLOUD-SETUP-206)": {
     "status": "passing",
