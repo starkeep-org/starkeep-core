@@ -71,13 +71,21 @@ import {
 /**
  * Run `work` while this process holds the prefix. `checkout` names the run in
  * the lock, so a refused run can say which checkout holds the prefix.
+ * `refused`, when given, ends the error of a run that could not take the lock.
  */
 async function holdingPrefix<T>(
   paths: RunPaths,
   checkout: string,
   work: () => Promise<T>,
+  refused?: string,
 ): Promise<T> {
-  const takeover = acquireRunLock(paths, checkout);
+  let takeover: string | undefined;
+  try {
+    takeover = acquireRunLock(paths, checkout);
+  } catch (err) {
+    if (refused === undefined || !(err instanceof Error)) throw err;
+    throw new Error(`${err.message} ${refused}`, { cause: err });
+  }
   if (takeover) console.log(takeover);
   try {
     return await work();
@@ -262,18 +270,27 @@ export async function finishAppCloudRun(options: {
     return;
   }
 
-  await holdingPrefix(paths, out, async () => {
-    await deleteRunUser(run.userPoolId, run.user.email);
-    rmSync(run.storageState, { force: true });
-    if (TEARDOWN === "none") {
-      console.log("[app-cloud-run] STARKEEP_AWS_TEARDOWN=none; leaving the stack up");
-      return;
-    }
-    await runTeardownScript(
-      TEARDOWN === "apps" ? "teardown-cloud-data-server.sh" : "teardown-bootstrap.sh",
-      paths,
-    );
-  });
+  // A refused finish deletes nothing, and the run file stays for a later finish.
+  const refused =
+    `Finish deleted nothing: ${run.user.email} and the stack stay up. Once that run ends, ` +
+    `run app-cloud-run.ts finish --out ${out} --passed again.`;
+  await holdingPrefix(
+    paths,
+    out,
+    async () => {
+      await deleteRunUser(run.userPoolId, run.user.email);
+      rmSync(run.storageState, { force: true });
+      if (TEARDOWN === "none") {
+        console.log("[app-cloud-run] STARKEEP_AWS_TEARDOWN=none; leaving the stack up");
+        return;
+      }
+      await runTeardownScript(
+        TEARDOWN === "apps" ? "teardown-cloud-data-server.sh" : "teardown-bootstrap.sh",
+        paths,
+      );
+    },
+    refused,
+  );
 }
 
 function manifestId(appDir: string): string {

@@ -124,6 +124,15 @@ describe("the app cloud run's hold on the prefix", () => {
     expect(aws.runTeardownScript).not.toHaveBeenCalled();
   });
 
+  it("finish's refusal names the run's user it left, and how to finish later", async () => {
+    const out = passedRunFile();
+    holdByAnotherRun();
+
+    const refusal = finishAppCloudRun({ out, passed: true });
+    await expect(refusal).rejects.toThrow(/tier3@starkeep\.test and the stack stay up/);
+    await expect(refusal).rejects.toThrow(`app-cloud-run.ts finish --out ${out} --passed`);
+  });
+
   it("finish after a pass gives the prefix back when its work fails", async () => {
     const out = passedRunFile();
 
