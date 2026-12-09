@@ -3,8 +3,10 @@
  * vitest.shared.ts). A unit test never reaches the network or an AWS account:
  *
  * - Every `AWS_*` variable goes, `AWS_PROFILE` included, before a test file
- *   loads. A test that needs one sets it itself. Processes a test starts
- *   inherit the cleared environment.
+ *   loads, and `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` name an
+ *   empty file, so the SDK never reads the operator's `~/.aws` profiles. A
+ *   test that needs a variable sets it itself. Processes a test starts inherit
+ *   the cleared environment.
  * - A TCP connection or a UDP datagram to any host other than loopback fails
  *   at once, as a refused connection does, and fails the test that opened it,
  *   even when the code under test swallows the error. `net`, `tls`, `http`,
@@ -17,15 +19,22 @@
  *   aim at one, such as `aurora.invalid`, to model an unreachable service.
  *
  * The guard covers this process only. A child process gets the cleared
- * environment but no socket guard.
+ * environment but no socket guard, and a child started through admin-installer's
+ * `withoutAwsVariables` drops the two file variables and reads `~/.aws` again.
  */
 import dgram from "node:dgram";
 import net from "node:net";
+import { devNull } from "node:os";
 import { afterAll, afterEach } from "vitest";
 
 for (const key of Object.keys(process.env)) {
   if (key.startsWith("AWS_")) delete process.env[key];
 }
+// Without a profile variable, the SDK's default credential chain still reads the
+// default profile from ~/.aws/config and ~/.aws/credentials. Empty files stand
+// in for both; a test that needs a profile names its own file.
+process.env.AWS_CONFIG_FILE = devNull;
+process.env.AWS_SHARED_CREDENTIALS_FILE = devNull;
 
 interface Guard {
   refused: string[];

@@ -39,3 +39,11 @@
 - Choice: A, because no `.invalid` name ever reaches a host (RFC 2606), so the guard's promise holds, and the refusal now happens before any DNS query leaves the machine. B rewrites six suites for no gain in what they assert. C connects to a real Postgres when a developer runs one on port 5432.
 - Cost to reverse: low, one condition in `vitest.unit-setup.ts` and one constant per test file.
 - Tags: tooling
+
+### STA-290 · step 5 · Tue Dec 8 22:37:23 EST 2026
+
+- Question: Decision 3 kept the operator's `~/.aws` files readable in a unit run. Does that hold, now that a test shows the SDK reading them?
+- Alternatives: (A) Keep decision 3. (B) Point `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` at an empty file (`os.devNull`) after clearing the `AWS_*` variables.
+- Choice: B, which reverses decision 3 on the reviewer's brief. With every `AWS_*` variable cleared, an SDK client in a unit test still resolved the default profile's keys from `~/.aws/credentials` (test "keeps the SDK's default credential chain away from the operator's ~/.aws files" in `packages/cli/__tests__/unit-setup.test.ts`). The socket guard stops the request, but the chain also runs a profile's `credential_process` and SSO refresh, and a run that holds the operator's keys differs from CI, which has no `~/.aws`. Decision 3's point about the installer's children still stands: `withoutAwsVariables` drops both file variables, so those children read `~/.aws` again.
+- Cost to reverse: low, two lines in `vitest.unit-setup.ts` and one test.
+- Tags: tooling, aws
