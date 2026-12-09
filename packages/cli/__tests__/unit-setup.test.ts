@@ -100,6 +100,106 @@ it("aims at a reserved unreachable name", async () => {
     expect(results.get("aims at a reserved unreachable name")?.status).toBe("passed");
   }, 60_000);
 
+  it("refuses every other form of a TCP connection to another host", () => {
+    // Each fixture aims at its own TEST-NET-3 address (RFC 5737), which routes nowhere, and
+    // swallows the error. Node reads a string port such as "0x1bb" as a number, and a path
+    // that is empty or null as no path at all.
+    const results = runFixture(
+      `
+import tls from "node:tls";
+import https from "node:https";
+
+const swallow = (socket: net.Socket) =>
+  new Promise<void>((done) => {
+    socket.on("error", () => done());
+    socket.on("connect", () => { socket.destroy(); done(); });
+  });
+
+it("a string port", async () => {
+  await swallow(new net.Socket().connect("0x1bb" as unknown as number, "203.0.113.1"));
+}, 3_000);
+
+it("an empty path", async () => {
+  await swallow(net.connect({ path: "", host: "203.0.113.2", port: 443 } as net.NetConnectOpts));
+}, 3_000);
+
+it("a null path", async () => {
+  await swallow(net.connect({ path: null, host: "203.0.113.3", port: 443 } as unknown as net.NetConnectOpts));
+}, 3_000);
+
+it("tls", async () => {
+  await swallow(tls.connect(443, "203.0.113.4"));
+}, 3_000);
+
+it("https", async () => {
+  await new Promise<void>((done) => {
+    https.get("https://203.0.113.5/", () => done()).on("error", () => done());
+  });
+}, 3_000);
+`,
+    );
+    for (const [title, where] of [
+      ["a string port", "203.0.113.1"],
+      ["an empty path", "203.0.113.2:443"],
+      ["a null path", "203.0.113.3:443"],
+      ["tls", "203.0.113.4:443"],
+      ["https", "203.0.113.5:443"],
+    ] as const) {
+      const result = results.get(title)!;
+      expect({ title, status: result.status }).toEqual({ title, status: "failed" });
+      expect(result.failureMessages.join("\n")).toContain(where);
+    }
+  }, 60_000);
+
+  it("refuses UDP to another host, and a name under .localhost, which DNS may answer", () => {
+    const results = runFixture(
+      `
+import dgram from "node:dgram";
+
+it("udp send", async () => {
+  const socket = dgram.createSocket("udp4");
+  socket.on("error", () => {});
+  await new Promise<void>((done) => socket.send("x", 53, "203.0.113.6", () => done()));
+  socket.close();
+}, 3_000);
+
+it("udp connect", async () => {
+  const socket = dgram.createSocket("udp4");
+  socket.on("error", () => {});
+  await new Promise<void>((done) => {
+    socket.connect(53, "203.0.113.7", () => done());
+    socket.once("error", () => done());
+  });
+  socket.close();
+}, 3_000);
+
+it("udp to loopback", async () => {
+  const socket = dgram.createSocket("udp4");
+  await new Promise<void>((done, fail) => socket.send("x", 9, "127.0.0.1", (e) => (e ? fail(e) : done())));
+  socket.close();
+}, 3_000);
+
+it("a .localhost name", async () => {
+  await new Promise<void>((done) => {
+    const socket = net.connect(443, "starkeep-unit-guard.localhost");
+    socket.on("error", () => done());
+    socket.on("connect", () => { socket.destroy(); done(); });
+  });
+}, 3_000);
+`,
+    );
+    for (const [title, where] of [
+      ["udp send", "203.0.113.6:53"],
+      ["udp connect", "203.0.113.7:53"],
+      ["a .localhost name", "starkeep-unit-guard.localhost:443"],
+    ] as const) {
+      const result = results.get(title)!;
+      expect({ title, status: result.status }).toEqual({ title, status: "failed" });
+      expect(result.failureMessages.join("\n")).toContain(where);
+    }
+    expect(results.get("udp to loopback")?.status).toBe("passed");
+  }, 60_000);
+
   it("lets a test connect to loopback", () => {
     const results = runFixture(
       `
