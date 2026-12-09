@@ -41,3 +41,11 @@ The starkeep-apps PR starkeep-org/starkeep-apps#87 holds the plan and the other 
 - Choice: `finish --passed` by hand, because the suite passed (35 passed, 6 skipped) and its user and lock would otherwise stay. `pnpm scenario-marks example-app-e2e-cloud` passes `--reporter=list,json`, which replaces the config's finish reporter, so the suite never ran `finish` and left `run.lock` naming the exited Playwright runner. The hand finish took the lock over from the dead holder, deleted the run's user, kept the stack up as `STARKEEP_AWS_TEARDOWN=none` says, and released the lock. STA-334 tracks the marks tool's reporter option. The shipper decided.
 - Cost to reverse: none; the next run creates a new user.
 - Tags: e2e, environment
+
+### STA-334 · step 7 · 2026-12-09
+
+- Question: How does the marks tool get Playwright's JSON report without replacing the config's reporters, which hold the example app's cloud finish step?
+- Alternatives: pass no `--reporter` and have each Playwright config add the `json` reporter while `PLAYWRIGHT_JSON_OUTPUT_FILE` is set; list each tier's config reporters again in the tool's `--reporter` value; move the finish step into a global teardown, which never learns whether the tests passed.
+- Choice: the config convention, because the config stays the one list of reporters and a new reporter in a config needs no change in the tool. The three Playwright configs (`e2e/`, the example app's local and cloud configs) carry the line, and the browser tier's Playwright parts follow the same rule. A config without the line writes no report, and the tool fails the run with a pointer to the convention. The implementer (fix-326c) decided.
+- Cost to reverse: low, one constant in `scripts/scenario-marks.mjs` and one line in each of three configs.
+- Tags: e2e, tooling
