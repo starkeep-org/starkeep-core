@@ -326,3 +326,11 @@
 - Choice: Both tags, because a probe role on sktest showed that the create passes, a tag of an untagged plan fails, and a tag of another deployment's plan fails (`~/projects/starkeep/coord/evidence-ship-309/probe-plan-tagging.log`). The step-4 decision "the plan-claim reach (U4)" assumed both checks see an untagged plan; AWS shows otherwise, so the reach behind F68 is gone. The worst-case template grows by 3 bytes, to 30 bytes of headroom.
 - Cost to reverse: medium, an IAM statement in the bootstrap template, which takes a bootstrap update.
 - Tags: iam, security, aws
+
+### STA-309 · step 7 · 2026-12-09 12:53 — F66 stands at option 2 after the spike
+
+- Question: Does the owner's condition on F66 ("only if the email flow is uncomplicated to set up and doesn't require special developer intervention or AWS approvals") hold, given that Slice C first needs STA-340 to make room in the bootstrap template?
+- Alternatives: option 2, with STA-340 first; option 1, with BACKUP-030 to BACKUP-032 marked `@suboptimal`.
+- Choice: Option 2, because the spike (`~/projects/starkeep/2026-12-09-sta-309-f66-email-alerts-spike.md`) found that SNS email needs no AWS approval or console step and the operator confirms one link, and the owner's condition covers the operator's setup, while STA-340 is ordinary development work. Decided by the coordinator; recorded by the shipper.
+- Cost to reverse: Slice C drops, and BACKUP-030 to BACKUP-032 become `@suboptimal` option 1 scenarios.
+- Tags: alerts, process
