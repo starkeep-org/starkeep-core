@@ -95,3 +95,11 @@
 - Choice: the atomic lock, because a test that started eight runs at once saw three to eight winners with the check-then-write lock, and each extra winner deletes the first run's live `data.db`. The change keeps the lock file's format and the recorded step-6 choice of a lock file; it removes the race that choice accepted. Reviewer B decided.
 - Cost to reverse: low, one function in `e2e-aws/src/run-state.ts`.
 - Tags: e2e, environment
+
+### STA-324 · step 6 · 2026-12-08
+
+- Question: How should a run remove a dead run's lock so that a second run cannot remove the same lock and create its own between the first run's check and its removal (review 3, problem 1)?
+- Alternatives: a second lock, `run.lock.takeover`, created by the same hard link, which a run holds while it checks and removes a stale lock; renaming the stale lock aside and checking the renamed copy, which still loses a third run's lock when the rename moved a live one; keeping the check-then-remove and stating that a takeover race can let two runs win.
+- Choice: the takeover file. No run removes a stale lock without it, and no run creates a lock while the stale one exists, so the lock cannot change between the check and the removal. A takeover file whose run ended stays, and the error names it, as the module already does for a reused pid. A test that lets the second run act between the first run's check and its removal saw both runs win before the change. Reviewer C decided.
+- Cost to reverse: low, one function in `e2e-aws/src/run-state.ts`.
+- Tags: e2e, environment
