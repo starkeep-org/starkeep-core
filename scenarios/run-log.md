@@ -56,3 +56,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-08 | bba3a36b | aws | `pnpm turbo run test:aws --continue` | yes | 97/0/0 |
 | 2026-12-08 | 7e308a59 | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 1020/0/0 |
 | 2026-12-08 | 4bdd4aa4 (local combination of #272 at 2225c9dc and #275 at f032368c) | aws | `pnpm turbo run test:aws --continue` | yes | 103/0/0 |
+| 2026-12-08 | 7e28a2f1 | aws | `pnpm turbo run test:aws --continue` (tier 3 standard on `sktest95`, `STARKEEP_AWS_TEARDOWN=none`, us-west-2) | yes | 143/0/0 |
