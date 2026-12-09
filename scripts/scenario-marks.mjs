@@ -899,6 +899,8 @@ function main() {
       const { date, tier, commit: since } = first.state;
       mark = `failing since ${date} (${tier}, ${since}): ${which}${why}`;
     }
+    // A failing mark rebuilt from another tier's state can repeat the current one.
+    if (mark === current) continue;
     const lines = touched.get(s.file) ?? s.lines;
     touched.set(s.file, lines);
     if (s.result) lines[s.result.line] = `${s.result.indent}# Result: ${mark}`;

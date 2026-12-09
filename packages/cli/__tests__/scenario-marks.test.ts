@@ -1575,6 +1575,31 @@ describe("scenario-marks after a rebase", () => {
     expect(area()).toContain(`# Result: passing since 2026-01-02 (unit, ${base})`);
   });
 
+  it("reports no change for a failing mark that only another tier's run can correct", () => {
+    // Test 2's failure comes from an aws run on a commit the rebase dropped; this unit run
+    // covers only test 1, so the rebuilt mark names the same failure, word for word.
+    const { dropped, head } = history();
+    const failing = `failing since 2026-01-02 (aws, ${dropped}): test 2 fails: boom`;
+    writeScenarios(
+      scenario("001", ['pkg/a.test.ts › "works"', 'pkg/journey.test.ts › "deploys"'], failing),
+    );
+    writeFileSync(
+      join(root, "scenarios", "test-states.json"),
+      JSON.stringify({
+        "pkg/journey.test.ts › deploys": {
+          status: "failing",
+          tier: "aws",
+          commit: dropped,
+          date: "2026-01-02",
+          message: "boom",
+        },
+      }),
+    );
+    const out = marks("unit", [passed()], head);
+    expect(area()).toContain(`# Result: ${failing}`);
+    expect(out).toContain("0 marks changed");
+  });
+
   it("keeps a mark that this run does not cover, whatever its commit", () => {
     const { dropped, head } = history();
     writeScenarios(
