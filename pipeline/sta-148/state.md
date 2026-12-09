@@ -5,12 +5,12 @@
 - Ticket: STA-148
 - Size: normal
 - Order: 2
-- Step: 7 done; tier 3 extended green on `sktest` after the rebase onto 36c5d4cd; draft PR #271 open
+- Step: 7 done; tier 3 extended green on `sktest` after the rebase onto a8425a57; draft PR #271 open
 - Next: step 8 merge gate once CI is green on the head commit.
 - Blocked by: —
 - PR: #271 (draft)
 - IDs: CLOUD-RUN-090…099, CLOUD-SETUP-200…204, CLOUD-SETUP-205…209, CLOUD-SETUP-210 (taken by impl-148d, next free above every branch), F30…39
-- Updated: 2026-12-08
+- Updated: 2026-12-09
 
 ## Request
 
@@ -88,3 +88,12 @@ Look into STA-148. I didn't want to use cost explorer before because it's too ex
 - Rebased onto main `36c5d4cd` (STA-312): only the run log conflicted; main's new commits change only `packages/admin-installer` code. The admin-installer unit run on `4a2d4c87`: 1063 passed, 0 failed.
 - Tier 3 extended rerun on `sktest`, warm, on `ea6aa437`: 100 passed, 0 failed, 0 skipped, with SITES-012, the app uninstalls and the teardown. The teardown removed the whole `sktest` stack.
 - SHARED-148 keeps the mark "failing since 2026-12-08 (aws, 594b35dd)" although its tier-3 test passed in the rerun. The tool leaves a failing mark alone when another cited test (the example app's cloud spec) has never run; a later `example-app-e2e-cloud` run clears it.
+
+## Step 7 notes, third shipper (2026-12-09)
+
+- Rebased onto main `d2b5b0ba` (#275 to #278): `e2e-aws/src/journey.ts` conflicted only in its imports, and both imports stay. The unit run on `a56493d8` passed 5835 tests with 0 failures.
+- #271 adds no bootstrap resource: `AdminAppCostRead` is a statement in the admin-app role's inline policy, and the billing bucket and the report belong to the cloud data server layer, whose dry-run listing names both. The cost report steps run the installer through `runInstallCli`, so #277's process groups and limits cover them.
+- A tier-3 extended run on `c77f8ff0` started before #280 merged. The shipper stopped it mid-install to rebase, discarded the marks the tool wrote from the stopped run, and tore `sktest` down after a dry run.
+- Rebased onto main `a8425a57` (#280) without conflicts. The unit run under #280's loopback guard on `c4391a71` passed 5884 tests with 0 failures, and the tool rewrote the branch's own marks to the rebased commit. Format, lint, typecheck, icons, changeset status and the strict scenario checker pass.
+- Tier 3 extended on `sktest`, cold install, on `30e7e975`: 146 passed, 0 failed, 0 skipped, with the cost report cycle, the app uninstalls and the teardown. The teardown removed the whole `sktest` stack.
+- SHARED-148's stale failing mark became "not run yet" by the tool's rules; the example app's cloud spec, its other cited test, has still never run.
