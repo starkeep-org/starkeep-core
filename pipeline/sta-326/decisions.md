@@ -49,3 +49,19 @@ The starkeep-apps PR starkeep-org/starkeep-apps#87 holds the plan and the other 
 - Choice: the config convention, because the config stays the one list of reporters and a new reporter in a config needs no change in the tool. The three Playwright configs (`e2e/`, the example app's local and cloud configs) carry the line, and the browser tier's Playwright parts follow the same rule. A config without the line writes no report, and the tool fails the run with a pointer to the convention. The implementer (fix-326c) decided.
 - Cost to reverse: low, one constant in `scripts/scenario-marks.mjs` and one line in each of three configs.
 - Tags: e2e, tooling
+
+### STA-326 · step 8 · 2026-12-09
+
+- Question: May a disabled cloud run (`STARKEEP_AWS_TESTS` unset) replace the run file of an enabled suite of the same app in the same folder (review 3, problem 3)?
+- Alternatives: leave it, because two cloud suites of one app in one folder are a misuse and the enabled suite's lock goes to the next run once its runner exits; have the disabled path write nothing when the run file names a live holder, at the cost of one more branch on a path that takes no lock.
+- Choice: leave it. The misuse leaves at most a user and a stack up, which the next `finish` reports, and the extra branch guards a case no documented workflow reaches. The coordinator decided.
+- Cost to reverse: low, one branch in `prepareAppCloudRun` in `e2e-aws/src/app-cloud-run.ts`.
+- Tags: e2e, environment
+
+### STA-326 · step 8 · 2026-12-09
+
+- Question: Should two concurrent first links of the core harness in one worktree survive the rename race in `link-core-harness.mjs` (review 3, problem 4)?
+- Alternatives: leave it, because the window is a few milliseconds, the losing run exits 1 with the error, and a rerun succeeds; catch `ENOENT` at the rename and retry the folder's sync once, in all three byte-identical copies.
+- Choice: leave it. The losing run fails loudly rather than silently, the race predates this change, and the retry would add a branch to three copies that must stay identical. The coordinator decided.
+- Cost to reverse: low, a retry around one rename in each copy of `link-core-harness.mjs`.
+- Tags: e2e, tooling
