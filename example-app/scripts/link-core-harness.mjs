@@ -37,6 +37,7 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -171,6 +172,8 @@ const MARKER = "starkeep-core-checkout";
  * folder or a folder above it. A cache whose marker is missing or names
  * another checkout is deleted. Each folder that holds `node_modules` then gets
  * a marker naming `core`, so Vitest fills a cache that names its checkout.
+ * Another run in the same folder may read a marker at any moment, so a right
+ * marker stays untouched, and a new one appears whole, by a rename.
  * Returns each deleted cache with the reason.
  */
 function syncVitestCaches(core) {
@@ -184,24 +187,26 @@ function syncVitestCaches(core) {
   const cleared = [];
   for (let dir = appRoot; ; dir = dirname(dir)) {
     const cache = join(dir, "node_modules", ".vitest-cache");
-    if (existsSync(cache)) {
-      let named = null;
-      try {
-        named = readFileSync(join(cache, MARKER), "utf8").trim();
-      } catch {
-        // No marker: a cache from before the script wrote one.
-      }
-      if (named !== checkout) {
+    let named = null;
+    try {
+      named = readFileSync(join(cache, MARKER), "utf8").trim();
+    } catch {
+      // No cache, or a cache from before the script wrote a marker.
+    }
+    if (named !== checkout) {
+      if (existsSync(cache)) {
         rmSync(cache, { recursive: true, force: true });
         cleared.push({
           cache,
           reason: named ? `it held modules from ${named}` : "it names no core checkout",
         });
       }
-    }
-    if (existsSync(join(dir, "node_modules"))) {
-      mkdirSync(cache, { recursive: true });
-      writeFileSync(join(cache, MARKER), `${checkout}\n`);
+      if (existsSync(join(dir, "node_modules"))) {
+        mkdirSync(cache, { recursive: true });
+        const draft = join(cache, `${MARKER}.${process.pid}`);
+        writeFileSync(draft, `${checkout}\n`);
+        renameSync(draft, join(cache, MARKER));
+      }
     }
     if (dir === last || dirname(dir) === dir) return cleared;
   }
