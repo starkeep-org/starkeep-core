@@ -71,3 +71,7 @@
 - Choice: A, decided by the coordinator. Commits that change only tests, comments or docs carry little risk, and the unit tier, lint, typecheck and the scenario checker still run on them. A change of logic gets a fresh reviewer.
 - Cost to reverse: low, one more review step.
 - Tags: process
+
+### STA-290 · step 6 · 2026-12-08 — no fifth review
+
+Decided by the coordinator. Review 4's only logic change, 06a8847a, peels the main refs before the single merge-base call so a ref that names no commit drops out instead of failing the lookup, with tests; review 4 also showed that the single call matches the pairwise rule for every history. Alternatives: a fifth review of 06a8847a. Cost to reverse: one small review.
