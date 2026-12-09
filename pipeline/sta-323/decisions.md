@@ -112,3 +112,7 @@
 - Choice: accept the noise, because the row stays conclusive and no mark changes, and no mixed browser script exists on `main` until #254 lands. The PR's "Risk Areas" names it in one sentence. The coordinator decided.
 - Cost to reverse: low, two options in `partArgs` in `scripts/scenario-marks.mjs`.
 - Tags: tooling, browser
+
+### STA-323 · step 8 · 2026-12-08 — no fourth review after review 3
+
+Decided by the coordinator. Review 3's only logic change, 3a057688, makes a browser row name an empty `STARKEEP_BROWSERS` as `''`, with a test that failed first; its other commit records decisions and documentation. Alternatives: a fourth review of 3a057688. Cost to reverse: one small review.
