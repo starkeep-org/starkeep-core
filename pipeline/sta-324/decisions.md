@@ -135,3 +135,11 @@
 - Choice: no lock, with the sentence in the Risk Areas. The suite never resets the local node state, whose deletion the lock exists to prevent, but it rewrites `config.json` in the folder a journey may use at the same time. The coordinator decided.
 - Cost to reverse: low, two calls in `e2e-aws-custom-domain/src/custom-domain.test.ts`.
 - Tags: e2e, environment
+
+### STA-324 · step 6 · 2026-12-08
+
+- Question: Does review 4's outcome need a fifth review before the shipper runs tier 3?
+- Alternatives: no fifth review; a fifth review.
+- Choice: no fifth review, because review 4's logic changes (a takeover file a dead run left is taken over under a second-level takeover with a token; the unit run gets its own config with bail 0) came with tests that failed first and a full interleaving analysis, and tier 3 now exercises the lock and the process control on a real stack. The custom-domain unit script's bail stays for now. The coordinator decided.
+- Cost to reverse: low, one review.
+- Tags: process, e2e
