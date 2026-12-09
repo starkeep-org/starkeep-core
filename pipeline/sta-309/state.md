@@ -5,12 +5,12 @@
 - Ticket: STA-309
 - Size: normal
 - Order: 3
-- Step: 6 Reviewer C done (~/projects/starkeep/2026-12-08-sta-309-review-3.md; four commits 2871c4c5..7c99736c, one of which changes logic: 42e078ec adds the error code BUSY to runCloud's busy refusals; tier 3 not run)
-- Next: 7 rebase onto main after #271 merges (real worst-case template headroom about 68 bytes after #271), then tier 3 standard and extended, which must run the off/on step (review 2, V2; cleanup added at review 3); PR C must decide the update's handling of BUSY (review 3, C1); owner answered F63 (option 2: prompt, Yes by default), F64, F65 and F67 (option 1) on 2026-12-08, so the next agent records them in requirements R13 and R26 and in the scenarios' intent lines (CLOUD-SETUP-252 changes to the prompt); F62 awaits the owner, with the restore plan for F62 at pipeline/sta-309/restore-plan.md (the coordinator updates owner-questions.md from its draft entry); F66 and F68 still Provisional; the restore document awaits one run on a throwaway cluster, with U6's two checks
+- Step: 7 shipper done (rebased onto main 9946352c; tier 3 standard green at 1d79ee32 after one ECONNRESET rerun, 168/0/1; restore document run once on a throwaway cluster from sktest's backup and corrected, 68098d87; tier 3 extended green from cold at c6ee3aab, 169/0/0; sktest torn down)
+- Next: owner review of #273 and marking it ready; PR C (STA-295) decides the update's handling of BUSY (review 3, C1); STA-339 builds the recover command for BACKUP-015 and BACKUP-016; Slice C follows the F66 spike and waits for STA-340; STA-338 fixes the TypeScript listing's read of a missing vault; operators run `starkeep update --platform --bootstrap` to gain backups
 - Blocked by: —
 - PR: #273 (draft)
 - IDs: CLOUD-SETUP-240…259, CLI-060…069, F62…69
-- Updated: 2026-12-08 (review 3 done; restore plan for F62 added)
+- Updated: 2026-12-09 (step 7: rebase, owner answers F62 to F68, plan-tagging fix, restore run, tier 3 standard and extended)
 
 ## Request
 
