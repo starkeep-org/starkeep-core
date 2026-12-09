@@ -262,13 +262,40 @@ A restore always creates a new database. The cloud keeps running on its own data
 ```gherkin
 @cloud
 Scenario: [BACKUP-017] A cloud operator restores a backup into a new database and reads its rows, while the cloud keeps running
-  # Intent: unclear F62
+  # Intent: confirmed
   # Result: no test yet
   Given the cloud operator holds the AWS account's credentials
   And a member deleted records that a backup from yesterday holds
   When the cloud operator follows the restore steps that "starkeep cloud backup list" names, for yesterday's backup
   Then the cloud operator finds a new database that holds the deleted records as they were at the backup
   And the cloud keeps serving members from its own database, with no change
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-015] A member finds photos deleted past the trash window back on every device after the cloud operator recovers them from a backup
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The owner's answer to F62 (2026-12-09): option 2. STA-339 builds the recover command after slice A, which ships the restore document.
+  Given the cloud operator keeps backups for 90 days and the trash window is 30 days
+  And a member deleted 200 photos 40 days ago, and a backup from 41 days ago holds them
+  And the cloud operator holds the AWS account's credentials
+  When the cloud operator runs "starkeep cloud backup recover <backup> --member <email> --deleted" and confirms
+  Then the output says "Recovered 200 records for <email>."
+  And the member finds the 200 photos in Drive on a computer and on a phone after each one's next sync
+  And the cloud operator finds no restored database left in the account
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-016] A cloud operator sees what a recovery would change before it changes anything
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: STA-339 builds the recover command (F62, option 2).
+  Given a backup holds 200 photos and 3 documents that a member deleted since the backup
+  When the cloud operator runs "starkeep cloud backup recover <backup> --member <email> --deleted" and declines
+  Then the output lists "200 photos" and "3 documents" with the dates of their deletion
+  And the member's library does not change
 ```
 
 ## Backups in admin-web

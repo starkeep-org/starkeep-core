@@ -4,7 +4,52 @@
 
 ## Proceeding on a recommendation
 
-### F62. How should a cloud operator get data back from a backup? — STA-309, Provisional
+### F66. How should a cloud operator learn that a backup failed? — STA-309, Provisional (answered on a condition; the spike decides)
+
+A scheduled backup runs while nobody watches. A cloud operator may not open Starkeep's cloud views for weeks, and a backup that fails unseen protects nothing. AWS can email a failure through a notification topic, a new kind of AWS resource for the deployment. AWS sends the recipient a confirmation email first, and alerts arrive only after the recipient clicks its link.
+
+- Option 1: Starkeep's own views only. `starkeep cloud backup`, `starkeep doctor` and admin-web's Backups section warn about a failed backup and about no backup for twice the interval.
+- Option 2: Option 1, plus an email to the deployment's cloud operator address for every failed backup, after the cloud operator confirms the subscription once. `starkeep cloud backup` shows whether the address awaits confirmation.
+- Recommendation: Option 2, because the email reaches a cloud operator who never opens Starkeep's views, and a successful backup sends nothing, so the email stays rare. Option 1 leaves the failure unseen until someone looks.
+- Scope: Provisional. Option 1 drops Slice C, which no other slice depends on.
+
+```gherkin
+@cloud
+Scenario: [BACKUP-030] A cloud operator gets an email when a backup fails
+  # Intent: unclear F66
+  # Result: no test yet
+  Given the cloud operator confirmed the backup alerts for the deployment's cloud operator address
+  When a scheduled backup fails
+  Then the cloud operator receives an email that names the deployment, the backup's time and the reason
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-031] A cloud operator sees that backup alerts await confirmation until the confirmation link is clicked
+  # Intent: unclear F66
+  # Result: no test yet
+  Given the cloud operator has not clicked the link in AWS's confirmation email
+  When the cloud operator runs "starkeep cloud backup"
+  Then the output says "Alerts: <address>, awaiting confirmation. Click the link in AWS's email."
+  When the cloud operator clicks the link and runs "starkeep cloud backup" again
+  Then the output says "Alerts: <address>"
+```
+
+```gherkin
+@cloud
+Scenario: [BACKUP-032] A cloud operator gets no email for a backup that succeeds
+  # Intent: unclear F66
+  # Result: no test yet
+  Given the cloud operator confirmed the backup alerts
+  When a scheduled backup succeeds
+  Then the cloud operator receives no email about the backup
+```
+
+Answer: Option 2, conditional (owner, 2026-12-09). Owner, verbatim: "Option 2, but only if the email flow is uncomplicated to set up and doesn't require special developer intervention or AWS approvals, otherwise degrade to option 1 with suboptimal. Do a spike for this." Slice C waits for the spike, so the entry stays open: BACKUP-030 to BACKUP-032 keep `# Intent: unclear F66` until the spike decides between option 2 and option 1 with `@suboptimal`. Slice A does not depend on the spike.
+
+## Answered
+
+### F62. How should a cloud operator get data back from a backup? — STA-309, Provisional (answered)
 
 A restore always creates a new database beside the running one, and only the AWS account's credentials may start it. The restore plan (`pipeline/sta-309/restore-plan.md`) found two facts that decide the choice. First, members' computers, phones and browser copies re-send every change newer than the cloud's database, deletions included, so a cloud switched to an older database ends up with the mistake again wherever a device synced it, and its cloud-only tables roll back: apps installed since fail, and revoked access returns. Second, rows copied by hand from a restored copy into the running database bypass sync's clocks, so devices never receive them or later overwrite them. Changes written with a new clock stamp, as the Trash's restore writes them, reach every device.
 
@@ -55,52 +100,9 @@ Scenario: [BACKUP-016] A cloud operator sees what a recovery would change before
 
 Owner, 2026-12-08, verbatim: "This an important problem. I think we need to come up with a more specific plan to apply the backup before deciding which of these options is best, it's hard to say until we know what would be involved." The restore plan answers this request; this entry replaces the earlier one.
 
-Answer:
+Answer: Option 2 (owner, 2026-12-09). Owner, verbatim: "Option 2." Slice A ships the document; the recover command follows under its own ticket.
 
-### F66. How should a cloud operator learn that a backup failed? — STA-309, Provisional
-
-A scheduled backup runs while nobody watches. A cloud operator may not open Starkeep's cloud views for weeks, and a backup that fails unseen protects nothing. AWS can email a failure through a notification topic, a new kind of AWS resource for the deployment. AWS sends the recipient a confirmation email first, and alerts arrive only after the recipient clicks its link.
-
-- Option 1: Starkeep's own views only. `starkeep cloud backup`, `starkeep doctor` and admin-web's Backups section warn about a failed backup and about no backup for twice the interval.
-- Option 2: Option 1, plus an email to the deployment's cloud operator address for every failed backup, after the cloud operator confirms the subscription once. `starkeep cloud backup` shows whether the address awaits confirmation.
-- Recommendation: Option 2, because the email reaches a cloud operator who never opens Starkeep's views, and a successful backup sends nothing, so the email stays rare. Option 1 leaves the failure unseen until someone looks.
-- Scope: Provisional. Option 1 drops Slice C, which no other slice depends on.
-
-```gherkin
-@cloud
-Scenario: [BACKUP-030] A cloud operator gets an email when a backup fails
-  # Intent: unclear F66
-  # Result: no test yet
-  Given the cloud operator confirmed the backup alerts for the deployment's cloud operator address
-  When a scheduled backup fails
-  Then the cloud operator receives an email that names the deployment, the backup's time and the reason
-```
-
-```gherkin
-@cloud
-Scenario: [BACKUP-031] A cloud operator sees that backup alerts await confirmation until the confirmation link is clicked
-  # Intent: unclear F66
-  # Result: no test yet
-  Given the cloud operator has not clicked the link in AWS's confirmation email
-  When the cloud operator runs "starkeep cloud backup"
-  Then the output says "Alerts: <address>, awaiting confirmation. Click the link in AWS's email."
-  When the cloud operator clicks the link and runs "starkeep cloud backup" again
-  Then the output says "Alerts: <address>"
-```
-
-```gherkin
-@cloud
-Scenario: [BACKUP-032] A cloud operator gets no email for a backup that succeeds
-  # Intent: unclear F66
-  # Result: no test yet
-  Given the cloud operator confirmed the backup alerts
-  When a scheduled backup succeeds
-  Then the cloud operator receives no email about the backup
-```
-
-Answer:
-
-### F68. May the cloud operator's sign-in take over a backup plan in the AWS account that names no deployment? — STA-309, Provisional
+### F68. May the cloud operator's sign-in take over a backup plan in the AWS account that names no deployment? — STA-309, Provisional (answered)
 
 Starkeep sets backups up with the cloud operator's own sign-in, which may create a backup plan only when the plan names the deployment. AWS treats that name as a second step, and the permission for the second step cannot tell a new plan from an older plan that names no deployment. The account owner may keep such a plan for other data in the same AWS account. Anyone holding the cloud operator's sign-in could then mark that plan as the deployment's, change its schedule, stop its backups, keep each new backup for as little as one day, send new backups into another vault in the account, or copy them to another region. Backups already taken keep their vault and their expiry, and other deployments' plans stay out of reach.
 
@@ -110,9 +112,9 @@ Starkeep sets backups up with the cloud operator's own sign-in, which may create
 - Recommendation: Option 1, because Starkeep's cloud operator holds the AWS account, the reach changes, moves or stops future backups but never deletes or moves one already taken, and options 2 and 3 add a bootstrap update or a role for a plan the cloud operator could stop with the account's own credentials anyway.
 - Scope: Provisional. Option 2 or 3 moves the plan's creation and changes the bootstrap stack or the install, with a reachability pass of its own.
 
-Answer:
+Step 7 (2026-12-09): the first tier-3 run showed that AWS refused every plan create under this grant, because AWS reads a new plan's request tags as its own while it creates the plan. The grant now needs the deployment's prefix both in the request and on the plan. A probe on sktest showed that the create passes and that the sign-in can no longer tag an untagged plan or another deployment's plan (`~/projects/starkeep/coord/evidence-ship-309/probe-plan-tagging.log`). The reach this question describes no longer exists, so the coordinator may withdraw the question.
 
-## Answered
+Answer: Option 1 (owner, 2026-12-09). Owner, verbatim: "Option 1." The permission stays, and `docs/data-roles-and-permissions.md` states its reach: since step 7 the grant needs the prefix in the request and on the plan, so the sign-in can no longer tag an untagged plan or another deployment's plan.
 
 ### F65. What should happen to backups already taken when the cloud operator turns backups off or keeps them for less time? — STA-309, Provisional (answered)
 
