@@ -95,13 +95,18 @@ export interface Account {
  * joined arguments contain `match` has finished, `apply` changes the account
  * once. That call sees the account before the change, and every later call
  * sees it after. `apply` runs inside the fake CLI, from its source text, so it
- * can use only its argument, never the test's variables or imports. An `apply`
- * that throws fails the call with `FakeStateChange`.
+ * can use only its arguments, never the test's variables or imports. A value
+ * that only the test knows, such as `REGION` or a computed name, goes in
+ * `data`, which `apply` receives as its second argument. An `apply` that
+ * throws fails the call with `FakeStateChange`.
  */
 export interface StateChange {
   match: string;
   after: number;
-  apply: (account: Account) => void;
+  /** A plain JSON value for `apply`. */
+  data?: unknown;
+  // A method signature, so that a test's `apply` can declare its data's shape.
+  apply(account: Account, data: unknown): void;
 }
 
 export function emptyAccount(): Account {
@@ -271,7 +276,7 @@ for (const c of st.changes || []) {
 }
 if (dueChanges.length) process.on("exit", () => {
   try {
-    for (const c of dueChanges) new Function("return (" + c.apply + ")")()(st);
+    for (const c of dueChanges) new Function("return (" + c.apply + ")")()(st, c.data);
   } catch (err) {
     process.stderr.write("\nAn error occurred (FakeStateChange): " + err.message + "\n");
     process.exitCode = 254;
