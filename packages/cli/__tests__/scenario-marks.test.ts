@@ -1593,21 +1593,28 @@ describe("scenario-marks after a rebase", () => {
     expect(out).toContain("0 marks changed");
   });
 
-  it("leaves an inherited mark alone when origin/main lags the main the branch sits on", () => {
-    // origin/main was last fetched before main gained the mark, so the merge base with
-    // origin/main predates the mark, and only main's merge base shows it as inherited.
-    const repo = history();
-    git("update-ref", "refs/remotes/origin/main", repo.base);
-    const mark = `passing since 2026-01-02 (unit, ${repo.dropped})`;
-    const head = repo.branch({
-      body: scenario("001", ['pkg/a.test.ts › "works"'], mark),
-      states: { "pkg/a.test.ts › works": state("unit", repo.dropped) },
-    });
-    const out = marks("unit", [passed("works")], head);
-    expect(area()).toContain(`# Result: ${mark}`);
-    expect(readStates()["pkg/a.test.ts › works"]).toMatchObject({ commit: repo.dropped });
-    expect(out).toContain("0 marks changed");
-  });
+  it.each([
+    ["origin/main", "refs/remotes/origin/main", "refs/heads/main"],
+    ["the local main", "refs/heads/main", "refs/remotes/origin/main"],
+  ])(
+    "leaves an inherited mark alone when %s lags the main the branch sits on",
+    (_name, lagging, current) => {
+      // One main ref was last updated before main gained the mark, so its merge base
+      // predates the mark, and only the other ref's merge base shows the mark as inherited.
+      const repo = history();
+      const mark = `passing since 2026-01-02 (unit, ${repo.dropped})`;
+      const head = repo.branch({
+        body: scenario("001", ['pkg/a.test.ts › "works"'], mark),
+        states: { "pkg/a.test.ts › works": state("unit", repo.dropped) },
+      });
+      git("update-ref", current, `${head}~1`);
+      git("update-ref", lagging, repo.base);
+      const out = marks("unit", [passed("works")], head);
+      expect(area()).toContain(`# Result: ${mark}`);
+      expect(readStates()["pkg/a.test.ts › works"]).toMatchObject({ commit: repo.dropped });
+      expect(out).toContain("0 marks changed");
+    },
+  );
 
   it("never rewrites a tier-3 mark in a unit run, whatever its commit", () => {
     const tests = ['pkg/a.test.ts › "works"', 'pkg/journey.test.ts › "deploys"'];
@@ -1627,13 +1634,45 @@ describe("scenario-marks after a rebase", () => {
     expect(readStates()["pkg/journey.test.ts › deploys"]).toMatchObject({ commit: repo.dropped });
   });
 
-  it("keeps the branch's own mark whose commit is an ancestor of the run's commit", () => {
+  it("keeps the branch's own mark and state whose commit is an ancestor of the run's commit", () => {
     const repo = history();
     const head = repo.branch({ body: scenario("001", ['pkg/a.test.ts › "works"']) });
     const mark = `passing since 2026-01-02 (unit, ${repo.base})`;
     writeScenarios(scenario("001", ['pkg/a.test.ts › "works"'], mark));
+    writeFileSync(STATES(), JSON.stringify({ "pkg/a.test.ts › works": state("unit", repo.base) }));
     marks("unit", [passed("works")], head);
     expect(area()).toContain(`# Result: ${mark}`);
+    expect(readStates()["pkg/a.test.ts › works"]).toMatchObject({
+      commit: repo.base,
+      date: "2026-01-02",
+    });
+  });
+
+  it("reports no change when the branch's own failing mark, rebuilt from an inherited state, repeats itself", () => {
+    // Main's scenario cited only "fails"; the branch put "works" first, so its earlier run
+    // turned main's mark into "test 2 fails", from main's stored state, which it keeps.
+    const tests = ['pkg/a.test.ts › "works"', 'pkg/a.test.ts › "fails"'];
+    const repo = history();
+    const failing = (n: number) =>
+      `failing since 2026-01-02 (unit, ${repo.dropped}): test ${n} fails: boom`;
+    const head = repo.branch({
+      body: scenario("001", ['pkg/a.test.ts › "fails"'], failing(1)),
+      states: {
+        "pkg/a.test.ts › fails": {
+          ...state("unit", repo.dropped),
+          status: "failing",
+          message: "boom",
+        } as State,
+      },
+    });
+    writeScenarios(scenario("001", tests, failing(2)));
+    const report = vitestReport("unit", [
+      { file: "pkg/a.test.ts", titles: ["works"], status: "passed" },
+      { file: "pkg/a.test.ts", titles: ["fails"], status: "failed", message: "boom" },
+    ]);
+    const out = marks("unit", [report], head);
+    expect(area()).toContain(`# Result: ${failing(2)}`);
+    expect(out).toContain("0 marks changed");
   });
 
   it("reports no change for a failing mark that only another tier's run can correct", () => {
