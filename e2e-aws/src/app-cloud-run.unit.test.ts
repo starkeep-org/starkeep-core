@@ -61,6 +61,7 @@ vi.mock("@aws-sdk/client-cognito-identity-provider", async (importOriginal) => (
 }));
 
 const { finishAppCloudRun, prepareAppCloudRun } = await import("./app-cloud-run.js");
+const { acquireRunLock, runPaths } = await import("./run-state.js");
 
 describe("the app cloud run's hold on the prefix", () => {
   let dir: string;
@@ -195,7 +196,7 @@ describe("the app cloud run's hold on the prefix", () => {
     aws.cognitoSend.mockResolvedValue({} as never);
     aws.runTeardownScript.mockResolvedValueOnce(undefined as never);
 
-    await finishAppCloudRun({ out, passed: true });
+    await finishAppCloudRun({ out, passed: true, holderPid: pid });
 
     expect(aws.runTeardownScript).toHaveBeenCalledTimes(1);
     expect(existsSync(lockFile())).toBe(false);
@@ -206,10 +207,42 @@ describe("the app cloud run's hold on the prefix", () => {
     const out = passedRunFile({ holderPid: pid });
     holdFor(pid);
 
-    await finishAppCloudRun({ out, passed: false });
+    await finishAppCloudRun({ out, passed: false, holderPid: pid });
 
     expect(existsSync(lockFile())).toBe(false);
     expect(aws.runTeardownScript).not.toHaveBeenCalled();
+  });
+
+  it("a finish by hand after its suite ended keeps the prefix until its teardown ends", async () => {
+    // The run file of a suite whose runner has exited, as a refused finish leaves it.
+    const out = passedRunFile({ holderPid: deadPid() });
+    aws.cognitoSend.mockResolvedValue({} as never);
+    let journey: unknown;
+    aws.runTeardownScript.mockImplementationOnce(async () => {
+      try {
+        acquireRunLock(runPaths("sktestunit"), "/worktrees/journey", { pid: process.ppid });
+      } catch (err) {
+        journey = err;
+      }
+      return undefined as never;
+    });
+
+    await finishAppCloudRun({ out, passed: true });
+
+    expect(journey).toBeInstanceOf(Error);
+    expect((journey as Error).message).toMatch(/Another run holds this prefix's run state/);
+    expect(existsSync(lockFile())).toBe(false);
+  });
+
+  it("finish after a failure leaves the lock of the run whose run file it read", async () => {
+    // A second suite in the same folder reads the first suite's run file.
+    const first = startHolder();
+    const out = passedRunFile({ holderPid: first });
+    holdFor(first);
+
+    await finishAppCloudRun({ out, passed: false, holderPid: process.ppid });
+
+    expect(lockPid()).toBe(first);
   });
 
   it("finish after a failure leaves a lock that another run holds", async () => {
