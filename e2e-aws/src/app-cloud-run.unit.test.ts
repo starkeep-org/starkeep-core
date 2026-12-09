@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -28,7 +29,25 @@ vi.mock("./env.js", () => ({
 }));
 vi.mock("./bootstrap-stack.js", () => ({
   ensureBootstrapStack: aws.ensureBootstrapStack,
-  stackConfigFrom: vi.fn(),
+  // The config a finished install leaves, so a prepare that reaches it succeeds.
+  stackConfigFrom: vi.fn(() => ({
+    stackPrefix: "sktestunit",
+    userPoolId: "us-west-2_unit",
+    publicBaseUrl: "https://example.invalid",
+    apiGatewayUrl: "https://example.invalid",
+  })),
+}));
+vi.mock("./admin-user.js", () => ({ signInTestAdmin: vi.fn(async () => ({ session: {} })) }));
+vi.mock("./delegation-steps.js", () => ({ createDelegationToken: vi.fn(async () => "token") }));
+vi.mock("./browser.js", () => ({
+  chromium: {
+    launch: vi.fn(async () => ({
+      newContext: async () => ({ newPage: async () => ({}), storageState: async () => ({}) }),
+      close: async () => {},
+    })),
+  },
+  signInWithBrowser: vi.fn(async () => {}),
+  watchPageProblems: vi.fn(() => ({})),
 }));
 vi.mock("./installers.js", () => ({
   runInstallCli: vi.fn(),
@@ -56,7 +75,8 @@ describe("the app cloud run's hold on the prefix", () => {
     appDir = join(dir, "app");
     mkdirSync(appDir);
     writeFileSync(join(appDir, "starkeep.manifest.json"), JSON.stringify({ id: "unitapp" }));
-    vi.clearAllMocks();
+    // Back to each mock's own implementation, which fails on any AWS call.
+    vi.resetAllMocks();
   });
 
   afterEach(() => {
@@ -77,11 +97,12 @@ describe("the app cloud run's hold on the prefix", () => {
     );
   }
 
-  function passedRunFile(): string {
+  function passedRunFile(extra: { holderPid?: number } = {}): string {
     const out = join(dir, "run.json");
     writeFileSync(
       out,
       JSON.stringify({
+        ...extra,
         enabled: true,
         appId: "unitapp",
         appUrl: "https://example.invalid/apps/unitapp/",
@@ -94,6 +115,111 @@ describe("the app cloud run's hold on the prefix", () => {
     );
     return out;
   }
+
+  /** A live process that stands in for the Playwright runner, which holds the prefix. */
+  let holder: ChildProcess | undefined;
+  afterEach(() => {
+    holder?.kill();
+    holder = undefined;
+  });
+  function startHolder(): number {
+    holder = spawn("sleep", ["60"], { stdio: "ignore" });
+    return holder.pid!;
+  }
+
+  /** The pid of a process that has exited, as a crashed runner leaves it. */
+  function deadPid(): number {
+    return Number(spawnSync("sh", ["-c", "echo $$"], { encoding: "utf-8" }).stdout.trim());
+  }
+
+  function holdFor(pid: number): void {
+    mkdirSync(join(stateDir, "sktestunit"), { recursive: true });
+    writeFileSync(
+      lockFile(),
+      JSON.stringify({ pid, checkout: appDir, startedAt: "2026-12-08T00:00:00Z" }),
+    );
+  }
+
+  const lockPid = () => (JSON.parse(readFileSync(lockFile(), "utf-8")) as { pid: number }).pid;
+
+  /** Let every AWS call of one prepare succeed. */
+  function letPrepareSucceed(): void {
+    aws.ensureBootstrapStack.mockResolvedValueOnce({ outputs: {}, created: false } as never);
+    aws.cognitoSend.mockResolvedValue({} as never);
+  }
+
+  it("prepare keeps the prefix for its holder after it succeeds", async () => {
+    const pid = startHolder();
+    letPrepareSucceed();
+    const out = join(dir, "run.json");
+
+    await prepareAppCloudRun({ appDir, out, signedInControl: "Sign out", holderPid: pid });
+
+    expect(lockPid()).toBe(pid);
+    expect((JSON.parse(readFileSync(out, "utf-8")) as { holderPid?: number }).holderPid).toBe(pid);
+  });
+
+  it("prepare for a holder gives the prefix back when its work fails", async () => {
+    const pid = startHolder();
+
+    await expect(
+      prepareAppCloudRun({
+        appDir,
+        out: join(dir, "run.json"),
+        signedInControl: "Sign out",
+        holderPid: pid,
+      }),
+    ).rejects.toThrow("the unit test reached ensureBootstrapStack");
+    expect(existsSync(lockFile())).toBe(false);
+  });
+
+  it("prepare takes over the prefix that a crashed holder left", async () => {
+    holdFor(deadPid());
+    const pid = startHolder();
+    letPrepareSucceed();
+
+    await prepareAppCloudRun({
+      appDir,
+      out: join(dir, "run.json"),
+      signedInControl: "Sign out",
+      holderPid: pid,
+    });
+
+    expect(lockPid()).toBe(pid);
+  });
+
+  it("finish after a pass works under its holder's lock, then gives the prefix back", async () => {
+    const pid = startHolder();
+    const out = passedRunFile({ holderPid: pid });
+    holdFor(pid);
+    aws.cognitoSend.mockResolvedValue({} as never);
+    aws.runTeardownScript.mockResolvedValueOnce(undefined as never);
+
+    await finishAppCloudRun({ out, passed: true });
+
+    expect(aws.runTeardownScript).toHaveBeenCalledTimes(1);
+    expect(existsSync(lockFile())).toBe(false);
+  });
+
+  it("finish after a failure gives back its holder's lock", async () => {
+    const pid = startHolder();
+    const out = passedRunFile({ holderPid: pid });
+    holdFor(pid);
+
+    await finishAppCloudRun({ out, passed: false });
+
+    expect(existsSync(lockFile())).toBe(false);
+    expect(aws.runTeardownScript).not.toHaveBeenCalled();
+  });
+
+  it("finish after a failure leaves a lock that another run holds", async () => {
+    const out = passedRunFile({ holderPid: startHolder() });
+    holdByAnotherRun();
+
+    await finishAppCloudRun({ out, passed: false });
+
+    expect(lockPid()).toBe(process.ppid);
+  });
 
   it("prepare refuses, before any AWS call, while another run holds the prefix", async () => {
     holdByAnotherRun();

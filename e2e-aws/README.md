@@ -89,7 +89,7 @@ the file as a child process instead:
 
 ```bash
 pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts prepare \
-  --app-dir <app> --out <file> --signed-in-control "Sign out"
+  --app-dir <app> --out <file> --signed-in-control "Sign out" --holder-pid <suite pid>
 pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts finish --out <file> --passed
 ```
 
@@ -105,9 +105,15 @@ pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts finish --out <file> --pa
   up for debugging.
 
 The run uses this package's run-state dir unless `--run-state-dir` names
-another, so a stack the journey kept up serves it. `prepare` and `finish` each
-hold the prefix's run lock (see "Run state") while they work, so either refuses
-while a journey or another app cloud run holds the prefix. Without
+another, so a stack the journey kept up serves it. The run holds the
+prefix's run lock (see "Run state") from `prepare` to `finish`, so a journey or
+another app cloud run refuses to start on the prefix while the suite runs.
+`--holder-pid` names the suite's own process, such as the Playwright runner,
+because the lock must outlive the `prepare` child. `prepare` keeps the lock for
+that process when it succeeds, and `finish` gives it back after a pass or a
+failure. A suite that crashes leaves a lock whose process has ended, and the
+next run takes it over. Without `--holder-pid`, each command holds the lock
+only while it works. Without
 `STARKEEP_AWS_TESTS=1`, `prepare` writes `{ "enabled": false }` and makes no
 AWS call. The example app's `e2e/playwright.cloud.config.ts` is the worked
 example.
