@@ -4,7 +4,9 @@
 
 ## Proceeding on a recommendation
 
-### F66. How should a cloud operator learn that a backup failed? — STA-309, Provisional (answered on a condition; the spike decides)
+## Answered
+
+### F66. How should a cloud operator learn that a backup failed? — STA-309, Provisional (answered)
 
 A scheduled backup runs while nobody watches. A cloud operator may not open Starkeep's cloud views for weeks, and a backup that fails unseen protects nothing. AWS can email a failure through a notification topic, a new kind of AWS resource for the deployment. AWS sends the recipient a confirmation email first, and alerts arrive only after the recipient clicks its link.
 
@@ -45,9 +47,7 @@ Scenario: [BACKUP-032] A cloud operator gets no email for a backup that succeeds
   Then the cloud operator receives no email about the backup
 ```
 
-Answer: Option 2, conditional (owner, 2026-12-09). Owner, verbatim: "Option 2, but only if the email flow is uncomplicated to set up and doesn't require special developer intervention or AWS approvals, otherwise degrade to option 1 with suboptimal. Do a spike for this." Slice C waits for the spike, so the entry stays open: BACKUP-030 to BACKUP-032 keep `# Intent: unclear F66` until the spike decides between option 2 and option 1 with `@suboptimal`. Slice A does not depend on the spike.
-
-## Answered
+Answer: Option 2, conditional (owner, 2026-12-09). Owner, verbatim: "Option 2, but only if the email flow is uncomplicated to set up and doesn't require special developer intervention or AWS approvals, otherwise degrade to option 1 with suboptimal. Do a spike for this." The spike (`~/projects/starkeep/2026-12-09-sta-309-f66-email-alerts-spike.md`) found that SNS email needs no AWS approval or console step, and the operator confirms one link, so option 2 stands (coordinator decision, `pipeline/sta-309/decisions.md`, 2026-12-09). Slice C follows the spike's design and waits for STA-340.
 
 ### F62. How should a cloud operator get data back from a backup? — STA-309, Provisional (answered)
 

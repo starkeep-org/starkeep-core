@@ -406,7 +406,7 @@ Scenario: [BACKUP-027] A cloud operator without a sign-in reads "Sign in to view
 ```gherkin
 @cloud
 Scenario: [BACKUP-030] A cloud operator gets an email when a backup fails
-  # Intent: unclear F66
+  # Intent: confirmed
   # Result: no test yet
   Given the cloud operator confirmed the backup alerts for the deployment's cloud operator address
   When a scheduled backup fails
@@ -416,7 +416,7 @@ Scenario: [BACKUP-030] A cloud operator gets an email when a backup fails
 ```gherkin
 @cloud
 Scenario: [BACKUP-031] A cloud operator sees that backup alerts await confirmation until the confirmation link is clicked
-  # Intent: unclear F66
+  # Intent: confirmed
   # Result: no test yet
   Given the cloud operator has not clicked the link in AWS's confirmation email
   When the cloud operator runs "starkeep cloud backup"
@@ -428,7 +428,7 @@ Scenario: [BACKUP-031] A cloud operator sees that backup alerts await confirmati
 ```gherkin
 @cloud
 Scenario: [BACKUP-032] A cloud operator gets no email for a backup that succeeds
-  # Intent: unclear F66
+  # Intent: confirmed
   # Result: no test yet
   Given the cloud operator confirmed the backup alerts
   When a scheduled backup succeeds

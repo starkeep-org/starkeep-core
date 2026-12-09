@@ -86,7 +86,7 @@ Spec agent `spec-309`, steps 1 and 2, 2026-12-08. Branch `feat/sta-309-database-
 
 - Slice A: R1 to R19, R21 to R23, and R25 to R29. The backup resources, the default schedule, the settings, the backup on demand with STA-295's interface, the status and doctor lines, the upgrade path, the restore document and every teardown path. The teardown ships with the resources by the lockstep rule, so the slice merges as one PR. STA-295's PR C waits for this slice.
 - Slice B: R20, admin-web's Backups section. Slice B follows Slice A and blocks nothing.
-- Slice C: R24, the failure alerts. The owner answered F66 with option 2 on a condition (2026-12-09): the email flow must be simple to set up, with no special developer step or AWS approval, or Slice C degrades to option 1 with `@suboptimal`. Slice C waits for the spike that judges the email flow. Slice C follows Slice A and blocks nothing.
+- Slice C: R24, the failure alerts. The owner answered F66 with option 2 on a condition (2026-12-09): the email flow must be simple to set up, with no special developer step or AWS approval, or Slice C degrades to option 1 with `@suboptimal`. The spike found that the email flow meets the condition, so option 2 stands. Slice C follows the spike's design and waits for STA-340, which makes room in the bootstrap template. Slice C follows Slice A and blocks nothing.
 
 ## Notes for the planner
 
