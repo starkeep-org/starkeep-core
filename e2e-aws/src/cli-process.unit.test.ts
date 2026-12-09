@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CliFailure, CliTimeout, runCliProcess, stopLiveCliProcesses } from "./cli-process.js";
 
 /** True while a process with this pid exists. */
@@ -55,6 +55,7 @@ async function pidFrom(pidFile: string): Promise<number> {
 describe("runCliProcess", () => {
   let dir: string | undefined;
   afterEach(() => {
+    vi.restoreAllMocks();
     if (dir) rmSync(dir, { recursive: true, force: true });
     dir = undefined;
   });
@@ -120,6 +121,36 @@ describe("runCliProcess", () => {
       await stopLiveCliProcesses();
       await expect(run).rejects.toBeInstanceOf(CliFailure);
       expect(await goneWithin(grandchild, 3_000), "the grandchild outlived the journey").toBe(true);
+    },
+    GROUP_TEST_LIMIT_MS,
+  );
+
+  it(
+    "goes on stopping a group whose signal macOS refuses with EPERM",
+    async () => {
+      // macOS refuses a signal to a group whose only member is an unreaped
+      // zombie with EPERM rather than ESRCH. A leader that exits just before
+      // the stop is such a group for a moment.
+      dir = mkdtempSync(join(tmpdir(), "cli-process-"));
+      const pidFile = join(dir, "grandchild.pid");
+      const [command, args] = hangingShell(pidFile);
+      const run = runCliProcess(command, args, {
+        label: "refused",
+        timeoutMs: 60_000,
+        killGraceMs: 500,
+        echo: false,
+      });
+      const grandchild = await pidFrom(pidFile);
+      const kill = process.kill.bind(process);
+      vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+        if (pid < 0 && signal === "SIGTERM") {
+          throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+        }
+        return kill(pid, signal);
+      });
+      await stopLiveCliProcesses();
+      await expect(run).rejects.toBeInstanceOf(CliFailure);
+      expect(await goneWithin(grandchild, 3_000), "the grandchild outlived the stop").toBe(true);
     },
     GROUP_TEST_LIMIT_MS,
   );

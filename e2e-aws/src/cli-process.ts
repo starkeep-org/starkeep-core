@@ -52,13 +52,19 @@ interface LiveProcess {
 
 const live = new Set<LiveProcess>();
 
-/** Send a signal to a child's whole process group; a group already gone is fine. */
+/**
+ * Send a signal to a child's whole process group. A group already gone is
+ * fine. So is EPERM: macOS answers it for a group whose only member is a
+ * zombie the harness has not reaped yet, and the stop must go on to wait for
+ * the pipes rather than throw from a timer or an exit handler.
+ */
 function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   if (child.pid === undefined) return;
   try {
     process.kill(-child.pid, signal);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ESRCH") throw err;
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== "ESRCH" && code !== "EPERM") throw err;
   }
 }
 
