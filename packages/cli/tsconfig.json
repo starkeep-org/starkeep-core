@@ -2,8 +2,16 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
-    "rootDir": ".",
+    // The repository root: the tests here cover the shared unit setup at the
+    // root, which no other package typechecks. With noEmit the root only
+    // bounds what may be read.
+    "rootDir": "../..",
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "__tests__/**/*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "__tests__/**/*.ts",
+    "../../vitest.shared.ts",
+    "../../vitest.unit-setup.ts"
+  ]
 }

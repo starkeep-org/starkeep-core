@@ -1,8 +1,14 @@
 {
   "$schema": "https://turbo.build/schema.json",
   // Persisted `lint` and `typecheck` hits must not survive a change to the
-  // root config every package extends.
-  "globalDependencies": ["eslint.config.js", "tsconfig.base.json"],
+  // root config every package extends, or to the shared vitest files that
+  // package configs import and cli's typecheck covers.
+  "globalDependencies": [
+    "eslint.config.js",
+    "tsconfig.base.json",
+    "vitest.shared.ts",
+    "vitest.unit-setup.ts"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
