@@ -33,3 +33,11 @@ The starkeep-apps PR starkeep-org/starkeep-apps#87 holds the plan and the other 
 - Choice: the deletion under the lock, because the first suite's `finish` then still finds its user and deletes it after a pass. Review 2's objection, that the refused suite's `finish --failed` then reports on the other run's user, is met by a log line: when `finish --holder-pid` reads a run file that names another holder, `finish --failed` says the file is another run's and leaves it, its user and the stack as they are. A `prepare` that holds the lock and then fails still leaves no earlier run's file. The disabled run (`STARKEEP_AWS_TESTS` unset) takes no lock and still writes its `{ "enabled": false }` file at once. The coordinator decided; Reviewer C implemented it.
 - Cost to reverse: low, three lines in `prepareAppCloudRun` and `prepareHoldingPrefix`, and one branch of `finishAppCloudRun` in `e2e-aws/src/app-cloud-run.ts`.
 - Tags: e2e, environment
+
+### STA-326 · step 7 · 2026-12-09
+
+- Question: How does the shipper close the example app's cloud run on `sktest95` when the marks tool's run of the suite skipped `finish`?
+- Alternatives: run `finish --passed` by hand, without `--holder-pid`; leave the user and the lock for the next run to take over.
+- Choice: `finish --passed` by hand, because the suite passed (35 passed, 6 skipped) and its user and lock would otherwise stay. `pnpm scenario-marks example-app-e2e-cloud` passes `--reporter=list,json`, which replaces the config's finish reporter, so the suite never ran `finish` and left `run.lock` naming the exited Playwright runner. The hand finish took the lock over from the dead holder, deleted the run's user, kept the stack up as `STARKEEP_AWS_TEARDOWN=none` says, and released the lock. STA-334 tracks the marks tool's reporter option. The shipper decided.
+- Cost to reverse: none; the next run creates a new user.
+- Tags: e2e, environment
