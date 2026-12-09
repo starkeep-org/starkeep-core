@@ -588,6 +588,23 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
       expect(account.backupVaults).toEqual(before.backupVaults);
     });
 
+    it("finds no backups, and records no failure, for a deployment that never had a vault", () => {
+      // AWS Backup answers a read of the missing vault with AccessDeniedException.
+      const before = mergeAccounts(live, target);
+      before.backupVaults = [backupVault("live")];
+      const dryRun = runTeardown("sktest", before, ["--dry-run", "--delete-backups"]);
+      expect(dryRun.status, dryRun.output).toBe(0);
+      expect(dryRun.output).not.toContain("could not read the backup vault");
+      expect(dryRun.output).not.toContain("Backups of the database:");
+      const { status, output, account } = runTeardown("sktest", before, [
+        "--force",
+        "--delete-backups",
+      ]);
+      expect(status, output).toBe(0);
+      expect(output).toContain("Bootstrap teardown complete.");
+      expect(account.backupVaults).toEqual([backupVault("live")]);
+    });
+
     it("deletes the selection before the plan", () => {
       const { status, output, calls } = runTeardown("sktest", mergeAccounts(live, target), [
         "--force",

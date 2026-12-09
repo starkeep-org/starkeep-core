@@ -220,19 +220,25 @@ finish_teardown() {
 # keeps the backups. Sets BACKUP_VAULT, BACKUP_VAULT_FOUND, BACKUP_ROWS (one
 # "<recovery point ARN>\t<expiry>" per line), BACKUP_COUNT and
 # BACKUP_LAST_EXPIRY. A failed read is a recorded failure.
+#
+# The vault is found in the account's list of vaults, not read by name. AWS
+# Backup answers a read of a vault that does not exist with
+# AccessDeniedException, even for an administrator, so a read by name cannot
+# tell a missing vault from a refused one.
 find_backups() {
   BACKUP_VAULT="$1-backups"
   BACKUP_VAULT_FOUND=false
   BACKUP_ROWS=""
   BACKUP_COUNT=0
   BACKUP_LAST_EXPIRY=""
-  local rc=0 arn expiry
-  aws_probe backup describe-backup-vault --backup-vault-name "$BACKUP_VAULT" >/dev/null || rc=$?
-  case $rc in
-    0) BACKUP_VAULT_FOUND=true ;;
-    1) ;;
-    *) record_failure "could not read the backup vault $BACKUP_VAULT: ${AWS_ERROR//$'\n'/ }" ;;
-  esac
+  local rc=0 arn expiry found
+  found=$(aws_probe backup list-backup-vaults \
+    --query "BackupVaultList[?BackupVaultName=='${BACKUP_VAULT}'].BackupVaultName" --output text) || rc=$?
+  if [[ $rc -ne 0 ]]; then
+    record_failure "could not read the backup vault $BACKUP_VAULT: ${AWS_ERROR//$'\n'/ }"
+    return 0
+  fi
+  [[ "$found" == "$BACKUP_VAULT" ]] && BACKUP_VAULT_FOUND=true
   [[ "$BACKUP_VAULT_FOUND" == "true" ]] || return 0
   BACKUP_ROWS=$(aws_call backup list-recovery-points-by-backup-vault --backup-vault-name "$BACKUP_VAULT" \
     --query 'RecoveryPoints[].[RecoveryPointArn,CalculatedLifecycle.DeleteAt]' --output text) || true
