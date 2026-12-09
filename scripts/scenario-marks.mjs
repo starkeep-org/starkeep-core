@@ -831,7 +831,7 @@ function main() {
     if (reports.length === 0)
       throw new Error(
         TIERS[args.tier].runner === "playwright"
-          ? "The run wrote no report. A Playwright config adds the json reporter while PLAYWRIGHT_JSON_OUTPUT_FILE is set."
+          ? 'The run wrote no report. A Playwright run writes one only when its config adds the json reporter while PLAYWRIGHT_JSON_OUTPUT_FILE is set, as scenarios/README.md, section "Tooling", says.'
           : "The run wrote no report.",
       );
   } else {
