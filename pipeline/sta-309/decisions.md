@@ -302,3 +302,19 @@
 - Alternatives: a fresh reviewer on 42e078ec; close the chain.
 - Choice: Close the chain, because the change adds an error code to two existing refusals, changes no control flow or exit code, carries its own tests, and tier 3 runs the busy path's callers at step 7. Reviewer C's open items go to their homes: C1 (whether an update clears the maintenance flag on `BUSY`) to STA-295's PR C, recorded in that feature's state; C2 (the busy message names an admin-web view that slice A does not build) to slice B. Decided by the coordinator.
 - Cost to reverse: one short review.
+
+### STA-309 · step 7 · 2026-12-09 11:55 — the rebase keeps main's warning words and fake AWS state changes
+
+- Question: How does the rebase onto main (9946352c) join this branch with #271's uninstall warning, #271's refusing runs and #278's dry-run marks and fake AWS state changes?
+- Alternatives: take this branch's side in each conflict; take main's side and drop this branch's additions; keep main's mechanism and add this branch's behaviour to it.
+- Choice: Main's mechanism with this branch's behaviour. The uninstall warning keeps #271's words (CLOUD-SETUP-065) and appends "The database's backups are kept until they expire." (CLOUD-SETUP-243). The bootstrap teardown's listing marks the backup role, the admin's backup policy and the backup schedule present, absent or unknown, like every other bootstrap line; the vault counts toward "Nothing to delete" only under `--delete-backups`, because kept backups are not deleted. The fake AWS CLI's `arrivals` gives way to #278's `changes`, with the late backup passed through `data`. #271's refusals of a run that must not follow another now carry `BUSY` too, so every busy refusal of `runCloud` carries the code, as the step-6 decision intended.
+- Cost to reverse: low, each is a few lines in `scripts/teardown-bootstrap.sh`, `packages/cli/src/cloud.ts` or the tests.
+- Tags: teardown, cli, rebase
+
+### STA-309 · step 7 · 2026-12-09 11:55 — the teardown finds the vault in the list of vaults
+
+- Question: How does `find_backups` tell a missing vault from one it may not read? The preview of sktest's teardown showed that AWS Backup answers `describe-backup-vault` and `list-recovery-points-by-backup-vault` for a vault that does not exist with AccessDeniedException ("Insufficient privileges to perform this action."), even for an administrator, so every teardown of a deployment without a vault failed.
+- Alternatives: treat AccessDeniedException as "no vault", which hides a real refusal and may skip kept backups; find the vault by name in `list-backup-vaults`, which returns an empty list for a missing vault.
+- Choice: `list-backup-vaults` with a name filter; a failed list stays a recorded failure. The fake AWS CLI now answers reads of a missing vault with AccessDeniedException, as AWS does, and a new test covers a deployment that never had a vault.
+- Cost to reverse: low, one lookup in `scripts/teardown-common.sh`.
+- Tags: teardown, aws
