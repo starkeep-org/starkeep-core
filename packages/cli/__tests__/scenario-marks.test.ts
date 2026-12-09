@@ -382,7 +382,12 @@ function fakeEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
     ...extra,
   };
   for (const key of Object.keys(env))
-    if (key.startsWith("STARKEEP_AWS_") || key === "VITEST_MAX_WORKERS") delete env[key];
+    if (
+      key.startsWith("STARKEEP_AWS_") ||
+      key === "VITEST_MAX_WORKERS" ||
+      key === "STARKEEP_ENV_DIR"
+    )
+      delete env[key];
   return { ...env, ...extra };
 }
 
@@ -647,6 +652,37 @@ describe("scenario-marks logs the command that ran", () => {
       fakeEnv({ FAKE_VITEST_REPORT: report, STARKEEP_AWS_E2E_REGION: "ap-south-1" }),
     );
     expect(exported.status, exported.stderr).toBe(0);
+    expect(lastRow()).toContain("STARKEEP_AWS_E2E_REGION=ap-south-1 ");
+  });
+
+  it("reads a cloud row's region where the harness reads it", () => {
+    writeFileSync(
+      join(root, ".env.local"),
+      "STARKEEP_AWS_E2E_REGION=us-west-2 # the test region\n",
+    );
+    const empty = join(root, "empty.json.canned");
+    writeFileSync(empty, JSON.stringify({ config: { rootDir: root }, suites: [] }));
+    const env = { FAKE_PLAYWRIGHT_REPORT: empty, STARKEEP_AWS_TESTS: "1" };
+    // Core's harness loads core's root files; dotenv drops an inline comment.
+    const aws = tool(["aws"], fakeEnv({ ...env, FAKE_VITEST_REPORT: passing() }));
+    expect(aws.status, aws.stderr).toBe(0);
+    expect(lastRow()).toContain("STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=all pnpm");
+    // The example app keeps its own workspace, so its harness loads example-app/.env*.
+    mkdirSync(join(root, "example-app"));
+    writeFileSync(join(root, "example-app", ".env.local"), "STARKEEP_AWS_E2E_REGION=eu-west-1\n");
+    const example = tool(["example-app-e2e-cloud"], fakeEnv(env));
+    expect(example.status, example.stderr).toBe(0);
+    expect(lastRow()).toContain(
+      "STARKEEP_AWS_E2E_REGION=eu-west-1 STARKEEP_AWS_TEARDOWN=all pnpm --dir example-app run test:e2e:cloud",
+    );
+    // STARKEEP_ENV_DIR points every harness at another folder.
+    mkdirSync(join(root, "envs"));
+    writeFileSync(join(root, "envs", ".env"), "STARKEEP_AWS_E2E_REGION=ap-south-1\n");
+    const moved = tool(
+      ["aws"],
+      fakeEnv({ ...env, FAKE_VITEST_REPORT: passing(), STARKEEP_ENV_DIR: join(root, "envs") }),
+    );
+    expect(moved.status, moved.stderr).toBe(0);
     expect(lastRow()).toContain("STARKEEP_AWS_E2E_REGION=ap-south-1 ");
   });
 

@@ -89,6 +89,8 @@ const TIERS = {
     command: ["pnpm", "--dir", "example-app", "run", "test:e2e:cloud"],
     runner: "playwright",
     cloud: true,
+    // The harness finds its .env files from the example app's own workspace root.
+    envDir: "example-app",
   },
   aws: {
     command: ["pnpm", "turbo", "run", "test:aws", "--continue"],
@@ -119,16 +121,24 @@ function readDotenv(path) {
   if (!existsSync(path)) return values;
   for (const line of readFileSync(path, "utf8").split("\n")) {
     const m = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
-    if (m) values[m[1]] = m[2].replace(/^(['"])(.*)\1$/, "$2");
+    if (!m) continue;
+    const quoted = m[2].match(/^(['"])(.*?)\1/);
+    // As dotenv reads it: a quoted value ends at its closing quote, and an unquoted value
+    // at a comment.
+    values[m[1]] = quoted ? quoted[2] : m[2].replace(/\s*#.*$/, "");
   }
   return values;
 }
 
 // The stack a cloud tier runs against, as the harness resolves it: an exported variable
-// wins over .env.local, which wins over .env.
-function cloudPrefix() {
-  const local = readDotenv(join(ROOT, ".env.local"));
-  const base = readDotenv(join(ROOT, ".env"));
+// wins over .env.local, which wins over .env. The harness reads the files in
+// STARKEEP_ENV_DIR, or else in the workspace root above the test's folder.
+function cloudPrefix(spec) {
+  const dir = process.env.STARKEEP_ENV_DIR
+    ? resolve(process.env.STARKEEP_ENV_DIR)
+    : join(ROOT, spec.envDir ?? "");
+  const local = readDotenv(join(dir, ".env.local"));
+  const base = readDotenv(join(dir, ".env"));
   const get = (key) => process.env[key] ?? local[key] ?? base[key];
   const parts = [];
   if (get("STARKEEP_AWS_TESTS")) parts.push(`STARKEEP_AWS_TESTS=${get("STARKEEP_AWS_TESTS")}`);
@@ -163,7 +173,7 @@ function plan(tier, args) {
   const logged = [...spec.command, ...filters, ...(extra.length ? [...sep, ...extra] : [])];
   return {
     steps: [{ argv: [...spec.command, ...filters, ...sep, ...reporter, ...extra], env }],
-    command: `${spec.cloud ? `${cloudPrefix()} ` : ""}${shellJoin(logged)}`,
+    command: `${spec.cloud ? `${cloudPrefix(spec)} ` : ""}${shellJoin(logged)}`,
     // Vitest writes one report per package, each in the package's own folder.
     findReports: () => findReports(ROOT, `${tier}.json`),
     clear: () => {
