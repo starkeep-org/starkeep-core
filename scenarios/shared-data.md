@@ -40,7 +40,7 @@ Scenario: [SHARED-188] In the cloud, an app lists the record types it can read, 
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "grants parity on records routes > GET /data/types short-circuits with no grants and counts by type otherwise"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts` › "grants parity on records routes GET /data/types short-circuits with no grants and counts by type otherwise" (unit with a fake database, cloud) asserts that the grant enters the aggregate's predicate and that the handler passes the scripted counts through. The fake database decides which types come back, so no cloud test shows an unreadable type left out. `e2e-aws/src/journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3) asserts only that the app's own type is listed.
   Given a member's cloud library holds records of several types
   And an app holds read grants on some of those types
@@ -117,7 +117,7 @@ Scenario: [SHARED-007] An app registers a record for bytes it uploaded first, an
   # Test: e2e/tests/probe-platform.spec.ts › "every app-facing data route answers through the app's own proxy"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "record registration > 201s and persists when the blob exists"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: local: `apps/local-data-server/__tests__/integration/records.test.ts` › "create — key-ref shape registers a record for previously-uploaded bytes" (integration; a single-record read). Tier-2 local: `e2e/tests/probe-platform.spec.ts` › "every app-facing data route answers through the app's own proxy" (registers two records and counts and pages them in listings). Cloud: `e2e-aws/src/journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3; the same sweep).
   Given an app holds a readwrite grant on image/jpeg
   And the app has uploaded the bytes of a photo under their content hash
@@ -522,7 +522,7 @@ Scenario Outline: [SHARED-033] An app filters the library by type, by a bounded 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "GET /data/records filters > pushes a parent predicate into the query rather than filtering after it"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "GET /data/records filters > compiles a null parent as IS NULL"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "the query grammar on /data/records > binds a grammar predicate beside the grant rather than instead of it"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3) covers the id-list row, and `example-app/e2e/example-app.spec.ts` › "Example files: a derived copy, the copies and originals filters, and file URLs" (end to end, cloud project) covers the parent row. The type and no-parent rows reach the cloud only through `routes-db.test.ts` › "GET /data/records filters pushes a parent predicate into the query rather than filtering after it", › "GET /data/records filters compiles a null parent as IS NULL", and › "the query grammar on /data/records binds a grammar predicate beside the grant rather than instead of it" (unit with a fake database), which assert statement text only.
   Given a member's library holds JPEG originals, a PNG original, and renditions of the first JPEG
   When an app lists records filtered by <filter>
@@ -624,7 +624,7 @@ Scenario: [SHARED-039] An app counts the records it can read, in total or by typ
   # Test: apps/local-data-server/__tests__/integration/records-grammar.test.ts › "what the grammar reaches that the parameter set never could > counts by type, which is the same question grouped"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "the query grammar on /data/records > answers a count over the readable library without paging through it"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3; a count of two). The local test library holds only readable records, and the cloud unit test checks that the grant enters the count.
   Given a member's library holds 36 JPEG records and some records of a type the app cannot read
   When an app asks for a count of the library, and then for a count grouped by type
@@ -643,7 +643,7 @@ Scenario: [SHARED-040] An app asks for originals only by excluding records that 
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
   # Test: example-app/e2e/example-app.spec.ts › "Example files: a derived copy, the copies and originals filters, and file URLs"
   # Test: packages/storage-aurora-dsql/__tests__/query-builder.test.ts › "buildPostgresQuery (compile-only, no database) > excludeLabel > does not join, so a record with many labels cannot be duplicated"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3) and `example-app.spec.ts` › "Example files: a derived copy, the copies and originals filters, and file URLs" (cloud project) cover the exclusion. The last clause reaches the cloud only through `packages/storage-aurora-dsql/__tests__/query-builder.test.ts` › "buildPostgresQuery (compile-only, no database) excludeLabel does not join, so a record with many labels cannot be duplicated", which compiles a statement and runs none.
   Given a member's library holds photos and renditions that Photos labelled as renditions
   When an app lists records that do not carry Photos' rendition label
@@ -847,7 +847,7 @@ Scenario: [SHARED-051] An app with only a read grant labels a record another app
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › "POST /data/labels > writes a flag and a valued label with only a read grant"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract"
   # Test: packages/protocol-primitives/__tests__/labels.test.ts › "planLabelWrites > allows a write with only a READ grant on the type"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: local: `labels.test.ts` › "writing labels lets a read-only app label another app's record" (integration) asserts the write; › "reading labels shows every app's labels to any app that can read the type" (integration) shows the read-only app's label to another reader. Cloud: cloud `labels.test.ts` › "POST /data/labels writes a flag and a valued label with only a read grant" (unit) covers the grant decision, which the route makes alone, and `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract" (tier-3) writes a label and reads it back in a listing.
   Given Photos wrote a JPEG record
   And a labelling app holds only a read grant on image/jpeg and declares the key "faces-detected"
@@ -987,7 +987,7 @@ Scenario: [SHARED-060] An app cannot write into another app's label namespace
   # Test: apps/local-data-server/__tests__/integration/labels.test.ts › "writing labels > has no way to express another app's namespace"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › "POST /data/labels > binds app_id from the authenticated subject, not the request body"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: Cloud: cloud `labels.test.ts` › "POST /data/labels binds app_id from the authenticated subject, not the request body" (unit) shows that the route binds the caller's own id, a decision the route makes alone, and `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract" (tier-3) reads written labels back under the writer's namespace.
   Given a labelling app declares the key "faces-detected"
   When the app sends a label whose body names another app as its author
@@ -1136,7 +1136,7 @@ Scenario: [SHARED-070] An app lists every app's declared label keys, or one app'
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › "GET /data/label-keys > returns every app's declared keys, unfiltered by the caller's grants"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › "GET /data/label-keys?app= > filters the registry to one app"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract" (tier-3) covers the narrowed listing. The unnarrowed listing reaches the cloud only through cloud `labels.test.ts` › "GET /data/label-keys returns every app's declared keys, unfiltered by the caller's grants" and › "GET /data/label-keys?app= filters the registry to one app" (unit with a fake database).
   Given Photos and a second app both declare label keys
   When an app lists the declared label keys
@@ -1153,7 +1153,7 @@ Scenario: [SHARED-071] An app finds the records another app labelled with a key
   # Test: apps/local-data-server/__tests__/integration/labels.test.ts › "reverse query > finds records another app labelled, across the namespace boundary"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › "the reverse query end to end > returns the labelled records, in the reverse index's order"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. Local: `labels.test.ts` › "reverse query finds records another app labelled, across the namespace boundary" (integration) asserts that both labelled records come back, not that the unlabelled third record stays out. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract" (tier-3) asserts that the labelled record is among the results; cloud `labels.test.ts` › "the reverse query end to end returns the labelled records, in the reverse index's order" (unit with a fake database).
   Given a labelling app labelled two photos with "faces-detected"
   When a reading app lists records carrying the labelling app's "faces-detected" label
@@ -1169,7 +1169,7 @@ Scenario: [SHARED-072] An app narrows a reverse query to an exact value, or to b
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract"
   # Test: packages/storage-sqlite/__tests__/label-conformance.test.ts › "label contract — SqliteDatabaseAdapter > value "" is a filter for bare flags, not the absence of a filter"
   # Test: packages/storage-adapter/__tests__/label-find.test.ts › "planFindByLabel > value: "" is a real filter — bare flags — and not "no filter""
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract" (tier-3; a match and a non-match). Bare flags: unit only, `label-conformance.test.ts` › "label contract — SqliteDatabaseAdapter value \"\" is a filter for bare flags, not the absence of a filter" and `packages/storage-adapter/__tests__/label-find.test.ts` › "planFindByLabel value: \"\" is a real filter — bare flags — and not \"no filter\"".
   Given a labelling app labelled one photo "face" = "Alice", one "face" = "Bob", and one with the bare flag "face"
   When a reading app lists records carrying "face" = "Alice"
@@ -1280,7 +1280,7 @@ Scenario Outline: [SHARED-079] An app retracts a label, and readers stop seeing 
   # Test: example-app/e2e/example-app.spec.ts › "Labels: add, retract one, set exactly, count and retract tags"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract"
   # Test: packages/storage-sqlite/__tests__/label-conformance.test.ts › "label contract — SqliteDatabaseAdapter > retracting value "" reaches the bare flag and nothing else"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. Both environments: `example-app.spec.ts` › "Labels: add, retract one, set exactly, count and retract tags" (end to end; one value, then a flag). Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract" (tier-3; a whole key, the flag kept). The bare-flag row has unit coverage only: `label-conformance.test.ts` › "label contract — SqliteDatabaseAdapter retracting value \"\" reaches the bare flag and nothing else".
   Given a labelling app labelled a photo "face" = "Alice", "face" = "Bob", and the bare flag "reviewed"
   When the app retracts <what>
@@ -1314,7 +1314,7 @@ Scenario: [SHARED-081] An app retracts a label on a key its manifest no longer d
   # Test: apps/local-data-server/__tests__/integration/label-lifecycle.test.ts › "reinstalling with fewer keys leaves live rows on an undeclared key > ALLOWS retracting the undeclared key, so the app can clean up after itself"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › "POST /data/labels/retract > accepts a key the manifest no longer declares"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Note: Coverage before the migration: Cloud: cloud `labels.test.ts` › "POST /data/labels/retract accepts a key the manifest no longer declares" (unit) covers the acceptance, which the route decides alone, and `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract" (tier-3) shows a retracted label gone from a reverse query.
   Given an app labelled photos with a key that a later version of its manifest dropped
   When the app retracts that key on a photo
@@ -1454,7 +1454,7 @@ Scenario: [SHARED-088] An app gets a time-limited URL for a record's file and th
 Scenario: [SHARED-214] An app's page on the app's own address loads a record's file from its file URL
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "GET /files/{key}/presign — the sync download path > signs on the main address for a request from an app's own address"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. No test loads the bytes from a page on an own address.
   # Note: A signed file link opens on the cloud's main address only (CLOUD-RUN-080 in cloud-runtime.md). app-lifecycle.md owns the choice of address.
   Given a member's library holds a photo that an app on its own address can read
@@ -1636,7 +1636,7 @@ Scenario Outline: [SHARED-211] A viewer with an ad blocker sees every photo in t
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/cloudfront-signing.test.ts › "signSharedCloudFrontUrl — no shard in the URL > signs a path with no shard segment for all 256 shards"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: shared bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. `cloudfront-signing.test.ts` › "signSharedCloudFrontUrl — no shard in the URL signs a path with no shard segment for all 256 shards" (unit) and `public-share-signing.test.ts` (unit) check that no file URL carries the stored name's two-character folder. `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) Part B: shared bytes via CloudFront signed URL — edge hit, tamper rejected, apps/\* isolated" (tier-3, cloud) loads such a URL's bytes. No test runs a browser with an ad blocker.
   # Note: A stored name groups files into folders by its first two characters, and ad blockers block a folder named `ad`, so about one photo in 256 failed to load before STA-118.
   Given a member's cloud holds a photo whose stored name starts with "ad"
@@ -1882,7 +1882,7 @@ Scenario: [SHARED-114] An app reads the trash window, with the platform default 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › "GET /data/trash > answers the default when the operator set none"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
   # Test: example-app/e2e/example-app.spec.ts › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. Local: `apps/local-data-server/__tests__/integration/trash.test.ts` › "the retention window is reported with the platform default beside it" (integration) covers the default only. Cloud: cloud `stand-ins.test.ts` › "GET /data/trash answers the window the owner chose, to an ordinary app" and › "GET /data/trash answers the default when the operator set none" (unit, with the deployment's settings mocked); `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3) asserts only that the field is present. Both: `example-app.spec.ts` › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes" (the default of 30 days). No local test reads a window the cloud operator chose.
   # Note: A phone app reads the cloud's answer.
   Given the cloud operator set the trash window to 90 days
@@ -2386,7 +2386,7 @@ Scenario: [SHARED-139] A visitor is told an app's link does not exist once an up
 Scenario: [SHARED-203] A visitor is told an app's links do not exist once the app is no longer installed
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/dsql-ddl.test.ts › "uninstall DDL > deletes the app's public shares, its capability, its delegations, their OAuth rows, its job enrollments and its browser keys"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. No test opens a link after an uninstall.
   Given Photos made public links to two albums
   And Photos is no longer installed in the cloud
@@ -2641,7 +2641,7 @@ Scenario: [SHARED-212] A visitor of a Photos link plays a video's original while
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > plays the original from an album, with its type pinned"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > plays the original from a Photos record link, on the page and directly"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts › "signPublicFileCloudFrontUrl > admits a video's original to play only while nothing lighter can, and never for Drive"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-03 (integration, 73c5b49e)
   # Note: A video in a format that browsers do not play shows its poster frame only. An original can carry the place where the video was recorded.
   Given a member made a public link in Photos that shows a video
   And the cloud holds the video's poster frame and original, and no playable stand-in
@@ -3016,7 +3016,7 @@ Scenario: [SHARED-177] A visitor may still see a stopped link's album for up to 
 Scenario: [SHARED-178] A cloud operator sees every public link in the deployment, with its app, what it shows, its owner, and its expiry
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/public-shares-section.test.tsx › "PublicSharesSection > lists each link with its app, owner and expiry, and says when it serves an original"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-03 (unit, 4df3f7d6)
   Given members made public links in Photos and Drive
   When the cloud operator opens the Public Links section of admin-web
   Then the section lists every link with its app, its title, its owner, and its expiry
@@ -3118,7 +3118,7 @@ Scenario: [SHARED-186] An app receives the same records and labels from the loca
   # Test: packages/storage-adapter/__tests__/mock-shared-query.test.ts › "MockDatabaseAdapter.queryShared > orders with the term's own null position and pages by keyset"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
   # Test: e2e/tests/probe-platform.spec.ts › "every app-facing data route answers through the app's own proxy"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. Unit: `label-conformance.test.ts` runs one label contract against the in-memory and the SQLite adapters (for example › "label contract — SqliteDatabaseAdapter pages a key whose values are a MIX of flags and strings"); Both: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" and `probe-platform.spec.ts` › "every app-facing data route answers through the app's own proxy" run one sweep on each surface. No test compares the two servers' answers to one query.
   Given a member's computer and the member's cloud hold the same records and labels
   When an app sends the same records query, label query, or reverse query to each

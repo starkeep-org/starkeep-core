@@ -452,7 +452,7 @@ Scenario: [CLOUD-RUN-100] An app's data request succeeds right after a reinstall
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › "a cached app session that the database refuses (STA-305) > signs the request's storage calls with the new session (CLOUD-RUN-100)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › "a cached app session that the database refuses (STA-305) > signs a data route's storage calls with the new session, though its adapter was built before the renewal (CLOUD-RUN-100)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › "a cached app session that the database refuses (STA-305) > waits and assumes the role again when STS denies the renewal while the recreated role's trust propagates (CLOUD-RUN-100)"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-08 (unit, 74fc234b)
   # Coverage: partial. The unit tests refuse the old session in a stand-in database, on the health route and on a record registration. Only the tier-3 journey step "cli-delete-app-data deletes probe's kept data, and only after an uninstall" drives a real reinstall.
   # Note: A warm cloud data server function keeps each app's session for up to 14 minutes. An uninstall deletes the app's role, and the reinstall creates it again with a new identity, so the database refuses the old session as "The security token included in the request is invalid." The data server then assumes the app's role again once and connects with the new session. When the security service refuses that assume because the new identity has not reached it yet, the data server waits and tries again, for about 12 seconds in all.
   Given an app developer's app answered data requests in the cloud
@@ -946,7 +946,7 @@ Scenario Outline: [CLOUD-RUN-078] A member finds nothing on an app's own address
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > answers 404 on a name that no app owns, and on deeper names"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "the public sites > answer 404 on an own address, since a site's page must not run in an app's origin"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > finds nothing on the own address but the app's own pages (CLOUD-RUN-078, CLOUD-RUN-079)"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Note: An own address serves the app's pages, its build files, its data paths, and the sign-in routes. Public links and public sites open on the cloud's main address only, because a site's page must not run script in an app's origin. CLOUD-RUN-080 covers a signed file link on an own address.
   Given the cloud answers on "cloud.example.com", "dice" has its own address, and no app "chess" is installed
   When a member opens "<address>"
@@ -980,7 +980,7 @@ Scenario: [CLOUD-RUN-079] An app developer gets a hashed build file from the edg
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "the build-file behaviors (CLOUD-RUN-079) > serve an own-address app's files on its own address"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "the build-file behaviors (CLOUD-RUN-079) > answer 404 for another app's files on an own address"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. No test checks the edge cache's `x-cache` header on an own address.
   Given a cloud operator installed an app developer's app on its own address, and its page names a script under "_immutable/"
   And the script was loaded once through the app's own address
