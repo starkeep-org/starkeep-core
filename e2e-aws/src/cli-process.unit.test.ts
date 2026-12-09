@@ -24,11 +24,23 @@ async function goneWithin(pid: number, ms: number): Promise<boolean> {
 }
 
 /**
- * A shell that starts a background grandchild, records its pid, prints a line
- * and then waits on it: a CLI whose child hangs.
+ * Each test that stops a process group finishes well inside this limit. The
+ * hang lasts 30 seconds, so a group the harness fails to stop fails the test
+ * here instead of passing once the hang ends by itself.
  */
-function hangingShell(pidFile: string): [string, string[]] {
-  return ["sh", ["-c", 'sleep 30 & echo $! > "$1"; echo started the hang; wait', "sh", pidFile]];
+const GROUP_TEST_LIMIT_MS = 10_000;
+
+/**
+ * A shell that starts a background grandchild, records its pid, prints a line
+ * and then waits on it: a CLI whose child hangs. With `ignoreTerm`, the shell
+ * and the grandchild ignore SIGTERM.
+ */
+function hangingShell(pidFile: string, options: { ignoreTerm?: boolean } = {}): [string, string[]] {
+  const trap = options.ignoreTerm ? "trap '' TERM; " : "";
+  return [
+    "sh",
+    ["-c", `${trap}sleep 30 & echo $! > "$1"; echo started the hang; wait`, "sh", pidFile],
+  ];
 }
 
 async function pidFrom(pidFile: string): Promise<number> {
@@ -67,40 +79,93 @@ describe("runCliProcess", () => {
     await expect(run).rejects.toMatchObject({ output: expect.stringContaining("refused") });
   });
 
-  it("stops the whole process group at its limit and shows the last output", async () => {
-    dir = mkdtempSync(join(tmpdir(), "cli-process-"));
-    const pidFile = join(dir, "grandchild.pid");
-    const [command, args] = hangingShell(pidFile);
-    const run = runCliProcess(command, args, {
-      label: "hang",
-      timeoutMs: 1_000,
-      killGraceMs: 500,
-      echo: false,
-    });
-    const grandchild = await pidFrom(pidFile);
-    const error = await run.then(
-      () => undefined,
-      (err: unknown) => err,
-    );
-    expect(error).toBeInstanceOf(CliTimeout);
-    expect((error as CliTimeout).message).toContain("hang");
-    expect((error as CliTimeout).message).toContain("started the hang");
-    expect(await goneWithin(grandchild, 3_000), "the grandchild outlived the timeout").toBe(true);
-  });
+  it(
+    "stops the whole process group at its limit and shows the last output",
+    async () => {
+      dir = mkdtempSync(join(tmpdir(), "cli-process-"));
+      const pidFile = join(dir, "grandchild.pid");
+      const [command, args] = hangingShell(pidFile);
+      const run = runCliProcess(command, args, {
+        label: "hang",
+        timeoutMs: 1_000,
+        killGraceMs: 500,
+        echo: false,
+      });
+      const grandchild = await pidFrom(pidFile);
+      const error = await run.then(
+        () => undefined,
+        (err: unknown) => err,
+      );
+      expect(error).toBeInstanceOf(CliTimeout);
+      expect((error as CliTimeout).message).toContain("hang");
+      expect((error as CliTimeout).message).toContain("started the hang");
+      expect(await goneWithin(grandchild, 3_000), "the grandchild outlived the timeout").toBe(true);
+    },
+    GROUP_TEST_LIMIT_MS,
+  );
 
-  it("stops every live process group at the journey's end", async () => {
-    dir = mkdtempSync(join(tmpdir(), "cli-process-"));
-    const pidFile = join(dir, "grandchild.pid");
-    const [command, args] = hangingShell(pidFile);
-    const run = runCliProcess(command, args, {
-      label: "left running",
-      timeoutMs: 60_000,
-      killGraceMs: 500,
-      echo: false,
-    });
-    const grandchild = await pidFrom(pidFile);
-    await stopLiveCliProcesses();
-    await expect(run).rejects.toBeInstanceOf(CliFailure);
-    expect(await goneWithin(grandchild, 3_000), "the grandchild outlived the journey").toBe(true);
-  });
+  it(
+    "stops every live process group at the journey's end",
+    async () => {
+      dir = mkdtempSync(join(tmpdir(), "cli-process-"));
+      const pidFile = join(dir, "grandchild.pid");
+      const [command, args] = hangingShell(pidFile);
+      const run = runCliProcess(command, args, {
+        label: "left running",
+        timeoutMs: 60_000,
+        killGraceMs: 500,
+        echo: false,
+      });
+      const grandchild = await pidFrom(pidFile);
+      await stopLiveCliProcesses();
+      await expect(run).rejects.toBeInstanceOf(CliFailure);
+      expect(await goneWithin(grandchild, 3_000), "the grandchild outlived the journey").toBe(true);
+    },
+    GROUP_TEST_LIMIT_MS,
+  );
+
+  it(
+    "kills a group that ignores SIGTERM once the grace period ends",
+    async () => {
+      dir = mkdtempSync(join(tmpdir(), "cli-process-"));
+      const pidFile = join(dir, "grandchild.pid");
+      const [command, args] = hangingShell(pidFile, { ignoreTerm: true });
+      const run = runCliProcess(command, args, {
+        label: "deaf",
+        timeoutMs: 500,
+        killGraceMs: 500,
+        echo: false,
+      });
+      const grandchild = await pidFrom(pidFile);
+      await expect(run).rejects.toBeInstanceOf(CliTimeout);
+      expect(await goneWithin(grandchild, 3_000), "the grandchild outlived SIGKILL").toBe(true);
+    },
+    GROUP_TEST_LIMIT_MS,
+  );
+
+  it(
+    "puts only the last 40 lines of output in a timeout's message, and keeps all of it",
+    async () => {
+      const run = runCliProcess(
+        "sh",
+        ["-c", "i=1; while [ $i -le 100 ]; do echo line-$i; i=$((i+1)); done; exec sleep 30"],
+        {
+          label: "chatty",
+          timeoutMs: 500,
+          killGraceMs: 500,
+          echo: false,
+        },
+      );
+      const error = (await run.then(
+        () => undefined,
+        (err: unknown) => err,
+      )) as CliTimeout;
+      expect(error).toBeInstanceOf(CliTimeout);
+      expect(error.message).toContain("line-61\n");
+      expect(error.message).toContain("line-100");
+      expect(error.message).not.toContain("line-60\n");
+      expect(error.output).toContain("line-1\n");
+    },
+    GROUP_TEST_LIMIT_MS,
+  );
 });
