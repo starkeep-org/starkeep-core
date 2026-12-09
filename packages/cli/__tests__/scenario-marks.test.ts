@@ -1616,6 +1616,45 @@ describe("scenario-marks after a rebase", () => {
     },
   );
 
+  it("rewrites the branch's own mark when a remote's main shares no history with the branch", () => {
+    // A remote of another project, or of a fork that restarted its history.
+    const repo = history();
+    const head = repo.branch({ body: scenario("001", ['pkg/a.test.ts › "works"']) });
+    git(
+      "update-ref",
+      "refs/remotes/other/main",
+      git("commit-tree", "-m", "another project", `${repo.base}^{tree}`),
+    );
+    writeScenarios(
+      scenario(
+        "001",
+        ['pkg/a.test.ts › "works"'],
+        `passing since 2026-01-02 (unit, ${repo.dropped})`,
+      ),
+    );
+    marks("unit", [passed("works")], head);
+    expect(area()).toContain(`# Result: passing since ${today()} (unit, ${head})`);
+  });
+
+  it("rewrites no mark when the main refs' merge bases diverge", () => {
+    // The branch merged two lines, and the local main and origin/main each name one of
+    // them, so neither merge base descends from the other.
+    const repo = history();
+    const head = repo.branch({ body: scenario("001", ['pkg/a.test.ts › "works"']) });
+    const tree = `${head}^{tree}`;
+    const left = git("commit-tree", "-p", head, "-m", "left", tree);
+    const right = git("commit-tree", "-p", head, "-m", "right", tree);
+    const merge = git("commit-tree", "-p", left, "-p", right, "-m", "merge", tree);
+    const tip = git("commit-tree", "-p", merge, "-m", "the branch", tree);
+    git("update-ref", "refs/heads/main", left);
+    git("update-ref", "refs/remotes/origin/main", right);
+    const mark = `passing since 2026-01-02 (unit, ${repo.dropped})`;
+    writeScenarios(scenario("001", ['pkg/a.test.ts › "works"'], mark));
+    const out = marks("unit", [passed("works")], tip);
+    expect(area()).toContain(`# Result: ${mark}`);
+    expect(out).toContain("0 marks changed");
+  });
+
   it("never rewrites a tier-3 mark in a unit run, whatever its commit", () => {
     const tests = ['pkg/a.test.ts › "works"', 'pkg/journey.test.ts › "deploys"'];
     const repo = history();
