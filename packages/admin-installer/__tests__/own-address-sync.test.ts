@@ -412,14 +412,10 @@ describe("the store's client (SigV4A)", () => {
     expiration: new Date(Date.now() + 3_600_000),
   };
 
+  type Answer = { status: number; headers?: Record<string, string>; body?: object };
+
   /** A handler that answers each request from `answer` and keeps what it was sent. */
-  function handler(
-    answer: (req: HttpRequest) => {
-      status: number;
-      headers?: Record<string, string>;
-      body?: object;
-    },
-  ) {
+  function handler(answer: (req: HttpRequest) => Answer) {
     const sent: HttpRequest[] = [];
     return {
       sent,
@@ -466,7 +462,7 @@ describe("the store's client (SigV4A)", () => {
   it("reads the ETag again and writes once more when another write replaced it", async () => {
     let describes = 0;
     let puts = 0;
-    const h = handler((req) => {
+    const h = handler((req): Answer => {
       if (req.method === "GET") {
         describes++;
         return {
@@ -494,7 +490,7 @@ describe("the store's client (SigV4A)", () => {
   it("decides an update's value again after another write replaced the ETag", async () => {
     let describes = 0;
     let puts = 0;
-    const h = handler((req) => {
+    const h = handler((req): Answer => {
       if (req.method === "GET" && req.path.includes("/keys/")) {
         return { status: 404, headers: { "x-amzn-errortype": "ResourceNotFoundException" } };
       }

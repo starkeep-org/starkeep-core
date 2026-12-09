@@ -155,7 +155,12 @@ import {
   uploadStaticAssets,
 } from "../src/static-assets";
 
-const creds = { accessKeyId: "AK", secretAccessKey: "SK", sessionToken: "ST" };
+const creds = {
+  accessKeyId: "AK",
+  secretAccessKey: "SK",
+  sessionToken: "ST",
+  expiration: new Date(0),
+};
 /** Opens install-infra sessions for the deletions, which assume the role per attempt. */
 const openCreds = async () => creds;
 const BUCKET = "starkeep-app-assets-111122223333-us-east-1";

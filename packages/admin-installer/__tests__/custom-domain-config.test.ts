@@ -12,6 +12,7 @@ import { customDomainsInPlay, ownDistributionDomains } from "../src/builtin-inst
 import {
   customDomainInstallInput,
   nextCustomDomainConfig,
+  type CustomDomainConfigFields,
   type CustomDomainStatus,
 } from "../src/custom-domain";
 import { buildTempInstallCloudDataServerPolicy } from "../src/temp-policies";
@@ -132,7 +133,7 @@ describe("nextCustomDomainConfig", () => {
 
   it("drops the status and records the kept certificate after a successful removal", () => {
     const kept = { name: "old.example.com", mode: "route53" as const, hostedZoneId: "ZONE1" };
-    const next = nextCustomDomainConfig(
+    const next = nextCustomDomainConfig<CustomDomainConfigFields>(
       { customDomainStatus: STATUS },
       { stage: "succeeded", kept },
     );
@@ -179,7 +180,7 @@ describe("nextCustomDomainConfig", () => {
 
   it("passes a failed attempt on to the next run after the operator clears the domain", () => {
     // The first run failed part-way through attaching new.example.com.
-    const afterFailure = nextCustomDomainConfig(
+    const afterFailure = nextCustomDomainConfig<CustomDomainConfigFields>(
       { customDomain: "new.example.com" },
       { stage: "starting" },
     );

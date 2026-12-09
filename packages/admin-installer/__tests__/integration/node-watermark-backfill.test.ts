@@ -9,7 +9,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, PostgresDialect, type PostgresPoolClient } from "kysely";
 import {
   LABEL_WATERMARKS_TABLE,
   RECORD_WATERMARKS_TABLE,
@@ -34,7 +34,11 @@ beforeAll(async () => {
   };
   db = new Kysely({
     dialect: new PostgresDialect({
-      pool: { connect: async () => ({ query, release() {} }), end: async () => {} },
+      // A pool over PGlite: only the parts of a pg client that Kysely calls.
+      pool: {
+        connect: async () => ({ query, release() {} }) as unknown as PostgresPoolClient,
+        end: async () => {},
+      },
     }),
   });
 });
@@ -99,7 +103,7 @@ async function seedRecords(): Promise<void> {
 
 async function entries(table: string, key: string) {
   return (
-    await pg.query(
+    await pg.query<Record<string, unknown>>(
       `SELECT user_id, ${key} AS key, node_id, updated_at FROM ${table} ORDER BY 1, 2, 3`,
     )
   ).rows;

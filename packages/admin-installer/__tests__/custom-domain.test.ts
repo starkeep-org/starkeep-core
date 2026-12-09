@@ -15,6 +15,7 @@ import {
   ListCertificatesCommand,
   ListTagsForCertificateCommand,
   RequestCertificateCommand,
+  type CertificateStatus,
 } from "@aws-sdk/client-acm";
 import {
   GetHostedZoneCommand,
@@ -37,7 +38,12 @@ const {
 
 const acm = mockClient(ACMClient);
 const route53 = mockClient(Route53Client);
-const CREDS = { accessKeyId: "a", secretAccessKey: "s", sessionToken: "t" };
+const CREDS = {
+  accessKeyId: "a",
+  secretAccessKey: "s",
+  sessionToken: "t",
+  expiration: new Date(0),
+};
 
 const STACK_TAGS = [
   { Key: "starkeep:managed", Value: "true" },
@@ -172,9 +178,9 @@ describe("ensureExternalCertificate", () => {
   const RECORD = { Name: "_abc.photos.example.com.", Type: "CNAME" as const, Value: "_x.acm." };
 
   describe("a deployment whose certificate predates own addresses", () => {
-    const listed = (wildcardStatus?: string) => ({
+    const listed = (wildcardStatus?: CertificateStatus) => ({
       CertificateSummaryList: [
-        { CertificateArn: "arn:old", DomainName: "photos.example.com", Status: "ISSUED" },
+        { CertificateArn: "arn:old", DomainName: "photos.example.com", Status: "ISSUED" as const },
         ...(wildcardStatus
           ? [
               {
