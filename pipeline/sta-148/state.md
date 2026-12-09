@@ -5,7 +5,7 @@
 - Ticket: STA-148
 - Size: normal
 - Order: 2
-- Step: 7 done; tier 3 extended green on `sktest` after the rebase onto a8425a57; draft PR #271 open
+- Step: 7 done; tier 3 standard green on `sktest` after the rebase onto d912c40c; draft PR #271 open
 - Next: step 8 merge gate once CI is green on the head commit.
 - Blocked by: —
 - PR: #271 (draft)
@@ -97,3 +97,11 @@ Look into STA-148. I didn't want to use cost explorer before because it's too ex
 - Rebased onto main `a8425a57` (#280) without conflicts. The unit run under #280's loopback guard on `c4391a71` passed 5884 tests with 0 failures, and the tool rewrote the branch's own marks to the rebased commit. Format, lint, typecheck, icons, changeset status and the strict scenario checker pass.
 - Tier 3 extended on `sktest`, cold install, on `30e7e975`: 146 passed, 0 failed, 0 skipped, with the cost report cycle, the app uninstalls and the teardown. The teardown removed the whole `sktest` stack.
 - SHARED-148's stale failing mark became "not run yet" by the tool's rules; the example app's cloud spec, its other cited test, has still never run.
+
+## Step 7 notes, fourth shipper (2026-12-09)
+
+- Rebased onto main `d912c40c` (#279: STA-326, STA-315, STA-334) without a stop; the run log merged by union. Main's new commits change the e2e-aws harness, the example app's harness link and the marks tool.
+- The unit run on `0ae9b8d8` passed 5911 tests with 0 failures and 0 skipped. Format, lint, typecheck, icons, changeset status and the strict scenario checker pass on the same tree.
+- Tier 3 standard on `sktest`, cold install, on `da07bc61`: 164 passed, 0 failed, 1 skipped. The skipped test is the cost report cycle, which runs only in the extended run. The run used `STARKEEP_AWS_TEARDOWN=none`, so the `sktest` stack stays up.
+- SHARED-148 now reads "passing since 2026-12-09 (aws, da07bc61)".
+- Evidence logs: ~/projects/starkeep/coord/evidence-ship-271/.
