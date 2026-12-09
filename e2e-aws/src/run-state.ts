@@ -222,13 +222,58 @@ function createExclusive(file: string, text: string): boolean {
   }
 }
 
+/** How often, and how many milliseconds apart, a run tries the takeover file another run holds. */
+const TAKEOVER_TRIES = 50;
+const TAKEOVER_WAIT_MS = 20;
+
+/**
+ * Remove the stale lock `file` if it still holds `text`, the content the run
+ * judged. Only the run that holds `<file>.takeover` removes a stale lock, so
+ * no other run can remove the stale lock and create its own between this
+ * check and the removal. A run that finds the takeover file held waits for it
+ * briefly; a takeover file whose run has ended stays, and the error names it.
+ */
+function removeStaleLock(file: string, text: string): void {
+  const guard = `${file}.takeover`;
+  for (let tries = 0; tries < TAKEOVER_TRIES; tries++) {
+    if (createExclusive(guard, String(process.pid))) {
+      try {
+        if (readFileSync(file, "utf-8") === text) rmSync(file, { force: true });
+      } catch {
+        // Gone already.
+      } finally {
+        rmSync(guard, { force: true });
+      }
+      return;
+    }
+    let holder: number;
+    try {
+      holder = Number(readFileSync(guard, "utf-8"));
+    } catch {
+      continue; // Released between the two calls: try again.
+    }
+    if (Number.isInteger(holder) && !processAlive(holder)) {
+      throw new Error(
+        `A run that ended while it took over ${file} left ${guard} behind. ` +
+          `Delete ${guard} and start the run again.`,
+      );
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, TAKEOVER_WAIT_MS);
+  }
+  throw new Error(
+    `Another run held ${guard} for over a second. If no run is starting on this prefix, ` +
+      `delete ${guard} and start the run again.`,
+  );
+}
+
 /**
  * Hold the prefix for this run. Every worktree reads one run-state folder per
  * prefix, so a second run on the prefix would reset the first run's live
  * `data.db` and sign it out. A second run therefore refuses, naming the run
  * that holds the lock. Of several runs that start at once, exactly one wins.
  * A lock whose process has ended, or that cannot be read, is taken over, and
- * the returned note says so.
+ * the returned note says so; of several runs that take over one stale lock,
+ * exactly one wins too (see `removeStaleLock`).
  *
  * A pid that an unrelated process reuses after a crash keeps the lock held:
  * the refusal names the file to delete, which is safer than guessing.
@@ -270,14 +315,7 @@ export function acquireRunLock(
         `[e2e-aws] took over ${file} from pid ${held.pid} (${held.checkout}), ` +
         "which is no longer running";
     }
-    // Remove the stale lock only while it is still the one judged above; a
-    // run that took it over in the meantime keeps it, and the next attempt
-    // judges that run instead.
-    try {
-      if (readFileSync(file, "utf-8") === text) rmSync(file, { force: true });
-    } catch {
-      // Gone already.
-    }
+    removeStaleLock(file, text);
   }
   throw new Error(`Could not take ${file}: other runs kept replacing it. Try again.`);
 }

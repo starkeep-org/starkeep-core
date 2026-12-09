@@ -2,13 +2,28 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { acquireRunLock, releaseRunLock, type RunPaths } from "./run-state.js";
+
+/** Runs after each read of a file through `node:fs`, so a test can act between two steps of the lock. */
+const reads = vi.hoisted(() => ({ after: undefined as ((path: string) => void) | undefined }));
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...fs,
+    readFileSync: ((...args: Parameters<typeof fs.readFileSync>) => {
+      const content = fs.readFileSync(...args);
+      reads.after?.(String(args[0]));
+      return content;
+    }) as typeof fs.readFileSync,
+  };
+});
 
 describe("the run lock", () => {
   let dir: string;
   let paths: RunPaths;
   afterEach(() => {
+    reads.after = undefined;
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -132,6 +147,48 @@ describe("the run lock", () => {
     ).toHaveLength(1);
     expect(outcomes.filter((o) => o === "refused")).toHaveLength(7);
   }, 30_000);
+
+  it("lets only one of two runs take over a dead run's lock when the second acts after the first one's check", () => {
+    setUp();
+    acquireRunLock(paths, "/worktrees/crashed", { pid: deadPid() });
+    // The second run starts after the first has read the dead run's lock
+    // twice, its judgement and its check before the removal, and finishes
+    // before the first run acts on that check.
+    let readsOfLock = 0;
+    let second: "won" | "refused" | undefined;
+    reads.after = (path) => {
+      if (path !== lockFile() || ++readsOfLock !== 2) return;
+      try {
+        acquireRunLock(paths, "/worktrees/second", { pid: process.ppid });
+        second = "won";
+      } catch {
+        second = "refused";
+      }
+    };
+    let first: "won" | "refused";
+    try {
+      acquireRunLock(paths, "/worktrees/first");
+      first = "won";
+    } catch {
+      first = "refused";
+    }
+    expect(second).toBeDefined();
+    expect(
+      [first, second].filter((o) => o === "won"),
+      `first ${first}, second ${second}`,
+    ).toHaveLength(1);
+    const holder = JSON.parse(readFileSync(lockFile(), "utf-8")).checkout;
+    expect(holder).toBe(first === "won" ? "/worktrees/first" : "/worktrees/second");
+  });
+
+  it("names the takeover file that a run which ended midway through a takeover left", () => {
+    setUp();
+    acquireRunLock(paths, "/worktrees/crashed", { pid: deadPid() });
+    const guard = `${lockFile()}.takeover`;
+    writeFileSync(guard, String(deadPid()));
+    expect(() => acquireRunLock(paths, "/worktrees/b")).toThrow(`Delete ${guard}`);
+    expect(JSON.parse(readFileSync(lockFile(), "utf-8")).checkout).toBe("/worktrees/crashed");
+  });
 
   it("releases only its own lock", () => {
     setUp();
