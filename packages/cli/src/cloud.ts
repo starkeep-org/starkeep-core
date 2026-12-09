@@ -99,7 +99,7 @@ export async function runCloud(io: Io, run: CloudRun): Promise<unknown> {
   // This process may hold the lock already, as `install --local --cloud` does.
   if (!lock.ok && lock.holder.pid !== process.pid) {
     const busy = runningRefusal(run);
-    if (busy) throw new CliError(busy);
+    if (busy) throw new CliError(busy, EXIT_FAILED, BUSY);
     // Another terminal runs the same cloud operation: follow it, as admin-web
     // does, instead of refusing.
     const slot = RUN_SLOTS[run.name];
@@ -123,7 +123,7 @@ export async function runCloud(io: Io, run: CloudRun): Promise<unknown> {
     // Checked after the sign-in, in the same turn that starts the run, so a
     // run admin-web started meanwhile is refused rather than followed.
     const busy = runningRefusal(run);
-    if (busy) throw new CliError(busy);
+    if (busy) throw new CliError(busy, EXIT_FAILED, BUSY);
     let outcome;
     try {
       outcome = await runOperationInSlot({
