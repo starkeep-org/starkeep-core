@@ -47,3 +47,11 @@
 - Choice: B, which reverses decision 3 on the reviewer's brief. With every `AWS_*` variable cleared, an SDK client in a unit test still resolved the default profile's keys from `~/.aws/credentials` (test "keeps the SDK's default credential chain away from the operator's ~/.aws files" in `packages/cli/__tests__/unit-setup.test.ts`). The socket guard stops the request, but the chain also runs a profile's `credential_process` and SSO refresh, and a run that holds the operator's keys differs from CI, which has no `~/.aws`. Decision 3's point about the installer's children still stands: `withoutAwsVariables` drops both file variables, so those children read `~/.aws` again.
 - Cost to reverse: low, two lines in `vitest.unit-setup.ts` and one test.
 - Tags: tooling, aws
+
+### STA-290 · step 5 · Tue Dec 8 22:55:54 EST 2026
+
+- Question: Review 1, Q1 (section "For the user" of ~/projects/starkeep/2026-12-08-sta-290-review-1.md): which marks may a run rewrite when their commit is not an ancestor of the run's commit? This entry reverses decision 1.
+- Alternatives: (A) Decision 1: every mark and stored state the run covers. (B) Only the branch's own marks and states, the ones that differ from the merge base with `main`, and a mark only when the run reported every test its scenario cites. (C) Drop the rewrite from STA-290.
+- Choice: B, decided by the coordinator on the reviewer's recommendation, because A misread rebase merges. Both repositories merge by rebase, so marks on `main` name commits that `main` holds only as copies. Under A, the unit run on aba46f2a rewrote 93 such marks, 54 of which were aws or aws-custom-domain marks that now claimed a unit run. Every later PR would rewrite them again. B fixes the problem the ticket names, a branch's own marks after its own rebase. It leaves inherited marks alone, and marks that need another tier's tests. 1d93e333 reverts the 93 marks.
+- Cost to reverse: low, one function in `scripts/scenario-marks.mjs` and its tests.
+- Tags: process, tooling

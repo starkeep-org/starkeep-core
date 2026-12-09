@@ -1513,111 +1513,147 @@ describe("scenario-marks after a rebase", () => {
     return result.stdout.trim();
   }
 
-  /** A branch with commits `base` and `head`, and a commit `dropped` that only an old branch holds. */
+  const STATES = () => join(root, "scenarios", "test-states.json");
+  const readStates = () =>
+    JSON.parse(readFileSync(STATES(), "utf8")) as Record<string, Record<string, string>>;
+
+  type State = { status: string; tier: string; commit: string; date: string };
+  const state = (tier: string, commit: string): State => ({
+    status: "passing",
+    tier,
+    commit,
+    date: "2026-01-02",
+  });
+
+  /**
+   * A repository with a commit `dropped` that `main` does not hold, as a rebase or a rebase
+   * merge leaves behind. `branch()` commits main's side and checks out a branch off it.
+   */
   function history() {
     git("init", "-q", "-b", "main");
-    git("commit", "-q", "--allow-empty", "-m", "base");
+    git("commit", "-q", "--allow-empty", "-m", "start");
     const base = git("rev-parse", "--short", "HEAD");
     git("checkout", "-q", "-b", "old");
     git("commit", "-q", "--allow-empty", "-m", "before the rebase");
     const dropped = git("rev-parse", "--short", "HEAD");
     git("checkout", "-q", "main");
-    git("commit", "-q", "--allow-empty", "-m", "after the rebase");
-    const head = git("rev-parse", "--short", "HEAD");
-    return { base, dropped, head };
+    return {
+      base,
+      dropped,
+      /** Commit main's area file and stored states, branch off it, and return the head. */
+      branch(main: { body: string; states?: Record<string, State> }): string {
+        writeScenarios(main.body);
+        writeFileSync(STATES(), JSON.stringify(main.states ?? {}));
+        git("add", "-A");
+        git("commit", "-q", "-m", "main's marks");
+        git("checkout", "-q", "-b", "feature");
+        git("commit", "-q", "--allow-empty", "-m", "the branch after its rebase");
+        return git("rev-parse", "--short", "HEAD");
+      },
+    };
   }
 
-  const passed = () =>
-    vitestReport("unit", [{ file: "pkg/a.test.ts", titles: ["works"], status: "passed" }]);
-
-  it("rewrites a mark whose commit the branch no longer holds to the run that shows the state", () => {
-    const { dropped, head } = history();
-    writeScenarios(
-      scenario("001", ['pkg/a.test.ts › "works"'], `passing since 2026-01-02 (unit, ${dropped})`),
+  const passed = (...names: string[]) =>
+    vitestReport(
+      "unit",
+      names.map((n) => ({ file: "pkg/a.test.ts", titles: [n], status: "passed" as const })),
     );
-    marks("unit", [passed()], head);
-    expect(area()).toContain(`# Result: passing since ${today()} (unit, ${head})`);
-    const states = JSON.parse(
-      readFileSync(join(root, "scenarios", "test-states.json"), "utf8"),
-    ) as Record<string, { commit: string }>;
-    expect(states["pkg/a.test.ts › works"]?.commit).toBe(head);
-  });
 
-  it("rewrites a stored test state whose commit the branch no longer holds", () => {
-    const { dropped, head } = history();
+  it("rewrites the branch's own mark and state whose commit its rebase dropped", () => {
+    const repo = history();
+    const head = repo.branch({ body: scenario("001", ['pkg/a.test.ts › "works"']) });
+    // The branch's run before its rebase wrote these.
     writeScenarios(
-      scenario("001", ['pkg/a.test.ts › "works"'], `passing since 2026-01-02 (unit, ${dropped})`),
+      scenario(
+        "001",
+        ['pkg/a.test.ts › "works"'],
+        `passing since 2026-01-02 (unit, ${repo.dropped})`,
+      ),
     );
     writeFileSync(
-      join(root, "scenarios", "test-states.json"),
-      JSON.stringify({
-        "pkg/a.test.ts › works": {
-          status: "passing",
-          tier: "unit",
-          commit: dropped,
-          date: "2026-01-02",
-        },
-      }),
+      STATES(),
+      JSON.stringify({ "pkg/a.test.ts › works": state("unit", repo.dropped) }),
     );
-    marks("unit", [passed()], head);
-    const states = JSON.parse(
-      readFileSync(join(root, "scenarios", "test-states.json"), "utf8"),
-    ) as Record<string, { commit: string; date: string }>;
-    expect(states["pkg/a.test.ts › works"]).toMatchObject({ commit: head, date: today() });
+    marks("unit", [passed("works")], head);
+    expect(area()).toContain(`# Result: passing since ${today()} (unit, ${head})`);
+    expect(readStates()["pkg/a.test.ts › works"]).toMatchObject({ commit: head, date: today() });
   });
 
-  it("keeps a mark whose commit is an ancestor of the run's commit", () => {
-    const { base, head } = history();
-    writeScenarios(
-      scenario("001", ['pkg/a.test.ts › "works"'], `passing since 2026-01-02 (unit, ${base})`),
+  it("leaves a mark and a state inherited from main alone, though they name a rebase-merged commit", () => {
+    // A rebase merge gave main a copy of `dropped`; main's marks still name the original.
+    const repo = history();
+    const mark = `passing since 2026-01-02 (unit, ${repo.dropped})`;
+    const head = repo.branch({
+      body: scenario("001", ['pkg/a.test.ts › "works"'], mark),
+      states: { "pkg/a.test.ts › works": state("unit", repo.dropped) },
+    });
+    const out = marks("unit", [passed("works")], head);
+    expect(area()).toContain(`# Result: ${mark}`);
+    expect(readStates()["pkg/a.test.ts › works"]).toMatchObject({ commit: repo.dropped });
+    expect(out).toContain("0 marks changed");
+  });
+
+  it("never rewrites a tier-3 mark in a unit run, whatever its commit", () => {
+    const tests = ['pkg/a.test.ts › "works"', 'pkg/journey.test.ts › "deploys"'];
+    const repo = history();
+    const head = repo.branch({ body: scenario("001", tests) });
+    const mark = `passing since 2026-01-02 (aws, ${repo.dropped})`;
+    writeScenarios(scenario("001", tests, mark));
+    writeFileSync(
+      STATES(),
+      JSON.stringify({
+        "pkg/a.test.ts › works": state("aws", repo.dropped),
+        "pkg/journey.test.ts › deploys": state("aws", repo.dropped),
+      }),
     );
-    marks("unit", [passed()], head);
-    expect(area()).toContain(`# Result: passing since 2026-01-02 (unit, ${base})`);
+    marks("unit", [passed("works")], head);
+    expect(area()).toContain(`# Result: ${mark}`);
+    expect(readStates()["pkg/journey.test.ts › deploys"]).toMatchObject({ commit: repo.dropped });
+  });
+
+  it("keeps the branch's own mark whose commit is an ancestor of the run's commit", () => {
+    const repo = history();
+    const head = repo.branch({ body: scenario("001", ['pkg/a.test.ts › "works"']) });
+    const mark = `passing since 2026-01-02 (unit, ${repo.base})`;
+    writeScenarios(scenario("001", ['pkg/a.test.ts › "works"'], mark));
+    marks("unit", [passed("works")], head);
+    expect(area()).toContain(`# Result: ${mark}`);
   });
 
   it("reports no change for a failing mark that only another tier's run can correct", () => {
     // Test 2's failure comes from an aws run on a commit the rebase dropped; this unit run
     // covers only test 1, so the rebuilt mark names the same failure, word for word.
-    const { dropped, head } = history();
-    const failing = `failing since 2026-01-02 (aws, ${dropped}): test 2 fails: boom`;
-    writeScenarios(
-      scenario("001", ['pkg/a.test.ts › "works"', 'pkg/journey.test.ts › "deploys"'], failing),
-    );
+    const tests = ['pkg/a.test.ts › "works"', 'pkg/journey.test.ts › "deploys"'];
+    const repo = history();
+    const head = repo.branch({ body: scenario("001", tests) });
+    const failing = `failing since 2026-01-02 (aws, ${repo.dropped}): test 2 fails: boom`;
+    writeScenarios(scenario("001", tests, failing));
     writeFileSync(
-      join(root, "scenarios", "test-states.json"),
+      STATES(),
       JSON.stringify({
         "pkg/journey.test.ts › deploys": {
+          ...state("aws", repo.dropped),
           status: "failing",
-          tier: "aws",
-          commit: dropped,
-          date: "2026-01-02",
           message: "boom",
         },
       }),
     );
-    const out = marks("unit", [passed()], head);
+    const out = marks("unit", [passed("works")], head);
     expect(area()).toContain(`# Result: ${failing}`);
     expect(out).toContain("0 marks changed");
   });
 
   it("keeps a mark that this run does not cover, whatever its commit", () => {
-    const { dropped, head } = history();
-    writeScenarios(
-      scenario("001", ['pkg/b.test.ts › "other"'], `passing since 2026-01-02 (unit, ${dropped})`),
-    );
+    const repo = history();
+    const head = repo.branch({ body: scenario("001", ['pkg/b.test.ts › "other"']) });
+    const mark = `passing since 2026-01-02 (unit, ${repo.dropped})`;
+    writeScenarios(scenario("001", ['pkg/b.test.ts › "other"'], mark));
     // The stored state alone would make the scenario passing; only a run of its test counts.
     writeFileSync(
-      join(root, "scenarios", "test-states.json"),
-      JSON.stringify({
-        "pkg/b.test.ts › other": {
-          status: "passing",
-          tier: "unit",
-          commit: dropped,
-          date: "2026-01-02",
-        },
-      }),
+      STATES(),
+      JSON.stringify({ "pkg/b.test.ts › other": state("unit", repo.dropped) }),
     );
-    marks("unit", [passed()], head);
-    expect(area()).toContain(`# Result: passing since 2026-01-02 (unit, ${dropped})`);
+    marks("unit", [passed("works")], head);
+    expect(area()).toContain(`# Result: ${mark}`);
   });
 });
