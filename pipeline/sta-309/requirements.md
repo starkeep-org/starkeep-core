@@ -68,7 +68,7 @@ Spec agent `spec-309`, steps 1 and 2, 2026-12-08. Branch `feat/sta-309-database-
 
 ### Restore
 
-- R23. The restore path follows F62. On the recommendation, a document in `docs/` gives the steps that restore a backup into a new database with the AWS account's own credentials and read its rows, and states that the cloud keeps running on its own database (BACKUP-017). `starkeep cloud backup list` prints the document's path.
+- R23. The restore path follows F62, answered with option 2 (owner, 2026-12-09). Slice A ships a document in `docs/` gives the steps that restore a backup into a new database with the AWS account's own credentials and read its rows, and states that the cloud keeps running on its own database (BACKUP-017). `starkeep cloud backup list` prints the document's path. STA-339 then builds `starkeep cloud backup recover` (BACKUP-015, BACKUP-016).
 
 ### Failure alerts
 
@@ -86,7 +86,7 @@ Spec agent `spec-309`, steps 1 and 2, 2026-12-08. Branch `feat/sta-309-database-
 
 - Slice A: R1 to R19, R21 to R23, and R25 to R29. The backup resources, the default schedule, the settings, the backup on demand with STA-295's interface, the status and doctor lines, the upgrade path, the restore document and every teardown path. The teardown ships with the resources by the lockstep rule, so the slice merges as one PR. STA-295's PR C waits for this slice.
 - Slice B: R20, admin-web's Backups section. Slice B follows Slice A and blocks nothing.
-- Slice C: R24, the failure alerts, after the owner answers F66. Slice C follows Slice A and blocks nothing.
+- Slice C: R24, the failure alerts. The owner answered F66 with option 2 on a condition (2026-12-09): the email flow must be simple to set up, with no special developer step or AWS approval, or Slice C degrades to option 1 with `@suboptimal`. Slice C waits for the spike that judges the email flow. Slice C follows Slice A and blocks nothing.
 
 ## Notes for the planner
 
