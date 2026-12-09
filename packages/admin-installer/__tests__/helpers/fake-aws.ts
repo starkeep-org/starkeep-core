@@ -369,6 +369,11 @@ function find(list, pred, what) {
   if (!item) notFound(what);
   return item;
 }
+function vaultOrDenied() {
+  const vault = st.backupVaults.find((v) => v.BackupVaultName === opt("--backup-vault-name"));
+  if (!vault) fail("AccessDeniedException", "Insufficient privileges to perform this action.");
+  return vault;
+}
 function remove(list, pred, what) {
   const i = list.findIndex(pred);
   if (i < 0) notFound(what);
@@ -561,12 +566,17 @@ switch (service + " " + op) {
     if (plan.selections.length > 0) fail("InvalidRequestException", "Related backup plan selections must be deleted prior to backup plan deletion.");
     remove(st.backupPlans, (p) => p === plan, "Backup plan");
   }
+  case "backup list-backup-vaults":
+    out({ BackupVaultList: st.backupVaults.map((v) => ({ BackupVaultName: v.BackupVaultName,
+      NumberOfRecoveryPoints: v.recoveryPoints.length })) });
+  // AWS Backup answers a read of a missing vault with AccessDeniedException,
+  // even for an administrator, never with a not-found error.
   case "backup describe-backup-vault": {
-    const vault = find(st.backupVaults, (v) => v.BackupVaultName === opt("--backup-vault-name"), "Backup vault");
+    const vault = vaultOrDenied();
     out({ BackupVaultName: vault.BackupVaultName, NumberOfRecoveryPoints: vault.recoveryPoints.length });
   }
   case "backup list-recovery-points-by-backup-vault":
-    out({ RecoveryPoints: find(st.backupVaults, (v) => v.BackupVaultName === opt("--backup-vault-name"), "Backup vault")
+    out({ RecoveryPoints: vaultOrDenied()
       .recoveryPoints.map((r) => ({ RecoveryPointArn: r.RecoveryPointArn, CalculatedLifecycle: { DeleteAt: r.DeleteAt } })) });
   case "backup delete-recovery-point":
     remove(find(st.backupVaults, (v) => v.BackupVaultName === opt("--backup-vault-name"), "Backup vault").recoveryPoints,
