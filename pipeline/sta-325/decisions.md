@@ -63,3 +63,11 @@
 - Choice: (a), because the stale branch has no PR and may never merge, and the `write-scenarios` skill makes the branch that merges second renumber. The PR's section "Risk Areas" notes the collision in one sentence. The coordinator decided, on item 3 of section "For the user" in the first review.
 - Cost to reverse: low, two scenario IDs and their marks.
 - Tags: scenarios
+
+### STA-325 · step 6 · 2026-12-08
+
+- Question: Does the second review's head need a third review before tier 3?
+- Alternatives: (a) no third review; (b) Reviewer C on 16d4d21f.
+- Choice: (a), because review 2's only logic change, 16d4d21f, adds an optional `data` argument to the fake's state changes, which the coordinator asked for, with its own test that failed first; review 2's other commits add tests, marks and decision entries. The coordinator decided.
+- Cost to reverse: low, one small review.
+- Tags: process, review
