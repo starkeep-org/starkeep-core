@@ -177,9 +177,13 @@ describe("template size", () => {
       deploymentName: "x".repeat(MAX_DEPLOYMENT_NAME_LENGTH),
       adminEmail: `${"a".repeat(64)}@${"b".repeat(185)}.com`,
     });
-    expect(Buffer.byteLength(inlineTemplateBody(raw), "utf8")).toBeLessThanOrEqual(
-      MAX_INLINE_TEMPLATE_BYTES,
+    const bytes = Buffer.byteLength(inlineTemplateBody(raw), "utf8");
+    // Straight to stdout: Vitest's reporter for coding agents hides the console
+    // output of a passing test.
+    process.stdout.write(
+      `Worst-case bootstrap template: ${bytes} of ${MAX_INLINE_TEMPLATE_BYTES} inline bytes, ${MAX_INLINE_TEMPLATE_BYTES - bytes} bytes of headroom.\n`,
     );
+    expect(bytes).toBeLessThanOrEqual(MAX_INLINE_TEMPLATE_BYTES);
   });
 
   it("loses nothing but comments when stripped for sending", () => {
