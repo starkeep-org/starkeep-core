@@ -940,6 +940,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       // 1` stops at the first failure, and this afterEach still fires for that
       // failing test, so `anyFailed` is set before afterAll decides.
       let anyFailed = false;
+      let holdsPrefix = false;
       afterEach((ctx) => {
         if (ctx.task.result?.state === "fail") anyFailed = true;
       });
@@ -991,6 +992,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         // Every worktree shares the prefix's folder, so a second run would
         // delete this one's live database below. Refuse it instead.
         const takeover = acquireRunLock(paths, REPO_ROOT);
+        holdsPrefix = true;
         if (takeover) console.log(takeover);
         resetLocalNodeState(paths);
         // Everything above succeeded, so the run is back to being judged by its
@@ -1000,7 +1002,10 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
 
       // The teardown may take most of an hour (`TEARDOWN_TIMEOUT_MS`), so the
       // hook outlasts vitest's 30-minute default.
+      // A run that never took the prefix started nothing and touched no stack,
+      // and its teardown advice could aim at a stack another run still uses.
       afterAll(async () => {
+        if (!holdsPrefix) return;
         try {
           await endJourney();
         } finally {
