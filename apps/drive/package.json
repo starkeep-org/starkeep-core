@@ -7,7 +7,7 @@
     "dev": "tsx watch src/server.ts --dev",
     "build": "vite build",
     "start": "tsx src/server.ts",
-    "test": "vitest run",
+    "test": "vitest run --project unit",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

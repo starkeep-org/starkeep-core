@@ -61,7 +61,7 @@ let exchangeKeyRefusal: HandlerModule["exchangeKeyRefusal"];
 
 beforeAll(async () => {
   process.env.STACK_PREFIX = "teststack";
-  process.env.AURORA_ENDPOINT = "invalid.test.localdomain";
+  process.env.AURORA_ENDPOINT = "aurora.invalid";
   process.env.S3_BUCKET = "fake-bucket";
   process.env.AWS_REGION = "us-east-1";
   process.env.CLOUDFRONT_SIGNING_PARAM = CF_SIGNING_PARAM;

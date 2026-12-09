@@ -9,7 +9,7 @@
   },
   "scripts": {
     "simulate": "tsx src/cli.ts",
-    "test": "vitest run",
+    "test": "vitest run --project unit",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

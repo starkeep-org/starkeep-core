@@ -50,7 +50,7 @@ function deviceToken(over: Record<string, unknown> = {}): Promise<string> {
 
 beforeAll(async () => {
   process.env.STACK_PREFIX = "teststack";
-  process.env.AURORA_ENDPOINT = "invalid.test.localdomain";
+  process.env.AURORA_ENDPOINT = "aurora.invalid";
   process.env.S3_BUCKET = "fake-bucket";
   process.env.HMAC_CACHE_TTL_MS = "0";
   vi.spyOn(console, "error").mockImplementation(() => {});
