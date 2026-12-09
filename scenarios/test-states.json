@@ -2072,7 +2072,7 @@
   "example-app/e2e/example-app.spec.ts › Public links: create one to a file, open it signed out, and revoke it": {
     "status": "passing",
     "tier": "example-app-e2e-cloud",
-    "commit": "af860946",
+    "commit": "20be7e50",
     "date": "2026-12-09"
   },
   "example-app/e2e/example-app.spec.ts › Public links: unavailable without a cloud": {
