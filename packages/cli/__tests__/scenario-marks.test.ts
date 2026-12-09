@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -862,6 +862,56 @@ test("passes", () => { expect(1).toBe(1); });
     const head = git("rev-parse", "--short", "HEAD");
     expect(area()).toContain(`# Result: passing since ${today()} (example-app-e2e-cloud, ${head})`);
   });
+});
+
+// Loads a real Playwright config in a child process and returns its reporters. The child
+// stubs Playwright out, because the unit job installs neither the example app's workspace
+// nor a browser.
+function configReporters(config: string, env: Record<string, string>): unknown {
+  const stub = join(root, "stub-playwright.mjs");
+  writeFileSync(
+    stub,
+    `export async function resolve(specifier, context, next) {
+  if (specifier !== "@playwright/test") return next(specifier, context);
+  const source = "export const defineConfig = (c) => c; export const devices = new Proxy({}, { get: () => ({}) });";
+  return { url: "data:text/javascript," + encodeURIComponent(source), shortCircuit: true };
+}
+`,
+  );
+  const load = `import { register } from "node:module";
+register(${JSON.stringify(pathToFileURL(stub).href)});
+const config = (await import(${JSON.stringify(pathToFileURL(join(CHECKOUT, config)).href)})).default;
+console.log(JSON.stringify(config.reporter));
+`;
+  const childEnv: NodeJS.ProcessEnv = { ...process.env, ...env };
+  if (!("PLAYWRIGHT_JSON_OUTPUT_FILE" in env)) delete childEnv.PLAYWRIGHT_JSON_OUTPUT_FILE;
+  const run = spawnSync(
+    process.execPath,
+    ["--import", "tsx", "--input-type=module", "--eval", load],
+    { cwd: CHECKOUT, env: childEnv, encoding: "utf8" },
+  );
+  expect(run.status, run.stderr).toBe(0);
+  return JSON.parse(run.stdout);
+}
+
+describe("the Playwright configs that the marks tool's tiers run", () => {
+  // A new Playwright tier adds its config here.
+  it.each([
+    ["e2e/playwright.config.ts", [["list"]]],
+    ["example-app/e2e/playwright.config.ts", [["list"]]],
+    ["example-app/e2e/playwright.cloud.config.ts", [["list"], ["./cloud-finish-reporter.ts"]]],
+  ])(
+    "%s adds the json reporter to its own reporters only while PLAYWRIGHT_JSON_OUTPUT_FILE is set",
+    (config, own) => {
+      const report = join(root, "report.json");
+      expect(configReporters(config, { PLAYWRIGHT_JSON_OUTPUT_FILE: report })).toEqual([
+        ...own,
+        ["json"],
+      ]);
+      // CI runs the configs without the variable and keeps their own reporters.
+      expect(configReporters(config, {})).toEqual(own);
+    },
+  );
 });
 
 describe("scenario-marks browser tier", () => {
