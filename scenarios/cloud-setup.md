@@ -1079,6 +1079,7 @@ Scenario: [CLOUD-SETUP-240] A cloud operator finds a new cloud backed up daily, 
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp: backups (STA-309) > sets up daily backups kept 30 days on a new cloud, and names them in the summary (CLOUD-SETUP-240)"
   # Test: packages/admin-installer/__tests__/backups.test.ts › "ensureBackups > creates the vault, then the plan with daily backups kept 30 days, then its selection (CLOUD-SETUP-240)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the install set up daily backups, each kept 30 days (CLOUD-SETUP-240)"
   # Result: passing since 2026-12-09 (unit, a2335bbc)
   # Coverage: partial. No unit test waits a day for the first scheduled backup; the tier-3 journey checks the settings on real AWS.
   # Note: The same holds for a first deploy from the wizard's Deploy step and from "starkeep cloud setup".
@@ -2094,6 +2095,7 @@ Scenario: [CLOUD-SETUP-253] A cloud operator who uses the sign-in's AWS credenti
   # Test: packages/aws-bootstrap/__tests__/policies.test.ts › "backup grants (STA-309, CLOUD-SETUP-253) > starts backups only into the deployment's own vault"
   # Test: packages/aws-bootstrap/__tests__/policies.test.ts › "backup grants (STA-309, CLOUD-SETUP-253) > lets the backup role back up only clusters tagged with the deployment's prefix"
   # Test: packages/iam-permission-tests/test/admin-app-backups.test.ts › "backup role: the deployment's own cluster only > backs up a cluster tagged with the deployment's prefix"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the sign-in cannot restore, delete or copy a backup (CLOUD-SETUP-253)"
   # Result: passing since 2026-12-09 (unit, a2335bbc)
   # Coverage: partial. The unit tests read the policies and the IAM simulator; the tier-3 journey's refusals on real AWS are not cited here.
   Given the cloud operator signed in with an account that has cloud operator rights
