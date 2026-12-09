@@ -868,27 +868,33 @@ describe("scenario-marks browser tier", () => {
     );
   });
 
-  it("passes -t to Vitest parts as -t and to Playwright parts as --grep, and logs each part", () => {
+  it("passes -t to Vitest parts as -t and to Playwright parts as --grep, test files to both, and logs each part", () => {
     writeScenarios(scenario("001", ['packages/client/a.test.ts › "works"']));
     const vitest = canned("browser-vitest", [
       { file: "packages/client/a.test.ts", titles: ["works"], status: "passed" },
     ]);
     const result = tool(
-      ["browser", "--", "-t", "opens offline", "--project", "chromium"],
+      ["browser", "--", "-t", "opens offline", "--project", "chromium", "__tests__/shell"],
       fakeEnv({ FAKE_VITEST_REPORT: vitest, FAKE_PLAYWRIGHT_REPORT: vitest }),
     );
     expect(result.status, result.stderr).toBe(0);
     const [, vitestRun, playwrightRun] = calls();
     expect(vitestRun.args.slice(7)).toEqual(
-      expect.arrayContaining(["-t", "opens offline", "--project", "chromium"]),
+      expect.arrayContaining(["-t", "opens offline", "--project", "chromium", "__tests__/shell"]),
     );
     expect(vitestRun.args).not.toContain("--grep");
     expect(playwrightRun.args.slice(7)).toEqual(
-      expect.arrayContaining(["--grep", "opens offline", "--project", "chromium"]),
+      expect.arrayContaining([
+        "--grep",
+        "opens offline",
+        "--project",
+        "chromium",
+        "__tests__/shell",
+      ]),
     );
     expect(playwrightRun.args).not.toContain("-t");
     expect(lastRow()).toContain(
-      "pnpm --filter @starkeep/client exec vitest run --config vitest.browser.config.ts -t 'opens offline' --project chromium; pnpm --filter @starkeep/client exec playwright test --config playwright.shell.config.ts --grep 'opens offline' --project chromium`",
+      "pnpm --filter @starkeep/client exec vitest run --config vitest.browser.config.ts -t 'opens offline' --project chromium __tests__/shell; pnpm --filter @starkeep/client exec playwright test --config playwright.shell.config.ts --grep 'opens offline' --project chromium __tests__/shell`",
     );
   });
 
