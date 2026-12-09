@@ -18,6 +18,10 @@ export default async function cloudSetup() {
     CLOUD_RUN_FILE,
     "--signed-in-control",
     "Sign out",
+    // Playwright's runner runs this setup and the finish reporter, so the
+    // prefix's run lock names it until the finish.
+    "--holder-pid",
+    String(process.pid),
   ]);
   process.env.E2E_SURFACE = "cloud";
   process.env.E2E_CLOUD_RUN = CLOUD_RUN_FILE;

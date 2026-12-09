@@ -21,7 +21,7 @@
  *
  * ```bash
  * pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts prepare \
- *   --app-dir <app> --out <file> --signed-in-control "Sign out"
+ *   --app-dir <app> --out <file> --signed-in-control "Sign out" --holder-pid <suite pid>
  * pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts finish --out <file> --passed
  * ```
  *
@@ -33,10 +33,15 @@
  * Like the journey, the run is inert unless `STARKEEP_AWS_TESTS=1`: `prepare`
  * then writes `{ "enabled": false }` and makes no AWS call.
  *
- * `prepare` and `finish` write the prefix's run state, so each holds the
- * prefix's run lock while it works, as the journey does, and refuses while
- * another run holds it. Each runs as its own process, so each releases the
- * lock at its end.
+ * The run holds the prefix's run lock from `prepare` to `finish`, as the
+ * journey holds it for its whole run, so no journey or other app cloud run
+ * redeploys or tears down the stack under the browser suite. The lock names
+ * the suite's own process, which `prepare --holder-pid` gives, because each
+ * command runs in a short-lived child. `prepare` keeps the lock for that
+ * process when it succeeds and gives it back when it fails; `finish` gives
+ * back only a lock its run holds. A suite that crashes between the two leaves
+ * a lock whose process has ended, which the next run takes over. Without
+ * `--holder-pid`, each command holds the lock only while it works.
  */
 
 import { randomBytes } from "node:crypto";
@@ -69,28 +74,32 @@ import {
 } from "./run-state.js";
 
 /**
- * Run `work` while this process holds the prefix. `checkout` names the run in
+ * Run `work` while process `pid` holds the prefix. `checkout` names the run in
  * the lock, so a refused run can say which checkout holds the prefix.
  * `refused`, when given, ends the error of a run that could not take the lock.
+ * The lock goes back when `work` fails, and when it succeeds unless `keep`.
  */
 async function holdingPrefix<T>(
   paths: RunPaths,
-  checkout: string,
+  hold: { readonly checkout: string; readonly pid: number; readonly keep?: boolean },
   work: () => Promise<T>,
   refused?: string,
 ): Promise<T> {
   let takeover: string | undefined;
   try {
-    takeover = acquireRunLock(paths, checkout);
+    takeover = acquireRunLock(paths, hold.checkout, { pid: hold.pid });
   } catch (err) {
     if (refused === undefined || !(err instanceof Error)) throw err;
     throw new Error(`${err.message} ${refused}`, { cause: err });
   }
   if (takeover) console.log(takeover);
+  let done = false;
   try {
-    return await work();
+    const result = await work();
+    done = true;
+    return result;
   } finally {
-    releaseRunLock(paths);
+    if (!done || !hold.keep) releaseRunLock(paths, { pid: hold.pid });
   }
 }
 
@@ -113,6 +122,8 @@ export type AppCloudRun =
       /** The run-state base directory a caller passed, so `finish` tears down the same stack. */
       readonly runStateDir?: string;
       readonly userPoolId: string;
+      /** The process that holds the prefix's run lock until `finish`, when `prepare` got one. */
+      readonly holderPid?: number;
     };
 
 export interface PrepareAppCloudRunOptions {
@@ -132,6 +143,12 @@ export interface PrepareAppCloudRunOptions {
    * run.
    */
   readonly runStateDir?: string;
+  /**
+   * The suite's own process, such as the Playwright runner that runs both
+   * commands. The prefix's run lock names it from `prepare` to `finish`.
+   * Without it, `prepare` holds the lock only while it works.
+   */
+  readonly holderPid?: number;
 }
 
 /** Bring up the stack, install the app, and sign a fresh user in to it. */
@@ -154,8 +171,11 @@ export async function prepareAppCloudRun(options: PrepareAppCloudRunOptions): Pr
     const notice = legacyRunStateNotice(STACK_PREFIX);
     if (notice) console.log(notice);
   }
-  return holdingPrefix(paths, appDir, () =>
-    prepareHoldingPrefix(options, { out, appDir, appId, runStateDir, paths }),
+  const holderPid = options.holderPid;
+  return holdingPrefix(
+    paths,
+    { checkout: appDir, pid: holderPid ?? process.pid, keep: holderPid !== undefined },
+    () => prepareHoldingPrefix(options, { out, appDir, appId, runStateDir, paths }),
   );
 }
 
@@ -231,6 +251,7 @@ async function prepareHoldingPrefix(
       delegationTokens,
       ...(runStateDir === undefined ? {} : { runStateDir }),
       userPoolId: config.userPoolId,
+      ...(options.holderPid === undefined ? {} : { holderPid: options.holderPid }),
     };
     // The file holds a password and session cookies for the disposable test
     // stack only, as `admin.json` does.
@@ -260,8 +281,12 @@ export async function finishAppCloudRun(options: {
   const run = JSON.parse(readFileSync(out, "utf-8")) as AppCloudRun;
   if (!run.enabled) return;
   const paths: RunPaths = runPaths(STACK_PREFIX, run.runStateDir);
+  const pid = run.holderPid ?? process.pid;
 
   if (!options.passed) {
+    // The suite ends here, so its hold on the prefix ends too. Only a lock
+    // that names this run's holder goes.
+    if (run.holderPid !== undefined) releaseRunLock(paths, { pid: run.holderPid });
     console.log(
       `[app-cloud-run] the suite failed; leaving the stack and ${run.user.email} up for debugging ` +
         `(password in ${out}). To tear down by hand, preview the teardown, then run it without --dry-run: ` +
@@ -276,7 +301,7 @@ export async function finishAppCloudRun(options: {
     `run app-cloud-run.ts finish --out ${out} --passed again.`;
   await holdingPrefix(
     paths,
-    out,
+    { checkout: out, pid },
     async () => {
       await deleteRunUser(run.userPoolId, run.user.email);
       rmSync(run.storageState, { force: true });
@@ -354,6 +379,13 @@ async function deleteRunUser(userPoolId: string, email: string): Promise<void> {
   }
 }
 
+function holderPid(value: string): number {
+  const pid = Number(value);
+  if (!Number.isInteger(pid) || pid <= 0)
+    throw new Error(`--holder-pid needs a process id, not ${value}`);
+  return pid;
+}
+
 async function main(argv: string[]): Promise<void> {
   const [command, ...rest] = argv;
   const { values } = parseArgs({
@@ -363,6 +395,7 @@ async function main(argv: string[]): Promise<void> {
       out: { type: "string" },
       "signed-in-control": { type: "string" },
       "run-state-dir": { type: "string" },
+      "holder-pid": { type: "string" },
       passed: { type: "boolean" },
       failed: { type: "boolean" },
     },
@@ -377,6 +410,7 @@ async function main(argv: string[]): Promise<void> {
       out: values.out,
       signedInControl: values["signed-in-control"],
       ...(values["run-state-dir"] ? { runStateDir: values["run-state-dir"] } : {}),
+      ...(values["holder-pid"] ? { holderPid: holderPid(values["holder-pid"]) } : {}),
     });
     return;
   }
