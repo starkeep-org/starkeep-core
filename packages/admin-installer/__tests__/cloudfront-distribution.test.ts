@@ -36,6 +36,7 @@ import {
 } from "../src/builtin-programs/edge-functions";
 import { SITE_HEADERS_FUNCTION_CODE } from "../src/builtin-programs/site-headers-function";
 import { SITE_PATHS_FUNCTION_CODE } from "../src/builtin-programs/site-paths-function";
+import { awaitsInArguments } from "./helpers/cf-function";
 
 interface CreatedResource {
   type: string;
@@ -347,6 +348,26 @@ describe("the own-address store and the host rules (STA-95)", () => {
     expect(assets.inputs.code).toBe(appAssetHostFunctionCode("own-addresses", opts));
     expect(router.inputs.name).toBe("starkeep-signed-out-redirect");
     expect(assets.inputs.name).toBe("starkeep-app-asset-host");
+  });
+});
+
+describe("every CloudFront function", () => {
+  const functions = () => created.filter((r) => r.type.endsWith("cloudfront/function:Function"));
+
+  it("keeps every await out of a call's arguments, which CloudFront refuses", () => {
+    expect(functions().map((r) => r.name)).toEqual(
+      expect.arrayContaining([
+        "signed-out-redirect",
+        "app-asset-host",
+        "main-address-only",
+        "shared-file-path",
+        "site-paths",
+        "site-headers",
+      ]),
+    );
+    for (const fn of functions()) {
+      expect(awaitsInArguments(fn.inputs.code as string), fn.name).toEqual([]);
+    }
   });
 });
 

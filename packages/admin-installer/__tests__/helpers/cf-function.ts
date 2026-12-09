@@ -2,8 +2,10 @@
  * Runs a CloudFront Function's deployed source in Node, the way the
  * cloudfront-js-2.0 runtime would: the `cloudfront` module's `kvs()` returns a
  * store whose `get` rejects for a missing key, and the request carries cookies
- * in `request.cookies`, never in `headers.cookie`.
+ * in `request.cookies`, never in `headers.cookie`. It also finds the awaits
+ * that runtime refuses although Node accepts them.
  */
+import ts from "typescript";
 
 export interface CfValue {
   value: string;
@@ -87,4 +89,26 @@ export function isResponse(result: CfResult): result is CfResponse {
 /** The status a result answers with, or "origin" for a request passed on. */
 export function outcome(result: CfResult): number | "origin" {
   return isResponse(result) ? result.statusCode : "origin";
+}
+
+/**
+ * The `await` expressions that sit inside a call's arguments. CloudFront's
+ * cloudfront-js-2.0 runtime refuses such a function at its first request with
+ * "SyntaxError: await in arguments not supported", although Node runs it.
+ */
+export function awaitsInArguments(code: string): string[] {
+  const file = ts.createSourceFile("fn.js", code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const found: string[] = [];
+  const visit = (node: ts.Node, inArguments: boolean): void => {
+    if (ts.isFunctionLike(node)) inArguments = false;
+    if (ts.isAwaitExpression(node) && inArguments) found.push(node.getText(file));
+    if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+      visit(node.expression, inArguments);
+      for (const arg of node.arguments ?? []) visit(arg, true);
+      return;
+    }
+    ts.forEachChild(node, (child) => visit(child, inArguments));
+  };
+  visit(file, false);
+  return found;
 }
