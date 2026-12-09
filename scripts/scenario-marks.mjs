@@ -259,6 +259,11 @@ function browserPlan(args, reportDir) {
   const packages = args.filters.length ? all.filter((p) => args.filters.includes(p.name)) : all;
   if (packages.length === 0) throw new Error("No package has a test:browser script.");
   const tokens = runnerTokens(args.passthrough);
+  // The browser configs pick their engines from STARKEEP_BROWSERS, so each test part's
+  // logged command names it.
+  const engines = process.env.STARKEEP_BROWSERS
+    ? `STARKEEP_BROWSERS=${shellQuote(process.env.STARKEEP_BROWSERS)} `
+    : "";
   const build = ["pnpm", "turbo", "run", "build", ...packages.map((p) => `--filter=${p.name}`)];
   const steps = [{ argv: build, env: {}, build: true }];
   const logged = [shellJoin(build)];
@@ -284,7 +289,7 @@ function browserPlan(args, reportDir) {
           : ["--reporter=list,json"];
       steps.push({
         argv: [...base, ...reporter, ...extra],
-        logged: shellJoin([...base, ...extra]),
+        logged: `${engines}${shellJoin([...base, ...extra])}`,
         env: runner === "playwright" ? { PLAYWRIGHT_JSON_OUTPUT_FILE: report } : {},
         report,
       });
