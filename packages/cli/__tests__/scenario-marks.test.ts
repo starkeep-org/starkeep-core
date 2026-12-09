@@ -1593,6 +1593,22 @@ describe("scenario-marks after a rebase", () => {
     expect(out).toContain("0 marks changed");
   });
 
+  it("leaves an inherited mark alone when origin/main lags the main the branch sits on", () => {
+    // origin/main was last fetched before main gained the mark, so the merge base with
+    // origin/main predates the mark, and only main's merge base shows it as inherited.
+    const repo = history();
+    git("update-ref", "refs/remotes/origin/main", repo.base);
+    const mark = `passing since 2026-01-02 (unit, ${repo.dropped})`;
+    const head = repo.branch({
+      body: scenario("001", ['pkg/a.test.ts › "works"'], mark),
+      states: { "pkg/a.test.ts › works": state("unit", repo.dropped) },
+    });
+    const out = marks("unit", [passed("works")], head);
+    expect(area()).toContain(`# Result: ${mark}`);
+    expect(readStates()["pkg/a.test.ts › works"]).toMatchObject({ commit: repo.dropped });
+    expect(out).toContain("0 marks changed");
+  });
+
   it("never rewrites a tier-3 mark in a unit run, whatever its commit", () => {
     const tests = ['pkg/a.test.ts › "works"', 'pkg/journey.test.ts › "deploys"'];
     const repo = history();

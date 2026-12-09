@@ -656,24 +656,34 @@ function warnIfDriverMissing() {
 
 // ---------- rebases ----------
 
-// The main branch, from `<main branch>` in skill-profiles/development-process.md. The
-// remote's copy wins over a local branch, which a worktree may leave stale.
-const MAIN_REFS = ["origin/main", "main"];
+// The main branch, from `<main branch>` in skill-profiles/development-process.md: the local
+// branch and every remote's copy of it. Any of them may lag the main the branch sits on.
+const MAIN_REFS = ["refs/heads/main", "refs/remotes/*/main"];
 
 // Finds the branch's own marks and states, and whether their commits are still on the
 // branch. A rebase gives the branch's commits new IDs, so a mark the branch wrote before
 // its rebase names a commit the branch no longer holds. A mark the branch inherited from
 // main may name a commit that a rebase merge copied, so only marks and states that differ
-// from the branch's merge base with main count as the branch's own. When git cannot
-// resolve the run's commit or the merge base, as outside a repository, nothing counts as
-// the branch's own.
+// from the branch's merge base with main count as the branch's own. A main ref that lags
+// gives an older merge base, which would count main's later marks as the branch's own, so
+// the newest merge base wins. When git cannot resolve the run's commit or a merge base, as
+// outside a repository or in a shallow clone, or when the main refs have diverged, nothing
+// counts as the branch's own.
 function rebaseCheck(head) {
   const git = (...a) => spawnSync("git", a, { cwd: ROOT, encoding: "utf8" });
   const none = { onBranch: () => true, ownMark: () => false, ownState: () => false };
-  if (git("rev-parse", "--verify", "--quiet", `${head}^{commit}`).status !== 0) return none;
-  const base = MAIN_REFS.map((ref) => git("merge-base", head, ref))
-    .find((r) => r.status === 0)
-    ?.stdout.trim();
+  const refs = git("for-each-ref", "--format=%(refname)", ...MAIN_REFS);
+  const bases = [
+    ...new Set(
+      (refs.status === 0 ? refs.stdout.split("\n").filter(Boolean) : [])
+        .map((ref) => git("merge-base", head, ref))
+        .filter((r) => r.status === 0)
+        .map((r) => r.stdout.trim()),
+    ),
+  ];
+  const base = bases.find((b) =>
+    bases.every((o) => o === b || git("merge-base", "--is-ancestor", o, b).status === 0),
+  );
   if (!base) return none;
   const atBase = (file) => {
     const r = git("show", `${base}:${relative(ROOT, file).split("\\").join("/")}`);
