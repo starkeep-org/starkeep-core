@@ -134,12 +134,21 @@ function describeCommit(core) {
   }
 }
 
-/** The real path `at` points to, or null when `at` is no usable link. */
+/**
+ * The real path `at` points to, the path it names when that is gone, or null
+ * when `at` is no link.
+ */
 function linkTarget(at) {
+  let target;
   try {
-    return realpathSync(resolve(dirname(at), readlinkSync(at)));
+    target = resolve(dirname(at), readlinkSync(at));
   } catch {
     return null;
+  }
+  try {
+    return realpathSync(target);
+  } catch {
+    return target;
   }
 }
 
