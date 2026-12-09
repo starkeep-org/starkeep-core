@@ -4,7 +4,7 @@
 
 - Question: What does the dry run's closing line cover, and how does the line read?
 - Alternatives: (a) "Nothing to delete." for the whole chain, after presence checks in all three teardown scripts; (b) "Nothing to delete." printed when the bootstrap layer alone is absent; (c) "Nothing to delete in the bootstrap layer." printed when every bootstrap-layer resource is absent.
-- Choice: (c). The ticket asks for "Nothing to delete." when all listed resources are absent, and only the bootstrap layer's resources get marks in this change. The cloud-data-server dry run lists fixed-name resources, CloudFront parts and Route53 records that its real run finds by name, so (b) would tell an operator that nothing is left while a files bucket or a key group still exists, the very case the line exists for. Option (a) needs presence checks in `teardown-cloud-data-server.sh` and `teardown-cloud-apps.sh`, which open PR #273 also changes; a follow-up ticket carries it. The fast-track agent decided.
+- Choice: (c). The ticket asks for "Nothing to delete." when all listed resources are absent, and only the bootstrap layer's resources get marks in this change. The cloud-data-server dry run lists fixed-name resources, CloudFront parts and Route53 records that its real run finds by name, so (b) would tell an operator that nothing is left while a files bucket or a key group still exists, the very case the line exists for. Option (a) needs presence checks in `teardown-cloud-data-server.sh` and `teardown-cloud-apps.sh`, which open PR #273 also changes; STA-328 carries it. The fast-track agent decided.
 - Cost to reverse: low, one line in `scripts/teardown-bootstrap.sh`, two tests and CLOUD-SETUP-190.
 - Tags: scripts, teardown, scope
 
