@@ -56,7 +56,7 @@
 - Cost to reverse: low, one function in `scripts/scenario-marks.mjs` and its tests.
 - Tags: process, tooling
 
-### STA-290 · step 6 · Tue Dec  8 23:32:02 EST 2026
+### STA-290 · step 6 · Tue Dec 8 23:32:02 EST 2026
 
 - Question: Review 2, Q1 (section "For the user" of ~/projects/starkeep/2026-12-08-sta-290-review-2.md): should the unit guard also refuse direct `node:dns` queries?
 - Alternatives: (A) Leave the gap documented in the header of `vitest.unit-setup.ts`. (B) Patch `dns.lookup`, the resolve and reverse functions of `node:dns` and `node:dns/promises`, and their `Resolver` classes, with the guard's refusal rule, about 30 functions. (C) File a ticket for B and leave STA-290 as it is.
@@ -64,7 +64,7 @@
 - Cost to reverse: medium, a patch of about 30 `node:dns` functions in `vitest.unit-setup.ts`, with `module.syncBuiltinESMExports()` for ESM named imports, and its tests.
 - Tags: tooling
 
-### STA-290 · step 6 · Tue Dec  8 23:32:02 EST 2026
+### STA-290 · step 6 · Tue Dec 8 23:32:02 EST 2026
 
 - Question: Does review 3 of the second review's commits need a fourth review after it?
 - Alternatives: (A) No fourth review unless review 3's commits change logic. (B) A fourth review after every review that commits a fix. (C) No fourth review in any case.
