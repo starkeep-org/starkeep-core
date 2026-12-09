@@ -16,11 +16,13 @@
  *    `example-app`.
  * 3. `starkeep-core` beside this repository's root.
  *
- * It prints the checkout and its commit first, so a run's log names the
- * harness it ran. When the link moves to another checkout, it deletes Vitest's
- * module cache (`node_modules/.vitest-cache`). That cache keeps each test file
- * with the resolved paths of its imports, so an unchanged test file would
- * otherwise import the harness of the checkout linked before.
+ * It prints the checkout, why it chose it, and its commit first, so a run's
+ * log names the harness it ran. Vitest's module cache
+ * (`node_modules/.vitest-cache`) keeps each test file with the resolved paths
+ * of its imports, so an unchanged test file would import the harness of the
+ * checkout linked before. The script therefore writes the linked checkout into
+ * a marker file in the cache, `starkeep-core-checkout`, and deletes a cache
+ * whose marker is missing or names another checkout.
  *
  * Copy this file into your own app, unchanged. Run it as
  * `node scripts/link-core-harness.mjs` before `playwright test`, or import
@@ -37,6 +39,7 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -78,10 +81,21 @@ function repoRoot() {
  * it tried and the fix when no usable checkout is found.
  */
 export function coreDir() {
+  return findCore().dir;
+}
+
+/** The checkout `coreDir()` returns, and why the script chose it. */
+function findCore() {
   const fromEnv = process.env.STARKEEP_CORE_DIR;
+  const enclosing = fromEnv ? null : enclosingCore(appRoot);
   const candidate = fromEnv
     ? resolve(fromEnv)
-    : (enclosingCore(appRoot) ?? resolve(repoRoot(), "..", "starkeep-core"));
+    : (enclosing ?? resolve(repoRoot(), "..", "starkeep-core"));
+  const why = fromEnv
+    ? "which STARKEEP_CORE_DIR names"
+    : enclosing
+      ? "the starkeep-core checkout that holds this app"
+      : "the starkeep-core beside this repository, because STARKEEP_CORE_DIR is unset";
   const fix = fromEnv
     ? "Point STARKEEP_CORE_DIR at a starkeep-core checkout, and run pnpm install there."
     : "Set STARKEEP_CORE_DIR to a starkeep-core checkout, or run pnpm install there.";
@@ -96,7 +110,7 @@ export function coreDir() {
       `The e2e suites need a starkeep-core checkout with dependencies installed. Looked in ${candidate} and found no e2e/node_modules/@starkeep/testkit. ${fix}`,
     );
   }
-  return candidate;
+  return { dir: candidate, why };
 }
 
 /** The commit `core` has checked out, with its branch, or "an unknown commit" outside git. */
@@ -129,32 +143,38 @@ function linkTarget(at) {
 }
 
 /**
- * Point `node_modules/@starkeep/<name>` at core's harness folder. Returns true
- * when the link pointed elsewhere before, or was missing.
+ * Point `node_modules/@starkeep/<name>` at core's harness folder. Returns the
+ * real path the link pointed to before, or null when there was no link.
  */
 function link(core, name, folder) {
   const scope = join(appRoot, "node_modules", "@starkeep");
   mkdirSync(scope, { recursive: true });
   const at = join(scope, name);
-  const target = join(core, folder);
-  const moved = linkTarget(at) !== (existsSync(target) ? realpathSync(target) : target);
+  const before = linkTarget(at);
   try {
     lstatSync(at);
     rmSync(at, { recursive: true, force: true });
   } catch {
     // Nothing there yet.
   }
-  symlinkSync(target, at, "dir");
-  return moved;
+  symlinkSync(join(core, folder), at, "dir");
+  return before;
 }
 
+/** The file in a Vitest cache that names the core checkout its modules came from. */
+const MARKER = "starkeep-core-checkout";
+
 /**
- * Delete every Vitest module cache from this app's folder up to its
- * repository's root. Vitest keeps the cache in `node_modules/.vitest-cache` at
- * the workspace root, which is this app's folder or a folder above it.
- * Returns the folders it deleted.
+ * Keep every Vitest module cache from this app's folder up to its
+ * repository's root in step with `core`. Vitest keeps the cache in
+ * `node_modules/.vitest-cache` at the workspace root, which is this app's
+ * folder or a folder above it. A cache whose marker is missing or names
+ * another checkout is deleted. Each folder that holds `node_modules` then gets
+ * a marker naming `core`, so Vitest fills a cache that names its checkout.
+ * Returns each deleted cache with the reason.
  */
-function clearVitestCaches() {
+function syncVitestCaches(core) {
+  const checkout = realpathSync(core);
   const top = repoRoot();
   // A git variable such as GIT_WORK_TREE can name a repository that does not
   // hold this app. The walk then stays in the app's folder.
@@ -165,8 +185,23 @@ function clearVitestCaches() {
   for (let dir = appRoot; ; dir = dirname(dir)) {
     const cache = join(dir, "node_modules", ".vitest-cache");
     if (existsSync(cache)) {
-      rmSync(cache, { recursive: true, force: true });
-      cleared.push(cache);
+      let named = null;
+      try {
+        named = readFileSync(join(cache, MARKER), "utf8").trim();
+      } catch {
+        // No marker: a cache from before the script wrote one.
+      }
+      if (named !== checkout) {
+        rmSync(cache, { recursive: true, force: true });
+        cleared.push({
+          cache,
+          reason: named ? `it held modules from ${named}` : "it names no core checkout",
+        });
+      }
+    }
+    if (existsSync(join(dir, "node_modules"))) {
+      mkdirSync(cache, { recursive: true });
+      writeFileSync(join(cache, MARKER), `${checkout}\n`);
     }
     if (dir === last || dirname(dir) === dir) return cleared;
   }
@@ -174,13 +209,15 @@ function clearVitestCaches() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const core = coreDir();
-    console.log(`Linking the e2e harness from ${core}, ${describeCommit(core)}`);
-    const moved = [link(core, "e2e", "e2e"), link(core, "e2e-aws", "e2e-aws")].some(Boolean);
-    if (moved) {
-      for (const cache of clearVitestCaches()) {
-        console.log(`Deleted Vitest's module cache ${cache}, because the harness moved to ${core}`);
-      }
+    const { dir: core, why } = findCore();
+    console.log(`Linking the e2e harness from ${core}, ${why}, at ${describeCommit(core)}`);
+    const before = link(core, "e2e", "e2e");
+    link(core, "e2e-aws", "e2e-aws");
+    if (before && before !== realpathSync(join(core, "e2e"))) {
+      console.log(`The harness link moved from ${dirname(before)} to ${core}`);
+    }
+    for (const { cache, reason } of syncVitestCaches(core)) {
+      console.log(`Deleted Vitest's module cache ${cache}, because ${reason}`);
     }
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
