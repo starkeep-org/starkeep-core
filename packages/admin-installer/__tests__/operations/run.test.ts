@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   encodeEventLine,
   exitCodeFor,
@@ -101,6 +101,10 @@ describe("runOperation", () => {
   });
 
   it("turns a failure after a credential error in the run's output into CREDENTIALS_EXPIRED", async () => {
+    // The runner watches the writes and passes them on. Swallow them here, so
+    // the fixture's credential error never reaches the console, where it reads
+    // as a real AWS call.
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const logs: OperationEvent[] = [];
     const outcome = await runOperation(
       "install-drive",
@@ -120,6 +124,7 @@ describe("runOperation", () => {
         },
       },
     );
+    write.mockRestore();
     expect(outcome).toMatchObject({ ok: false, error: { code: "CREDENTIALS_EXPIRED" } });
     // The stack of the original failure goes to the log.
     expect(logs.some((e) => e.type === "log" && e.line.includes("update failed"))).toBe(true);
