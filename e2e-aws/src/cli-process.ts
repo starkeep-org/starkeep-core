@@ -56,6 +56,8 @@ interface LiveProcess {
   readonly closed: Promise<void>;
   readonly killGraceMs: number;
   stopping: boolean;
+  /** Set when a SIGKILL went out without a `ps` listing, so processes that left the group may still run. */
+  straysUnknown: boolean;
 }
 
 const live = new Set<LiveProcess>();
@@ -81,17 +83,20 @@ function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
  * Pulumi starts each plugin that way (pulumi-language-*, pulumi-resource-*),
  * and a SIGKILL to `pulumi` leaves its plugins running, so the harness kills
  * them by ancestry. A SIGTERM lets `pulumi` stop its plugins itself.
- * Read before the group dies, while the parent links still hold.
+ * Read before the group dies, while the parent links still hold. Returns
+ * `undefined` when `ps` is missing, fails or does not answer in time.
  */
-function strayDescendants(child: ChildProcess): Array<{ pid: number; leader: boolean }> {
+function strayDescendants(
+  child: ChildProcess,
+): Array<{ pid: number; leader: boolean }> | undefined {
   if (child.pid === undefined) return [];
-  // A missing, failing or hung `ps` finds no strays; the group still gets
-  // its SIGKILL. The limit keeps a hung `ps` from blocking the event loop.
+  // The limit keeps a hung `ps` from blocking the event loop.
   const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid=,pgid="], {
     encoding: "utf-8",
     timeout: PS_TIMEOUT_MS,
+    killSignal: "SIGKILL",
   });
-  if (ps.status !== 0) return [];
+  if (ps.status !== 0) return undefined;
   const rows = ps.stdout
     .split("\n")
     .map((line) => line.trim().split(/\s+/).map(Number))
@@ -114,17 +119,21 @@ function strayDescendants(child: ChildProcess): Array<{ pid: number; leader: boo
     .map(([pid, , pgid]) => ({ pid, leader: pid === pgid }));
 }
 
-/** SIGKILL the child's group and every descendant that left it. */
-function killTree(child: ChildProcess): void {
+/**
+ * SIGKILL the child's group and every descendant that left it. Without a `ps`
+ * listing, only the group gets the SIGKILL, and the result says so.
+ */
+function killTree(child: ChildProcess): { straysUnknown: boolean } {
   const strays = strayDescendants(child);
   signalGroup(child, "SIGKILL");
-  for (const { pid, leader } of strays) {
+  for (const { pid, leader } of strays ?? []) {
     try {
       process.kill(leader ? -pid : pid, "SIGKILL");
     } catch {
       // Gone already, or no longer ours to signal.
     }
   }
+  return { straysUnknown: strays === undefined };
 }
 
 /** Whether the child's pipes close within `ms`. */
@@ -145,7 +154,7 @@ async function stopGroup(entry: LiveProcess): Promise<void> {
   entry.stopping = true;
   signalGroup(entry.child, "SIGTERM");
   if (await closedWithin(entry, entry.killGraceMs)) return;
-  killTree(entry.child);
+  entry.straysUnknown = killTree(entry.child).straysUnknown;
   if (await closedWithin(entry, 2_000)) return;
   // A process that left the group still holds the pipes; stop reading them.
   entry.child.stdout?.destroy();
@@ -219,10 +228,15 @@ export function runCliProcess(
       closed,
       killGraceMs: options.killGraceMs ?? DEFAULT_KILL_GRACE_MS,
       stopping: false,
+      straysUnknown: false,
     };
     live.add(entry);
     const output = () => Buffer.concat(chunks).toString("utf-8");
-    const afterStop = options.stoppedNote ? `\n${options.stoppedNote}` : "";
+    const afterStop = () =>
+      (entry.straysUnknown
+        ? "\n`ps` did not list the processes, so the harness killed only the call's process " +
+          "group. Processes that left the group, such as Pulumi's plugins, may still run."
+        : "") + (options.stoppedNote ? `\n${options.stoppedNote}` : "");
 
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -252,7 +266,7 @@ export function runCliProcess(
         rejectDone(
           new CliTimeout(
             `${options.label} ran past its ${describeLimit(options.timeoutMs)} limit, so the ` +
-              `harness stopped its process group. Last output:\n${lastLines(text)}${afterStop}`,
+              `harness stopped its process group. Last output:\n${lastLines(text)}${afterStop()}`,
             text,
           ),
         );
@@ -260,7 +274,7 @@ export function runCliProcess(
         rejectDone(
           new CliFailure(
             `${options.label} was still running when the run ended, so the harness stopped its ` +
-              `process group. Last output:\n${lastLines(text)}${afterStop}`,
+              `process group. Last output:\n${lastLines(text)}${afterStop()}`,
             text,
           ),
         );
