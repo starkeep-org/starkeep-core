@@ -191,7 +191,11 @@ describe("runCloud for a run that must not follow another", () => {
 
   it("refuses another terminal's run of the same operation instead of following it", async () => {
     world.slot = { state: "running", owner: "cloud data server install" };
-    await expect(runCloud(io().io, CHANGE)).rejects.toMatchObject({ message: BUSY, exitCode: 1 });
+    await expect(runCloud(io().io, CHANGE)).rejects.toMatchObject({
+      message: BUSY,
+      exitCode: 1,
+      code: "BUSY",
+    });
     expect(world.followed).toBe(0);
     expect(world.started).toBe(0);
   });
@@ -199,7 +203,11 @@ describe("runCloud for a run that must not follow another", () => {
   it("refuses a run that admin-web started after the command's own check", async () => {
     world.lockFree = true;
     world.slot = { state: "running", owner: "cloud data server install" };
-    await expect(runCloud(io().io, CHANGE)).rejects.toMatchObject({ message: BUSY, exitCode: 1 });
+    await expect(runCloud(io().io, CHANGE)).rejects.toMatchObject({
+      message: BUSY,
+      exitCode: 1,
+      code: "BUSY",
+    });
     expect(world.started).toBe(0);
     expect(world.released).toBe(1);
   });
