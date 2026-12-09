@@ -260,10 +260,12 @@ function browserPlan(args, reportDir) {
   if (packages.length === 0) throw new Error("No package has a test:browser script.");
   const tokens = runnerTokens(args.passthrough);
   // The browser configs pick their engines from STARKEEP_BROWSERS, so each test part's
-  // logged command names it.
-  const engines = process.env.STARKEEP_BROWSERS
-    ? `STARKEEP_BROWSERS=${shellQuote(process.env.STARKEEP_BROWSERS)} `
-    : "";
+  // logged command names it whenever it is set. A config reads an empty value as no engine,
+  // not as the default.
+  const engines =
+    process.env.STARKEEP_BROWSERS === undefined
+      ? ""
+      : `STARKEEP_BROWSERS=${shellQuote(process.env.STARKEEP_BROWSERS)} `;
   const build = ["pnpm", "turbo", "run", "build", ...packages.map((p) => `--filter=${p.name}`)];
   const steps = [{ argv: build, env: {}, build: true }];
   const logged = [shellJoin(build)];

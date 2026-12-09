@@ -918,6 +918,25 @@ describe("scenario-marks browser tier", () => {
     );
   });
 
+  it("names an empty STARKEEP_BROWSERS in the row, because a config reads it as no engine", () => {
+    writeScenarios(scenario("001", ['packages/client/a.test.ts › "works"']));
+    const vitest = canned("browser-vitest", [
+      { file: "packages/client/a.test.ts", titles: ["works"], status: "passed" },
+    ]);
+    const result = tool(
+      ["browser"],
+      fakeEnv({
+        FAKE_VITEST_REPORT: vitest,
+        FAKE_PLAYWRIGHT_REPORT: vitest,
+        STARKEEP_BROWSERS: "",
+      }),
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(lastRow()).toContain(
+      "`pnpm turbo run build --filter=@starkeep/client; STARKEEP_BROWSERS='' pnpm --filter @starkeep/client exec vitest run --config vitest.browser.config.ts; STARKEEP_BROWSERS='' pnpm --filter @starkeep/client exec playwright test --config playwright.shell.config.ts`",
+    );
+  });
+
   it("refuses a runner argument that a part's runner does not take, naming the part", () => {
     writeScenarios(scenario("001", ['packages/client/a.test.ts › "works"']));
     const vitestOnly = tool(["browser", "--", "--bail", "1"]);
