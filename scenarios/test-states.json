@@ -2072,8 +2072,8 @@
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy": {
     "status": "passing",
     "tier": "aws",
-    "commit": "ea6aa437",
-    "date": "2026-12-08"
+    "commit": "30e7e975",
+    "date": "2026-12-09"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > installs Drive in the cloud (User-Data-Owner identity)": {
     "status": "passing",
@@ -2114,8 +2114,8 @@
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > starts a cold install without a cost report or billing bucket, and keeps a warm stack's switch (CLOUD-SETUP-200, CLOUD-SETUP-201)": {
     "status": "passing",
     "tier": "aws",
-    "commit": "1a10a057",
-    "date": "2026-12-07"
+    "commit": "30e7e975",
+    "date": "2026-12-09"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > turning the sandbox back on reaches a visitor who holds the unsandboxed page": {
     "status": "passing",
@@ -2132,8 +2132,8 @@
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > turns the cost report on, off and on again, and keeps the bucket's files at each turn (CLOUD-SETUP-202, CLOUD-SETUP-204, CLOUD-SETUP-206)": {
     "status": "passing",
     "tier": "aws",
-    "commit": "da05db1b",
-    "date": "2026-12-07"
+    "commit": "30e7e975",
+    "date": "2026-12-09"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > uninstalls probe: app plane gone, shared records persist": {
     "status": "passing",

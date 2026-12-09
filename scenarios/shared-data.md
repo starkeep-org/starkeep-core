@@ -2529,7 +2529,7 @@ Scenario: [SHARED-148] A member stops a link, and the next visit is refused
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a public share > is refused an unknown token, a revoked share and an expired one"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
   # Test: example-app/e2e/example-app.spec.ts › "Public links: create one to a file, open it signed out, and revoke it"
-  # Result: failing since 2026-12-08 (aws, 594b35dd): test 2 fails: TypeError: fetch failed
+  # Result: not run yet
   # Note: Coverage before the migration: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3; the list drops the stopped link); `example-app.spec.ts` › "Public links: create one to a file, open it signed out, and revoke it" (end to end, cloud project).
   Given a member made a public link to an album
   When the member stops the link
