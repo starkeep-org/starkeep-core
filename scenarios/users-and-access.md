@@ -897,7 +897,7 @@ Scenario: [ACCESS-235] A member who opens an app with its own address at the clo
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on the cloud's main address > forwards a navigation to an own-address app there, path and query kept (ACCESS-235)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > forwards a navigation on the main address to the app's own address (ACCESS-235)"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Note: Bookmarks and links that name the main address keep working.
   Given the cloud answers on "cloud.example.com", and "dice" has its own address
   When a member opens "https://cloud.example.com/apps/dice/scores?week=3"
@@ -910,7 +910,7 @@ Scenario: [ACCESS-246] A member who opens an app with its own address at the clo
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on the cloud's main address > forwards a navigation on the cloudfront.net name as well (ACCESS-246)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > forwards a navigation on the cloudfront.net name to the app's own address (ACCESS-246)"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Note: CLOUD-SETUP-104, CLOUD-SETUP-107 and CLOUD-SETUP-145 in cloud-setup.md cover apps on the shared address.
   Given the cloud answers on the custom domain "cloud.example.com" and on its cloudfront.net address, and "dice" has its own address
   When a member opens the cloud's cloudfront.net address followed by "/apps/dice/scores?week=3"
@@ -926,7 +926,7 @@ Scenario: [ACCESS-236] A member signs in to an app on its own address and return
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > signs out through the main host and comes back to the app's host"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > signs in, refreshes and signs out on the own address, in a real browser (ACCESS-236)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > signs out on the own address through the managed login page's logout, and the next sign-in asks for the password (ACCESS-236, ACCESS-045)"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   Given "dice" has its own address, and a member holds no session for "dice"
   When the member opens a "dice" page, chooses Sign in, and enters the account's email and password on the managed login page
   Then the browser returns to the page the member asked for on "dice"'s own address
@@ -939,7 +939,7 @@ Scenario Outline: [ACCESS-249] A member who follows a sign-in link that this bro
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > refuses a code from another browser's sign-in, and spends it (ACCESS-249)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > refuses a code on another app's host (ACCESS-249)"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts` › "on an app's own address" › "refuses a code from another browser's sign-in, and spends it (ACCESS-249)" and "refuses a code on another app's host (ACCESS-249)" (unit, cloud, with stand-ins for the edge's own-address marking and the hand-off table). No test drives the refusal through the edge or a real browser.
   # Note: The member's own sign-in link stays tied to the browser that started it, so a person who sends a member a hand-off link cannot sign the member in as that person.
   Given "dice" and "notes" each have their own address, and a member holds no session for either
@@ -959,7 +959,7 @@ Scenario Outline: [ACCESS-250] A member whose sign-in on an app's own address to
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > refuses an expired state (ACCESS-250)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > refuses a code after its 60 seconds (ACCESS-250)"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts` › "on an app's own address" › "refuses an expired state (ACCESS-250)" and "refuses a code after its 60 seconds (ACCESS-250)" (unit, cloud, with stand-ins for the clock, the edge's own-address marking and the hand-off table). No test drives the refusal through the edge or a real browser.
   Given "dice" has its own address, and a member started signing in to "dice" there
   When <delay>
@@ -978,7 +978,7 @@ Scenario: [ACCESS-237] An app developer's page script gets nothing from another 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "a request from another site's page (ACCESS-237) > is refused when a sibling app's page sends it with the member's cookie"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "a request from another site's page (ACCESS-237) > passes as a followed link, which writes nothing and whose answer the page cannot read"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > refuses the member's cookie on a request from a sibling app's page (ACCESS-237)"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. No test drives a real browser page.
   # Note: A link or a form that takes the member to "dice"'s own address still opens "dice" signed in, because the member then navigates there.
   Given "dice" and an app developer's app each have their own address, and a member is signed in to both
@@ -994,7 +994,7 @@ Scenario: [ACCESS-248] An app developer's page script on the cloud's shared addr
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on the cloud's main address > removes the cookies from an own-address app's requests there, so a shared-address page cannot use them (ACCESS-248)"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on the cloud's main address > sends a sign-in for an own-address app to its own address, query kept (ACCESS-248)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > refuses the member's main-address cookie on a request from a shared-address page (ACCESS-248)"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. No test drives a real browser page.
   # Note: Phones, devices and MCP clients send a bearer token rather than cookies, so they keep reaching "dice" on the cloud's main address.
   Given "dice" has its own address, and an app developer's app runs on the cloud's shared address
@@ -1024,7 +1024,7 @@ Scenario: [ACCESS-239] A member's session on an app's own address ignores a cook
   # Test: packages/app-client/__tests__/auth-session.test.ts › "an app on its own address > acts as the member, not the planter, when both a planted and a real cookie arrive"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "on an app's own address (STA-95) > refuses a plain sk_token, which another app's page could plant on the parent domain"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > ignores a plain sk_token on the own address, as a planted cookie would be (ACCESS-239)"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. The browser's refusal of a planted `__Host-` cookie comes from the spike, not from a test.
   Given "dice" and another app each have their own address, and a member is signed in to "dice"
   And the other app's pages set a cookie for the whole "cloud.example.com" domain under the name of a session cookie
@@ -1040,7 +1040,7 @@ Scenario: [ACCESS-247] An app developer's page cannot show another app's pages i
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "the frame header (ACCESS-247) > tells browsers to show a page only inside a frame from its own address, and keeps a stricter header the origin sends"
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "the frame header (ACCESS-247) > sets it on every behavior that can answer a page, and not on the signed file bytes"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > tells the browser to show the app's pages in no frame from another address (ACCESS-247)"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. No test frames a page in a real browser.
   # Note: A page may still frame pages from its own address. An app that sends its own frame header keeps it.
   Given "dice" has its own address, and a member is signed in to "dice"
@@ -1994,7 +1994,7 @@ Scenario: [ACCESS-241] An app developer registers a browser's key for the signed
   # Test: packages/app-client/__tests__/browser-keys.test.ts › "POST /api/session/browser-key > refuses a page on another origin"
   # Test: packages/app-client/__tests__/browser-keys.test.ts › "POST /api/session/browser-key > refuses a body without a key"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a browser registers an offline-copy key for probe and syncs both channels with it (STA-95)"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. The tier-3 journey registers a key in a real browser and runs one exchange on each channel. No test syncs a browser's copy of the member's rows yet.
   Given a member is signed in to an app developer's offline-ready app in a browser
   When the app's client makes a key in the browser and registers it through the app's server half
@@ -2011,7 +2011,7 @@ Scenario Outline: [ACCESS-242] An app developer gets no sync from a browser key 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > forbids the member's key under another app's mount (ACCESS-242)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > refuses a stale timestamp and a body the key did not sign"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > forbids a channel header that names any app but Drive (ACCESS-242)"
-  # Result: passing since 2026-12-08 (unit, aba46f2a)
+  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts` › "a browser's signed exchange" (unit, cloud): "refuses without a live session cookie", "refuses another member's session with this key", "forbids the member's key under another app's mount (ACCESS-242)", "refuses a stale timestamp and a body the key did not sign" and "forbids a channel header that names any app but Drive (ACCESS-242)". The refusals come before the exchange runs, and no test checks the browser's side.
   # Note: An app's server that holds a member's session for that app cannot sync another app's data, because the other app's key lives only in the other app's browser storage.
   Given an app developer's offline-ready app holds a registered browser key for a member
