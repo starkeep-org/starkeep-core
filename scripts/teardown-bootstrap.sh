@@ -427,7 +427,7 @@ if [[ "$BACKUP_VAULT_FOUND" == "true" ]]; then
   # Kept backups are nothing to delete; only --delete-backups counts the vault.
   [[ "$DELETE_BACKUPS" == "true" ]] && BOOTSTRAP_PRESENT=$((BOOTSTRAP_PRESENT + 1))
   echo ""
-  echo "  Backups of the database: $BACKUP_VAULT, $BACKUP_COUNT backups, $BACKUP_VERDICT"
+  echo "  Backups of the database: $BACKUP_VAULT, $(backups_count), $BACKUP_VERDICT"
   list_backups
   if [[ "$DELETE_BACKUPS" != "true" && "$BACKUP_COUNT" -gt 0 ]]; then
     echo "  Add --delete-backups to delete them and the vault."
