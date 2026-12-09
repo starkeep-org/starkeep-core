@@ -35,10 +35,11 @@ export function retiredAddressSource(): string {
   return `async function drainUntil(appId) {
   var t;
   try {
-    t = parseInt(await kvs.get("moved:" + appId), 10);
+    t = await kvs.get("moved:" + appId);
   } catch (e) {
     return null;
   }
+  t = parseInt(t, 10);
   return t > 0 ? t + ${DRAIN_WINDOW_SECONDS} : null;
 }
 async function draining(appId) {
@@ -66,11 +67,12 @@ async function addressOf(host, appId) {
   else if (own === appId) at = host;
   else if (own === null && (await sharedApp(host)) === appId) at = DOMAIN;
   else return notFound();
+  var until = await drainUntil(appId);
   return {
     statusCode: 200,
     statusDescription: "OK",
     headers: { "content-type": { value: "application/json" }, "cache-control": { value: "no-store" } },
-    body: { encoding: "text", data: JSON.stringify({ address: "https://" + at, drainUntil: await drainUntil(appId) }) },
+    body: { encoding: "text", data: JSON.stringify({ address: "https://" + at, drainUntil: until }) },
   };
 }
 `;
