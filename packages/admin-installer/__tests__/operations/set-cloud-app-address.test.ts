@@ -33,6 +33,11 @@ function setup(
     get: async (k) => entries.get(k),
     put: async (k, v) => void entries.set(k, v),
     delete: async (k) => void entries.delete(k),
+    update: async (k, decide) => {
+      const current = entries.get(k);
+      const next = await decide(current);
+      if (next !== undefined && next !== current) entries.set(k, next);
+    },
   };
   const recorded: { choice?: unknown; ownAddress?: unknown } = {};
   const app: InstalledApp | null =
@@ -99,6 +104,9 @@ describe("setCloudAppAddressOp", () => {
         throw new Error("store unavailable");
       },
       delete: async () => {},
+      update: async () => {
+        throw new Error("store unavailable");
+      },
     };
     await expect(
       setCloudAppAddressOp(t.ctx, { appId: "dice", address: "shared" }, t.emit),

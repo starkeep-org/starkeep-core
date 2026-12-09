@@ -35,7 +35,12 @@ function input(over: Partial<CreateAppRoleInput> = {}): CreateAppRoleInput {
     ],
     fileAccessAll: false,
     brokerPower: false,
-    managerCreds: { accessKeyId: "AKIA", secretAccessKey: "secret" },
+    managerCreds: {
+      accessKeyId: "AKIA",
+      secretAccessKey: "secret",
+      sessionToken: "token",
+      expiration: new Date(0),
+    },
     ...over,
   };
 }

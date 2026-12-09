@@ -189,7 +189,7 @@ describe("app build output — served from the app assets bucket", () => {
     // would answer 403 from S3, so the platform offers exactly the prefixes
     // the installer copies.
     const appBehaviors = orderedBehaviors
-      .map((b) => b.pathPattern)
+      .flatMap((b) => b.pathPattern ?? [])
       .filter((p) => p.startsWith("/apps/"));
     expect(appBehaviors).toEqual(["/apps/*/_immutable/*", "/apps/*/_static/*"]);
   });
@@ -271,7 +271,7 @@ describe("/sites/* — public sites", () => {
       const path = `/${siteObjectKey(file)}`;
       const matching = orderedBehaviors
         .filter((b) => b.targetOriginId === "app-assets-s3" && b.pathPattern !== "/sites/*")
-        .map((b) => b.pathPattern)
+        .flatMap((b) => b.pathPattern ?? [])
         .filter((pattern) => cloudFrontPattern(pattern).test(path));
       expect(matching).toEqual([]);
     },

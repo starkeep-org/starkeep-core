@@ -25,7 +25,12 @@ const { checkCustomDomain, customDomainSetRefusal, setUpBlockers, setUpBlockersR
 
 const acm = mockClient(ACMClient);
 const route53 = mockClient(Route53Client);
-const CREDS = { accessKeyId: "a", secretAccessKey: "s", sessionToken: "t" };
+const CREDS = {
+  accessKeyId: "a",
+  secretAccessKey: "s",
+  sessionToken: "t",
+  expiration: new Date(0),
+};
 const OWN = "d1.cloudfront.net";
 
 beforeEach(() => {

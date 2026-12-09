@@ -1,0 +1,12 @@
+{
+  // Typecheck the tests and scripts too. `tsconfig.json` covers only `src`,
+  // which is what ships, and unchecked test code drifts from the types it
+  // exercises. The packages folder is the root because some tests and scripts
+  // read other packages' sources; with noEmit it only bounds what may be read.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": ".."
+  },
+  "include": ["src/**/*.ts", "__tests__/**/*.ts", "scripts/**/*.ts"]
+}

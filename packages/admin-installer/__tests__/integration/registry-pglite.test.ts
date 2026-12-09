@@ -108,7 +108,8 @@ const photos: AppManifest = {
       callbackScheme: "starkeep-photos",
     },
   },
-} as AppManifest;
+  // Only the fields the registry reads; the rest of a manifest plays no part.
+} as unknown as AppManifest;
 
 /** The same app after a release that stops shipping the Android build. */
 const photosWithoutAndroid: AppManifest = { ...photos, version: "0.2.0", mobile: undefined };

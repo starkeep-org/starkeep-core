@@ -69,7 +69,7 @@ const pairs: CheckResult[] = [
   ),
   checkPair(
     "buildRuntimePolicy vs appPermissionsBoundaryStatements",
-    buildRuntimePolicy(STACK_PREFIX, APP_ID, ["image", "video"], true, true, true),
+    buildRuntimePolicy(STACK_PREFIX, APP_ID, ["image", "video"], true, true),
     appPermissionsBoundaryStatements(STACK_PREFIX),
   ),
 ];

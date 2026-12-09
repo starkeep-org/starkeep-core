@@ -93,6 +93,7 @@ async function init() {
     hostname: "fake.dsql.us-east-1.on.aws",
     region: "us-east-1",
     stackPrefix: "starkeep",
+    accountId: "123456789012",
     credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
   });
   return state.statements;
