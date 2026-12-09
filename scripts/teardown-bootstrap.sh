@@ -19,8 +19,9 @@
 # --dry-run prints the resources the teardown would delete, including the lists
 # from teardown-cloud-data-server.sh and teardown-cloud-apps.sh, then exits
 # without deleting anything. It marks each bootstrap-layer resource present or
-# absent, through the same reads the real run makes, and ends with "Nothing to
-# delete in the bootstrap layer." when every one is absent.
+# absent, through the same reads the real run makes, or unknown when a read or
+# lookup fails. It ends with "Nothing to delete in the bootstrap layer." when
+# every one is absent.
 #
 # A failed AWS call does not stop the bootstrap layer's teardown. The script
 # lists each failure at the end and exits 1. A resource that is already gone is
@@ -202,6 +203,16 @@ user_pool_is_ours() {  # user_pool_is_ours <user-pool-id>
   [[ "$tag" == "$STACK_PREFIX" ]]
 }
 
+# failures_recorded: how many failures the run has recorded so far.
+failures_recorded() { wc -l < "$TEARDOWN_FAILURES" | tr -d ' '; }
+# empty_mark <failures before the lookup>: the dry-run mark for a lookup that
+# found nothing. A failed lookup found nothing because it failed, so the
+# resources it looks for may still exist: "unknown". Otherwise "absent".
+empty_mark() {
+  if [[ $(failures_recorded) -gt $1 ]]; then echo unknown; else echo absent; fi
+}
+
+LOOKUP_START=$(failures_recorded)
 CANDIDATE_USER_POOLS=$(stack_resource_id UserPool)
 for id in $(aws_call cognito-idp list-user-pools --max-results 60 \
     --query "UserPools[?Name=='${STACK_PREFIX}-auth'].Id" --output text || true); do
@@ -212,12 +223,15 @@ for id in $CANDIDATE_USER_POOLS; do
     USER_POOL_IDS=$(add_id "$USER_POOL_IDS" "$id")
   fi
 done
+USER_POOLS_EMPTY_MARK=$(empty_mark "$LOOKUP_START")
 
+LOOKUP_START=$(failures_recorded)
 IDENTITY_POOL_IDS=$(add_id "" "$(stack_resource_id IdentityPool)")
 for id in $(aws_call cognito-identity list-identity-pools --max-results 60 \
     --query "IdentityPools[?IdentityPoolName=='${STACK_PREFIX}_admin'].IdentityPoolId" --output text || true); do
   IDENTITY_POOL_IDS=$(add_id "$IDENTITY_POOL_IDS" "$id")
 done
+IDENTITY_POOLS_EMPTY_MARK=$(empty_mark "$LOOKUP_START")
 
 # Pools that must survive this teardown: those that a config for another
 # deployment names. Two configs count. The first is $CONFIG_FILE. The second is
@@ -295,12 +309,17 @@ prefixed_parameters() {  # prefixed_parameters <path>: SSM parameter names under
 }
 APP_CREDS_PREFIX="/${STACK_PREFIX}/app-creds/"
 PLATFORM_PREFIX="/${STACK_PREFIX}/platform/"
+LOOKUP_START=$(failures_recorded)
 APP_CREDS_NAMES=$(prefixed_parameters "$APP_CREDS_PREFIX")
+APP_CREDS_EMPTY_MARK=$(empty_mark "$LOOKUP_START")
+LOOKUP_START=$(failures_recorded)
 PLATFORM_NAMES=$(prefixed_parameters "$PLATFORM_PREFIX")
+PLATFORM_EMPTY_MARK=$(empty_mark "$LOOKUP_START")
 
 # Every certificate tagged with the prefix. CloudFront takes certificates only
 # from us-east-1, so they live there whatever $REGION is.
 CERT_ARNS=""
+LOOKUP_START=$(failures_recorded)
 CERT_CANDIDATES=$(aws_call acm list-certificates --region us-east-1 \
   --certificate-statuses PENDING_VALIDATION ISSUED INACTIVE EXPIRED VALIDATION_TIMED_OUT REVOKED FAILED \
   --query 'CertificateSummaryList[].CertificateArn' --output text) || true
@@ -310,6 +329,7 @@ for arn in $CERT_CANDIDATES; do
     --query "Tags[?Key=='starkeep:stackPrefix'].Value | [0]" --output text) || continue
   if [[ "$owner" == "$STACK_PREFIX" ]]; then CERT_ARNS="${CERT_ARNS:+$CERT_ARNS }$arn"; fi
 done
+CERTS_EMPTY_MARK=$(empty_mark "$LOOKUP_START")
 
 # ── Confirmation ────────────────────────────────────────────────────────────
 
@@ -337,10 +357,11 @@ item() {
   [[ "$mark" == "present" ]] && BOOTSTRAP_PRESENT=$((BOOTSTRAP_PRESENT + 1))
   printf '    %-8s %-21s: %s\n' "$mark" "$label" "$name"
 }
-# none <label> <what>: in a dry run, marks a kind of resource that a lookup
-# found none of. A real run lists only what the lookups found.
+# none <label> <what> <mark>: in a dry run, prints the line for a kind of
+# resource that a lookup found none of, marked absent, or unknown when the
+# lookup failed. A real run lists only what the lookups found.
 none() {
-  [[ "$DRY_RUN" == "true" ]] && printf '    %-8s %-21s: %s\n' absent "$1" "$2"
+  [[ "$DRY_RUN" == "true" ]] && printf '    %-8s %-21s: %s\n' "$3" "$1" "$2"
   return 0
 }
 
@@ -358,10 +379,11 @@ item "S3 bucket" "$ARTIFACTS_BUCKET" s3api head-bucket --bucket "$ARTIFACTS_BUCK
 item "S3 bucket" "$APP_ASSETS_BUCKET" s3api head-bucket --bucket "$APP_ASSETS_BUCKET"
 item "SSM parameter" "$SSM_PARAM" ssm get-parameter --name "$SSM_PARAM" --region "$REGION"
 for name in $APP_CREDS_NAMES $PLATFORM_NAMES; do item "SSM parameter" "$name"; done
-[[ -n "$APP_CREDS_NAMES" ]] || none "SSM parameters" "${APP_CREDS_PREFIX}*"
-[[ -n "$PLATFORM_NAMES" ]] || none "SSM parameters" "${PLATFORM_PREFIX}*"
+[[ -n "$APP_CREDS_NAMES" ]] || none "SSM parameters" "${APP_CREDS_PREFIX}*" "$APP_CREDS_EMPTY_MARK"
+[[ -n "$PLATFORM_NAMES" ]] || none "SSM parameters" "${PLATFORM_PREFIX}*" "$PLATFORM_EMPTY_MARK"
 for arn in $CERT_ARNS; do item "Certificate" "$arn (us-east-1)"; done
-[[ -n "$CERT_ARNS" ]] || none "Certificates" "tagged starkeep:stackPrefix=${STACK_PREFIX} (us-east-1)"
+[[ -n "$CERT_ARNS" ]] || none "Certificates" "tagged starkeep:stackPrefix=${STACK_PREFIX} (us-east-1)" \
+  "$CERTS_EMPTY_MARK"
 for role in app-admin manager install-ddl install-infra; do
   item "IAM role" "${STACK_PREFIX}-${role}-role" iam get-role --role-name "${STACK_PREFIX}-${role}-role"
 done
@@ -370,9 +392,10 @@ for boundary in app foundational install-ddl install-infra; do
     --policy-arn "arn:aws:iam::${ACCOUNT_ID}:policy/${STACK_PREFIX}-${boundary}-permissions-boundary"
 done
 for id in $USER_POOL_IDS; do item "Cognito User Pool" "$id"; done
-[[ -n "$USER_POOL_IDS" ]] || none "Cognito User Pool" "${STACK_PREFIX}-auth"
+[[ -n "$USER_POOL_IDS" ]] || none "Cognito User Pool" "${STACK_PREFIX}-auth" "$USER_POOLS_EMPTY_MARK"
 for id in $IDENTITY_POOL_IDS; do item "Cognito Identity Pool" "$id"; done
-[[ -n "$IDENTITY_POOL_IDS" ]] || none "Cognito Identity Pool" "${STACK_PREFIX}_admin"
+[[ -n "$IDENTITY_POOL_IDS" ]] || none "Cognito Identity Pool" "${STACK_PREFIX}_admin" \
+  "$IDENTITY_POOLS_EMPTY_MARK"
 echo ""
 while IFS=$'\t' read -r kind pid file cprefix; do
   [[ -z "${pid:-}" ]] && continue

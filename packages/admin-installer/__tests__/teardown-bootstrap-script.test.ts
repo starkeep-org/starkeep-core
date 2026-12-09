@@ -164,6 +164,66 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
     expect(output).not.toContain("Nothing to delete");
   });
 
+  // Errors other than "not found" from the dry run's reads and lookups.
+  const READ_ERRORS = [
+    {
+      match: "s3api head-bucket --bucket sktest-pulumi-state-",
+      error: "An error occurred (403) when calling the HeadBucket operation: Forbidden",
+    },
+    {
+      match: "iam get-role --role-name sktest-manager-role",
+      error: "An error occurred (AccessDenied) when calling the GetRole operation: not authorized",
+    },
+    {
+      match: "ssm get-parameters-by-path --path /sktest/app-creds/",
+      error:
+        "An error occurred (AccessDeniedException) when calling the GetParametersByPath operation: not authorized",
+    },
+    {
+      match: "acm list-certificates",
+      error:
+        "An error occurred (ThrottlingException) when calling the ListCertificates operation: Rate exceeded",
+    },
+    {
+      match: `cognito-idp describe-user-pool --user-pool-id ${TEST_USER_POOL}`,
+      error:
+        "An error occurred (ExpiredTokenException) when calling the DescribeUserPool operation: The security token included in the request is expired",
+    },
+  ];
+
+  it("marks a bootstrap resource unknown, never absent, when its read or lookup fails on --dry-run", () => {
+    const before = mergeAccounts(live, target);
+    before.errors.push(...READ_ERRORS);
+    const { status, output, calls } = runTeardown("sktest", before, ["--dry-run"]);
+    expect(status, output).toBe(1);
+    const stateBucket = target.buckets.find((b) => b.startsWith("sktest-pulumi-state-"))!;
+    for (const [label, name] of [
+      ["S3 bucket", stateBucket],
+      ["IAM role", "sktest-manager-role"],
+      ["SSM parameters", "/sktest/app-creds/*"],
+      ["Certificates", "tagged starkeep:stackPrefix=sktest (us-east-1)"],
+      ["Cognito User Pool", "sktest-auth"],
+    ]) {
+      expect(output).toContain(marked("unknown", label, name));
+    }
+    expect(output).not.toMatch(/^ {4}absent /m);
+    // The cloud-data-server dry run meets the same state-bucket error, so the
+    // chain stops there, after the bootstrap listing.
+    expect(output).toContain("is incomplete.");
+    expect(output).not.toContain("Nothing to delete");
+    expect(destructive(calls)).toEqual([]);
+  });
+
+  it("does not say the bootstrap layer holds nothing to delete when a lookup fails on --dry-run", () => {
+    const before = mergeAccounts(live);
+    before.errors.push(READ_ERRORS[2]);
+    const { status, output } = runTeardown("sktest", before, ["--dry-run"]);
+    expect(status, output).toBe(1);
+    expect(output).toContain(marked("unknown", "SSM parameters", "/sktest/app-creds/*"));
+    expect(output).toContain("Dry run of Bootstrap teardown is incomplete.");
+    expect(output).not.toContain("Nothing to delete");
+  });
+
   it("prints the bootstrap listing without marks or presence reads on a real run", () => {
     const { status, output, calls } = runTeardown("sktest", mergeAccounts(live, target), [
       "--force",
