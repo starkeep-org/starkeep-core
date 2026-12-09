@@ -58,7 +58,9 @@ const SCENARIOS = join(ROOT, "scenarios");
 const STATES = join(SCENARIOS, "test-states.json");
 const RUN_LOG = join(SCENARIOS, "run-log.md");
 const REPORT_DIR = ".scenario-reports";
-const DRIVER = "node scripts/scenario-marks.mjs merge-driver %O %A %B %P";
+// %S, %X and %Y are git's conflict-marker labels for the base, the current side and the
+// other side.
+const DRIVER = "node scripts/scenario-marks.mjs merge-driver %O %A %B %P %S %X %Y";
 
 // `turbo` tiers take --filter and pass runner arguments after "--". `cloud` tiers name
 // their stack in the logged command.
@@ -201,6 +203,54 @@ function workspacePackages() {
     .map((d) => JSON.parse(readFileSync(join(d, "package.json"), "utf8")));
 }
 
+// The runner options a browser part passes on, each with whether it takes a value. A test
+// name pattern (-t) and test files go to every part; -t becomes --grep for Playwright.
+const RUNNER_OPTIONS = {
+  vitest: { "--project": true, "--bail": true, "--retry": true, "--testTimeout": true },
+  playwright: {
+    "--project": true,
+    "--retries": true,
+    "--timeout": true,
+    "--repeat-each": true,
+    "--max-failures": true,
+    "--grep-invert": true,
+    "--headed": false,
+    "-x": false,
+  },
+};
+const PATTERN_OPTIONS = ["-t", "--testNamePattern"];
+
+// Splits runner arguments into a name pattern, files and options.
+function runnerTokens(argv) {
+  const takesValue = (name) =>
+    PATTERN_OPTIONS.includes(name) || Object.values(RUNNER_OPTIONS).some((o) => o[name]);
+  const tokens = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (!a.startsWith("-")) {
+      tokens.push({ kind: "file", words: [a] });
+      continue;
+    }
+    const eq = a.indexOf("=");
+    const name = eq > 0 ? a.slice(0, eq) : a;
+    const value = eq > 0 ? a.slice(eq + 1) : takesValue(name) ? argv[++i] : undefined;
+    if (PATTERN_OPTIONS.includes(name)) tokens.push({ kind: "pattern", value });
+    else tokens.push({ kind: "option", name, words: value === undefined ? [a] : [name, value] });
+  }
+  return tokens;
+}
+
+function partArgs(runner, tokens, part, pkg) {
+  return tokens.flatMap((t) => {
+    if (t.kind === "file") return t.words;
+    if (t.kind === "pattern") return [runner === "vitest" ? "-t" : "--grep", t.value];
+    if (t.name in RUNNER_OPTIONS[runner]) return t.words;
+    throw new Error(
+      `The browser part "${part}" of ${pkg} runs ${runner}, which does not take ${t.name}. Pass -t "<pattern>", test files, or options both runners take.`,
+    );
+  });
+}
+
 function browserPlan(args, reportDir) {
   const all = workspacePackages().filter((p) => p.scripts?.["test:browser"]);
   for (const f of args.filters)
@@ -208,6 +258,7 @@ function browserPlan(args, reportDir) {
       throw new Error(`No package named ${f} has a test:browser script.`);
   const packages = args.filters.length ? all.filter((p) => args.filters.includes(p.name)) : all;
   if (packages.length === 0) throw new Error("No package has a test:browser script.");
+  const tokens = runnerTokens(args.passthrough);
   const build = ["pnpm", "turbo", "run", "build", ...packages.map((p) => `--filter=${p.name}`)];
   const steps = [{ argv: build, env: {}, build: true }];
   const logged = [shellJoin(build)];
@@ -226,7 +277,7 @@ function browserPlan(args, reportDir) {
         );
       const report = join(reportDir, `browser-${steps.length}.json`);
       const base = ["pnpm", "--filter", p.name, "exec", ...words];
-      const extra = [...workerArgs(runner, args), ...args.passthrough];
+      const extra = [...workerArgs(runner, args), ...partArgs(runner, tokens, part, p.name)];
       const reporter =
         runner === "vitest"
           ? ["--reporter=default", "--reporter=json", `--outputFile.json=${report}`]
@@ -421,14 +472,13 @@ function shortMessage(message) {
 
 // Picks between two observations { status, date } of one test or one scenario: the same
 // state keeps the earlier date, the run that first showed it; different states keep the
-// later date; on the same date, failing wins. A dated state wins over an undated one.
-// Ties keep `a`, the current side.
+// failing one, whatever the dates, so a merge never hides a failure. A dated state wins
+// over an undated one. Ties keep `a`, the current side.
 export function pickObservation(a, b) {
   const dated = (s) => s && (s.status === "passing" || s.status === "failing") && s.date;
   if (!dated(b)) return "a";
   if (!dated(a)) return "b";
   if (a.status === b.status) return b.date < a.date ? "b" : "a";
-  if (a.date !== b.date) return b.date > a.date ? "b" : "a";
   return a.status === "failing" ? "a" : "b";
 }
 
@@ -518,7 +568,10 @@ export function resolveResultConflicts(text) {
   return { text: out.join("\n"), left };
 }
 
-function mergeDriver([basePath, oursPath, theirsPath, path]) {
+// git before 2.44 leaves %S, %X and %Y unexpanded.
+const label = (value, fallback) => (value && !/^%[SXY]$/.test(value) ? value : fallback);
+
+function mergeDriver([basePath, oursPath, theirsPath, path, baseLabel, oursLabel, theirsLabel]) {
   if (!basePath || !oursPath || !theirsPath)
     throw new Error("merge-driver takes <base> <ours> <theirs> <path>.");
   if ((path ?? "").endsWith(".json")) {
@@ -539,11 +592,11 @@ function mergeDriver([basePath, oursPath, theirsPath, path]) {
       "merge-file",
       "-p",
       "-L",
-      "ours",
+      label(oursLabel, "ours"),
       "-L",
-      "base",
+      label(baseLabel, "base"),
       "-L",
-      "theirs",
+      label(theirsLabel, "theirs"),
       oursPath,
       basePath,
       theirsPath,

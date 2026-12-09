@@ -630,7 +630,7 @@ describe("scenario-marks logs the command that ran", () => {
     const install = tool(["install-merge-driver"]);
     expect(install.status, install.stderr).toBe(0);
     expect(git("config", "--get", "merge.scenario-marks.driver")).toBe(
-      "node scripts/scenario-marks.mjs merge-driver %O %A %B %P",
+      "node scripts/scenario-marks.mjs merge-driver %O %A %B %P %S %X %Y",
     );
     const after = tool(["unit"], fakeEnv({ FAKE_VITEST_REPORT: passing() }));
     expect(after.stderr).not.toContain("install-merge-driver");
@@ -868,6 +868,43 @@ describe("scenario-marks browser tier", () => {
     );
   });
 
+  it("passes -t to Vitest parts as -t and to Playwright parts as --grep, and logs each part", () => {
+    writeScenarios(scenario("001", ['packages/client/a.test.ts › "works"']));
+    const vitest = canned("browser-vitest", [
+      { file: "packages/client/a.test.ts", titles: ["works"], status: "passed" },
+    ]);
+    const result = tool(
+      ["browser", "--", "-t", "opens offline", "--project", "chromium"],
+      fakeEnv({ FAKE_VITEST_REPORT: vitest, FAKE_PLAYWRIGHT_REPORT: vitest }),
+    );
+    expect(result.status, result.stderr).toBe(0);
+    const [, vitestRun, playwrightRun] = calls();
+    expect(vitestRun.args.slice(7)).toEqual(
+      expect.arrayContaining(["-t", "opens offline", "--project", "chromium"]),
+    );
+    expect(vitestRun.args).not.toContain("--grep");
+    expect(playwrightRun.args.slice(7)).toEqual(
+      expect.arrayContaining(["--grep", "opens offline", "--project", "chromium"]),
+    );
+    expect(playwrightRun.args).not.toContain("-t");
+    expect(lastRow()).toContain(
+      "pnpm --filter @starkeep/client exec vitest run --config vitest.browser.config.ts -t 'opens offline' --project chromium; pnpm --filter @starkeep/client exec playwright test --config playwright.shell.config.ts --grep 'opens offline' --project chromium`",
+    );
+  });
+
+  it("refuses a runner argument that a part's runner does not take, naming the part", () => {
+    writeScenarios(scenario("001", ['packages/client/a.test.ts › "works"']));
+    const vitestOnly = tool(["browser", "--", "--bail", "1"]);
+    expect(vitestOnly.status).toBe(2);
+    expect(vitestOnly.stderr).toContain("--bail");
+    expect(vitestOnly.stderr).toContain("playwright test --config playwright.shell.config.ts");
+    const playwrightOnly = tool(["browser", "--", "--headed"]);
+    expect(playwrightOnly.status).toBe(2);
+    expect(playwrightOnly.stderr).toContain("--headed");
+    expect(playwrightOnly.stderr).toContain("vitest run --config vitest.browser.config.ts");
+    expect(calls()).toEqual([]);
+  });
+
   it("refuses a test:browser part that is neither Vitest nor Playwright", () => {
     writeScenarios(scenario("001", ['packages/client/a.test.ts › "works"']));
     writeFileSync(
@@ -992,13 +1029,17 @@ describe("scenario-marks merge driver", () => {
     date,
   });
 
-  function driver(path: string, base: string, ours: string, theirs: string) {
+  function driver(path: string, base: string, ours: string, theirs: string, labels: string[] = []) {
     const files = ["base", "ours", "theirs"].map((n) => join(root, `${n}.tmp`));
     [base, ours, theirs].forEach((text, i) => writeFileSync(files[i], text));
-    const result = spawnSync(process.execPath, [SCRIPT, "merge-driver", ...files, path], {
-      cwd: root,
-      encoding: "utf8",
-    });
+    const result = spawnSync(
+      process.execPath,
+      [SCRIPT, "merge-driver", ...files, path, ...labels],
+      {
+        cwd: root,
+        encoding: "utf8",
+      },
+    );
     return { status: result.status, stderr: result.stderr, merged: readFileSync(files[1], "utf8") };
   }
 
@@ -1021,7 +1062,7 @@ describe("scenario-marks merge driver", () => {
     expect(Object.keys(JSON.parse(result.merged))).toEqual(["a", "b", "c"]);
   });
 
-  it("keeps the first run of a shared state, the latest of different states, and failing on a tie", () => {
+  it("keeps the first run of a shared state, and the failing state whenever the states differ", () => {
     const base = {};
     const ours = {
       same: entry("passing", "2026-12-05", "5555555"),
@@ -1037,7 +1078,8 @@ describe("scenario-marks merge driver", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(result.merged)).toEqual({
       same: entry("passing", "2026-12-03", "3333333"),
-      newer: entry("passing", "2026-12-07", "7777777"),
+      // A later passing run on the other side does not hide a failure.
+      newer: entry("failing", "2026-12-06", "6666666"),
       tie: entry("failing", "2026-12-04", "4040404"),
     });
   });
@@ -1084,7 +1126,11 @@ describe("scenario-marks merge driver", () => {
     writeScenarios(scenario("001", ['pkg/a.test.ts › "works"']));
     writeFileSync(join(root, "scenarios", "test-states.json"), "{}\n");
     initRepo();
-    git("config", "merge.scenario-marks.driver", `node ${SCRIPT} merge-driver %O %A %B %P`);
+    git(
+      "config",
+      "merge.scenario-marks.driver",
+      `node ${SCRIPT} merge-driver %O %A %B %P %S %X %Y`,
+    );
     git("checkout", "-q", "-b", "feature");
     marks(
       "unit",
@@ -1108,7 +1154,7 @@ describe("scenario-marks merge driver", () => {
     git("checkout", "-q", "feature");
     const rebase = spawnSync("git", ["rebase", "main"], { cwd: root, encoding: "utf8" });
     expect(rebase.status, rebase.stderr + rebase.stdout).toBe(0);
-    // Same day, different states: the failing state wins in both files.
+    // Different states: the failing state wins in both files.
     expect(area()).toContain(
       `# Result: failing since ${today()} (aws, bbbbbbb): test 1 fails: boom`,
     );
@@ -1233,7 +1279,11 @@ describe("scenario-marks merge driver", () => {
       scenario("002", ['pkg/a.test.ts › "other"']).replace("the member acts", step);
     writeScenarios(two("not run yet", "the member acts"));
     initRepo();
-    git("config", "merge.scenario-marks.driver", `node ${SCRIPT} merge-driver %O %A %B %P`);
+    git(
+      "config",
+      "merge.scenario-marks.driver",
+      `node ${SCRIPT} merge-driver %O %A %B %P %S %X %Y`,
+    );
     git("checkout", "-q", "-b", "feature");
     writeScenarios(two("passing since 2026-12-03 (unit, 3333333)", "the member acts twice"));
     git("commit", "-q", "-am", "feature");
@@ -1251,7 +1301,79 @@ describe("scenario-marks merge driver", () => {
     expect(text).toContain("When the member acts twice");
     expect(text).toContain("When the member acts thrice");
     expect(text.match(/<<<<<<</g)).toHaveLength(1);
+    // The markers name the sides as git's own markers do in a rebase.
+    expect(text).toMatch(/^<<<<<<< HEAD$/m);
+    expect(text).toMatch(/^>>>>>>> [0-9a-f]+ \(feature\)$/m);
     spawnSync("git", ["rebase", "--abort"], { cwd: root });
+  });
+
+  it("labels the sides ours and theirs when git passes no labels", () => {
+    const base = scenario("001", ['pkg/a.test.ts › "works"']).replace("acts", "acts once");
+    const result = driver(
+      "scenarios/area.md",
+      base,
+      base.replace("acts once", "acts twice"),
+      base.replace("acts once", "acts thrice"),
+      ["%S", "%X", "%Y"],
+    );
+    expect(result.status).toBe(1);
+    expect(result.merged).toMatch(/^<<<<<<< ours$/m);
+    expect(result.merged).toMatch(/^>>>>>>> theirs$/m);
+  });
+
+  it("merges a scenario's mark to agree with its merged test states", () => {
+    // The scenario cites T1 (unit) and T2 (aws). The feature branch saw T1 fail on 12-03;
+    // main saw T2 fail on 12-02 and pass on 12-04.
+    copyFileSync(join(CHECKOUT, ".gitattributes"), join(root, ".gitattributes"));
+    const tests = ['pkg/a.test.ts › "t1"', 'e2e-aws/src/journey.test.ts › "t2"'];
+    const t1 = "pkg/a.test.ts › t1";
+    const t2 = "e2e-aws/src/journey.test.ts › t2";
+    const statesFile = join(root, "scenarios", "test-states.json");
+    const writeStates = (o: object) => writeFileSync(statesFile, json(o));
+    writeScenarios(scenario("001", tests, "passing since 2026-12-01 (unit, 1111111)"));
+    writeStates({
+      [t1]: entry("passing", "2026-12-01", "1111111"),
+      [t2]: { ...entry("passing", "2026-12-01", "1111111"), tier: "aws" },
+    });
+    initRepo();
+    git(
+      "config",
+      "merge.scenario-marks.driver",
+      `node ${SCRIPT} merge-driver %O %A %B %P %S %X %Y`,
+    );
+    git("checkout", "-q", "-b", "feature");
+    writeScenarios(
+      scenario("001", tests, "failing since 2026-12-03 (unit, 3333333): test 1 fails: boom"),
+    );
+    writeStates({
+      [t1]: { ...entry("failing", "2026-12-03", "3333333"), message: "boom" },
+      [t2]: { ...entry("passing", "2026-12-01", "1111111"), tier: "aws" },
+    });
+    git("commit", "-q", "-am", "feature run");
+    git("checkout", "-q", "main");
+    writeScenarios(
+      scenario("001", tests, "failing since 2026-12-02 (aws, 2222222): test 2 fails: timeout"),
+    );
+    writeStates({
+      [t1]: entry("passing", "2026-12-01", "1111111"),
+      [t2]: { ...entry("failing", "2026-12-02", "2222222"), tier: "aws", message: "timeout" },
+    });
+    git("commit", "-q", "-am", "main run 1");
+    writeScenarios(scenario("001", tests, "passing since 2026-12-04 (aws, 4444444)"));
+    writeStates({
+      [t1]: entry("passing", "2026-12-01", "1111111"),
+      [t2]: { ...entry("passing", "2026-12-04", "4444444"), tier: "aws" },
+    });
+    git("commit", "-q", "-am", "main run 2");
+    git("checkout", "-q", "feature");
+    const rebase = spawnSync("git", ["rebase", "main"], { cwd: root, encoding: "utf8" });
+    expect(rebase.status, rebase.stderr + rebase.stdout).toBe(0);
+    const states = JSON.parse(readFileSync(statesFile, "utf8"));
+    expect(states[t1].status).toBe("failing");
+    expect(states[t2].status).toBe("passing");
+    expect(area()).toContain(
+      "# Result: failing since 2026-12-03 (unit, 3333333): test 1 fails: boom",
+    );
   });
 
   it("falls back to git's text merge, with both sides in conflict markers, when the driver is not registered", () => {
