@@ -37,7 +37,11 @@ Out of scope: the worker limit, the package filter and the run log of `scenario-
 - `vitest.unit-setup.ts` patches `net.Socket.prototype.connect`, which `net`, `tls`, `http`, `https` and `fetch` all reach, and fails the test in `afterEach` when it refused a connection.
 - admin-installer gets `tsconfig.typecheck.json` over `src`, `__tests__` and `scripts`, as sync-engine does, and the type errors it finds get fixed.
 - The run test swallows its fixture line through a stub of `process.stdout.write`.
+- The cloud data server's tests aim their database at `aurora.invalid`, which the guard refuses without failing the test (decision 5).
 
 ## State
 
-- Pending.
+- Branch `fix/sta-290-test-commands`, draft PR #280, rebased on nothing yet: core #276, #277 and #278 were still open at the last check.
+- Unit tier: `VITEST_MAX_WORKERS=2 pnpm scenario-marks unit` on `aba46f2a`: 5582/0/0, all 35 turbo tasks green; 93 marks rewritten by the new rebase rule.
+- Browser tier: `STARKEEP_BROWSERS=chromium,firefox pnpm test:browser` on `431ebaa8`: 578 passed, 2 skipped.
+- Next: on each rebase, take #276's marks tool and fold the rebase rule into its state loop; take #277's `e2e-aws/vitest.unit.config.ts` and add `unitProject()`; merge the profile bullets so each command appears once (the browser command becomes `pnpm test:browser`, and #277's tier-3 build rule merges with the build rule here).
