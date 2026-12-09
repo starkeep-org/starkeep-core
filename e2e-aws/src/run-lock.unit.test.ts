@@ -148,6 +148,18 @@ describe("the run lock", () => {
     expect(outcomes.filter((o) => o === "refused")).toHaveLength(7);
   }, 30_000);
 
+  it("lets exactly one of several runs take over a dead run's lock and its dead takeover file", async () => {
+    setUp();
+    acquireRunLock(paths, "/worktrees/crashed", { pid: deadPid() });
+    writeFileSync(`${lockFile()}.takeover`, String(deadPid()));
+    const outcomes = await race();
+    expect(
+      outcomes.filter((o) => o === "won"),
+      outcomes.join(", "),
+    ).toHaveLength(1);
+    expect(outcomes.filter((o) => o === "refused")).toHaveLength(7);
+  }, 30_000);
+
   it("lets only one of two runs take over a dead run's lock when the second acts after the first one's check", () => {
     setUp();
     acquireRunLock(paths, "/worktrees/crashed", { pid: deadPid() });
@@ -181,12 +193,34 @@ describe("the run lock", () => {
     expect(holder).toBe(first === "won" ? "/worktrees/first" : "/worktrees/second");
   });
 
-  it("names the takeover file that a run which ended midway through a takeover left", () => {
+  it("takes over a takeover file that a run which ended midway through a takeover left", () => {
     setUp();
     acquireRunLock(paths, "/worktrees/crashed", { pid: deadPid() });
     const guard = `${lockFile()}.takeover`;
     writeFileSync(guard, String(deadPid()));
-    expect(() => acquireRunLock(paths, "/worktrees/b")).toThrow(`Delete ${guard}`);
+    expect(acquireRunLock(paths, "/worktrees/b")).toContain("/worktrees/crashed");
+    expect(JSON.parse(readFileSync(lockFile(), "utf-8")).checkout).toBe("/worktrees/b");
+    expect(existsSync(guard)).toBe(false);
+  });
+
+  it("never removes a takeover file that a live run created after the dead one went", () => {
+    setUp();
+    acquireRunLock(paths, "/worktrees/crashed", { pid: deadPid() });
+    const guard = `${lockFile()}.takeover`;
+    writeFileSync(guard, String(deadPid()));
+    // Right after this run reads the dead run's takeover file, another run
+    // removes it and takes the takeover itself.
+    const live = String(process.ppid);
+    let replaced = false;
+    reads.after = (path) => {
+      if (path !== guard || replaced) return;
+      replaced = true;
+      rmSync(guard);
+      writeFileSync(guard, live);
+    };
+    expect(() => acquireRunLock(paths, "/worktrees/b")).toThrow(`Another run held ${guard}`);
+    reads.after = undefined;
+    expect(readFileSync(guard, "utf-8")).toBe(live);
     expect(JSON.parse(readFileSync(lockFile(), "utf-8")).checkout).toBe("/worktrees/crashed");
   });
 
