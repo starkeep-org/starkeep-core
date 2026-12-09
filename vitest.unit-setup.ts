@@ -1,6 +1,6 @@
 /**
  * The first setup file of every unit project (see `unitProject()` in
- * vitest.shared.ts). A unit test never reaches the network or an AWS account:
+ * vitest.shared.ts). It keeps unit tests off the network and out of AWS:
  *
  * - Every `AWS_*` variable goes, `AWS_PROFILE` included, before a test file
  *   loads, and `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` name an
@@ -20,9 +20,15 @@
  *   but leaves the test passing. No such name ever reaches a host, and tests
  *   aim at one, such as `aurora.invalid`, to model an unreachable service.
  *
- * The guard covers this process only. A child process gets the cleared
- * environment but no socket guard, and a child started through admin-installer's
- * `withoutAwsVariables` drops the two file variables and reads `~/.aws` again.
+ * The guard covers sockets in this process only. These paths stay open:
+ *
+ * - A child process gets the cleared environment but no socket guard, and a
+ *   child started through admin-installer's `withoutAwsVariables` drops the two
+ *   file variables and reads `~/.aws` again.
+ * - A `worker_threads` worker loads its own `node:net` without the guard.
+ * - A direct `node:dns` call, such as `dns.resolve4` or `dns.lookup`, queries
+ *   the system resolver. Tests of code that resolves names stub `node:dns`.
+ * - A refusal after the file's last `afterAll` fails no test.
  */
 import dgram from "node:dgram";
 import dns from "node:dns";
