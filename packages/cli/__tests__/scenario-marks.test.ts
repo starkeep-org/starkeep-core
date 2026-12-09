@@ -1382,6 +1382,54 @@ describe("scenario-marks merge driver", () => {
     );
   });
 
+  it("resolves a result-only conflict when git's conflict style shows the base", () => {
+    initRepo();
+    git("config", "merge.conflictStyle", "zdiff3");
+    const tests = ['pkg/a.test.ts › "works"'];
+    const base = scenario("001", tests, "failing since 2026-12-01 (unit, 1111111): test 1 fails");
+    const ours = scenario("001", tests, "passing since 2026-12-03 (unit, 3333333)");
+    const theirs = scenario(
+      "001",
+      tests,
+      "failing since 2026-12-05 (aws, 5555555): test 1 fails: timeout",
+    );
+    const result = driver("scenarios/area.md", base, ours, theirs);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.merged).toBe(theirs);
+  });
+
+  it("runs the registered driver from a subfolder of a worktree whose path holds a space", () => {
+    // The registered command names the script by a path relative to the worktree's root.
+    mkdirSync(join(root, "scripts"));
+    copyFileSync(SCRIPT, join(root, "scripts", "scenario-marks.mjs"));
+    copyFileSync(join(CHECKOUT, ".gitattributes"), join(root, ".gitattributes"));
+    const tests = ['pkg/a.test.ts › "works"'];
+    writeScenarios(scenario("001", tests));
+    initRepo();
+    const install = tool(["install-merge-driver"]);
+    expect(install.status, install.stderr).toBe(0);
+    const worktree = join(root, "work tree");
+    git("worktree", "add", "-q", "-b", "feature", worktree);
+    const inWorktree = (...args: string[]) =>
+      spawnSync("git", args, { cwd: worktree, encoding: "utf8" });
+    writeFileSync(
+      join(worktree, "scenarios", "area.md"),
+      `# Area\n\n${scenario("001", tests, "failing since 2026-12-05 (aws, 5555555): test 1 fails")}`,
+    );
+    expect(inWorktree("commit", "-q", "-am", "feature's run").status).toBe(0);
+    writeScenarios(scenario("001", tests, "passing since 2026-12-03 (unit, 3333333)"));
+    git("commit", "-q", "-am", "main run");
+    const rebase = spawnSync("git", ["rebase", "main"], {
+      cwd: join(worktree, "scenarios"),
+      encoding: "utf8",
+    });
+    expect(rebase.status, rebase.stderr + rebase.stdout).toBe(0);
+    // The failing mark comes from the replayed commit, so the driver wrote the merge.
+    expect(readFileSync(join(worktree, "scenarios", "area.md"), "utf8")).toContain(
+      "# Result: failing since 2026-12-05 (aws, 5555555): test 1 fails\n",
+    );
+  });
+
   it("falls back to git's text merge, with both sides in conflict markers, when the driver is not registered", () => {
     copyFileSync(join(CHECKOUT, ".gitattributes"), join(root, ".gitattributes"));
     writeScenarios(scenario("001", ['pkg/a.test.ts › "works"']));
