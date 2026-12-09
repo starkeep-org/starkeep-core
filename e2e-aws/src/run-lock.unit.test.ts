@@ -68,13 +68,15 @@ describe("the run lock", () => {
     expect(acquireRunLock(paths, "/worktrees/b")).toContain(lockFile());
   });
 
-  it("lets exactly one of several runs that start at once take the prefix", async () => {
-    setUp();
+  /**
+   * Start eight runs on the prefix at once and report how each fared. Each
+   * racer loads the module, waits on a shared start line, and then tries the
+   * lock under its own pid. It stays alive afterwards, so the winner's pid
+   * still runs while the others judge the lock.
+   */
+  async function race(): Promise<string[]> {
     const go = join(dir, "go");
     const racer = join(dir, "racer.mts");
-    // Each racer loads the module, waits on a shared start line, and then
-    // tries the lock under its own pid. It stays alive afterwards, so the
-    // winner's pid still runs while the others judge the lock.
     writeFileSync(
       racer,
       [
@@ -105,9 +107,25 @@ describe("the run lock", () => {
     });
     while (!outputs.every((o) => o.ready())) await new Promise((r) => setTimeout(r, 20));
     writeFileSync(go, "");
-    const outcomes = (await Promise.all(outputs.map((o) => o.done))).map((t) =>
+    return (await Promise.all(outputs.map((o) => o.done))).map((t) =>
       t.includes("won") ? "won" : t.includes("refused") ? "refused" : "crashed",
     );
+  }
+
+  it("lets exactly one of several runs that start at once take the prefix", async () => {
+    setUp();
+    const outcomes = await race();
+    expect(
+      outcomes.filter((o) => o === "won"),
+      outcomes.join(", "),
+    ).toHaveLength(1);
+    expect(outcomes.filter((o) => o === "refused")).toHaveLength(7);
+  }, 30_000);
+
+  it("lets exactly one of several runs take over a dead run's lock", async () => {
+    setUp();
+    acquireRunLock(paths, "/worktrees/crashed", { pid: deadPid() });
+    const outcomes = await race();
     expect(
       outcomes.filter((o) => o === "won"),
       outcomes.join(", "),
