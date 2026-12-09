@@ -385,7 +385,8 @@ function fakeEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
     if (
       key.startsWith("STARKEEP_AWS_") ||
       key === "VITEST_MAX_WORKERS" ||
-      key === "STARKEEP_ENV_DIR"
+      key === "STARKEEP_ENV_DIR" ||
+      key === "STARKEEP_BROWSERS"
     )
       delete env[key];
   return { ...env, ...extra };
@@ -895,6 +896,25 @@ describe("scenario-marks browser tier", () => {
     expect(playwrightRun.args).not.toContain("-t");
     expect(lastRow()).toContain(
       "pnpm --filter @starkeep/client exec vitest run --config vitest.browser.config.ts -t 'opens offline' --project chromium __tests__/shell; pnpm --filter @starkeep/client exec playwright test --config playwright.shell.config.ts --grep 'opens offline' --project chromium __tests__/shell`",
+    );
+  });
+
+  it("names the engines that STARKEEP_BROWSERS picked in each test part of the row", () => {
+    writeScenarios(scenario("001", ['packages/client/a.test.ts › "works"']));
+    const vitest = canned("browser-vitest", [
+      { file: "packages/client/a.test.ts", titles: ["works"], status: "passed" },
+    ]);
+    const result = tool(
+      ["browser"],
+      fakeEnv({
+        FAKE_VITEST_REPORT: vitest,
+        FAKE_PLAYWRIGHT_REPORT: vitest,
+        STARKEEP_BROWSERS: "chromium,firefox",
+      }),
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(lastRow()).toContain(
+      "`pnpm turbo run build --filter=@starkeep/client; STARKEEP_BROWSERS=chromium,firefox pnpm --filter @starkeep/client exec vitest run --config vitest.browser.config.ts; STARKEEP_BROWSERS=chromium,firefox pnpm --filter @starkeep/client exec playwright test --config playwright.shell.config.ts`",
     );
   });
 
