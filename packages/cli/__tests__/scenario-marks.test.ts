@@ -1655,6 +1655,52 @@ describe("scenario-marks after a rebase", () => {
     expect(out).toContain("0 marks changed");
   });
 
+  it("rewrites no mark when a main ref has two merge bases with the branch", () => {
+    // A criss-cross: main and the branch each merged the same two lines, in opposite order.
+    const repo = history();
+    const head = repo.branch({ body: scenario("001", ['pkg/a.test.ts › "works"']) });
+    const tree = `${head}^{tree}`;
+    const x = git("commit-tree", "-p", head, "-m", "x", tree);
+    const y = git("commit-tree", "-p", head, "-m", "y", tree);
+    git("update-ref", "refs/heads/main", git("commit-tree", "-p", x, "-p", y, "-m", "xy", tree));
+    const yx = git("commit-tree", "-p", y, "-p", x, "-m", "yx", tree);
+    const tip = git("commit-tree", "-p", yx, "-m", "the branch", tree);
+    const mark = `passing since 2026-01-02 (unit, ${repo.dropped})`;
+    writeScenarios(scenario("001", ['pkg/a.test.ts › "works"'], mark));
+    const out = marks("unit", [passed("works")], tip);
+    expect(area()).toContain(`# Result: ${mark}`);
+    expect(out).toContain("0 marks changed");
+  });
+
+  it("rewrites no mark when no main ref exists", () => {
+    const repo = history();
+    const head = repo.branch({ body: scenario("001", ['pkg/a.test.ts › "works"']) });
+    git("branch", "-q", "-D", "main");
+    const mark = `passing since 2026-01-02 (unit, ${repo.dropped})`;
+    writeScenarios(scenario("001", ['pkg/a.test.ts › "works"'], mark));
+    const out = marks("unit", [passed("works")], head);
+    expect(area()).toContain(`# Result: ${mark}`);
+    expect(out).toContain("0 marks changed");
+  });
+
+  it("rewrites no mark in a shallow clone that stops short of the merge base", () => {
+    // A depth-1 clone holds each branch's tip only, so the branch and main share no commit.
+    const repo = history();
+    const head = repo.branch({ body: scenario("001", ['pkg/a.test.ts › "works"']) });
+    const origin = root;
+    git("clone", "-q", "--depth", "1", "--no-single-branch", `file://${origin}`, "clone");
+    root = join(origin, "clone");
+    try {
+      const mark = `passing since 2026-01-02 (unit, ${repo.dropped})`;
+      writeScenarios(scenario("001", ['pkg/a.test.ts › "works"'], mark));
+      const out = marks("unit", [passed("works")], head);
+      expect(area()).toContain(`# Result: ${mark}`);
+      expect(out).toContain("0 marks changed");
+    } finally {
+      root = origin;
+    }
+  });
+
   it("never rewrites a tier-3 mark in a unit run, whatever its commit", () => {
     const tests = ['pkg/a.test.ts › "works"', 'pkg/journey.test.ts › "deploys"'];
     const repo = history();
