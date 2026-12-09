@@ -4,11 +4,11 @@
 //
 //   scenario-marks <tier> [--filter <package>]... [--workers <n>] [-- <runner args>]
 //       run the tier, then write marks
-//   scenario-marks <tier> --reports <path>... [--command "<command>"]
+//   scenario-marks <tier> --reports <path>... [--command "<command>"] [--commit <sha>]
 //       write marks from saved reports
-//   scenario-marks <tier> --inconclusive "<reason>" [--reports <path>...] [--command "<command>"]
+//   scenario-marks <tier> --inconclusive "<reason>" [--reports <path>...] [--command "<command>"] [--commit <sha>]
 //       log a run and change no mark
-//   scenario-marks merge-driver <base> <ours> <theirs> <path>
+//   scenario-marks merge-driver <base> <ours> <theirs> <path> [<labels: base ours theirs>]
 //       git's merge driver for test-states.json and the scenarios' result lines
 //   scenario-marks install-merge-driver
 //       register the merge driver in this clone's git config
