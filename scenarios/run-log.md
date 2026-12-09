@@ -97,3 +97,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-08 | 4a2d4c87 | unit | `vitest run --project unit --maxWorkers=2` in `packages/admin-installer` (the only package the rebase onto 36c5d4cd changed) | yes | 1063/0/0 |
 | 2026-12-08 | ea6aa437 | aws | `STARKEEP_AWS_STACK_PREFIX=sktest pnpm turbo run test:aws --continue` (extended, warm rerun after the ECONNRESET, teardown) | yes | 100/0/0 |
 | 2026-12-09 | a56493d8 | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | yes | 5835/0/0 |
+| 2026-12-09 | c4391a71 | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | yes | 5884/0/0 |
