@@ -343,3 +343,11 @@
 - Choice: no further review for impl-148e's code change `25157517`, because the change is a small fix whose tests failed before and pass after. Decided by the coordinator.
 - Cost to reverse: low; a fifth review can still run on the PR.
 - Tags: review, cli
+
+### STA-148 · step 8 · 2026-12-09
+
+- Question: Does the rebase onto d912c40c (core #279) need a second extended tier-3 run, when the standard run skips the cost report cycle (CLOUD-SETUP-202, 204 and 206)?
+- Alternatives: rerun tier 3 extended, cold, on the rebased commit; accept the extended run on 30e7e975 (146/0/0, before the rebase) together with the standard run on da07bc61 (164/0/1, after it).
+- Choice: accept both runs. #279 changed only test tooling (`e2e-aws/src/app-cloud-run.ts`, `e2e-aws/src/run-state.ts`, the Playwright configs, the example app's cloud setup and `scripts/scenario-marks.mjs`), and no product code. The rebase of this branch's 80 commits met no conflict outside `scenarios/run-log.md`. The standard run on da07bc61 exercises the changed harness and the run lock. The cost report cycle's code and steps are this branch's own and did not change in the rebase. The coordinator decided.
+- Cost to reverse: one extended tier-3 run on sktest, about 75 minutes.
+- Tags: e2e, release
