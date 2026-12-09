@@ -923,6 +923,7 @@ describe("scenario-marks browser tier", () => {
     const vitestOnly = tool(["browser", "--", "--bail", "1"]);
     expect(vitestOnly.status).toBe(2);
     expect(vitestOnly.stderr).toContain("--bail");
+    expect(vitestOnly.stderr).toContain("passes playwright only -t");
     expect(vitestOnly.stderr).toContain("playwright test --config playwright.shell.config.ts");
     const playwrightOnly = tool(["browser", "--", "--headed"]);
     expect(playwrightOnly.status).toBe(2);
