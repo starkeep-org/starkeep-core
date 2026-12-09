@@ -821,6 +821,14 @@ describe("scenario-marks Playwright tiers", () => {
     },
   );
 
+  it("fails a run that wrote no report and points at the json reporter convention", () => {
+    const result = tool(["example-app-e2e"], fakeEnv());
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(
+      'A Playwright run writes one only when its config adds the json reporter while PLAYWRIGHT_JSON_OUTPUT_FILE is set, as scenarios/README.md, section "Tooling", says.',
+    );
+  });
+
   it("runs the config's own reporters, such as the cloud suite's finish step, and marks from the JSON report", () => {
     writeScenarios(scenario("001", ['example-app/e2e/tests/a.spec.mjs › "passes"']));
     const dir = join(root, "example-app", "e2e");
