@@ -318,3 +318,11 @@
 - Choice: `list-backup-vaults` with a name filter; a failed list stays a recorded failure. The fake AWS CLI now answers reads of a missing vault with AccessDeniedException, as AWS does, and a new test covers a deployment that never had a vault.
 - Cost to reverse: low, one lookup in `scripts/teardown-common.sh`.
 - Tags: teardown, aws
+
+### STA-309 · step 7 · 2026-12-09 12:20 — a new plan's tag needs the prefix in the request and on the plan
+
+- Question: How does the sign-in's grant to tag a new backup plan pass on AWS? The first tier-3 run on sktest showed `CreateBackupPlan` refused: "not authorized to perform: backup:TagResource on resource: ...:backup-plan:\*". The statement `BackupsTagNewPlan` required `Null: aws:ResourceTag/StackPrefix`, and AWS reads a new plan's request tags as its own while it creates the plan, so the condition never held and no deployment could set backups up with the sign-in.
+- Alternatives: drop the `Null` condition, which lets the sign-in tag any plan, another deployment's included; require `StackPrefix=<prefix>` both in the request and on the plan.
+- Choice: Both tags, because a probe role on sktest showed that the create passes, a tag of an untagged plan fails, and a tag of another deployment's plan fails (`~/projects/starkeep/coord/evidence-ship-309/probe-plan-tagging.log`). The step-4 decision "the plan-claim reach (U4)" assumed both checks see an untagged plan; AWS shows otherwise, so the reach behind F68 is gone. The worst-case template grows by 3 bytes, to 30 bytes of headroom.
+- Cost to reverse: medium, an IAM statement in the bootstrap template, which takes a bootstrap update.
+- Tags: iam, security, aws

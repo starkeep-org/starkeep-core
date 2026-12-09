@@ -485,8 +485,10 @@ describe("backup grants (STA-309, CLOUD-SETUP-253)", () => {
       [
         "arn:aws:backup:*:*:backup-plan:*",
         {
-          StringEquals: { "aws:RequestTag/StackPrefix": "starkeep" },
-          Null: { "aws:ResourceTag/StackPrefix": "true" },
+          StringEquals: {
+            "aws:RequestTag/StackPrefix": "starkeep",
+            "aws:ResourceTag/StackPrefix": "starkeep",
+          },
         },
       ],
       [

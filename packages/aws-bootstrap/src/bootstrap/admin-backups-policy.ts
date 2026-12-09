@@ -15,8 +15,11 @@ import type { IamStatement } from "../iam-utils.js";
  *
  * Plans carry a random id in their ARN, so the plan statements hold to plans
  * tagged `StackPrefix=<prefix>`, and a new plan must carry that tag. Tagging
- * holds to resources without a `StackPrefix` tag, so the sign-in cannot
- * claim another deployment's plan.
+ * a plan needs the tag both in the request and on the plan. While
+ * CreateBackupPlan tags the new plan, AWS reads the request's tags as the
+ * plan's own, so the create passes; a later TagResource on an untagged plan or
+ * another deployment's plan fails, so the sign-in cannot claim either (probe
+ * at step 7, 2026-12-09).
  */
 export function adminBackupsPolicyStatements(stackPrefix: string): IamStatement[] {
   const vault = `arn:aws:backup:*:*:backup-vault:${stackPrefix}-backups`;
@@ -40,8 +43,10 @@ export function adminBackupsPolicyStatements(stackPrefix: string): IamStatement[
       Action: "backup:TagResource",
       Resource: plans,
       Condition: {
-        StringEquals: { "aws:RequestTag/StackPrefix": stackPrefix },
-        Null: { "aws:ResourceTag/StackPrefix": "true" },
+        StringEquals: {
+          "aws:RequestTag/StackPrefix": stackPrefix,
+          "aws:ResourceTag/StackPrefix": stackPrefix,
+        },
       },
     },
     {
