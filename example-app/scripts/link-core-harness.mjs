@@ -16,13 +16,28 @@
  *    `example-app`.
  * 3. `starkeep-core` beside this repository's root.
  *
+ * It prints the checkout and its commit first, so a run's log names the
+ * harness it ran. When the link moves to another checkout, it deletes Vitest's
+ * module cache (`node_modules/.vitest-cache`). That cache keeps each test file
+ * with the resolved paths of its imports, so an unchanged test file would
+ * otherwise import the harness of the checkout linked before.
+ *
  * Copy this file into your own app, unchanged. Run it as
  * `node scripts/link-core-harness.mjs` before `playwright test`, or import
  * `coreDir()` from a test config that needs core's path.
  */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -84,26 +99,84 @@ export function coreDir() {
   return candidate;
 }
 
-/** Point `node_modules/@starkeep/<name>` at core's harness folder. */
+/** The commit `core` has checked out, with its branch, or "an unknown commit" outside git. */
+function describeCommit(core) {
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd: core,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  try {
+    const commit = git("rev-parse", "--short", "HEAD");
+    const branch = git("rev-parse", "--abbrev-ref", "HEAD");
+    const dirty = git("status", "--porcelain", "--untracked-files=no")
+      ? ", with uncommitted changes"
+      : "";
+    return `commit ${commit} (${branch === "HEAD" ? "detached" : branch}${dirty})`;
+  } catch {
+    return "an unknown commit";
+  }
+}
+
+/** The real path `at` points to, or null when `at` is no usable link. */
+function linkTarget(at) {
+  try {
+    return realpathSync(resolve(dirname(at), readlinkSync(at)));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Point `node_modules/@starkeep/<name>` at core's harness folder. Returns true
+ * when the link pointed elsewhere before, or was missing.
+ */
 function link(core, name, folder) {
   const scope = join(appRoot, "node_modules", "@starkeep");
   mkdirSync(scope, { recursive: true });
   const at = join(scope, name);
+  const target = join(core, folder);
+  const moved = linkTarget(at) !== (existsSync(target) ? realpathSync(target) : target);
   try {
     lstatSync(at);
     rmSync(at, { recursive: true, force: true });
   } catch {
     // Nothing there yet.
   }
-  symlinkSync(join(core, folder), at, "dir");
+  symlinkSync(target, at, "dir");
+  return moved;
+}
+
+/**
+ * Delete every Vitest module cache from this app's folder up to its
+ * repository's root. Vitest keeps the cache in `node_modules/.vitest-cache` at
+ * the workspace root, which is this app's folder or a folder above it.
+ * Returns the folders it deleted.
+ */
+function clearVitestCaches() {
+  const top = repoRoot();
+  const cleared = [];
+  for (let dir = appRoot; ; dir = dirname(dir)) {
+    const cache = join(dir, "node_modules", ".vitest-cache");
+    if (existsSync(cache)) {
+      rmSync(cache, { recursive: true, force: true });
+      cleared.push(cache);
+    }
+    if (dir === top || dirname(dir) === dir) return cleared;
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const core = coreDir();
-    link(core, "e2e", "e2e");
-    link(core, "e2e-aws", "e2e-aws");
-    console.log(`Linked the e2e harness from ${core}`);
+    console.log(`Linking the e2e harness from ${core}, ${describeCommit(core)}`);
+    const moved = [link(core, "e2e", "e2e"), link(core, "e2e-aws", "e2e-aws")].some(Boolean);
+    if (moved) {
+      for (const cache of clearVitestCaches()) {
+        console.log(`Deleted Vitest's module cache ${cache}, because the harness moved to ${core}`);
+      }
+    }
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
