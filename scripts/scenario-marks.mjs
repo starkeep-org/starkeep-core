@@ -674,8 +674,17 @@ const MAIN_REFS = ["refs/heads/main", "refs/remotes/*/main"];
 function rebaseCheck(head) {
   const git = (...a) => spawnSync("git", a, { cwd: ROOT, encoding: "utf8" });
   const none = { onBranch: () => true, ownMark: () => false, ownState: () => false };
-  const refs = git("for-each-ref", "--format=%(refname)", ...MAIN_REFS);
-  const mains = refs.status === 0 ? refs.stdout.split("\n").filter(Boolean) : [];
+  const refs = git("for-each-ref", "--format=%(refname)^{commit}", ...MAIN_REFS);
+  if (refs.status !== 0) return none;
+  // A ref that names no commit, such as a tree or a missing object, would fail the whole
+  // `merge-base` call, so only the commits the refs name go to it.
+  const commits = spawnSync("git", ["cat-file", "--batch-check=%(objectname)"], {
+    cwd: ROOT,
+    encoding: "utf8",
+    input: refs.stdout,
+  });
+  const mains =
+    commits.status === 0 ? commits.stdout.split("\n").filter((l) => /^[0-9a-f]+$/.test(l)) : [];
   if (mains.length === 0) return none;
   const found = git("merge-base", "--all", head, ...mains);
   const bases = found.status === 0 ? found.stdout.split("\n").filter(Boolean) : [];
