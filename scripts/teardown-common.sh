@@ -260,6 +260,11 @@ list_backups() {
   done <<< "$BACKUP_ROWS"
 }
 
+# backups_count: "<n> backups", or "1 backup".
+backups_count() {
+  if [[ "$BACKUP_COUNT" -eq 1 ]]; then printf '1 backup'; else printf '%s backups' "$BACKUP_COUNT"; fi
+}
+
 # kept_backups_line: "Kept <n> backups of the database. The last expires on <date>."
 kept_backups_line() {
   local noun="backups"

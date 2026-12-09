@@ -628,6 +628,16 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
       expect(account).toEqual(before);
     });
 
+    it("names one backup in the singular in both layers' listings", () => {
+      const before = mergeAccounts(live, target);
+      before.backupVaults = [backupVault("live"), backupVault("sktest", 1)];
+      const { status, output } = runTeardown("sktest", before, ["--dry-run"]);
+      expect(status, output).toBe(0);
+      expect(output).toContain("sktest-backups, 1 backup, kept");
+      expect(output).toContain("sktest-backups, 1 backup, kept until each expires");
+      expect(output).not.toContain("1 backups");
+    });
+
     it("lists the backups as deleted on a dry run with --delete-backups, and deletes nothing (CLOUD-SETUP-246)", () => {
       const before = mergeAccounts(live, target);
       const { status, output, calls, account } = runTeardown("sktest", before, [

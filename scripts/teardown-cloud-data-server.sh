@@ -461,7 +461,7 @@ echo "  CUR report   : $CUR_REPORT"
 echo "  IAM role     : $CDS_ROLE"
 echo "  Pulumi locks : s3://${PULUMI_STATE_BUCKET}/.pulumi/locks/ (cleared, bucket kept)"
 if [[ "$BACKUP_COUNT" -gt 0 ]]; then
-  echo "  Backups      : $BACKUP_VAULT, $BACKUP_COUNT backups, kept until each expires"
+  echo "  Backups      : $BACKUP_VAULT, $(backups_count), kept until each expires"
   list_backups
 else
   echo "  Backups      : <none>"
