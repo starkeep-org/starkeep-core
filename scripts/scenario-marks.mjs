@@ -24,8 +24,9 @@
 //
 // Each run writes a record, .scenario-reports/<tier>.run.json, with the commit and the
 // command at the run's start. --reports of that run's own reports, and --inconclusive with
-// no reports, take the commit and the command from the record, so the row names the run
-// that happened even after HEAD moved. Other saved reports need --command.
+// neither reports nor --command, take the commit and the command from the record, so the
+// row names the run that happened even after HEAD moved. Other saved reports need
+// --command, and an inconclusive hand run with no reports needs --command and --commit.
 //
 // The tool keeps the latest state of every cited test in scenarios/test-states.json, so a
 // scenario whose tests span tiers gets one mark from all of them. It lists every
@@ -670,23 +671,27 @@ function main() {
     const run = runPlan(p);
     reports = run.reports;
     runStatus = run.status;
-    if (!args.dryRun) writeRecord(args.tier, { ...record, reports });
+    if (!args.dryRun)
+      writeRecord(args.tier, { ...record, finishedAt: new Date().toISOString(), reports });
     if (reports.length === 0) throw new Error("The run wrote no report.");
   } else {
     for (const r of reports)
       if (!existsSync(r) || !statSync(r).isFile()) throw new Error(`No report at ${r}.`);
     const record = readRecord(args.tier);
+    // A report is the run's own when the run listed it and nothing wrote it after the run
+    // ended, as a hand run to the same path would.
+    const own = (r) =>
+      record.reports.includes(r) &&
+      Boolean(record.finishedAt) &&
+      Math.floor(statSync(r).mtimeMs) <= Date.parse(record.finishedAt);
     // The record names the run when the reports are that run's own, or when an
-    // inconclusive verdict names no reports.
+    // inconclusive verdict names neither reports nor a command of its own.
     const fromRecord =
-      record &&
-      (reports.length
-        ? reports.every((r) => record.reports.includes(r))
-        : Boolean(args.inconclusive));
+      record && (reports.length ? reports.every(own) : Boolean(args.inconclusive) && !args.command);
     if (fromRecord) {
       commit ??= record.commit;
       command ??= record.command;
-      if (reports.length === 0) reports = record.reports.filter((r) => existsSync(r));
+      if (reports.length === 0) reports = record.reports.filter((r) => existsSync(r) && own(r));
       consumeRecord = Boolean(args.inconclusive);
       console.log(`Logging the run that started ${record.startedAt} on ${record.commit}.`);
     } else {
@@ -696,11 +701,14 @@ function main() {
             ? 'These reports did not come from the tool\'s last run of the tier. Name the command that wrote them with --command "<command>".'
             : 'No run of the tier is on record. Name the command that ran with --command "<command>".',
         );
+      // With no reports, nothing tells which commit a hand run ran on.
+      if (!commit && reports.length === 0)
+        throw new Error("Name the commit that the run ran on with --commit <sha>.");
       if (!commit) {
         commit = git("rev-parse --short HEAD");
         const headTime = Number(git("log -1 --format=%ct"));
         const oldest = Math.min(...reports.map((r) => Math.floor(statSync(r).mtimeMs / 1000)));
-        if (reports.length && headTime > oldest)
+        if (headTime > oldest)
           throw new Error(
             `HEAD (${commit}) is newer than the reports, so the tests ran on an earlier commit. Name it with --commit <sha>.`,
           );

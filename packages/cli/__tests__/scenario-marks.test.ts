@@ -574,6 +574,51 @@ describe("scenario-marks logs the command that ran", () => {
     expect(area()).toContain(`# Result: passing since ${today()} (unit, ${ran})`);
   });
 
+  it("does not take the record's run for a report that a later run overwrote", () => {
+    const first = tool(["unit"], fakeEnv({ FAKE_VITEST_REPORT: passing() }));
+    expect(first.status, first.stderr).toBe(0);
+    git("checkout", "--", "scenarios");
+    // A hand run writes the same report path after the tool's run ended.
+    const report = join(root, "pkg", ".scenario-reports", "unit.json");
+    copyFileSync(passing(), report);
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(report, later, later);
+    const again = tool(["unit", "--reports", report, "--commit", "abc1234"]);
+    expect(again.status).not.toBe(0);
+    expect(again.stderr).toContain("--command");
+  });
+
+  it("logs an inconclusive hand run under the caller's command and commit, and keeps the record", () => {
+    const first = tool(
+      ["unit", "--filter", "@starkeep/cli"],
+      fakeEnv({ FAKE_VITEST_REPORT: passing() }),
+    );
+    expect(first.status, first.stderr).toBe(0);
+    const ran = git("rev-parse", "--short", "HEAD");
+    git("checkout", "--", "scenarios");
+    const noCommit = tool(["unit", "--inconclusive", "hung", "--command", "vitest run a.test.ts"]);
+    expect(noCommit.status).not.toBe(0);
+    expect(noCommit.stderr).toContain("--commit");
+    const hand = tool([
+      "unit",
+      "--inconclusive",
+      "hung",
+      "--command",
+      "vitest run a.test.ts",
+      "--commit",
+      "def5678",
+    ]);
+    expect(hand.status, hand.stderr).toBe(0);
+    expect(lastRow()).toBe(
+      `| ${today()} | def5678 | unit | \`vitest run a.test.ts\` | no: hung | 0/0/0 |`,
+    );
+    const tools = tool(["unit", "--inconclusive", "timed out"]);
+    expect(tools.status, tools.stderr).toBe(0);
+    expect(lastRow()).toContain(
+      `| ${ran} | unit | \`pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/cli\` |`,
+    );
+  });
+
   it("warns while the merge driver for scenario marks is not installed", () => {
     const before = tool(["unit"], fakeEnv({ FAKE_VITEST_REPORT: passing() }));
     expect(before.stderr).toContain("pnpm scenario-marks install-merge-driver");
@@ -814,6 +859,19 @@ describe("scenario-marks browser tier", () => {
     expect(result.stderr).toContain("The build exited 2");
     expect(calls()).toHaveLength(1);
     expect(runLog()).toBe(before);
+  });
+
+  it("logs an inconclusive verdict on a run that broke before it wrote a report", () => {
+    writeScenarios(scenario("001", ['packages/client/a.test.ts › "works"']));
+    git("add", ".");
+    git("commit", "-q", "-m", "scenarios");
+    const ran = git("rev-parse", "--short", "HEAD");
+    expect(tool(["browser"], fakeEnv({ FAKE_BUILD_STATUS: "2" })).status).not.toBe(0);
+    const verdict = tool(["browser", "--inconclusive", "the build failed"]);
+    expect(verdict.status, verdict.stderr).toBe(0);
+    expect(lastRow()).toContain(
+      `| ${ran} | browser | \`pnpm turbo run build --filter=@starkeep/client; pnpm --filter @starkeep/client exec vitest run --config vitest.browser.config.ts; pnpm --filter @starkeep/client exec playwright test --config playwright.shell.config.ts\` | no: the build failed | 0/0/0 |`,
+    );
   });
 
   it("logs a run as inconclusive when an earlier part broke and a later part passed", () => {
