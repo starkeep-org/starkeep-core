@@ -18,8 +18,10 @@ This profile holds starkeep-core's values for the `test-changes` skill.
 
 ## Environments
 
+- The cloud test stacks are personal. Each developer deploys them into their own AWS account, and the operator's `<my environments>` lists the prefixes the operator may use. Starkeep has no shared test environment.
+- The local tiers are personal, because each run boots its own servers on the developer's machine (section "Development environments").
 - `STARKEEP_AWS_STACK_PREFIX` selects a cloud test stack. A stack whose prefix starts with `sktest` is a disposable test stack, and every other stack counts as live.
-- Parallel runs use separate prefixes, such as `sktest` and `sktest95`. A prefix holds at most 16 characters (`MAX_STACK_PREFIX_LENGTH`).
+- Parallel runs use separate prefixes from `<my environments>`. A prefix holds at most 16 characters (`MAX_STACK_PREFIX_LENGTH`).
 - A prefix is in use while an e2e-aws or Playwright cloud process names it, or while its run-state folder `~/.local/state/starkeep-e2e/<prefix>/` belongs to a running journey.
 
 ## Live deployment
@@ -34,13 +36,13 @@ This profile holds starkeep-core's values for the `test-changes` skill.
 ## Other values
 
 - `<expected-failure marker>`: `it.fails`, over the correct assertion, with the defect's ticket in a comment.
-- `<transient errors>`: 429 and 503, mostly from the account's Lambda concurrency cap of 10. A review checks that every new server-side platform call and page polling loop survives a throttle.
+- `<transient errors>`: 429 and 503, mostly from the account's Lambda concurrency cap of 10. A review checks that every new server-side platform call and page polling loop survives a throttle. A test that fails on a transient error shows a robustness defect in Starkeep, never noise, and the run's report names the defect.
 
 ## Development environments
 
 - Tier 1 and integration run in-process or in temporary folders. Any number of sessions may run them at once.
 - Tier 2 boots its own local data server, admin-web and Drive on ephemeral ports in throwaway temporary folders, and never touches `~/.starkeep`. Any number of sessions may run it at once.
-- Tier 3 deploys a stack under the run's prefix in the shared AWS account. The run's state lives outside every worktree in `~/.local/state/starkeep-e2e/<prefix>/` (`STARKEEP_E2E_STATE_DIR` replaces the root), so every worktree reads the same state for a prefix. The folder doubles as `STARKEEP_DIR`, so the run never touches the operator's `~/.starkeep`. State that an older checkout kept in `e2e-aws/.run/<prefix>/` moves with the copy command in section "Run state" of `e2e-aws/README.md`. Within one account, two sessions keep apart only through separate prefixes. Each operator lists their prefixes, the AWS profile and the region as `<my environments>` in `~/.claude/skill-profiles/development-process.md`, and every prefix starts with `sktest`.
+- Tier 3 deploys a stack under the run's prefix in the operator's own AWS account. The run's state lives outside every worktree in `~/.local/state/starkeep-e2e/<prefix>/` (`STARKEEP_E2E_STATE_DIR` replaces the root), so every worktree reads the same state for a prefix. The folder doubles as `STARKEEP_DIR`, so the run never touches the operator's `~/.starkeep`. State that an older checkout kept in `e2e-aws/.run/<prefix>/` moves with the copy command in section "Run state" of `e2e-aws/README.md`. Within one account, two sessions keep apart only through separate prefixes. Each operator lists their prefixes, the AWS profile and the region as `<my environments>` in `~/.claude/skill-profiles/development-process.md`, and every prefix starts with `sktest`.
 - A build rewrites `dist/`, and unit suites read other packages' builds, such as the cloud data server's `dist.zip` in admin-installer's tests, so a suite fails at random when a build lands mid-run. Never run `pnpm build`, `pnpm install` or a tier that builds, such as tier 2 or tier 3, in the worktree of a running unit run. A tier-3 run builds packages in its worktree, so no build, typecheck, lint or other test tier runs in that worktree while the run builds; wait for the run or use another worktree.
 
 ## Known pitfalls

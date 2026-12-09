@@ -6,6 +6,7 @@ This profile holds Starkeep's values for the `merge-and-release` skill.
 
 - `<branch format>`: `<type>/sta-nnn-slug`, with the type `fix`, `feat`, `chore`, `docs`, `test` or `refactor`. Work under a GitHub fallback ticket uses `<type>/gh-nnn-slug`.
 - `<commit format>`: every subject starts with `STA-nnn: `, or with `#nnn: ` under a GitHub fallback ticket.
+- `<no-ticket ID>`: none. Starkeep has no ID for housekeeping without a ticket, so housekeeping, such as an operator's working-documents PR, takes a ticket of its own, and its branch and commits follow `<branch format>` and `<commit format>` with that ticket.
 - `<merge method>`: rebase only, so every commit lands on main and must stand alone. The owner merges.
 - `<CI workflows>`: `CI` (`.github/workflows/ci.yml`), every job green on the PR's head commit.
 - `<upgrade policy>`: none yet. Other people run Starkeep, so a change that breaks existing deployments names its upgrade path in the plan, and the owner approves it.
