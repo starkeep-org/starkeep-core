@@ -32,6 +32,11 @@
  *
  * Like the journey, the run is inert unless `STARKEEP_AWS_TESTS=1`: `prepare`
  * then writes `{ "enabled": false }` and makes no AWS call.
+ *
+ * `prepare` and `finish` write the prefix's run state, so each holds the
+ * prefix's run lock while it works, as the journey does, and refuses while
+ * another run holds it. Each runs as its own process, so each releases the
+ * lock at its end.
  */
 
 import { randomBytes } from "node:crypto";
@@ -54,12 +59,32 @@ import { createDelegationToken } from "./delegation-steps.js";
 import { AWS_TESTS_ENABLED, REGION, STACK_PREFIX, TEARDOWN } from "./env.js";
 import { runInstallCli, runTeardownScript } from "./installers.js";
 import {
+  acquireRunLock,
   legacyRunStateNotice,
   readConfig,
+  releaseRunLock,
   runPaths,
   writeConfig,
   type RunPaths,
 } from "./run-state.js";
+
+/**
+ * Run `work` while this process holds the prefix. `checkout` names the run in
+ * the lock, so a refused run can say which checkout holds the prefix.
+ */
+async function holdingPrefix<T>(
+  paths: RunPaths,
+  checkout: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const takeover = acquireRunLock(paths, checkout);
+  if (takeover) console.log(takeover);
+  try {
+    return await work();
+  } finally {
+    releaseRunLock(paths);
+  }
+}
 
 /** What `prepare` writes for the suite, and `finish` reads back. */
 export type AppCloudRun =
@@ -121,7 +146,22 @@ export async function prepareAppCloudRun(options: PrepareAppCloudRunOptions): Pr
     const notice = legacyRunStateNotice(STACK_PREFIX);
     if (notice) console.log(notice);
   }
+  return holdingPrefix(paths, appDir, () =>
+    prepareHoldingPrefix(options, { out, appDir, appId, runStateDir, paths }),
+  );
+}
 
+async function prepareHoldingPrefix(
+  options: PrepareAppCloudRunOptions,
+  run: {
+    readonly out: string;
+    readonly appDir: string;
+    readonly appId: string;
+    readonly runStateDir: string | undefined;
+    readonly paths: RunPaths;
+  },
+): Promise<AppCloudRun> {
+  const { out, appDir, appId, runStateDir, paths } = run;
   const { outputs, created } = await ensureBootstrapStack({
     stackPrefix: STACK_PREFIX,
     region: REGION,
@@ -222,16 +262,18 @@ export async function finishAppCloudRun(options: {
     return;
   }
 
-  await deleteRunUser(run.userPoolId, run.user.email);
-  rmSync(run.storageState, { force: true });
-  if (TEARDOWN === "none") {
-    console.log("[app-cloud-run] STARKEEP_AWS_TEARDOWN=none; leaving the stack up");
-    return;
-  }
-  await runTeardownScript(
-    TEARDOWN === "apps" ? "teardown-cloud-data-server.sh" : "teardown-bootstrap.sh",
-    paths,
-  );
+  await holdingPrefix(paths, out, async () => {
+    await deleteRunUser(run.userPoolId, run.user.email);
+    rmSync(run.storageState, { force: true });
+    if (TEARDOWN === "none") {
+      console.log("[app-cloud-run] STARKEEP_AWS_TEARDOWN=none; leaving the stack up");
+      return;
+    }
+    await runTeardownScript(
+      TEARDOWN === "apps" ? "teardown-cloud-data-server.sh" : "teardown-bootstrap.sh",
+      paths,
+    );
+  });
 }
 
 function manifestId(appDir: string): string {
