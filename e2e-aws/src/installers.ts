@@ -22,7 +22,12 @@ import {
   type IdentityPoolCredentials,
 } from "@starkeep/admin-installer";
 import { passwordSignIn } from "./password-sign-in.js";
-import type { AdminCredentials, RunPaths, TestStackConfig } from "./run-state.js";
+import {
+  readConfig,
+  type AdminCredentials,
+  type RunPaths,
+  type TestStackConfig,
+} from "./run-state.js";
 import { HMAC_CACHE_TTL_MS, REGION, STACK_PREFIX } from "./env.js";
 import { CliFailure, runCliProcess } from "./cli-process.js";
 
@@ -118,6 +123,25 @@ export const TEARDOWN_TIMEOUT_MS = 75 * MINUTE;
 export const TEARDOWN_HOOK_TIMEOUT_MS = 90 * MINUTE;
 
 /**
+ * What a stopped installer call leaves behind. Each installer runs Pulumi
+ * through its Automation API, and a stop ends the update before Pulumi
+ * releases the stack's lock: a local probe with a file backend on 2026-12-08
+ * found the lock left after a SIGTERM to the call's group. The next install
+ * then fails with "the stack is currently locked". The teardown scripts
+ * delete every lock under `.pulumi/locks/` the same way.
+ */
+export function pulumiLockNote(stateBucket: string | undefined, region: string = REGION): string {
+  const clear = stateBucket
+    ? `aws s3 rm --recursive s3://${stateBucket}/.pulumi/locks/ --region ${region}`
+    : "delete the objects under .pulumi/locks/ in the prefix's Pulumi state bucket";
+  return (
+    "A Pulumi update stopped midway leaves its stack locked, so the next install fails with " +
+    `"the stack is currently locked". Once no run uses the prefix, clear the lock: ${clear}. ` +
+    "A teardown clears it too."
+  );
+}
+
+/**
  * Run one installer CLI and resolve with everything it printed, which also
  * streams to this process as it arrives. A non-zero exit rejects with a
  * {@link CliFailure} carrying the same output, so a step can assert on the
@@ -144,6 +168,7 @@ export async function runInstallCli(
   return runCliProcess("pnpm", pnpmArgs, {
     label,
     timeoutMs: options.timeoutMs ?? INSTALLER_TIMEOUT_MS[script],
+    stoppedNote: pulumiLockNote(readConfig(paths)?.pulumiStateBucket),
     cwd: INSTALLER_DIR,
     env: {
       ...process.env,

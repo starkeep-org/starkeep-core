@@ -295,6 +295,29 @@ describe("runCliProcess", () => {
     GROUP_TEST_LIMIT_MS,
   );
 
+  it(
+    "names what a stop leaves behind, only when the harness stopped the call",
+    async () => {
+      const note = "The stack stays locked.";
+      const stopped = runCliProcess("sh", ["-c", "exec sleep 30"], {
+        label: "locked",
+        timeoutMs: 300,
+        killGraceMs: 500,
+        echo: false,
+        stoppedNote: note,
+      });
+      await expect(stopped).rejects.toThrow(new RegExp(`${note}$`));
+      const failed = runCliProcess("sh", ["-c", "exit 3"], {
+        label: "refused",
+        timeoutMs: 10_000,
+        echo: false,
+        stoppedNote: note,
+      });
+      await expect(failed).rejects.toThrow(/^refused exited with code 3$/);
+    },
+    GROUP_TEST_LIMIT_MS,
+  );
+
   it("keeps the exit code of a failed call", async () => {
     const run = runCliProcess("sh", ["-c", "exit 3"], {
       label: "three",

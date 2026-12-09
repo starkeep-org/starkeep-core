@@ -41,6 +41,8 @@ export interface CliProcessOptions {
   readonly echo?: boolean;
   /** How long a stopped group gets after SIGTERM before SIGKILL. Default 10 s. */
   readonly killGraceMs?: number;
+  /** What a stop leaves behind and how to clear it, appended when the harness stopped the call. */
+  readonly stoppedNote?: string;
 }
 
 const DEFAULT_KILL_GRACE_MS = 10_000;
@@ -220,6 +222,7 @@ export function runCliProcess(
     };
     live.add(entry);
     const output = () => Buffer.concat(chunks).toString("utf-8");
+    const afterStop = options.stoppedNote ? `\n${options.stoppedNote}` : "";
 
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -249,7 +252,7 @@ export function runCliProcess(
         rejectDone(
           new CliTimeout(
             `${options.label} ran past its ${describeLimit(options.timeoutMs)} limit, so the ` +
-              `harness stopped its process group. Last output:\n${lastLines(text)}`,
+              `harness stopped its process group. Last output:\n${lastLines(text)}${afterStop}`,
             text,
           ),
         );
@@ -257,7 +260,7 @@ export function runCliProcess(
         rejectDone(
           new CliFailure(
             `${options.label} was still running when the run ended, so the harness stopped its ` +
-              `process group. Last output:\n${lastLines(text)}`,
+              `process group. Last output:\n${lastLines(text)}${afterStop}`,
             text,
           ),
         );
