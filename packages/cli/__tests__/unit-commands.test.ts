@@ -7,8 +7,10 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { createVitest } from "vitest/node";
 
 const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+const UNIT_SETUP = join(CHECKOUT, "vitest.unit-setup.ts");
 
 /** The package folders that pnpm-workspace.yaml names. */
 function workspacePackages(): string[] {
@@ -46,12 +48,39 @@ describe("the unit command of every package", () => {
   });
 
   it.each(withUnitTests.map((p) => [p.name, p] as const))(
-    "%s runs the unit project of a config built with unitProject()",
-    (_name, { dir, test }) => {
+    "%s runs the unit project of its config, with the shared unit setup first",
+    async (_name, { dir, test }) => {
       const match = /^vitest run(?: --config (\S+))? --project unit$/.exec(test);
       expect(test).toMatch(/^vitest run(?: --config \S+)? --project unit$/);
-      const config = join(dir, match?.[1] ?? "vitest.config.ts");
-      expect(readFileSync(config, "utf-8")).toMatch(/\bunitProject\(/);
+      // The config as vitest resolves it: a root-level setup file of a config whose
+      // projects extend it runs before every project's own.
+      const vitest = await createVitest(
+        "test",
+        {
+          root: dir,
+          config: join(dir, match?.[1] ?? "vitest.config.ts"),
+          project: "unit",
+          watch: false,
+        },
+        {},
+        {},
+      );
+      try {
+        const [unit, ...others] = vitest.projects;
+        expect(others).toEqual([]);
+        expect(unit?.name).toBe("unit");
+        expect(unit?.config.setupFiles[0]).toBe(UNIT_SETUP);
+        if (match?.[1]) {
+          // A cloud harness's unit config runs its unit files, never the live journey.
+          const files = (await vitest.globTestSpecifications()).map((f) =>
+            relative(dir, f.moduleId),
+          );
+          expect(files.length).toBeGreaterThan(0);
+          for (const file of files) expect(file).toMatch(/\.unit\.test\.ts$/);
+        }
+      } finally {
+        await vitest.close();
+      }
     },
   );
 

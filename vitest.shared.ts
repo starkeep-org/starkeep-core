@@ -10,7 +10,9 @@ export const UNIT_SETUP = fileURLToPath(new URL("./vitest.unit-setup.ts", import
 
 /**
  * The package's `unit` project. It extends the package's root test settings,
- * and runs the shared unit setup before the package's own setup files.
+ * and runs the shared unit setup before the setup files passed here. Vitest
+ * runs a root-level `setupFiles` before every project's own, so a package
+ * names its setup files here, never at the root.
  *
  * The types come from the argument, not from `vitest/config`: packages
  * resolve different copies of vitest, and one copy's project type does not

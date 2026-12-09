@@ -17,7 +17,13 @@ export default defineConfig({
     // `@vitest-environment jsdom` docblock, so a DOM is only built where one is
     // actually needed.
     environment: "node",
-    setupFiles: ["./__tests__/setup.ts"],
-    projects: [unitProject({ include: ["__tests__/**/*.test.ts", "__tests__/**/*.test.tsx"] })],
+    // The unit project names the setup file, because a root-level one would run
+    // before the shared unit setup.
+    projects: [
+      unitProject({
+        setupFiles: ["./__tests__/setup.ts"],
+        include: ["__tests__/**/*.test.ts", "__tests__/**/*.test.tsx"],
+      }),
+    ],
   },
 });
