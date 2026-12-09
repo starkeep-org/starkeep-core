@@ -1,0 +1,43 @@
+# STA-290: make starkeep-core test commands do what their names say
+
+This fast-track document replaces steps 1 to 3 (requirements, scenarios, plan) for a tooling change. The branch `fix/sta-290-test-commands` starts at `1ce02a8e` on `main`. Core #276 (scenario-marks), #277 (e2e-aws harness) and #278 (teardown, fake AWS) were ready to merge when the work started, so the branch rebases onto `main` as each one lands.
+
+## Problems
+
+1. `vitest run --project unit` fails with "No projects matched the filter" in the packages that define no `unit` project, such as aws-bootstrap and iam-permission-tests.
+2. The root `package.json` has no `test:browser` script.
+3. admin-installer's typecheck covers only `src/**`, so its tests and scripts go unchecked.
+4. No guard stops a unit test from opening a socket to a host other than loopback.
+5. A unit run inherits the operator's `AWS_*` variables and `AWS_PROFILE`, so a unit test or a process it starts can reach a live account.
+6. A unit run of admin-installer printed "error: ExpiredToken: The security token included in the request is expired", which agents read as a real AWS call.
+7. `skill-profiles/test-changes.md` names no single unit command per package, omits the cloud data server's test folder, and lacks the rule against building beside a unit run.
+8. `pnpm scenario-marks` keeps a mark whose commit a rebase removed from the branch.
+
+Out of scope: the worker limit, the package filter and the run log of `scenario-marks` (core #276, STA-323).
+
+## Requirements
+
+- R1. Every workspace package with unit tests runs them with `pnpm test` in its folder, and every package with a `vitest.config.ts` also accepts `vitest run --project unit`. The cloud end-to-end harnesses keep their journey as the default config.
+- R2. `pnpm test:browser` at the root runs every package's browser suites.
+- R3. `pnpm typecheck` in admin-installer checks `src`, `__tests__` and `scripts`.
+- R4. One shared setup file runs first in every unit project. The setup refuses a TCP connection to any host other than loopback, and fails the test that tried, even when the code under test swallows the error.
+- R5. The same setup removes every `AWS_*` variable, `AWS_PROFILE` included, before a test file loads.
+- R6. Find the unit test behind the `ExpiredToken` line and stub its output or its call.
+- R7. The profile names each test command once.
+- R8. The marks item lands only with a clear rule for the new mark (decision in `decisions.md`).
+
+## Findings
+
+- The `ExpiredToken` line comes from a fixture, not from AWS. The test "turns a failure after a credential error in the run's output into CREDENTIALS_EXPIRED" in `packages/admin-installer/__tests__/operations/run.test.ts` writes that exact line to `process.stdout`, because `runOperation` watches the process output for Pulumi's credential errors. `runOperation` passes each write through to the real stream, so every unit run printed the line. Running the file alone on `1ce02a8e` printed the line once and passed 11 of 11.
+
+## Plan
+
+- Add `vitest.shared.ts` at the repository root with `unitProject()`, which names the project `unit` and puts `vitest.unit-setup.ts` first in its setup files. Every package's unit project uses `unitProject()`; the packages without a config get a `vitest.config.ts`, and every `test` script becomes `vitest run --project unit`.
+- The cloud harnesses (`e2e-aws`, `e2e-aws-custom-domain`) keep their journey config as the default, and their unit config adds the shared setup.
+- `vitest.unit-setup.ts` patches `net.Socket.prototype.connect`, which `net`, `tls`, `http`, `https` and `fetch` all reach, and fails the test in `afterEach` when it refused a connection.
+- admin-installer gets `tsconfig.typecheck.json` over `src`, `__tests__` and `scripts`, as sync-engine does, and the type errors it finds get fixed.
+- The run test swallows its fixture line through a stub of `process.stdout.write`.
+
+## State
+
+- Pending.
