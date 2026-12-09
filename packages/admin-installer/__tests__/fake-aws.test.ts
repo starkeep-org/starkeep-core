@@ -43,6 +43,20 @@ describe("fake aws state changes", () => {
     expect(account.buckets).toEqual([]);
   });
 
+  it("fails the call that a throwing change follows", () => {
+    sandbox.stub(
+      "one-read.sh",
+      '#!/usr/bin/env bash\naws s3api head-bucket --bucket b\necho "rc=$?"\n',
+    );
+    const account = accountWith(1);
+    account.changes![0].apply = () => {
+      throw new Error("broken change");
+    };
+    const { output } = sandbox.run("one-read.sh", [], account);
+    expect(output).toContain("An error occurred (FakeStateChange): broken change");
+    expect(output).toContain("rc=254");
+  });
+
   it("fails the run when a change never applied", () => {
     expect(() => sandbox.run("three-reads.sh", [], accountWith(4))).toThrow(
       /never applied: 3 of 4 matching calls/,

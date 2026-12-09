@@ -247,6 +247,13 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
     ).toEqual([]);
   });
 
+  it("prints no line for a kind of resource its lookups found none of on a real run", () => {
+    const { status, output } = runTeardown("sktest", mergeAccounts(live), ["--force"]);
+    expect(status, output).toBe(0);
+    expect(output).not.toMatch(/^ {4}(present|absent|unknown) /m);
+    expect(output).not.toContain("Nothing to delete");
+  });
+
   it("treats a state bucket that disappears during the run as already deleted", () => {
     const account = mergeAccounts(live, target);
     const stateBucket = target.buckets.find((b) => b.startsWith("sktest-pulumi-state-"))!;
