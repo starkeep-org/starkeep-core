@@ -55,3 +55,19 @@
 - Choice: B, decided by the coordinator on the reviewer's recommendation, because A misread rebase merges. Both repositories merge by rebase, so marks on `main` name commits that `main` holds only as copies. Under A, the unit run on aba46f2a rewrote 93 such marks, 54 of which were aws or aws-custom-domain marks that now claimed a unit run. Every later PR would rewrite them again. B fixes the problem the ticket names, a branch's own marks after its own rebase. It leaves inherited marks alone, and marks that need another tier's tests. 1d93e333 reverts the 93 marks.
 - Cost to reverse: low, one function in `scripts/scenario-marks.mjs` and its tests.
 - Tags: process, tooling
+
+### STA-290 · step 6 · Tue Dec  8 23:32:02 EST 2026
+
+- Question: Review 2, Q1 (section "For the user" of ~/projects/starkeep/2026-12-08-sta-290-review-2.md): should the unit guard also refuse direct `node:dns` queries?
+- Alternatives: (A) Leave the gap documented in the header of `vitest.unit-setup.ts`. (B) Patch `dns.lookup`, the resolve and reverse functions of `node:dns` and `node:dns/promises`, and their `Resolver` classes, with the guard's refusal rule, about 30 functions. (C) File a ticket for B and leave STA-290 as it is.
+- Choice: A, decided by the coordinator on the reviewer's recommendation. The guard does not refuse direct `node:dns` queries, and the gap stays documented in the guard's header, because every unit test that resolves names stubs `node:dns`. A DNS query reaches neither AWS nor a remote service, and B patches many Node internals for a path that no test uses.
+- Cost to reverse: medium, a patch of about 30 `node:dns` functions in `vitest.unit-setup.ts`, with `module.syncBuiltinESMExports()` for ESM named imports, and its tests.
+- Tags: tooling
+
+### STA-290 · step 6 · Tue Dec  8 23:32:02 EST 2026
+
+- Question: Does review 3 of the second review's commits need a fourth review after it?
+- Alternatives: (A) No fourth review unless review 3's commits change logic. (B) A fourth review after every review that commits a fix. (C) No fourth review in any case.
+- Choice: A, decided by the coordinator. Commits that change only tests, comments or docs carry little risk, and the unit tier, lint, typecheck and the scenario checker still run on them. A change of logic gets a fresh reviewer.
+- Cost to reverse: low, one more review step.
+- Tags: process
