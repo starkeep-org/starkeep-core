@@ -21,7 +21,7 @@
  *     must be FRESH every run; see `resetLocalNodeState`.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -204,13 +204,34 @@ function processAlive(pid: number): boolean {
 }
 
 /**
+ * Create `file` with `text` only if no file of that name exists. The text goes
+ * to a private file first and then gets its name by a hard link, which fails
+ * when the name exists, so no other run ever reads a half-written lock.
+ */
+function createExclusive(file: string, text: string): boolean {
+  const draft = `${file}.${process.pid}.${randomBytes(4).toString("hex")}`;
+  writeFileSync(draft, text);
+  try {
+    linkSync(draft, file);
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw err;
+  } finally {
+    rmSync(draft, { force: true });
+  }
+}
+
+/**
  * Hold the prefix for this run. Every worktree reads one run-state folder per
  * prefix, so a second run on the prefix would reset the first run's live
  * `data.db` and sign it out. A second run therefore refuses, naming the run
- * that holds the lock. A lock whose process has ended, or that cannot be read,
- * is taken over, and the returned note says so. The lock is advisory: two
- * runs that start in the same instant can both win, which the prefix locks of
- * `skill-profiles/test-changes.md` already rule out.
+ * that holds the lock. Of several runs that start at once, exactly one wins.
+ * A lock whose process has ended, or that cannot be read, is taken over, and
+ * the returned note says so.
+ *
+ * A pid that an unrelated process reuses after a crash keeps the lock held:
+ * the refusal names the file to delete, which is safer than guessing.
  */
 export function acquireRunLock(
   paths: RunPaths,
@@ -219,11 +240,20 @@ export function acquireRunLock(
 ): string | undefined {
   const pid = options.pid ?? process.pid;
   const file = lockPath(paths);
+  mkdirSync(paths.dataDir, { recursive: true });
+  const lock: RunLock = { pid, checkout, startedAt: new Date().toISOString() };
   let note: string | undefined;
-  if (existsSync(file)) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (createExclusive(file, JSON.stringify(lock, null, 2))) return note;
+    let text: string;
+    try {
+      text = readFileSync(file, "utf-8");
+    } catch {
+      continue; // Released between the two calls: try again.
+    }
     let held: RunLock | undefined;
     try {
-      held = JSON.parse(readFileSync(file, "utf-8")) as RunLock;
+      held = JSON.parse(text) as RunLock;
     } catch {
       held = undefined;
     }
@@ -240,11 +270,16 @@ export function acquireRunLock(
         `[e2e-aws] took over ${file} from pid ${held.pid} (${held.checkout}), ` +
         "which is no longer running";
     }
+    // Remove the stale lock only while it is still the one judged above; a
+    // run that took it over in the meantime keeps it, and the next attempt
+    // judges that run instead.
+    try {
+      if (readFileSync(file, "utf-8") === text) rmSync(file, { force: true });
+    } catch {
+      // Gone already.
+    }
   }
-  mkdirSync(paths.dataDir, { recursive: true });
-  const lock: RunLock = { pid, checkout, startedAt: new Date().toISOString() };
-  writeFileSync(file, JSON.stringify(lock, null, 2));
-  return note;
+  throw new Error(`Could not take ${file}: other runs kept replacing it. Try again.`);
 }
 
 /** Give the prefix back, if this process holds it. */

@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -67,6 +67,53 @@ describe("the run lock", () => {
     writeFileSync(lockFile(), "not json");
     expect(acquireRunLock(paths, "/worktrees/b")).toContain(lockFile());
   });
+
+  it("lets exactly one of several runs that start at once take the prefix", async () => {
+    setUp();
+    const go = join(dir, "go");
+    const racer = join(dir, "racer.mts");
+    // Each racer loads the module, waits on a shared start line, and then
+    // tries the lock under its own pid. It stays alive afterwards, so the
+    // winner's pid still runs while the others judge the lock.
+    writeFileSync(
+      racer,
+      [
+        `import { existsSync } from "node:fs";`,
+        `import { acquireRunLock } from ${JSON.stringify(join(import.meta.dirname, "run-state.ts"))};`,
+        `const paths = ${JSON.stringify(paths)};`,
+        `process.stdout.write("ready\\n");`,
+        `while (!existsSync(${JSON.stringify(go)})) {}`,
+        `let outcome = "won";`,
+        `try { acquireRunLock(paths, "racer"); } catch { outcome = "refused"; }`,
+        `process.stdout.write(outcome + "\\n");`,
+        `setTimeout(() => {}, 1_500);`,
+      ].join("\n"),
+    );
+    const racers = Array.from({ length: 8 }, () =>
+      spawn(process.execPath, ["--import", "tsx", racer], {
+        cwd: import.meta.dirname,
+        stdio: ["ignore", "pipe", "inherit"],
+      }),
+    );
+    const outputs = racers.map((child) => {
+      let text = "";
+      child.stdout.on("data", (chunk: Buffer) => (text += chunk.toString("utf-8")));
+      return {
+        ready: () => text.includes("ready"),
+        done: new Promise<string>((r) => child.once("close", () => r(text))),
+      };
+    });
+    while (!outputs.every((o) => o.ready())) await new Promise((r) => setTimeout(r, 20));
+    writeFileSync(go, "");
+    const outcomes = (await Promise.all(outputs.map((o) => o.done))).map((t) =>
+      t.includes("won") ? "won" : t.includes("refused") ? "refused" : "crashed",
+    );
+    expect(
+      outcomes.filter((o) => o === "won"),
+      outcomes.join(", "),
+    ).toHaveLength(1);
+    expect(outcomes.filter((o) => o === "refused")).toHaveLength(7);
+  }, 30_000);
 
   it("releases only its own lock", () => {
     setUp();
