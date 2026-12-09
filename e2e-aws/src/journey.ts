@@ -73,6 +73,7 @@ import {
   runInstallCli,
   runTeardownScript,
   stopLiveCliProcesses,
+  TEARDOWN_HOOK_TIMEOUT_MS,
   type AdminSession,
 } from "./installers.js";
 import { runCliProcess } from "./cli-process.js";
@@ -84,6 +85,8 @@ import {
   writeConfig,
   resetLocalNodeState,
   legacyRunStateNotice,
+  acquireRunLock,
+  releaseRunLock,
   type TestStackConfig,
   type AdminCredentials,
 } from "./run-state.js";
@@ -985,13 +988,27 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           const notice = legacyRunStateNotice(STACK_PREFIX);
           if (notice) console.log(notice);
         }
+        // Every worktree shares the prefix's folder, so a second run would
+        // delete this one's live database below. Refuse it instead.
+        const takeover = acquireRunLock(paths, REPO_ROOT);
+        if (takeover) console.log(takeover);
         resetLocalNodeState(paths);
         // Everything above succeeded, so the run is back to being judged by its
         // tests.
         anyFailed = false;
       });
 
+      // The teardown may take most of an hour (`TEARDOWN_TIMEOUT_MS`), so the
+      // hook outlasts vitest's 30-minute default.
       afterAll(async () => {
+        try {
+          await endJourney();
+        } finally {
+          releaseRunLock(paths);
+        }
+      }, TEARDOWN_HOOK_TIMEOUT_MS);
+
+      async function endJourney(): Promise<void> {
         // A CLI call that a timed-out step left running must not outlive the
         // journey, nor run on while a teardown deletes what it works on.
         await stopLiveCliProcesses();
@@ -1010,7 +1027,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         }
         if (TEARDOWN === "apps") await runTeardownScript("teardown-cloud-data-server.sh", paths);
         if (TEARDOWN === "all") await runTeardownScript("teardown-bootstrap.sh", paths);
-      });
+      }
 
       it("bootstrap stack: create if missing, verify outputs", async () => {
         const result = await ensureBootstrapStack({ stackPrefix: STACK_PREFIX, region: REGION });

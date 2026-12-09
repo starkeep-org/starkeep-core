@@ -182,6 +182,82 @@ export function resetLocalNodeState(paths: RunPaths): void {
   }
 }
 
+/** What `run.lock` in a prefix's run-state folder records about the run that holds it. */
+interface RunLock {
+  pid: number;
+  checkout: string;
+  startedAt: string;
+}
+
+function lockPath(paths: RunPaths): string {
+  return join(paths.dataDir, "run.lock");
+}
+
+/** True while a process with this pid exists, ours to signal or not. */
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/**
+ * Hold the prefix for this run. Every worktree reads one run-state folder per
+ * prefix, so a second run on the prefix would reset the first run's live
+ * `data.db` and sign it out. A second run therefore refuses, naming the run
+ * that holds the lock. A lock whose process has ended, or that cannot be read,
+ * is taken over, and the returned note says so. The lock is advisory: two
+ * runs that start in the same instant can both win, which the prefix locks of
+ * `skill-profiles/test-changes.md` already rule out.
+ */
+export function acquireRunLock(
+  paths: RunPaths,
+  checkout: string,
+  options: { readonly pid?: number } = {},
+): string | undefined {
+  const pid = options.pid ?? process.pid;
+  const file = lockPath(paths);
+  let note: string | undefined;
+  if (existsSync(file)) {
+    let held: RunLock | undefined;
+    try {
+      held = JSON.parse(readFileSync(file, "utf-8")) as RunLock;
+    } catch {
+      held = undefined;
+    }
+    if (held === undefined || !Number.isInteger(held.pid)) {
+      note = `[e2e-aws] took over ${file}, which could not be read`;
+    } else if (held.pid !== pid && processAlive(held.pid)) {
+      throw new Error(
+        `Another run holds this prefix's run state: pid ${held.pid} from ${held.checkout}, ` +
+          `since ${held.startedAt}. Wait for it to end, or use another prefix. ` +
+          `If that process is no longer a run, delete ${file}.`,
+      );
+    } else if (held.pid !== pid) {
+      note =
+        `[e2e-aws] took over ${file} from pid ${held.pid} (${held.checkout}), ` +
+        "which is no longer running";
+    }
+  }
+  mkdirSync(paths.dataDir, { recursive: true });
+  const lock: RunLock = { pid, checkout, startedAt: new Date().toISOString() };
+  writeFileSync(file, JSON.stringify(lock, null, 2));
+  return note;
+}
+
+/** Give the prefix back, if this process holds it. */
+export function releaseRunLock(paths: RunPaths, options: { readonly pid?: number } = {}): void {
+  const file = lockPath(paths);
+  try {
+    const held = JSON.parse(readFileSync(file, "utf-8")) as RunLock;
+    if (held.pid === (options.pid ?? process.pid)) rmSync(file, { force: true });
+  } catch {
+    // No lock, or one this run cannot read: not ours to remove.
+  }
+}
+
 export interface AdminCredentials {
   email: string;
   password: string;

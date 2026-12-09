@@ -1,9 +1,11 @@
 /**
  * Runs the harness's command-line children: the installer CLIs, the teardown
- * scripts and the update-bootstrap preview.
+ * scripts, the update-bootstrap preview and the custom-domain suite's
+ * `starkeep` commands.
  *
  * Each child leads its own process group, so the harness can stop everything
- * it started, grandchildren included (pnpm → tsx → node → Pulumi). Each call
+ * it started, grandchildren included (pnpm → tsx → node → Pulumi). Pulumi's
+ * plugins lead groups of their own; a SIGKILL reaches them by ancestry. Each call
  * has a limit below its step's timeout: a hung call fails with its own output
  * instead of running into the step's timeout, and nothing it started outlives
  * the run (STA-324). The journey's `afterAll` calls
@@ -11,13 +13,15 @@
  * stop any group still running.
  */
 
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 
 /** A CLI run that exited non-zero, or did not finish, with what it printed. */
 export class CliFailure extends Error {
   constructor(
     message: string,
     readonly output: string,
+    /** The exit code, when the command exited on its own with one. */
+    readonly exitCode?: number,
   ) {
     super(message);
   }
@@ -68,6 +72,52 @@ function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
+/**
+ * Processes that descend from the child's group but lead groups of their own.
+ * Pulumi starts each plugin that way (pulumi-language-*, pulumi-resource-*),
+ * and a SIGKILL to `pulumi` leaves its plugins running, so the harness kills
+ * them by ancestry. A SIGTERM lets `pulumi` stop its plugins itself.
+ * Read before the group dies, while the parent links still hold.
+ */
+function strayDescendants(child: ChildProcess): Array<{ pid: number; leader: boolean }> {
+  if (child.pid === undefined) return [];
+  const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid=,pgid="], { encoding: "utf-8" });
+  if (ps.status !== 0) return [];
+  const rows = ps.stdout
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/).map(Number))
+    .filter((row) => row.length === 3 && row.every(Number.isInteger)) as Array<
+    [number, number, number]
+  >;
+  const group = child.pid;
+  const tree = new Set(rows.filter(([, , pgid]) => pgid === group).map(([pid]) => pid));
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [pid, ppid] of rows) {
+      if (!tree.has(pid) && tree.has(ppid)) {
+        tree.add(pid);
+        grew = true;
+      }
+    }
+  }
+  return rows
+    .filter(([pid, , pgid]) => tree.has(pid) && pgid !== group)
+    .map(([pid, , pgid]) => ({ pid, leader: pid === pgid }));
+}
+
+/** SIGKILL the child's group and every descendant that left it. */
+function killTree(child: ChildProcess): void {
+  const strays = strayDescendants(child);
+  signalGroup(child, "SIGKILL");
+  for (const { pid, leader } of strays) {
+    try {
+      process.kill(leader ? -pid : pid, "SIGKILL");
+    } catch {
+      // Gone already, or no longer ours to signal.
+    }
+  }
+}
+
 /** Whether the child's pipes close within `ms`. */
 async function closedWithin(entry: LiveProcess, ms: number): Promise<boolean> {
   let timer: NodeJS.Timeout | undefined;
@@ -86,7 +136,7 @@ async function stopGroup(entry: LiveProcess): Promise<void> {
   entry.stopping = true;
   signalGroup(entry.child, "SIGTERM");
   if (await closedWithin(entry, entry.killGraceMs)) return;
-  signalGroup(entry.child, "SIGKILL");
+  killTree(entry.child);
   if (await closedWithin(entry, 2_000)) return;
   // A process that left the group still holds the pipes; stop reading them.
   entry.child.stdout?.destroy();
@@ -103,7 +153,7 @@ let exitHooksInstalled = false;
 
 /**
  * Stop the live groups when this process ends. `exit` handlers run only
- * synchronously, so they send SIGKILL. A termination signal sends SIGTERM to
+ * synchronously, so they send SIGKILL, to strays outside the group too. A termination signal sends SIGTERM to
  * the groups, then takes its usual effect: the handler removes itself and
  * raises the signal again when no other listener handles it.
  */
@@ -111,7 +161,7 @@ function installExitHooks(): void {
   if (exitHooksInstalled) return;
   exitHooksInstalled = true;
   process.on("exit", () => {
-    for (const entry of live) signalGroup(entry.child, "SIGKILL");
+    for (const entry of live) killTree(entry.child);
   });
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     const onSignal = () => {
@@ -207,7 +257,8 @@ export function runCliProcess(
       } else if (code === 0) {
         resolveDone(text);
       } else {
-        rejectDone(new CliFailure(`${options.label} exited with ${code ?? signal}`, text));
+        const how = code === null ? `was ended by ${signal}` : `exited with code ${code}`;
+        rejectDone(new CliFailure(`${options.label} ${how}`, text, code ?? undefined));
       }
     });
   });

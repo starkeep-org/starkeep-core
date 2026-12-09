@@ -199,4 +199,37 @@ describe("runCliProcess", () => {
     },
     GROUP_TEST_LIMIT_MS,
   );
+  it(
+    "kills a child that left the group for one of its own, as Pulumi's plugins do",
+    async () => {
+      // Pulumi starts each plugin as the leader of a new process group, so a
+      // SIGKILL to the call's group misses them, and a killed `pulumi` leaves
+      // them running. The shell stands in for a `pulumi` that ignores SIGTERM.
+      dir = mkdtempSync(join(tmpdir(), "cli-process-"));
+      const pidFile = join(dir, "plugin.pid");
+      const run = runCliProcess(
+        "sh",
+        [
+          "-c",
+          `trap '' TERM; perl -e 'setpgrp(0, 0); $SIG{TERM} = "IGNORE"; sleep 30' & echo $! > "$1"; wait`,
+          "sh",
+          pidFile,
+        ],
+        { label: "plugin host", timeoutMs: 500, killGraceMs: 500, echo: false },
+      );
+      const plugin = await pidFrom(pidFile);
+      await expect(run).rejects.toBeInstanceOf(CliTimeout);
+      expect(await goneWithin(plugin, 3_000), "the plugin outlived its host").toBe(true);
+    },
+    GROUP_TEST_LIMIT_MS,
+  );
+
+  it("keeps the exit code of a failed call", async () => {
+    const run = runCliProcess("sh", ["-c", "exit 3"], {
+      label: "three",
+      timeoutMs: 10_000,
+      echo: false,
+    });
+    await expect(run).rejects.toMatchObject({ exitCode: 3 });
+  });
 });

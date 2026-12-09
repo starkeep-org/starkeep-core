@@ -223,6 +223,12 @@ production, where config.json and data.db both live under `~/.starkeep`.
 `admin.json` (0600) holds the generated test-admin password; it unlocks only the
 disposable test stack.
 
+A journey holds its prefix with `run.lock` in the folder, which records the
+run's pid and checkout. A second journey on the prefix refuses to start and
+names the holder, because its reset of the local node state would delete the
+first run's live database. A lock whose process has ended is taken over with a
+note.
+
 Until STA-324, the state lived in the worktree that last ran the prefix, at
 `e2e-aws/.run/<prefix>/`. A run whose new folder holds no `config.json` while
 its own checkout's old folder holds one prints the copy command. To move a
@@ -241,12 +247,18 @@ and sets a new admin password.
 
 ## Command-line children (`src/cli-process.ts`)
 
-Each installer CLI, teardown script and the update-bootstrap preview runs in
-its own process group under a limit below its step's timeout
-(`INSTALLER_TIMEOUT_MS` and `TEARDOWN_TIMEOUT_MS` in `src/installers.ts`). A call
-past its limit fails with the last lines of its output, and the harness stops
-the call's whole process group. The journey's `afterAll` stops every group that
-still runs, so nothing a timed-out step started outlives the run.
+Each installer CLI, teardown script, the update-bootstrap preview and the
+custom-domain suite's `starkeep` commands run in their own process group under a
+limit below their step's timeout (`INSTALLER_TIMEOUT_MS` and
+`TEARDOWN_TIMEOUT_MS` in `src/installers.ts`). A teardown may run 75 minutes,
+because a healthy one waits up to 28 minutes for a CloudFront distribution
+alone, and the journey's teardown hook allows 90. A call past its limit fails
+with the last lines of its output. The harness sends the call's process group
+SIGTERM, then SIGKILL after 10 seconds. Pulumi starts its plugins in process
+groups of their own and stops them itself on SIGTERM; before a SIGKILL, the
+harness finds them by ancestry and kills them too. A Pulumi update killed midway leaves its stack locked until `pulumi cancel` clears the lock. The
+journey's `afterAll` stops every group that still runs, so nothing a timed-out
+step started outlives the run.
 
 ## Cost / time / lifecycle
 

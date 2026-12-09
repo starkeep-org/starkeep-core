@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "test": "vitest run src/region.unit.test.ts src/installers.unit.test.ts src/failure-record.unit.test.ts src/app-client-adoption.unit.test.ts src/run-state.unit.test.ts src/owed-files.unit.test.ts src/cli-process.unit.test.ts",
+    "test": "vitest run src/region.unit.test.ts src/installers.unit.test.ts src/failure-record.unit.test.ts src/app-client-adoption.unit.test.ts src/run-state.unit.test.ts src/owed-files.unit.test.ts src/cli-process.unit.test.ts src/run-lock.unit.test.ts",
     "test:aws": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/"

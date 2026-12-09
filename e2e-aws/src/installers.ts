@@ -101,8 +101,21 @@ export const INSTALLER_TIMEOUT_MS: Readonly<Record<InstallerScript, number>> = {
   "cli-delete-app-data": 10 * MINUTE,
 };
 
-/** How long a teardown script may run, below the journey's 30-minute `afterAll`. */
-export const TEARDOWN_TIMEOUT_MS = 25 * MINUTE;
+/**
+ * How long a teardown script may run. A healthy teardown can take most of an
+ * hour: `teardown-cloud-data-server.sh` waits up to 25 minutes for one
+ * CloudFront distribution to settle and retries its delete for 3 more, and
+ * `teardown-bootstrap.sh` also deletes the cloud apps, a DSQL cluster and a
+ * CloudFormation stack. A teardown stopped midway leaves a half-deleted stack,
+ * so the limit only catches a teardown that hangs.
+ */
+export const TEARDOWN_TIMEOUT_MS = 75 * MINUTE;
+
+/**
+ * The timeout of a hook or step that runs a teardown: the teardown's limit,
+ * the stop's grace period, and the local data server's stop before it.
+ */
+export const TEARDOWN_HOOK_TIMEOUT_MS = 90 * MINUTE;
 
 /**
  * Run one installer CLI and resolve with everything it printed, which also
