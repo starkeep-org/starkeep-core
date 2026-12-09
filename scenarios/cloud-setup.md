@@ -2716,6 +2716,22 @@ Scenario: [CLOUD-SETUP-190] A cloud operator previewing the teardown of a partly
 
 ```gherkin
 @cloud
+Scenario: [CLOUD-SETUP-191] A cloud operator whose bootstrap teardown dry run cannot read a resource sees it marked unknown, never absent
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > marks a bootstrap resource unknown, never absent, when its read or lookup fails on --dry-run"
+  # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > does not say the bootstrap layer holds nothing to delete when a lookup fails on --dry-run"
+  # Result: not run yet
+  # Coverage: partial. Both tests run against a stubbed AWS CLI (unit). No test runs the dry run against AWS.
+  Given AWS refuses a read or a lookup of the bootstrap layer for a reason other than a missing resource, such as denied access, throttling or expired credentials
+  When the cloud operator runs "scripts/teardown-bootstrap.sh --dry-run"
+  Then the script marks each resource that the refused read or lookup covers unknown
+  And the dry run ends incomplete and exits with an error
+  And the script does not say "Nothing to delete in the bootstrap layer."
+  And nothing is deleted
+```
+
+```gherkin
+@cloud
 Scenario: [CLOUD-SETUP-127] A cloud operator whose cloud data server teardown fails keeps the bootstrap layer
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > stops before the bootstrap layer when the cloud-data-server teardown fails"
