@@ -4,6 +4,15 @@ AWS Backup keeps backups of the cloud database, a DSQL cluster, in the vault `<p
 
 Starkeep gives the cloud operator's sign-in no restore, delete or copy rights. The steps below use the AWS account's own credentials, such as an administrator profile.
 
+## Before you restore
+
+Try these first, because they put records back on every member's device:
+
+- A member restores a deleted record from Drive's Trash within the trash window, 30 days by default.
+- The integrity check finds rows that the cloud lost and repairs them from a member's computer.
+
+Never write rows from the restored cluster into the cloud's own database by hand. Sync compares each row's clock, so a row written with its old clock loses to the newer deletion on every device, and devices may never receive it. `starkeep cloud backup recover` (STA-339) will write chosen rows back as new changes that sync carries to every device.
+
 ## 1. Find the backup
 
 Run `starkeep cloud backup list`. It lists every kept backup, newest first, with its time, its kind, its expiry and its ID. The ID is the backup's recovery point ARN. Copy the ID of the backup you want.
@@ -19,37 +28,44 @@ Run `starkeep cloud backup list`. It lists every kept backup, newest first, with
 
 ### With the AWS CLI
 
-Read the backup's restore metadata, then start the restore with it:
+AWS Backup needs a role that may restore. Starkeep's backup role, `<prefix>-backup-role`, takes backups only and cannot restore. The console creates `AWSBackupDefaultServiceRole` the first time someone chooses "Default role". Create the role when the account lacks it:
+
+```sh
+aws iam get-role --role-name AWSBackupDefaultServiceRole >/dev/null 2>&1 || {
+  aws iam create-role --role-name AWSBackupDefaultServiceRole --path /service-role/ \
+    --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"backup.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
+  aws iam attach-role-policy --role-name AWSBackupDefaultServiceRole \
+    --policy-arn arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForRestores
+}
+```
+
+A new role takes a few seconds before AWS Backup may use it. Then start the restore:
 
 ```sh
 REGION=<region>
-VAULT=<prefix>-backups
+ACCOUNT=<account id>
 POINT=<the backup's ID>
-
-aws backup get-recovery-point-restore-metadata --region "$REGION" \
-  --backup-vault-name "$VAULT" --recovery-point-arn "$POINT" \
-  --query RestoreMetadata --output json > restore-metadata.json
 
 aws backup start-restore-job --region "$REGION" \
   --recovery-point-arn "$POINT" \
-  --metadata file://restore-metadata.json \
-  --iam-role-arn "arn:aws:iam::<account>:role/service-role/AWSBackupDefaultServiceRole"
+  --metadata '{}' \
+  --iam-role-arn "arn:aws:iam::$ACCOUNT:role/service-role/AWSBackupDefaultServiceRole"
 ```
 
-The role must allow AWS Backup to restore. The console creates `AWSBackupDefaultServiceRole` the first time someone uses "Default role". Starkeep's backup role, `<prefix>-backup-role`, takes backups only and cannot restore.
+The empty metadata restores the backup into a new cluster in the same region. AWS refuses the metadata that `aws backup get-recovery-point-restore-metadata` returns, because it names the original cluster.
 
 Wait for the job to finish:
 
 ```sh
 aws backup describe-restore-job --region "$REGION" --restore-job-id <job id> \
-  --query '[Status,CreatedResourceArn]'
+  --query '[Status,CreatedResourceArn,StatusMessage]'
 ```
 
-The job ends with the status `COMPLETED` and names the new cluster's ARN. The cluster's ID is the ARN's last part.
+The job ends with the status `COMPLETED` and names the new cluster's ARN, usually within a few minutes for a small database. The cluster's ID is the ARN's last part. The new cluster has deletion protection on and carries no tags, so the deployment's scheduled backups never back it up, and no teardown deletes it.
 
 ## 3. Read the rows from the new cluster
 
-The new cluster's endpoint is `<cluster id>.dsql.<region>.on.aws`. Connect as `admin` with a token from the account's credentials:
+The new cluster's endpoint is `<cluster id>.dsql.<region>.on.aws`. Connect as `admin` with a token from the account's credentials, with `psql` or any other Postgres client:
 
 ```sh
 CLUSTER=<new cluster id>
@@ -62,10 +78,13 @@ The new cluster holds the database as it was when the backup was taken. Copy out
 
 ## 4. Delete the new cluster
 
-Delete the new cluster when you finish, so it costs nothing more:
+Delete the new cluster when you finish, so it costs nothing more. Turn its deletion protection off first, because AWS refuses to delete a protected cluster:
 
 ```sh
+aws dsql update-cluster --region "$REGION" --identifier "$CLUSTER" --no-deletion-protection-enabled
 aws dsql delete-cluster --region "$REGION" --identifier "$CLUSTER"
 ```
 
-The backup stays in the vault until it expires.
+Never leave the cluster with its protection off. A teardown of any Starkeep deployment in the region deletes every untagged cluster without protection.
+
+The backup stays in the vault until it expires. Delete `AWSBackupDefaultServiceRole` too if you created it only for this restore.
