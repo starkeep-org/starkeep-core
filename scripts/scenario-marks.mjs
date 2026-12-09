@@ -246,7 +246,7 @@ function partArgs(runner, tokens, part, pkg) {
     if (t.kind === "pattern") return [runner === "vitest" ? "-t" : "--grep", t.value];
     if (t.name in RUNNER_OPTIONS[runner]) return t.words;
     throw new Error(
-      `The browser part "${part}" of ${pkg} runs ${runner}, which does not take ${t.name}. Pass -t "<pattern>", test files, or options both runners take.`,
+      `The browser tier passes ${runner} only -t "<pattern>", test files and ${Object.keys(RUNNER_OPTIONS[runner]).join(", ")}, so it cannot pass ${t.name} to "${part}" of ${pkg}.`,
     );
   });
 }
