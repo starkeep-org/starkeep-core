@@ -113,3 +113,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-08 | ba1ac520 | aws | `STARKEEP_AWS_STACK_PREFIX=sktest95 pnpm turbo run test:aws --continue` (standard, with a vitest name filter that leaves out the row-ahead step; the next step, a file reaching S3 before the walk, failed on the same 9 owed files, STA-321; bail skipped the rest) | yes | 14/1/68 |
 | 2026-12-09 | 3a919e44 | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | yes | 6091/0/0 |
 | 2026-12-09 | 9c962992 | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=none pnpm turbo run test:aws --continue` | yes | 61/1/65 |
+| 2026-12-09 | 5ac2012d | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=none pnpm turbo run test:aws --continue` | yes | 164/0/1 |
