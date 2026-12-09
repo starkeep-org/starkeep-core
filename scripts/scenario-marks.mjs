@@ -666,25 +666,21 @@ const MAIN_REFS = ["refs/heads/main", "refs/remotes/*/main"];
 // main may name a commit that a rebase merge copied, so only marks and states that differ
 // from the branch's merge base with main count as the branch's own. A main ref that lags
 // gives an older merge base, which would count main's later marks as the branch's own, so
-// the newest merge base wins. When git cannot resolve the run's commit or a merge base, as
-// outside a repository or in a shallow clone, or when the main refs have diverged, nothing
-// counts as the branch's own.
+// the newest merge base wins: the one that descends from every other. One `merge-base
+// --all` over every main ref yields the merge bases that no other one descends from, so it
+// names the newest alone, and a ref that shares no history adds nothing. When git cannot
+// resolve the run's commit or a merge base, as outside a repository or in a shallow clone,
+// or when the main refs' merge bases diverge, nothing counts as the branch's own.
 function rebaseCheck(head) {
   const git = (...a) => spawnSync("git", a, { cwd: ROOT, encoding: "utf8" });
   const none = { onBranch: () => true, ownMark: () => false, ownState: () => false };
   const refs = git("for-each-ref", "--format=%(refname)", ...MAIN_REFS);
-  const bases = [
-    ...new Set(
-      (refs.status === 0 ? refs.stdout.split("\n").filter(Boolean) : [])
-        .map((ref) => git("merge-base", head, ref))
-        .filter((r) => r.status === 0)
-        .map((r) => r.stdout.trim()),
-    ),
-  ];
-  const base = bases.find((b) =>
-    bases.every((o) => o === b || git("merge-base", "--is-ancestor", o, b).status === 0),
-  );
-  if (!base) return none;
+  const mains = refs.status === 0 ? refs.stdout.split("\n").filter(Boolean) : [];
+  if (mains.length === 0) return none;
+  const found = git("merge-base", "--all", head, ...mains);
+  const bases = found.status === 0 ? found.stdout.split("\n").filter(Boolean) : [];
+  if (bases.length !== 1) return none;
+  const base = bases[0];
   const atBase = (file) => {
     const r = git("show", `${base}:${relative(ROOT, file).split("\\").join("/")}`);
     return r.status === 0 ? r.stdout : null;
