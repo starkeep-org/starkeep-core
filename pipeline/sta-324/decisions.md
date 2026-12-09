@@ -47,3 +47,11 @@
 - Choice: the change from the step's start, because the check stays the desktop's own view and needs no change outside the harness. The middle check of the first step becomes "at least 2 more than at the start" rather than "exactly 2 more", because a file the desktop downloads during the step would make an exact check fail for a reason unrelated to the step; the check is still stricter than today's "more than 0". A capped count fails the step.
 - Cost to reverse: low, two steps in `e2e-aws/src/journey.ts`.
 - Tags: e2e, sync
+
+### STA-324 · step 5 · 2026-12-08
+
+- Question: When does a row-ahead step read the owed-file count it judges its own files against?
+- Alternatives: before the step writes its records, as the plan says; after the step's rows reach the cloud, with sync paused, just before the step's bytes return to the desktop.
+- Choice: with sync paused, just before the step's bytes return, because a node counts only files it holds, so the count still leaves the step's own files out. Between the step's start and that moment, sync rounds run, so a file an earlier step still owed could drain and push the change below 2 at the first step's middle check, or below 0 at either step's end. Inside the paused window, no upload or download moves the count before the step restores its files. A cloud that never drains the step's files still fails both steps. Reviewer A decided.
+- Cost to reverse: low, two lines in each step of `e2e-aws/src/journey.ts`.
+- Tags: e2e, sync

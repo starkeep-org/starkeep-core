@@ -907,16 +907,20 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
   }
 
   /**
-   * The owed-file count before a step writes its own files. A warm stack may
-   * hold files an earlier run lost for good, which stay owed on every later run
-   * (STA-321); the step judges only the change from here.
+   * The owed-file count a row-ahead step judges its own files against. A warm
+   * stack may hold files an earlier run lost for good, which stay owed on every
+   * later run (STA-321), so the step judges only the change from here.
+   *
+   * The step reads it with sync paused and before its own bytes return: a
+   * node counts only files it holds, so the count leaves the step's files out,
+   * and no upload or download moves it until the step restores them.
    */
-  async function owedAtStepStart(): Promise<OwedFiles> {
+  async function owedBeforeStepBytes(): Promise<OwedFiles> {
     const start = await driveFilesOwed();
     if (start.count > 0) {
       console.log(
-        `[e2e-aws] ${start.count} file(s) already owed before this step, left by earlier runs; ` +
-          "the step judges only the change from this count",
+        `[e2e-aws] ${start.count} file(s) already owed before this step's bytes, left by ` +
+          "earlier steps or runs; the step judges only the change from this count",
       );
     }
     return start;
@@ -1438,7 +1442,6 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           // uploads. The real parts under test are the `_starkeep_byte_coverage`
           // table in Drive's schema under Drive's role, and the cloud's walk,
           // which checks each file with an S3 HEAD.
-          const owedAtStart = await owedAtStepStart();
           const files = await rowAheadOfItsFile(randomBytes(64_000));
           const { original, standIn } = files;
           await expectBytesWatermark(drive, original.version, "below");
@@ -1455,7 +1458,9 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           // counts only files it holds, so the count waits for the bytes too.
           const pause = await drive.fetch("/sync/pause", { method: "POST" });
           expect(pause.status, await pause.clone().text()).toBe(200);
+          let owedAtStart: OwedFiles;
           try {
+            owedAtStart = await owedBeforeStepBytes();
             await restoreDesktopBytes(original);
             await restoreDesktopBytes(standIn);
             expect(
@@ -1500,7 +1505,6 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           // route instead, with the desktop paused, so no exchange reaches the
           // cloud in between. They go
           // up in the phone's order: the stand-in first, then the original.
-          const owedAtStart = await owedAtStepStart();
           const files = await rowAheadOfItsFile(randomBytes(56_000));
           const { original, standIn } = files;
           await expectCloudReads(files, {
@@ -1510,7 +1514,9 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
 
           const pause = await drive.fetch("/sync/pause", { method: "POST" });
           expect(pause.status, await pause.clone().text()).toBe(200);
+          let owedAtStart: OwedFiles;
           try {
+            owedAtStart = await owedBeforeStepBytes();
             // The stand-in lands while the original is still on the phone. A
             // grid paints the stand-in, and nothing hands out the original.
             await uploadThroughCloud(standIn);
