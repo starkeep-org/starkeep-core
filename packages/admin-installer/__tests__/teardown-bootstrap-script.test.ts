@@ -263,6 +263,8 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
     ];
     const { status, output, calls } = runTeardown("sktest", account, ["--force"]);
     expect(status, output).toBe(0);
+    // The emptying step still found the bucket; the deletion step did not.
+    expect(output).not.toContain(`==> Emptying S3 bucket: ${stateBucket}\n  Not found`);
     expect(output).toContain(`==> Deleting S3 bucket: ${stateBucket}\n  Not found, skipping.`);
     expect(
       calls.filter((c) => c.startsWith(`s3api head-bucket --bucket ${stateBucket}`)),
