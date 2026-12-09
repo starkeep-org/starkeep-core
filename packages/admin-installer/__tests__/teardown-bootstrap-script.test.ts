@@ -216,10 +216,32 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
 
   it("does not say the bootstrap layer holds nothing to delete when a lookup fails on --dry-run", () => {
     const before = mergeAccounts(live);
-    before.errors.push(READ_ERRORS[2]);
+    // The lookup kinds that the test above leaves out, and the stored
+    // parameters, in an account that holds none of them.
+    before.errors.push(
+      READ_ERRORS[2],
+      {
+        match: "ssm get-parameters-by-path --path /sktest/platform/",
+        error:
+          "An error occurred (AccessDeniedException) when calling the GetParametersByPath operation: not authorized",
+      },
+      {
+        match: "cognito-identity list-identity-pools",
+        error:
+          "An error occurred (AccessDeniedException) when calling the ListIdentityPools operation: not authorized",
+      },
+    );
     const { status, output } = runTeardown("sktest", before, ["--dry-run"]);
     expect(status, output).toBe(1);
     expect(output).toContain(marked("unknown", "SSM parameters", "/sktest/app-creds/*"));
+    expect(output).toContain(marked("unknown", "SSM parameters", "/sktest/platform/*"));
+    expect(output).toContain(marked("unknown", "Cognito Identity Pool", "sktest_admin"));
+    // A lookup that succeeded keeps its absent mark, even after another
+    // lookup failed.
+    expect(output).toContain(marked("absent", "Cognito User Pool", "sktest-auth"));
+    expect(output).toContain(
+      marked("absent", "Certificates", "tagged starkeep:stackPrefix=sktest (us-east-1)"),
+    );
     expect(output).toContain("Dry run of Bootstrap teardown is incomplete.");
     expect(output).not.toContain("Nothing to delete");
   });
