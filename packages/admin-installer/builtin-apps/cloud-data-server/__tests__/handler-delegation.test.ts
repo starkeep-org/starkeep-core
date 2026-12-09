@@ -125,7 +125,7 @@ function passedGate(res: { statusCode: number }): boolean {
 
 beforeAll(async () => {
   process.env.STACK_PREFIX = "teststack";
-  process.env.AURORA_ENDPOINT = "invalid.test.localdomain";
+  process.env.AURORA_ENDPOINT = "aurora.invalid";
   process.env.S3_BUCKET = "fake-bucket";
   process.env.HMAC_CACHE_TTL_MS = "0";
   process.env.STARKEEP_COGNITO_DOMAIN = COGNITO_DOMAIN;

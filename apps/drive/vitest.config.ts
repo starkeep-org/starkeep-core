@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+import { unitProject } from "../../vitest.shared.js";
 
 export default defineConfig({
   // One resolver for the build and the tests: `vite.config.ts`'s plugin and
@@ -17,6 +18,6 @@ export default defineConfig({
     // actually needed.
     environment: "node",
     setupFiles: ["./__tests__/setup.ts"],
-    include: ["__tests__/**/*.test.ts", "__tests__/**/*.test.tsx"],
+    projects: [unitProject({ include: ["__tests__/**/*.test.ts", "__tests__/**/*.test.tsx"] })],
   },
 });

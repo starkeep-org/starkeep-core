@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "test": "vitest run --config vitest.unit.config.ts",
+    "test": "vitest run --config vitest.unit.config.ts --project unit",
     "test:aws": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/"

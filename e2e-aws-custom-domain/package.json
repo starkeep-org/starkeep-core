@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "vitest run src/zone.unit.test.ts",
+    "test": "vitest run --config vitest.unit.config.ts --project unit",
     "test:aws:custom-domain": "vitest run",
     "typecheck": "tsc --noEmit"
   },

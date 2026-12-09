@@ -1,4 +1,5 @@
 import { configDefaults, defineConfig } from "vitest/config";
+import { unitProject } from "../../vitest.shared.js";
 
 /**
  * Unit tests run in `test` (tier 1, required in CI); tests that boot a process,
@@ -11,14 +12,10 @@ export default defineConfig({
   test: {
     passWithNoTests: true,
     projects: [
-      {
-        extends: true,
-        test: {
-          name: "unit",
-          include: ["__tests__/**/*.test.ts"],
-          exclude: [...configDefaults.exclude, "__tests__/integration/**"],
-        },
-      },
+      unitProject({
+        include: ["__tests__/**/*.test.ts"],
+        exclude: [...configDefaults.exclude, "__tests__/integration/**"],
+      }),
       {
         extends: true,
         test: { name: "integration", include: ["__tests__/integration/**/*.test.ts"] },

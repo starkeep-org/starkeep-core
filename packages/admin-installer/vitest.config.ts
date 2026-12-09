@@ -1,4 +1,5 @@
 import { configDefaults, defineConfig } from "vitest/config";
+import { unitProject } from "../../vitest.shared.js";
 
 /**
  * `builtin-apps/*` are workspace packages with their own `test` task and their
@@ -19,14 +20,10 @@ export default defineConfig({
     testTimeout: 30_000,
     hookTimeout: 30_000,
     projects: [
-      {
-        extends: true,
-        test: {
-          name: "unit",
-          include: ["__tests__/**/*.test.ts"],
-          exclude: [...configDefaults.exclude, "builtin-apps/**", "__tests__/integration/**"],
-        },
-      },
+      unitProject({
+        include: ["__tests__/**/*.test.ts"],
+        exclude: [...configDefaults.exclude, "builtin-apps/**", "__tests__/integration/**"],
+      }),
       {
         extends: true,
         test: { name: "integration", include: ["__tests__/integration/**/*.test.ts"] },

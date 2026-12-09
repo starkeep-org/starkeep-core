@@ -1,4 +1,5 @@
 import { configDefaults, defineConfig } from "vitest/config";
+import { unitProject } from "../../vitest.shared.js";
 
 /**
  * Unit tests run in `test` (tier 1, required in CI). Tests that boot a process
@@ -10,14 +11,10 @@ export default defineConfig({
     testTimeout: 120_000,
     hookTimeout: 180_000,
     projects: [
-      {
-        extends: true,
-        test: {
-          name: "unit",
-          include: ["__tests__/**/*.test.ts"],
-          exclude: [...configDefaults.exclude, "__tests__/integration/**"],
-        },
-      },
+      unitProject({
+        include: ["__tests__/**/*.test.ts"],
+        exclude: [...configDefaults.exclude, "__tests__/integration/**"],
+      }),
       {
         extends: true,
         test: {
