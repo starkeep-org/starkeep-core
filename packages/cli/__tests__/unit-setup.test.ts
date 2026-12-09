@@ -7,7 +7,8 @@
  * without failing this suite.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -15,6 +16,10 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const VITEST = join(CHECKOUT, "node_modules", "vitest", "vitest.mjs");
+/** An AWS SDK client, which builds the SDK's default credential chain. */
+const SDK_CLIENT = createRequire(
+  join(CHECKOUT, "packages", "admin-installer", "package.json"),
+).resolve("@aws-sdk/client-sts");
 
 type Assertion = { title: string; status: string; failureMessages: string[] };
 
@@ -228,8 +233,8 @@ it("talks to a loopback server", async () => {
     const results = runFixture(
       `
 const atLoad = Object.keys(process.env).filter((k) => k.startsWith("AWS_"));
-it("sees no AWS variable", () => {
-  expect(atLoad).toEqual([]);
+it("sees no AWS variable but the empty profile files", () => {
+  expect(atLoad.sort()).toEqual(["AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE"]);
   expect(process.env.AWS_PROFILE).toBeUndefined();
 });
 `,
@@ -241,6 +246,42 @@ it("sees no AWS variable", () => {
         AWS_REGION: "us-east-1",
       },
     );
-    expect(results.get("sees no AWS variable")?.status).toBe("passed");
+    expect(results.get("sees no AWS variable but the empty profile files")?.status).toBe("passed");
+  }, 60_000);
+
+  it("keeps the SDK's default credential chain away from the operator's ~/.aws files", () => {
+    // A home folder whose default profile holds keys, as an operator's does.
+    const home = mkdtempSync(join(tmpdir(), "unit-setup-home-"));
+    try {
+      mkdirSync(join(home, ".aws"));
+      writeFileSync(
+        join(home, ".aws", "credentials"),
+        "[default]\naws_access_key_id = AKIAOPERATOR\naws_secret_access_key = secret\n",
+      );
+      writeFileSync(join(home, ".aws", "config"), "[default]\nregion = us-east-1\n");
+      const results = runFixture(
+        `
+import { STSClient } from ${JSON.stringify(SDK_CLIENT)};
+it("finds no credentials", async () => {
+  // IMDS is the chain's last source; the guard would refuse its request.
+  process.env.AWS_EC2_METADATA_DISABLED = "true";
+  const client = new STSClient({ region: "us-east-1" });
+  await expect(client.config.credentials()).rejects.toThrow(/Could not load credentials/);
+});
+it("still reads a profile file a test names itself", async () => {
+  process.env.AWS_SHARED_CREDENTIALS_FILE = ${JSON.stringify(join(home, ".aws", "credentials"))};
+  const client = new STSClient({ region: "us-east-1" });
+  expect((await client.config.credentials()).accessKeyId).toBe("AKIAOPERATOR");
+});
+`,
+        { HOME: home },
+      );
+      expect(results.get("finds no credentials")).toMatchObject({ status: "passed" });
+      expect(results.get("still reads a profile file a test names itself")).toMatchObject({
+        status: "passed",
+      });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   }, 60_000);
 });
