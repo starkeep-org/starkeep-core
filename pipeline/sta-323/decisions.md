@@ -80,3 +80,35 @@
 - Choice: git's labels with the fallback, because in a rebase `ours` is the upstream, and git's own `HEAD` and replayed-commit labels keep a person from mistaking the sides. The installed git 2.50 expands them, as a probe on 2026-12-08 showed (`X=['HEAD'] Y=['<sha> (<subject>)']`). The coordinator decided.
 - Cost to reverse: low, the driver string and one helper.
 - Tags: tooling, git
+
+### STA-323 · step 6 · 2026-12-08
+
+- Question: What does a person do when the merge driver cannot start during a rebase (review 2, problem 8)?
+- Alternatives: name the symptom and the recovery in section "Rebases" of `skill-profiles/merge-and-release.md`; wrap the driver command so that a launch failure falls back to `git merge-file`, which needs a way to tell a launch failure from a real conflict.
+- Choice: name the symptom and the recovery in section "Rebases", because the failure needs a broken setup and git still stops on the file. The coordinator decided and named `git checkout -m <file>` as the recovery. A scratch-repo check on 2026-12-08 with git 2.50.1 showed that `git checkout -m` reruns the merge through the registered driver: with the driver still broken the file again held only the upstream side, and with the driver fixed the driver resolved the result-only conflict. `git --attr-source=$(git hash-object -t tree /dev/null) checkout -m <file>` bypassed the driver and wrote git's text markers. The profile therefore names both commands and says that a plain `git checkout -m` repeats the failure while the driver cannot start. Reviewer C wrote the wording.
+- Cost to reverse: low, one bullet in section "Rebases".
+- Tags: tooling, git, process
+
+### STA-323 · step 6 · 2026-12-08
+
+- Question: Does a merge that leaves a failing mark while every cited test passes in the merged `test-states.json` need a fix (review 2, problem 9)?
+- Alternatives: accept it and say so in section "Tooling" of `scenarios/README.md`; make the area-file merge read the merged `test-states.json`, which needs the driver to merge the files in a fixed order.
+- Choice: accept it, because a stale failing mark prompts the rerun that corrects it, and a merged mark never reads passing while a cited test fails. Section "Tooling" of `scenarios/README.md` says so in one sentence. The coordinator decided.
+- Cost to reverse: medium, the driver would need the merged states while it merges an area file.
+- Tags: tooling, scenarios, git
+
+### STA-323 · step 6 · 2026-12-08
+
+- Question: Where does the known pitfall about the app-client shell suite in local WebKit (ACCESS-240 and APP-LIFE-315) belong (review 2, problem 10)?
+- Alternatives: keep it in this PR; move it to #254, which adds the suite and the scenario it names.
+- Choice: move it to #254, so `main` names no suite that it lacks. Reviewer C removed it from section "Known pitfalls" of `skill-profiles/test-changes.md`; the coordinator moves it to #254. The coordinator decided.
+- Cost to reverse: low, one bullet.
+- Tags: process, browser
+
+### STA-323 · step 6 · 2026-12-08
+
+- Question: Does the "No tests found" exit of the other runner, when a test-name filter or a test file in a mixed browser script matches only one runner's tests, need a fix (review 2, problem 11)?
+- Alternatives: accept the noise and name it in the PR's "Risk Areas"; pass `--passWithNoTests` and `--pass-with-no-tests` to the parts when a pattern or files are given.
+- Choice: accept the noise, because the row stays conclusive and no mark changes, and no mixed browser script exists on `main` until #254 lands. The PR's "Risk Areas" names it in one sentence. The coordinator decided.
+- Cost to reverse: low, two options in `partArgs` in `scripts/scenario-marks.mjs`.
+- Tags: tooling, browser

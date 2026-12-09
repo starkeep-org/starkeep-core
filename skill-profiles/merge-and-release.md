@@ -15,6 +15,7 @@ This profile holds Starkeep's values for the `merge-and-release` skill.
 
 - `scenarios/run-log.md` merges by union, and the marks tool's merge driver merges `scenarios/test-states.json` and the `# Result:` lines of the area files. Register the driver once per clone with `pnpm scenario-marks install-merge-driver`; git falls back to a text merge without it. A rebase then stops only on a conflict that holds more than marks, such as a step changed next to a `# Result:` line.
 - When both sides changed one test's state or one scenario's mark, the driver keeps the failing state whenever the two states differ, whatever the dates, and the earlier date when both hold the same state. A merged mark therefore never reads passing while a cited test fails in `test-states.json`. Conflict markers name the sides as git's own do: `HEAD` for the upstream and the replayed commit for the branch. After the rebase, rerun the tiers on the rebased commit; the new run corrects any mark the merge picked.
+- When the driver cannot start, for example when `node` is missing from a git client's path, git stops with the file conflicted but holding only the upstream side, without markers; `git add` at that point drops the branch's side. Fix the cause and run `git checkout -m <file>`, which reruns the merge through the driver, or run `git --attr-source=$(git hash-object -t tree /dev/null) checkout -m <file>` to get git's text markers and resolve them by hand; a plain `git checkout -m` repeats the failure while the driver cannot start.
 
 ## Changesets and dependencies
 

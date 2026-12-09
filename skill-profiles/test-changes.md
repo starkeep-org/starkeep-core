@@ -45,5 +45,4 @@ This profile holds starkeep-core's values for the `test-changes` skill.
 
 - The vitest browser mode cannot start WebKit on macOS developer machines: `STARKEEP_BROWSERS=webkit pnpm test:browser` fails with "Failed to connect to the browser session [webkit]". Run the browser suites locally with `STARKEEP_BROWSERS=chromium,firefox`, and leave the vitest WebKit leg to CI. Playwright's own launchers, such as `launchPersistentContext`, start WebKit locally.
 - `page.waitForFunction` with an async predicate resolves at once, because the returned promise counts as truthy. Poll a page-side async condition with `expect.poll(() => page.evaluate(...))`.
-- The app-client shell suite's tests for ACCESS-240 and APP-LIFE-315 fail in local Playwright WebKit ("Navigation canceled by policy check", "Target page, context or browser has been closed") on code that CI passes. Judge the shell suite's WebKit results by CI, not by a local run.
 - In Firefox, `context.setOffline(true)` leaves a service worker's own fetches online and serves pages from the HTTP cache. Offline tests in Firefox cut the network at the test server, and use `setOffline` only in Chromium and WebKit.
