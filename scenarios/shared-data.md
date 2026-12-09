@@ -2447,7 +2447,7 @@ Scenario: [SHARED-143] A member creates a link to a label's records, such as a P
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "the owner's public-share routes > default to a 30-day lifetime, and allow never"
   # Test: example-app/e2e/example-app.spec.ts › "Public links: create one to a file, open it signed out, and revoke it"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (example-app-e2e-cloud, af860946)
   # Note: Coverage before the migration: End to end: `example-app.spec.ts` › "Public links: create one to a file, open it signed out, and revoke it" (cloud project).
   Given a member has an album in Photos in the cloud
   When the member makes a public link to the album without choosing a lifetime
@@ -2529,7 +2529,7 @@ Scenario: [SHARED-148] A member stops a link, and the next visit is refused
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a public share > is refused an unknown token, a revoked share and an expired one"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
   # Test: example-app/e2e/example-app.spec.ts › "Public links: create one to a file, open it signed out, and revoke it"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (example-app-e2e-cloud, af860946)
   # Note: Coverage before the migration: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3; the list drops the stopped link); `example-app.spec.ts` › "Public links: create one to a file, open it signed out, and revoke it" (end to end, cloud project).
   Given a member made a public link to an album
   When the member stops the link
