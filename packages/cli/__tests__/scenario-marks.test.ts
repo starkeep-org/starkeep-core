@@ -910,6 +910,41 @@ describe("scenario-marks browser tier", () => {
     );
   });
 
+  it("logs a run as inconclusive when a part wrote no report", () => {
+    writeScenarios(
+      scenario("001", ['packages/client/__tests__/shell/offline.spec.ts › "opens offline"']),
+    );
+    const playwright = join(root, "browser-playwright.json.canned");
+    writeFileSync(
+      playwright,
+      JSON.stringify({
+        config: { rootDir: join(root, "packages", "client", "__tests__", "shell") },
+        suites: [
+          {
+            title: "offline.spec.ts",
+            file: "offline.spec.ts",
+            specs: [
+              {
+                title: "opens offline",
+                file: "offline.spec.ts",
+                tests: [{ status: "expected", results: [] }],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    // Vitest stops at its config with exit 1, the code it also uses for failing tests.
+    const result = tool(
+      ["browser"],
+      fakeEnv({ FAKE_PLAYWRIGHT_REPORT: playwright, FAKE_VITEST_STATUS: "1" }),
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(lastRow()).toContain(
+      "| no: pnpm --filter @starkeep/client exec vitest run --config vitest.browser.config.ts wrote no report | 1/0/0 |",
+    );
+  });
+
   it("logs a run as inconclusive when an earlier part broke and a later part passed", () => {
     writeScenarios(
       scenario("001", ['packages/client/__tests__/shell/offline.spec.ts › "opens offline"']),
@@ -936,7 +971,11 @@ describe("scenario-marks browser tier", () => {
     );
     const result = tool(
       ["browser"],
-      fakeEnv({ FAKE_PLAYWRIGHT_REPORT: playwright, FAKE_VITEST_STATUS: "2" }),
+      fakeEnv({
+        FAKE_PLAYWRIGHT_REPORT: playwright,
+        FAKE_VITEST_REPORT: canned("browser-vitest", []),
+        FAKE_VITEST_STATUS: "2",
+      }),
     );
     expect(result.status, result.stderr).toBe(0);
     expect(lastRow()).toContain("| no: the command exited 2 |");
