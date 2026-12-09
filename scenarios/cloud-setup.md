@@ -1167,7 +1167,7 @@ Scenario: [CLOUD-SETUP-065] A cloud operator sees what the uninstall destroys, a
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › "the uninstall warning (CLOUD-SETUP-065) > names the billing bucket where the account holds one"
   # Test: packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › "the uninstall warning (CLOUD-SETUP-065) > leaves the billing bucket out where the account holds none"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. The tests assert the warning's words; no test drives the question or the "Aborted." path.
   # Note: `--non-interactive` skips the question.
   # Note: The warning names the billing bucket only where the account holds one: with the cost report on, or after turning it off kept the bucket (CLOUD-SETUP-204).
@@ -1684,7 +1684,7 @@ Scenario Outline: [CLOUD-SETUP-203] A cloud operator cannot turn the cost report
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > refuses to turn the report on in an account that does not allow it, runs no update and exits 1 (CLOUD-SETUP-203)"
   # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > refuses turning the report on in an account that does not allow it, and allows off (CLOUD-SETUP-203)"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says the account does not allow the report, returns to off, and opens no dialog (CLOUD-SETUP-203)"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. The account's refusal is stood in for; the STA-149 live check confirms the real one.
   # Note: AWS's fixed policies for an account made with "aws signup" deny the report on both plans (STA-147, row D12). The check runs before any update, so no deploy fails halfway. The STA-149 live check confirms the refusal.
   Given the cloud runs in an AWS account made with "aws signup"
@@ -1738,7 +1738,7 @@ Scenario Outline: [CLOUD-SETUP-205] A cloud operator whose AWS account refuses o
   # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > drops an empty bucket that a refused report creation left (CLOUD-SETUP-205)"
   # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the cost report switch (STA-148) > declares no report, no billing bucket and no bucket policy when the report is off and no bucket is kept"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says the account does not allow the report when the update's creation is refused, and stays off (CLOUD-SETUP-205)"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. No test asserts that the cloud keeps serving after the refusal.
   # Note: Such an account passes the check of CLOUD-SETUP-203 but refuses the report itself, for example under an organization policy that denies only the creation.
   Given the cloud's cost report is off
@@ -1781,7 +1781,7 @@ Scenario Outline: [CLOUD-SETUP-207] A cloud operator whose bootstrap stack preda
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > names the bootstrap update on a bootstrap that predates the read, and exits 1"
   # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > refuses either change on a bootstrap that predates the read, with the bootstrap hint"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > names the bootstrap update on a bootstrap that predates the read, with no dialog"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. The bootstrap's refusal is stood in for, and no test reads "starkeep cloud cost report" after the refusal.
   # Note: The same hint appears in the Costs section when Cost Explorer refuses the read (CLOUD-RUN-092), and for installs in CLOUD-SETUP-064.
   Given the deployment's bootstrap stack predates the cost report read
@@ -1803,7 +1803,7 @@ Scenario Outline: [CLOUD-SETUP-208] A cloud operator whose cost report check fai
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says it could not check the report when the check fails, and returns the switch"
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > says it could not check the report when the check fails, runs no update and exits 1 (report on, CLOUD-SETUP-208)"
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > says it could not check the report when the check fails, runs no update and exits 1 (report off, CLOUD-SETUP-208)"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: The check reads the account's report definitions before any update, so a failed or timed-out read starts nothing (CLOUD-SETUP-203). The command's reason is AWS's error, or "AWS did not answer in time." when AWS does not answer.
   Given AWS does not answer the cost report check, or answers it with an error
   When the cloud operator <changes the switch>
@@ -1829,7 +1829,7 @@ Scenario Outline: [CLOUD-SETUP-209] A cloud operator cannot change the cost repo
   # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud for a run that must not follow another > refuses another terminal's run of the same operation instead of following it"
   # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud for a run that must not follow another > refuses a run that admin-web started after the command's own check"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says another cloud install is running when the install route refuses the change, and returns the switch (CLOUD-SETUP-209)"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. The running update is stood in for, and no test reads "starkeep cloud cost report" after the refusal.
   # Note: Every update of the cloud data server counts: the setup wizard, Redeploy, the custom domain, "starkeep update --platform", "starkeep cloud domain", and a cost report change on the other surface. Such an update carries no cost report change, so following it would report a change that never happened. The cloud operator changes the switch again once the update ends.
   # Note: While another terminal's update holds the platform lock and still signs in, the command says "Another operation holds platform (pid …: …). Try again once it ends." instead, with the same outcome.
@@ -1854,7 +1854,7 @@ Scenario Outline: [CLOUD-SETUP-210] A cloud operator whose computer's code may d
   # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > says the code may differ when the cloud's code cannot be read, and still answers the check"
   # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > says the code may differ when the comparison does not answer within 20 seconds"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says the update also deploys this computer's code when that code differs from the cloud's (F34, CLOUD-SETUP-210)"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. The comparison of this computer's code with the cloud's is stood in for.
   # Note: The owner chose this answer to Q59 on 2026-12-08. "starkeep cloud cost report on" prints its own note in the same case, as "starkeep cloud domain" does (CLOUD-SETUP-185). The dialog leaves the sentence out when this computer runs the cloud's code. A failed read of the cloud's code counts as a comparison that does not answer.
   Given the cloud's cost report is off
@@ -2857,7 +2857,7 @@ Scenario: [CLOUD-SETUP-119] A cloud operator who tears down a cloud data server 
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > deletes every signing SecureString the install writes"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > deletes a billing bucket that turning the report off kept, with its files (CLOUD-SETUP-119)"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > skips the cost report without a failure where a control policy denies the report read (CLOUD-SETUP-119)"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. `packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts` › "teardown-cloud-data-server.sh deletes the target's resources and never changes the other deployment's" and "teardown-cloud-data-server.sh deletes every signing SecureString the install writes" (unit, against a stubbed AWS CLI) check that the target's resources are gone and the other deployment's are unchanged. No test checks that the cloud apps go first, or that the role goes.
   # Note: A database with no deployment tag stays when it is deletion-protected, and the script prints the command that tags it. The script deletes an untagged database without protection as a disposable test database.
   # Note: The billing bucket and the cost report go where the deployment holds them, including a bucket that turning the report off kept (CLOUD-SETUP-204); a deployment that never had the report has neither.
