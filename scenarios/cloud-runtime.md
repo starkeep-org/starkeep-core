@@ -163,7 +163,7 @@ Scenario Outline: [CLOUD-RUN-005] A cloud operator sees each service's month-to-
   # Test: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report off > asks on Show costs, and shows the table with As of and the time of the request"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack with a delivered report > totals the report by service, under the names the dashboard shows"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack whose cost report is off > asks on ask: true, and serves the same answer after a restart within six hours"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: The table lists services from the largest month-to-date cost down. A table from Cost Explorer also shows "As of" with the answer's time (CLOUD-RUN-091).
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is <report>
@@ -186,7 +186,7 @@ Scenario Outline: [CLOUD-RUN-006] A cloud operator sees Aurora DSQL's cost under
   # Test: packages/operator/__tests__/costs.test.ts › "the cost report's rows > shows the report's AuroraDSQL as Aurora DSQL"
   # Test: packages/operator/__tests__/costs.test.ts › "the cost report's rows > shows the report's AmazonAuroraDSQL as Aurora DSQL"
   # Test: packages/operator/__tests__/costs.test.ts › "labelServiceCosts > labels Cost Explorer's names for Lambda, S3 and Aurora DSQL, and keeps every other name"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is <report>
   And <source> holds $2.02 for the deployment's database this month
@@ -205,7 +205,7 @@ Scenario Outline: [CLOUD-RUN-007] A cloud operator sees Lambda, S3, and Aurora D
   # Intent: unclear Q9
   # Test: packages/operator/__tests__/costs.test.ts › "labelServiceCosts > lists Lambda, S3 and Aurora DSQL at $0.00 when they cost nothing"
   # Test: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report on > shows each service from the largest cost down, with the projection and the totals"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is <report>
   And this month's database use so far stays inside AWS's free tier
@@ -225,7 +225,7 @@ Scenario: [CLOUD-RUN-008] A cloud operator sees another service's cost from Cost
   # Intent: confirmed
   # Test: packages/operator/__tests__/costs.test.ts › "labelServiceCosts > labels Cost Explorer's names for Lambda, S3 and Aurora DSQL, and keeps every other name"
   # Test: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report off > shows a Cost Explorer service under the name the AWS console shows"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: The owner's answer to F32 (2026-12-07), option 1: the table shows Cost Explorer's display name, such as "Amazon DynamoDB", the name the AWS console's Cost Explorer page shows. With the cost report on, CLOUD-RUN-093 holds.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is off
@@ -240,7 +240,7 @@ Scenario: [CLOUD-RUN-008] A cloud operator sees another service's cost from Cost
 Scenario Outline: [CLOUD-RUN-009] A cloud operator sees no row for another service whose cost rounds to $0.00
   # Intent: unclear Q10
   # Test: packages/operator/__tests__/costs.test.ts › "labelServiceCosts > leaves out another service whose cost rounds to $0.00"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is <report>
   And the AWS account's DynamoDB table outside Starkeep cost $0.00000075 this month
@@ -260,7 +260,7 @@ Scenario Outline: [CLOUD-RUN-010] A cloud operator's costs leave out tax, credit
   # Test: packages/operator/__tests__/costs.test.ts › "the cost report's rows > leaves out tax, credits, refunds, reserved-instance and Savings Plan recurring fees"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack with a delivered report > leaves tax and credits out, which are not what the stack costs to run"
   # Test: packages/operator/__tests__/cost-explorer.test.ts › "fetchCostExplorerCosts > asks for the month's unblended cost by service, without tax, credits, refunds and fees"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: Reserved-instance fees and recurring Savings Plan fees stay out too. The section shows what the services cost to run, not the bill after tax and credits. Other charges, such as a domain registration, stay in.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is <report>
@@ -283,7 +283,7 @@ Scenario Outline: [CLOUD-RUN-011] A cloud operator sees the month projected from
   # Test: packages/operator/__tests__/read-costs.test.ts › "readCosts with the report on > reads the report, with the projection, and never asks Cost Explorer"
   # Test: packages/operator/__tests__/read-costs.test.ts › "readCosts with the report off > asks on request, then serves the same answer from the cache, projected from the day of the request"
   # Test: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report on > shows each service from the largest cost down, with the projection and the totals"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And today is the 10th of a 30-day month, by the cloud operator's computer's clock
   And the cloud's cost report is <report>
@@ -306,7 +306,7 @@ Scenario Outline: [CLOUD-RUN-012] A cloud operator reads that this month's cost 
   # Test: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report off > says No cost data yet when Cost Explorer holds nothing this month"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack with no report yet > answers not-arrived when the prefix is empty"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack whose cost report is off > answers no-data when Cost Explorer names no service this month"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: The report row's line also shows on the first day of a month until AWS delivers the month's first report. With the report on, the section never asks Cost Explorer meanwhile.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is <report>
@@ -368,7 +368,7 @@ Scenario: [CLOUD-RUN-090] A cloud operator whose cost report is off sees no cost
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report off > shows Show costs and the AWS console link, no table, and asks nothing on open"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack whose cost report is off > answers needs-ask on open, without a Cost Explorer request"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: AWS charges $0.01 for each Cost Explorer request, so the section asks only on a click. A new deployment starts with the report off (CLOUD-SETUP-200).
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is off
@@ -387,7 +387,7 @@ Scenario: [CLOUD-RUN-091] A cloud operator who asked for costs in the last six h
   # Test: packages/operator/__tests__/cost-cache.test.ts › "cachedCostExplorerCosts > serves a second read within six hours without a request, with the first request's time"
   # Test: packages/operator/__tests__/cost-cache.test.ts › "cachedCostExplorerCosts > asks again once the entry is six hours old"
   # Test: packages/operator/__tests__/cost-cache.test.ts › "cachedCostExplorerCosts > makes one request for two callers at the same moment"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: One computer makes at most one Cost Explorer request per month shown in any six hours. "starkeep cloud cost" shares the same answers (CLOUD-RUN-094). Each other computer keeps its own.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is off
@@ -410,7 +410,7 @@ Scenario Outline: [CLOUD-RUN-092] A cloud operator whose AWS account cannot answ
   # Test: packages/operator/__tests__/cost-explorer.test.ts › "Cost Explorer's errors > asks to open Cost Explorer once when the account has not enabled it"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack whose cost report is off > answers the bootstrap error kind with its message"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack whose cost report is off > answers the not-enabled error kind with its message"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: AWS offers no API that turns Cost Explorer on. Accounts made with "aws signup" appear to come with Cost Explorer on; the STA-149 live check confirms it.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is off
@@ -432,7 +432,7 @@ Scenario: [CLOUD-RUN-093] A cloud operator whose cost report is on sees another 
   # Test: packages/operator/__tests__/costs.test.ts › "the cost report's rows > shows another service under its product code"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack with a delivered report > reports a service it has no label for rather than dropping it"
   # Test: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report on > shows another service under its product code"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: The report names services by product code. CLOUD-RUN-008 states the name under Cost Explorer.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is on
@@ -453,7 +453,7 @@ Scenario Outline: [CLOUD-RUN-075] A cloud operator reads this month's cost by se
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost > lists each service from the largest cost down, with the projection and the totals"
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost from Cost Explorer > always asks, and shows the table with the projection, the totals and As of"
   # Test: packages/operator/__tests__/read-costs.test.ts › "readCosts with the report on > reads the report, with the projection, and never asks Cost Explorer"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. No test runs the command against a delivered report or a real Cost Explorer answer; the CLI tests stub `readCosts`, whose own tests read stubbed AWS clients.
   # Note: The terminal and the Costs section show the same projection, which `@starkeep/operator/costs` computes. A table from Cost Explorer also shows "As of" with the answer's time (CLOUD-RUN-094).
   Given the cloud's cost report is <report>
@@ -476,7 +476,7 @@ Scenario: [CLOUD-RUN-076] A cloud operator whose cost report is on reads a past 
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost > reads the month --month names, and refuses a malformed one with exit status 2"
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost > leaves the projection out for a past month"
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost > says a past month has no report, rather than that one is on its way"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: With the report off, CLOUD-RUN-095 holds.
   Given the cloud's cost report is on
   When the cloud operator runs "starkeep cloud cost --month 2026-10"
@@ -493,7 +493,7 @@ Scenario Outline: [CLOUD-RUN-077] A cloud operator reads from the terminal that 
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost > says the report has not arrived yet"
   # Test: packages/operator/__tests__/read-costs.test.ts › "readCosts with the report on > says the report has not arrived when none covers the month"
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost from Cost Explorer > says this month has no cost data yet, and names a past month with none"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   Given the cloud's cost report is <report>
   And <situation>
   When the cloud operator runs "starkeep cloud cost"
@@ -513,7 +513,7 @@ Scenario: [CLOUD-RUN-094] A cloud operator whose cost report is off reads costs 
   # Test: packages/operator/__tests__/read-costs.test.ts › "readCosts with the report off > asks on request, then serves the same answer from the cache, projected from the day of the request"
   # Test: packages/operator/__tests__/cost-cache.test.ts › "cachedCostExplorerCosts > serves a second read within six hours without a request, with the first request's time"
   # Test: packages/operator/__tests__/cost-cache.test.ts › "cachedCostExplorerCosts > asks again once the entry is six hours old"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. No test runs admin-web and the CLI against one cache file. Both call `readCosts`, whose tests cover the shared cache.
   # Note: The terminal and admin-web on one computer share each answer (CLOUD-RUN-091).
   Given the cloud's cost report is off
@@ -534,7 +534,7 @@ Scenario: [CLOUD-RUN-095] A cloud operator whose cost report is off reads any of
   # Test: packages/operator/__tests__/read-costs.test.ts › "readCosts with the report off > shows a past month without a projection"
   # Test: packages/operator/__tests__/read-costs.test.ts › "readCosts with the report off > answers no data for a month further back than 13 months, without a request"
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost from Cost Explorer > says this month has no cost data yet, and names a past month with none"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: Cost Explorer holds the current month and the 13 months before it, including months before the cloud was deployed. With the report on, CLOUD-RUN-076 holds.
   Given the cloud's cost report is off
   When the cloud operator runs "starkeep cloud cost --month <month>" for a month up to 13 months before this one
@@ -549,7 +549,7 @@ Scenario Outline: [CLOUD-RUN-096] A cloud operator whose AWS account cannot answ
   # Intent: confirmed
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost from Cost Explorer > prints the bootstrap error's message and exits with status 1"
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost from Cost Explorer > prints the not-enabled error's message and exits with status 1"
-  # Result: passing since 2026-12-09 (unit, c4391a71)
+  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: CLOUD-RUN-092 states the same messages in the Costs section.
   Given the cloud's cost report is off
   And <situation>

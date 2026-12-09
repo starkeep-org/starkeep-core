@@ -344,193 +344,193 @@
   "apps/admin-web/__tests__/cost-report-route.test.ts › POST /api/costs/report > refuses either change on a bootstrap that predates the read, with the bootstrap hint": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/cost-report-route.test.ts › POST /api/costs/report > refuses turning the report on in an account that does not allow it, and allows off (CLOUD-SETUP-203)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/cost-report-route.test.ts › POST /api/costs/report > says the code may differ when the cloud's code cannot be read, and still answers the check": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/cost-report-route.test.ts › POST /api/costs/report > says the code may differ when the comparison does not answer within 20 seconds": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/cost-report-route.test.ts › POST /api/costs/report > says whether the update also changes the code the cloud runs (F34, CLOUD-SETUP-210)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > asks before turning the report off, and Turn off runs the install with off (CLOUD-SETUP-204)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > asks before turning the report on, and Turn on runs the install with on (CLOUD-SETUP-202)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > names the bootstrap update on a bootstrap that predates the read, with no dialog": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > says another cloud install is running when the install route refuses the change, and returns the switch (CLOUD-SETUP-209)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > says it could not check the report when the check fails, and returns the switch": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > says the account does not allow the report when the update's creation is refused, and stays off (CLOUD-SETUP-205)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > says the account does not allow the report, returns to off, and opens no dialog (CLOUD-SETUP-203)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/cost-report-switch.test.tsx › the Cost report switch > says the update also deploys this computer's code when that code differs from the cloud's (F34, CLOUD-SETUP-210)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report off > asks on Show costs, and shows the table with As of and the time of the request": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report off > says No cost data yet when Cost Explorer holds nothing this month": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report off > shows Show costs and the AWS console link, no table, and asks nothing on open": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report off > shows a Cost Explorer service under the name the AWS console shows": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report off > shows a cached answer at once on open, with As of, without a request": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report off > tells the bootstrap error in place of a table": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report off > tells the not-enabled error in place of a table": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report on > says the report has not arrived yet": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report on > shows another service under its product code": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs-section.test.tsx › with the cost report on > shows each service from the largest cost down, with the projection and the totals": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs.test.ts › a stack whose cost report is off > answers needs-ask on open, without a Cost Explorer request": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs.test.ts › a stack whose cost report is off > answers no-data when Cost Explorer names no service this month": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs.test.ts › a stack whose cost report is off > answers the bootstrap error kind with its message": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs.test.ts › a stack whose cost report is off > answers the not-enabled error kind with its message": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs.test.ts › a stack whose cost report is off > asks on ask: true, and serves the same answer after a restart within six hours": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs.test.ts › a stack with a delivered report > leaves tax and credits out, which are not what the stack costs to run": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs.test.ts › a stack with a delivered report > reports a service it has no label for rather than dropping it": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs.test.ts › a stack with a delivered report > totals the report by service, under the names the dashboard shows": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/costs.test.ts › a stack with no report yet > answers not-arrived when the prefix is empty": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/custom-domain-route.test.ts › POST /check > accepts a flattened record whose addresses are CloudFront edges": {
@@ -806,31 +806,31 @@
   "apps/admin-web/__tests__/install-stream.test.ts › the cloud-data-server pass > hands the cost report switch's off to the operation (CLOUD-SETUP-202, CLOUD-SETUP-204)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/install-stream.test.ts › the cloud-data-server pass > hands the cost report switch's on to the operation (CLOUD-SETUP-202, CLOUD-SETUP-204)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/install-stream.test.ts › the cloud-data-server pass > refuses a cost report change to off with 409 while another cloud data server update runs, and starts nothing (CLOUD-SETUP-209)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/install-stream.test.ts › the cloud-data-server pass > refuses a cost report change to on with 409 while another cloud data server update runs, and starts nothing (CLOUD-SETUP-209)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/install-stream.test.ts › the cloud-data-server pass > refuses a cost report change when another update starts while the change signs in (CLOUD-SETUP-209)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "apps/admin-web/__tests__/integration/daemon-orphan.test.ts › workspace daemon that replaced itself (stale pid file, successor on the port) > a config-change restart still finds it running": {
@@ -2384,19 +2384,19 @@
   "packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › the cost report switch (STA-148) > declares no report, no billing bucket and no bucket policy when the report is off and no bucket is kept": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › the cost report switch (STA-148) > declares the report, the billing bucket and its policy with today's inputs when the report is on": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › the cost report switch (STA-148) > keeps the billing bucket and its policy, and drops the report, when the report is off and the bucket is kept": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › Route53 mode > makes the custom domain canonical and keeps exporting the cloudfront.net name": {
@@ -2510,37 +2510,37 @@
   "packages/admin-installer/__tests__/cost-report-switch.test.ts › resolveCostReport > drops an empty bucket that a refused report creation left (CLOUD-SETUP-205)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/cost-report-switch.test.ts › resolveCostReport > keeps the report on when the state holds it and the operator asks nothing (CLOUD-SETUP-201)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/cost-report-switch.test.ts › resolveCostReport > starts a new deployment with the report off and no bucket (CLOUD-SETUP-200)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/cost-report-switch.test.ts › resolveCostReport > turns the report off and keeps a bucket that holds report files (CLOUD-SETUP-204)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/cost-report-switch.test.ts › resolveCostReport > turns the report on when the operator asks, whatever the state holds (CLOUD-SETUP-202)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/cost-report-switch.test.ts › the orphan cleaner's billing candidates > leaves the report and the billing bucket alone while the switch is off": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/custom-domain-check.test.ts › checkCustomDomain > reports the best state among certificates that add the wildcard name to a domain from before own addresses (CLOUD-SETUP-178)": {
@@ -3158,31 +3158,31 @@
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and the cost report switch (STA-148) > checks the account before the deploy guard and the build, then installs with the request": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and the cost report switch (STA-148) > ends a refused report creation with the same sentence (CLOUD-SETUP-205)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and the cost report switch (STA-148) > refuses to turn the report on in an account that does not allow it, before anything runs (CLOUD-SETUP-203)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and the cost report switch (STA-148) > runs no check and passes no request when the input names none, so the install keeps the state's switch": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and the cost report switch (STA-148) > turns the report off in an account that does not allow one": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp's deployed record and backward-deploy guard > deploys anyway with allowBackward, says so, and records the new commit": {
@@ -3236,13 +3236,13 @@
   "packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › the uninstall warning (CLOUD-SETUP-065) > leaves the billing bucket out where the account holds none": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › the uninstall warning (CLOUD-SETUP-065) > names the billing bucket where the account holds one": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/orchestrator.test.ts › an app that ships a mobile build > records the commit of the folder the install builds from, and whether it had changes": {
@@ -3752,7 +3752,7 @@
   "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > deletes a billing bucket that turning the report off kept, with its files (CLOUD-SETUP-119)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > deletes every signing SecureString the install writes": {
@@ -3812,7 +3812,7 @@
   "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > skips the cost report without a failure where a control policy denies the report read (CLOUD-SETUP-119)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > strips every authorizer id the install writes into config.json": {
@@ -5384,13 +5384,13 @@
   "packages/cli/__tests__/cloud-run.test.ts › runCloud for a run that must not follow another > refuses a run that admin-web started after the command's own check": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/cli/__tests__/cloud-run.test.ts › runCloud for a run that must not follow another > refuses another terminal's run of the same operation instead of following it": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/cli/__tests__/cloud-run.test.ts › runCloud with the app's lock held elsewhere > follows another terminal's run of the same operation to its end (APP-LIFE-266)": {
@@ -5462,31 +5462,31 @@
   "packages/cli/__tests__/cost-and-doctor.test.ts › cloud cost > says the report has not arrived yet": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/cli/__tests__/cost-and-doctor.test.ts › cloud cost from Cost Explorer > always asks, and shows the table with the projection, the totals and As of": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/cli/__tests__/cost-and-doctor.test.ts › cloud cost from Cost Explorer > prints the bootstrap error's message and exits with status 1": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/cli/__tests__/cost-and-doctor.test.ts › cloud cost from Cost Explorer > prints the not-enabled error's message and exits with status 1": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/cli/__tests__/cost-and-doctor.test.ts › cloud cost from Cost Explorer > says this month has no cost data yet, and names a past month with none": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/cli/__tests__/cost-and-doctor.test.ts › doctor > exits 1 when a check fails, with every check in the --json result": {
@@ -5528,61 +5528,61 @@
   "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > ends with the refusal when the update's report creation fails, and exits 1 (CLOUD-SETUP-205)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > names the bootstrap update on a bootstrap that predates the read, and exits 1": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > refuses to turn the report off while another cloud data server update runs, runs no update and exits 1 (CLOUD-SETUP-209)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > refuses to turn the report on in an account that does not allow it, runs no update and exits 1 (CLOUD-SETUP-203)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > refuses to turn the report on while another cloud data server update runs, runs no update and exits 1 (CLOUD-SETUP-209)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > says it could not check the report when the check fails, runs no update and exits 1 (report off, CLOUD-SETUP-208)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > says it could not check the report when the check fails, runs no update and exits 1 (report on, CLOUD-SETUP-208)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > says whether the report is on and changes nothing (CLOUD-SETUP-201)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > turns the report off with an update that names the request (CLOUD-SETUP-204)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > turns the report on with an update that names the request (CLOUD-SETUP-202)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/cli/__tests__/doctor-cloud.test.ts › the doctor's cloud checks > reads the cloud without a sign-in and without counting as a use of the session (CLI-029)": {
@@ -7148,97 +7148,97 @@
   "packages/operator/__tests__/cost-cache.test.ts › cachedCostExplorerCosts > asks again once the entry is six hours old": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/cost-cache.test.ts › cachedCostExplorerCosts > makes one request for two callers at the same moment": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/cost-cache.test.ts › cachedCostExplorerCosts > serves a second read within six hours without a request, with the first request's time": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/cost-explorer.test.ts › Cost Explorer's errors > asks to open Cost Explorer once when the account has not enabled it": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/cost-explorer.test.ts › Cost Explorer's errors > names the bootstrap update when no identity-based policy allows the read": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/cost-explorer.test.ts › fetchCostExplorerCosts > answers null for a month 14 months back without a request": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/cost-explorer.test.ts › fetchCostExplorerCosts > answers the month 13 months back": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/cost-explorer.test.ts › fetchCostExplorerCosts > asks for the month's unblended cost by service, without tax, credits, refunds and fees": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/costs.test.ts › labelServiceCosts > labels Cost Explorer's names for Lambda, S3 and Aurora DSQL, and keeps every other name": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/costs.test.ts › labelServiceCosts > leaves out another service whose cost rounds to $0.00": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/costs.test.ts › labelServiceCosts > lists Lambda, S3 and Aurora DSQL at $0.00 when they cost nothing": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/costs.test.ts › projectFullMonth > scales each cost from the days elapsed to the whole month": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/costs.test.ts › the cost report's rows > leaves out tax, credits, refunds, reserved-instance and Savings Plan recurring fees": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/costs.test.ts › the cost report's rows > shows another service under its product code": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/costs.test.ts › the cost report's rows > shows the report's AmazonAuroraDSQL as Aurora DSQL": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/costs.test.ts › the cost report's rows > shows the report's AuroraDSQL as Aurora DSQL": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/deployment-state.test.ts › comparePlatform > is ahead when the cloud runs a branch's commits, and diverged when both sides moved": {
@@ -7280,31 +7280,31 @@
   "packages/operator/__tests__/read-costs.test.ts › readCosts with the report off > answers no data for a month further back than 13 months, without a request": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/read-costs.test.ts › readCosts with the report off > asks on request, then serves the same answer from the cache, projected from the day of the request": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/read-costs.test.ts › readCosts with the report off > shows a past month without a projection": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/read-costs.test.ts › readCosts with the report on > reads the report, with the projection, and never asks Cost Explorer": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/operator/__tests__/read-costs.test.ts › readCosts with the report on > says the report has not arrived when none covers the month": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c4391a71",
+    "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
   "packages/protocol-primitives/__tests__/availability.test.ts › availability defaults > treats only instant as readable now": {
