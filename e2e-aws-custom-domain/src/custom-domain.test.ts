@@ -16,7 +16,6 @@
  * resources; the preconditions and postconditions below are two of them.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { get as httpsGet } from "node:https";
@@ -26,15 +25,18 @@ import { fileURLToPath } from "node:url";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import {
   CliFailure,
+  CliTimeout,
   REGION,
   STACK_PREFIX,
   TEARDOWN,
+  TEARDOWN_HOOK_TIMEOUT_MS,
   chromium,
   cloudAppTokens,
   ensureBootstrapStack,
   probeApp,
   readConfig,
   runInstallCli,
+  runCliProcess,
   runPaths,
   runTeardownScript,
   signInTestAdmin,
@@ -93,6 +95,8 @@ const FOREIGN_ADDRESS = "192.0.2.1";
  * validation and a CloudFront change outlast the journey's limits.
  */
 const CLI_LIMIT = { timeoutMs: 50 * 60_000 };
+/** A `starkeep cloud domain` status read or refusal deploys nothing. */
+const STARKEEP_CLI_LIMIT_MS = 10 * 60_000;
 
 /** The operator's own deployments, which the run must leave exactly as it found them. */
 function liveConfigs(): Array<{ path: string; config: Config }> {
@@ -181,7 +185,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
  * stay out: every command here runs in the admin lane. No command here runs
  * an install, which would take the stack's ephemeral flag away.
  */
-function runStarkeep(
+async function runStarkeep(
   dataDir: string,
   args: string[],
 ): Promise<{ code: number; output: string; result: Record<string, any> | null }> {
@@ -189,25 +193,32 @@ function runStarkeep(
     Object.entries(process.env).filter(([k]) => !k.startsWith("AWS_")),
   ) as NodeJS.ProcessEnv;
   console.log(`\n[custom-domain] starkeep ${args.join(" ")}`);
-  return new Promise((done, fail) => {
-    const chunks: Buffer[] = [];
-    const child = spawn(process.execPath, [join(REPO_ROOT, "scripts", "starkeep.mjs"), ...args], {
-      cwd: REPO_ROOT,
-      stdio: ["ignore", "pipe", "pipe"],
-      env: { ...env, STARKEEP_DIR: dataDir },
-    });
-    child.stdout.on("data", (c: Buffer) => chunks.push(c));
-    child.stderr.on("data", (c: Buffer) => chunks.push(c));
-    child.on("error", fail);
-    child.on("close", (code) => {
-      const output = Buffer.concat(chunks).toString("utf-8");
-      const last = output
-        .split("\n")
-        .filter((l) => l.startsWith('{"type":"result"'))
-        .at(-1);
-      done({ code: code ?? 1, output, result: last ? JSON.parse(last) : null });
-    });
-  });
+  let code: number;
+  let output: string;
+  try {
+    output = await runCliProcess(
+      process.execPath,
+      [join(REPO_ROOT, "scripts", "starkeep.mjs"), ...args],
+      {
+        label: `starkeep ${args.join(" ")}`,
+        timeoutMs: STARKEEP_CLI_LIMIT_MS,
+        cwd: REPO_ROOT,
+        env: { ...env, STARKEEP_DIR: dataDir },
+        echo: false,
+      },
+    );
+    code = 0;
+  } catch (err) {
+    // A refusal is an answer the steps assert on; a call past its limit is not.
+    if (!(err instanceof CliFailure) || err instanceof CliTimeout) throw err;
+    code = err.exitCode ?? 1;
+    output = err.output;
+  }
+  const last = output
+    .split("\n")
+    .filter((l) => l.startsWith('{"type":"result"'))
+    .at(-1);
+  return { code, output, result: last ? JSON.parse(last) : null };
 }
 
 /** Good answers in a row before an address move counts as reaching the edge. */
@@ -1196,12 +1207,12 @@ const EDGE_STEADY = 10;
         await runTeardownScript(
           TEARDOWN === "all" ? "teardown-bootstrap.sh" : "teardown-cloud-data-server.sh",
           paths,
-          CLI_LIMIT,
         );
         await expectGone(FIRST);
         await expectGone(SECOND);
       },
-      90 * 60_000,
+      // The install's limit, then the teardown's, with the teardown hook's headroom.
+      CLI_LIMIT.timeoutMs + TEARDOWN_HOOK_TIMEOUT_MS,
     );
   },
 );

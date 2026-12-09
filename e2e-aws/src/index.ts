@@ -36,8 +36,10 @@ export {
   runInstallCli,
   runTeardownScript,
   stopLiveCliProcesses,
+  TEARDOWN_HOOK_TIMEOUT_MS,
   signInAdmin,
 } from "./installers.js";
+export { runCliProcess, type CliProcessOptions } from "./cli-process.js";
 /**
  * The steps every cloud run starts with, for a suite that runs apart from the
  * journey against the same kept-up stack: bring the bootstrap stack up to date,
