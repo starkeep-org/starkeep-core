@@ -43,6 +43,18 @@ describe("fake aws state changes", () => {
     expect(account.buckets).toEqual([]);
   });
 
+  it("passes a change its data, so the change can use values only the test knows", () => {
+    const account = accountWith(2);
+    account.changes![0].data = { gone: "b", added: ["c", "d"] };
+    account.changes![0].apply = (a, d: { gone: string; added: string[] }) => {
+      a.buckets = [...a.buckets.filter((b) => b !== d.gone), ...d.added];
+    };
+    const { status, output, account: after } = sandbox.run("three-reads.sh", [], account);
+    expect(status, output).toBe(0);
+    expect(output.trim().split("\n")).toEqual(["found", "found", "missing"]);
+    expect(after.buckets).toEqual(["c", "d"]);
+  });
+
   it("fails the call that a throwing change follows", () => {
     sandbox.stub(
       "one-read.sh",
