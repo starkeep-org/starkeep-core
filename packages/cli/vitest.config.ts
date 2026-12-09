@@ -7,11 +7,13 @@ import { unitProject } from "../../vitest.shared.js";
  */
 export default defineConfig({
   test: {
-    setupFiles: ["./__tests__/setup.ts"],
     testTimeout: 120_000,
     hookTimeout: 180_000,
     projects: [
+      // Each project names the setup file, because a root-level one would run
+      // before the shared unit setup.
       unitProject({
+        setupFiles: ["./__tests__/setup.ts"],
         include: ["__tests__/**/*.test.ts"],
         exclude: [...configDefaults.exclude, "__tests__/integration/**"],
       }),
@@ -19,6 +21,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "integration",
+          setupFiles: ["./__tests__/setup.ts"],
           include: ["__tests__/integration/**/*.test.ts"],
           globalSetup: ["./__tests__/integration/global-setup.ts"],
         },
