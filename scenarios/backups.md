@@ -268,11 +268,13 @@ A restore always creates a new database. The cloud keeps running on its own data
 Scenario: [BACKUP-017] A cloud operator restores a backup into a new database and reads its rows, while the cloud keeps running
   # Intent: confirmed
   # Result: no test yet
+  # Note: No automated test. On 2026-12-09 the shipper followed `docs/restoring-a-backup.md` with the CLI on sktest, restored an on-demand backup into a new cluster, read its rows and deleted it (`~/projects/starkeep/coord/evidence-ship-309/restore-run.log`); the run corrected the document's metadata, role and delete steps.
   Given the cloud operator holds the AWS account's credentials
   And a member deleted records that a backup from yesterday holds
   When the cloud operator follows the restore steps that "starkeep cloud backup list" names, for yesterday's backup
   Then the cloud operator finds a new database that holds the deleted records as they were at the backup
   And the cloud keeps serving members from its own database, with no change
+  And the cloud operator deletes the new database with the document's last step
 ```
 
 ```gherkin
