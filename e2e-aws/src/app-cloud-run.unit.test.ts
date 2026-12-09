@@ -263,6 +263,56 @@ describe("the app cloud run's hold on the prefix", () => {
     expect(aws.ensureBootstrapStack).not.toHaveBeenCalled();
   });
 
+  it("a refused prepare leaves the run file of the suite that holds the prefix", async () => {
+    // A second suite in the same folder, while the first suite runs.
+    const first = startHolder();
+    const out = passedRunFile({ holderPid: first });
+    const before = readFileSync(out, "utf-8");
+    holdFor(first);
+
+    await expect(
+      prepareAppCloudRun({ appDir, out, signedInControl: "Sign out", holderPid: process.ppid }),
+    ).rejects.toThrow(/Another run holds this prefix's run state/);
+    expect(readFileSync(out, "utf-8")).toBe(before);
+  });
+
+  it("a refused prepare creates no folder for its run file", async () => {
+    holdByAnotherRun();
+
+    await expect(
+      prepareAppCloudRun({
+        appDir,
+        out: join(dir, "suite", "run.json"),
+        signedInControl: "Sign out",
+      }),
+    ).rejects.toThrow(/Another run holds this prefix's run state/);
+    expect(existsSync(join(dir, "suite"))).toBe(false);
+  });
+
+  it("a prepare that fails once it holds the prefix leaves no earlier run's file", async () => {
+    // An earlier suite's run file, which its finish never removed.
+    const out = passedRunFile({ holderPid: deadPid() });
+
+    await expect(
+      prepareAppCloudRun({ appDir, out, signedInControl: "Sign out", holderPid: startHolder() }),
+    ).rejects.toThrow("the unit test reached ensureBootstrapStack");
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it("a refused suite's finish says the run file it read is another run's", async () => {
+    const first = startHolder();
+    const out = passedRunFile({ holderPid: first });
+    holdFor(first);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    await finishAppCloudRun({ out, passed: false, holderPid: process.ppid });
+
+    const said = log.mock.calls.map((call) => String(call[0])).join("\n");
+    log.mockRestore();
+    expect(said).toContain(`${out} is another run's (holder pid ${first})`);
+    expect(said).not.toContain("up for debugging");
+  });
+
   it("prepare gives the prefix back when its work fails", async () => {
     await expect(
       prepareAppCloudRun({ appDir, out: join(dir, "run.json"), signedInControl: "Sign out" }),

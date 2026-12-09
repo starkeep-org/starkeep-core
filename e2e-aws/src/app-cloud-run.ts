@@ -38,7 +38,9 @@
  * redeploys or tears down the stack under the browser suite. The lock names
  * the suite's own process, which `prepare --holder-pid` gives, because each
  * command runs in a short-lived child. `prepare` keeps the lock for that
- * process when it succeeds and gives it back when it fails. `finish` works
+ * process when it succeeds and gives it back when it fails. Only a `prepare`
+ * that holds the lock replaces the run file, so a refused `prepare` leaves
+ * another suite's run file as it found it. `finish` works
  * under that lock, and gives it back, only when its own `--holder-pid` names
  * the holder the run file records; any other finish, such as one by hand,
  * holds the lock under its own process while it works. A suite that crashes
@@ -157,10 +159,9 @@ export interface PrepareAppCloudRunOptions {
 /** Bring up the stack, install the app, and sign a fresh user in to it. */
 export async function prepareAppCloudRun(options: PrepareAppCloudRunOptions): Promise<AppCloudRun> {
   const out = resolve(options.out);
-  mkdirSync(dirname(out), { recursive: true });
-  rmSync(out, { force: true });
   if (!AWS_TESTS_ENABLED) {
     const off: AppCloudRun = { enabled: false };
+    mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, JSON.stringify(off));
     console.log("[app-cloud-run] STARKEEP_AWS_TESTS is not 1; the cloud run is skipped.");
     return off;
@@ -193,6 +194,10 @@ async function prepareHoldingPrefix(
   },
 ): Promise<AppCloudRun> {
   const { out, appDir, appId, runStateDir, paths } = run;
+  // The run file sits at a fixed path, so another suite's run may own it.
+  // Only a prepare that holds the prefix replaces it; a refused one leaves it.
+  mkdirSync(dirname(out), { recursive: true });
+  rmSync(out, { force: true });
   const { outputs, created } = await ensureBootstrapStack({
     stackPrefix: STACK_PREFIX,
     region: REGION,
@@ -297,6 +302,18 @@ export async function finishAppCloudRun(options: {
   if (!options.passed) {
     // The suite ends here, so its hold on the prefix ends too.
     if (holder !== undefined) releaseRunLock(paths, { pid: holder });
+    if (
+      options.holderPid !== undefined &&
+      run.holderPid !== undefined &&
+      run.holderPid !== options.holderPid
+    ) {
+      // This suite's prepare was refused or wrote nothing, and the file is another run's.
+      console.log(
+        `[app-cloud-run] the suite failed; ${out} is another run's (holder pid ${run.holderPid}), ` +
+          "so this suite's prepare wrote none. Leaving that run's file, user and stack as they are.",
+      );
+      return;
+    }
     console.log(
       `[app-cloud-run] the suite failed; leaving the stack and ${run.user.email} up for debugging ` +
         `(password in ${out}). To tear down by hand, preview the teardown, then run it without --dry-run: ` +
