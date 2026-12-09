@@ -1494,3 +1494,93 @@ describe("scenario-marks merge driver", () => {
     spawnSync("git", ["rebase", "--abort"], { cwd: root });
   });
 });
+
+describe("scenario-marks after a rebase", () => {
+  /** Run git in the test's root, as a fixed author, and return its trimmed output. */
+  function git(...args: string[]): string {
+    const result = spawnSync("git", args, {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "t",
+        GIT_AUTHOR_EMAIL: "t@example.com",
+        GIT_COMMITTER_NAME: "t",
+        GIT_COMMITTER_EMAIL: "t@example.com",
+      },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    return result.stdout.trim();
+  }
+
+  /** A branch with commits `base` and `head`, and a commit `dropped` that only an old branch holds. */
+  function history() {
+    git("init", "-q", "-b", "main");
+    git("commit", "-q", "--allow-empty", "-m", "base");
+    const base = git("rev-parse", "--short", "HEAD");
+    git("checkout", "-q", "-b", "old");
+    git("commit", "-q", "--allow-empty", "-m", "before the rebase");
+    const dropped = git("rev-parse", "--short", "HEAD");
+    git("checkout", "-q", "main");
+    git("commit", "-q", "--allow-empty", "-m", "after the rebase");
+    const head = git("rev-parse", "--short", "HEAD");
+    return { base, dropped, head };
+  }
+
+  const passed = () =>
+    vitestReport("unit", [{ file: "pkg/a.test.ts", titles: ["works"], status: "passed" }]);
+
+  it("rewrites a mark whose commit the branch no longer holds to the run that shows the state", () => {
+    const { dropped, head } = history();
+    writeScenarios(
+      scenario("001", ['pkg/a.test.ts › "works"'], `passing since 2026-01-02 (unit, ${dropped})`),
+    );
+    marks("unit", [passed()], head);
+    expect(area()).toContain(`# Result: passing since ${today()} (unit, ${head})`);
+    const states = JSON.parse(
+      readFileSync(join(root, "scenarios", "test-states.json"), "utf8"),
+    ) as Record<string, { commit: string }>;
+    expect(states["pkg/a.test.ts › works"]?.commit).toBe(head);
+  });
+
+  it("rewrites a stored test state whose commit the branch no longer holds", () => {
+    const { dropped, head } = history();
+    writeScenarios(
+      scenario("001", ['pkg/a.test.ts › "works"'], `passing since 2026-01-02 (unit, ${dropped})`),
+    );
+    writeFileSync(
+      join(root, "scenarios", "test-states.json"),
+      JSON.stringify({
+        "pkg/a.test.ts › works": {
+          status: "passing",
+          tier: "unit",
+          commit: dropped,
+          date: "2026-01-02",
+        },
+      }),
+    );
+    marks("unit", [passed()], head);
+    const states = JSON.parse(
+      readFileSync(join(root, "scenarios", "test-states.json"), "utf8"),
+    ) as Record<string, { commit: string; date: string }>;
+    expect(states["pkg/a.test.ts › works"]).toMatchObject({ commit: head, date: today() });
+  });
+
+  it("keeps a mark whose commit is an ancestor of the run's commit", () => {
+    const { base, head } = history();
+    writeScenarios(
+      scenario("001", ['pkg/a.test.ts › "works"'], `passing since 2026-01-02 (unit, ${base})`),
+    );
+    marks("unit", [passed()], head);
+    expect(area()).toContain(`# Result: passing since 2026-01-02 (unit, ${base})`);
+  });
+
+  it("keeps a mark that this run does not cover, whatever its commit", () => {
+    const { dropped, head } = history();
+    writeScenarios(
+      scenario("001", ['pkg/b.test.ts › "other"'], `passing since 2026-01-02 (unit, ${dropped})`),
+    );
+    marks("unit", [passed()], head);
+    expect(area()).toContain(`# Result: passing since 2026-01-02 (unit, ${dropped})`);
+  });
+});
