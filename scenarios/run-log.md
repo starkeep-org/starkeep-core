@@ -76,3 +76,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-09 | 788a70f2 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/e2e-aws -- --maxWorkers=2` | yes | 76/0/0 |
 | 2026-12-09 | af860946 | example-app-e2e-cloud | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=none pnpm --dir example-app run test:e2e:cloud --workers=2` | yes | 35/0/6 |
 | 2026-12-09 | 9729cba3 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/e2e-aws -- --maxWorkers=2` | yes | 76/0/0 |
+| 2026-12-09 | d2426274 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/e2e-aws --filter=@starkeep/cli -- --maxWorkers=2` | yes | 404/0/0 |
