@@ -233,10 +233,11 @@ function browserPlan(args, reportDir) {
           : ["--reporter=list,json"];
       steps.push({
         argv: [...base, ...reporter, ...extra],
+        logged: shellJoin([...base, ...extra]),
         env: runner === "playwright" ? { PLAYWRIGHT_JSON_OUTPUT_FILE: report } : {},
         report,
       });
-      logged.push(shellJoin([...base, ...extra]));
+      logged.push(steps[steps.length - 1].logged);
     }
   }
   return {
@@ -254,6 +255,7 @@ function browserPlan(args, reportDir) {
 function runPlan(p) {
   p.clear();
   let status = 0;
+  const silent = [];
   for (const step of p.steps) {
     console.log(`$ ${shellJoin(step.argv)}`);
     const run = spawnSync(step.argv[0], step.argv.slice(1), {
@@ -265,8 +267,10 @@ function runPlan(p) {
     if (step.build && code !== 0) throw new Error(`The build exited ${code}.`);
     // Exit 1 means failing tests; anything higher means the run itself broke.
     status = Math.max(status, code);
+    // A part that wrote no report ran no test the tool can count.
+    if (step.report && !existsSync(step.report)) silent.push(step.logged);
   }
-  return { reports: p.findReports(), status };
+  return { reports: p.findReports(), status, silent };
 }
 
 // ---------- run records ----------
@@ -663,6 +667,7 @@ function main() {
   let command = args.command;
   let reports = args.reports;
   let runStatus = 0;
+  let silent = [];
   let consumeRecord = false;
 
   if (running) {
@@ -681,6 +686,7 @@ function main() {
     const run = runPlan(p);
     reports = run.reports;
     runStatus = run.status;
+    silent = run.silent;
     if (!args.dryRun)
       writeRecord(args.tier, { ...record, finishedAt: new Date().toISOString(), reports });
     if (reports.length === 0) throw new Error("The run wrote no report.");
@@ -827,7 +833,13 @@ function main() {
     for (const [file, lines] of touched) writeFileSync(file, lines.join("\n"));
     writeFileSync(STATES, sortedJson(states));
   }
-  log(runStatus === 0 || runStatus === 1 ? "yes" : `no: the command exited ${runStatus}`);
+  log(
+    silent.length
+      ? `no: ${silent.join(", ")} wrote no report`
+      : runStatus === 0 || runStatus === 1
+        ? "yes"
+        : `no: the command exited ${runStatus}`,
+  );
   return 0;
 }
 
