@@ -436,28 +436,30 @@ function scenarioFiles() {
 
 // Yields { file, lines, id, tests: [{ ref, line }], result: { value, line } | null } per scenario.
 function* scenarios() {
-  for (const file of scenarioFiles()) {
-    const lines = readFileSync(file, "utf8").split("\n");
-    let current = null;
-    for (let i = 0; i < lines.length; i++) {
-      const s = lines[i].match(SCENARIO);
-      if (s) {
-        if (current) yield current;
-        current = { file, lines, id: s[2], tests: [], result: null };
-        continue;
-      }
-      if (!current) continue;
-      const m = lines[i].match(META);
-      if (m && m[2] === "Test")
-        current.tests.push({ ref: m[3].replace(/^(\S+) › "(.*)"$/, "$1 › $2"), line: i });
-      else if (m && m[2] === "Result") current.result = { value: m[3], line: i, indent: m[1] };
-      else if (/^\s*```/.test(lines[i]) || (lines[i].trim() && !/^\s*#/.test(lines[i]))) {
-        yield current;
-        current = null;
-      }
+  for (const file of scenarioFiles())
+    yield* scenariosIn(file, readFileSync(file, "utf8").split("\n"));
+}
+
+function* scenariosIn(file, lines) {
+  let current = null;
+  for (let i = 0; i < lines.length; i++) {
+    const s = lines[i].match(SCENARIO);
+    if (s) {
+      if (current) yield current;
+      current = { file, lines, id: s[2], tests: [], result: null };
+      continue;
     }
-    if (current) yield current;
+    if (!current) continue;
+    const m = lines[i].match(META);
+    if (m && m[2] === "Test")
+      current.tests.push({ ref: m[3].replace(/^(\S+) › "(.*)"$/, "$1 › $2"), line: i });
+    else if (m && m[2] === "Result") current.result = { value: m[3], line: i, indent: m[1] };
+    else if (/^\s*```/.test(lines[i]) || (lines[i].trim() && !/^\s*#/.test(lines[i]))) {
+      yield current;
+      current = null;
+    }
   }
+  if (current) yield current;
 }
 
 function stateOfMark(value) {
@@ -654,19 +656,52 @@ function warnIfDriverMissing() {
 
 // ---------- rebases ----------
 
-// Answers whether a mark's or a state's commit is on the branch the run's commit belongs
-// to. A rebase replaces the branch's commits, so a mark can name a commit the branch no
-// longer holds. When git cannot resolve the run's commit, as outside a repository, the
-// tool cannot tell and counts every commit as on the branch.
-function branchCheck(head) {
-  const git = (...a) => spawnSync("git", a, { cwd: ROOT, stdio: "ignore" }).status;
-  if (git("rev-parse", "--verify", "--quiet", `${head}^{commit}`) !== 0) return () => true;
+// The main branch, from `<main branch>` in skill-profiles/development-process.md. The
+// remote's copy wins over a local branch, which a worktree may leave stale.
+const MAIN_REFS = ["origin/main", "main"];
+
+// Finds the branch's own marks and states, and whether their commits are still on the
+// branch. A rebase gives the branch's commits new IDs, so a mark the branch wrote before
+// its rebase names a commit the branch no longer holds. A mark the branch inherited from
+// main may name a commit that a rebase merge copied, so only marks and states that differ
+// from the branch's merge base with main count as the branch's own. When git cannot
+// resolve the run's commit or the merge base, as outside a repository, nothing counts as
+// the branch's own.
+function rebaseCheck(head) {
+  const git = (...a) => spawnSync("git", a, { cwd: ROOT, encoding: "utf8" });
+  const none = { onBranch: () => true, ownMark: () => false, ownState: () => false };
+  if (git("rev-parse", "--verify", "--quiet", `${head}^{commit}`).status !== 0) return none;
+  const base = MAIN_REFS.map((ref) => git("merge-base", head, ref))
+    .find((r) => r.status === 0)
+    ?.stdout.trim();
+  if (!base) return none;
+  const atBase = (file) => {
+    const r = git("show", `${base}:${relative(ROOT, file).split("\\").join("/")}`);
+    return r.status === 0 ? r.stdout : null;
+  };
+  const baseMarks = new Map();
+  const baseStates = JSON.parse(atBase(STATES) ?? "{}");
   const known = new Map();
-  return (commit) => {
-    if (!commit) return true;
-    if (!known.has(commit))
-      known.set(commit, git("merge-base", "--is-ancestor", commit, head) === 0);
-    return known.get(commit);
+  return {
+    onBranch(commit) {
+      if (!commit) return true;
+      if (!known.has(commit))
+        known.set(commit, git("merge-base", "--is-ancestor", commit, head).status === 0);
+      return known.get(commit);
+    },
+    ownMark(s) {
+      if (!baseMarks.has(s.file)) {
+        const marks = new Map();
+        const text = atBase(s.file);
+        if (text !== null)
+          for (const b of scenariosIn(s.file, text.split("\n"))) marks.set(b.id, b.result?.value);
+        baseMarks.set(s.file, marks);
+      }
+      return baseMarks.get(s.file).get(s.id) !== s.result?.value;
+    },
+    ownState(key, value) {
+      return stable(baseStates[key]) !== stable(value);
+    },
   };
 }
 
@@ -839,9 +874,10 @@ function main() {
 
   // Keep a state for each cited test, and change it only when the test's state changes, so
   // the date, tier and commit name the run that first showed the state. A state or a mark
-  // whose commit the branch no longer holds, as after a rebase, names a run of code the
-  // branch does not have, so this run's result replaces it.
-  const onBranch = branchCheck(commit);
+  // that the branch wrote itself and whose commit its rebase dropped names a run of code the
+  // branch no longer has, so this run's result replaces it (scenarios/README.md, "Tooling").
+  const rebase = rebaseCheck(commit);
+  const stale = (commitOf) => !rebase.onBranch(commitOf);
   const all = [...scenarios()];
   const cited = new Set(all.flatMap((s) => s.tests.map((t) => t.ref)));
   const states = existsSync(STATES) ? JSON.parse(readFileSync(STATES, "utf8")) : {};
@@ -849,7 +885,8 @@ function main() {
   for (const [key, r] of results) {
     if (r.status === "skip" || !cited.has(key)) continue;
     const status = r.status === "pass" ? "passing" : "failing";
-    if (states[key]?.status === status && onBranch(states[key].commit)) continue;
+    const old = states[key];
+    if (old?.status === status && !(stale(old.commit) && rebase.ownState(key, old))) continue;
     states[key] = {
       status,
       tier: args.tier,
@@ -881,7 +918,12 @@ function main() {
         ? "passing"
         : "not run yet";
     const current = s.result?.value ?? null;
-    if (stateOfMark(current) === state && onBranch(commitOfMark(current))) continue;
+    // Only a run that reported every cited test may replace a mark that holds its state.
+    const reportedAll = s.tests.every(
+      (t) => results.has(t.ref) && results.get(t.ref).status !== "skip",
+    );
+    const replace = reportedAll && stale(commitOfMark(current)) && rebase.ownMark(s);
+    if (stateOfMark(current) === state && !replace) continue;
     // A test that has not run leaves a passing mark alone, but clears a failure that no
     // cited test shows any more.
     if (state === "not run yet" && stateOfMark(current) !== "failing") continue;
