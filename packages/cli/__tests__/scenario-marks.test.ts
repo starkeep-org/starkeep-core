@@ -1655,6 +1655,22 @@ describe("scenario-marks after a rebase", () => {
     expect(out).toContain("0 marks changed");
   });
 
+  it("rewrites the branch's own mark when a main ref names no commit", () => {
+    // A remote's main that points at a tree, as a hand-made or damaged ref might.
+    const repo = history();
+    const head = repo.branch({ body: scenario("001", ['pkg/a.test.ts › "works"']) });
+    git("update-ref", "refs/remotes/odd/main", git("rev-parse", `${head}^{tree}`));
+    writeScenarios(
+      scenario(
+        "001",
+        ['pkg/a.test.ts › "works"'],
+        `passing since 2026-01-02 (unit, ${repo.dropped})`,
+      ),
+    );
+    marks("unit", [passed("works")], head);
+    expect(area()).toContain(`# Result: passing since ${today()} (unit, ${head})`);
+  });
+
   it("rewrites no mark when a main ref has two merge bases with the branch", () => {
     // A criss-cross: main and the branch each merged the same two lines, in opposite order.
     const repo = history();
