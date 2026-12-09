@@ -2037,7 +2037,7 @@ Scenario: [ACCESS-258] An app developer whose installed app does not ask for an 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "registering a browser key > refuses a key for an app whose installed manifest asks for no offline copy (ACCESS-258)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "registering a browser key > reads the flag from the registry at each registration (ACCESS-258)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "registering a browser key > refuses a key for an app the registry does not list (ACCESS-258)"
-  # Result: passing since 2026-12-07 (unit, be375e20)
+  # Result: passing since 2026-12-09 (unit, 3a919e44)
   # Coverage: partial. No test runs the refusal against a deployed cloud; the tier-3 journey registers a key for Probe, which asks for an offline copy.
   # Note: The cloud reads the manifest that the cloud operator approved at install, not the one the app's page bundles.
   Given an app developer's installed manifest does not ask for an offline copy

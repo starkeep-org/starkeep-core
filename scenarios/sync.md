@@ -352,7 +352,7 @@ Scenario: [SYNC-066] A member's offline edits survive closing the browser before
 Scenario: [SYNC-067] A member's row changed offline in a browser and on a computer settles on the later change everywhere
   # Intent: confirmed
   # Test: packages/app-client/__tests__/integration/browser-node-sync.test.ts › "two browser nodes of one member > write offline, sync, and converge on one merged result"
-  # Result: passing since 2026-12-04 (unit, 24db525c)
+  # Result: passing since 2026-12-09 (unit, 3a919e44)
   # Coverage: partial. No test runs a computer beside the browser; the integration test runs two browser nodes in Node against the testkit's fake cloud.
   # Note: A browser's change carries the time the member made it, not the time it reached the cloud. SYNC-015 states the same rule between two computers.
   Given a member uses an offline-ready app in a browser and on a computer, whose clocks agree
