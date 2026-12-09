@@ -39,3 +39,27 @@
 - Choice: (a), because no test wants an unapplied change, and a check that runs by default cannot be forgotten. The first reviewer decided.
 - Cost to reverse: low, two loops in `createSandbox().run()` in `packages/admin-installer/__tests__/helpers/fake-aws.ts`.
 - Tags: tests, fake-aws
+
+### STA-325 · step 6 · 2026-12-08
+
+- Question: How does a fake-account state change use a value that only the test knows, such as `REGION` or `ACCOUNT_ID`?
+- Alternatives: (a) an optional `data` field, a plain JSON value that `apply` receives as its second argument; (b) no change, and each test inlines the values into the function's source as literals.
+- Choice: (a), because a literal copied into the source drifts from the test's constants without a failure, and #273's rebase needs both values. The coordinator decided, on item 2 of section "For the user" in ~/projects/starkeep/2026-12-08-sta-325-review-1.md.
+- Cost to reverse: low, one field, one argument in `packages/admin-installer/__tests__/helpers/fake-aws.ts` and one test.
+- Tags: tests, fake-aws
+
+### STA-325 · step 6 · 2026-12-08
+
+- Question: Does the run-log row for 4efd62c9, which names the full unit tier's command for a run of the admin-installer suite alone, stay?
+- Alternatives: (a) keep the row as the tool wrote it; (b) delete or correct the row by hand.
+- Choice: (a), because the marks tool wrote the row, the 71572b44 row records a real full-tier run, and open PR #276 (STA-323) fixes the tool's logging going forward. The coordinator decided, on item 1 of section "For the user" in the first review.
+- Cost to reverse: low, one line in `scenarios/run-log.md`.
+- Tags: scenarios, process
+
+### STA-325 · step 6 · 2026-12-08
+
+- Question: The stale branch `origin/feat/sta-95-own-distributions` (no PR, last commit 2026-12-03) also uses CLOUD-SETUP-190. Which branch renumbers?
+- Alternatives: (a) this PR keeps CLOUD-SETUP-190 and 191, and the stale branch renumbers if it is ever revived; (b) this PR renumbers to IDs above the stale branch's.
+- Choice: (a), because the stale branch has no PR and may never merge, and the `write-scenarios` skill makes the branch that merges second renumber. The PR's section "Risk Areas" notes the collision in one sentence. The coordinator decided, on item 3 of section "For the user" in the first review.
+- Cost to reverse: low, two scenario IDs and their marks.
+- Tags: scenarios
