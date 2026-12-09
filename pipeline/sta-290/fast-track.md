@@ -42,7 +42,7 @@ Out of scope: the worker limit, the package filter and the run log of `scenario-
 ## State
 
 - Branch `fix/sta-290-test-commands`, draft PR #280, rebased on nothing yet: core #276, #277 and #278 were still open at the last check.
-- Unit tier: `VITEST_MAX_WORKERS=2 pnpm scenario-marks unit` on `aba46f2a`: 5582/0/0, all 35 turbo tasks green; 93 marks rewritten by the new rebase rule.
-- Review 1 (~/projects/starkeep/2026-12-08-sta-290-review-1.md) fixed the guard's gaps, hid the `~/.aws` profiles, and moved three packages' setup files into their projects. Unit tier on `5a5dd623`: 5587/0/0, all 35 turbo tasks green. Its question Q1 on the marks rewrite rule is open; the 93 rewritten marks wait on the answer.
+- Unit tier: `VITEST_MAX_WORKERS=2 pnpm scenario-marks unit` on `aba46f2a`: 5582/0/0, all 35 turbo tasks green; 93 marks rewritten by decision 1, reverted in `1d93e333`.
+- Review 1 (~/projects/starkeep/2026-12-08-sta-290-review-1.md) fixed the guard's gaps, hid the `~/.aws` profiles, and moved three packages' setup files into their projects. Unit tier on `5a5dd623`: 5587/0/0, all 35 turbo tasks green. The coordinator answered its question Q1 with option B (step-5 decision in `decisions.md`), implemented in `8123ef8e`. Unit tier on `8123ef8e`: 5588/0/0, 0 marks changed, and no scenario file or test state differs from `main`.
 - Browser tier: `STARKEEP_BROWSERS=chromium,firefox pnpm test:browser` on `431ebaa8`: 578 passed, 2 skipped.
-- Next: on each rebase, take #276's marks tool and fold the rebase rule into its state loop; take #277's `e2e-aws/vitest.unit.config.ts` and add `unitProject()`; merge the profile bullets so each command appears once (the browser command becomes `pnpm test:browser`, and #277's tier-3 build rule merges with the build rule here).
+- Next: on each rebase, take #276's marks tool and fold the rebase rule (`rebaseCheck`, the own-mark and coverage conditions) into its state loop; take #277's `e2e-aws/vitest.unit.config.ts` and add `unitProject()`; merge the profile bullets so each command appears once (the browser command becomes `pnpm test:browser`, and #277's tier-3 build rule merges with the build rule here).
