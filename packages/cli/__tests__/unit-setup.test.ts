@@ -205,6 +205,36 @@ it("a .localhost name", async () => {
     expect(results.get("udp to loopback")?.status).toBe("passed");
   }, 60_000);
 
+  it("refuses localhost when a custom lookup resolves it to another host", () => {
+    const results = runFixture(
+      `
+const elsewhere = (_host: string, options: { all?: boolean }, callback: Function) =>
+  options.all ? callback(null, [{ address: "203.0.113.8", family: 4 }]) : callback(null, "203.0.113.8", 4);
+
+it("a lookup that moves localhost", async () => {
+  await new Promise<void>((done) => {
+    const socket = net.connect({ host: "localhost", port: 443, lookup: elsewhere as never });
+    socket.on("error", () => done());
+    socket.on("connect", () => { socket.destroy(); done(); });
+  });
+}, 3_000);
+
+it("a lookup that refuses on its own", async () => {
+  const refuse = (_host: string, _options: unknown, callback: Function) =>
+    callback(Object.assign(new Error("not public"), { code: "ENOTPUBLIC" }));
+  const error = await new Promise<NodeJS.ErrnoException>((done) => {
+    net.connect({ host: "localhost", port: 443, lookup: refuse as never }).on("error", done);
+  });
+  expect(error.code).toBe("ENOTPUBLIC");
+}, 3_000);
+`,
+    );
+    const moved = results.get("a lookup that moves localhost")!;
+    expect(moved.status).toBe("failed");
+    expect(moved.failureMessages.join("\n")).toContain("203.0.113.8:443");
+    expect(results.get("a lookup that refuses on its own")).toMatchObject({ status: "passed" });
+  }, 60_000);
+
   it("lets a test connect to loopback", () => {
     const results = runFixture(
       `

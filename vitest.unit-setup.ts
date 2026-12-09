@@ -13,7 +13,9 @@
  *   `https`, `http2` and `fetch` all connect through
  *   `net.Socket.prototype.connect`, and `dgram` sends through
  *   `dgram.Socket.prototype.send` and `connect`. A host name is refused before
- *   any DNS lookup. Unix sockets and named pipes pass.
+ *   any DNS lookup; "localhost" connects only when its lookup, a custom
+ *   `lookup` option included, answers with loopback. Unix sockets and named
+ *   pipes pass.
  * - A name under the reserved `.invalid` domain (RFC 2606) fails the same way
  *   but leaves the test passing. No such name ever reaches a host, and tests
  *   aim at one, such as `aurora.invalid`, to model an unreachable service.
@@ -23,6 +25,7 @@
  * `withoutAwsVariables` drops the two file variables and reads `~/.aws` again.
  */
 import dgram from "node:dgram";
+import dns from "node:dns";
 import net from "node:net";
 import { devNull } from "node:os";
 import { afterAll, afterEach } from "vitest";
@@ -67,13 +70,28 @@ function isReservedInvalid(host: string | undefined): boolean {
  * one array, and Node's own `_normalizeArgs` reads the other forms, so a port
  * such as "0x1bb" counts as a port, not a pipe path.
  */
-function target(args: unknown[]): { host?: string; port?: unknown; path?: string } {
+function target(args: unknown[]): {
+  host?: string;
+  port?: unknown;
+  path?: string;
+  options: Record<string, unknown>;
+  callback: unknown;
+} {
   const normalize = (net as unknown as { _normalizeArgs(a: unknown[]): unknown[] })._normalizeArgs;
   const list = Array.isArray(args[0]) ? (args[0] as unknown[]) : normalize(args);
-  const { host, port, path } = list[0] as { host?: string; port?: unknown; path?: unknown };
+  const options = list[0] as Record<string, unknown>;
+  const { host, port, path } = options as { host?: string; port?: unknown; path?: unknown };
   // `Socket.connect` opens a pipe only for a truthy path; "" and null mean TCP.
-  return path ? { path: String(path) } : { host, port };
+  if (path) return { path: String(path), options, callback: list[1] };
+  return { host, port, options, callback: list[1] };
 }
+
+/** `dns.lookup`'s shape, as `Socket.connect` calls it. */
+type Lookup = (
+  hostname: string,
+  options: dns.LookupOptions,
+  callback: (err: NodeJS.ErrnoException | null, address: unknown, family?: number) => void,
+) => void;
 
 /** The error a refused connection gets, as if the host refused it. */
 function refusal(where: string): Error {
@@ -98,14 +116,35 @@ function install(): Guard {
 
   const connect = net.Socket.prototype.connect;
   net.Socket.prototype.connect = function (this: net.Socket, ...args: unknown[]) {
-    const { host, port, path } = target(args);
+    const { host, port, path, options, callback } = target(args);
     const where = path === undefined ? refuses(host, port) : undefined;
     if (where !== undefined) {
       const error = refusal(where);
       process.nextTick(() => this.destroy(error));
       return this;
     }
-    return (connect as (...a: unknown[]) => net.Socket).apply(this, args);
+    if (path !== undefined || net.isIP(host ?? "") !== 0) {
+      return (connect as (...a: unknown[]) => net.Socket).apply(this, args);
+    }
+    // A loopback name, such as "localhost", still goes through a lookup, which a
+    // custom `lookup` option or the hosts file may point anywhere. Only loopback
+    // answers connect.
+    const lookup = (options.lookup ?? dns.lookup) as Lookup;
+    const checked: Lookup = (name, opts, done) =>
+      lookup(name, opts, (err, address, family) => {
+        if (err) return done(err, address, family);
+        const addresses = Array.isArray(address)
+          ? address.map((a: dns.LookupAddress) => a.address)
+          : [address as string];
+        const elsewhere = addresses.find((a) => !isLoopback(a));
+        if (elsewhere === undefined) return done(null, address, family);
+        done(refusal(refuses(elsewhere, port)!), address, family);
+      });
+    return (connect as (...a: unknown[]) => net.Socket).call(
+      this,
+      { ...options, lookup: checked },
+      callback,
+    );
   } as typeof connect;
 
   // UDP: `send(msg, [offset, length,] port, address, cb)` and `connect(port, address, cb)`.
