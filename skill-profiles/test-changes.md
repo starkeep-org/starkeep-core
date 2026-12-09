@@ -4,7 +4,9 @@ This profile holds starkeep-core's values for the `test-changes` skill.
 
 ## Tiers
 
-- Tier 1: `pnpm format:check`, `pnpm check:icons`, `pnpm turbo run lint typecheck`, `pnpm changeset status --since=origin/main` and `pnpm test`. Runs on every change, needs no approval, and leaves nothing to tear down. CI runs it on every PR.
+- Tier 1: `pnpm format:check`, `pnpm check:icons`, `pnpm turbo run lint typecheck`, `pnpm changeset status --since=origin/main` and the unit tests (next item). Runs on every change, needs no approval, and leaves nothing to tear down. CI runs it on every PR.
+- Unit: `pnpm test` at the root runs every package's unit tests through turbo, and `pnpm test` in a package's folder runs that package's alone, as `vitest run --project unit`. Test files or `-t "<pattern>"` after it narrow the run. The cloud data server is a package of its own: run its unit tests in `packages/admin-installer/builtin-apps/cloud-data-server/`, because admin-installer's run leaves `builtin-apps/` out. Every unit project starts with `vitest.unit-setup.ts`, which clears every `AWS_*` variable and fails a test that connects to any host but loopback.
+- Browser: `pnpm test:browser` at the root runs every package's `test:browser` script, the suites that run in real browsers. Runs on changes to a package with a `test:browser` script, and needs no approval. CI runs it on every PR. Locally, set `STARKEEP_BROWSERS=chromium,firefox` (section "Known pitfalls").
 - Exchange-round model: `./check-all.sh` in `specs/exchange-round`, with `tla2tools.jar`. Runs on changes to the exchange-round protocol or its TLA+ specification, and needs no approval. CI runs it on every PR.
 - Integration: `pnpm test:integration`. Runs on every change to a package with integration tests, and needs no approval. CI runs it on every PR.
 - Tier 2: `pnpm test:e2e`, the local end-to-end suite with Probe. Runs on every change to platform or app-client code, and needs no approval. CI runs it on every PR.
@@ -38,6 +40,7 @@ This profile holds starkeep-core's values for the `test-changes` skill.
 ## Development environments
 
 - Tier 1 and integration run in-process or in temporary folders. Any number of sessions may run them at once.
+- A build rewrites `dist/`, and unit suites read other packages' builds, such as the cloud data server's `dist.zip` in admin-installer's tests. Never run `pnpm build`, `pnpm install` or a tier that builds, such as tier 2 or tier 3, in the worktree of a running unit run: a suite fails at random when a build lands mid-run.
 - Tier 2 boots its own local data server, admin-web and Drive on ephemeral ports in throwaway temporary folders, and never touches `~/.starkeep`. Any number of sessions may run it at once.
 - Tier 3 deploys a stack under the run's prefix in the shared AWS account. The run's state lives outside every worktree in `~/.local/state/starkeep-e2e/<prefix>/` (`STARKEEP_E2E_STATE_DIR` replaces the root), so every worktree reads the same state for a prefix. The folder doubles as `STARKEEP_DIR`, so the run never touches the operator's `~/.starkeep`. State that an older checkout kept in `e2e-aws/.run/<prefix>/` moves with the copy command in section "Run state" of `e2e-aws/README.md`. Within one account, two sessions keep apart only through separate prefixes. Each operator lists their prefixes, the AWS profile and the region as `<my environments>` in `~/.claude/skill-profiles/development-process.md`, and every prefix starts with `sktest`.
 - A tier-3 run builds packages in its worktree. No build, typecheck, lint or other test tier runs in that worktree while the run builds; wait for the run or use another worktree.
