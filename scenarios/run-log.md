@@ -62,3 +62,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-08 | 4efd62c9 | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 1024/0/0 |
 | 2026-12-08 | 71572b44 | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5561/0/0 |
 | 2026-12-08 | ed2861e3 | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5562/0/0 |
+| 2026-12-08 | 8bf1228f | aws | `pnpm turbo run test:aws --continue` | yes | 103/0/0 |
