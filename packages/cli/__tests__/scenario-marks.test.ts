@@ -351,7 +351,7 @@ appendFileSync(process.env.FAKE_PNPM_LOG, JSON.stringify({
   args,
   playwrightOutput: process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ?? null,
 }) + "\\n");
-if (args.includes("build")) process.exit(0);
+if (args.includes("build")) process.exit(Number(process.env.FAKE_BUILD_STATUS ?? "0"));
 const out = args.find((a) => a.startsWith("--outputFile.json="));
 let target = null;
 let source = null;
@@ -367,7 +367,7 @@ if (target && source) {
   mkdirSync(dirname(target), { recursive: true });
   copyFileSync(source, target);
 }
-process.exit(Number(process.env.FAKE_PNPM_STATUS ?? "0"));
+process.exit(Number((out && process.env.FAKE_VITEST_STATUS) || process.env.FAKE_PNPM_STATUS || "0"));
 `;
 
 function fakeEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -585,6 +585,57 @@ describe("scenario-marks logs the command that ran", () => {
     const after = tool(["unit"], fakeEnv({ FAKE_VITEST_REPORT: passing() }));
     expect(after.stderr).not.toContain("install-merge-driver");
   });
+  it("takes an exported region over .env.local, .env.local over .env, and teardown all by default", () => {
+    writeFileSync(join(root, ".env.local"), "STARKEEP_AWS_E2E_REGION=us-west-2\n");
+    writeFileSync(
+      join(root, ".env"),
+      "STARKEEP_AWS_E2E_REGION=eu-west-1\nSTARKEEP_AWS_STACK_PREFIX=skbase\n",
+    );
+    const report = canned("aws", [{ file: "pkg/a.test.ts", titles: ["works"], status: "passed" }]);
+    const fromFiles = tool(["aws"], fakeEnv({ FAKE_VITEST_REPORT: report }));
+    expect(fromFiles.status, fromFiles.stderr).toBe(0);
+    expect(lastRow()).toContain(
+      "| `STARKEEP_AWS_STACK_PREFIX=skbase STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=all pnpm turbo run test:aws --continue` |",
+    );
+    const exported = tool(
+      ["aws"],
+      fakeEnv({ FAKE_VITEST_REPORT: report, STARKEEP_AWS_E2E_REGION: "ap-south-1" }),
+    );
+    expect(exported.status, exported.stderr).toBe(0);
+    expect(lastRow()).toContain("STARKEEP_AWS_E2E_REGION=ap-south-1 ");
+  });
+
+  it("escapes a pipe in the logged command, so the table row holds", () => {
+    const result = tool(["unit", "--", "-t", "a|b"], fakeEnv({ FAKE_VITEST_REPORT: passing() }));
+    expect(result.status, result.stderr).toBe(0);
+    expect(lastRow()).toContain("-- -t 'a\\|b'` | yes |");
+  });
+
+  it("refuses run options on saved reports, and a filter on a tier outside turbo", () => {
+    const report = vitestReport("unit", [
+      { file: "pkg/a.test.ts", titles: ["works"], status: "passed" },
+    ]);
+    const saved = tool(["unit", "--reports", report, "--filter", "@starkeep/cli"]);
+    expect(saved.status).not.toBe(0);
+    expect(saved.stderr).toContain("apply only to a run");
+    const example = tool(["example-app-e2e", "--filter", "@starkeep/cli"]);
+    expect(example.status).not.toBe(0);
+    expect(example.stderr).toContain("takes no --filter");
+    expect(calls()).toEqual([]);
+  });
+
+  it("names the command of saved reports that are only partly the tool's own", () => {
+    const first = tool(["unit"], fakeEnv({ FAKE_VITEST_REPORT: passing() }));
+    expect(first.status, first.stderr).toBe(0);
+    git("checkout", "--", "scenarios");
+    const own = join(root, "pkg", ".scenario-reports", "unit.json");
+    const other = vitestReport("other", [
+      { file: "pkg/a.test.ts", titles: ["works"], status: "passed" },
+    ]);
+    const mixed = tool(["unit", "--reports", own, other, "--commit", "abc1234"]);
+    expect(mixed.status).not.toBe(0);
+    expect(mixed.stderr).toContain("--command");
+  });
 });
 
 describe("scenario-marks reads what ran", () => {
@@ -734,6 +785,56 @@ describe("scenario-marks browser tier", () => {
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("node run.js");
   });
+  it("refuses a filter that names no package with a test:browser script", () => {
+    const result = tool(["browser", "--filter", "@starkeep/other"]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("No package named @starkeep/other");
+    expect(calls()).toEqual([]);
+  });
+
+  it("stops when the build fails, and logs no row", () => {
+    writeScenarios(scenario("001", ['packages/client/a.test.ts › "works"']));
+    git("add", ".");
+    git("commit", "-q", "-m", "scenarios");
+    const before = runLog();
+    const result = tool(["browser"], fakeEnv({ FAKE_BUILD_STATUS: "2" }));
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("The build exited 2");
+    expect(calls()).toHaveLength(1);
+    expect(runLog()).toBe(before);
+  });
+
+  it("logs a run as inconclusive when an earlier part broke and a later part passed", () => {
+    writeScenarios(
+      scenario("001", ['packages/client/__tests__/shell/offline.spec.ts › "opens offline"']),
+    );
+    const playwright = join(root, "browser-playwright.json.canned");
+    writeFileSync(
+      playwright,
+      JSON.stringify({
+        config: { rootDir: join(root, "packages", "client", "__tests__", "shell") },
+        suites: [
+          {
+            title: "offline.spec.ts",
+            file: "offline.spec.ts",
+            specs: [
+              {
+                title: "opens offline",
+                file: "offline.spec.ts",
+                tests: [{ status: "expected", results: [] }],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const result = tool(
+      ["browser"],
+      fakeEnv({ FAKE_PLAYWRIGHT_REPORT: playwright, FAKE_VITEST_STATUS: "2" }),
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(lastRow()).toContain("| no: the command exited 2 |");
+  });
 });
 
 // ---------- the merge driver (STA-323) ----------
@@ -861,5 +962,165 @@ describe("scenario-marks merge driver", () => {
     expect(states["pkg/a.test.ts › works"].commit).toBe("bbbbbbb");
     expect(runLog()).toContain("| aaaaaaa | unit |");
     expect(runLog()).toContain("| bbbbbbb | aws |");
+  });
+
+  it("resolves a result-only conflict and keeps a step conflict in the same file", () => {
+    const two = (r1: string, step: string) =>
+      scenario("001", ['pkg/a.test.ts › "works"'], r1) +
+      "\n" +
+      scenario("002", ['pkg/a.test.ts › "other"']).replace("the member acts", step);
+    const base = two("not run yet", "the member acts");
+    const ours = two("passing since 2026-12-03 (unit, 3333333)", "the member acts twice");
+    const theirs = two(
+      "failing since 2026-12-05 (aws, 5555555): test 1 fails: timeout",
+      "the member acts thrice",
+    );
+    const result = driver("scenarios/area.md", base, ours, theirs);
+    expect(result.status).toBe(1);
+    expect(result.merged).toContain(
+      '  # Test: pkg/a.test.ts › "works"\n  # Result: failing since 2026-12-05 (aws, 5555555): test 1 fails: timeout\n',
+    );
+    expect(result.merged).not.toContain("passing since 2026-12-03");
+    expect(result.merged).toMatch(
+      /<<<<<<< .*\n {2}When the member acts twice\n=======\n {2}When the member acts thrice\n>>>>>>> /,
+    );
+  });
+
+  it("keeps a conflict whose hunk mixes a result line with a step change", () => {
+    const base = scenario("001", ['pkg/a.test.ts › "works"']);
+    const ours = scenario(
+      "001",
+      ['pkg/a.test.ts › "works"'],
+      "passing since 2026-12-03 (unit, 3333333)",
+    ).replace("Given a member", "Given a member with a phone");
+    const theirs = scenario(
+      "001",
+      ['pkg/a.test.ts › "works"'],
+      "failing since 2026-12-05 (aws, 5555555): test 1 fails: timeout",
+    ).replace("Given a member", "Given a member with a laptop");
+    const result = driver("scenarios/area.md", base, ours, theirs);
+    expect(result.status).toBe(1);
+    for (const line of [
+      "passing since 2026-12-03",
+      "failing since 2026-12-05",
+      "with a phone",
+      "with a laptop",
+      "<<<<<<<",
+      ">>>>>>>",
+    ])
+      expect(result.merged).toContain(line);
+  });
+
+  it("keeps a conflict whose sides differ in length, losing neither side's lines", () => {
+    const base = scenario("001", ['pkg/a.test.ts › "works"']);
+    const ours = scenario(
+      "001",
+      ['pkg/a.test.ts › "works"'],
+      "passing since 2026-12-03 (unit, 3333333)",
+    );
+    const theirs = scenario(
+      "001",
+      ['pkg/a.test.ts › "works"'],
+      "failing since 2026-12-05 (aws, 5555555): test 1 fails: timeout",
+    ).replace("  Given a member\n", "  # Defect: STA-1\n  Given a member\n");
+    const result = driver("scenarios/area.md", base, ours, theirs);
+    expect(result.status).toBe(1);
+    expect(result.merged).toContain("# Defect: STA-1");
+    expect(result.merged).toContain("passing since 2026-12-03");
+  });
+
+  it("keeps a conflict between result lines at different indents", () => {
+    const base = scenario("001", ['pkg/a.test.ts › "works"']);
+    const ours = base.replace(
+      "  # Result: not run yet",
+      "  # Result: passing since 2026-12-03 (unit, 3333333)",
+    );
+    const theirs = base.replace(
+      "  # Result: not run yet",
+      "    # Result: passing since 2026-12-01 (unit, 1111111)",
+    );
+    const result = driver("scenarios/area.md", base, ours, theirs);
+    expect(result.status).toBe(1);
+    expect(result.merged).toContain("<<<<<<<");
+  });
+
+  it("prefers a dated result over not run yet, from either side", () => {
+    const base = scenario(
+      "001",
+      ['pkg/a.test.ts › "works"'],
+      "failing since 2026-12-01 (unit, 1111111): test 1 fails",
+    );
+    const dated = scenario(
+      "001",
+      ['pkg/a.test.ts › "works"'],
+      "passing since 2026-12-03 (unit, 3333333)",
+    );
+    const undated = scenario("001", ['pkg/a.test.ts › "works"']);
+    expect(driver("scenarios/area.md", base, undated, dated).merged).toBe(dated);
+    expect(driver("scenarios/area.md", base, dated, undated).merged).toBe(dated);
+  });
+
+  it("keeps a test state that one side changed and the other side deleted", () => {
+    const base = { a: entry("passing", "2026-12-01", "1111111") };
+    const changed = { a: entry("failing", "2026-12-03", "3333333") };
+    expect(
+      JSON.parse(driver("scenarios/test-states.json", json(base), "{}\n", json(changed)).merged),
+    ).toEqual(changed);
+    expect(
+      JSON.parse(driver("scenarios/test-states.json", json(base), json(changed), "{}\n").merged),
+    ).toEqual(changed);
+  });
+
+  it("stops a rebase on a mixed conflict, after resolving the result-only conflict", () => {
+    copyFileSync(join(CHECKOUT, ".gitattributes"), join(root, ".gitattributes"));
+    const two = (r1: string, step: string) =>
+      scenario("001", ['pkg/a.test.ts › "works"'], r1) +
+      "\n" +
+      scenario("002", ['pkg/a.test.ts › "other"']).replace("the member acts", step);
+    writeScenarios(two("not run yet", "the member acts"));
+    initRepo();
+    git("config", "merge.scenario-marks.driver", `node ${SCRIPT} merge-driver %O %A %B %P`);
+    git("checkout", "-q", "-b", "feature");
+    writeScenarios(two("passing since 2026-12-03 (unit, 3333333)", "the member acts twice"));
+    git("commit", "-q", "-am", "feature");
+    git("checkout", "-q", "main");
+    writeScenarios(
+      two("failing since 2026-12-05 (aws, 5555555): test 1 fails", "the member acts thrice"),
+    );
+    git("commit", "-q", "-am", "main");
+    git("checkout", "-q", "feature");
+    const rebase = spawnSync("git", ["rebase", "main"], { cwd: root, encoding: "utf8" });
+    expect(rebase.status).not.toBe(0);
+    expect(git("diff", "--name-only", "--diff-filter=U")).toBe("scenarios/area.md");
+    const text = area();
+    expect(text).toContain("# Result: failing since 2026-12-05 (aws, 5555555): test 1 fails\n");
+    expect(text).toContain("When the member acts twice");
+    expect(text).toContain("When the member acts thrice");
+    expect(text.match(/<<<<<<</g)).toHaveLength(1);
+    spawnSync("git", ["rebase", "--abort"], { cwd: root });
+  });
+
+  it("falls back to git's text merge, with both sides in conflict markers, when the driver is not registered", () => {
+    copyFileSync(join(CHECKOUT, ".gitattributes"), join(root, ".gitattributes"));
+    writeScenarios(scenario("001", ['pkg/a.test.ts › "works"']));
+    initRepo();
+    git("checkout", "-q", "-b", "feature");
+    writeScenarios(
+      scenario("001", ['pkg/a.test.ts › "works"'], "passing since 2026-12-03 (unit, 3333333)"),
+    );
+    git("commit", "-q", "-am", "feature");
+    git("checkout", "-q", "main");
+    writeScenarios(
+      scenario("001", ['pkg/a.test.ts › "works"'], "failing since 2026-12-05 (aws, 5555555): x"),
+    );
+    git("commit", "-q", "-am", "main");
+    git("checkout", "-q", "feature");
+    const rebase = spawnSync("git", ["rebase", "main"], { cwd: root, encoding: "utf8" });
+    expect(rebase.status).not.toBe(0);
+    const text = area();
+    expect(text).toContain("<<<<<<<");
+    expect(text).toContain("passing since 2026-12-03");
+    expect(text).toContain("failing since 2026-12-05");
+    spawnSync("git", ["rebase", "--abort"], { cwd: root });
   });
 });
