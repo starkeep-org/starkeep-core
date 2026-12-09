@@ -17,7 +17,9 @@ export default defineConfig({
   fullyParallel: false,
   timeout: 180_000,
   expect: { timeout: 20_000 },
-  reporter: [["list"]],
+  // `pnpm scenario-marks` names its report file in PLAYWRIGHT_JSON_OUTPUT_FILE
+  // and passes no --reporter, which would replace this list.
+  reporter: [["list"], ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? [["json"] as const] : [])],
   use: {
     ...devices["Desktop Chrome"],
     trace: "retain-on-failure",

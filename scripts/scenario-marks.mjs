@@ -157,6 +157,12 @@ function workerArgs(runner, args) {
   return runner === "vitest" ? [`--maxWorkers=${workers}`] : [`--workers=${workers}`];
 }
 
+// Playwright's --reporter option replaces the config's reporters, such as the example
+// app's cloud finish reporter, which deletes the run's user and releases the prefix's run
+// lock. So the tool passes none, and names the report file in PLAYWRIGHT_JSON_OUTPUT_FILE
+// instead; every Playwright config adds the JSON reporter while that variable is set.
+const PLAYWRIGHT_REPORTER = [];
+
 // Returns the steps to run, each { argv, env, report }, and the command to log.
 function plan(tier, args) {
   const spec = TIERS[tier];
@@ -168,7 +174,7 @@ function plan(tier, args) {
   const reporter =
     spec.runner === "vitest"
       ? ["--reporter=default", "--reporter=json", `--outputFile.json=${REPORT_DIR}/${tier}.json`]
-      : ["--reporter=list,json"];
+      : PLAYWRIGHT_REPORTER;
   const env = { ...spec.env };
   if (spec.runner === "playwright")
     env.PLAYWRIGHT_JSON_OUTPUT_FILE = join(reportDir, `${tier}.json`);
@@ -288,7 +294,7 @@ function browserPlan(args, reportDir) {
       const reporter =
         runner === "vitest"
           ? ["--reporter=default", "--reporter=json", `--outputFile.json=${report}`]
-          : ["--reporter=list,json"];
+          : PLAYWRIGHT_REPORTER;
       steps.push({
         argv: [...base, ...reporter, ...extra],
         logged: `${engines}${shellJoin([...base, ...extra])}`,
@@ -822,7 +828,12 @@ function main() {
     silent = run.silent;
     if (!args.dryRun)
       writeRecord(args.tier, { ...record, finishedAt: new Date().toISOString(), reports });
-    if (reports.length === 0) throw new Error("The run wrote no report.");
+    if (reports.length === 0)
+      throw new Error(
+        TIERS[args.tier].runner === "playwright"
+          ? "The run wrote no report. A Playwright config adds the json reporter while PLAYWRIGHT_JSON_OUTPUT_FILE is set."
+          : "The run wrote no report.",
+      );
   } else {
     for (const r of reports)
       if (!existsSync(r) || !statSync(r).isFile()) throw new Error(`No report at ${r}.`);

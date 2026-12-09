@@ -10,6 +10,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -772,6 +773,94 @@ describe("scenario-marks reads what ran", () => {
       "def5678",
     );
     expect(area()).toContain("# Result: not run yet");
+  });
+});
+
+// ---------- Playwright tiers keep the config's reporters (STA-334) ----------
+
+// Playwright's own CLI, which the example app's and core's e2e packages run.
+const PLAYWRIGHT = realpathSync(join(CHECKOUT, "e2e", "node_modules", "@playwright", "test"));
+
+// A stand-in for pnpm that runs the real Playwright CLI on a fixture config, with the
+// arguments the tool passes after the tier's script name.
+const PLAYWRIGHT_PNPM = `#!/usr/bin/env node
+const { spawnSync } = require("node:child_process");
+const { appendFileSync } = require("node:fs");
+const args = process.argv.slice(2);
+appendFileSync(process.env.FAKE_PNPM_LOG, JSON.stringify({
+  args,
+  playwrightOutput: process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ?? null,
+}) + "\\n");
+const script = args.findIndex((a) => a.startsWith("test:"));
+const run = spawnSync(
+  process.execPath,
+  [process.env.FAKE_PLAYWRIGHT_CLI, "test", "-c", process.env.FAKE_PLAYWRIGHT_CONFIG, ...args.slice(script + 1)],
+  { cwd: process.env.FAKE_PLAYWRIGHT_DIR, stdio: "inherit" },
+);
+process.exit(run.status ?? 2);
+`;
+
+describe("scenario-marks Playwright tiers", () => {
+  beforeEach(() => {
+    // Playwright reports paths under the resolved temporary folder, such as /private/var
+    // on macOS, so the tool must read the same root.
+    root = realpathSync(root);
+    initRepo();
+  });
+
+  it.each(["e2e", "example-app-e2e", "example-app-e2e-cloud"])(
+    "passes %s no reporter, which would replace the config's reporters, and names the JSON report's file",
+    (tier) => {
+      const empty = join(root, "empty.json.canned");
+      writeFileSync(empty, JSON.stringify({ config: { rootDir: root }, suites: [] }));
+      const result = tool([tier], fakeEnv({ FAKE_PLAYWRIGHT_REPORT: empty }));
+      expect(result.status, result.stderr).toBe(0);
+      const [call] = calls();
+      expect(call.args.filter((a) => a.startsWith("--reporter"))).toEqual([]);
+      expect(call.playwrightOutput).toBe(join(root, ".scenario-reports", `${tier}.json`));
+    },
+  );
+
+  it("runs the config's own reporters, such as the cloud suite's finish step, and marks from the JSON report", () => {
+    writeScenarios(scenario("001", ['example-app/e2e/tests/a.spec.mjs › "passes"']));
+    const dir = join(root, "example-app", "e2e");
+    mkdirSync(join(dir, "tests"), { recursive: true });
+    // The convention every Playwright config follows: its own reporters, and the JSON
+    // reporter while the tool names a report file.
+    writeFileSync(
+      join(dir, "playwright.config.mjs"),
+      `export default {
+  testDir: "./tests",
+  reporter: [["list"], ["./finish-reporter.mjs"], ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? [["json"]] : [])],
+};
+`,
+    );
+    writeFileSync(
+      join(dir, "finish-reporter.mjs"),
+      `import { writeFileSync } from "node:fs";
+export default class {
+  onEnd(result) { writeFileSync(${JSON.stringify(join(root, "finished"))}, result.status); }
+  printsToStdio() { return false; }
+}
+`,
+    );
+    writeFileSync(
+      join(dir, "tests", "a.spec.mjs"),
+      `import { expect, test } from ${JSON.stringify(join(PLAYWRIGHT, "index.mjs"))};
+test("passes", () => { expect(1).toBe(1); });
+`,
+    );
+    const env = fakeEnv({
+      FAKE_PLAYWRIGHT_CLI: join(PLAYWRIGHT, "cli.js"),
+      FAKE_PLAYWRIGHT_CONFIG: "playwright.config.mjs",
+      FAKE_PLAYWRIGHT_DIR: dir,
+    });
+    writeFileSync(join(root, "bin", "pnpm"), PLAYWRIGHT_PNPM);
+    const result = tool(["example-app-e2e-cloud"], env);
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(join(root, "finished"), "utf8")).toBe("passed");
+    const head = git("rev-parse", "--short", "HEAD");
+    expect(area()).toContain(`# Result: passing since ${today()} (example-app-e2e-cloud, ${head})`);
   });
 });
 
