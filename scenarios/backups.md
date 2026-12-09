@@ -88,6 +88,7 @@ Scenario: [BACKUP-018] A cloud operator lists every kept backup with its kind an
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup list (BACKUP-018) > lists every kept backup newest first, with its time, kind, expiry and ID, then the restore steps"
   # Test: packages/admin-installer/__tests__/backups.test.ts › "readBackupState > reads each backup's kind, with a tag read only for backups the schedule did not take (BACKUP-018)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > backs up the cloud database on demand, and lists the backup with its kind and expiry (BACKUP-005, BACKUP-018)"
   # Result: passing since 2026-12-09 (unit, a2335bbc)
   Given the cloud holds scheduled backups, a backup on demand, and a backup taken before an upgrade
   When the cloud operator runs "starkeep cloud backup list"
@@ -105,6 +106,7 @@ Scenario: [BACKUP-005] A cloud operator backs up the cloud database on demand an
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup now > backs up with the progress and says when the backup is kept until (BACKUP-005)"
   # Test: packages/admin-installer/__tests__/operations/backups.test.ts › "back-up-database > backs up the cluster the config names, and returns the backup's id, time and expiry (BACKUP-005)"
   # Test: packages/admin-installer/__tests__/backups.test.ts › "backUpCloudDatabase > starts a backup with the saved time kept, waits for it, and returns its id, time and expiry (BACKUP-005)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > backs up the cloud database on demand, and lists the backup with its kind and expiry (BACKUP-005, BACKUP-018)"
   # Result: passing since 2026-12-09 (unit, a2335bbc)
   Given the cloud keeps each backup for 30 days
   When the cloud operator runs "starkeep cloud backup now"
@@ -233,6 +235,7 @@ Scenario: [BACKUP-012] A cloud operator who turns backups off gets no more sched
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup set, off and on > turns scheduled backups off without asking (BACKUP-012)"
   # Test: packages/admin-installer/__tests__/backups.test.ts › "changing the schedule > turns scheduled backups off by marking the plan off, then deleting the selection only, and deletes no backup (BACKUP-010, BACKUP-012)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > turns scheduled backups off and on, and may not untag the plan's prefix (BACKUP-012, BACKUP-013)"
   # Result: passing since 2026-12-09 (unit, a2335bbc)
   # Note: Typing the command is the confirmation, so the command asks nothing. Admin-web asks first (BACKUP-024).
   Given the cloud backs up daily
@@ -248,6 +251,7 @@ Scenario: [BACKUP-013] A cloud operator who turns backups on again gets the sche
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "starkeep cloud backup set, off and on > turns them on again with the saved schedule (BACKUP-013)"
   # Test: packages/admin-installer/__tests__/backups.test.ts › "changing the schedule > turns scheduled backups on again with the saved settings (BACKUP-013)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > turns scheduled backups off and on, and may not untag the plan's prefix (BACKUP-012, BACKUP-013)"
   # Result: passing since 2026-12-09 (unit, a2335bbc)
   Given the cloud backed up weekly with each backup kept for 90 days, and the cloud operator turned backups off
   When the cloud operator runs "starkeep cloud backup on"
