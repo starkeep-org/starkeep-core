@@ -14,6 +14,10 @@ export default class CloudFinishReporter implements Reporter {
       "--out",
       CLOUD_RUN_FILE,
       result.status === "passed" ? "--passed" : "--failed",
+      // The holder `cloud-setup.ts` named, so finish gives back this suite's
+      // hold on the prefix and no other suite's.
+      "--holder-pid",
+      String(process.pid),
     ]);
   }
 

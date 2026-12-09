@@ -22,7 +22,7 @@
  * ```bash
  * pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts prepare \
  *   --app-dir <app> --out <file> --signed-in-control "Sign out" --holder-pid <suite pid>
- * pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts finish --out <file> --passed
+ * pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts finish --out <file> --passed --holder-pid <suite pid>
  * ```
  *
  * The run's user is new each time, so a stack kept up between runs shows the
@@ -38,10 +38,13 @@
  * redeploys or tears down the stack under the browser suite. The lock names
  * the suite's own process, which `prepare --holder-pid` gives, because each
  * command runs in a short-lived child. `prepare` keeps the lock for that
- * process when it succeeds and gives it back when it fails; `finish` gives
- * back only a lock its run holds. A suite that crashes between the two leaves
- * a lock whose process has ended, which the next run takes over. Without
- * `--holder-pid`, each command holds the lock only while it works.
+ * process when it succeeds and gives it back when it fails. `finish` works
+ * under that lock, and gives it back, only when its own `--holder-pid` names
+ * the holder the run file records; any other finish, such as one by hand,
+ * holds the lock under its own process while it works. A suite that crashes
+ * between the two leaves a lock whose process has ended, which the next run
+ * takes over. Without `--holder-pid`, each command holds the lock only while
+ * it works.
  */
 
 import { randomBytes } from "node:crypto";
@@ -270,6 +273,11 @@ async function prepareHoldingPrefix(
 export async function finishAppCloudRun(options: {
   readonly out: string;
   readonly passed: boolean;
+  /**
+   * The suite's own process, as `prepare` got it. Only a finish whose holder
+   * matches the run file's works under that holder's lock and gives it back.
+   */
+  readonly holderPid?: number;
 }): Promise<void> {
   const out = resolve(options.out);
   if (!existsSync(out)) {
@@ -281,12 +289,14 @@ export async function finishAppCloudRun(options: {
   const run = JSON.parse(readFileSync(out, "utf-8")) as AppCloudRun;
   if (!run.enabled) return;
   const paths: RunPaths = runPaths(STACK_PREFIX, run.runStateDir);
-  const pid = run.holderPid ?? process.pid;
+  // The run file sits at a fixed path, so it may record another suite's
+  // holder, or one that has ended. A finish holds under its own process then.
+  const holder = run.holderPid === options.holderPid ? run.holderPid : undefined;
+  const pid = holder ?? process.pid;
 
   if (!options.passed) {
-    // The suite ends here, so its hold on the prefix ends too. Only a lock
-    // that names this run's holder goes.
-    if (run.holderPid !== undefined) releaseRunLock(paths, { pid: run.holderPid });
+    // The suite ends here, so its hold on the prefix ends too.
+    if (holder !== undefined) releaseRunLock(paths, { pid: holder });
     console.log(
       `[app-cloud-run] the suite failed; leaving the stack and ${run.user.email} up for debugging ` +
         `(password in ${out}). To tear down by hand, preview the teardown, then run it without --dry-run: ` +
@@ -416,7 +426,11 @@ async function main(argv: string[]): Promise<void> {
   }
   if (command === "finish") {
     if (values.passed === values.failed) throw new Error("finish needs --passed or --failed");
-    await finishAppCloudRun({ out: values.out, passed: values.passed === true });
+    await finishAppCloudRun({
+      out: values.out,
+      passed: values.passed === true,
+      ...(values["holder-pid"] ? { holderPid: holderPid(values["holder-pid"]) } : {}),
+    });
     return;
   }
   throw new Error(`Unknown command ${command ?? "(none)"}. Use prepare or finish.`);
