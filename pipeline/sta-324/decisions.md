@@ -87,3 +87,11 @@
 - Choice: kill by ancestry. A local probe on 2026-12-08 with `~/.starkeep/pulumi/bin/pulumi` `pulumi up` on a file backend and the `tls` provider showed `pulumi-language-yaml` and `pulumi-resource-tls` each leading their own group, with `pulumi` as parent. A SIGTERM to the call's group stopped both plugins within 5 seconds; a SIGKILL to `pulumi` left both running. Ancestry needs no knowledge of Pulumi's paths and also catches any other tool that starts its own groups. A plugin that `pulumi` already orphaned before the SIGKILL stays out of reach. The coordinator decided the approach; the probe chose among the options.
 - Cost to reverse: low, one function in `e2e-aws/src/cli-process.ts`.
 - Tags: e2e, pulumi
+
+### STA-324 · step 6 · 2026-12-08
+
+- Question: Should the run lock stay advisory, so that two runs that start in the same instant can both win (review 2, problem 1)?
+- Alternatives: create the lock atomically, by a hard link from a private draft, and remove a stale lock only while it still holds what the run judged; keep the check-then-write lock and rely on the prefix locks.
+- Choice: the atomic lock, because a test that started eight runs at once saw three to eight winners with the check-then-write lock, and each extra winner deletes the first run's live `data.db`. The change keeps the lock file's format and the recorded step-6 choice of a lock file; it removes the race that choice accepted. Reviewer B decided.
+- Cost to reverse: low, one function in `e2e-aws/src/run-state.ts`.
+- Tags: e2e, environment
