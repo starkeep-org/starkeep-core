@@ -3281,6 +3281,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > does not say the bootstrap layer holds nothing to delete when a lookup fails on --dry-run": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "71572b44",
+    "date": "2026-12-08"
+  },
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > does not warn when no other deployment's pool is in the target's region": {
     "status": "passing",
     "tier": "unit",
@@ -3304,6 +3310,12 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > marks a bootstrap resource unknown, never absent, when its read or lookup fails on --dry-run": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "71572b44",
+    "date": "2026-12-08"
   },
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > marks each bootstrap resource present or absent on --dry-run of a partial teardown": {
     "status": "passing",
