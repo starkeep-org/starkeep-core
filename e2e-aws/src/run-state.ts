@@ -86,7 +86,22 @@ export function legacyRunStateNotice(
     `[e2e-aws] ${stackPrefix}'s run state now lives in ${dataDir}, but only this checkout's old ` +
     `folder ${legacyDir} holds it. This run re-seeds the state from the stack and sets a new admin ` +
     `password. To reuse the old state instead, stop the run and copy it: ` +
-    `mkdir -p ${dataDir} && cp -p ${legacyDir}/config.json ${legacyDir}/admin.json ${dataDir}/`
+    runStateCopyCommand(legacyDir, dataDir)
+  );
+}
+
+/**
+ * A shell command that copies `config.json` and `admin.json` from `fromDir`
+ * into `toDir`, keeping admin.json's 0600 mode. The command copies nothing and
+ * names the file when `toDir` already holds either file: a run that went on
+ * after the notice has re-seeded the state and set a new admin password, and
+ * the old files would replace them.
+ */
+export function runStateCopyCommand(fromDir: string, toDir: string): string {
+  return (
+    `(for f in config.json admin.json; do if [ -e "${toDir}/$f" ]; then ` +
+    `echo "Not copying: ${toDir}/$f exists" >&2; exit 1; fi; done; ` +
+    `mkdir -p "${toDir}" && cp -p "${fromDir}/config.json" "${fromDir}/admin.json" "${toDir}/")`
   );
 }
 

@@ -245,13 +245,20 @@ Until STA-324, the state lived in the worktree that last ran the prefix, at
 `e2e-aws/.run/<prefix>/`. A run whose new folder holds no `config.json` while
 its own checkout's old folder holds one prints the copy command. To move a
 kept-up stack's state from any worktree, copy the two files that outlive a run
-and leave the old folder alone:
+and leave the old folder alone. The command copies nothing and names the file
+when the new folder already holds either file, because a later run wrote newer
+state there:
 
 ```bash
 PREFIX=sktest95
 FROM=<worktree>/e2e-aws/.run/$PREFIX
 TO=${STARKEEP_E2E_STATE_DIR:-$HOME/.local/state/starkeep-e2e}/$PREFIX
-mkdir -p "$TO" && cp -p "$FROM/config.json" "$FROM/admin.json" "$TO/"
+(
+  for f in config.json admin.json; do
+    if [ -e "$TO/$f" ]; then echo "Not copying: $TO/$f exists" >&2; exit 1; fi
+  done
+  mkdir -p "$TO" && cp -p "$FROM/config.json" "$FROM/admin.json" "$TO/"
+)
 ```
 
 A run without the copy still works: it re-seeds `config.json` from the stack

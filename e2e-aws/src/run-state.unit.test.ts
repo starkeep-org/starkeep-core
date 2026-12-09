@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -57,9 +58,49 @@ describe("legacyRunStateNotice", () => {
     writeFileSync(join(legacyBase, ".run", "sktest95", "config.json"), "{}");
     const notice = legacyRunStateNotice("sktest95", legacyBase, join(stateRoot, "sktest95"));
     expect(notice).toContain(join(legacyBase, ".run", "sktest95"));
-    expect(notice).toContain(
-      `cp -p ${join(legacyBase, ".run", "sktest95")}/config.json ${join(legacyBase, ".run", "sktest95")}/admin.json ${join(stateRoot, "sktest95")}/`,
-    );
+  });
+
+  /** Runs the notice's copy command in `sh`, as an operator pastes it. */
+  function runCopyCommand(notice: string | undefined): { status: number | null; stderr: string } {
+    const command = notice?.split("copy it: ")[1];
+    expect(command).toBeDefined();
+    const result = spawnSync("sh", ["-c", command as string], { encoding: "utf8" });
+    return { status: result.status, stderr: result.stderr };
+  }
+
+  function withOldState(legacyBase: string): string {
+    const legacyDir = join(legacyBase, ".run", "sktest95");
+    mkdirSync(legacyDir, { recursive: true });
+    writeFileSync(join(legacyDir, "config.json"), '{"old":true}');
+    writeFileSync(join(legacyDir, "admin.json"), '{"password":"old"}', { mode: 0o600 });
+    return legacyDir;
+  }
+
+  it("copies both files, keeping admin.json's mode, into a folder that lacks them", () => {
+    const { legacyBase, stateRoot } = setUp();
+    withOldState(legacyBase);
+    const dataDir = join(stateRoot, "sktest95");
+    const notice = legacyRunStateNotice("sktest95", legacyBase, dataDir);
+    expect(runCopyCommand(notice).status).toBe(0);
+    expect(readFileSync(join(dataDir, "config.json"), "utf8")).toBe('{"old":true}');
+    expect(readFileSync(join(dataDir, "admin.json"), "utf8")).toBe('{"password":"old"}');
+    expect(statSync(join(dataDir, "admin.json")).mode & 0o777).toBe(0o600);
+  });
+
+  it("copies nothing and names the file when the run wrote newer state after the notice", () => {
+    const { legacyBase, stateRoot } = setUp();
+    withOldState(legacyBase);
+    const dataDir = join(stateRoot, "sktest95");
+    const notice = legacyRunStateNotice("sktest95", legacyBase, dataDir);
+    // The run goes on after the notice, re-seeds the state and sets a new
+    // admin password, so an operator who stops it later finds newer files.
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(join(dataDir, "admin.json"), '{"password":"new"}');
+    const result = runCopyCommand(notice);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(join(dataDir, "admin.json"));
+    expect(readFileSync(join(dataDir, "admin.json"), "utf8")).toBe('{"password":"new"}');
+    expect(() => statSync(join(dataDir, "config.json"))).toThrow();
   });
 
   it("says nothing once the new folder holds a config", () => {
