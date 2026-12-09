@@ -121,8 +121,10 @@ describe("guardedLookup", () => {
 
   it("stops a real https request before it connects", async () => {
     const lookup = guardedLookup(async () => [{ address: "169.254.169.254", family: 4 }]);
+    // "localhost", because the unit setup refuses any other name before its
+    // lookup; the guarded lookup still resolves it to the metadata address.
     await expect(
-      fetchDocument(new URL("https://metadata.example/latest"), {
+      fetchDocument(new URL("https://localhost/latest"), {
         lookup: lookup as never,
       }),
     ).rejects.toMatchObject({ code: "ENOTPUBLIC" });
