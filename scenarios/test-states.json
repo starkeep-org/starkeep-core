@@ -3305,6 +3305,18 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > marks each bootstrap resource present or absent on --dry-run of a partial teardown": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "4efd62c9",
+    "date": "2026-12-08"
+  },
+  "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > marks every bootstrap resource absent on --dry-run and says the layer holds nothing to delete": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "4efd62c9",
+    "date": "2026-12-08"
+  },
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > reports a pool it cannot delete and exits 1, but treats a missing pool as deleted": {
     "status": "passing",
     "tier": "unit",
