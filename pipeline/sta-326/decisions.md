@@ -17,3 +17,19 @@ The starkeep-apps PR starkeep-org/starkeep-apps#87 holds the plan and the other 
 - Choice: the matching `--holder-pid`, because it is the only option that also stops a suite from giving back another suite's live lock through that suite's run file. The alive check leaves that case open, and the give-back-then-take option opens a window in which another run takes the prefix. A finish by hand, which the refused-finish message tells the operator to run, passes no holder and holds the lock under its own process. Reviewer B decided; the fix keeps the step-5 decision's hold from `prepare` to `finish`.
 - Cost to reverse: low, one option in `e2e-aws/src/app-cloud-run.ts` and one argument in `example-app/e2e/cloud-finish-reporter.ts`.
 - Tags: e2e, environment
+
+### STA-326 · step 6 · 2026-12-08
+
+- Question: Does this change fix a reused pid that keeps the prefix's run lock held until a person deletes the lock file (review 2, problem 6)?
+- Alternatives: record the holder's process start time in the lock and treat a live pid that started after the lock as ended; keep #277's refusal, which names the file to delete.
+- Choice: neither here, because the run lock lives in #277's `e2e-aws/src/run-state.ts`, outside this change, and the app cloud run makes a reused pid no likelier than the journey does. STA-332 holds the fix. The coordinator decided.
+- Cost to reverse: low, the fix lands with STA-332 and changes no code here.
+- Tags: e2e, environment
+
+### STA-326 · step 6 · 2026-12-08
+
+- Question: May a refused `prepare` delete another suite's run file, which sits at a fixed path (review 2, problem 7)?
+- Alternatives: `prepare` creates the run file's folder and deletes the old file only once it holds the lock, so a refused `prepare` leaves every file as it found it; leave the deletion before the lock, because two cloud suites of one app on one prefix in one folder are a misuse; give each suite its own run file, named by the runner's pid.
+- Choice: the deletion under the lock, because the first suite's `finish` then still finds its user and deletes it after a pass. Review 2's objection, that the refused suite's `finish --failed` then reports on the other run's user, is met by a log line: when `finish --holder-pid` reads a run file that names another holder, `finish --failed` says the file is another run's and leaves it, its user and the stack as they are. A `prepare` that holds the lock and then fails still leaves no earlier run's file. The disabled run (`STARKEEP_AWS_TESTS` unset) takes no lock and still writes its `{ "enabled": false }` file at once. The coordinator decided; Reviewer C implemented it.
+- Cost to reverse: low, three lines in `prepareAppCloudRun` and `prepareHoldingPrefix`, and one branch of `finishAppCloudRun` in `e2e-aws/src/app-cloud-run.ts`.
+- Tags: e2e, environment
