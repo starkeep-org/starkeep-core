@@ -227,16 +227,19 @@ const TAKEOVER_TRIES = 50;
 const TAKEOVER_WAIT_MS = 20;
 
 /**
- * Remove the stale lock `file` if it still holds `text`, the content the run
- * judged. Only the run that holds `<file>.takeover` removes a stale lock, so
- * no other run can remove the stale lock and create its own between this
- * check and the removal. A run that finds the takeover file held waits for it
- * briefly; a takeover file whose run has ended stays, and the error names it.
+ * Remove the stale file `file` if it still holds `text`, the content the run
+ * judged. Only the run that holds `<file>.takeover` removes a stale file, so
+ * no other run can remove it and create its own between this check and the
+ * removal. A run that finds the takeover file held waits for it briefly. A
+ * takeover file whose run has ended is itself a stale file: the run removes
+ * it the same way, under `<file>.takeover.takeover`, and tries again. Each
+ * takeover file holds its run's pid and a random token, so a later run that
+ * reuses the pid never writes the content another run judged.
  */
-function removeStaleLock(file: string, text: string): void {
+function removeStaleFile(file: string, text: string): void {
   const guard = `${file}.takeover`;
   for (let tries = 0; tries < TAKEOVER_TRIES; tries++) {
-    if (createExclusive(guard, String(process.pid))) {
+    if (createExclusive(guard, `${process.pid} ${randomBytes(8).toString("hex")}`)) {
       try {
         if (readFileSync(file, "utf-8") === text) rmSync(file, { force: true });
       } catch {
@@ -246,17 +249,16 @@ function removeStaleLock(file: string, text: string): void {
       }
       return;
     }
-    let holder: number;
+    let held: string;
     try {
-      holder = Number(readFileSync(guard, "utf-8"));
+      held = readFileSync(guard, "utf-8");
     } catch {
       continue; // Released between the two calls: try again.
     }
-    if (Number.isInteger(holder) && !processAlive(holder)) {
-      throw new Error(
-        `A run that ended while it took over ${file} left ${guard} behind. ` +
-          `Delete ${guard} and start the run again.`,
-      );
+    const holder = Number(held.split(" ")[0]);
+    if (Number.isInteger(holder) && holder > 0 && !processAlive(holder)) {
+      removeStaleFile(guard, held);
+      continue;
     }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, TAKEOVER_WAIT_MS);
   }
@@ -273,7 +275,8 @@ function removeStaleLock(file: string, text: string): void {
  * that holds the lock. Of several runs that start at once, exactly one wins.
  * A lock whose process has ended, or that cannot be read, is taken over, and
  * the returned note says so; of several runs that take over one stale lock,
- * exactly one wins too (see `removeStaleLock`).
+ * exactly one wins too, and a run that ended midway through a takeover blocks
+ * no later run (see `removeStaleFile`).
  *
  * A pid that an unrelated process reuses after a crash keeps the lock held:
  * the refusal names the file to delete, which is safer than guessing.
@@ -315,7 +318,7 @@ export function acquireRunLock(
         `[e2e-aws] took over ${file} from pid ${held.pid} (${held.checkout}), ` +
         "which is no longer running";
     }
-    removeStaleLock(file, text);
+    removeStaleFile(file, text);
   }
   throw new Error(`Could not take ${file}: other runs kept replacing it. Try again.`);
 }

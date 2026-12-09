@@ -229,7 +229,7 @@ names the holder, because its reset of the local node state would delete the
 first run's live database. A lock whose process has ended is taken over with a
 note. A run takes over a stale lock only while it holds `run.lock.takeover`, so
 exactly one of several starting runs wins. A run that ended midway through a
-takeover leaves that file behind, and the next run's error names it.
+takeover leaves that file behind, and the next run takes it over the same way.
 
 Until STA-324, the state lived in the worktree that last ran the prefix, at
 `e2e-aws/.run/<prefix>/`. A run whose new folder holds no `config.json` while
