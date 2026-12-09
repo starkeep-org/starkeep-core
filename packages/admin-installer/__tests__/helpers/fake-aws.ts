@@ -84,7 +84,8 @@ export interface Account {
   errors: { match: string; error: string; times?: number }[];
   /**
    * Changes to the account during a run, such as a backup that completes
-   * mid-teardown. Set it after `mergeAccounts`, which drops it.
+   * mid-teardown. Set it after `mergeAccounts`, which cannot copy a function.
+   * `run()` fails when a change never applied.
    */
   changes?: StateChange[];
 }
@@ -560,6 +561,10 @@ export function createSandbox(
     run(script, args, account) {
       const state = join(dir, "state.json");
       const log = join(dir, "aws.log");
+      for (const c of account.changes ?? []) {
+        if (!Number.isInteger(c.after) || c.after < 1)
+          throw new Error(`The state change on "${c.match}" needs a positive whole \`after\`.`);
+      }
       // A state change's function goes into the state file as its source text.
       writeFileSync(
         state,
@@ -579,6 +584,13 @@ export function createSandbox(
         },
       });
       const after = JSON.parse(readFileSync(state, "utf8")) as Account;
+      // A change that never applied leaves the race untested, so the run fails.
+      for (const c of (after.changes ?? []) as (StateChange & { seen?: number })[]) {
+        if ((c.seen ?? 0) < c.after)
+          throw new Error(
+            `The state change on "${c.match}" never applied: ${c.seen ?? 0} of ${c.after} matching calls.`,
+          );
+      }
       // The changes come back as source text and counts, which no test reads.
       delete after.changes;
       return {

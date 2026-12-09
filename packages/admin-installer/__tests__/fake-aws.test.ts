@@ -1,0 +1,55 @@
+/**
+ * The fake `aws` CLI's own contract for state changes during a run
+ * (`Account.changes` in ./helpers/fake-aws.ts). The teardown tests rely on it
+ * to model races.
+ */
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createSandbox, emptyAccount, type Account, type Sandbox } from "./helpers/fake-aws";
+
+// Three reads of one bucket, each printing "found" or "missing".
+const THREE_READS = `#!/usr/bin/env bash
+for i in 1 2 3; do
+  if aws s3api head-bucket --bucket b >/dev/null 2>&1; then echo found; else echo missing; fi
+done
+`;
+
+let sandbox: Sandbox;
+beforeEach(() => {
+  sandbox = createSandbox({});
+  sandbox.stub("three-reads.sh", THREE_READS);
+});
+afterEach(() => sandbox.cleanup());
+
+function accountWith(after: number): Account {
+  const account = emptyAccount();
+  account.buckets = ["b"];
+  account.changes = [
+    {
+      match: "head-bucket --bucket b",
+      after,
+      apply: (a) => {
+        a.buckets = [];
+      },
+    },
+  ];
+  return account;
+}
+
+describe("fake aws state changes", () => {
+  it("applies a change after the after-th matching call has finished", () => {
+    const { status, output, account } = sandbox.run("three-reads.sh", [], accountWith(2));
+    expect(status, output).toBe(0);
+    expect(output.trim().split("\n")).toEqual(["found", "found", "missing"]);
+    expect(account.buckets).toEqual([]);
+  });
+
+  it("fails the run when a change never applied", () => {
+    expect(() => sandbox.run("three-reads.sh", [], accountWith(4))).toThrow(
+      /never applied: 3 of 4 matching calls/,
+    );
+  });
+
+  it("refuses a change whose count is not a positive whole number", () => {
+    expect(() => sandbox.run("three-reads.sh", [], accountWith(0))).toThrow(/positive whole/);
+  });
+});
