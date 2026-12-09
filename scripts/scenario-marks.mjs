@@ -652,6 +652,29 @@ function warnIfDriverMissing() {
     );
 }
 
+// ---------- rebases ----------
+
+// Answers whether a mark's or a state's commit is on the branch the run's commit belongs
+// to. A rebase replaces the branch's commits, so a mark can name a commit the branch no
+// longer holds. When git cannot resolve the run's commit, as outside a repository, the
+// tool cannot tell and counts every commit as on the branch.
+function branchCheck(head) {
+  const git = (...a) => spawnSync("git", a, { cwd: ROOT, stdio: "ignore" }).status;
+  if (git("rev-parse", "--verify", "--quiet", `${head}^{commit}`) !== 0) return () => true;
+  const known = new Map();
+  return (commit) => {
+    if (!commit) return true;
+    if (!known.has(commit))
+      known.set(commit, git("merge-base", "--is-ancestor", commit, head) === 0);
+    return known.get(commit);
+  };
+}
+
+// The commit a passing or failing mark names: "... since <date> (<tier>, <commit>)...".
+function commitOfMark(value) {
+  return value?.match(/^(?:passing|failing) since \S+ \([^,]+, ([0-9a-f]+)\)/)?.[1] ?? null;
+}
+
 // ---------- main ----------
 
 function parseArgs(argv) {
@@ -815,7 +838,10 @@ function main() {
   }
 
   // Keep a state for each cited test, and change it only when the test's state changes, so
-  // the date, tier and commit name the run that first showed the state.
+  // the date, tier and commit name the run that first showed the state. A state or a mark
+  // whose commit the branch no longer holds, as after a rebase, names a run of code the
+  // branch does not have, so this run's result replaces it.
+  const onBranch = branchCheck(commit);
   const all = [...scenarios()];
   const cited = new Set(all.flatMap((s) => s.tests.map((t) => t.ref)));
   const states = existsSync(STATES) ? JSON.parse(readFileSync(STATES, "utf8")) : {};
@@ -823,7 +849,7 @@ function main() {
   for (const [key, r] of results) {
     if (r.status === "skip" || !cited.has(key)) continue;
     const status = r.status === "pass" ? "passing" : "failing";
-    if (states[key]?.status === status) continue;
+    if (states[key]?.status === status && onBranch(states[key].commit)) continue;
     states[key] = {
       status,
       tier: args.tier,
@@ -855,7 +881,7 @@ function main() {
         ? "passing"
         : "not run yet";
     const current = s.result?.value ?? null;
-    if (stateOfMark(current) === state) continue;
+    if (stateOfMark(current) === state && onBranch(commitOfMark(current))) continue;
     // A test that has not run leaves a passing mark alone, but clears a failure that no
     // cited test shows any more.
     if (state === "not run yet" && stateOfMark(current) !== "failing") continue;
