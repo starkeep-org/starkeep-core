@@ -914,6 +914,15 @@ describe("scenario-marks merge driver", () => {
     expect(result.merged).toBe(theirs);
   });
 
+  it("leaves the file as it stands, and exits non-zero, when git cannot merge it as text", () => {
+    // git merge-file refuses a file with a NUL byte, and exits 255 with no output.
+    const base = "a\n\0base\n";
+    const ours = "a\n\0ours\n";
+    const result = driver("scenarios/area.md", base, ours, "a\n\0theirs\n");
+    expect(result.status).not.toBe(0);
+    expect(result.merged).toBe(ours);
+  });
+
   it("leaves any other conflict for a person, and exits non-zero", () => {
     const base = scenario("001", ['pkg/a.test.ts › "works"']).replace("acts", "acts once");
     const ours = base.replace("acts once", "acts twice");

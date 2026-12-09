@@ -535,7 +535,10 @@ function mergeDriver([basePath, oursPath, theirsPath, path]) {
     ],
     { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
   );
-  if (merged.status === null || merged.status < 0)
+  // git merge-file exits with the number of conflicts, at most 127, and negative (255 here)
+  // on an error such as a binary file. On an error, the file stays as it stands and the
+  // non-zero exit leaves the conflict to a person.
+  if (merged.status === null || merged.status > 127)
     throw new Error(`git merge-file failed: ${merged.stderr}`);
   const { text, left } = resolveResultConflicts(merged.stdout);
   writeFileSync(oursPath, text);
