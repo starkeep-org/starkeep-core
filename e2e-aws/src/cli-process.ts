@@ -44,6 +44,8 @@ export interface CliProcessOptions {
 }
 
 const DEFAULT_KILL_GRACE_MS = 10_000;
+/** How long the harness waits for `ps` to list the processes. */
+const PS_TIMEOUT_MS = 5_000;
 /** How many of the last output lines a timeout's message carries. */
 const TAIL_LINES = 40;
 
@@ -81,7 +83,12 @@ function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
  */
 function strayDescendants(child: ChildProcess): Array<{ pid: number; leader: boolean }> {
   if (child.pid === undefined) return [];
-  const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid=,pgid="], { encoding: "utf-8" });
+  // A missing, failing or hung `ps` finds no strays; the group still gets
+  // its SIGKILL. The limit keeps a hung `ps` from blocking the event loop.
+  const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid=,pgid="], {
+    encoding: "utf-8",
+    timeout: PS_TIMEOUT_MS,
+  });
   if (ps.status !== 0) return [];
   const rows = ps.stdout
     .split("\n")

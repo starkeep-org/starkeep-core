@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -56,6 +57,7 @@ describe("runCliProcess", () => {
   let dir: string | undefined;
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     if (dir) rmSync(dir, { recursive: true, force: true });
     dir = undefined;
   });
@@ -220,6 +222,75 @@ describe("runCliProcess", () => {
       const plugin = await pidFrom(pidFile);
       await expect(run).rejects.toBeInstanceOf(CliTimeout);
       expect(await goneWithin(plugin, 3_000), "the plugin outlived its host").toBe(true);
+    },
+    GROUP_TEST_LIMIT_MS,
+  );
+
+  it(
+    "leaves a process outside the call's tree alone, even one that leads its own group",
+    async () => {
+      // A sibling of the call, as another worktree's run or the user's own
+      // process would be: same parent, a group of its own, never a descendant.
+      const sibling = spawn("sh", ["-c", "exec sleep 30"], { detached: true, stdio: "ignore" });
+      try {
+        const run = runCliProcess("sh", ["-c", "trap '' TERM; sleep 30 & wait"], {
+          label: "deaf host",
+          timeoutMs: 500,
+          killGraceMs: 500,
+          echo: false,
+        });
+        await expect(run).rejects.toBeInstanceOf(CliTimeout);
+        expect(alive(sibling.pid!), "the harness killed a process it did not start").toBe(true);
+      } finally {
+        process.kill(-sibling.pid!, "SIGKILL");
+      }
+    },
+    GROUP_TEST_LIMIT_MS,
+  );
+
+  it(
+    "still kills the group when ps hangs",
+    async () => {
+      dir = mkdtempSync(join(tmpdir(), "cli-process-"));
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      writeFileSync(join(bin, "ps"), "#!/bin/sh\nexec sleep 60\n", { mode: 0o755 });
+      const childPath = process.env.PATH;
+      vi.stubEnv("PATH", `${bin}:${childPath}`);
+      const pidFile = join(dir, "grandchild.pid");
+      const [command, args] = hangingShell(pidFile, { ignoreTerm: true });
+      const run = runCliProcess(command, args, {
+        label: "deaf",
+        timeoutMs: 500,
+        killGraceMs: 500,
+        echo: false,
+        env: { ...process.env, PATH: childPath },
+      });
+      const grandchild = await pidFrom(pidFile);
+      await expect(run).rejects.toBeInstanceOf(CliTimeout);
+      expect(await goneWithin(grandchild, 3_000), "the grandchild outlived SIGKILL").toBe(true);
+    },
+    GROUP_TEST_LIMIT_MS + 10_000,
+  );
+
+  it(
+    "still kills the group when ps is missing",
+    async () => {
+      dir = mkdtempSync(join(tmpdir(), "cli-process-"));
+      const childPath = process.env.PATH;
+      vi.stubEnv("PATH", join(dir, "nothing-here"));
+      const pidFile = join(dir, "grandchild.pid");
+      const [command, args] = hangingShell(pidFile, { ignoreTerm: true });
+      const run = runCliProcess(command, args, {
+        label: "deaf",
+        timeoutMs: 500,
+        killGraceMs: 500,
+        echo: false,
+        env: { ...process.env, PATH: childPath },
+      });
+      const grandchild = await pidFrom(pidFile);
+      await expect(run).rejects.toBeInstanceOf(CliTimeout);
+      expect(await goneWithin(grandchild, 3_000), "the grandchild outlived SIGKILL").toBe(true);
     },
     GROUP_TEST_LIMIT_MS,
   );
