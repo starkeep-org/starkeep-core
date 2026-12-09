@@ -227,7 +227,9 @@ A journey holds its prefix with `run.lock` in the folder, which records the
 run's pid and checkout. A second journey on the prefix refuses to start and
 names the holder, because its reset of the local node state would delete the
 first run's live database. A lock whose process has ended is taken over with a
-note.
+note. A run takes over a stale lock only while it holds `run.lock.takeover`, so
+exactly one of several starting runs wins. A run that ended midway through a
+takeover leaves that file behind, and the next run's error names it.
 
 Until STA-324, the state lived in the worktree that last ran the prefix, at
 `e2e-aws/.run/<prefix>/`. A run whose new folder holds no `config.json` while
