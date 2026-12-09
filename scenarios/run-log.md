@@ -60,3 +60,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-08 | 1aa2091d | aws | `pnpm turbo run test:aws --continue` (tier 3 extended on `sktest`, cold start, us-west-2; red on STA-331, stack left up) | yes | 79/1/3 |
 | 2026-12-08 | d43c13fb | aws | `pnpm turbo run test:aws --continue` (tier 3 extended rerun on `sktest`, warm start, us-west-2; teardown completed) | yes | 143/0/0 |
 | 2026-12-08 | 4efd62c9 | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 1024/0/0 |
+| 2026-12-08 | 71572b44 | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5561/0/0 |
