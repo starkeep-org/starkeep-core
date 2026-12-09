@@ -38,7 +38,7 @@ import {
   rmSync,
   symlinkSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -156,6 +156,11 @@ function link(core, name, folder) {
  */
 function clearVitestCaches() {
   const top = repoRoot();
+  // A git variable such as GIT_WORK_TREE can name a repository that does not
+  // hold this app. The walk then stays in the app's folder.
+  const fromTop = relative(top, appRoot);
+  const outside = fromTop === ".." || fromTop.startsWith(`..${sep}`) || isAbsolute(fromTop);
+  const last = outside ? appRoot : top;
   const cleared = [];
   for (let dir = appRoot; ; dir = dirname(dir)) {
     const cache = join(dir, "node_modules", ".vitest-cache");
@@ -163,7 +168,7 @@ function clearVitestCaches() {
       rmSync(cache, { recursive: true, force: true });
       cleared.push(cache);
     }
-    if (dir === top || dirname(dir) === dir) return cleared;
+    if (dir === last || dirname(dir) === dir) return cleared;
   }
 }
 
