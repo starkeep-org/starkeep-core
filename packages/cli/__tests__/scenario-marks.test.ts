@@ -1605,6 +1605,18 @@ describe("scenario-marks after a rebase", () => {
     writeScenarios(
       scenario("001", ['pkg/b.test.ts › "other"'], `passing since 2026-01-02 (unit, ${dropped})`),
     );
+    // The stored state alone would make the scenario passing; only a run of its test counts.
+    writeFileSync(
+      join(root, "scenarios", "test-states.json"),
+      JSON.stringify({
+        "pkg/b.test.ts › other": {
+          status: "passing",
+          tier: "unit",
+          commit: dropped,
+          date: "2026-01-02",
+        },
+      }),
+    );
     marks("unit", [passed()], head);
     expect(area()).toContain(`# Result: passing since 2026-01-02 (unit, ${dropped})`);
   });
