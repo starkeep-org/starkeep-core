@@ -1812,4 +1812,51 @@ describe("scenario-marks after a rebase", () => {
     marks("unit", [passed("works")], head);
     expect(area()).toContain(`# Result: ${mark}`);
   });
+
+  // The replace rule needs every cited test reported, so each such test holds a passing or
+  // failing state, and the scenario's state cannot be `not run yet`. The two tests below
+  // cover the scenarios that the `not run yet` rule governs: the replace rule leaves them
+  // to it, whatever the mark's commit.
+  it("keeps the branch's own passing mark whose commit its rebase dropped while a cited test has no state", () => {
+    const tests = ['pkg/a.test.ts › "works"', 'pkg/b.test.ts › "other"'];
+    const repo = history();
+    const head = repo.branch({ body: scenario("001", tests) });
+    const mark = `passing since 2026-01-02 (unit, ${repo.dropped})`;
+    writeScenarios(scenario("001", tests, mark));
+    writeFileSync(
+      STATES(),
+      JSON.stringify({ "pkg/a.test.ts › works": state("unit", repo.dropped) }),
+    );
+    const out = marks("unit", [passed("works")], head);
+    expect(area()).toContain(`# Result: ${mark}`);
+    expect(out).toContain("0 marks changed");
+    const states = readStates();
+    expect(states["pkg/a.test.ts › works"]).toMatchObject({ status: "passing", commit: head });
+    expect(states["pkg/b.test.ts › other"]).toBeUndefined();
+  });
+
+  it("clears the branch's own failing mark whose commit its rebase dropped once its failing test passes, while a cited test has no state", () => {
+    const tests = ['pkg/a.test.ts › "works"', 'pkg/b.test.ts › "other"'];
+    const repo = history();
+    const head = repo.branch({ body: scenario("001", tests) });
+    writeScenarios(
+      scenario(
+        "001",
+        tests,
+        `failing since 2026-01-02 (unit, ${repo.dropped}): test 1 fails: boom`,
+      ),
+    );
+    writeFileSync(
+      STATES(),
+      JSON.stringify({
+        "pkg/a.test.ts › works": { ...state("unit", repo.dropped), status: "failing" },
+      }),
+    );
+    const out = marks("unit", [passed("works")], head);
+    expect(area()).toContain("# Result: not run yet");
+    expect(out).toContain("1 marks changed");
+    const states = readStates();
+    expect(states["pkg/a.test.ts › works"]).toMatchObject({ status: "passing", commit: head });
+    expect(states["pkg/b.test.ts › other"]).toBeUndefined();
+  });
 });
