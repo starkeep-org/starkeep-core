@@ -39,7 +39,7 @@ This fast-track document replaces steps 1 to 3 (requirements, scenarios, plan) f
 
 ### Problem 3: size output
 
-- Chosen: the size test computes the byte count once, prints "Worst-case bootstrap template: <n> of 51200 inline bytes, <m> bytes of headroom." with `console.info`, and asserts on the same number. Vitest shows the line in the test's output.
+- Chosen: the size test computes the byte count once, writes "Worst-case bootstrap template: <n> of 51200 inline bytes, <m> bytes of headroom." straight to stdout, and asserts on the same number. `console.info` is not enough: Vitest picks its minimal reporter when a coding agent runs it, and that reporter hides the console output of a passing test.
 - Alternative: put the numbers in the test name. Rejected, because scenarios cite tests by fixed name.
 
 ## Collisions with open PRs
@@ -55,7 +55,7 @@ This fast-track document replaces steps 1 to 3 (requirements, scenarios, plan) f
 - Dry run, partial account: a new test removes the stack and the roles and keeps one bucket and one policy, and asserts the mixed marks and no closing line.
 - Real run: a new test asserts that the real run's listing carries no mark and makes no `get-policy` call before the cloud-data-server teardown starts.
 - Fake state change: a new test removes the state bucket after the second `head-bucket` of that bucket (the cloud-data-server teardown makes the first), and asserts that the deletion step reports "Not found, skipping." and the run succeeds.
-- Size output: the size test prints the line; the run's output shows it.
+- Size output: the size test prints the line under Vitest's default reporter and under the reporter it picks for coding agents.
 - Tiers: the admin-installer and aws-bootstrap unit suites through the marks tool, typecheck, lint, format check and `pnpm check:scenarios:strict`. One read-only dry run against the torn-down `sktest` prefix shows the closing line.
 
 ## Decisions
