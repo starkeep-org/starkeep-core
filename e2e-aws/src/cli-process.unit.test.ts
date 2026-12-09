@@ -53,6 +53,9 @@ async function pidFrom(pidFile: string): Promise<number> {
   return Number(readFileSync(pidFile, "utf-8").trim());
 }
 
+/** What a stop's message says when `ps` gave no listing and the kill may have missed processes. */
+const MAY_STILL_RUN = /Processes that left the group, such as Pulumi's plugins, may still run/;
+
 describe("runCliProcess", () => {
   let dir: string | undefined;
   afterEach(() => {
@@ -221,6 +224,7 @@ describe("runCliProcess", () => {
       );
       const plugin = await pidFrom(pidFile);
       await expect(run).rejects.toBeInstanceOf(CliTimeout);
+      await expect(run).rejects.not.toThrow(MAY_STILL_RUN);
       expect(await goneWithin(plugin, 3_000), "the plugin outlived its host").toBe(true);
     },
     GROUP_TEST_LIMIT_MS,
@@ -249,12 +253,16 @@ describe("runCliProcess", () => {
   );
 
   it(
-    "still kills the group when ps hangs",
+    "still kills the group when ps hangs, even through SIGTERM, and says what may still run",
     async () => {
       dir = mkdtempSync(join(tmpdir(), "cli-process-"));
       const bin = join(dir, "bin");
       mkdirSync(bin);
-      writeFileSync(join(bin, "ps"), "#!/bin/sh\nexec sleep 60\n", { mode: 0o755 });
+      writeFileSync(
+        join(bin, "ps"),
+        `#!/bin/sh\nexec perl -e '$SIG{TERM} = "IGNORE"; sleep 60'\n`,
+        { mode: 0o755 },
+      );
       const childPath = process.env.PATH;
       vi.stubEnv("PATH", `${bin}:${childPath}`);
       const pidFile = join(dir, "grandchild.pid");
@@ -268,13 +276,14 @@ describe("runCliProcess", () => {
       });
       const grandchild = await pidFrom(pidFile);
       await expect(run).rejects.toBeInstanceOf(CliTimeout);
+      await expect(run).rejects.toThrow(MAY_STILL_RUN);
       expect(await goneWithin(grandchild, 3_000), "the grandchild outlived SIGKILL").toBe(true);
     },
     GROUP_TEST_LIMIT_MS + 10_000,
   );
 
   it(
-    "still kills the group when ps is missing",
+    "still kills the group when ps is missing, and says what may still run",
     async () => {
       dir = mkdtempSync(join(tmpdir(), "cli-process-"));
       const childPath = process.env.PATH;
@@ -290,6 +299,7 @@ describe("runCliProcess", () => {
       });
       const grandchild = await pidFrom(pidFile);
       await expect(run).rejects.toBeInstanceOf(CliTimeout);
+      await expect(run).rejects.toThrow(MAY_STILL_RUN);
       expect(await goneWithin(grandchild, 3_000), "the grandchild outlived SIGKILL").toBe(true);
     },
     GROUP_TEST_LIMIT_MS,
