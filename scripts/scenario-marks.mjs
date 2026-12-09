@@ -18,7 +18,7 @@
 //   --workers <n>        Vitest's worker limit; defaults to VITEST_MAX_WORKERS
 //   -- <runner args>     passed to the test runner, such as -t "<pattern>" or test files
 //   --command "<cmd>"    the command that wrote --reports, or that an --inconclusive row ran
-//   --commit <sha>       the commit the tests ran on
+//   --commit <sha>       the commit that wrote --reports, or that an --inconclusive row ran
 //   --dry-run            print the changes and write nothing
 //   --root <dir>         the repository root; defaults to this checkout
 //
@@ -641,6 +641,9 @@ function main() {
   const running = args.reports.length === 0 && !args.inconclusive;
   if (!running && (args.filters.length || args.passthrough.length || args.workers))
     throw new Error("--filter, --workers and runner arguments apply only to a run of the tier.");
+  // A run logs the commit it ran on and the command it ran, so the caller names neither.
+  if (running && (args.commit || args.command))
+    throw new Error("--commit and --command apply only to saved reports and inconclusive runs.");
   if (args.filters.length && !spec.turbo)
     throw new Error(`The ${args.tier} tier takes no --filter.`);
   warnIfDriverMissing();
@@ -652,16 +655,14 @@ function main() {
   let consumeRecord = false;
 
   if (running) {
-    commit ??= git("rev-parse --short HEAD");
-    if (!args.commit) {
-      const dirty = git("status --porcelain")
-        .split("\n")
-        .filter((l) => l.trim() && !l.slice(3).startsWith("scenarios/"));
-      if (dirty.length)
-        console.warn(
-          `Warning: the working tree has changes outside scenarios/, so the tests did not run on ${commit} alone.`,
-        );
-    }
+    commit = git("rev-parse --short HEAD");
+    const dirty = git("status --porcelain")
+      .split("\n")
+      .filter((l) => l.trim() && !l.slice(3).startsWith("scenarios/"));
+    if (dirty.length)
+      console.warn(
+        `Warning: the working tree has changes outside scenarios/, so the tests did not run on ${commit} alone.`,
+      );
     const p = plan(args.tier, args);
     command = p.command;
     const record = { commit, command, startedAt: new Date().toISOString(), reports: [] };

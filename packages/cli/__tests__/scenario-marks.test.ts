@@ -624,6 +624,18 @@ describe("scenario-marks logs the command that ran", () => {
     expect(calls()).toEqual([]);
   });
 
+  it("refuses --commit and --command on a run, which logs the commit and the command it ran", () => {
+    for (const extra of [
+      ["--commit", "abc1234"],
+      ["--command", "vitest run"],
+    ]) {
+      const result = tool(["unit", ...extra], fakeEnv({ FAKE_VITEST_REPORT: passing() }));
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("apply only to saved reports");
+    }
+    expect(calls()).toEqual([]);
+  });
+
   it("names the command of saved reports that are only partly the tool's own", () => {
     const first = tool(["unit"], fakeEnv({ FAKE_VITEST_REPORT: passing() }));
     expect(first.status, first.stderr).toBe(0);
