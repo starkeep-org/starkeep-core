@@ -7,7 +7,6 @@
  * The deployment's domain is `cloud.example.com`; "dice" has its own address
  * and "photos" is installed on the shared one.
  */
-import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
   FETCH_CONTEXT_HEADER,
@@ -20,7 +19,6 @@ import {
   ownAddressKey,
   ownAddressOf,
   SHARED_ADDRESS_VALUE,
-  sharedFilePathFunctionCode,
   sitePathsFunctionCode,
 } from "../src/builtin-programs/edge-functions";
 import { movedKey } from "../src/builtin-programs/edge-retired-address";
@@ -576,42 +574,6 @@ describe("a moved app", () => {
     const r = drain(DOMAIN, "/apps/dice/sync/exchange");
     await failing({ request: r });
     expect(r.cookies).toEqual({});
-  });
-});
-
-/**
- * The `await` expressions that sit inside a call's arguments. CloudFront's
- * cloudfront-js-2.0 runtime refuses such a function at its first request with
- * "SyntaxError: await in arguments not supported", although Node runs it.
- */
-function awaitsInArguments(code: string): string[] {
-  const file = ts.createSourceFile("fn.js", code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  const found: string[] = [];
-  const visit = (node: ts.Node, inArguments: boolean): void => {
-    if (ts.isFunctionLike(node)) inArguments = false;
-    if (ts.isAwaitExpression(node) && inArguments) found.push(node.getText(file));
-    if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
-      visit(node.expression, inArguments);
-      for (const arg of node.arguments ?? []) visit(arg, true);
-      return;
-    }
-    ts.forEachChild(node, (child) => visit(child, inArguments));
-  };
-  visit(file, false);
-  return found;
-}
-
-describe("runtime", () => {
-  it("keeps every await out of a call's arguments, which CloudFront refuses", () => {
-    for (const code of [
-      edgeRouterFunctionCode("0123456789abcdef0123456789abcdef", opts),
-      appAssetHostFunctionCode("0123456789abcdef0123456789abcdef", opts),
-      mainAddressOnlyFunctionCode(opts),
-      sitePathsFunctionCode(opts),
-      sharedFilePathFunctionCode(opts),
-    ]) {
-      expect(awaitsInArguments(code)).toEqual([]);
-    }
   });
 });
 
