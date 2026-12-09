@@ -98,3 +98,16 @@ Tests live in `packages/cli/__tests__/scenario-marks.test.ts` and run the script
 - A failing mark becomes `not run yet` when its failing test passes and another test never ran (R7).
 - A real rebase of #271, #254 and #273 onto this branch in a scratch clone, with the driver registered, stops on no file under `scenarios/` except for conflicts outside marks (R6).
 - One real `pnpm scenario-marks unit --filter <package>` on a small package shows the row it writes (R1).
+
+## Verification
+
+- Trial rebases ran in a scratch clone on 2026-12-08, onto `main` at `1ce02a8e` without the driver and onto this branch at `01043028` with the driver registered. A trial took the PR's side of each conflict to get past it; the trial heads were checked, not kept.
+  - #271 (`ac956b47`, 76 commits): without the driver, the rebase stopped on `scenarios/run-log.md` and on `e2e-aws/src/journey.ts`; with it, the rebase stopped only on `e2e-aws/src/journey.ts`, a code conflict with `main`.
+  - #254 (`920b23da`, 94 commits): one stop on `scenarios/run-log.md` without the driver; none with it.
+  - #273 (`e6b200b1`, 45 commits): one stop on `scenarios/run-log.md` without the driver; none with it.
+  - Every driver head held no conflict markers under `scenarios/` and a valid `test-states.json`. The strict checker gave 0 errors on the #271 and #254 heads. The #273 head gave the same 9 errors as its baseline head, from the branch's own open feature questions.
+- One real run, `pnpm scenario-marks unit --filter @starkeep/admin-manifest --workers 2` on `01043028`, passed 165/0/0 and appended this row, which this branch does not keep:
+
+  ```
+  | 2026-12-08 | 01043028 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/admin-manifest -- --maxWorkers=2` | yes | 165/0/0 |
+  ```
