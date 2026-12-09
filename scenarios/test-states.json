@@ -2408,110 +2408,110 @@
   "packages/admin-installer/__tests__/backups.test.ts › backUpCloudDatabase > keeps the saved time kept while the schedule is off (BACKUP-014, R7)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/backups.test.ts › backUpCloudDatabase > says it waits for a running backup, then takes its own (BACKUP-007)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/backups.test.ts › backUpCloudDatabase > starts a backup with the saved time kept, waits for it, and returns its id, time and expiry (BACKUP-005)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/backups.test.ts › changing the schedule > changes the frequency and the time kept, and either alone keeps the other (BACKUP-009)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/backups.test.ts › changing the schedule > refuses a time kept shorter than the interval, and changes nothing (BACKUP-011)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/backups.test.ts › changing the schedule > turns scheduled backups off by marking the plan off, then deleting the selection only, and deletes no backup (BACKUP-010, BACKUP-012)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a9a229a6",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/backups.test.ts › changing the schedule > turns scheduled backups on again with the saved settings (BACKUP-013)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/backups.test.ts › ensureBackups > creates the vault, then the plan with daily backups kept 30 days, then its selection (CLOUD-SETUP-240)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/backups.test.ts › ensureBackups > finishes a setup that stopped between the plan and the selection, and says it set backups up": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a9a229a6",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/backups.test.ts › ensureBackups > leaves an existing plan untouched, and an existing plan without a selection off (CLOUD-SETUP-242)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/backups.test.ts › readBackupState > clears the warning once a later backup succeeds, of any kind, and names that backup as the last (BACKUP-002)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a9a229a6",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/backups.test.ts › readBackupState > names the update command when backups are not set up (BACKUP-004)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/backups.test.ts › readBackupState > reads a plan without its selection and without the operator's off mark as not set up": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a9a229a6",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/backups.test.ts › readBackupState > reads each backup's kind, with a tag read only for backups the schedule did not take (BACKUP-018)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/backups.test.ts › readBackupState > reads the settings, the last backup and the kept backups (BACKUP-001)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/backups.test.ts › readBackupState > shows a running backup from AWS alone, with no state on this computer (BACKUP-008)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/backups.test.ts › readBackupState > warns when no backup succeeded for twice the interval, and not while off (BACKUP-003)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/backups.test.ts › readBackupState > warns when the last backup failed, with AWS's reason (BACKUP-002)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a9a229a6",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/bootstrap-hint.test.ts › withBootstrapHint > leaves any other failure alone": {
     "status": "passing",
@@ -3236,20 +3236,20 @@
   "packages/admin-installer/__tests__/operations/backups.test.ts › back-up-database > backs up the cluster the config names, and returns the backup's id, time and expiry (BACKUP-005)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/operations/backups.test.ts › back-up-database > fails with AWS's reason (BACKUP-006)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/operations/backups.test.ts › ensure-backups > sets up daily backups kept 30 days once, and says so (CLOUD-SETUP-241)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/operations/deploy-guard.test.ts › compareWithDeployed > fetches a commit it lacks once, then compares": {
     "status": "passing",
@@ -3440,20 +3440,20 @@
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp: backups (STA-309) > keeps the saved settings on a redeploy, off included (CLOUD-SETUP-242)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp: backups (STA-309) > says backups are not set up, with the bootstrap update, and still succeeds on an older bootstrap (BACKUP-004)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp: backups (STA-309) > sets up daily backups kept 30 days on a new cloud, and names them in the summary (CLOUD-SETUP-240)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/operations/install-local-app.test.ts › installLocalAppOp > reports MANIFEST_INVALID naming the id for an id that cannot be an address": {
     "status": "passing",
@@ -3500,14 +3500,14 @@
   "packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › uninstallCloudDataServerOp: the database's backups (STA-309, CLOUD-SETUP-243) > says how many backups it kept and when the last expires, and deletes none": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › uninstallCloudDataServerOp: the database's backups (STA-309, CLOUD-SETUP-243) > warns that the backups are kept until they expire": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/orchestrator.test.ts › an app that ships a mobile build > records the commit of the folder the install builds from, and whether it had changes": {
     "status": "passing",
@@ -3974,38 +3974,38 @@
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > the database's backups (STA-309) > deletes every backup and the vault with --delete-backups, and no other deployment's (CLOUD-SETUP-246)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > the database's backups (STA-309) > deletes kept backups on a rerun after the deployment is gone (CLOUD-SETUP-247)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > the database's backups (STA-309) > keeps a backup that finishes during the run without the flag, and says so, instead of failing (CLOUD-SETUP-245)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a9a229a6",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > the database's backups (STA-309) > lists the backups as deleted on a dry run with --delete-backups, and deletes nothing (CLOUD-SETUP-246)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > the database's backups (STA-309) > lists the backups as kept on a dry run, and deletes nothing (CLOUD-SETUP-245)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > the database's backups (STA-309) > removes the schedule, the backup role and its policy, and keeps the backups until they expire (CLOUD-SETUP-245)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > updates a user pool only to turn deletion protection off": {
     "status": "passing",
@@ -4124,14 +4124,14 @@
   "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > the database's backups (STA-309, CLOUD-SETUP-244) > keeps the backups and the schedule, and says how many it kept and until when": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > the database's backups (STA-309, CLOUD-SETUP-244) > lists the backups as kept on a dry run, and deletes nothing": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > treats resources that are already gone as deleted": {
     "status": "passing",
@@ -5630,20 +5630,20 @@
   "packages/aws-bootstrap/__tests__/policies.test.ts › backup grants (STA-309, CLOUD-SETUP-253) > lets the backup role back up only clusters tagged with the deployment's prefix": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/aws-bootstrap/__tests__/policies.test.ts › backup grants (STA-309, CLOUD-SETUP-253) > no bootstrap policy allows a restore, a delete or a copy of a backup": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/aws-bootstrap/__tests__/policies.test.ts › backup grants (STA-309, CLOUD-SETUP-253) > starts backups only into the deployment's own vault": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/bootstrap-update.test.ts › cloud bootstrap-update > applies after y, or with --yes, and says the stack reached UPDATE_COMPLETE": {
     "status": "passing",
@@ -5708,92 +5708,92 @@
   "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup > says backups are not set up with the update command, and exits 0 (BACKUP-004)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup > says the last backup failed, with AWS's reason and the command, until a later backup succeeds (BACKUP-002)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a9a229a6",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup > shows a backup still running after its terminal closed (BACKUP-008)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup > shows the settings, the last backup and the kept backups, and changes nothing (BACKUP-001)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup > warns when no backup succeeded for twice the interval, and not while off (BACKUP-003)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup list (BACKUP-018) > lists every kept backup newest first, with its time, kind, expiry and ID, then the restore steps": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup now > backs up with the progress and says when the backup is kept until (BACKUP-005)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup now > keeps the saved time kept while backups are off, and leaves them off (BACKUP-014)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup now > says why a backup failed and exits 1 (BACKUP-006)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup now > waits for a running backup, then takes its own (BACKUP-007)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup set, off and on > changes the frequency and the time kept, and either alone keeps the other (BACKUP-009)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup set, off and on > refuses a schedule the cloud cannot keep with the limit, exits 2, and changes nothing (BACKUP-011)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup set, off and on > says backups already taken keep their expiry, and deletes none (BACKUP-010)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup set, off and on > turns scheduled backups off without asking (BACKUP-012)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup set, off and on > turns them on again with the saved schedule (BACKUP-013)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain (CLOUD-SETUP-179) > lists the records to add, the check, and the step a pending external domain awaits": {
     "status": "passing",
@@ -6158,32 +6158,32 @@
   "packages/cli/__tests__/doctor-cloud.test.ts › the doctor's backups line (STA-309, CLI-060) > says off without a warning": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/doctor-cloud.test.ts › the doctor's backups line (STA-309, CLI-060) > says ok with the last backup's time, and reads without counting as a use of the session": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/doctor-cloud.test.ts › the doctor's backups line (STA-309, CLI-060) > warns with the fix when no backup succeeded for twice the interval": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/doctor-cloud.test.ts › the doctor's backups line (STA-309, CLI-060) > warns with the reason and the fix when the last backup failed": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a9a229a6",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/doctor-cloud.test.ts › the doctor's backups line (STA-309, CLI-060) > warns with the update command when backups are not set up": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/doctor-cloud.test.ts › the doctor's cloud checks > reads the cloud without a sign-in and without counting as a use of the session (CLI-029)": {
     "status": "passing",
@@ -7466,14 +7466,14 @@
   "packages/cli/__tests__/update-platform.test.ts › applyPlatform: the database's backups (STA-309) > sets backups up after the cloud data server and Drive, and says so once (CLOUD-SETUP-241)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/update-platform.test.ts › applyPlatform: the database's backups (STA-309) > succeeds without the bootstrap's backup grants, and names the update that sets backups up (BACKUP-004)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/cli/__tests__/update-platform.test.ts › update --bootstrap > updates the bootstrap stack alone, and leaves the checkout and the cloud data server (CLOUD-SETUP-172)": {
     "status": "passing",
@@ -7586,8 +7586,8 @@
   "packages/iam-permission-tests/test/admin-app-backups.test.ts › backup role: the deployment's own cluster only > backs up a cluster tagged with the deployment's prefix": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c5944de0",
-    "date": "2026-12-08"
+    "commit": "a2335bbc",
+    "date": "2026-12-09"
   },
   "packages/iam-permission-tests/test/admin-app-certificates.test.ts › admin-app: ACM reads > allows acm:DescribeCertificate in us-east-1": {
     "status": "passing",

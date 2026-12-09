@@ -121,3 +121,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-08 | a9a229a6 | integration | `pnpm turbo run test:integration --continue --concurrency=2` | yes | 1042/0/0 |
 | 2026-12-08 | 1b492c8f | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5682/0/0 |
 | 2026-12-08 | 7c99736c | unit | `pnpm turbo run test --continue --concurrency=2` | yes | 5688/0/0 |
+| 2026-12-09 | a2335bbc | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | yes | 6099/0/0 |
