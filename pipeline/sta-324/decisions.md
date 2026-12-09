@@ -103,3 +103,35 @@
 - Choice: the takeover file. No run removes a stale lock without it, and no run creates a lock while the stale one exists, so the lock cannot change between the check and the removal. A takeover file whose run ended stays, and the error names it, as the module already does for a reused pid. A test that lets the second run act between the first run's check and its removal saw both runs win before the change. Reviewer C decided.
 - Cost to reverse: low, one function in `e2e-aws/src/run-state.ts`.
 - Tags: e2e, environment
+
+### STA-324 · step 6 · 2026-12-08
+
+- Question: Should a run take over a takeover file that a run which ended midway through a takeover left, or stop with an error that names the file (review 4, problem 1)?
+- Alternatives: take it over under a second takeover file, `run.lock.takeover.takeover`, and remove it only while it still holds the content the run judged, with a random token in each takeover file; remove it after the pid check alone; keep the error that names the file.
+- Choice: take it over under a second takeover file, because the left file otherwise fails every later takeover of a stale lock until a person deletes it, and the error can surface long after the run that left it. A removal after the pid check alone brings back the review-3 race one level up: a second run can remove the dead file and take the takeover between the first run's check and its removal, and the first run then deletes the second run's live file. The second takeover file closes that race the way the first closes it for the lock, and the token keeps a run that reuses a dead run's pid from writing the content another run judged. This reverses the review-3 choice "A takeover file whose run ended stays, and the error names it". Reviewer D decided.
+- Cost to reverse: low, one function in `e2e-aws/src/run-state.ts`.
+- Tags: e2e, environment
+
+### STA-324 · step 6 · 2026-12-08
+
+- Question: Does the command in a stopped installer call's failure message clear only the stopped stack's Pulumi lock, or every lock under the prefix's `.pulumi/locks/`?
+- Alternatives: every lock under the prefix's `.pulumi/locks/`; only the stopped stack's lock.
+- Choice: every lock under `.pulumi/locks/`, as `scripts/teardown-cloud-data-server.sh` already does, because the message tells the operator to run it only once no run uses the prefix, and one prefix names one test stack. The coordinator decided.
+- Cost to reverse: low, one command in `pulumiLockNote` in `e2e-aws/src/installers.ts`.
+- Tags: e2e, pulumi
+
+### STA-324 · step 6 · 2026-12-08
+
+- Question: Does the app cloud run (`e2e-aws/src/app-cloud-run.ts`, driven from starkeep-apps) take the run lock in this PR?
+- Alternatives: take it in this PR; take it under STA-326.
+- Choice: under STA-326, which now carries a comment that says so, because the coordinator placed the change with the starkeep-apps work that STA-326 covers. The coordinator decided.
+- Cost to reverse: low, two calls in `e2e-aws/src/app-cloud-run.ts`.
+- Tags: e2e, environment
+
+### STA-324 · step 6 · 2026-12-08
+
+- Question: Does the custom-domain suite take the run lock in this PR?
+- Alternatives: take no lock, and state in the PR's Risk Areas that the suite writes `config.json` without it; take the lock around the suite.
+- Choice: no lock, with the sentence in the Risk Areas. The suite never resets the local node state, whose deletion the lock exists to prevent, but it rewrites `config.json` in the folder a journey may use at the same time. The coordinator decided.
+- Cost to reverse: low, two calls in `e2e-aws-custom-domain/src/custom-domain.test.ts`.
+- Tags: e2e, environment
