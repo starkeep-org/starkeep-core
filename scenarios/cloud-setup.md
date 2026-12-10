@@ -1941,7 +1941,7 @@ Scenario Outline: [CLOUD-SETUP-202] A cloud operator turns the cost report on, a
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > asks before turning the report on, and Turn on runs the install with on (CLOUD-SETUP-202)"
   # Test: apps/admin-web/__tests__/install-stream.test.ts › "the cloud-data-server pass > hands the cost report switch's on to the operation (CLOUD-SETUP-202, CLOUD-SETUP-204)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > turns the cost report on, off and on again, and keeps the bucket's files at each turn (CLOUD-SETUP-202, CLOUD-SETUP-204, CLOUD-SETUP-206)"
-  # Result: failing since 2026-12-10 (aws, 4c495ce9): test 6 fails: Error: cli-install-cloud-data-server --ephemeral --cost-report on exited with code 1
+  # Result: passing since 2026-12-10 (aws, 3ea1bc37)
   # Coverage: partial. No test asserts the Costs section after AWS's first delivery, or that the update keeps the cloud's address, data and accounts. The admin-web row's unit test stubs the install, and the tier-3 extended run turns the report on through the installer CLI.
   # Note: The report costs nothing to read. AWS delivers it about once a day, so CLOUD-RUN-012 shows until the first delivery.
   # Note: Turning the report on again after CLOUD-SETUP-204 is CLOUD-SETUP-206.
@@ -1993,7 +1993,7 @@ Scenario Outline: [CLOUD-SETUP-204] A cloud operator turns the cost report off, 
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > asks before turning the report off, and Turn off runs the install with off (CLOUD-SETUP-204)"
   # Test: apps/admin-web/__tests__/install-stream.test.ts › "the cloud-data-server pass > hands the cost report switch's off to the operation (CLOUD-SETUP-202, CLOUD-SETUP-204)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > turns the cost report on, off and on again, and keeps the bucket's files at each turn (CLOUD-SETUP-202, CLOUD-SETUP-204, CLOUD-SETUP-206)"
-  # Result: failing since 2026-12-10 (aws, 4c495ce9): test 7 fails: Error: cli-install-cloud-data-server --ephemeral --cost-report on exited with code 1
+  # Result: passing since 2026-12-10 (aws, 3ea1bc37)
   # Coverage: partial. Only the tier-3 extended run reads the bucket's files after the update, through the installer CLI's `--cost-report off`. The admin-web row's unit test stubs the install.
   # Note: The owner's answer to F31 (2026-12-07), option 5 on this path only: the update deletes the report definition and leaves the billing bucket, its policy and its files in place. The deploy keeps the bucket and its policy as they are, so turning the report on again writes into the same bucket (CLOUD-SETUP-206). Uninstall and the teardown script remove the kept bucket with the rest of the deployment (CLOUD-SETUP-119).
   # Note: The Costs section then asks Cost Explorer, which needs the bootstrap stack's Cost Explorer read (CLOUD-RUN-092).
@@ -2045,7 +2045,7 @@ Scenario: [CLOUD-SETUP-206] A cloud operator turns the cost report on again, and
   # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > turns the report on when the operator asks, whatever the state holds (CLOUD-SETUP-202)"
   # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the cost report switch (STA-148) > declares the report, the billing bucket and its policy with today's inputs when the report is on"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > turns the cost report on, off and on again, and keeps the bucket's files at each turn (CLOUD-SETUP-202, CLOUD-SETUP-204, CLOUD-SETUP-206)"
-  # Result: failing since 2026-12-10 (aws, 4c495ce9): test 3 fails: Error: cli-install-cloud-data-server --ephemeral --cost-report on exited with code 1
+  # Result: passing since 2026-12-10 (aws, 3ea1bc37)
   # Coverage: partial. The tier-3 extended run turns the report on through the installer CLI's `--cost-report on`, not through "starkeep cloud cost report on", which only the unit tests run.
   # Note: Turning the report off is CLOUD-SETUP-204.
   Given the cloud operator turned the cost report off, and the billing bucket kept the report files already written
