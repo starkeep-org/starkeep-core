@@ -709,7 +709,9 @@ async function main() {
   mkdirSync(STARKEEP_DIR, { recursive: true });
   clearDataServerState(STARKEEP_DIR);
   // The data's migrations run before the server listens. admin-web reads
-  // `data-server-state.json` meanwhile (STA-295, plan D14).
+  // `data-server-state.json` meanwhile (STA-295, plan D14), and the
+  // terminal that started the server reads the data's lines from it.
+  const dataLines: string[] = [];
   const databaseAdapter = new SqliteDatabaseAdapter({
     path: join(STARKEEP_DIR, "data.db"),
     driver: nodeSqliteDriver,
@@ -721,6 +723,7 @@ async function main() {
           writeDataServerState(STARKEEP_DIR, { state: "upgrading", migration: event.migration });
         } else {
           console.log(event.message);
+          dataLines.push(event.message);
         }
       },
     },
@@ -877,6 +880,7 @@ async function main() {
     console.error(err.message);
     process.exit(1);
   }
+  writeDataServerState(STARKEEP_DIR, { state: "ready", lines: dataLines });
 
   // The state store is used by the SDK for HLC clock state (global, one clock
   // per node); per-app watermarks are owned by the supervisor's per-app
@@ -4066,7 +4070,6 @@ async function main() {
 
   server.listen(PORT, LISTEN_HOST, () => {
     console.log(`Starkeep data server listening on http://${LISTEN_HOST}:${PORT}`);
-    clearDataServerState(STARKEEP_DIR);
     // The upgrade a copy guarded has finished and served (MIGRATE-009).
     for (const name of removeUpgradeCopies(STARKEEP_DIR)) console.log(`Removed ${name}.`);
   });

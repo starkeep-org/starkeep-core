@@ -216,6 +216,24 @@ Scenario: [MIGRATE-014] A local operator whose upgrade fails reads the reason on
   And after the local operator frees disk space and presses "Start Data Server" again, the card shows "Running"
 ```
 
+```gherkin
+@local
+Scenario: [MIGRATE-029] A local operator who updates the computer from the terminal reads what the start did to the computer's data
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/start-data-server.test.ts › "starting the local data server > says what the start did to the computer's data before it says Started (MIGRATE-029)"
+  # Test: packages/cli/__tests__/start-data-server.test.ts › "starting the local data server > ends the start with the failed upgrade's message (MIGRATE-029)"
+  # Test: packages/operator/__tests__/data-server-state.test.ts › "the data server's state file > holds the data's lines once the data is ready, for the terminal that started the server (MIGRATE-029)"
+  # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "a first start > creates the store at the newest upgrade and reports the sync version (MIGRATE-002, SYNC-081)"
+  # Result: not run yet
+  # Coverage: partial. The CLI test stands in for the start, and no test runs an upgrade longer than the start's 20-second wait for the port.
+  # Note: Review 3's finding J (2026-12-10). The start waits while the state file says the data server upgrades, so a long upgrade gets no "Started" before it ends, and a failed one ends the start with the upgrade's message.
+  Given the build the local operator just installed holds an upgrade the computer's data lacks
+  When the local operator runs `starkeep update --platform --local`
+  Then the output says "data.db: upgraded <from> → <upgrade>." before it says "Started data-server"
+  And the output says "Started data-server" only once the upgrade has finished, however long it takes
+  And when the upgrade fails, the command prints "Upgrade <upgrade> failed: <reason>." and exits with status 1
+```
+
 ## Upgrades on a phone
 
 ```gherkin

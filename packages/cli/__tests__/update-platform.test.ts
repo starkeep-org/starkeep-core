@@ -146,6 +146,13 @@ const both = { local: true, cloud: true };
 /** The redeploy's line, which the install prints after the cloud database's line. */
 const REDEPLOY = "Redeploying the cloud data server. This takes 10 to 20 minutes.";
 
+/** The cloud serves again before Drive's redeploy and the rest of the update. */
+function servesBeforeDrive(out: string): void {
+  const serves = out.indexOf("The cloud is back in service.");
+  expect(serves).toBeGreaterThan(-1);
+  expect(serves).toBeLessThan(out.indexOf("Drive redeployed."));
+}
+
 /** The cloud runs that deploy something; every cloud update also ensures backups (STA-309). */
 const deploys = () => state.runs.filter((r) => r.name !== "ensure-backups");
 
@@ -790,7 +797,8 @@ describe("the cloud database's upgrade (STA-295)", () => {
   });
 
   it("finishes an upgrade an earlier update left, without asking (CLOUD-SETUP-216)", async () => {
-    state.cloud = current;
+    state.cloud = { ...current, drive: false };
+    state.progress["install-drive"] = ["Drive redeployed."];
     catalog.list = [...catalog.list, BREAKING];
     fakeCloudDatabase.maintenance = {
       upgradingSince: "2026-12-09T00:00:00Z",
@@ -805,34 +813,37 @@ describe("the cloud database's upgrade (STA-295)", () => {
     );
     expect(deploys()[0]!.input.allowBreaking).toBe(true);
     expect(fakeCloudDatabase.flagWrites).toEqual(["cleared"]);
-    expect(out.trim().endsWith("The cloud is back in service.")).toBe(true);
+    servesBeforeDrive(out);
   });
 
   it("deploys a cloud from before the ledger first, then holds it through the upgrade that changes stored data (CLOUD-SETUP-228)", async () => {
-    state.cloud = current;
+    state.cloud = { ...current, drive: false };
+    state.progress["install-drive"] = ["Drive redeployed."];
     catalog.list = [...catalog.list, BREAKING];
     fakeCloudDatabase.ledger = null;
     fakeCloudDatabase.codeReadsFlag = false;
     const t = io();
     await applyPlatform(t.handle, upgrade);
-    expect(deploys()).toEqual([
+    expect(deploys().slice(0, 2)).toEqual([
       {
         name: "install-cloud-data-server",
         input: { stopBeforeBreaking: true, redeployLine: REDEPLOY },
       },
       {
         name: "install-cloud-data-server",
-        input: { allowBreaking: true, redeployLine: REDEPLOY },
+        // The redeploy line prints once, at the first install.
+        input: { allowBreaking: true },
       },
     ]);
     // Held only for the second install, which runs the breaking upgrade.
     expect(state.heldAtRun.slice(0, 2)).toEqual([false, true]);
     expect(fakeCloudDatabase.flagWrites).toEqual([BREAKING.id, "cleared"]);
-    expect((t.out() + t.err()).trim().endsWith("The cloud is back in service.")).toBe(true);
+    servesBeforeDrive(t.out() + t.err());
   });
 
   it("deploys first again when an earlier first install stopped before its deploy, so the cloud is held (CLOUD-SETUP-230)", async () => {
-    state.cloud = current;
+    state.cloud = { ...current, drive: false };
+    state.progress["install-drive"] = ["Drive redeployed."];
     catalog.list = [...catalog.list, BREAKING];
     fakeCloudDatabase.ledger = null;
     fakeCloudDatabase.codeReadsFlag = false;
@@ -847,13 +858,14 @@ describe("the cloud database's upgrade (STA-295)", () => {
     state.heldAtRun = [];
     const t = io();
     await applyPlatform(t.handle, upgrade);
-    expect(deploys().map((r) => r.input)).toEqual([
-      { stopBeforeBreaking: true, redeployLine: REDEPLOY },
-      { allowBreaking: true, redeployLine: REDEPLOY },
-    ]);
+    expect(
+      deploys()
+        .slice(0, 2)
+        .map((r) => r.input),
+    ).toEqual([{ stopBeforeBreaking: true, redeployLine: REDEPLOY }, { allowBreaking: true }]);
     expect(state.heldAtRun.slice(0, 2)).toEqual([false, true]);
     expect(fakeCloudDatabase.flagWrites).toEqual([BREAKING.id, "cleared"]);
-    expect((t.out() + t.err()).trim().endsWith("The cloud is back in service.")).toBe(true);
+    servesBeforeDrive(t.out() + t.err());
   });
 
   it("runs a breaking upgrade in one install when the cloud's code already reads the flag (CLOUD-SETUP-213)", async () => {

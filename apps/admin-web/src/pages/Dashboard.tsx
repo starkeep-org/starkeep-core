@@ -428,12 +428,11 @@ export function DashboardPage() {
                       />
                     </>
                   }
+                  // While the badge says "Upgrading", the description stays empty.
                   description={
                     localCard.message ? (
                       localCard.message
-                    ) : localCard.badge === "Upgrading" ? (
-                      "Upgrading this computer's data."
-                    ) : localOnline === false ? (
+                    ) : localCard.badge === "Upgrading" ? undefined : localOnline === false ? (
                       "The local data server must be running for local features to work."
                     ) : localOnline === true ? (
                       // The folder list itself lives in the modal — the card reports

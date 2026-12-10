@@ -258,6 +258,8 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     refuseBackward(state.platform, options.held ?? []);
   }
   let holding = false;
+  // The two-install path announces its redeploy once, at the first install.
+  let announced = false;
   if (database.maintenance) {
     // An earlier update stopped during an upgrade that changes stored data;
     // its question was answered then (CLOUD-SETUP-216).
@@ -298,6 +300,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
         lock: "platform",
         command: "starkeep update --platform",
       });
+      announced = true;
     }
     await setCloudUpgrading(io, breaking.id, sourceCommitOf(repoRoot()).commit ?? "unknown");
     io.event({ type: "progress", message: "The cloud is upgrading." });
@@ -315,7 +318,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
         ...(options.force ? { allowBackward: true } : {}),
         ...(options.held ? { heldCommits: options.held } : {}),
         ...(holding ? { allowBreaking: true } : {}),
-        redeployLine: REDEPLOY_LINE,
+        ...(announced ? {} : { redeployLine: REDEPLOY_LINE }),
       },
       owner: PLATFORM_RUN_OWNERS.installCloudDataServer,
       lock: "platform",

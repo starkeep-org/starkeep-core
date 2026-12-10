@@ -18,7 +18,13 @@ export const DATA_SERVER_STATE_FILE = "data-server-state.json";
 
 export type DataServerState =
   | { state: "upgrading"; migration: string }
-  | { state: "failed"; message: string };
+  | { state: "failed"; message: string }
+  /**
+   * The data is ready and the server is about to listen. `lines` are the
+   * data's lines, such as "data.db: recorded at 0001_baseline.", for the
+   * terminal that started the server (MIGRATE-029).
+   */
+  | { state: "ready"; lines: string[] };
 
 export function writeDataServerState(dir: string, state: DataServerState): void {
   const path = join(dir, DATA_SERVER_STATE_FILE);
@@ -42,6 +48,9 @@ export function readDataServerState(dir: string): DataServerState | null {
     }
     if (raw.state === "failed" && typeof raw.message === "string") {
       return { state: "failed", message: raw.message };
+    }
+    if (raw.state === "ready" && Array.isArray(raw.lines)) {
+      return { state: "ready", lines: raw.lines.filter((l): l is string => typeof l === "string") };
     }
   } catch {
     // A file cut short by a crash says nothing.

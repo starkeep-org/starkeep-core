@@ -40,6 +40,15 @@ describe("the data server's state file", () => {
     expect(existsSync(join(d, DATA_SERVER_STATE_FILE))).toBe(false);
   });
 
+  it("holds the data's lines once the data is ready, for the terminal that started the server (MIGRATE-029)", () => {
+    const d = dir();
+    writeDataServerState(d, { state: "ready", lines: ["data.db: recorded at 0001_baseline."] });
+    expect(readDataServerState(d)).toEqual({
+      state: "ready",
+      lines: ["data.db: recorded at 0001_baseline."],
+    });
+  });
+
   it("reads a file cut short as no state", () => {
     const d = dir();
     writeFileSync(join(d, DATA_SERVER_STATE_FILE), '{"state":"upgr');
