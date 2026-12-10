@@ -1,6 +1,6 @@
 # STA-295 requirements: versioned migrations, and renaming shared data to common data
 
-Source: the owner's plan ~/projects/starkeep/plan-common-data-rename-and-versioning-2026-12-07.md. The owner's ten decisions of 2026-12-07 (plan section "Decisions") are settled. This document turns the plan into testable requirements and three slices. Owner questions F44 to F47 cover the gaps the plan leaves open and one departure from the plan's text; `owner-questions.md` in this folder holds them in full, and section "Owner questions" below lists them.
+Source: the owner's plan `starkeep-internal:plans/plan-common-data-rename-and-versioning-2026-12-07.md`. The owner's ten decisions of 2026-12-07 (plan section "Decisions") are settled. This document turns the plan into testable requirements and three slices. Owner questions F44 to F51 covered the gaps the plan left open and one departure from the plan's text. The owner answered all eight on 2026-12-08; `owner-questions.md` in this folder holds them with the answers, and section "Owner questions" below lists them.
 
 ## Problems
 
@@ -14,7 +14,7 @@ Source: the owner's plan ~/projects/starkeep/plan-common-data-rename-and-version
 
 ## Goals
 
-- Every store carries a migration ledger: the cloud database, each computer's `data.db`, each phone's database, and each browser's offline copy if the owner answers F45 by the recommendation.
+- Every store carries a migration ledger: the cloud database, each computer's `data.db`, each phone's database, and each browser's offline copy of an offline-ready app (F45).
 - One runner design applies typed, idempotent migration steps, additive and breaking, and resumes after a crash at any point.
 - Each consumer declares the migration it needs, and a version mismatch produces one clear message that names the update to run.
 - Devices and the cloud agree on an integer sync protocol version, and a mismatch stops sync without losing data and tells the person which side must update.
@@ -23,7 +23,7 @@ Source: the owner's plan ~/projects/starkeep/plan-common-data-rename-and-version
 
 ## Non-goals
 
-- No down migrations. A failed migration resumes forward. F47 asks whether a cloud upgrade needs a rollback command.
+- No down migrations. A failed migration resumes forward, and a cloud upgrade has no rollback command (F47).
 - No change to the app contract's `PROTOCOL_VERSION` from this feature (decision 3). Core #254 (STA-95) raises it to 1.2.0 for its own reasons, and SYNC-081 follows that value. The opaque-key contract rule stays out (plan section "The opaque-key rule").
 - No version for the cloud data server stack, Cognito, the SSM build record or `config.json` (plan section "Needs no version").
 - No migration of per-app schemas in the cloud or on computers. App-registered migrations exist only for app-private tables on the phone.
@@ -72,8 +72,12 @@ Each requirement names its slice. Scenario IDs follow each requirement where a s
 - R20. The cloud answers a request whose version differs from its own with HTTP 426 and a message that names which side must update. (SYNC-082)
 - R21. A device reads the cloud's `/health` before syncing and stops syncing when the versions differ. Either refusal keeps every unsynced change on the device, and sync resumes without a restart once the versions match. (SYNC-075 to SYNC-080)
 - R22. A computer shows "Update required" on the Data Server card with one sentence naming the side to update. Photos on a phone shows an "Update required" banner the same way. (SYNC-075, SYNC-077, SYNC-078, SYNC-079)
-- R23. A missing header or a missing `/health` field counts as version 1 on both sides, so release 1 refuses no device and no cloud. This requirement departs from the plan's text ("A missing header counts as version 0") and holds on F44. (SYNC-083, SYNC-084)
-- R24. A browser's offline copy of an offline-ready app takes part in the sync version and the migrations like a phone, and an old open page that meets a newer cloud offers a reload. This requirement holds on F45. (SYNC-085)
+- R23. A missing header or a missing `/health` field counts as version 1 on both sides, so release 1 refuses no device and no cloud. This requirement departs from the plan's text ("A missing header counts as version 0"), and the owner chose it in F44 on 2026-12-08. (SYNC-083, SYNC-084)
+- R24. A browser's offline copy of an offline-ready app takes part in the sync version and the migrations like a phone, and an old open page that meets a newer cloud offers a reload (F45). After the reload, the copy's changes made offline reach the cloud when the upgrade's migration carries them. The platform makes no general promise that every offline change survives every upgrade, because only the migration knows what its new layout can hold (owner's note on F45, 2026-12-08). (SYNC-085)
+- R58. Every store that runs migrations, the browser's offline copy and the phone included, keeps three promises that no migration can give on its own (owner's follow-up on F45, 2026-12-08):
+  1. The runner never discards changes not yet synced on its own. It hands them to the migration with the stored records.
+  2. A failed migration leaves the old copy and its changes not yet synced untouched, so the next start or load retries the upgrade. (MIGRATE-010, MIGRATE-014)
+  3. Each breaking migration declares what it does with changes not yet synced: it carries them, or it drops named kinds of them. The declaration is a required field of a breaking migration, and a test of each breaking migration covers it. A migration that drops changes tells the member which ones (PR C, MIGRATE-028).
 
 ### The bootstrap version (PR A)
 
@@ -82,11 +86,15 @@ Each requirement names its slice. Scenario IDs follow each requirement where a s
 
 ### The maintenance flag and `starkeep update` (PR A)
 
-- R27. The cloud data server gains a maintenance flag. While the flag is set, every route except `/health` answers 503 "upgrading", and devices retry as they do for any 503. (CLOUD-SETUP-214, SYNC-086)
+- R27. The cloud data server gains a maintenance flag, a one-row table `platform.maintenance` (F51, option 1, 2026-12-08). While the flag is set, every route except `/health` answers 503 "upgrading", and devices retry as they do for any 503. (CLOUD-SETUP-214, SYNC-086)
 - R28. `starkeep update --platform` applies pending cloud-database migrations before it redeploys the cloud data server. An additive migration runs without the flag. A breaking migration asks first, sets the flag, runs, deploys, clears the flag and checks `/health` and a sample read. (CLOUD-SETUP-211 to CLOUD-SETUP-215)
 - R29. An update that stopped during a breaking migration leaves the flag set, and the next `starkeep update --platform` finishes the migration and clears the flag. (CLOUD-SETUP-216)
-- R30. `starkeep update --platform --to <commit>` refuses a commit whose code does not know a breaking migration the cloud database holds. This requirement holds on F47. Admin-web's cloud redeploy refuses a pending breaking migration and names `starkeep update --platform`. (CLOUD-SETUP-218, CLOUD-SETUP-219)
+- R30. `starkeep update --platform --to <commit>` refuses a commit whose code does not know a breaking migration the cloud database holds. The owner chose this in F47 on 2026-12-08. Admin-web's cloud redeploy, and `starkeep cloud domain` and `starkeep cloud cost report`, which also redeploy the cloud data server (core #271), refuse a pending breaking migration and name `starkeep update --platform`. (CLOUD-SETUP-218, CLOUD-SETUP-219)
 - R31. PR A replaces the "migrations are not needed in development" line in `CLAUDE.md` with the rule that released schemas change only through ledger migrations, and removes the fresh-start contract from `packages/storage-sqlite/src/schema/bootstrap.ts` (decision 10).
+
+### A store that skipped release 1 (PR A)
+
+- R59. A store that never ran release 1 reaches the newest migration in one start or one update: the runner stamps `0001_baseline` and then runs every later migration in order, in the same run. For the cloud, one `starkeep update --platform` does both; a release whose code needs a newer bootstrap version needs `--bootstrap` in the same command (R26). An operator who skipped releases therefore updates once, not once per release missed (owner's question on F49, 2026-12-08). PR A builds and tests the path with a test-only later migration. (MIGRATE-027, CLOUD-SETUP-228)
 
 ### The rename in code, docs and scenarios (PR B)
 
@@ -117,16 +125,17 @@ Each requirement names its slice. Scenario IDs follow each requirement where a s
 - R47. `starkeep update --cleanup` reports what it deletes (the `shared/` originals and any old schema), asks for confirmation, runs `dropSource`, records the cleanup in the ledger, and names the phase-two bootstrap update. The command refuses before the release-2 upgrade finished. (CLOUD-SETUP-224, CLOUD-SETUP-225)
 - R48. Photos mobile replaces the hand-built key at `photos-mobile/src/library-binding.ts:58` with the platform helper, adopts the platform's release-2 migration, and registers its own migration `photos-mobile/0001` that rewrites the keys in its media alias table and its motion index. This requirement lands in the dependent starkeep-apps change of PR C.
 - R49. The audit in the plan's section "Verification needed before building" confirms that no app or core module stores keys or `/shared/` URLs outside the tables named here, including Drive's local state, the Photos web URL builder, delegation scopes and `retained_app_data`. A finding adds a step to the migration.
+- R60. PR C's pre-upgrade backup uses the platform's database backup on demand (STA-309, core #273) in place of a one-off backup step (owner's amendment to F50, 2026-12-08). After it sets the flag and before the first breaking step, the update calls `backUpBeforeUpgrade(io, upgradeId)` and waits for the backup. The update stops on any error from that call, clears the flag and changes no stored data. It tells two refusals apart: `BUSY`, when another backup holds the backup's slot, asks the cloud operator to run the update again once that backup ends (CLOUD-SETUP-229); any other code, such as `BACKUP_FAILED`, reports the backup's failure (CLOUD-SETUP-251). When scheduled backups are off, the update asks "Backups are off. Back up first? [Y/n]", with Yes as the default, and `--yes` takes the backup (STA-309's F63, option 2, 2026-12-08; CLOUD-SETUP-252). PR C waits for STA-309, which merged as core #273. (CLOUD-SETUP-250 to CLOUD-SETUP-252, CLOUD-SETUP-229)
 - R50. PR C changes IAM boundaries and an edge function, so PR C needs the reachability pass in `docs/reachability-review-requirement.md` and alignment with `docs/data-roles-and-permissions.md`.
 
 ## Slices
 
 The slices follow the plan's section "Delivery". Each PR updates its scenarios first.
 
-1. **PR A, the versioning foundation (release 1).** R1 to R31. The PR merges and releases alone. Its scenarios: MIGRATE-001 to MIGRATE-022, SYNC-075 to SYNC-086, CLOUD-SETUP-211 to CLOUD-SETUP-219. PR A waits for core #254 (STA-95 PR 9) and STA-148 to merge, or plans on their result, because both touch `starkeep update`, the bootstrap and sync.
+1. **PR A, the versioning foundation (release 1).** R1 to R31. The PR merges and releases alone. R58's runner promises and R59 belong to PR A too. Its scenarios: MIGRATE-001 to MIGRATE-022, MIGRATE-027, SYNC-075 to SYNC-086, CLOUD-SETUP-211 to CLOUD-SETUP-219 and CLOUD-SETUP-228. PR A builds on main after core #254 (STA-95 PR 9), STA-148's #271 and STA-309's #273 merged.
    - **PR A-apps, a dependent starkeep-apps change.** Photos mobile adopts the phone ledger and runner, the baseline stamp, the `Starkeep-Sync-Version` header, the `/health` check and the "Update required" banner (R14, R21, R22). The change follows core's release 1, because committed app code uses published core. The phone's scenarios that name Photos (SYNC-078 to SYNC-080, MIGRATE-003, MIGRATE-015, MIGRATE-016) get their tests in this change.
 2. **PR B, the rename with stored names unchanged.** R32 to R37. The PR merges alone and waits for every open core PR to merge, because it touches the whole tree. Dependent changes in starkeep-apps and other app repositories move to `@starkeep/common-data-api` once the owner releases it, and update their links to `common-data.md`.
-3. **PR C, the breaking migration and the prefix move (release 2).** R4's `moveObjects` and `dropSource`, R8, R10 and R38 to R50. Its scenarios: MIGRATE-023, MIGRATE-024, SYNC-087, SYNC-088, CLOUD-SETUP-220 to CLOUD-SETUP-227, SHARED-215 to SHARED-217, and an edit of CLOUD-RUN-080's link path from `/shared/` to `/common-data/`. The scenarios wait in `pipeline/sta-295/scenarios-later.md` until PR C starts.
+3. **PR C, the breaking migration and the prefix move (release 2).** R4's `moveObjects` and `dropSource`, R8, R10, R38 to R50 and R60. Its scenarios: MIGRATE-023, MIGRATE-024, MIGRATE-028, SYNC-087, SYNC-088, CLOUD-SETUP-220 to CLOUD-SETUP-227, CLOUD-SETUP-229, the tests of STA-309's CLOUD-SETUP-250 to CLOUD-SETUP-252, SHARED-215 to SHARED-217, and an edit of CLOUD-RUN-080's link path from `/shared/` to `/common-data/`. The scenarios wait in `pipeline/sta-295/scenarios-later.md` until PR C starts.
    - **PR C-apps, a dependent starkeep-apps change.** Photos mobile's key rewrite and the platform helper (R48), released with release 2. Its scenarios belong in starkeep-apps `scenarios/photos-mobile-sync.md`: a member's motion photos still play and media aliases still resolve after the update. Other app repositories make the matching changes the audit finds.
 
 4. **PR D, one schema for every app's own tables (release 2, STA-296).** R51 to R57. Its scenarios: APP-DATA-161 to APP-DATA-163, MIGRATE-025 and MIGRATE-026, waiting in `pipeline/sta-295/scenarios-later.md`. PR D follows PR B, and its migration runs in the same maintenance window as PR C's (F49).
@@ -149,13 +158,13 @@ The owner folded STA-296 into this feature on 2026-12-07. Aurora DSQL holds at m
 
 ## Owner questions
 
-`owner-questions.md` in this folder holds each question with its options and the scenarios it leaves unclear.
+`owner-questions.md` in this folder holds each question with its options, the scenarios it left unclear, and the owner's answer of 2026-12-08.
 
-- F44. Should a missing sync version count as version 1, so release 1 refuses no device and no cloud? Provisional, PR A. (SYNC-083, SYNC-084)
-- F45. How should a browser's offline copy of an app take part in sync versions and migrations? Provisional, PR A and PR C. (SYNC-085)
-- F46. What should a member see in a cloud app while the cloud upgrades? Provisional, PR A. (MIGRATE-022)
-- F47. How should a cloud operator recover from a breaking upgrade that fails, and may `--to` return past a breaking migration? Provisional, PR A's `--to` guard and PR C. (CLOUD-SETUP-219)
-- F48. Should one `app_data` schema hold every app's own tables in the cloud, in place of one schema per app? Provisional, PR D.
-- F49. Should the move of app tables ship in release 2 with the rename, in one maintenance window? Provisional, PR D.
-- F50. Should the cloud update take an AWS Backup of the database before an upgrade that changes stored data? Provisional, PR C.
-- F51. Should the cloud's maintenance flag live in a table of the cloud database? Provisional, PR A.
+- F44. Should a missing sync version count as version 1, so release 1 refuses no device and no cloud? Answered: option 1. (R23, SYNC-083, SYNC-084)
+- F45. How should a browser's offline copy of an app take part in sync versions and migrations? Answered: option 1, with a note and a follow-up. (R24, R58, SYNC-085, MIGRATE-028)
+- F46. What should a member see in a cloud app while the cloud upgrades? Answered: option 1. (MIGRATE-022)
+- F47. How should a cloud operator recover from a breaking upgrade that fails, and may `--to` return past a breaking migration? Answered: option 1, forward only. (R30, CLOUD-SETUP-219)
+- F48. Should one `app_data` schema hold every app's own tables in the cloud, in place of one schema per app? Answered: option 1. (PR D)
+- F49. Should the move of app tables ship in release 2 with the rename, in one maintenance window? Answered: option 1, with a question that R59 answers. (R57, R59)
+- F50. Should the cloud update take an AWS Backup of the database before an upgrade that changes stored data? Answered: option 1, amended to use STA-309's backup on demand. (R60)
+- F51. Should the cloud's maintenance flag live in a table of the cloud database? Answered: option 1. (R27)

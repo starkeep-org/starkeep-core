@@ -1,6 +1,6 @@
 # STA-295 scenarios for later slices
 
-This file holds the scenarios of PR C and PR D, off PR A's branch. PR A's merge gate allows no related scenario with `# Result: no test yet`, and the scenario standard allows no scenario for a feature that nobody has started (`scenarios/README.md`, section "Intended behaviour"). Each slice's first commit moves its blocks into the named scenario file, with the section text given here. The IDs stay reserved for these scenarios. Decision "PR C's and PR D's scenarios leave PR A's branch" in `decisions.md` records the move.
+This file holds the scenarios of PR C and PR D, off PR A's branch. STA-309's CLOUD-SETUP-250 to CLOUD-SETUP-252 already sit in `scenarios/cloud-setup.md` on main, and PR C's tests decide them. PR A's merge gate allows no related scenario with `# Result: no test yet`, and the scenario standard allows no scenario for a feature that nobody has started (`scenarios/README.md`, section "Intended behaviour"). Each slice's first commit moves its blocks into the named scenario file, with the section text given here. The IDs stay reserved for these scenarios. Decision "PR C's and PR D's scenarios leave PR A's branch" in `decisions.md` records the move.
 
 ## PR C: the breaking migration and the prefix move
 
@@ -12,6 +12,7 @@ This file holds the scenarios of PR C and PR D, off PR A's branch. PR A's merge 
 - `scenarios/sync.md` gets SYNC-087 and SYNC-088 after SYNC-086, and its related-files line for `data-upgrades.md` gets back ", and what the move to the common data layout leaves on each device".
 - `scenarios/README.md` gets back the cover ", and the move to the common data layout" on the `data-upgrades.md` row.
 - PR C also edits CLOUD-RUN-080's link path from `/shared/` to `/common-data/` (decision of step 2).
+- MIGRATE-028 goes into a section "### Changes not yet synced" of `scenarios/data-upgrades.md`, after "Upgrades on a phone", with this introduction: "An upgrade that changes stored data never discards a device's changes not yet synced on its own. Each such upgrade carries them, or drops named kinds of them and tells the member which." CLOUD-SETUP-229 goes after CLOUD-SETUP-252, beside STA-309's other pre-upgrade backup scenarios, which PR C's tests decide too (requirement R60).
 
 ### For `scenarios/data-upgrades.md`
 
@@ -35,6 +36,19 @@ Scenario: [MIGRATE-024] A local operator finds the computer's stored files in th
   When the local operator starts the data server
   Then the local operator finds the member's stored files under "objects/common-data/" in the data folder, and no "objects/shared/" folder
   And the local operator finds "data.db.before-<upgrade>" beside "data.db"
+```
+
+```gherkin
+@cloud
+Scenario: [MIGRATE-028] A member whose offline changes an upgrade cannot keep is told which changes did not reach the cloud
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The owner's follow-up on F45 (2026-12-08): each upgrade that changes stored data declares which changes not yet synced it carries and which kinds it drops. Photos on a phone tells the member the same way.
+  Given a member made changes offline in an offline-ready app
+  And the cloud operator updated the cloud with an upgrade that drops one kind of change not yet synced
+  When the member presses "Reload"
+  Then the app says "<n> offline changes not kept: <the kind the upgrade names>."
+  And the member's other offline changes reach the cloud
 ```
 
 ### For `scenarios/sync.md`
@@ -155,6 +169,21 @@ Scenario: [CLOUD-SETUP-227] A cloud operator's bootstrap update after the cleanu
   When the cloud operator runs "starkeep update --bootstrap" and answers yes to "Apply this change set to <prefix>-bootstrap?"
   Then the change set removes "shared/" from the permission boundaries
   And members' apps in the cloud still open their files
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-229] A cloud operator whose pre-upgrade backup cannot start while another backup runs finds the cloud back in service, and is told to run the update again
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: STA-309 review 3 item C1. The update tells this refusal apart from a failed backup (CLOUD-SETUP-251), because the same update succeeds once the other backup ends.
+  Given a backup on demand of the cloud database is running
+  And the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
+  When the cloud operator runs "starkeep update --platform" and answers yes
+  Then the output says "Another backup is running. The upgrade did not start. Run the update again once it ends."
+  And the output says "The cloud is back in service."
+  And the cloud's database still lacks the upgrade
+  And the command exits with status 1
 ```
 
 ### For `scenarios/shared-data.md`
