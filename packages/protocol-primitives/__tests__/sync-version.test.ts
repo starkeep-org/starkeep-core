@@ -8,6 +8,7 @@ import {
   SYNC_VERSION_HEADER,
   readSyncVersion,
   syncVersionMismatchMessage,
+  syncVersionRefusal,
 } from "../src/protocol-version/index.js";
 
 describe("SYNC_PROTOCOL_VERSION", () => {
@@ -51,5 +52,15 @@ describe("syncVersionMismatchMessage", () => {
     expect(syncVersionMismatchMessage(3, 2)).toBe(
       "This device uses sync version 3, and the cloud uses 2. Update the cloud.",
     );
+  });
+});
+
+describe("syncVersionRefusal", () => {
+  it("carries the cloud's version and the message naming the side to update", () => {
+    expect(syncVersionRefusal(3, 2)).toEqual({
+      error: "sync-version",
+      syncProtocolVersion: 2,
+      message: "This device uses sync version 3, and the cloud uses 2. Update the cloud.",
+    });
   });
 });

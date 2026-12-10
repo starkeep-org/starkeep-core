@@ -72,3 +72,25 @@ export function syncVersionMismatchMessage(device: number, cloud: number): strin
   const update = device < cloud ? "Update this device." : "Update the cloud.";
   return `This device uses sync version ${device}, and the cloud uses ${cloud}. ${update}`;
 }
+
+/** The body of the cloud's 426 answer to a device on another sync version (SYNC-082). */
+export interface SyncVersionRefusal {
+  error: "sync-version";
+  /** The cloud's sync version, also sent in the `Starkeep-Sync-Version` response header. */
+  syncProtocolVersion: number;
+  message: string;
+}
+
+export function syncVersionRefusal(device: number, cloud: number): SyncVersionRefusal {
+  return {
+    error: "sync-version",
+    syncProtocolVersion: cloud,
+    message: syncVersionMismatchMessage(device, cloud),
+  };
+}
+
+/** The body of a data server's 503 while its operator's update holds it upgrading (CLOUD-SETUP-214). */
+export const UPGRADING_BODY = { error: "upgrading" } as const;
+
+/** Seconds a client waits before it asks an upgrading data server again. */
+export const UPGRADING_RETRY_AFTER_SECONDS = 30;

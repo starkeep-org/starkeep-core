@@ -1,5 +1,6 @@
 import type { SyncTransport, SyncExchangeRequest, SyncExchangeResponse } from "../types.js";
-import { SyncError } from "../errors.js";
+import { SYNC_PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
+import { SyncError, syncVersionErrorFrom, syncVersionHeader } from "../errors.js";
 import { sanitizeWatermarkMap } from "../exchange-request.js";
 
 export interface HttpSyncTransportOptions {
@@ -17,6 +18,8 @@ export interface HttpSyncTransportOptions {
     path: string,
     body: string,
   ) => Record<string, string> | Promise<Record<string, string>>;
+  /** The sync version this device sends. Defaults to `SYNC_PROTOCOL_VERSION`; tests set others. */
+  readonly syncVersion?: number;
 }
 
 /**
@@ -24,13 +27,19 @@ export interface HttpSyncTransportOptions {
  * over `fetch`. Single endpoint: `POST {baseUrl}/sync/exchange`.
  */
 export function createHttpSyncTransport(options: HttpSyncTransportOptions): SyncTransport {
-  const { baseUrl, fetch: fetchImpl = globalThis.fetch, signRequest } = options;
+  const {
+    baseUrl,
+    fetch: fetchImpl = globalThis.fetch,
+    signRequest,
+    syncVersion = SYNC_PROTOCOL_VERSION,
+  } = options;
   const trimmed = baseUrl.replace(/\/+$/, "");
 
   async function postJson<TRequest, TResponse>(path: string, body: TRequest): Promise<TResponse> {
     const serialized = JSON.stringify(body);
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
+      ...syncVersionHeader(syncVersion),
       ...((await signRequest?.("POST", path, serialized)) ?? {}),
     };
 
@@ -40,6 +49,7 @@ export function createHttpSyncTransport(options: HttpSyncTransportOptions): Sync
       body: serialized,
     });
 
+    if (response.status === 426) throw await syncVersionErrorFrom(response, syncVersion);
     if (!response.ok) {
       const text = await response.text().catch(() => "");
       throw new SyncError(`${path} failed: ${response.status} ${response.statusText} ${text}`);

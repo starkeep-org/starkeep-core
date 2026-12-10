@@ -10,6 +10,7 @@ export {
   FAKE_CLOUD_ACCOUNT,
   type FakeCloud,
   type FakeCloudFailures,
+  type FakeCloudPlatform,
   type FakeCloudExchangeLogEntry,
   type FakePublicShare,
 } from "./fake-cloud.js";

@@ -38,6 +38,12 @@ import {
   contentHashFromDataRecordObjectKey,
   AUTH_CONFIG_ROUTE,
   DEPLOYMENT_SETTINGS_ROUTE,
+  SYNC_PROTOCOL_VERSION,
+  SYNC_VERSION_HEADER,
+  UPGRADING_BODY,
+  UPGRADING_RETRY_AFTER_SECONDS,
+  readSyncVersion,
+  syncVersionRefusal,
   type AnyRecord,
   type DeploymentSettings,
 } from "@starkeep/protocol-primitives";
@@ -109,6 +115,22 @@ export interface FakeCloudFailures {
 }
 
 /**
+ * What the fake cloud's platform reports (STA-295). Mutate to play a cloud on
+ * another sync version, a cloud from before sync versions, or a cloud that its
+ * operator's update holds upgrading.
+ */
+export interface FakeCloudPlatform {
+  /**
+   * The cloud's sync version, reported on both health routes. Sync exchanges
+   * and file requests that name another version get 426. Null plays a cloud
+   * from before sync versions: no health field and no refusal.
+   */
+  syncProtocolVersion: number | null;
+  /** While true, every app route except health answers 503 "upgrading". */
+  upgrading: boolean;
+}
+
+/**
  * The one user the fake cloud serves. Every key it builds carries this
  * segment, and its default account signs in as this user, so a local data
  * server that syncs with it binds its library to this user.
@@ -149,6 +171,8 @@ export interface FakeCloud {
   failures: FakeCloudFailures;
   /** Mutate to slow exchanges down; see {@link FakeCloudLatency}. */
   latency: FakeCloudLatency;
+  /** Mutate to change the cloud's sync version or hold it upgrading; see {@link FakeCloudPlatform}. */
+  platform: FakeCloudPlatform;
   /**
    * The most exchanges this app ever had in flight here at once.
    *
@@ -265,6 +289,14 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     blobPuts: 0,
     deploymentSettings: false,
   };
+  const platform: FakeCloudPlatform = {
+    syncProtocolVersion: SYNC_PROTOCOL_VERSION,
+    upgrading: false,
+  };
+  const health = () =>
+    platform.syncProtocolVersion === null
+      ? { status: "ok" }
+      : { status: "ok", syncProtocolVersion: platform.syncProtocolVersion };
 
   // Public shares, per app, for the owner's routes below.
   const publicShares = new Map<string, Map<string, FakePublicShare>>();
@@ -409,7 +441,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     const pathname = new URL(req.url ?? "/", url).pathname;
 
     if (pathname === "/health") {
-      sendJson(res, 200, { status: "ok" });
+      sendJson(res, 200, health());
       return;
     }
 
@@ -519,8 +551,34 @@ export async function startFakeCloud(): Promise<FakeCloud> {
         : pathAppId;
 
     if (rest === "/health") {
-      sendJson(res, 200, { status: "ok" });
+      sendJson(res, 200, health());
       return;
+    }
+
+    // The real cloud's order: the maintenance flag first, then the sync
+    // version gate on the platform's sync routes, before any read or write.
+    if (platform.upgrading) {
+      res.writeHead(503, {
+        "Content-Type": "application/json",
+        "Retry-After": String(UPGRADING_RETRY_AFTER_SECONDS),
+      });
+      res.end(JSON.stringify(UPGRADING_BODY));
+      return;
+    }
+    if (
+      platform.syncProtocolVersion !== null &&
+      (rest === "/sync/exchange" || rest.startsWith("/files/"))
+    ) {
+      const sent = req.headers[SYNC_VERSION_HEADER.toLowerCase()];
+      const device = readSyncVersion(typeof sent === "string" ? sent : undefined);
+      if (device !== platform.syncProtocolVersion) {
+        res.writeHead(426, {
+          "Content-Type": "application/json",
+          [SYNC_VERSION_HEADER]: String(platform.syncProtocolVersion),
+        });
+        res.end(JSON.stringify(syncVersionRefusal(device, platform.syncProtocolVersion)));
+        return;
+      }
     }
 
     // Read the body once so it's available both for HMAC verification (signed
@@ -840,6 +898,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     },
     failures,
     latency,
+    platform,
     peakConcurrentExchanges: (appId) => peakExchanges.get(appId) ?? 0,
     pool,
     cognitoEndpoint: `${url}/cognito/`,
