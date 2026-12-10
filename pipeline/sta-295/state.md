@@ -6,12 +6,12 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: 4 rework 3 done (review 3's findings I to K: I reworded, J fixed in PR A with MIGRATE-029, K applied)
-- Next: step 7 (shipper: tiers).
+- Step: 7 run 1 done: tier 3 red on both prefixes, on one STA-295 defect (step 7 notes)
+- Next: step 4 rework (the early cloud migration's admin connect), then step 7 again on both prefixes.
 - Blocked by: none for PR A. PR C waited for STA-309, which merged as core #273.
 - PR: #282 (draft), https://github.com/starkeep-org/starkeep-core/pull/282
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59
-- Updated: 2026-12-10 01:44
+- Updated: 2026-12-10 02:12
 
 ## Request
 
@@ -50,3 +50,25 @@ Add /Users/amkoller/projects/starkeep/plan-common-data-rename-and-versioning-202
 - Reachability: the new privileged paths are the admin session's installer connection, which sets and clears `platform.maintenance`, and the install's early migration through the existing manager and app role chain. Both reach no user data; `docs/data-roles-and-permissions.md` records the grants.
 - Rework after review 1 (2026-12-10): history rewritten so every commit passes CI alone (the browser-suite fix folded into the SQLite runner commit, the format fix into the cloud ledger commit; tree unchanged against a73198cc). Deviations, each with a decision entry: a cloud from before the ledger takes two installs before a breaking upgrade (plan D11); the platform-state cache keeps the last state after a failed read; "Update required" and "Reload" live in each app, with STA-345 for the browser apps (plan D13, step 17); a store from before the ledger "needs its first upgrade".
 - Rework after review 2 (2026-12-10): the update chooses the first of two installs by whether the cloud's code reads the flag (its health reports `syncProtocolVersion`), as well as by an absent ledger; new scenario CLOUD-SETUP-230. Findings G and H are PR C's work, in plan section "Outline: PR C, the breaking migration and the prefix move" and in `scenarios-later.md`.
+
+## Step 7 notes
+
+- History: the browser-suite fix 01a0af52 folded into review 3's test commit (now 59cce870), and its `state.md` timestamp into the last commit. `git diff 01a0af52 4c495ce9` is empty. Force-pushed with lease.
+- `starkeep update --platform` from this checkout on 4c495ce9, against sktest95 (cloud data server on 778d787b, health without `syncProtocolVersion`), exited 1 before any change:
+
+```
+Fetching …/starkeep-core-sta-295… is up to date with origin/feat/sta-295-versioned-migrations.
+Checking the bootstrap stack for changes (preview only)… The stack already matches this template. Nothing to do.
+Cloud data server: behind this checkout by 53 commit(s); runs 778d787b (feat/sta-309-database-backups).
+Installing the cloud data server…
+Upgrading the cloud database before the deploy…
+error: unable to accept connection, access denied   (ensureRole, dsql-schema-init.ts, attempt 1 non-retryable)
+AWS rejected the admin's sign-in as expired or invalid. Run `starkeep login --admin`, then run the command again.
+```
+
+- Defect (STA-295, d8612897): the install's early migration in `installCloudDataServer` (`packages/admin-installer/src/builtin-installs.ts`) connects as the DSQL `admin` through the manager and the cloud data server's app role. That role holds only `dsql:DbConnect` between installs; `dsql:DbConnectAdmin` comes from `temp-install-cloud-data-server`, which step 2 attaches after the early migration. DSQL therefore refuses every install on an existing cluster, so no existing cloud can take this build. The admin session was fresh: it refreshed at 06:56:41Z, seconds before the refusal.
+- The refusal reads as an expired sign-in because main's `CREDENTIAL_FAILURE_SIGNATURES` lists DSQL's "access denied" text: STA-346.
+- Tier 3 standard, `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_TEARDOWN=none STARKEEP_AWS_STACK_PREFIX=sktest95 pnpm scenario-marks aws` on 4c495ce9: 45/1/85. "installs cloud-data-server via the real CLI" fails on the same refusal. sktest95 stays as it was, on 778d787b, with no temporary policy attached.
+- Tier 3 extended, `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest pnpm scenario-marks aws` on 4c495ce9 from a torn-down stack: 47/1/83. The cold install passed and created the cloud database at `0001_baseline` (review 2's single grant holds). The cost-report step's second install fails on the same refusal. The red run left sktest up: bootstrap and the cloud data server on 4c495ce9.
+- Not reached: CLOUD-SETUP-211, CLOUD-SETUP-212, CLOUD-SETUP-228, CLOUD-SETUP-230, MIGRATE-004, MIGRATE-021, SYNC-081 and the rest of both journeys, the extended teardown included.
+
