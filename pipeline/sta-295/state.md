@@ -6,12 +6,13 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: step 7 (shipper) done: tier 3 standard on sktest95 and tier 3 extended on sktest pass on 3ea1bc37's code
-- Next: step 8 (ready to merge): the coordinator's merge gate.
-- Blocked by: none for PR A. PR C waited for STA-309, which merged as core #273.
-- PR: #282, https://github.com/starkeep-org/starkeep-core/pull/282
+- Step: step 3 (planner) done for PR B
+- Next: step 4 (implementer) for PR B
+- Blocked by: PR B builds now, and its merge waits for release 1 on npm. PR C waited for STA-309, which merged as core #273.
+- PR: #282, https://github.com/starkeep-org/starkeep-core/pull/282 (merged 2026-12-10)
+- PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; PR not opened yet
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59
-- Updated: 2026-12-10 03:56
+- Updated: 2026-12-10 14:47
 
 ## Request
 
@@ -139,3 +140,10 @@ The whole log: /Users/amkoller/.local/state/starkeep-e2e/sktest95/installs/cloud
 - Fixes: 95c62ddc (gone cluster only on the cluster's own lookup), 711fd8c5 (detach on every path), 64d2f05f (a lasting refusal names install-ddl, not an expired sign-in), and 4003f7fc (CLOUD-SETUP-081's test citation).
 - Design findings L to O wait for the implementer; none blocks step 7.
 - Unit 1227/0/0 and integration 43/0/0 for admin-installer on 4003f7fc.
+
+## PR B step 3 notes
+
+- Plan: `pipeline/sta-295/plan-pr-b.md`. The inventory counts "shared" on 4,029 lines in the tree's scope; about 1,800 lines in about 358 files carry the common-data sense, and the rest are stored names, deployed names, ordinary uses or `SHARED-` IDs, which stay.
+- PR B merges only after the owner publishes release 1, and needs tier 1, browser, integration, tier 2, the exchange-round model, tier 3 standard on sktest95 and tier 3 extended on sktest.
+- Owner actions after the merge: release the renamed packages, and `npm deprecate @starkeep/shared-space-api "Renamed to @starkeep/common-data-api"`.
+- Decisions: 9 entries added. Owner questions: none.
