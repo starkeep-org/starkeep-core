@@ -1109,6 +1109,96 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/local-data-server/__tests__/integration/common-data-query.test.ts › GET /data/labels > counts per value in the engine rather than in the browser": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "425f143f",
+    "date": "2026-12-10"
+  },
+  "apps/local-data-server/__tests__/integration/common-data-query.test.ts › GET /data/labels > lets the owner see the label the reader cannot": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "425f143f",
+    "date": "2026-12-10"
+  },
+  "apps/local-data-server/__tests__/integration/common-data-query.test.ts › GET /data/labels > narrows on value, which is an ordered key column of the index": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "425f143f",
+    "date": "2026-12-10"
+  },
+  "apps/local-data-server/__tests__/integration/common-data-query.test.ts › GET /data/labels > requires app_id and key, because the reverse index does": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "425f143f",
+    "date": "2026-12-10"
+  },
+  "apps/local-data-server/__tests__/integration/common-data-query.test.ts › GET /data/labels > returns another app's labels, gated on the labelled record's type": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "425f143f",
+    "date": "2026-12-10"
+  },
+  "apps/local-data-server/__tests__/integration/common-data-query.test.ts › GET /data/metadata/:category > 400s a path segment that is not a category": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "425f143f",
+    "date": "2026-12-10"
+  },
+  "apps/local-data-server/__tests__/integration/common-data-query.test.ts › GET /data/metadata/:category > 400s the category with no metadata table": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "425f143f",
+    "date": "2026-12-10"
+  },
+  "apps/local-data-server/__tests__/integration/common-data-query.test.ts › GET /data/metadata/:category > 403s a category the caller holds no type in": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "425f143f",
+    "date": "2026-12-10"
+  },
+  "apps/local-data-server/__tests__/integration/common-data-query.test.ts › GET /data/metadata/:category > does not return the grant discriminant": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "425f143f",
+    "date": "2026-12-10"
+  },
+  "apps/local-data-server/__tests__/integration/common-data-query.test.ts › GET /data/metadata/:category > filters and aggregates over the caller's rows only": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "425f143f",
+    "date": "2026-12-10"
+  },
+  "apps/local-data-server/__tests__/integration/common-data-query.test.ts › GET /data/metadata/:category > orders by capture time, which is what the index is for": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "425f143f",
+    "date": "2026-12-10"
+  },
+  "apps/local-data-server/__tests__/integration/common-data-query.test.ts › GET /data/metadata/:category > pages with a keyset token that walks every row once": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "425f143f",
+    "date": "2026-12-10"
+  },
+  "apps/local-data-server/__tests__/integration/common-data-query.test.ts › GET /data/metadata/:category > refuses a predicate on the grant discriminant": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "425f143f",
+    "date": "2026-12-10"
+  },
+  "apps/local-data-server/__tests__/integration/common-data-query.test.ts › GET /data/metadata/:category > returns only the rows whose record_type the caller may read": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "425f143f",
+    "date": "2026-12-10"
+  },
+  "apps/local-data-server/__tests__/integration/common-data-query.test.ts › GET /data/metadata/:category > returns the png row to the app that holds the png grant": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "425f143f",
+    "date": "2026-12-10"
+  },
   "apps/local-data-server/__tests__/integration/data-upgrades.test.ts › a first start > creates the store at the newest upgrade and reports the sync version (MIGRATE-002, SYNC-081)": {
     "status": "passing",
     "tier": "integration",
