@@ -6,8 +6,8 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: 4 done (implementer for PR A, `impl-295a`); step 5 (Reviewer A) next
-- Next: step 5, Reviewer A on PR A (plan section "Steps for PR A", steps 1 to 18 are committed).
+- Step: 5 done (Reviewer A, `rev1-295a`, `pipeline/sta-295/review-1.md`: 3 fixed, 5 design findings A to E); step 4 rework next
+- Next: the implementer answers design findings A to E of `review-1.md` (A: R59's breaking path; B: fold a64c96b4 into b84fe663 and 5296d647 into ecea48e5, then force-push with lease), then step 6.
 - Blocked by: none for PR A. PR C waited for STA-309, which merged as core #273.
 - PR: #282 (draft), https://github.com/starkeep-org/starkeep-core/pull/282
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59
