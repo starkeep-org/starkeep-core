@@ -16,6 +16,7 @@
     "./costs": "./src/costs.ts",
     "./credentials": "./src/credentials.ts",
     "./daemons": "./src/daemons.ts",
+    "./data-server-state": "./src/data-server-state.ts",
     "./deployment-state": "./src/deployment-state.ts",
     "./events": "./src/events.ts",
     "./local-apps": "./src/local-apps.ts",

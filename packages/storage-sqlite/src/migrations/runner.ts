@@ -304,7 +304,6 @@ export function migrateLocalStore(
   db: RawDatabase,
   options: LocalMigrateOptions = {},
 ): LocalMigrateResult {
-  applyLocalPragmas(db);
   const store = options.store ?? LOCAL_STORE;
   const platform = options.migrations ?? LOCAL_MIGRATIONS;
   const ledger = readLocalLedger(db);
@@ -335,6 +334,9 @@ export function migrateLocalStore(
     }
   }
 
+  // After the refusals, which change nothing: journal_mode = WAL rewrites the
+  // file's header, so a refused store would no longer match its bytes.
+  applyLocalPragmas(db);
   const ran: string[] = [];
   const backups: string[] = [];
   const pending = comparison.pending.map((p) => platform.find((m) => m.id === p.id)!);
