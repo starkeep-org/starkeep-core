@@ -1,6 +1,8 @@
 # STA-295 plan: versioned migrations (PR A), with outlines for PR B, PR C and PR D
 
-Planner: `plan-295`, step 3, 2026-12-07. Branch `feat/sta-295-versioned-migrations` at 43fb7203. Inputs: `requirements.md` (R1 to R57), `owner-questions.md` (F44 to F51), `decisions.md`, and the owner's plan ~/projects/starkeep/plan-common-data-rename-and-versioning-2026-12-07.md, whose section "Decisions" is settled. F44 to F47 and F51 are Provisional, so PR A builds their recommendations.
+Planner: `plan-295`, step 3, 2026-12-07. Branch `feat/sta-295-versioned-migrations` at 43fb7203. Inputs: `requirements.md` (R1 to R57), `owner-questions.md` (F44 to F51), `decisions.md`, and the owner's plan `starkeep-internal:plans/plan-common-data-rename-and-versioning-2026-12-07.md`, whose section "Decisions" is settled. The owner answered F44 to F51 on 2026-12-08, each by its recommendation; F45, F49 and F50 came with a note, a question or an amendment, which `requirements.md` records as R24, R58, R59 and R60.
+
+Updated by `impl-295a`, step 4, 2026-12-09, after the rebase onto main 61e644c8, which holds core #254, STA-148's #271 and STA-309's #273. Section "Collisions with open work" now records what merged, and D11 and D12 follow the merged `starkeep update` and bootstrap code.
 
 ## Problems
 
@@ -56,13 +58,13 @@ The audit found nothing outside the tables the owner's plan names that PR A must
 
 The merge gate allows no related scenario with `# Result: no test yet` unless the scenario carries `# Out of scope:`. The plan settles each group:
 
-| Scenarios                                                                                                         | Disposition                                                                                                                                                                                                                                                                                                                                                |
-| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| MIGRATE-023, MIGRATE-024, SYNC-087, SYNC-088, CLOUD-SETUP-220 to CLOUD-SETUP-227, SHARED-215 to SHARED-217 (PR C) | Moved off this branch in the planner's commit, into `pipeline/sta-295/scenarios-later.md` with their section text. PR C's first commit moves them back.                                                                                                                                                                                                    |
-| APP-DATA-161 to APP-DATA-163, MIGRATE-025, MIGRATE-026 (PR D, new)                                                | Written into `scenarios-later.md` only.                                                                                                                                                                                                                                                                                                                    |
-| MIGRATE-003, MIGRATE-015, MIGRATE-016, SYNC-078, SYNC-079, SYNC-080 (Photos on a phone)                           | Stay, and the implementer marks each `# Out of scope: <date>. The test lands with PR A-apps in starkeep-apps, after core's release 1, because committed app code uses published core.` This follows APP-LIFE-293's precedent. PR A-apps removes the line when it adds the test. Core still tests the runner on an op-sqlite-shaped driver (further tests). |
-| SYNC-085 (a browser's offline copy, F45)                                                                          | Tested in PR A when #254 has merged. Otherwise marked out of scope with the reason "lands with the follow-up after #254" (contingency C1).                                                                                                                                                                                                                 |
-| Every other PR A scenario                                                                                         | Gets a test in PR A (section "Test plan").                                                                                                                                                                                                                                                                                                                 |
+| Scenarios                                                                                                                                       | Disposition                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MIGRATE-023, MIGRATE-024, MIGRATE-028, SYNC-087, SYNC-088, CLOUD-SETUP-220 to CLOUD-SETUP-227, CLOUD-SETUP-229, SHARED-215 to SHARED-217 (PR C) | Moved off this branch in the planner's commit, into `pipeline/sta-295/scenarios-later.md` with their section text. PR C's first commit moves them back.                                                                                                                                                                                                    |
+| APP-DATA-161 to APP-DATA-163, MIGRATE-025, MIGRATE-026 (PR D, new)                                                                              | Written into `scenarios-later.md` only.                                                                                                                                                                                                                                                                                                                    |
+| MIGRATE-003, MIGRATE-015, MIGRATE-016, SYNC-078, SYNC-079, SYNC-080 (Photos on a phone)                                                         | Stay, and the implementer marks each `# Out of scope: <date>. The test lands with PR A-apps in starkeep-apps, after core's release 1, because committed app code uses published core.` This follows APP-LIFE-293's precedent. PR A-apps removes the line when it adds the test. Core still tests the runner on an op-sqlite-shaped driver (further tests). |
+| SYNC-085 (a browser's offline copy, F45)                                                                                                        | Tested in PR A: #254 merged before step 4, so contingency C1 did not trigger.                                                                                                                                                                                                                                                                              |
+| Every other PR A scenario                                                                                                                       | Gets a test in PR A (section "Test plan").                                                                                                                                                                                                                                                                                                                 |
 
 Decision "PR C's and PR D's scenarios leave PR A's branch" records the choice.
 
@@ -93,6 +95,7 @@ PR A adds one portable migration core, two runners over it (SQLite and DSQL), a 
 - `baseline` runs today's DDL function of the store. It is the one step kind that runs a whole function; every later migration uses typed steps.
 - Alternative: ship every kind in PR A, as R4 first said. Movers and `dropSource` would sit unused until PR C, against the CLAUDE.md rule that anything built must be hooked up and tested. The breaking path itself still ships in PR A, exercised by a test-only breaking migration.
 - Decision "Step kinds split between PR A and PR C" records the change to R4, R8 and R10.
+- A breaking migration carries a required field `pendingChanges`: `"carried"`, or `{ drops: [<kind>, ...] }` with each kind's member-facing name (R58, promise 3). The type makes the field mandatory on every migration with a breaking step, and the runner refuses at load a breaking migration without it. The test-only breaking migration declares `"carried"` and its test asserts that a row of the upload queue survives it. PR C's real migrations each declare the field, and PR C builds the member's message for drops (MIGRATE-028).
 
 ### D4. The baseline and the stamp of an existing store
 
@@ -114,6 +117,8 @@ PR A adds one portable migration core, two runners over it (SQLite and DSQL), a 
 - Each migration runs in one transaction (`BEGIN IMMEDIATE` ... `COMMIT`), with the ledger row written inside it. A crash rolls the whole migration back, and the next start runs it again (R5).
 - Before a breaking migration, the runner copies the database with `VACUUM INTO '<backupPath(id)>'`. `VACUUM INTO` works through any `SqliteDriver`, including op-sqlite and SQLite WASM, without file-system code in the runner. The local data server passes `<STARKEEP_DIR>/data.db.before-<id>`. The browser node passes none, because its migration runs in one transaction and its files stay in the cloud (decision "No backup for the browser's copy").
 - App migrations run after the platform migrations of the same open, in registration order, once each (R9, MIGRATE-017).
+- R58's first two promises follow from this design: no step kind deletes rows (PR A ships no `dropSource`, and PR C's `dropSource` runs only in the cloud), so a migration discards nothing it does not name; and a failed migration rolls back whole, leaving the old copy and its changes not yet synced for the next start or load to retry.
+- A store with tables and no ledger runs `adopt` and then every later migration in the same open, so a store that skipped release 1 reaches the newest migration in one start (R59, MIGRATE-027).
 - Alternative: copy the file with `node:fs`. The runner would need a file API per platform, and a copy of a WAL database while open can miss pages.
 
 ### D7. The DSQL runner
@@ -143,24 +148,28 @@ PR A adds one portable migration core, two runners over it (SQLite and DSQL), a 
 - Alternative: a hand-kept "needs" constant per consumer. A forgotten bump brings back the raw SQL errors this work removes, and every consumer ships from the same checkout as the migrations.
 - The cloud data server checks at cold start and on each cache refresh. A store behind the code makes every route except the health routes answer 503 and log MIGRATE-021's line once per container.
 
-### D11. `starkeep update --platform` (R26, R28 to R30)
+### D11. `starkeep update --platform` (R26, R28 to R30, R59)
 
-The order inside `applyPlatform`, after the bootstrap preview:
+Main's `applyPlatform` (`packages/cli/src/commands/platform.ts`, after #271 and #273) runs: restart the local services, preview or apply the bootstrap change (`updateBootstrap`, which records the stack's outputs in `config.json` when the stack matches the template or after an apply), read the cloud state, run `install-cloud-data-server` when `platformNeedsDeploy`, run `install-drive`, and set up backups (`ensureBackupsStep`). PR A adds its steps into that order:
 
-1. Check the bootstrap version: the stack's `BootstrapVersion` output when the terminal has AWS credentials, else `config.json`'s recorded `BootstrapVersion`, else 0. Refuse below the checkout's minimum with CLOUD-SETUP-217's message (R26). Release 1's minimum is 0.
-2. Read the cloud ledger and the flag through the installer connection (the admin session, no AWS credentials needed).
+1. After `updateBootstrap` and before `readCloudState`, check the bootstrap version (D12). Refuse below the checkout's minimum with CLOUD-SETUP-217's message (R26). Release 1's minimum is 0.
+2. With the cloud state, read the cloud ledger and the flag through the installer pool that `readCloudState` already opens (the admin session, no AWS credentials needed), and compare the ledger with the checkout's catalog (D10).
 3. With the flag set by an earlier run, say "The cloud is still upgrading from an earlier update. Finishing upgrade <id>." and continue without asking (CLOUD-SETUP-216).
-4. With a pending breaking migration, print CLOUD-SETUP-213's lines and ask (`--yes` answers). On "no", print CLOUD-SETUP-215's line and exit 1. On "yes", set the flag, wait one cache period, and run `install-cloud-data-server` with `allowBreaking`.
-5. After the install, check `/health` and one sample read, clear the flag and print "The cloud is back in service." (CLOUD-SETUP-214).
-6. Additive migrations run inside step 4's install without the flag. Pending migrations run even when the deployed record matches the checkout, since an earlier run may have stopped between them.
+4. With a pending breaking migration, print CLOUD-SETUP-213's lines and ask (`--yes` answers). On "no", print CLOUD-SETUP-215's line and exit 1. On "yes", set the flag, print "The cloud is upgrading.", and wait one cache period. PR C inserts its pre-upgrade backup here (R60, CLOUD-SETUP-250 to CLOUD-SETUP-252, CLOUD-SETUP-229).
+5. Run `install-cloud-data-server` with `allowBreaking` when a breaking migration is pending. Pending migrations of any kind force the install, even when `platformNeedsDeploy` says the deployed record matches the checkout, because an earlier run may have stopped between a migration and the deploy. The install's migrations print MIGRATE-004's, CLOUD-SETUP-211's and CLOUD-SETUP-212's lines; a cloud with no ledger prints the stamp line and then the upgrade line in the same run (R59, CLOUD-SETUP-228).
+6. After the install, check `/health` and one sample read, clear the flag and print "The cloud is back in service." (CLOUD-SETUP-214). The flag clears before `install-drive` and `ensureBackupsStep`, which need no window.
+7. Additive migrations run inside the install without the flag.
 
-The `--to` guard runs in `update.ts` before `resetKeep`: it reads the cloud ledger's breaking IDs and the target commit's `packages/admin-installer/src/dsql-migrations/` file names with `git ls-tree`, and refuses with CLOUD-SETUP-219's message when the target lacks any (R30, F47).
+The `--to` guard runs in `update.ts`'s platform move, before `moveRepo` calls `resetKeep`: it reads the cloud ledger's breaking IDs and the target commit's `packages/admin-installer/src/dsql-migrations/` file names with `git ls-tree`, and refuses with CLOUD-SETUP-219's message when the target lacks any (R30, F47).
+
+Two more callers of `install-cloud-data-server` merged with #271: `starkeep cloud domain` and `starkeep cloud cost report` (`cloud-update.ts`). Neither passes `allowBreaking`, so both refuse a pending breaking migration before any change with CLOUD-SETUP-218's message, as admin-web's redeploy does (R30).
 
 ### D12. The bootstrap version
 
-- Choice: PR A ships the reader (`bootstrapVersionOf(outputs)`, missing counts as 0), `recordBootstrapOutputs` recording `BootstrapVersion` into `config.json`, the minimum constant (0) and the check. The template output and the exported `BOOTSTRAP_VERSION` arrive with PR C's phase-one template, which needs a bootstrap update anyway.
+- Choice: PR A ships the reader (`bootstrapVersionOf(config)`, which reads `config.json`'s recorded `bootstrapVersion` and counts a missing value as 0), the minimum constant (0) and the check. The template output, its entry in `OPTIONAL_OUTPUTS` (`packages/operator/src/bootstrap.ts`) and the exported `BOOTSTRAP_VERSION` arrive with PR C's phase-one template, which needs a bootstrap update anyway.
+- The update reads only `config.json`. Main's `updateBootstrap` already records every known output into `config.json` (`recordBootstrapOutputs`, merged before #271) whenever the stack matches the template or after an apply, and a pending change stops the update before the cloud step. With AWS credentials, `config.json` therefore holds the live stack's value whenever the check runs; without them, it holds the value of the last update that had them, which R26 accepts. Decision "The bootstrap version check reads config.json only" records the change from the first plan, which read the stack's output directly.
 - Alternative: add the output in release 1, as R25 first said. The probe showed that an output-only template change yields a pending change set, so every operator would need `--bootstrap` in release 1, against the owner's decision that release 1 needs no bootstrap update.
-- The no-credentials read in release 2 needs a source the admin session can read. PR C adds it (outline below), because only PR C's minimum ever refuses.
+- The no-credentials read in release 2 needs a source the admin session can read. `config.json` serves the operator's own machine; PR C decides whether another machine needs more (outline below), because only PR C's minimum ever refuses.
 
 ### D13. The sync version and the gate (R18 to R24, F44, F45)
 
@@ -169,7 +178,7 @@ The `--to` guard runs in `update.ts` before `resetKeep`: it reads the cloud ledg
 - Both data servers add `syncProtocolVersion` to `GET /health`, and the cloud adds it to the app-scoped health too (R19).
 - The sync engine gets `createSyncVersionGate({ healthUrl, fetch })`. A node's supervisor checks the gate before each round, polls `/health` every 60 seconds while blocked, and resumes without a restart when the versions match (R21). A 426 from either transport raises a typed `SyncVersionMismatchError`, which blocks the gate the same way. The gate's state names the side to update: `cloud` when the cloud's version is lower, `device` when higher.
 - Unsynced changes stay in the node's own tables and upload queue, so a block loses nothing.
-- The browser node builds on the same transports, so its exchanges carry the header with no extra code. The "Update required" state with a "Reload" button lands in the offline shell of #254 (SYNC-085, F45).
+- The browser node builds on the same transports, so its exchanges carry the header with no extra code. The "Update required" state with a "Reload" button lands in the offline shell that #254 merged (`packages/app-client/src/browser/shell.ts`), and the browser node opens its replica through `SqliteDatabaseAdapter` (`node.ts`), so the copy gets the ledger and the runner of D6 (SYNC-085, F45).
 - Alternative: one gate in the cloud only. A device would learn of a mismatch only from a 426 halfway through a round, and a device newer than an old cloud (SYNC-075) would get no refusal at all, because an old cloud has no gate.
 
 ### D14. The local data server at start (R11 to R13)
@@ -251,11 +260,12 @@ The move changes stored data, so it needs PR A's ledger, runner and maintenance 
 
 ### Collisions with open work
 
-Core #254 (`origin/feat/sta-95-browser-node`, c59b770c) and STA-148 (`origin/feat/sta-148-cost-source`, 3a59b0ba) both branch from `origin/main` 102d94f1. The implementer starts on their merged result, or rebases onto it.
+Core #254 (STA-95 PR 9), STA-148's #271 and STA-309's #273 merged before step 4. The branch rebased onto main 61e644c8 on 2026-12-09; only `scenarios/README.md` and `scenarios/cloud-setup.md` conflicted, by additions on both sides, and the rebase kept both. What merged changes PR A as follows:
 
-- #254 collides on `apps/local-data-server/server.ts` (moves the shared-record routes out, 940 lines changed), `packages/cli/src/commands/update.ts`, `packages/sync-engine/src/transports/http-transport.ts` (makes `signRequest` asynchronous), `packages/sync-engine/src/index.ts`, `packages/admin-installer/builtin-apps/cloud-data-server/src/api-handler.ts`, `packages/protocol-primitives/src/protocol-version/index.ts` (raises `PROTOCOL_VERSION` to 1.2.0, so SYNC-081's "1.1.0" becomes "1.2.0"), `packages/testkit/src/fake-cloud.ts`, `packages/app-client/src/browser/*` (the browser node that SYNC-085 needs) and `scenarios/test-states.json`.
-- STA-148 collides on `packages/admin-installer/src/builtin-installs.ts` (89 lines in the install sequence that D8 reorders), `packages/admin-installer/src/operations/install-cloud-data-server.ts`, `apps/admin-web/src/routes/cloud-data-server-install.ts`, `apps/admin-web/src/pages/Dashboard.tsx`, `apps/admin-web/src/api.ts`, `packages/cli/src/cloud.ts`, `packages/operator/src/deployment-state.ts` and `scenarios/test-states.json`.
-- Neither branch touches `platform.ts`, the storage packages, `dsql-schema-init.ts` or the bootstrap template.
+- #254 (browser node): `PROTOCOL_VERSION` is 1.2.0, and SYNC-081 now names it. The browser node and its offline shell live in `packages/app-client/src/browser/`, and `node.ts` opens the replica through `SqliteDatabaseAdapter`, so SYNC-085 gets its test in PR A (contingency C1 did not trigger). The local data server, the sync transports, the cloud data server's handler and the testkit's fake cloud hold #254's changes; PR A edits them on main.
+- #271 (STA-148: cost source, `starkeep update`, bootstrap): the install operation gained a cost-report preflight before the deploy guard, and `installCloudDataServer` resolves the cost report in a Pulumi preflight hook. The cloud data server's role credentials (`appCreds`) exist before step 4, `pulumi up`, so D8's migrations before `pulumi up` stay possible (contingency C2: the first step that deploys new Lambda code is still step 4). `starkeep cloud domain` and `starkeep cloud cost report` now also run `install-cloud-data-server` (`cloud-update.ts`); D11 records their refusal of a pending breaking migration.
+- #273 (STA-309: database backups): `applyPlatform` ends with `ensureBackupsStep`, and `install-cloud-data-server` sets backups up after the addresses step. Both stay after PR A's steps, and the flag clears before them (D11 step 6). STA-309 ships `backUpBeforeUpgrade(io, upgradeId)` (`packages/cli/src/commands/backup.ts`) for PR C, and the scenarios CLOUD-SETUP-250 to CLOUD-SETUP-252 that PR C's tests decide. The backup vault, its role and their teardown belong to STA-309, so PR C adds no backup resource (section "Design rules").
+- No merged change touches the storage packages, `dsql-schema-init.ts`'s DDL beyond what the baseline folds in, or the bootstrap template's outputs.
 
 ## Test plan
 
@@ -279,14 +289,16 @@ Tiers follow `scenarios/README.md`: `unit` (`pnpm test`), `integration` (`pnpm t
 | MIGRATE-017                                                 | unit                     | App namespace migration runs after a platform migration, sees its rewritten values, and runs once                                                                                                                        |
 | MIGRATE-018 to MIGRATE-020                                  | unit                     | admin-web cloud-list route with a stand-in ledger read                                                                                                                                                                   |
 | MIGRATE-021                                                 | unit                     | Cloud data server handler with a stand-in platform state: 503 and the log line, no database error                                                                                                                        |
+| MIGRATE-027                                                 | unit                     | Runner on a fixture library from before the ledger, with a test-only later migration: the stamp line, then the upgrade line, in one open; rows intact                                                                    |
 | MIGRATE-022 (F46)                                           | unit                     | Handler answers 503 "upgrading" on data routes and 200 on health; `# Coverage: partial. Photos' own message belongs to starkeep-apps.`                                                                                   |
 | SYNC-075 to SYNC-077                                        | integration              | Local data server against the testkit fake cloud with a settable version: `updateRequired`, local writes kept, resume without restart; card sentences in admin-web unit                                                  |
 | SYNC-081                                                    | unit                     | Both health routes report `syncProtocolVersion` 1 beside the protocol version; tier 3 asserts the cloud's field too                                                                                                      |
 | SYNC-082                                                    | unit                     | Handler outline: 426 and the message for 1 and 3 against a cloud at 2                                                                                                                                                    |
 | SYNC-083, SYNC-084 (F44)                                    | unit, integration        | Handler accepts a request without the header; the local data server syncs with a fake cloud whose health lacks the field                                                                                                 |
-| SYNC-085 (F45)                                              | app-client browser suite | After #254: the shell shows "Update required" and "Reload", and offline rows sync after the reload; otherwise contingency C1                                                                                             |
+| SYNC-085 (F45)                                              | app-client browser suite | The shell shows "Update required" and "Reload" against a fake cloud at another version, and offline rows sync after the reload once the versions match                                                                   |
 | SYNC-086                                                    | integration              | Fake cloud in maintenance: local writes continue, no "Update required", catch-up after; `# Coverage: partial. The phone's half lands with PR A-apps.`                                                                    |
 | CLOUD-SETUP-211 to CLOUD-SETUP-216                          | unit                     | `update-platform` tests with the stand-in cloud module and an injected migration catalog: output order, question, decline, flag set and cleared, resume; tier 3 shows 211's and 212's lines for the baseline on `sktest` |
+| CLOUD-SETUP-228                                             | unit                     | `update-platform` test with a cloud ledger that is absent and an injected catalog with a breaking migration: stamp line, upgrade line, "The cloud is back in service."                                                   |
 | CLOUD-SETUP-217                                             | unit                     | Injected minimum above the stack's version: message, nothing deployed, exit 1                                                                                                                                            |
 | CLOUD-SETUP-218                                             | unit                     | Install operation without `allowBreaking` refuses before any change; admin-web route shows the message                                                                                                                   |
 | CLOUD-SETUP-219 (F47)                                       | integration              | CLI harness git repository: `--to` a commit lacking a breaking ledger ID refuses, checkout unchanged                                                                                                                     |
@@ -310,6 +322,7 @@ Tiers follow `scenarios/README.md`: `unit` (`pnpm test`), `integration` (`pnpm t
 - F14. Integration: admin-web's install route and the CLI share the install operation's refusal text.
 - F15. The browser node opens a migrated replica (app-client browser suite, after #254).
 - F16. The reachability table for the flag (D9) and the ledger grants, in Reviewer A's review.
+- F17. A breaking migration without `pendingChanges` fails to load; the test-only breaking migration carries a row of the upload queue (R58).
 
 ### Tiers to run before the PR is ready
 
@@ -319,11 +332,11 @@ Tier 1, integration, tier 2 (every local start now runs the runner), tier 3 stan
 
 Each step is one commit, with its failing tests first and its scenarios' `# Test:` lines in the same commit.
 
-1. Rebase onto `main` after #254 and STA-148 merge; mark the six phone scenarios out of scope for PR A; update SYNC-081 to the protocol version `main` then holds.
+1. Rebase onto `main` after #254 and STA-148 merge; mark the six phone scenarios out of scope for PR A; update SYNC-081 to the protocol version `main` then holds. Done in step 4's first commit, with the owner's answers of 2026-12-08.
 2. protocol-primitives: the sync version constant, header and reader.
-3. storage-adapter: migration types, `compareLedger`, messages (F2).
+3. storage-adapter: migration types with the required `pendingChanges` of a breaking migration, `compareLedger`, messages (F2, F17).
 4. storage-sqlite: the ledger, `0001_baseline`, adopt and the shape check; `init` calls the runner; fresh-start text removed (F3, F4, F6; MIGRATE-001's unit half).
-5. storage-sqlite: the step kinds and the crash-resume harness (F1, F5; MIGRATE-007, MIGRATE-010).
+5. storage-sqlite: the step kinds and the crash-resume harness (F1, F5; MIGRATE-007, MIGRATE-010, MIGRATE-027).
 6. storage-sqlite: breaking migrations' backup and app namespaces (MIGRATE-008, MIGRATE-009, MIGRATE-017).
 7. admin-installer: DSQL runner, ledger and flag tables, baseline, adopt, `ensureInstallerAccess`, PGlite wrapper (F1, F3, F4, F7; MIGRATE-004 integration, MIGRATE-006).
 8. admin-installer: migrations in the install sequence, `allowBreaking`, progress lines (CLOUD-SETUP-218 operation half).
@@ -332,10 +345,10 @@ Each step is one commit, with its failing tests first and its scenarios' `# Test
 11. Cloud data server: health fields, platform-state cache, maintenance 503, required-version 503, 426 gate (MIGRATE-021, MIGRATE-022, SYNC-081 to SYNC-083, F10).
 12. Local data server: migrations at start, state file, backup cleanup, refusals (MIGRATE-001, MIGRATE-002, MIGRATE-005, MIGRATE-011 to MIGRATE-014, F11).
 13. Local data server: the gate in the supervisor and `/sync/status` (SYNC-075 to SYNC-077, SYNC-084, SYNC-086).
-14. operator and CLI: ledger reads, bootstrap version reader and check, the D11 flow (CLOUD-SETUP-211 to CLOUD-SETUP-217, F13).
+14. operator and CLI: ledger reads, bootstrap version reader and check, the D11 flow, and the refusal in `cloud-update.ts` (CLOUD-SETUP-211 to CLOUD-SETUP-217, CLOUD-SETUP-228, F13).
 15. CLI: the `--to` guard (CLOUD-SETUP-219, F12).
 16. admin-web: card states, cloud-section version check, redeploy refusal (MIGRATE-005, MIGRATE-011, MIGRATE-018 to MIGRATE-020, CLOUD-SETUP-218, SYNC-075, SYNC-077 card halves, F14).
-17. app-client: the browser shell's "Update required" with "Reload" (SYNC-085, F15), or contingency C1.
+17. app-client: the browser shell's "Update required" with "Reload" (SYNC-085, F15).
 18. Docs and rules: `CLAUDE.md` (R31), `docs/system-design.md`, `docs/data-roles-and-permissions.md`, the headers of `bootstrap.ts` and `dsql-schema-init.ts`; changesets.
 
 The shipper (step 7 of the pipeline) runs the tiers and the marks tool.
@@ -344,15 +357,15 @@ The shipper (step 7 of the pipeline) runs the tiers and the marks tool.
 
 The profile `skill-profiles/development-process.md` names two design rules.
 
-- "Every resource an install creates outside Pulumi state gets removed by each teardown path": PR A creates no AWS resource. The ledger and flag tables live in the Pulumi-managed cluster and go with it. `data-server-state.json` and `data.db.before-*` live in `STARKEEP_DIR`, which every local teardown removes whole, and the server deletes the backup itself at the next start. PR C's backup vault and recovery points (if F50 goes by the recommendation) are resources outside Pulumi state, so PR C adds their removal to `scripts/teardown-bootstrap.sh` and the cloud data server teardown.
-- "`scripts/teardown-bootstrap.sh` changes in lockstep with the bootstrap resources": PR A changes no bootstrap resource (D12). PR C's phase-one and phase-two templates, any new output parameter and any backup vault or role change the script in the same commit.
+- "Every resource an install creates outside Pulumi state gets removed by each teardown path": PR A creates no AWS resource. The ledger and flag tables live in the Pulumi-managed cluster and go with it. `data-server-state.json` and `data.db.before-*` live in `STARKEEP_DIR`, which every local teardown removes whole, and the server deletes the backup itself at the next start. PR C's pre-upgrade backup uses STA-309's backup on demand (R60), so its recovery points live in STA-309's vault, whose teardown STA-309 owns; PR C adds no resource.
+- "`scripts/teardown-bootstrap.sh` changes in lockstep with the bootstrap resources": PR A changes no bootstrap resource (D12). PR C's phase-one and phase-two templates and any new output parameter change the script in the same commit.
 
 `docs/data-roles-and-permissions.md` alignment: the ledger is readable by `PUBLIC` and holds migration IDs and builds only, like `shared.app_label_keys`. Only `admin` writes it, inside the install bracket. The flag is writable by the installer role, which the admin-app role maps to, and readable by `PUBLIC`; setting it is a denial of service on the data plane, so its least-authenticated caller is a member of `starkeep-admins`, the same caller who can already redeploy the cloud. Reviewer A records both in the reachability table.
 
 ## Contingencies
 
-- C1. Trigger: #254 has not merged when step 17 starts. Action: skip step 17, mark SYNC-085 `# Out of scope: <date>. The test lands with the follow-up after #254, because the browser shell lives there.`, and file a ticket.
-- C2. Trigger: STA-148's merged install sequence differs from `origin/feat/sta-148-cost-source` at 3a59b0ba. Action: re-place the migration call before the first step that deploys new Lambda code, and log the deviation.
+- C1 (did not trigger: #254 merged). Trigger: #254 has not merged when step 17 starts. Action: skip step 17, mark SYNC-085 `# Out of scope: <date>. The test lands with the follow-up after #254, because the browser shell lives there.`, and file a ticket.
+- C2 (checked at step 4: the first step that deploys new Lambda code is still `pulumi up`). Trigger: STA-148's merged install sequence differs from `origin/feat/sta-148-cost-source` at 3a59b0ba. Action: re-place the migration call before the first step that deploys new Lambda code, and log the deviation.
 - C3. Trigger: a DSQL behaviour that PGlite allows fails on `sktest` (tier 3). Action: confirm it on a throwaway cluster, add it to the PGlite wrapper, fix, rerun.
 - C4. Trigger: `sktest`'s cluster still holds 10 schemas when tier 3 starts (STA-296). Action: delete the kept data of uninstalled apps on `sktest` with `starkeep delete-app-data`, or run the extended tier from a torn-down stack; report if the limit still blocks.
 - C5. Trigger: adopt refuses `sktest`'s database as an unknown layout. Action: stop, record the missing tables or columns in the run log, and treat the gap as a baseline defect; the live database must pass the same read-only shape check before anyone updates it.
@@ -362,10 +375,10 @@ The profile `skill-profiles/development-process.md` names two design rules.
 
 ## Architecture questions
 
-- F51 (new table `platform.maintenance`). Provisional, PR A. The recommendation needs no permission change.
-- F48 (one `app_data` schema, a migration of existing records and a new pattern across modules). Provisional, PR D. Does not touch PR A.
-- F49 (release placement of PR D). Provisional, PR D.
-- F50 (AWS Backup before a breaking cloud migration, a new cloud service kind). Provisional, PR C.
+- F51 (new table `platform.maintenance`). Answered 2026-12-08: option 1. The table needs no permission change.
+- F48 (one `app_data` schema, a migration of existing records and a new pattern across modules). Answered 2026-12-08: option 1, PR D. Does not touch PR A.
+- F49 (release placement of PR D). Answered 2026-12-08: option 1, with R59 for stores that skip a release.
+- F50 (a backup before a breaking cloud migration). Answered 2026-12-08: option 1, amended to STA-309's backup on demand (R60).
 - PR A adds no package, no framework and no authentication change. The ledger tables come from the owner's plan.
 
 ## Outline: PR B, the rename in code and docs
@@ -378,8 +391,9 @@ The profile `skill-profiles/development-process.md` names two design rules.
 ## Outline: PR C, the breaking migration and the prefix move
 
 - Scope: R4's `moveObjects` and `dropSource`, R8, R10, R38 to R50. The cloud migration renames `shared` to `common_data` with `ALTER SCHEMA ... RENAME`, moves the platform tables into `platform` with `SET SCHEMA` (both probed), grants again on every moved table, and rewrites keys in batches of 1,000. SQLite renames every `shared_` table and rewrites every key column, extending `libraryKeyColumns` with the upload queue. `SYNC_PROTOCOL_VERSION` becomes 2. The bootstrap phase-one template adds `BootstrapVersion`, both prefixes and an admin-readable copy of the version (an SSM parameter the admin-app role may read, or a recorded value; PR C's planner decides), and phase two follows the cleanup. `starkeep update --cleanup`, the multipart abort, the archived-object refusal, the edge path move, and Photos mobile's own migration (PR C-apps).
+- The pre-upgrade backup (R60): after the flag and its wait, `backUpBeforeUpgrade(io, upgradeId)`; any error clears the flag and stops the update; `BUSY` gets CLOUD-SETUP-229's message, any other code CLOUD-SETUP-251's; scheduled backups off asks CLOUD-SETUP-252's question. The member's message for dropped offline changes (MIGRATE-028), if a PR C migration drops any.
 - Order: after PR B. PR C and PR D release together as release 2.
-- Dependencies: F47 (forward only), F50 (backup), the `sktest` tier-3 run of the whole upgrade before any live update, a read-only dry run against the live stack by the operator, and the starkeep-apps release with Photos mobile's key rewrite.
+- Dependencies: F47 (forward only), F50 as amended (STA-309's backup on demand, merged as #273), the `sktest` tier-3 run of the whole upgrade before any live update, a read-only dry run against the live stack by the operator, and the starkeep-apps release with Photos mobile's key rewrite.
 - Risks: IAM boundary and edge changes (reachability pass, R50); devices that skipped release 1 show raw errors (a non-goal); S3 copies of 11 GB on the live stack with storage classes kept; Intelligent-Tiering objects restart in the frequent tier; a backup that takes minutes inside the window.
 
 ## Outline: PR D, one schema for every app's own tables

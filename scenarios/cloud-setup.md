@@ -1680,13 +1680,26 @@ Scenario: [CLOUD-SETUP-218] A cloud operator who redeploys from admin-web with a
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-219] A cloud operator cannot return the cloud to code from before an upgrade that changed stored data
-  # Intent: unclear F47
+  # Intent: confirmed
   # Result: no test yet
   Given the cloud's database holds an upgrade that renamed or moved stored data
   When the cloud operator runs "starkeep update --platform --to <commit from before that upgrade>"
   Then the output says "The cloud database holds upgrade <upgrade>, which <commit> does not know. Pick a later commit."
   And the cloud operator finds the checkout, the cloud's database and the cloud data server as they were
   And the command exits with status 1
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-228] A cloud operator whose cloud skipped the release that first recorded upgrades reaches the newest upgrade in one update
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The owner's question on F49 (2026-12-08): an operator who skipped releases updates once, not once per release missed. A release whose code needs a newer bootstrap stack takes "--bootstrap" in the same command (CLOUD-SETUP-217).
+  Given a deployment installed before the cloud's database recorded upgrades
+  And the checkout holds a later upgrade that renames or moves stored data
+  When the cloud operator runs "starkeep update --platform" and answers yes
+  Then the output says "Cloud database: recorded at 0001_baseline." and then "Cloud database: upgraded 0001_baseline → <newest upgrade>."
+  And the output ends with "The cloud is back in service."
 ```
 
 ## Updating the bootstrap stack

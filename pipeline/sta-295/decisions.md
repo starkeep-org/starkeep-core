@@ -167,3 +167,43 @@
 - Choice: `<app id>__<table>`, because Postgres truncates names at 63 bytes and the shorter separator leaves app IDs up to 36 characters room beside the longest platform table. Install refuses a name that passes 63 bytes or matches another app's table.
 - Cost to reverse: low before PR D ships.
 - Tags: data
+
+### STA-295 · step 4 · 2026-12-09 22:20 — the bootstrap version check reads config.json only
+
+- Question: Where does `starkeep update --platform` read the bootstrap stack's version (D12, R26)?
+- Alternatives: `config.json`'s recorded value only, missing counting as 0; the live stack's output when the terminal has AWS credentials, and `config.json` otherwise, as the first plan said.
+- Choice: `config.json` only, because main's `updateBootstrap` already records every known output into `config.json` whenever the stack matches the template or after an apply, and a pending change stops the update before the check. The live read would repeat a describe call that the update's own bootstrap step has just made, and would add a second code path for the same value.
+- Cost to reverse: low, one reader.
+- Tags: cloud, bootstrap
+
+### STA-295 · step 4 · 2026-12-09 22:20 — the update clears the flag when the pre-upgrade backup cannot start
+
+- Question: When PR C's call to `backUpBeforeUpgrade` returns `BUSY` because another backup runs, does the update keep the cloud upgrading and wait, or clear the flag and stop (STA-309 review 3 item C1)?
+- Alternatives: clear the flag, stop with exit 1 and ask the cloud operator to run the update again once the other backup ends; keep the flag set and wait for the other backup, then take the pre-upgrade backup.
+- Choice: Clear the flag and stop, because members then lose no service while a backup of unknown length runs, and the outcome matches the owner-confirmed CLOUD-SETUP-251 for a failed backup. The update changed no stored data, so the rerun starts clean. CLOUD-SETUP-229 states the behaviour for PR C.
+- Cost to reverse: low, one branch in PR C's update and one scenario.
+- Tags: cloud, backup
+
+### STA-295 · step 4 · 2026-12-09 22:20 — the member's message for dropped offline changes waits for PR C
+
+- Question: Which slice builds the member-facing message for changes not yet synced that an upgrade drops (owner's follow-up on F45)?
+- Alternatives: PR C, with the first breaking migration, while PR A builds the runner promises and the required `pendingChanges` declaration; PR A, with a test-only migration that drops a kind of change.
+- Choice: PR C, because PR A ships no migration that drops anything, and the message's wording depends on what a real migration drops. PR A makes the declaration mandatory, so no breaking migration can ship without stating it. MIGRATE-028 waits in `scenarios-later.md`.
+- Cost to reverse: low, the scenario moves back and one UI state lands earlier.
+- Tags: device, scenarios
+
+### STA-295 · step 4 · 2026-12-09 22:20 — the flag clears before Drive's redeploy and the backup setup
+
+- Question: Where in main's `applyPlatform` does the update clear the maintenance flag after a breaking migration?
+- Alternatives: right after the cloud data server's install and the health and sample-read checks; at the end of the update, after `install-drive` and `ensureBackupsStep`.
+- Choice: Right after the checks, because neither Drive's redeploy nor the backup setup reads stored data in the new layout through the gated routes, and members get the cloud back minutes sooner.
+- Cost to reverse: low, one call moves.
+- Tags: cloud
+
+### STA-295 · step 4 · 2026-12-09 22:20 — the install callers that #271 added refuse a breaking migration
+
+- Question: How do `starkeep cloud domain` and `starkeep cloud cost report`, which run `install-cloud-data-server` since #271, treat a pending breaking migration?
+- Alternatives: refuse before any change with CLOUD-SETUP-218's message, as admin-web's redeploy does; run the full D11 flow with its question and maintenance window.
+- Choice: Refuse, because a domain or cost-report change should never start a maintenance window as a side effect, and `starkeep update --platform` stays the one command that asks first.
+- Cost to reverse: low, the commands pass `allowBreaking` after their own question.
+- Tags: cloud, cli

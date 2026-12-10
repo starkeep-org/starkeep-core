@@ -37,6 +37,7 @@ Scenario: [MIGRATE-002] A local operator's new computer starts with its data at 
 @mobile
 Scenario: [MIGRATE-003] A member keeps every photo on the phone after the Photos update that records upgrades
   # Intent: confirmed
+  # Out of scope: 2026-12-09. The test lands with PR A-apps in starkeep-apps, after core's release 1, because committed app code uses published core.
   # Result: no test yet
   # Note: Photos stamps the phone's existing database at "0001_baseline" on the first launch of the new version.
   Given a member's phone runs a version of Photos from before upgrade records, with photos not yet synced
@@ -128,6 +129,19 @@ Scenario: [MIGRATE-010] A local operator whose computer stopped during an upgrad
 
 ```gherkin
 @local
+Scenario: [MIGRATE-027] A local operator whose computer skipped the build that first recorded upgrades reaches the newest upgrade in one start
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The owner's question on F49 (2026-12-08): a store that skipped releases upgrades once, not once per release missed.
+  Given a member's computer holds a library written by a build from before upgrade records
+  And the build the local operator just installed holds a later upgrade
+  When the local operator starts the data server
+  Then the data server's log says "data.db: recorded at 0001_baseline." and then "data.db: upgraded 0001_baseline → <newest upgrade>."
+  And the member's apps on the computer show the same documents, photos and app rows as before
+```
+
+```gherkin
+@local
 Scenario: [MIGRATE-011] A local operator sees the Data Server card say "Upgrading" while the data server upgrades its data
   # Intent: confirmed
   # Result: no test yet
@@ -179,6 +193,7 @@ Scenario: [MIGRATE-014] A local operator whose upgrade fails reads the reason on
 @mobile
 Scenario: [MIGRATE-015] A member who opens Photos after an update that changes its stored data finds every photo
   # Intent: confirmed
+  # Out of scope: 2026-12-09. The test lands with PR A-apps in starkeep-apps, after core's release 1, because committed app code uses published core.
   # Result: no test yet
   # Note: Photos copies the phone's database before an upgrade that renames or moves stored data, and keeps the copy until the next launch that opens the library.
   Given the new version of Photos holds an upgrade the phone's data lacks
@@ -191,6 +206,7 @@ Scenario: [MIGRATE-015] A member who opens Photos after an update that changes i
 @mobile
 Scenario: [MIGRATE-016] A member whose phone closed Photos during an upgrade finds every photo once at the next launch
   # Intent: confirmed
+  # Out of scope: 2026-12-09. The test lands with PR A-apps in starkeep-apps, after core's release 1, because committed app code uses published core.
   # Result: no test yet
   Given the phone closed Photos while Photos was upgrading its data
   When the member opens Photos again
@@ -262,7 +278,7 @@ Scenario: [MIGRATE-021] A cloud operator whose cloud data server needs a newer d
 ```gherkin
 @cloud
 Scenario: [MIGRATE-022] A member using a cloud app while the cloud upgrades finds the app working again afterwards without a reload
-  # Intent: unclear F46
+  # Intent: confirmed
   # Result: no test yet
   # Note: [SYNC-086](sync.md) states what a member's computer and phone do during the upgrade.
   Given a member has Photos open in the cloud

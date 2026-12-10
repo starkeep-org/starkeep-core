@@ -5,12 +5,13 @@
 - Ticket: STA-295
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
-- Step: 3 finished (plan for PR A, outlines for PR B, PR C and PR D)
-- Next: step 4, implementer for PR A, after core #254 and STA-148 merge, or on their result (plan section "Collisions with open work"). First record the owner's answers of 2026-12-08 in requirements.md and the plan: F45's note and its follow-up (three platform promises, each migration carries or names dropped pending changes, phones too; reword SYNC-085 and add a drop scenario; see F45's answer), F49's question (a cloud that skipped release 1 reaches release 2 in one update; add the requirement and a scenario), F50's amendment (PR C's backup uses STA-309's backup on demand; PR C waits for STA-309). F51 is still Provisional. PR C calls STA-309's `backUpBeforeUpgrade(io, upgradeId)` (core #273): it must stop on any error from that call, tell a `BUSY` refusal (retry later) from `BACKUP_FAILED`, and decide with a scenario whether the update clears the maintenance flag on `BUSY` (STA-309 review 3 item C1, ~/projects/starkeep/2026-12-08-sta-309-review-3.md). Also record F51 (option 1, owner 2026-12-08) and STA-309's F63 (option 2, owner 2026-12-08): when scheduled backups are off, PR C's update asks "Backups are off. Back up first? [Y/n]" with Yes as the default, and `--yes` takes the backup (CLOUD-SETUP-252).
-- Blocked by: PR C by STA-309
+- Operator: amkoller
+- Step: 4 in progress (implementer for PR A, `impl-295a`)
+- Next: step 4 continues with plan section "Steps for PR A", step 2 onwards. Step 1 and the owner's answers of 2026-12-08 are recorded (requirements R24, R58, R59, R60; scenarios SYNC-083 to SYNC-085, MIGRATE-022, MIGRATE-027, CLOUD-SETUP-219, CLOUD-SETUP-228; MIGRATE-028 and CLOUD-SETUP-229 wait in scenarios-later.md for PR C).
+- Blocked by: none for PR A. PR C waited for STA-309, which merged as core #273.
 - PR: —
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59
-- Updated: 2026-12-08 11:22
+- Updated: 2026-12-09 22:20
 
 ## Request
 
@@ -18,7 +19,7 @@ Add /Users/amkoller/projects/starkeep/plan-common-data-rename-and-versioning-202
 
 ## Intake notes
 
-- The owner's plan (~/projects/starkeep/plan-common-data-rename-and-versioning-2026-12-07.md) holds the design and the owner's ten decisions of 2026-12-07 (section "Decisions"). Requirements and the pipeline plan follow it; a departure from a decision is an owner question.
+- The owner's plan (`starkeep-internal:plans/plan-common-data-rename-and-versioning-2026-12-07.md`) holds the design and the owner's ten decisions of 2026-12-07 (section "Decisions"). Requirements and the pipeline plan follow it; a departure from a decision is an owner question.
 - Area: `packages/storage-sqlite`, `apps/local-data-server`, the cloud data server and its DSQL schema, `packages/protocol-primitives` (sync protocol version, object keys), the bootstrap stack and its IAM boundaries, `starkeep update` in the CLI, admin-web's Data Server card, `@starkeep/shared-space-api`, docs and scenarios. PR C also touches starkeep-apps (Photos mobile).
 - Collisions: core #254 (STA-95 PR 9: browser sync, shared-record routes, `shared-data.md` scenarios) and STA-148 (`starkeep update`, bootstrap, CLI cost commands). Spec and plan go ahead now; PR A's code starts after both merge or plans on their result. PR B renames across the whole tree and waits for every open PR in core to merge.
 - The plan's section "Verification needed before building" runs in step 3 as probes (DSQL `SET SCHEMA`, row limits, AWS Backup, the key audit, multipart abort). A probe that creates uniquely named objects and deletes them needs no lock.
@@ -38,3 +39,9 @@ Add /Users/amkoller/projects/starkeep/plan-common-data-rename-and-versioning-202
 - Requirements changed: R4, R8, R10 (step kinds split, `copyTable` dropped), R19 (two sync routes), R25 (bootstrap output waits for PR C).
 - Owner questions: F48 to F51 added, all Provisional. F52 to F59 stay free.
 - Decisions: 10 entries added in step 3 (21 in total).
+
+## Step 4 notes
+
+- Rebased onto main 61e644c8 (core #254, STA-148's #271, STA-309's #273) on 2026-12-09. Conflicts only in `scenarios/README.md` and `scenarios/cloud-setup.md`, additions on both sides; both kept.
+- The owner's answers of 2026-12-08 recorded in `requirements.md` and `plan.md`: F45's note and follow-up (R24, R58), F49's question (R59), F50's amendment (R60). F44 to F51 are all answered.
+- Plan section "Collisions with open work", D11 and D12 rewritten against the merged code. Decisions: 5 entries added in step 4.

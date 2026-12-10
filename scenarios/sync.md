@@ -712,6 +712,7 @@ Scenario: [SYNC-077] A local operator whose computer runs an older sync version 
 @mobile @cloud
 Scenario: [SYNC-078] A member whose phone runs a newer sync version than the cloud sees "Update required" in Photos, naming the cloud
   # Intent: confirmed
+  # Out of scope: 2026-12-09. The test lands with PR A-apps in starkeep-apps, after core's release 1, because committed app code uses published core.
   # Result: no test yet
   Given the cloud runs sync version 1
   And the member updated Photos on the phone to a version with sync version 2
@@ -724,6 +725,7 @@ Scenario: [SYNC-078] A member whose phone runs a newer sync version than the clo
 @mobile @cloud
 Scenario: [SYNC-079] A member whose phone runs an older sync version than the cloud sees "Update required" in Photos, naming Photos
   # Intent: confirmed
+  # Out of scope: 2026-12-09. The test lands with PR A-apps in starkeep-apps, after core's release 1, because committed app code uses published core.
   # Result: no test yet
   Given the cloud runs sync version 2
   And the member's phone runs a version of Photos with sync version 1
@@ -736,6 +738,7 @@ Scenario: [SYNC-079] A member whose phone runs an older sync version than the cl
 @mobile @local @cloud
 Scenario: [SYNC-080] A member's photos taken while the phone waited for an update reach the member's computer once the versions match
   # Intent: confirmed
+  # Out of scope: 2026-12-09. The test lands with PR A-apps in starkeep-apps, after core's release 1, because committed app code uses published core.
   # Result: no test yet
   Given Photos on the member's phone shows "Update required"
   And the member took photos with Photos since
@@ -752,7 +755,7 @@ Scenario: [SYNC-081] An app developer reads the sync version from either data se
   # Note: The sync version differs from the protocol version an app depends on (SYNC-043). Apps never send the sync version; the platform's sync clients do.
   Given an app developer's app talks to a member's local data server and to the cloud data server
   When the app asks each data server for its health
-  Then the app receives "syncProtocolVersion" 1 from each, beside the protocol version "1.1.0"
+  Then the app receives "syncProtocolVersion" 1 from each, beside the protocol version "1.2.0"
 ```
 
 ```gherkin
@@ -775,7 +778,7 @@ Scenario Outline: [SYNC-082] An app developer whose phone app sends another sync
 ```gherkin
 @local @cloud
 Scenario: [SYNC-083] A member's computer from before sync versions keeps syncing with a cloud that runs sync version 1
-  # Intent: unclear F44
+  # Intent: confirmed
   # Result: no test yet
   # Note: Such a computer sends no sync version. The first build with sync versions changes nothing that devices and the cloud exchange.
   Given the cloud operator updated the cloud to the first build with sync versions
@@ -787,7 +790,7 @@ Scenario: [SYNC-083] A member's computer from before sync versions keeps syncing
 ```gherkin
 @local @cloud
 Scenario: [SYNC-084] A member's computer updated to sync version 1 keeps syncing with a cloud from before sync versions
-  # Intent: unclear F44
+  # Intent: confirmed
   # Result: no test yet
   # Note: Such a cloud reports no sync version on its health.
   Given the local operator updated a member's computer to the first build with sync versions
@@ -799,12 +802,12 @@ Scenario: [SYNC-084] A member's computer updated to sync version 1 keeps syncing
 
 ```gherkin
 @cloud
-Scenario: [SYNC-085] A member whose open offline-ready app meets a cloud with a newer sync version reloads the app and keeps every offline change
-  # Intent: unclear F45
+Scenario: [SYNC-085] A member whose open offline-ready app meets a cloud with a newer sync version reloads the app, and the offline changes the upgrade carries reach the cloud
+  # Intent: confirmed
   # Result: no test yet
-  # Note: The browser's copy upgrades its stored data on the first load of the app's new version, as a phone does.
+  # Note: The browser's copy upgrades its stored data on the first load of the app's new version, as a phone does. The upgrade never discards changes not yet synced on its own: each upgrade that changes stored data states which of them it carries, and the member learns of any it drops.
   Given a member has an offline-ready app open in a browser, with changes made offline
-  And the cloud operator updated the cloud to a newer sync version meanwhile
+  And the cloud operator updated the cloud to a newer sync version meanwhile, with an upgrade that carries changes not yet synced
   When the browser reconnects
   Then the app shows "Update required" with a "Reload" button
   And after the member presses "Reload", the member's offline changes reach the cloud
