@@ -27,6 +27,8 @@ const state = vi.hoisted(() => ({
   bootstrapRerunHint: undefined as boolean | undefined,
   bootstrapRecordOutputs: undefined as boolean | undefined,
   cloud: null as unknown,
+  /** Whether the cloud was held upgrading when each cloud run started. */
+  heldAtRun: [] as boolean[],
   /** A repository that stands in for the platform checkout, or null for the real one. */
   repoRoot: null as string | null,
 }));
@@ -66,6 +68,10 @@ vi.mock("../src/cloud", async (original) => ({
     run: { name: string; input: Record<string, unknown>; lock: string },
   ) => {
     state.runs.push({ name: run.name, input: run.input });
+    const { fakeCloudDatabase: db, currentLedger } = await import("./fake-cloud-database");
+    state.heldAtRun.push(db.maintenance !== null);
+    // The install's migrations stamp a cloud from before the ledger.
+    if (run.name === "install-cloud-data-server" && db.ledger === null) db.ledger = currentLedger();
     state.locks[run.name] = run.lock;
     for (const message of state.progress[run.name] ?? []) io.event({ type: "progress", message });
     return state.results[run.name] ?? {};
@@ -138,6 +144,7 @@ beforeEach(() => {
   catalog.list = [{ id: "0001_baseline", kind: "additive" }];
   bootstrapNeeds.version = 0;
   state.runs = [];
+  state.heldAtRun = [];
   state.results = {};
   state.locks = {};
   state.progress = {};
@@ -789,6 +796,28 @@ describe("the cloud database's upgrade (STA-295)", () => {
     expect(deploys()[0]!.input.allowBreaking).toBe(true);
     expect(fakeCloudDatabase.flagWrites).toEqual(["cleared"]);
     expect(out.trim().endsWith("The cloud is back in service.")).toBe(true);
+  });
+
+  it("deploys a cloud from before the ledger first, then holds it through the upgrade that changes stored data (CLOUD-SETUP-228)", async () => {
+    state.cloud = current;
+    catalog.list = [...catalog.list, BREAKING];
+    fakeCloudDatabase.ledger = null;
+    const t = io();
+    await applyPlatform(t.handle, upgrade);
+    expect(deploys()).toEqual([
+      {
+        name: "install-cloud-data-server",
+        input: { stopBeforeBreaking: true, redeployLine: REDEPLOY },
+      },
+      {
+        name: "install-cloud-data-server",
+        input: { allowBreaking: true, redeployLine: REDEPLOY },
+      },
+    ]);
+    // Held only for the second install, which runs the breaking upgrade.
+    expect(state.heldAtRun.slice(0, 2)).toEqual([false, true]);
+    expect(fakeCloudDatabase.flagWrites).toEqual([BREAKING.id, "cleared"]);
+    expect((t.out() + t.err()).trim().endsWith("The cloud is back in service.")).toBe(true);
   });
 
   it("keeps the cloud upgrading when it does not answer after the upgrade", async () => {

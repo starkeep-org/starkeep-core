@@ -275,6 +275,26 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     if (!(await io.confirm("Continue?", { yes: options.yes }))) {
       throw new CliError("The upgrade was declined. Nothing was changed.");
     }
+    if (database.ledger === null) {
+      // A cloud from before the ledger runs code that never reads the flag,
+      // and has no flag table yet. A first install stamps the database,
+      // runs the upgrades before the breaking one, and deploys this
+      // checkout's code, which holds the cloud while its database is behind
+      // (MIGRATE-021). The flag then holds it through the second install,
+      // which runs the breaking upgrade (R59, CLOUD-SETUP-228).
+      await runCloud(io, {
+        name: "install-cloud-data-server",
+        input: {
+          ...(options.force ? { allowBackward: true } : {}),
+          ...(options.held ? { heldCommits: options.held } : {}),
+          stopBeforeBreaking: true,
+          redeployLine: REDEPLOY_LINE,
+        },
+        owner: PLATFORM_RUN_OWNERS.installCloudDataServer,
+        lock: "platform",
+        command: "starkeep update --platform",
+      });
+    }
     await setCloudUpgrading(io, breaking.id, sourceCommitOf(repoRoot()).commit ?? "unknown");
     io.event({ type: "progress", message: "The cloud is upgrading." });
     await new Promise((resolve) =>

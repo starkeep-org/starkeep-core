@@ -28,6 +28,7 @@ import {
   createdLine,
   currentLine,
   failedMessage,
+  isBreaking,
   kindOf,
   newestKnown,
   recordedLine,
@@ -51,6 +52,14 @@ export interface CloudMigrateOptions {
   migrations?: readonly Migration[];
   /** Run a pending breaking migration. Only `starkeep update --platform` passes it. */
   allowBreaking?: boolean;
+  /**
+   * Run the pending migrations before the first breaking one, and stop there
+   * without refusing. `starkeep update --platform` passes it for a cloud
+   * from before the ledger, whose code never reads the maintenance flag: the
+   * install then deploys code that holds the cloud, and a second install
+   * runs the breaking migration (R59, CLOUD-SETUP-228).
+   */
+  stopBeforeBreaking?: boolean;
   onEvent?: (event: CloudMigrationEvent) => void;
   /** Rows per transaction in a batched step; 1,000 keeps under DSQL's 3,000-row limit. */
   batchSize?: number;
@@ -311,10 +320,15 @@ export async function migrateCloudDatabase(
       aheadMessage(CLOUD_STORE, comparison.unknownBreaking.id, "this checkout"),
     );
   }
-  if (comparison.pendingBreaking && !input.allowBreaking) {
+  if (comparison.pendingBreaking && !input.allowBreaking && !input.stopBeforeBreaking) {
     throw new MigrationError("NEEDS_CONFIRMATION", NEEDS_UPDATE_COMMAND_MESSAGE);
   }
-  const pending = comparison.pending.map((p) => migrations.find((m) => m.id === p.id)!);
+  let pending = comparison.pending.map((p) => migrations.find((m) => m.id === p.id)!);
+  const stopped = input.stopBeforeBreaking === true && !input.allowBreaking;
+  if (stopped) {
+    const first = pending.findIndex(isBreaking);
+    if (first >= 0) pending = pending.slice(0, first);
+  }
   for (const migration of pending) {
     for (const step of migration.steps) {
       if (step.kind === "backfill" && !step.key) {
@@ -327,7 +341,9 @@ export async function migrateCloudDatabase(
   if (pending.length > 0) await ensurePlatformTables(run, input.installer);
   for (const migration of pending) await runMigration(db, run, migration, input);
 
-  const newest = newestKnown([...migrations]) ?? BASELINE_ID;
+  const newest = stopped
+    ? (pending[pending.length - 1]?.id ?? comparison.head ?? BASELINE_ID)
+    : (newestKnown([...migrations]) ?? BASELINE_ID);
   const line = (message: string) => input.onEvent?.({ type: "line", message });
   let outcome: CloudMigrateResult["outcome"];
   if (ledger === null && !adopt) {
