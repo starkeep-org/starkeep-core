@@ -2179,6 +2179,7 @@ Scenario: [CLOUD-SETUP-081] A cloud operator with a current bootstrap stack neve
   # Test: packages/admin-installer/__tests__/temp-policy-symmetry.test.ts › "temp/runtime policies are subsumed by their boundaries > temp-uninstall-infra ⊆ install-infra boundary"
   # Test: packages/admin-installer/__tests__/temp-policy-symmetry.test.ts › "temp/runtime policies are subsumed by their boundaries > temp-install-cloud-data-server ⊆ foundational boundary"
   # Test: packages/admin-installer/__tests__/temp-policy-symmetry.test.ts › "temp/runtime policies are subsumed by their boundaries > per-app runtime policy ⊆ per-app boundary"
+  # Test: packages/admin-installer/__tests__/early-cloud-migration.test.ts › "the cloud database's migrations before the deploy > connect as admin through the install-ddl role, under a policy attached first and detached after"
   # Test: packages/iam-permission-tests/test/expected-calls.test.ts › "modeled calls are within policy ∩ boundary > install-cloud-data-server"
   # Test: packages/iam-permission-tests/test/expected-calls.test.ts › "modeled calls are within policy ∩ boundary > install-cloud-data-server-custom-domain"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI"
