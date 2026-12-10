@@ -609,7 +609,7 @@ Scenario: [CLOUD-SETUP-040] A cloud operator who deploys watches the cloud data 
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the deploy, end to end > shows the installer's own log lines while it runs"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs Drive in the cloud (User-Data-Owner identity)"
-  # Result: failing since 2026-12-10 (aws, 4c495ce9): test 3 fails: Error: cli-install-cloud-data-server --ephemeral exited with code 1
+  # Result: passing since 2026-12-10 (aws, 3ea1bc37)
   # Coverage: partial. `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "the deploy, end to end runs both passes, restarts the daemon once, then offers Continue" and "the deploy, end to end shows the installer's own log lines while it runs" (unit, local) stub the installer. `e2e-aws/src/journey.test.ts` › "installs cloud-data-server via the real CLI" and "installs Drive in the cloud (User-Data-Owner identity)" (tier-3 AWS, cloud) passes but run the real installers from the command line, not from the wizard.
   # Note: Drive's own behavior once installed belongs to drive.md.
   Given the cloud operator signed in on the wizard with an account that has cloud operator rights, and the lookup succeeded
@@ -724,7 +724,7 @@ Scenario: [CLOUD-SETUP-048] A cloud operator who redeploys updates the existing 
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the deploy, end to end > runs both passes, restarts the daemon once, then offers Continue"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI"
-  # Result: failing since 2026-12-10 (aws, 4c495ce9): test 2 fails: Error: cli-install-cloud-data-server --ephemeral exited with code 1
+  # Result: passing since 2026-12-10 (aws, 3ea1bc37)
   # Coverage: partial. `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "the deploy, end to end runs both passes, restarts the daemon once, then offers Continue" (unit, local) drives Redeploy with a stubbed installer. `e2e-aws/src/journey.test.ts` › "installs cloud-data-server via the real CLI" (tier-3 AWS, cloud) passes and checks that the live function runs the freshly built bundle, but runs the installer from the command line.
   Given the cloud operator deployed the cloud from this computer and pulled newer Starkeep code
   When the cloud operator clicks "Redeploy" on the deploy step
@@ -1064,7 +1064,7 @@ Scenario: [CLOUD-SETUP-057] A cloud operator who runs a non-interactive install 
 Scenario: [CLOUD-SETUP-058] A cloud operator sees the cloud's address, file bucket, and database, and any custom-domain step left to do, when the install finishes
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI"
-  # Result: failing since 2026-12-10 (aws, 4c495ce9): test 1 fails: Error: cli-install-cloud-data-server --ephemeral exited with code 1
+  # Result: passing since 2026-12-10 (aws, 3ea1bc37)
   # Coverage: partial. `e2e-aws/src/journey.test.ts` › "installs cloud-data-server via the real CLI" (tier-3 AWS, cloud) checks that the configuration gains the gateway address and the database endpoint, and that the cloud answers its health check. No test reads the printed summary or a custom-domain hint.
   Given the cloud operator finished steps 1 to 3 of the cloud setup wizard on this computer
   When the cloud operator, signed in with an account that has cloud operator rights, runs the install command and waits for it to finish
@@ -1155,7 +1155,7 @@ Scenario: [CLOUD-SETUP-063] A cloud operator sees an install finish through AWS'
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI"
   # Test: packages/admin-installer/__tests__/s3-retry.test.ts › "putAppKeepFile > retries the keep-file PutObject through the fresh-role InvalidAccessKeyId window"
-  # Result: failing since 2026-12-10 (aws, 4c495ce9): test 1 fails: Error: cli-install-cloud-data-server --ephemeral exited with code 1
+  # Result: passing since 2026-12-10 (aws, 3ea1bc37)
   # Coverage: partial. `e2e-aws/src/journey.test.ts` › "installs cloud-data-server via the real CLI" (tier-3 AWS, cloud) finishes an install against fresh grants, but does not force a delay. `packages/admin-installer/__tests__/s3-retry.test.ts` › "putAppKeepFile retries the keep-file PutObject through the fresh-role InvalidAccessKeyId window" (unit) covers the same wait for an app's role only.
   Given AWS refuses the install's fresh temporary permissions for up to a few minutes after the install grants them
   When the cloud operator installs the cloud data server
@@ -2183,7 +2183,7 @@ Scenario: [CLOUD-SETUP-081] A cloud operator with a current bootstrap stack neve
   # Test: packages/iam-permission-tests/test/expected-calls.test.ts › "modeled calls are within policy ∩ boundary > install-cloud-data-server"
   # Test: packages/iam-permission-tests/test/expected-calls.test.ts › "modeled calls are within policy ∩ boundary > install-cloud-data-server-custom-domain"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI"
-  # Result: failing since 2026-12-10 (aws, 4c495ce9): test 8 fails: Error: cli-install-cloud-data-server --ephemeral exited with code 1
+  # Result: passing since 2026-12-10 (aws, 3ea1bc37)
   # Note: Coverage before the migration: `packages/admin-installer/__tests__/temp-policy-symmetry.test.ts` › "temp/runtime policies are subsumed by their boundaries temp-install-ddl ⊆ install-ddl boundary", "temp-install-infra ⊆ install-infra boundary", "temp-uninstall-infra ⊆ install-infra boundary", "temp-install-cloud-data-server ⊆ foundational boundary", "temp-install-cloud-data-server with a custom domain", and "per-app runtime policy ⊆ per-app boundary" (unit); `packages/admin-installer/__tests__/policy-subsumption.test.ts` (unit, 8 tests on the action comparison).
   # Note: The boundaries' contents per app and per user are not scenarios here. CLOUD-SETUP-064 covers the message an outdated bootstrap's refusal produces.
   Given the bootstrap stack matches the checkout's template
