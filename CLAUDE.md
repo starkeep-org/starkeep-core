@@ -4,7 +4,9 @@ For roles, permissions, and trust boundaries, see docs/data-roles-and-permission
 
 When reviewing code that touches a credential, a signing capability, a role assumption, or any privileged operation, run the reachability pass in starkeep-core/docs/reachability-review-requirement.md and include its table in the review.
 
-Don't implement things that aren't needed now (or only because they're expected to be potentially needed in the future). For example, database migrations are not needed when in development, because we can just throw away the data - that's typically a production concern. It's counterproductive to try to implement migrations in a context where we aren't thinking about or testing migrations.
+Don't implement things that aren't needed now (or only because they're expected to be potentially needed in the future).
+
+Released schemas change only through ledger migrations, because deployments hold data that people cannot throw away. Add a migration to `packages/storage-sqlite/src/migrations/local.ts` for a SQLite store, or a file to `packages/admin-installer/src/dsql-migrations/` with its catalog entry for the cloud database. Never edit a released table's DDL in place. A migration that renames or moves stored data is breaking: it needs the operator's `starkeep update --platform`, which asks first. See "Schema and sync versions" in docs/system-design.md.
 
 Conversely, anything that does get implemented must be fully hooked up to the relevant system so we can actually test how it works. Implementing disconnected modules create an impression that more has been done than we thought and causes gotchas later.
 
