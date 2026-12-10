@@ -33,6 +33,11 @@ export interface SyncVersionGate {
    * than the poll interval, and otherwise answers from the last state.
    */
   allows(): Promise<boolean>;
+  /**
+   * Ask `/health` now, whatever the poll interval, and answer as `allows`.
+   * For a person's "Sync now", which should not wait out the interval.
+   */
+  refresh(): Promise<boolean>;
   /** Close the gate after a transport's 426. */
   block(error: SyncVersionMismatchError): void;
   /** The gate's state, for the node's status. */
@@ -92,17 +97,21 @@ export function createSyncVersionGate(options: SyncVersionGateOptions): SyncVers
     }
   }
 
+  async function check(): Promise<boolean> {
+    checkedAt = now();
+    const cloud = await cloudVersion();
+    if (cloud !== null) {
+      set(cloud === version ? OPEN : closedFor(new SyncVersionMismatchError(version, cloud)));
+    }
+    return current.open;
+  }
+
   return {
     async allows() {
-      if (checkedAt === null || now() - checkedAt >= pollMs) {
-        checkedAt = now();
-        const cloud = await cloudVersion();
-        if (cloud !== null) {
-          set(cloud === version ? OPEN : closedFor(new SyncVersionMismatchError(version, cloud)));
-        }
-      }
+      if (checkedAt === null || now() - checkedAt >= pollMs) return check();
       return current.open;
     },
+    refresh: check,
     block(error) {
       checkedAt = now();
       set(closedFor(error));

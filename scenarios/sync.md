@@ -675,7 +675,9 @@ Every device and the cloud agree on one sync version, a whole number that change
 @local @cloud
 Scenario: [SYNC-075] A local operator whose computer runs a newer sync version than the cloud sees "Update required" on the Data Server card, naming the cloud
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/sync-engine/__tests__/sync-version.test.ts › "the sync version gate (F9) > holds rounds while the cloud runs an older version, and names the cloud (SYNC-075)"
+  # Result: not run yet
+  # Coverage: partial. The test runs the gate against a cloud on an older version; the card's sentence waits for admin-web's test, and a computer on a newer build than the cloud waits for the first version above 1.
   Given the cloud runs sync version 1
   And the local operator updated a member's computer to a build with sync version 2
   When the local operator starts the computer's data server
@@ -688,7 +690,10 @@ Scenario: [SYNC-075] A local operator whose computer runs a newer sync version t
 @local @cloud
 Scenario: [SYNC-076] A member's changes made on a computer while sync waited for the cloud reach the member's other devices after the cloud updates
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud on a newer sync version > holds the computer's changes, names this computer, and resumes once the versions match (SYNC-077, SYNC-076)"
+  # Test: packages/sync-engine/__tests__/sync-version.test.ts › "the sync version gate (F9) > asks the cloud once a minute while closed, and opens without a restart once the versions match (SYNC-076)"
+  # Result: not run yet
+  # Coverage: partial. The tests show the computer's change reach the cloud without a restart; the member's other devices wait for tier 3.
   Given a member's computer stopped syncing because the cloud runs an older sync version
   And the member added documents on the computer since
   When the cloud operator updates the cloud to the computer's sync version
@@ -700,7 +705,9 @@ Scenario: [SYNC-076] A member's changes made on a computer while sync waited for
 @local @cloud
 Scenario: [SYNC-077] A local operator whose computer runs an older sync version than the cloud sees "Update required" on the Data Server card, naming this computer
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud on a newer sync version > holds the computer's changes, names this computer, and resumes once the versions match (SYNC-077, SYNC-076)"
+  # Result: not run yet
+  # Coverage: partial. The test reads /sync/status and the cloud's records; the card's sentence waits for admin-web's test.
   Given the cloud runs sync version 2
   And a member's computer runs a build with sync version 1
   When the computer next syncs
@@ -797,7 +804,9 @@ Scenario: [SYNC-083] A member's computer from before sync versions keeps syncing
 @local @cloud
 Scenario: [SYNC-084] A member's computer updated to sync version 1 keeps syncing with a cloud from before sync versions
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud from before sync versions > syncs as before, with no update required (SYNC-084)"
+  # Result: not run yet
+  # Coverage: partial. The test shows the change reach the cloud; the member's other devices wait for tier 3.
   # Note: Such a cloud reports no sync version on its health.
   Given the local operator updated a member's computer to the first build with sync versions
   And the cloud still runs a build from before sync versions
@@ -823,7 +832,9 @@ Scenario: [SYNC-085] A member whose open offline-ready app meets a cloud with a 
 @local @mobile @cloud
 Scenario: [SYNC-086] A member's computer and phone keep working while the cloud upgrades, and catch up afterwards without a restart
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud that is upgrading > keeps the computer's changes without an update required, and they reach the cloud afterwards (SYNC-086)"
+  # Result: not run yet
+  # Coverage: partial. The phone's half lands with PR A-apps.
   # Note: During the upgrade, the cloud answers every request except its health check with "upgrading". Devices wait and try again, as for any busy cloud. [CLOUD-SETUP-214](cloud-setup.md) states what the cloud operator sees.
   Given the cloud operator's update set the cloud to upgrading for an upgrade that keeps the sync version
   When the member adds a document on the computer and takes a photo with Photos on the phone

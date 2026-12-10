@@ -437,7 +437,11 @@ describe("the credential on outbound sync", () => {
       await new Promise((r) => setTimeout(r, 120));
 
       expect(cap.seen.length, "no request reached the cloud").toBeGreaterThan(0);
-      for (const { method, url, headers } of cap.seen) {
+      // The sync version gate reads the cloud's root health, which is no
+      // channel and asks for no credential (STA-295).
+      const onChannels = cap.seen.filter((r) => r.url !== "/health");
+      expect(onChannels.length, "no channel request reached the cloud").toBeGreaterThan(0);
+      for (const { method, url, headers } of onChannels) {
         expect(headers["x-starkeep-user-token"], `${method} ${url}`).toBe("id-token-1");
         expect(headers["x-starkeep-app-sig"]).toBeUndefined();
       }
