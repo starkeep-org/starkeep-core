@@ -1587,8 +1587,8 @@ The update upgrades the cloud's database before it redeploys the cloud data serv
 Scenario: [CLOUD-SETUP-211] A cloud operator whose update brings a database upgrade sees it applied before the cloud data server redeploys, while the cloud keeps answering
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > runs an additive upgrade without a question and without holding the cloud (CLOUD-SETUP-211)"
-  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp > the cloud database's migrations (STA-295) > shows the migrations' lines as progress (CLOUD-SETUP-211)"
-  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp > the cloud database's migrations (STA-295) > announces the redeploy after the cloud database's line (CLOUD-SETUP-211)"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp: the cloud database's migrations (STA-295) > shows the migrations' lines as progress (CLOUD-SETUP-211)"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp: the cloud database's migrations (STA-295) > announces the redeploy after the cloud database's line (CLOUD-SETUP-211)"
   # Result: not run yet
   # Coverage: partial. The tests cover the command's flow and the install's line order with stand-ins for the cloud; members' apps answering during the upgrade wait for tier 3.
   Given the checkout holds an upgrade that adds a table, and the cloud's database lacks it
@@ -1686,7 +1686,7 @@ Scenario: [CLOUD-SETUP-217] A cloud operator whose bootstrap stack is older than
 @cloud
 Scenario: [CLOUD-SETUP-218] A cloud operator who redeploys from admin-web with an upgrade that changes stored data pending is sent to the command
   # Intent: confirmed
-  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp > the cloud database's migrations (STA-295) > refuses a pending breaking migration with the update command, and records no outputs (CLOUD-SETUP-218)"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp: the cloud database's migrations (STA-295) > refuses a pending breaking migration with the update command, and records no outputs (CLOUD-SETUP-218)"
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a pending upgrade that changes stored data > is refused before any change unless the caller allows it (CLOUD-SETUP-218)"
   # Test: apps/admin-web/__tests__/install-stream.test.ts › "the cloud-data-server pass > sends a redeploy with an upgrade that changes stored data pending to the command (CLOUD-SETUP-218)"
   # Result: not run yet
