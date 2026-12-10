@@ -198,25 +198,25 @@ Recommendation: Keep the scenario; it states the mark's promise.
 
 ### Q33. Should a member be able to create an empty file?
 
-Scenarios: [SHARED-206] in [shared-data.md](shared-data.md)
+Scenarios: [SHARED-206] in [common-data.md](common-data.md)
 
 Recommendation: Empty files are files like any other.
 
 ### Q34. Should apps be able to rename or move a member's file?
 
-Scenarios: [SHARED-016] in [shared-data.md](shared-data.md)
+Scenarios: [SHARED-016] in [common-data.md](common-data.md)
 
 Recommendation: Apps can rename and move files; file the feature.
 
 ### Q35. Should the cloud refuse a thaw while 100 thaws are already in flight?
 
-Scenarios: [SHARED-137] in [shared-data.md](shared-data.md)
+Scenarios: [SHARED-137] in [common-data.md](common-data.md)
 
 Recommendation: Refuse past 100 thaws in flight.
 
 ### Q36. Should a public link show at most 2,000 photos, and say when the album holds more?
 
-Scenarios: [SHARED-159] in [shared-data.md](shared-data.md)
+Scenarios: [SHARED-159] in [common-data.md](common-data.md)
 
 Recommendation: Page through every photo.
 

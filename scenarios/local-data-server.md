@@ -7,7 +7,7 @@ Related files:
 - [cloud-setup.md](cloud-setup.md): deploying the cloud, the Join Existing Cloud button, and the restart after a deploy
 - [app-lifecycle.md](app-lifecycle.md): installing, starting, and stopping installed apps, and their ports
 - [users-and-access.md](users-and-access.md): signing a computer in, binding its library to one member, and the rule that local surfaces stay on this machine
-- [shared-data.md](shared-data.md): records, deletion, trash, restore, and duplicate files
+- [common-data.md](common-data.md): records, deletion, trash, restore, and duplicate files
 - [residency-and-stand-ins.md](residency-and-stand-ins.md): which bytes a computer keeps, and Free up space over a watched folder
 - [sync.md](sync.md): what syncs, and a library coming back from the cloud after a clear
 - [drive.md](drive.md): the Drive app and its own card
@@ -903,7 +903,7 @@ Scenario: [LDS-044] A local operator finds a watched folder's large files in the
   And the Local folders dialog counts the empty file as skipped
 ```
 
-- [LDS-045] An item from a watched file carries the file's own creation and modification dates: see SHARED-019 in [shared-data.md](shared-data.md).
+- [LDS-045] An item from a watched file carries the file's own creation and modification dates: see SHARED-019 in [common-data.md](common-data.md).
 
 ```gherkin
 @local
@@ -1020,7 +1020,7 @@ Scenario: [LDS-056] A local operator who puts a removed file back sees its item 
 
 ### Identical files
 
-- [LDS-057] Two identical files under two names are two items that share one stored copy: see SHARED-184 in [shared-data.md](shared-data.md).
+- [LDS-057] Two identical files under two names are two items that share one stored copy: see SHARED-184 in [common-data.md](common-data.md).
 
 ```gherkin
 @local

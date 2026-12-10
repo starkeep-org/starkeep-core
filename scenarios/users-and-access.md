@@ -6,7 +6,7 @@ Related files:
 
 - [cloud-setup.md](cloud-setup.md): the cloud operator's first account, the cloud operator's sign-in at the setup wizard, custom-domain sign-in and discovery, and teardown.
 - [app-lifecycle.md](app-lifecycle.md): installing and uninstalling apps, the install consent dialog, mobile-only registration, and an app's signing credential across a reinstall.
-- [shared-data.md](shared-data.md): shared records and types, the grant rules unique to shared data, local file links, and public links on every channel.
+- [common-data.md](common-data.md): common records and types, the grant rules unique to common data, local file links, and public links on every channel.
 - [local-data-server.md](local-data-server.md): joining a cloud by address, the This Machine card's layout and offline states, and watched folders.
 - [sync.md](sync.md): what each device's exchange carries once access is granted.
 - [app-data.md](app-data.md): app rows, scheduled-job tokens, and the credential vault.
@@ -1954,12 +1954,12 @@ Scenario: [ACCESS-189] An app developer cannot push a phone file row that names 
 
 ```gherkin
 @mobile @cloud
-Scenario: [ACCESS-100] An app developer gets a whole phone push refused for shared records or labels on the app's own channel
+Scenario: [ACCESS-100] An app developer gets a whole phone push refused for common records or labels on the app's own channel
   # Intent: confirmed
   Given an app developer's phone app holds a registered key
-  When the app pushes shared records or labels on its own channel instead of Drive's
+  When the app pushes common records or labels on its own channel instead of Drive's
   Then the whole push fails
-  And the shared records and labels appear nowhere in the member's cloud library
+  And the common records and labels appear nowhere in the member's cloud library
 ```
 
 ```gherkin
@@ -2128,7 +2128,7 @@ Scenario: [ACCESS-240] A member whose session ended lands on the sign-in page on
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-251] An app developer's offline-ready app refuses a shared-record change that the app's update asks for and the install has not granted yet
+Scenario: [ACCESS-251] An app developer's offline-ready app refuses a common-record change that the app's update asks for and the install has not granted yet
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > checks a write against the install's access, not the manifest the app bundles (ACCESS-251)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › "GET /data/access > answers the calling app's installed grants and declared label keys (STA-95)"
@@ -2145,7 +2145,7 @@ Scenario: [ACCESS-251] An app developer's offline-ready app refuses a shared-rec
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-252] A member's offline-ready app answers shared records from the browser's copy only once the copy has learned the app's access
+Scenario: [ACCESS-252] A member's offline-ready app answers common records from the browser's copy only once the copy has learned the app's access
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > sends shared-record calls to the data proxy until it knows the install's access (ACCESS-252)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > keeps the access it learned for an open whose probe answers none (ACCESS-252)"
@@ -2154,17 +2154,17 @@ Scenario: [ACCESS-252] A member's offline-ready app answers shared records from 
   # Coverage: partial. A new client in the same page stands in for a reload, and the tests run against the testkit's fake cloud.
   Given a member opens an offline-ready app in a browser
   And the cloud has not yet told the browser's copy which records and label keys the app may use
-  When the member reads or changes shared records
+  When the member reads or changes common records
   Then the app sends those requests to the cloud, and they fail while the browser is offline
   And the app's own rows still answer from the browser's copy
-  And once the copy has learned the app's access, the copy answers shared records offline from then on, across reloads
+  And once the copy has learned the app's access, the copy answers common records offline from then on, across reloads
 ```
 
 ```gherkin
 @cloud
 Scenario: [ACCESS-253] A member's offline-ready app refuses further changes that the app's narrowed access forbids, and keeps the changes made before
   # Intent: confirmed
-  # Suboptimal: The cloud refuses the browser's whole push to Drive's channel while it carries the earlier label, so the member's later shared-record changes from that browser wait until the app's access widens again or the member signs out and discards the waiting changes. The offline data client reports the refusal as its `refused` status, not as a sign-out, so the app does not ask the member to sign in again. Revisit with a way to set such changes aside.
+  # Suboptimal: The cloud refuses the browser's whole push to Drive's channel while it carries the earlier label, so the member's later common-record changes from that browser wait until the app's access widens again or the member signs out and discards the waiting changes. The offline data client reports the refusal as its `refused` status, not as a sign-out, so the app does not ask the member to sign in again. Revisit with a way to set such changes aside.
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > refuses later writes the narrowed access forbids, and keeps the queued ones (ACCESS-253)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)"
   # Test: packages/app-client/__tests__/browser-handler.test.ts › "the shared-record routes from the replica > checks writes against the access it was last given, not an earlier one"
@@ -2179,9 +2179,9 @@ Scenario: [ACCESS-253] A member's offline-ready app refuses further changes that
 
 ## Keeping members' data apart
 
-Each member's shared records, labels, metadata, app rows, and files form a library of the member's own. Nothing crosses from one member's library to another's, whether through a cloud app, a computer, or a phone.
+Each member's common records, labels, metadata, app rows, and files form a library of the member's own. Nothing crosses from one member's library to another's, whether through a cloud app, a computer, or a phone.
 
-### Shared records
+### Common records
 
 ```gherkin
 @cloud
@@ -2474,8 +2474,8 @@ Scenario: [ACCESS-175] An app developer reads metadata only with a grant on the 
 
 ### Local file links
 
-- A local file link serves bytes without a signature and stops working after a restart: see SHARED-194 in [shared-data.md](shared-data.md) (formerly ACCESS-126).
-- A forged or garbage file link is refused: see SHARED-099 in [shared-data.md](shared-data.md) (formerly ACCESS-127).
+- A local file link serves bytes without a signature and stops working after a restart: see SHARED-194 in [common-data.md](common-data.md) (formerly ACCESS-126).
+- A forged or garbage file link is refused: see SHARED-099 in [common-data.md](common-data.md) (formerly ACCESS-127).
 
 ## Outside clients
 

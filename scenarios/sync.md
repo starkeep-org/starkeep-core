@@ -4,7 +4,7 @@ This file specifies how a member's library stays the same across the member's co
 
 Related files:
 
-- [shared-data.md](shared-data.md): deletions, restores, and label retractions reaching other devices, and the answers an app receives for file URLs.
+- [common-data.md](common-data.md): deletions, restores, and label retractions reaching other devices, and the answers an app receives for file URLs.
 - [residency-and-stand-ins.md](residency-and-stand-ins.md): which file bytes each device keeps, and stand-ins.
 - [uploads-and-file-bytes.md](uploads-and-file-bytes.md): uploads, upload order, large files, and files still awaiting upload.
 - [users-and-access.md](users-and-access.md): signing a computer or phone in, the library belonging to one member, what each device's sign-in reaches, and a phone receiving only its app's types.
@@ -41,7 +41,7 @@ Scenario: [SYNC-002] A member's photo taken on a phone appears on the member's c
 @local @cloud
 Scenario: [SYNC-003] A member's record reaches the cloud and other devices even when the app that wrote it is not installed in the cloud
   # Intent: confirmed
-  # Note: Shared records always travel on Drive's channel, which every signed-in device runs whatever apps the cloud holds. The app's own rows are different: see SYNC-023 and SYNC-024.
+  # Note: Common records always travel on Drive's channel, which every signed-in device runs whatever apps the cloud holds. The app's own rows are different: see SYNC-023 and SYNC-024.
   Given a member has two signed-in computers, and Photos is installed on the first computer but not in the cloud
   When the member imports a photo with Photos on the first computer
   Then the member finds the photo in Drive in the cloud after the next sync
@@ -62,7 +62,7 @@ Scenario: [SYNC-004] A member sees on another computer, in a different app, a ph
 @local @cloud
 Scenario: [SYNC-005] A member who imports the same photo on two computers sees it once everywhere, and later changes keep syncing
   # Intent: confirmed
-  # Note: Two devices that capture the same bytes under the same name mint the same record. Two names for the same bytes are two records sharing one stored copy, which shared-data.md owns (SHARED-184).
+  # Note: Two devices that capture the same bytes under the same name mint the same record. Two names for the same bytes are two records sharing one stored copy, which common-data.md owns (SHARED-184).
   Given a member imported "beach.jpg" from one memory card on each of two computers while both were offline
   When the member brings both computers back online
   Then Drive on each computer lists "beach.jpg" once
@@ -71,9 +71,9 @@ Scenario: [SYNC-005] A member who imports the same photo on two computers sees i
 
 Behaviors owned elsewhere:
 
-- A deletion reaching the member's other devices: SHARED-110 in [shared-data.md](shared-data.md).
-- A restore winning over the earlier deletion: SHARED-122 in [shared-data.md](shared-data.md).
-- A label retraction reaching the member's other devices: SHARED-082 in [shared-data.md](shared-data.md).
+- A deletion reaching the member's other devices: SHARED-110 in [common-data.md](common-data.md).
+- A restore winning over the earlier deletion: SHARED-122 in [common-data.md](common-data.md).
+- A label retraction reaching the member's other devices: SHARED-082 in [common-data.md](common-data.md).
 - A deletion or restore of a watched file made on another device: LDS-068 and LDS-069 in [local-data-server.md](local-data-server.md).
 - An open app refreshing when a synced change arrives: LDS-087 in [local-data-server.md](local-data-server.md).
 - Which file bytes each device downloads: RESIDENCY-001 to RESIDENCY-008 in [residency-and-stand-ins.md](residency-and-stand-ins.md).
@@ -113,7 +113,7 @@ Scenario: [SYNC-008] An app keeps metadata that two computers recorded in differ
 @local @cloud
 Scenario: [SYNC-009] An app on another computer reads a label set on the first computer
   # Intent: confirmed
-  # Note: Label rules, including retractions and a label leaving the record's last-changed time alone (SHARED-061), belong to shared-data.md.
+  # Note: Label rules, including retractions and a label leaving the record's last-changed time alone (SHARED-061), belong to common-data.md.
   Given an app developer's app declares the label key "reviewed" and runs on two of a member's computers
   When the app labels a photo "reviewed" on the first computer
   Then the app on the second computer finds the photo by the label "reviewed" after the next sync
@@ -173,7 +173,7 @@ Scenario: [SYNC-014] A member's large library reaches a new computer completely 
 
 ## Conflicting changes
 
-Shared records change in place only through deletions and restores, which [shared-data.md](shared-data.md) owns, and through metadata (SYNC-008). The scenarios below use an app's own rows, where an app changes a row in place. [app-data.md](app-data.md) owns what an app's row write answers on one device, such as a write that loses to a newer stamp (APP-DATA-014) and a write that brings back a deleted row (APP-DATA-007).
+Common records change in place only through deletions and restores, which [common-data.md](common-data.md) owns, and through metadata (SYNC-008). The scenarios below use an app's own rows, where an app changes a row in place. [app-data.md](app-data.md) owns what an app's row write answers on one device, such as a write that loses to a newer stamp (APP-DATA-014) and a write that brings back a deleted row (APP-DATA-007).
 
 ```gherkin
 @local @cloud
@@ -289,7 +289,7 @@ Scenario: [SYNC-024] A member finds an app's rows from the computer in the cloud
 @local
 Scenario: [SYNC-025] A member still receives photos on a computer where the local operator uninstalled an app
   # Intent: confirmed
-  # Note: Uninstalling stops only the app's own channel on that computer. Drive's channel, which carries every shared record, keeps running.
+  # Note: Uninstalling stops only the app's own channel on that computer. Drive's channel, which carries every common record, keeps running.
   Given the local operator uninstalled Photos on the second of a member's two computers, and the second computer runs Drive
   When the member adds a photo with Photos on the first computer
   Then Drive on the second computer lists the photo after the next sync
@@ -304,7 +304,7 @@ Behaviors owned elsewhere:
 
 ## An app offline in the browser
 
-An offline-ready app is an app whose manifest asks for an offline copy. The app keeps a copy of the member's data for that app in each browser where the member uses it, and syncs the copy like a computer or a phone does. A page that the cloud serves syncs its copy with the cloud. A page on a member's computer syncs its copy with the computer's data server (APP-DEV-139). The copy holds the app's own rows and the shared records and labels of the types the app may use. File bytes stay online-only, as on a phone.
+An offline-ready app is an app whose manifest asks for an offline copy. The app keeps a copy of the member's data for that app in each browser where the member uses it, and syncs the copy like a computer or a phone does. A page that the cloud serves syncs its copy with the cloud. A page on a member's computer syncs its copy with the computer's data server (APP-DEV-139). The copy holds the app's own rows and the common records and labels of the types the app may use. File bytes stay online-only, as on a phone.
 
 ```gherkin
 @local @cloud
@@ -370,7 +370,7 @@ Scenario: [SYNC-068] A member sees a change from another device in an open offli
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > shows a record another device added within a round, with no call from the app (SYNC-068)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > has a visible follower tell the leader so every round, so a hidden leader keeps syncing (SYNC-068)"
   # Result: passing since 2026-12-09 (browser, c9fbb607)
-  # Coverage: partial. The test shortens the minute between rounds to half a second, and a shared record that the fake cloud receives stands in for a row changed on a computer.
+  # Coverage: partial. The test shortens the minute between rounds to half a second, and a common record that the fake cloud receives stands in for a row changed on a computer.
   # Note: An open copy syncs when it opens, when the network returns, two seconds after a local change, and every minute while a tab of the app is visible. A copy with no visible tab pauses.
   Given a member has an offline-ready app open in a visible browser tab
   When the member changes a row of the app on a computer
@@ -412,7 +412,7 @@ Scenario: [SYNC-071] A member whose browser cleared an offline-ready app's copy 
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > gets the rows back from the cloud after the browser clears the copy (SYNC-071)"
   # Result: passing since 2026-12-09 (browser, c9fbb607)
-  # Coverage: partial. The test deletes the copy's file system directory and IndexedDB database itself, in place of the browser's own eviction, and checks rows, not shared records.
+  # Coverage: partial. The test deletes the copy's file system directory and IndexedDB database itself, in place of the browser's own eviction, and checks rows, not common records.
   # Note: A browser may delete an app's stored data to free space, or after a long time without a visit. A change that never reached the cloud before such a deletion is lost, so the app shows how many changes still wait (APP-DEV-136), and the platform asks the browser to keep the copy.
   Given every change the member made in an offline-ready app reached the cloud
   And the browser then deleted the app's stored data
@@ -852,13 +852,13 @@ Scenario: [SYNC-086] A member's computer and phone keep working while the cloud 
 
 ## Check sync integrity
 
-The local operator opens the Storage page from the Data Server card's menu in admin-web. The "Check sync integrity" section says "Compares what this machine holds against what the cloud holds, per app, and arms a repair the next sync carries out. Run it when something looks missing." and offers a "Check now" button. The check lists one line per sync channel this computer runs: `starkeep-drive` for Drive's channel, which carries every shared record and label, and one line per app installed on this computer.
+The local operator opens the Storage page from the Data Server card's menu in admin-web. The "Check sync integrity" section says "Compares what this machine holds against what the cloud holds, per app, and arms a repair the next sync carries out. Run it when something looks missing." and offers a "Check now" button. The check lists one line per sync channel this computer runs: `starkeep-drive` for Drive's channel, which carries every common record and label, and one line per app installed on this computer.
 
 ```gherkin
 @local @cloud
 Scenario: [SYNC-045] A local operator sees each sync channel's row counts here and in the cloud, and "agreed" when they match
   # Intent: confirmed
-  Given a local operator's computer and the cloud hold the same 120 shared records and labels and the same 40 example app rows
+  Given a local operator's computer and the cloud hold the same 120 common records and labels and the same 40 example app rows
   When the local operator clicks "Check now" in "Check sync integrity"
   Then the section lists "starkeep-drive — 120 rows here, 120 in the cloud — agreed"
   And the section lists "example-app — 40 rows here, 40 in the cloud — agreed"

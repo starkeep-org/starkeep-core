@@ -11,7 +11,7 @@ Related files:
 - [backups.md](backups.md): the database's backup schedule, backups on demand, the backup list and restoring a backup.
 - [cloud-runtime.md](cloud-runtime.md): the dashboard's view of the running cloud, including the Data Server card's online state and costs.
 - [drive.md](drive.md): what Drive does once the deploy has installed it.
-- [app-data.md](app-data.md), [shared-data.md](shared-data.md), and [uploads-and-file-bytes.md](uploads-and-file-bytes.md): which data each session reaches, and signed file links on the cloudfront.net address.
+- [app-data.md](app-data.md), [common-data.md](common-data.md), and [uploads-and-file-bytes.md](uploads-and-file-bytes.md): which data each session reaches, and signed file links on the cloudfront.net address.
 
 ## Starting cloud setup from the dashboard
 
@@ -2152,7 +2152,7 @@ Scenario Outline: [CLOUD-SETUP-210] A cloud operator whose computer's code may d
 
 ## Permission limits
 
-These scenarios state the permission limits as the cloud operator meets them during setup. The rule that only an account with cloud operator rights gets AWS credentials from a sign-in belongs to [users-and-access.md](users-and-access.md) (ACCESS-003). Which data each app's and each user's session reaches belongs to [app-data.md](app-data.md), [shared-data.md](shared-data.md), and [users-and-access.md](users-and-access.md).
+These scenarios state the permission limits as the cloud operator meets them during setup. The rule that only an account with cloud operator rights gets AWS credentials from a sign-in belongs to [users-and-access.md](users-and-access.md) (ACCESS-003). Which data each app's and each user's session reaches belongs to [app-data.md](app-data.md), [common-data.md](common-data.md), and [users-and-access.md](users-and-access.md).
 
 ```gherkin
 @cloud
@@ -2161,10 +2161,10 @@ Scenario: [CLOUD-SETUP-080] A cloud operator who uses the sign-in's AWS credenti
   # Test: packages/aws-bootstrap/__tests__/policies.test.ts › "admin-app policy > can assume Manager but holds no IAM mutation power of its own"
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "trust policies (who can assume which role) > ManagerRole is assumable only by AdminAppRole"
   # Result: passing since 2026-12-03 (unit, f754629c)
-  # Coverage: partial. `packages/aws-bootstrap/__tests__/policies.test.ts` › "admin-app policy can assume Manager but holds no IAM mutation power of its own" (unit) checks the policy document. No test simulates a refused read of shared files with the credentials of a sign-in with cloud operator rights.
+  # Coverage: partial. `packages/aws-bootstrap/__tests__/policies.test.ts` › "admin-app policy can assume Manager but holds no IAM mutation power of its own" (unit) checks the policy document. No test simulates a refused read of common-data files with the credentials of a sign-in with cloud operator rights.
   Given the cloud operator signed in to admin-web or to an install command with an account that has cloud operator rights
   When the cloud operator uses that sign-in's AWS credentials directly, outside an install
-  Then reading a member's shared files in the file bucket is refused
+  Then reading a member's common-data files in the file bucket is refused
   And creating, changing, or deleting an IAM role or policy is refused
   And the cloud operator can still use the credentials to assume the Manager role for an install
 ```
@@ -2642,7 +2642,7 @@ Scenario: [CLOUD-SETUP-106] An app developer gets signed file links on the custo
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > mints signed URLs on the custom host, and the edge enforces them"
   # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "mints signed URLs on the custom host, and the edge enforces them" (tier-3 AWS, cloud) asserts each clause, but nobody has run the suite to confirm it passes.
-  # Note: Signed links on the cloudfront.net address belong to shared-data.md (SHARED-088, SHARED-100).
+  # Note: Signed links on the cloudfront.net address belong to common-data.md (SHARED-088, SHARED-100).
   Given the app developer's cloud app runs on a cloud that answers on "photos.example.com"
   When the app asks for a link to a member's file
   Then the link's host is "photos.example.com"

@@ -7,7 +7,7 @@ Related files:
 - [cloud-setup.md](cloud-setup.md): deploying the cloud, cloud Drive, and the full cloud teardown
 - [users-and-access.md](users-and-access.md): sign-in on every surface, app credentials at request time, and who reaches which route
 - [local-data-server.md](local-data-server.md): the local data server's own start and stop, and running several instances
-- [shared-data.md](shared-data.md): shared records, labels, and public links
+- [common-data.md](common-data.md): common records, labels, and public links
 - [residency-and-stand-ins.md](residency-and-stand-ins.md): what the archive-quality setting does
 - [app-data.md](app-data.md): app tables and rows, scheduled jobs, and the credential vault
 - [sync.md](sync.md): what syncs, including the effects of version skew
@@ -348,7 +348,7 @@ Scenario: [APP-LIFE-017] A local operator sees all-files access for the User-Dat
 @local
 Scenario Outline: [APP-LIFE-018] A local operator sees which content an app's public links can expose, before a local install
   # Intent: confirmed
-  # Note: An app without public sharing shows no panel (`public-sharing-consent.test.ts` › "publicSharingConsent says nothing for an app without public sharing"). What a public link does belongs to shared-data.md.
+  # Note: An app without public sharing shows no panel (`public-sharing-consent.test.ts` › "publicSharingConsent says nothing for an app without public sharing"). What a public link does belongs to common-data.md.
   Given an app's manifest turns on public sharing and grants <grants>
   When the local operator opens its consent dialog for a local install
   Then a "Public links" panel says "<name> can create web links to your <content>. Anyone who has a valid link can view the content you share without signing in."
@@ -3246,7 +3246,7 @@ Scenario: [APP-LIFE-138] A local operator learns from the uninstall dialog that 
   When the local operator chooses Uninstall on its card
   Then a dialog titled "Uninstall Dice?" says "Uninstall stops Dice and removes its access to your data."
   And the dialog says Dice's own data stays on this machine and reinstalling brings it back
-  And the dialog says records Dice shared with other apps stay
+  And the dialog says "Files Dice added to Drive stay."
   And the dialog says to choose Delete data on its card after uninstalling to delete the data
   And the dialog asks for no typed confirmation
 ```
@@ -3281,10 +3281,10 @@ Scenario: [APP-LIFE-140] A local operator cannot uninstall an app while it runs
 
 ```gherkin
 @local
-Scenario: [APP-LIFE-141] A local operator still finds an uninstalled app's shared records in Drive
+Scenario: [APP-LIFE-141] A local operator still finds an uninstalled app's common records in Drive
   # Intent: confirmed
-  # Note: The rules for the uninstalled app's labels belong to shared-data.md (SHARED-083, SHARED-084).
-  Given "dice" wrote shared records that Drive shows
+  # Note: The rules for the uninstalled app's labels belong to common-data.md (SHARED-083, SHARED-084).
+  Given "dice" wrote common records that Drive shows
   When the local operator uninstalls "dice"
   Then Drive still shows the records
 ```
@@ -3482,13 +3482,13 @@ Scenario: [APP-LIFE-153] A cloud operator who uninstalls from the terminal remov
 
 ```gherkin
 @cloud
-Scenario: [APP-LIFE-154] A member cannot reach a cloud app after its uninstall, and still finds its shared records in Drive
+Scenario: [APP-LIFE-154] A member cannot reach a cloud app after its uninstall, and still finds its common records in Drive
   # Intent: confirmed
-  Given the member used "dice" in the cloud and it wrote shared records
+  Given the member used "dice" in the cloud and it wrote common records
   And the cloud operator then uninstalled "dice" from the cloud
   When the member visits the app's address
   Then the visit does not reach the app
-  And the member still finds the shared records in Drive
+  And the member still finds the common records in Drive
 ```
 
 ```gherkin
@@ -3603,7 +3603,7 @@ Scenario: [APP-LIFE-160] A cloud operator deletes a cloud app's kept data only a
   Given the cloud keeps the data of an uninstalled "dice"
   When the cloud operator runs "starkeep uninstall dice --cloud --delete-data" in a terminal
   Then the output says "The cloud keeps Dice's data from an uninstall:" and lists each table's rows and the files
-  And the output says the deletion removes them for every account, and that records shared with other apps stay
+  And the output says the deletion removes them for every account, and that files the app added to Drive stay
   And the command asks "Type dice to delete its cloud data:"
   When the cloud operator types "dice"
   Then the output says "dice's cloud data deleted."

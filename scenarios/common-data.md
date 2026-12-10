@@ -1,6 +1,6 @@
-# Shared data
+# Common data
 
-This file specifies the behavior of shared records for members, app developers, cloud operators, and visitors. A member keeps photos, documents, and other files as shared records that every granted app can read. An app developer writes, queries, labels, deletes, and restores those records through the data servers on a member's computer and in the cloud. A member publishes records through public links, a visitor opens those links, and a cloud operator audits the links in admin-web. The scope covers types and categories, record metadata, cross-app labels, the query grammar as the shared routes apply it, deletion, the Trash and its window, archived records, variants, file URLs and range serving, public links, and the storage guarantees a user can observe.
+This file specifies the behavior of common records for members, app developers, cloud operators, and visitors. A member keeps photos, documents, and other files as common records that every granted app can read. An app developer writes, queries, labels, deletes, and restores those records through the data servers on a member's computer and in the cloud. A member publishes records through public links, a visitor opens those links, and a cloud operator audits the links in admin-web. The scope covers types and categories, record metadata, cross-app labels, the query grammar as the shared routes apply it, deletion, the Trash and its window, archived records, variants, file URLs and range serving, public links, and the storage guarantees a user can observe.
 
 Related files:
 
@@ -9,11 +9,11 @@ Related files:
 - [sync.md](sync.md): the generic exchange that carries records and labels between devices.
 - [uploads-and-file-bytes.md](uploads-and-file-bytes.md): uploads, presigned writes, multipart transfers, and moving file bytes between devices.
 - [users-and-access.md](users-and-access.md): type grants in both environments, per-member isolation, and outside-client tokens.
-- [app-lifecycle.md](app-lifecycle.md): shared records surviving uninstall, and the install consent dialog, including its public-links text.
+- [app-lifecycle.md](app-lifecycle.md): common records surviving uninstall, and the install consent dialog, including its public-links text.
 - [drive.md](drive.md): Drive's Trash view and share dialog.
 - [local-data-server.md](local-data-server.md): watched folders and what deletion does to a watched file.
 
-Type-grant rules in both environments live in [users-and-access.md](users-and-access.md), ACCESS-119 to ACCESS-125, ACCESS-174, and ACCESS-175: creating, listing, and reading records, not-found answers, and metadata reads and writes judged by the record's own type. This file states only the grant rules that belong to shared data alone: the read grant that labelling needs, the write grant that restoring needs, the grant that thawing needs, and the metadata route's grant column.
+Type-grant rules in both environments live in [users-and-access.md](users-and-access.md), ACCESS-119 to ACCESS-125, ACCESS-174, and ACCESS-175: creating, listing, and reading records, not-found answers, and metadata reads and writes judged by the record's own type. This file states only the grant rules that belong to common data alone: the read grant that labelling needs, the write grant that restoring needs, the grant that thawing needs, and the metadata route's grant column.
 
 ## Types and categories
 
@@ -455,9 +455,9 @@ Scenario: [SHARED-192] An app that writes metadata for a missing record gets a n
   Then the app's write fails with a not-found answer
 ```
 
-## The shared query grammar
+## The common-data query grammar
 
-The records, metadata, and label routes apply the general query grammar that [app-data.md](app-data.md) owns. This section states only how the three shared routes apply it.
+The records, metadata, and label routes apply the general query grammar that [app-data.md](app-data.md) owns. This section states only how the three common-data routes apply it.
 
 ### Listing records
 
@@ -835,7 +835,7 @@ Scenario: [SHARED-050] An app counts records per label value in one query
 
 ## Cross-app record labels
 
-A label is an assertion one app makes about a shared record, under a key the app declares in its manifest. The labelling app is named in each scenario as the app that writes the label, and the reading app as the app that queries it.
+A label is an assertion one app makes about a common record, under a key the app declares in its manifest. The labelling app is named in each scenario as the app that writes the label, and the reading app as the app that queries it.
 
 ### Writing labels
 
@@ -1346,7 +1346,7 @@ Scenario: [SHARED-083] An app still finds an uninstalled app's labels, though th
   # Test: apps/local-data-server/__tests__/integration/label-lifecycle.test.ts › "uninstall > drops every declaration but keeps the labels the app asserted"
   # Test: apps/local-data-server/__tests__/integration/label-lifecycle.test.ts › "uninstall > still answers reverse queries for a departed app's labels"
   # Result: passing since 2026-12-03 (integration, f754629c)
-  # Note: App-lifecycle.md owns shared records surviving an uninstall.
+  # Note: App-lifecycle.md owns common records surviving an uninstall.
   Given an app labelled photos with "faces-detected"
   And that app is no longer installed on the member's computer
   When a second app lists the declared label keys and runs a reverse query for the uninstalled app's "faces-detected" label
@@ -1623,7 +1623,7 @@ Scenario: [SHARED-100] An app's page cannot load a tampered cloud file URL or re
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: shared bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated"
   # Result: passing since 2026-12-07 (aws, 88dacd6c)
-  Given an app holds a signed cloud URL for a shared photo
+  Given an app holds a signed cloud URL for a photo in common data
   When the app's page loads the URL with a changed signature
   Then the page receives a refusal and no bytes
   And the same signing cannot reach a file under any app's private storage
@@ -2099,7 +2099,7 @@ Scenario: [SHARED-127] An app still loads a live record's file after a permanent
   # Test: packages/sync-engine/__tests__/reaper.test.ts › "the refcount over the object key > waits for the newest tombstone on the key, not the oldest"
   # Test: packages/sync-engine/__tests__/reaper.test.ts › "the refcount over the object key > finds the newest tombstone on a key shared by more records than one page holds"
   # Result: passing since 2026-12-03 (unit, f754629c)
-  # Coverage: partial. No route test in either environment reclaims shared bytes.
+  # Coverage: partial. No route test in either environment reclaims common-data bytes.
   Given a member's library holds two records with the same bytes under different names
   And the member deleted one of them longer ago than the trash window
   And a permanent deletion of items past the trash window has since run
