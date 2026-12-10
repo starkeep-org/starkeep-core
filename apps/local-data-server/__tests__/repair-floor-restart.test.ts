@@ -127,12 +127,12 @@ describe("a repair floor across a restart", () => {
     createAppTable(raw);
 
     const syncState = createPerAppSyncStateStore(raw, createSqliteSyncStateStore({ db: raw }), APP);
-    const sharedRecords = new MockDatabaseAdapter();
+    const commonRecords = new MockDatabaseAdapter();
     const storage = new MockObjectStorageAdapter();
-    await sharedRecords.init();
+    await commonRecords.init();
     await storage.init();
     const engine = createSyncEngine({
-      localDatabaseAdapter: sharedRecords,
+      localDatabaseAdapter: commonRecords,
       localObjectStorage: storage,
       remoteObjectStorage: cloud.storage,
       transport: cloud.transport,

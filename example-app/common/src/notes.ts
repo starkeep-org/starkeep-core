@@ -8,7 +8,7 @@
 
 /** A note as the app's code handles it. */
 export interface Note {
-  /** The shared record the note is about. */
+  /** The common record the note is about. */
   readonly recordId: string;
   readonly text: string;
   readonly pinned: boolean;

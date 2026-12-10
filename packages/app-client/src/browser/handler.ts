@@ -46,17 +46,17 @@ function parseBody(text: string): Record<string, unknown> {
 }
 
 /**
- * Answers a row API or shared-record request, or null for a route the replica
- * does not serve. `shared` is null when the app declared no shared-record
+ * Answers a row API or common-record request, or null for a route the replica
+ * does not serve. `commonRecords` is null when the app declared no common-record
  * access, and those routes then go to the data proxy too.
  */
 export async function answerFromReplica(
   view: AppSpecificOperations,
   req: OfflineRequest,
-  shared: CommonRecordRouteContext | null = null,
+  commonRecords: CommonRecordRouteContext | null = null,
 ): Promise<OfflineAnswer | null> {
   const db = req.path.match(/^app-data\/db\/([^/]+)$/);
-  if (!db) return shared ? answerShared(shared, req) : null;
+  if (!db) return commonRecords ? answerCommonRecords(commonRecords, req) : null;
   const table = decodeURIComponent(db[1]!);
   const method = req.method.toUpperCase();
   try {
@@ -116,12 +116,12 @@ export async function answerFromReplica(
  * The local data server's own implementation, over the replica. A malformed
  * body is the caller's error, as the row API answers it.
  */
-async function answerShared(
-  shared: CommonRecordRouteContext,
+async function answerCommonRecords(
+  commonRecords: CommonRecordRouteContext,
   req: OfflineRequest,
 ): Promise<OfflineAnswer | null> {
   try {
-    return await answerCommonRecordRoute(shared, { ...req, readBody: async () => req.body });
+    return await answerCommonRecordRoute(commonRecords, { ...req, readBody: async () => req.body });
   } catch (err) {
     if (err instanceof SyntaxError) return { status: 400, body: { error: err.message } };
     throw err;

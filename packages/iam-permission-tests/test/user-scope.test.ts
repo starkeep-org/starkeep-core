@@ -3,11 +3,11 @@
  * broker sets.
  *
  * The broker tags every per-app session with `starkeep:userId`. The per-app and
- * Drive boundaries and runtime policies scope shared data and the app's own
+ * Drive boundaries and runtime policies scope common data and the app's own
  * prefix to that user, so IAM refuses one user's session another user's
  * objects. Manager's install and uninstall sessions name no user: they reach
  * the app's own prefix whole, for the `.keep` marker and the uninstall cleanup,
- * and no shared data at all. See
+ * and no common data at all. See
  * `~/projects/starkeep/plan-multi-user-roles-2026-10-16.md`, steps 4.6–4.7.
  */
 import { describe, expect, test } from "vitest";
@@ -40,13 +40,13 @@ async function verdict(name: string, user: string | null, action: string, resour
 }
 
 describe.each(["runtime-app", "runtime-user-data-owner"])("%s", (name) => {
-  test("reaches the session user's shared objects", async () => {
+  test("reaches the session user's common-data objects", async () => {
     expect(
       await verdict(name, "user-a", "s3:GetObject", `${BUCKET}/shared/user-a/image/ab/abc`),
     ).toBe("Allowed");
   });
 
-  test("is refused another user's shared objects", async () => {
+  test("is refused another user's common-data objects", async () => {
     for (const action of ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]) {
       expect(
         await verdict(name, "user-a", action, `${BUCKET}/shared/user-b/image/ab/abc`),
@@ -60,7 +60,7 @@ describe.each(["runtime-app", "runtime-user-data-owner"])("%s", (name) => {
     );
   });
 
-  test("reaches no shared object without a user", async () => {
+  test("reaches no common-data object without a user", async () => {
     expect(
       await verdict(name, null, "s3:GetObject", `${BUCKET}/shared/user-a/image/ab/abc`),
     ).not.toBe("Allowed");

@@ -1174,11 +1174,11 @@ Scenario: [CLOUD-RUN-062] An app gets the same answer to a bearer-token call thr
 @cloud
 Scenario Outline: [CLOUD-RUN-078] A member finds nothing on an app's own address but the app's own pages, and nothing on a name that no app owns
   # Intent: confirmed
-  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > answers 404 for another app's pages, the root, shared files and other platform paths"
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > answers 404 for another app's pages, the root, common-data files and other platform paths"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > answers 404 on a name that no app owns, and on deeper names"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "the public sites > answer 404 on an own address, since a site's page must not run in an app's origin"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > finds nothing on the own address but the app's own pages (CLOUD-RUN-078, CLOUD-RUN-079)"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
+  # Result: not run yet
   # Note: An own address serves the app's pages, its build files, its data paths, and the sign-in routes. Public links and public sites open on the cloud's main address only, because a site's page must not run script in an app's origin. CLOUD-RUN-080 covers a signed file link on an own address.
   Given the cloud answers on "cloud.example.com", "dice" has its own address, and no app "chess" is installed
   When a member opens "<address>"

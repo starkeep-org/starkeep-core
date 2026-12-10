@@ -2130,10 +2130,10 @@ Scenario: [ACCESS-240] A member whose session ended lands on the sign-in page on
 @cloud
 Scenario: [ACCESS-251] An app developer's offline-ready app refuses a common-record change that the app's update asks for and the install has not granted yet
   # Intent: confirmed
-  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > checks a write against the install's access, not the manifest the app bundles (ACCESS-251)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > checks a write against the install's access, not the manifest the app bundles (ACCESS-251)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › "GET /data/access > answers the calling app's installed grants and declared label keys (STA-95)"
   # Test: packages/app-client/__tests__/browser-keys.test.ts › "GET /api/session?include=access > adds the app's installed grants and label keys, read under the member's token"
-  # Result: passing since 2026-12-09 (browser, c9fbb607)
+  # Result: not run yet
   # Coverage: partial. No test runs the path against a deployed cloud.
   Given an app developer's update to an offline-ready app declares a label key that the app's install has not granted yet
   And a member uses the updated app in a browser
@@ -2147,10 +2147,10 @@ Scenario: [ACCESS-251] An app developer's offline-ready app refuses a common-rec
 @cloud
 Scenario: [ACCESS-252] A member's offline-ready app answers common records from the browser's copy only once the copy has learned the app's access
   # Intent: confirmed
-  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > sends shared-record calls to the data proxy until it knows the install's access (ACCESS-252)"
-  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > keeps the access it learned for an open whose probe answers none (ACCESS-252)"
-  # Test: packages/app-client/__tests__/browser-handler.test.ts › "the shared-record routes from the replica > keeps the last access it learned in the replica, for an open that learns none"
-  # Result: passing since 2026-12-09 (browser, c9fbb607)
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > sends common-record calls to the data proxy until it knows the install's access (ACCESS-252)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > keeps the access it learned for an open whose probe answers none (ACCESS-252)"
+  # Test: packages/app-client/__tests__/browser-handler.test.ts › "the common-record routes from the replica > keeps the last access it learned in the replica, for an open that learns none"
+  # Result: not run yet
   # Coverage: partial. A new client in the same page stands in for a reload, and the tests run against the testkit's fake cloud.
   Given a member opens an offline-ready app in a browser
   And the cloud has not yet told the browser's copy which records and label keys the app may use
@@ -2165,10 +2165,10 @@ Scenario: [ACCESS-252] A member's offline-ready app answers common records from 
 Scenario: [ACCESS-253] A member's offline-ready app refuses further changes that the app's narrowed access forbids, and keeps the changes made before
   # Intent: confirmed
   # Suboptimal: The cloud refuses the browser's whole push to Drive's channel while it carries the earlier label, so the member's later common-record changes from that browser wait until the app's access widens again or the member signs out and discards the waiting changes. The offline data client reports the refusal as its `refused` status, not as a sign-out, so the app does not ask the member to sign in again. Revisit with a way to set such changes aside.
-  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > refuses later writes the narrowed access forbids, and keeps the queued ones (ACCESS-253)"
-  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)"
-  # Test: packages/app-client/__tests__/browser-handler.test.ts › "the shared-record routes from the replica > checks writes against the access it was last given, not an earlier one"
-  # Result: passing since 2026-12-09 (browser, c9fbb607)
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > refuses later writes the narrowed access forbids, and keeps the queued ones (ACCESS-253)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)"
+  # Test: packages/app-client/__tests__/browser-handler.test.ts › "the common-record routes from the replica > checks writes against the access it was last given, not an earlier one"
+  # Result: not run yet
   # Coverage: partial. The test refreshes the access at once, not within fifteen minutes.
   Given a member labelled a photo in an offline-ready app's browser copy, and the label has not reached the cloud yet
   And a cloud operator then narrowed the app's access, so that the app may no longer write that label

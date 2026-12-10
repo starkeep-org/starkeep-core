@@ -171,7 +171,7 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
   }
 
   /**
-   * Labels are shared data, so this is emitted with no `originAppId` — the
+   * Labels are common data, so this is emitted with no `originAppId` — the
    * always-on Drive channel owns them, not the writing app's channel.
    *
    * Note it carries the *labelled* record ids. Nothing about the record row

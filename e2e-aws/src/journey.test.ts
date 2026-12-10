@@ -22,7 +22,7 @@ import { getCategory, typeCategory } from "@starkeep/protocol-primitives";
 import { defineCloudJourney } from "./journey.js";
 import { APP_DIR } from "./env.js";
 import { probeApp } from "./probe-app.js";
-import type { JourneyApp, JourneySharedFile } from "./journey-app.js";
+import type { JourneyApp, JourneyCommonDataFile } from "./journey-app.js";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -59,7 +59,7 @@ function configuredApp(dir: string): JourneyApp {
   // — a stale name would fail as a broker 400 and read as a platform fault.
   const ir = manifest.infraRequirements ?? {};
 
-  // The shared file goes in the first category the app may write files and
+  // The common-data file goes in the first category the app may write files and
   // metadata in. An image grant keeps the journey's default PNG.
   const fileType = (ir.fileAccess ?? []).find((g) => g.access === "readwrite" && g.metadataWrite)
     ?.types[0];
@@ -69,7 +69,7 @@ function configuredApp(dir: string): JourneyApp {
         "sync and proxy write steps need one.",
     );
   }
-  let sharedFile: JourneySharedFile | undefined;
+  let commonDataFile: JourneyCommonDataFile | undefined;
   const category = typeCategory(fileType);
   if (category !== "image") {
     const column = getCategory(category)?.metadataColumns.find((c) => c.type === "integer");
@@ -78,7 +78,7 @@ function configuredApp(dir: string): JourneyApp {
         `${fileType}'s category has no integer metadata column; the proxy write step needs one.`,
       );
     }
-    sharedFile = {
+    commonDataFile = {
       type: fileType,
       contentType: "application/octet-stream",
       fileName: `tier3-${manifest.id}`,
@@ -129,7 +129,7 @@ function configuredApp(dir: string): JourneyApp {
   return {
     appId: manifest.id,
     appDir,
-    sharedFile,
+    commonDataFile,
     labelKeys: { flag: keys[0]!, valued: keys[1]! },
     publicSharing: ir.publicSharing === true,
     appTable: {

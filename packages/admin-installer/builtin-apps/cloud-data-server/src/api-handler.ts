@@ -670,9 +670,9 @@ export function deviceWriteRefusal(method: string, subPath: string, body: Buffer
 /**
  * Why a mobile app's exchange on its own app's channel is refused, or null.
  *
- * That channel carries the app's private rows and no shared records. The
+ * That channel carries the app's private rows and no common records. The
  * per-app transport would drop pushed records and labels unread, so a push
- * carrying any is refused whole rather than dropped: shared data reaches the
+ * carrying any is refused whole rather than dropped: common data reaches the
  * cloud through the Drive channel's scoped checks (`mobilePushRefusal`) or
  * not at all. Checked in the gate from the raw body, like
  * {@link deviceWriteRefusal}; a body that does not parse is left to the route.
@@ -693,7 +693,7 @@ export function appChannelPushRefusal(
   const { records, labels } = parsed as { records?: unknown; labels?: unknown };
   const carries = (list: unknown) => Array.isArray(list) && list.length > 0;
   return carries(records) || carries(labels)
-    ? "A mobile app pushes shared records and labels on the Drive channel only"
+    ? "A mobile app pushes common records and labels on the Drive channel only"
     : null;
 }
 
@@ -1608,14 +1608,14 @@ async function seedCloudClock(client: DatabaseClient, userId: string): Promise<H
 // by hand because the cloud handler lives in a separately-deployed artifact
 // and cannot import from the installer package at runtime.
 // The reserved app id of the Starkeep Drive (User-Data-Owner) channel — the
-// single channel that carries all shared records. Mirrors
+// single channel that carries all common records. Mirrors
 // USER_DATA_OWNER_APP_ID in packages/admin-installer/src/iam.ts; kept in sync by
 // hand because this handler is a separately-deployed artifact.
 const DRIVE_APP_ID = "starkeep-drive";
 
 /**
- * Shared keys this warm Lambda has seen in S3. Positive only: a key once
- * present stays present, since shared keys are content-addressed.
+ * Common-data keys this warm Lambda has seen in S3. Positive only: a key once
+ * present stays present, since common-data keys are content-addressed.
  */
 const presentKeyCache = createPresentKeyCache();
 
@@ -1671,7 +1671,7 @@ export function parseObjectKey(
   // so a key like shared/image/../audio/<hash> could resolve to a DIFFERENT
   // category's bytes than the one authorized here. Legit content-addressed and
   // app-syncable keys never contain "..". This is load-bearing now that the
-  // shared read path has no per-app IAM ceiling behind CloudFront signing.
+  // common-data read path has no per-app IAM ceiling behind CloudFront signing.
   if (decodedKey.split("/").includes("..")) {
     return { ok: false, status: 400, message: "Invalid key" };
   }
@@ -1684,7 +1684,7 @@ export function parseObjectKey(
     const m = decodedKey.match(
       /^shared\/([A-Za-z0-9_-]+)\/([a-z0-9_-]+)\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/,
     );
-    if (!m) return { ok: false, status: 400, message: "Invalid shared key" };
+    if (!m) return { ok: false, status: 400, message: "Invalid common-data key" };
     if (m[1] !== subject.userId)
       return { ok: false, status: 403, message: "Forbidden (another user's key)" };
     const category = m[2]!;
@@ -1716,9 +1716,9 @@ export function parseObjectKey(
 }
 
 // ---------------------------------------------------------------------------
-// CloudFront signed URLs for shared file bytes (Part B)
+// CloudFront signed URLs for common-data file bytes (Part B)
 //
-// Shared blob reads are served through the platform CloudFront distribution's
+// Common-data blob reads are served through the platform CloudFront distribution's
 // `shared/*` behavior (signed requests, edge-cached) instead of S3 presigned
 // GETs. The signing config — { keyPairId, domain, hosts, privateKey } — lives in one
 // SSM SecureString (name in CLOUDFRONT_SIGNING_PARAM), read once per warm
@@ -1986,11 +1986,11 @@ async function loadCloudFrontSigningConfig(): Promise<CloudFrontSigningConfig> {
 }
 
 /**
- * The single pre-sign revalidation chokepoint for shared-file CloudFront URLs.
+ * The single pre-sign revalidation chokepoint for common-data file CloudFront URLs.
  *
- * Every shared file-url route mints its URL through here; no route may reach
+ * Every common-data file-url route mints its URL through here; no route may reach
  * the CloudFront signer around it. With the per-app IAM ceiling gone from the
- * shared read path (see docs/data-roles-and-permissions.md / the CloudFront plan),
+ * common-data read path (see docs/data-roles-and-permissions.md / the CloudFront plan),
  * this in-process re-check is the last per-request line of defense: it re-parses
  * the key against the caller's grants, REQUIRES the `shared/` namespace (the
  * distribution never serves apps/* or any other prefix), and re-asserts the
@@ -1998,7 +1998,7 @@ async function loadCloudFrontSigningConfig(): Promise<CloudFrontSigningConfig> {
  * handling (traversal, foreign categories, encoding tricks) is the whole point,
  * so it is covered by dedicated tests.
  */
-export async function signSharedCloudFrontUrl(
+export async function signCommonDataCloudFrontUrl(
   subject: BrokerSubject,
   key: string,
   grants: AccessGrants,
@@ -2014,7 +2014,7 @@ export async function signSharedCloudFrontUrl(
   // may have allowed it for an app's own syncable files — those never go
   // through CloudFront.
   if (!key.startsWith("shared/")) {
-    return { ok: false, status: 400, message: "CloudFront signing is only for shared keys" };
+    return { ok: false, status: 400, message: "CloudFront signing is only for common-data keys" };
   }
   // (3) Redundant user and category re-checks. parseObjectKey already did
   // both for the shared/ branch, but this is the load-bearing defense line, so
@@ -2026,7 +2026,7 @@ export async function signSharedCloudFrontUrl(
   if (!category || !canReadCategory(grants, category)) {
     return { ok: false, status: 403, message: "Forbidden" };
   }
-  return signSharedKeyUrl(key, expiresInSec);
+  return signCommonDataKeyUrl(key, expiresInSec);
 }
 
 /**
@@ -2042,14 +2042,14 @@ export async function signSharedCloudFrontUrl(
  * (the user segment pattern, a category id, a hex hash, slashes), so it goes
  * into the URL as it is.
  */
-async function signSharedKeyUrl(
+async function signCommonDataKeyUrl(
   key: string,
   expiresInSec: number,
   response?: PublicFileResponse,
 ): Promise<{ ok: true; url: string } | { ok: false; status: number; message: string }> {
   const path = shardlessUrlPathFromDataRecordObjectKey(key);
   if (path === null) {
-    return { ok: false, status: 400, message: "Not a content-addressed shared key" };
+    return { ok: false, status: 400, message: "Not a content-addressed common-data key" };
   }
   const cfg = await loadCloudFrontSigningConfig();
   const url = getCloudFrontSignedUrl({
@@ -2062,7 +2062,7 @@ async function signSharedKeyUrl(
 }
 
 /**
- * The public-share counterpart of {@link signSharedCloudFrontUrl}: signs a
+ * The public-share counterpart of {@link signCommonDataCloudFrontUrl}: signs a
  * display child for an anonymous visitor of a public share.
  *
  * There is no caller to check grants against, so the check is the page's own
@@ -2085,7 +2085,7 @@ export async function signPublicShareCloudFrontUrl(
   if (!key.startsWith("shared/") || userIdFromObjectKey(key) !== display.ownerUserId) {
     return { ok: false, status: 403, message: "Forbidden (another user's key)" };
   }
-  return signSharedKeyUrl(key, expiresInSec, response);
+  return signCommonDataKeyUrl(key, expiresInSec, response);
 }
 
 /**
@@ -2120,7 +2120,7 @@ export async function signPublicFileCloudFrontUrl(
   if (!key.startsWith("shared/") || userIdFromObjectKey(key) !== grant.ownerUserId) {
     return { ok: false, status: 403, message: "Forbidden (another user's key)" };
   }
-  return signSharedKeyUrl(key, expiresInSec, response);
+  return signCommonDataKeyUrl(key, expiresInSec, response);
 }
 
 // ---------------------------------------------------------------------------
@@ -2312,7 +2312,7 @@ async function checkRestoreRateLimit(
  * O(library) on every grid scroll, which is why availability is a maintained
  * fact rather than a computed one. Keys with no stored row take the default.
  *
- * With `presence`, a shared key with no stored row is also checked against
+ * With `presence`, a common-data key with no stored row is also checked against
  * Drive's bytes watermark, and one the cloud does not hold yet reads as
  * `awaiting-upload`. Only the lazy reads pass it; see `byte-presence.ts`.
  */
@@ -2436,7 +2436,7 @@ function archivedReadRefusal(availability: RecordAvailability) {
  * The URLs ride the record list rather than costing a round trip each, which is
  * the whole reason resolution lives on the list endpoint: a grid that had to
  * presign every tile separately would have given back the hop this design
- * exists to remove. Shared bytes go through the CloudFront chokepoint, which
+ * exists to remove. Common-data bytes go through the CloudFront chokepoint, which
  * re-checks the grant — so a variant the caller may not read simply arrives
  * without a URL rather than being silently omitted, which would read as "this
  * record has no variant that size".
@@ -2450,7 +2450,7 @@ function isSha256Hex(value: unknown): value is string {
  * Re-decide archiving for the originals an event touched.
  *
  * The platform decides and performs archiving, so the tags are written as
- * Starkeep Drive — the standing identity for shared-record custody, the same
+ * Starkeep Drive — the standing identity for common-record custody, the same
  * one the availability handler writes as — rather than as whichever app's
  * request happened to complete a condition. A read-only app that asks for
  * `do-not-archive` must be able to take an original out of the archive path
@@ -2513,7 +2513,7 @@ async function cloudPlacementOf(): Promise<"cloud"> {
  * The rendered size summaries of a page, with a signed URL on each entry when
  * the caller asked for `include=stand-in-urls`.
  *
- * Signed through `signSharedCloudFrontUrl` like every other shared read, so
+ * Signed through `signCommonDataCloudFrontUrl` like every other common-data read, so
  * the pre-sign revalidation chokepoint sees each key against the caller's
  * grants.
  */
@@ -2548,7 +2548,12 @@ async function standInSummariesForPage(
     }
     await Promise.all(
       [...keys].map(async (key) => {
-        const signed = await signSharedCloudFrontUrl(subject, key, grants, VARIANT_URL_TTL_SECONDS);
+        const signed = await signCommonDataCloudFrontUrl(
+          subject,
+          key,
+          grants,
+          VARIANT_URL_TTL_SECONDS,
+        );
         if (signed.ok) urls.set(key, signed.url);
       }),
     );
@@ -2636,7 +2641,7 @@ async function signCandidatesForPage(
       }
       let url = urlByKey.get(candidate.objectStorageKey);
       if (url === undefined) {
-        const result = await signSharedCloudFrontUrl(
+        const result = await signCommonDataCloudFrontUrl(
           subject,
           candidate.objectStorageKey,
           grants,
@@ -2699,14 +2704,14 @@ async function signCandidatesForPage(
 const VARIANT_URL_TTL_SECONDS = 6 * 60 * 60;
 
 /**
- * Run one shared-plane query and return its page.
+ * Run one common-plane query and return its page.
  *
  * The plan — parse, then the caller's grant as a predicate — is built by
  * `shared-plan.ts` in `@starkeep/common-data-api` and shared with the local
  * handler, so the two servers cannot drift on the one thing that matters here.
  * What stays local is the transport: a status code and a JSON body.
  */
-async function runSharedQuery(db: DatabaseAdapter, build: () => CommonDataQueryPlan) {
+async function runCommonDataQuery(db: DatabaseAdapter, build: () => CommonDataQueryPlan) {
   let plan: CommonDataQueryPlan;
   try {
     plan = build();
@@ -3570,8 +3575,8 @@ async function handleEvent(
   // Handled first and returned early: an availability event has no subject, no
   // grants, and no app id, so none of the per-app machinery below applies to it.
   if (isS3Event(event as unknown)) {
-    // Written as Starkeep Drive — the standing cloud-write identity for shared
-    // record custody. Availability is a fact about shared blobs, so Drive is
+    // Written as Starkeep Drive — the standing cloud-write identity for common
+    // record custody. Availability is a fact about common-data blobs, so Drive is
     // already the role that may write it, and the Lambda's own execution role
     // deliberately has no data-plane access of its own.
     // Untagged: the path writes database rows and touches no object.
@@ -3903,7 +3908,7 @@ async function handleEvent(
       // A mobile app. The token says who; the attested key says which app,
       // and the app's manifest grants then bound what the request may do.
       //
-      // Two channels: Drive's, where the phone syncs shared records as a
+      // Two channels: Drive's, where the phone syncs common records as a
       // desktop does but scoped to the app's types, and the attested app's
       // own, where it syncs that app's private rows under the app's role.
       // Every other app's channel is refused once the key names its app.
@@ -4215,7 +4220,7 @@ async function handleEvent(
       creds,
       subject.userId,
     );
-    // Storage as Starkeep Drive, for the platform's own acts on shared blobs —
+    // Storage as Starkeep Drive, for the platform's own acts on common-data blobs —
     // archiving. Built only when an event needs it, and reused within the
     // request.
     let platformStoragePromise: Promise<ObjectStorageAdapter> | null = null;
@@ -4229,7 +4234,7 @@ async function handleEvent(
     await db.init();
     toClose.push(() => db.close());
 
-    // Whether a shared file has reached S3, for the lazy reads that sign one.
+    // Whether a common-data file has reached S3, for the lazy reads that sign one.
     // Reads Drive's bytes watermark on first use, over this request's own
     // connection; see `byte-presence.ts`.
     const presence = createBytePresence({
@@ -4371,7 +4376,7 @@ async function handleEvent(
     // GET /apps/{appId}/data/access — the calling app's installed grants and
     // declared label keys, as every route below enforces them (STA-95). The
     // app's session probe passes them to a browser's offline copy, which
-    // checks its shared-record writes against them before it queues one. Like
+    // checks its common-record writes against them before it queues one. Like
     // `/data/label-keys`, the answer is the app's schema, not user data.
     if (method === "GET" && subPath === APP_ACCESS_ROUTE) {
       return ok(
@@ -5366,11 +5371,11 @@ async function handleEvent(
     /**
      * Resolve and authorize the object an upload writes.
      *
-     * A shared record's key is the caller's user, the type's category and the
+     * A common record's key is the caller's user, the type's category and the
      * hash, so a caller may name the type and hash and let the broker build it.
      * An app then never needs to know which user it acts for.
      *
-     * Shared record keys *are* the SHA-256, so the expected hash derives from
+     * Common record keys *are* the SHA-256, so the expected hash derives from
      * the key alone and the caller cannot influence it. App-syncable keys are
      * deliberately not content-addressed, so the uploader declares the hash it
      * already holds. Either way every object is written against a whole-object
@@ -5505,7 +5510,7 @@ async function handleEvent(
     // the parts route signs its own URLs), or the signed PUT.
     //
     // Presence asks storage directly, with the warm Lambda's positive cache in
-    // front for shared keys, which are content-addressed and so never change.
+    // front for common-data keys, which are content-addressed and so never change.
     // A failed check signs anyway: a re-upload of bytes the cloud holds costs
     // bandwidth, and refusing would strand the file.
     if (method === "POST" && subPath === "/files/presign-batch") {
@@ -5728,10 +5733,10 @@ async function handleEvent(
       if (!check.ok) return clientErr(check.message, check.status);
       const exists = await storage.has(key);
       if (!exists) return clientErr("Not found", 404);
-      // Shared bytes → CloudFront signed URL (through the chokepoint); app
+      // Common-data bytes → CloudFront signed URL (through the chokepoint); app
       // syncable bytes stay on S3 presign (CloudFront never serves apps/*).
       if (key.startsWith("shared/")) {
-        const signed = await signSharedCloudFrontUrl(subject, key, grants, 3600);
+        const signed = await signCommonDataCloudFrontUrl(subject, key, grants, 3600);
         if (!signed.ok) return clientErr(signed.message, signed.status);
         return ok({ url: signed.url });
       }
@@ -5927,7 +5932,7 @@ async function handleEvent(
     if (metadataQueryMatch && method === "GET") {
       const category = decodeURIComponent(metadataQueryMatch[1]!);
       if (!isCategoryId(category)) return clientErr(`"${category}" is not a category`, 400);
-      return await runSharedQuery(db, () => planMetadataQuery(category, grants, query));
+      return await runCommonDataQuery(db, () => planMetadataQuery(category, grants, query));
     }
 
     // GET /apps/{appId}/data/labels — the query grammar over
@@ -5939,9 +5944,9 @@ async function handleEvent(
     //
     // Labels are cross-app assertions, so the caller's own app id restricts
     // nothing here. What restricts the answer is `record_type IN (…)`, which is
-    // the same gate every other read of shared data carries.
+    // the same gate every other read of common data carries.
     if (subPath === "/data/labels" && method === "GET") {
-      return await runSharedQuery(db, () => planLabelQuery(grants, query));
+      return await runCommonDataQuery(db, () => planLabelQuery(grants, query));
     }
 
     // POST /apps/{appId}/data/records/file-urls — batch signed URLs.
@@ -5969,10 +5974,10 @@ async function handleEvent(
         return clientErr("ids must contain at most 500 record ids", 400);
       }
       const ids = [...new Set(body.ids)] as StarkeepId[];
-      // Shared bytes are CloudFront-signed with a flat expiry — CloudFront
+      // Common-data bytes are CloudFront-signed with a flat expiry — CloudFront
       // key-pair signatures don't die with the STS session, so the historical
       // STS clamp doesn't apply. The (defensive) S3-presign fallback for any
-      // non-shared key still clamps, since those URLs do die with the session.
+      // non-common-data key still clamps, since those URLs do die with the session.
       const requestedExpiresIn =
         typeof body.expiresIn === "number" && Number.isFinite(body.expiresIn) && body.expiresIn > 0
           ? body.expiresIn
@@ -5986,7 +5991,7 @@ async function handleEvent(
       });
       const urls: Record<string, { url: string; mimeType?: string; sizeBytes?: number }> = {};
       const readable = result.records.filter((r) => canRead(grants, r.type) && r.objectStorageKey);
-      // Shared bytes the cloud does not hold yet are omitted like any other
+      // Common-data bytes the cloud does not hold yet are omitted like any other
       // id it cannot answer, and named in `awaitingUpload` so a caller can
       // tell "later" from "never".
       const missing = await presence.missing(
@@ -6007,7 +6012,7 @@ async function handleEvent(
               // Through the pre-sign revalidation chokepoint. A key whose
               // category the caller can't read (a route/data mismatch) is
               // silently omitted, matching this batch route's per-id semantics.
-              const signed = await signSharedCloudFrontUrl(
+              const signed = await signCommonDataCloudFrontUrl(
                 subject,
                 key,
                 grants,
@@ -6211,7 +6216,7 @@ async function handleEvent(
     //
     // Body: { dryRun? }. Gated on `allAccess`, which is Starkeep Drive, the
     // User-Data-Owner: this is a platform operation over the whole library rather
-    // than an app write, and the identity that holds custody of shared records is
+    // than an app write, and the identity that holds custody of common records is
     // the only one that may ask for it.
     //
     // Manual at first, so the first version is observable: a dry run says what
@@ -6243,7 +6248,7 @@ async function handleEvent(
     // The content read at a chosen size, naming the file actually served —
     // usually a stand-in in another format than the listed original. The same
     // resolution as the local server's; only the URL differs, signed here
-    // through the shared-read chokepoint.
+    // through the common-data read chokepoint.
     const contentUrlMatch = subPath.match(/^\/data\/records\/([^/]+)\/content-url$/);
     if (contentUrlMatch && method === "GET") {
       const outcome = await resolveContentRead(
@@ -6280,7 +6285,7 @@ async function handleEvent(
         Math.max(parseInt(query["expiresIn"] ?? "3600", 10) || 3600, 60),
         VARIANT_URL_TTL_SECONDS,
       );
-      const signed = await signSharedCloudFrontUrl(
+      const signed = await signCommonDataCloudFrontUrl(
         subject,
         served.objectStorageKey,
         grants,
@@ -6318,10 +6323,10 @@ async function handleEvent(
       if (refusal) return { statusCode: refusal.status, body: JSON.stringify(refusal.body) };
       const expiresIn = parseInt(query["expiresIn"] ?? "3600", 10);
       const key = record.objectStorageKey;
-      // Shared bytes → CloudFront signed URL (through the chokepoint); any
-      // non-shared key stays on S3 presign.
+      // Common-data bytes → CloudFront signed URL (through the chokepoint); any
+      // non-common-data key stays on S3 presign.
       if (key.startsWith("shared/")) {
-        const signed = await signSharedCloudFrontUrl(subject, key, grants, expiresIn);
+        const signed = await signCommonDataCloudFrontUrl(subject, key, grants, expiresIn);
         if (!signed.ok) return clientErr(signed.message, signed.status);
         return ok({
           url: signed.url,
@@ -6572,7 +6577,7 @@ async function handleEvent(
       // files. Body: { subKeys: string[], expiresIn? }. Per-subKey semantics
       // match GET /app-data/files/<subKey>, except that a subKey with no live
       // index row is omitted from the response instead of failing the batch,
-      // which mirrors /data/records/file-urls on the shared plane.
+      // which mirrors /data/records/file-urls on the common plane.
       //
       // Exists because the per-file shape costs one request per file, and this
       // account's Lambda concurrency ceiling is small enough that a client
@@ -6710,7 +6715,7 @@ async function handleEvent(
       // are all computed over the same narrowed library, so the phone and the
       // cloud agree. Its pushes are checked first and refused whole.
       // On the app's own channel, the gate has already refused any push
-      // carrying shared rows (`appChannelPushRefusal`).
+      // carrying common-data rows (`appChannelPushRefusal`).
       //
       // A browser key's exchange gets the same narrowing and checks: its app's
       // types on Drive's channel, its app's rows on its own.
@@ -6748,11 +6753,11 @@ async function handleEvent(
         exchangeDb = scoped;
       }
 
-      // Channel split. The Starkeep Drive channel carries *all* shared
+      // Channel split. The Starkeep Drive channel carries *all* common
       // records (and nothing app-specific); every per-app channel carries only
-      // that app's app-specific rows (and no shared records). This makes
-      // shared-record sync identical regardless of which apps are cloud-
-      // installed: the Drive channel always exists, so shared data always has
+      // that app's app-specific rows (and no common records). This makes
+      // common-record sync identical regardless of which apps are cloud-
+      // installed: the Drive channel always exists, so common data always has
       // an authorized cloud writer.
       const isDriveChannel = appId === DRIVE_APP_ID;
       // What this exchange's walk over the bytes watermark found, for the log

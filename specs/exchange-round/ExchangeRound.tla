@@ -3,7 +3,7 @@
 (* The Drive channel's /sync/exchange round between devices and the cloud. *)
 (*                                                                         *)
 (* What is modelled (see README.md for the action-to-code table):          *)
-(*   - Two streams on one channel, shared records and record labels, each  *)
+(*   - Two streams on one channel, common records and record labels, each  *)
 (*     an LWW table keyed by primary key and ordered by HLC.               *)
 (*   - Devices write single rows or batches sharing one HLC (a label       *)
 (*     batch is stamped with a single clock.now()).                        *)

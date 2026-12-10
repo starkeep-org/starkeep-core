@@ -52,7 +52,7 @@ export interface DelegationStepsContext {
   /** The app's MCP route, relative to its mount, declared `auth: "delegated"`. */
   readonly mcpPath: string;
   readonly admin: () => { email: string; password: string };
-  /** A shared record the app may read, for the label write. */
+  /** A common record the app may read, for the label write. */
   readonly recordId: () => string;
 }
 

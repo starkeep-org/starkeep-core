@@ -456,7 +456,7 @@ describe("the cloud's bytes-watermark table", () => {
     expect(JSON.stringify(registered.params)).not.toContain("_starkeep_byte_coverage");
   });
 
-  it("is created for Drive, whose channel carries the shared files", async () => {
+  it("is created for Drive, whose channel carries the common-data files", async () => {
     await runAppInstallDdl(opts, "starkeep-drive", [], true, [], false);
     const s = stmts();
     expect(s.some((t) => t.includes('"app_starkeep_drive"."_starkeep_byte_coverage"'))).toBe(true);
@@ -466,7 +466,7 @@ describe("the cloud's bytes-watermark table", () => {
   });
 
   // The data server reads Drive's watermark on any app's request, to tell
-  // whether a shared file is in S3 before it signs a URL. Reading only: a
+  // whether a common-data file is in S3 before it signs a URL. Reading only: a
   // forged watermark would make phones skip uploads.
   it("lets every app's role read Drive's, and write none of it", async () => {
     await runAppInstallDdl(opts, "starkeep-drive", [], true, [], false);
@@ -805,7 +805,7 @@ describe("uninstall DDL", () => {
   });
 
   it("deletes the app's label DECLARATIONS but never its label rows", async () => {
-    // Shared data outlives the app that wrote it: reinstalling re-exposes the
+    // Common data outlives the app that wrote it: reinstalling re-exposes the
     // annotations, and a reader doesn't lose them because the producer was
     // temporarily removed. Purging a departed app's claims is an explicit
     // admin action, not a side effect of uninstall.

@@ -64,7 +64,7 @@ async function storedRefreshToken(server: LocalDataServer): Promise<string | nul
 }
 
 async function cloudIds(cloud: FakeCloud): Promise<string[]> {
-  return (await cloud.sharedRecords()).map((r) => r.id);
+  return (await cloud.commonRecords()).map((r) => r.id);
 }
 
 /** Give a sync that should not happen every chance to happen, then look. */
@@ -139,7 +139,7 @@ describe("one machine's sign-in, from first sign-in to a session the pool ends",
 
       await eventually(
         async () => {
-          const synced = (await cloud.sharedRecords()).find((r) => r.id === record.id);
+          const synced = (await cloud.commonRecords()).find((r) => r.id === record.id);
           expect(synced, "the early record has not reached the cloud").toBeDefined();
           expect(synced!.objectStorageKey).toMatch(new RegExp(`^shared/${FAKE_CLOUD_USER_ID}/`));
         },

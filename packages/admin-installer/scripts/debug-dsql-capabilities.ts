@@ -480,7 +480,7 @@ async function runStorageProbes(client: pg.Client): Promise<ProbeResult[]> {
         // Whether the metadata backfill needs a catalog pre-check or a single
         // guarded statement. Stock Postgres accepts the guard; the run above
         // asked only about the unguarded form, and the guard is what decides
-        // whether `initializeSharedSchema` can add the column itself on every
+        // whether `initializeCloudSchema` can add the column itself on every
         // run the way it creates every other object. Three steps, because
         // "accepted" and "suppresses the duplicate" are separate answers and
         // only the second makes the statement idempotent.

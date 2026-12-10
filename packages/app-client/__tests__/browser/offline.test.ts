@@ -884,7 +884,7 @@ describe("the offline copy", () => {
   });
 });
 
-describe("the shared-record routes from the copy", () => {
+describe("the common-record routes from the copy", () => {
   async function seeded(): Promise<string> {
     const res = await fetch("/__stand-in-cloud/record", { method: "POST" });
     return ((await res.json()) as { id: string }).id;
@@ -903,7 +903,7 @@ describe("the shared-record routes from the copy", () => {
   const post = (c: OfflineData, path: string, body: unknown) =>
     c.fetch(path, { method: "POST", body: JSON.stringify(body) });
 
-  it("reads a shared record offline, labels it, and ships the label to the cloud", async () => {
+  it("reads a common record offline, labels it, and ships the label to the cloud", async () => {
     const recordId = await seeded();
     const c = await client();
     await until(() => c.status === "offline-ready");
@@ -966,7 +966,7 @@ describe("the shared-record routes from the copy", () => {
     await until(() => c.pendingChanges() === 0);
   });
 
-  it("sends shared-record calls to the data proxy until it knows the install's access (ACCESS-252)", async () => {
+  it("sends common-record calls to the data proxy until it knows the install's access (ACCESS-252)", async () => {
     await installedAccess(null);
     const c = await client();
     await until(() => c.status === "offline-ready");
@@ -1057,7 +1057,7 @@ describe("the shared-record routes from the copy", () => {
     await until(async () => (await c.fetch(`data/records/${recordId}`)).status === 200, 5_000);
   });
 
-  it("deletes a shared record offline and the cloud takes the delete", async () => {
+  it("deletes a common record offline and the cloud takes the delete", async () => {
     const recordId = await seeded();
     const c = await client();
     await until(() => c.status === "offline-ready");

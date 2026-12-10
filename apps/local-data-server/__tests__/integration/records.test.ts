@@ -1,5 +1,5 @@
 /**
- * Shared-record data plane: create (both body shapes), read, list, dedup,
+ * Common-record data plane: create (both body shapes), read, list, dedup,
  * and blob-presence enforcement. (Plan §3 "Records".)
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -185,7 +185,7 @@ describe("list", () => {
 
   it("embeds per-category metadata only when include=metadata is requested", async () => {
     const { record } = await createRecordWithBytes(app, { fileName: "with-dims.jpg" });
-    // Write image dimensions into the shared image metadata table.
+    // Write image dimensions into the image metadata table.
     const wrote = await app.fetch(`/data/records/${record.id}/metadata`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

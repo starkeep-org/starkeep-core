@@ -373,7 +373,7 @@ describe("a browser's signed exchange", () => {
     expect(errorOf(res)).toBe("This account has no data library on this cloud");
   });
 
-  it("refuses shared records and labels on the app's own channel", async () => {
+  it("refuses common records and labels on the app's own channel", async () => {
     const { token, key } = await registered();
     for (const body of ['{"records":[{"id":"r1"}]}', '{"labels":[{"id":"l1"}]}']) {
       const res = await exchange(key, token, { body });

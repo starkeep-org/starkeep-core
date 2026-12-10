@@ -1,7 +1,7 @@
 /**
  * `openOfflineData`: an app page's data client, online or offline (STA-95).
  *
- * The client answers the data proxy's row and shared-record routes from the
+ * The client answers the data proxy's row and common-record routes from the
  * member's offline copy and sends every other route to the data proxy, so an
  * app keeps one code path whether the network is up or not.
  *
@@ -27,14 +27,14 @@
  * The leader runs a round on open, when the network comes back, two seconds
  * after a write, and every 60 seconds while a tab is visible.
  *
- * ## Shared records
+ * ## Common records
  *
- * The copy answers the shared-record routes once it knows the app's installed
+ * The copy answers the common-record routes once it knows the app's installed
  * grants and label keys, which the session probe answers. The copy checks
  * each write against them before it queues the write, so it queues nothing
  * the cloud refuses, even when the app's bundled manifest asks for more than
  * the install granted. The replica keeps the last answer. With no answer yet,
- * the shared-record routes go to the data proxy. The leader asks the probe
+ * the common-record routes go to the data proxy. The leader asks the probe
  * again every fifteen minutes, before a round; a narrower answer refuses later
  * writes and leaves the ones already queued.
  *
@@ -164,7 +164,7 @@ type Relay =
   | { kind: "wiped" };
 
 /**
- * The paths the copy may answer: the row API and the shared-record API. The
+ * The paths the copy may answer: the row API and the common-record API. The
  * worker still answers null for a path here that it does not serve. A call to
  * any other path, such as a file upload, goes to the data proxy with its body
  * unread.
@@ -516,7 +516,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
 
   /**
    * End the worker. It answers nothing more, so each call still waiting on
-   * it ends too, and a waiting row or shared-record call goes online.
+   * it ends too, and a waiting row or common-record call goes online.
    */
   function dropWorker(error: string): void {
     worker?.terminate();

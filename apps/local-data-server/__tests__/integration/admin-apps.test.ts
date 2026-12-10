@@ -202,7 +202,7 @@ describe("install", () => {
 
 describe("uninstall", () => {
   let app: InstalledApp;
-  let sharedRecordId: string;
+  let commonRecordId: string;
   const filesDir = () => join(server.starkeepDir, "objects", "apps", "doomed-app");
 
   async function notes(a: InstalledApp): Promise<Array<Record<string, unknown>>> {
@@ -250,7 +250,7 @@ describe("uninstall", () => {
   beforeAll(async () => {
     app = await installApp(server, testAppManifest({ id: "doomed-app" }));
     const created = await createRecordWithBytes(app, { fileName: "survivor.jpg" });
-    sharedRecordId = created.record.id;
+    commonRecordId = created.record.id;
     await app.fetch("/app-data/db/notes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -279,12 +279,12 @@ describe("uninstall", () => {
     const denied = await app.fetch("/data/types");
     expect(denied.status).toBe(401);
 
-    // Shared records survive too, as they always have.
+    // Common records survive too, as they always have.
     const db = new DatabaseSync(join(server.starkeepDir, "data.db"), { readOnly: true });
     try {
       const row = db
         .prepare("SELECT id, deleted_at FROM shared_records WHERE id = ?")
-        .get(sharedRecordId) as { id: string; deleted_at: string | null } | undefined;
+        .get(commonRecordId) as { id: string; deleted_at: string | null } | undefined;
       expect(row).toBeDefined();
       expect(row!.deleted_at).toBeNull();
     } finally {

@@ -237,7 +237,7 @@ export async function grantCheck(): Promise<Result<unknown>> {
 }
 
 // ---------------------------------------------------------------------------
-// Example files: shared records
+// Example files: common records
 // ---------------------------------------------------------------------------
 
 export interface ExampleRecord {
@@ -1053,7 +1053,7 @@ export async function collectionContents(collectionId: string): Promise<Collecti
 
 /**
  * `GET /data/records?where={"id":{"in":[…]}}`: file names for record ids, in
- * batches of 100. A row query cannot join shared records, so the page reads
+ * batches of 100. A row query cannot join common records, so the page reads
  * the names of the files a collection holds this way.
  */
 export async function recordNames(ids: readonly string[]): Promise<Map<string, string>> {

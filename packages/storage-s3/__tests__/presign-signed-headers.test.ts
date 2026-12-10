@@ -13,7 +13,7 @@
  *
  * That message names permissions, so it reads as an IAM gap and sends whoever
  * hits it into the policies. It is not: it is `signableHeaders` without
- * `unhoistableHeaders`. Every shared-blob upload in cloud sync goes through
+ * `unhoistableHeaders`. Every common-data blob upload in cloud sync goes through
  * this URL, so getting it wrong breaks sync completely while every install and
  * every policy check still passes.
  */

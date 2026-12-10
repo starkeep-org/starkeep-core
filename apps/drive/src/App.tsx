@@ -297,7 +297,7 @@ export function App() {
       )}
 
       {view === "library" && !error && !loading && records.length === 0 && (
-        <div className="notice">No shared records yet.</div>
+        <div className="notice">No files yet.</div>
       )}
 
       {view === "library" && !error && !loading && records.length > 0 && (

@@ -497,7 +497,7 @@ export class PublicDisplaySet {
   }
 
   check(key: string): KeyCheck {
-    const owned = checkOwnedSharedKey(this.ownerUserId, key);
+    const owned = checkOwnedCommonDataKey(this.ownerUserId, key);
     if (!owned.ok) return owned;
     if (this.originals.has(key)) {
       return { ok: false, status: 403, message: "Forbidden (an original's key)" };
@@ -509,13 +509,13 @@ export class PublicDisplaySet {
   }
 }
 
-/** A key under `shared/<ownerUserId>/`, in the shared key layout, with no traversal. */
-function checkOwnedSharedKey(ownerUserId: string, key: string): KeyCheck {
+/** A key under `shared/<ownerUserId>/`, in the common-data key layout, with no traversal. */
+function checkOwnedCommonDataKey(ownerUserId: string, key: string): KeyCheck {
   if (key.split("/").includes("..")) return { ok: false, status: 400, message: "Invalid key" };
   const m = key.match(
     /^shared\/([A-Za-z0-9_-]+)\/([a-z0-9_-]+)\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/,
   );
-  if (!m) return { ok: false, status: 400, message: "Not a shared key" };
+  if (!m) return { ok: false, status: 400, message: "Not a common-data key" };
   if (m[1] !== ownerUserId) {
     return { ok: false, status: 403, message: "Forbidden (another user's key)" };
   }
@@ -568,7 +568,7 @@ export class PublicFileGrant {
   }
 
   check(key: string): KeyCheck {
-    const owned = checkOwnedSharedKey(this.ownerUserId, key);
+    const owned = checkOwnedCommonDataKey(this.ownerUserId, key);
     if (!owned.ok) return owned;
     if (key !== this.key) {
       return { ok: false, status: 403, message: "Forbidden (not this link's file)" };

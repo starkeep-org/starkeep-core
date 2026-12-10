@@ -644,7 +644,7 @@ else
   done <<< "$CLUSTERS"
 fi
 
-# ── Step 4b: CloudFront (Part B: shared-file signed URLs) ─────────────────────
+# ── Step 4b: CloudFront (Part B: common-data file signed URLs) ─────────────────────
 # The platform CloudFront distribution and its URL-signing material: the
 # distribution itself, the S3-origin OAC, the shared-files and public-shares
 # cache policies, the RSA public key + key group, the signed-out-redirect,

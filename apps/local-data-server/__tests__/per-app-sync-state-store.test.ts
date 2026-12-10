@@ -2,7 +2,7 @@
  * Per-channel sync state, and what "per-channel" has to mean.
  *
  * Every channel is a separate conversation with the cloud — the Drive channel
- * carries shared records, each app's channel carries only its own rows — and
+ * carries common records, each app's channel carries only its own rows — and
  * they all keep their position in one `sync_state` table. Scoping is the only
  * thing keeping them apart, so a key that fails to scope is a channel adopting
  * another's position: the app channel would advertise coverage over rows it has
@@ -105,7 +105,7 @@ describe("per-app sync state", () => {
 
   it("keeps the four kinds of position apart within one channel", async () => {
     // They are four different questions about the same channel — where we are,
-    // where the peer says it is, and the two repair bounds — and a shared key
+    // where the peer says it is, and the two repair bounds — and a common-data key
     // would make a repair look like coverage.
     await drive.setWatermarks({ L: hlc(1, "L") });
     await drive.setPeerWatermarks({ L: hlc(2, "L") });

@@ -1,7 +1,7 @@
 /**
  * Tier-1 watcher: a real watched temp directory driven through the
  * loopback-authorized /watches surface, with ingestion observed through the
- * Drive identity on the shared-records plane. (Plan §3 "Watcher".)
+ * Drive identity on the common-records plane. (Plan §3 "Watcher".)
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import {

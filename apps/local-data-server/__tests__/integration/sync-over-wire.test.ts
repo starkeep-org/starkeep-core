@@ -9,8 +9,8 @@
  * (Both servers run with a small syncMaxItems, so multi-record flows also
  * exercise multi-round pagination drain.)
  *
- * Not covered here: shared-record LWW *update* conflict — there is no public
- * HTTP surface that mutates an existing shared record in place (metadata
+ * Not covered here: common-record LWW *update* conflict — there is no public
+ * HTTP surface that mutates an existing common record in place (metadata
  * lives in its own table; the watcher re-ingests modified files as new
  * records). The engine's S5 concurrent suite owns LWW semantics.
  */
@@ -159,7 +159,7 @@ afterAll(async () => {
   await cloud?.close();
 });
 
-describe("shared records across the wire", () => {
+describe("common records across the wire", () => {
   it(
     "a record created on A arrives on B with its blob resident, kicking B's /events",
     { timeout: 30_000 },
@@ -659,14 +659,14 @@ describe("blob staging across the wire", () => {
 
 describe("verification and repair across the wire", () => {
   /**
-   * Delete a shared record from a running server's SQLite, behind its back.
+   * Delete a common record from a running server's SQLite, behind its back.
    *
    * The point of the case is a loss the node itself did not perform — a
    * corrupted page, a restore from an older backup, a bug in something else. A
    * deletion the server *made* would write a tombstone and sync it, which is
    * ordinary convergence and not what the digest exists for.
    */
-  function loseSharedRecord(server: LocalDataServer, id: string): void {
+  function loseCommonRecord(server: LocalDataServer, id: string): void {
     // The server may still be finishing a write from the last sync round. Wait
     // for its lock rather than failing with "database is locked".
     const db = new DatabaseSync(join(server.starkeepDir, "data.db"), { timeout: 5_000 });
@@ -726,7 +726,7 @@ describe("verification and repair across the wire", () => {
       // MAX per author, so a loss underneath it leaves the watermark exactly
       // where it was and the cloud goes on believing B holds the row.
       const lost = created[1]!;
-      loseSharedRecord(serverB, lost.id);
+      loseCommonRecord(serverB, lost.id);
 
       // An ordinary round is blind to it, which is the finding the digest exists
       // for rather than a quirk of this test.

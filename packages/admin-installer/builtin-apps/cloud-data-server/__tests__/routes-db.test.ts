@@ -42,7 +42,7 @@ const context: LambdaContext = {
 };
 
 // Real RSA key pair so the CloudFront signer produces valid signatures in the
-// shared file-url tests. The public half is unused here (CloudFront would
+// common-data file-url tests. The public half is unused here (CloudFront would
 // verify it) — we only need a well-formed private key.
 const cfKeyPair = generateKeyPairSync("rsa", {
   modulusLength: 2048,
@@ -1250,14 +1250,14 @@ describe("batch file-urls route", () => {
     // Only the readable record with an attached file gets a URL; the audio
     // record (no grant), the key-less record, and the unknown id are omitted.
     expect(Object.keys(body.urls)).toEqual(["b1"]);
-    // Shared blobs are now CloudFront-signed (edge domain + signature params),
+    // Common-data blobs are now CloudFront-signed (edge domain + signature params),
     // not S3 presigned.
     expect(body.urls["b1"]!.url).toContain(CF_DOMAIN);
     expect(body.urls["b1"]!.url).toContain("Signature=");
     expect(body.urls["b1"]!.url).toContain(`Key-Pair-Id=${CF_KEY_PAIR_ID}`);
     expect(body.urls["b1"]).toMatchObject({ mimeType: "image/jpeg", sizeBytes: 42 });
     // Flat expiry — CloudFront signatures don't die with the STS session, so
-    // the shared path no longer clamps to it.
+    // the common-data path no longer clamps to it.
     expect(body.expiresIn).toBe(3600);
     // The whole batch is one records query, not one per id.
     expect(db.calls(RECORDS_SELECT)).toHaveLength(1);
@@ -1484,7 +1484,7 @@ describe("sync exchange channel split", () => {
     expect(db.calls(RECORDS_INSERT)).toHaveLength(0);
   });
 
-  it("the Drive channel applies incoming shared records", async () => {
+  it("the Drive channel applies incoming common records", async () => {
     const db = fakeDsqlWithGrants()
       .on(/from "shared"\."records" where "id" =/, [])
       .on(RECORDS_INSERT, [])
@@ -1557,7 +1557,7 @@ describe("sync exchange channel split", () => {
     });
   });
 
-  it("a per-app channel drops shared records and never scans shared.records", async () => {
+  it("a per-app channel drops common records and never scans shared.records", async () => {
     const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }]).on(
       /from "shared"\."app_syncable_namespaces"/,
       [],
@@ -2918,16 +2918,16 @@ describe("availability and restore", () => {
 // handed back an S3 presigned URL the sync path would quietly keep paying
 // origin egress with no edge caching, and nothing would look wrong.
 describe("GET /files/{key}/presign — the sync download path", () => {
-  const sharedImageKey = `shared/test-user/image/aa/${"a".repeat(64)}`;
+  const commonDataImageKey = `shared/test-user/image/aa/${"a".repeat(64)}`;
 
-  it("signs shared bytes through CloudFront, not S3", async () => {
+  it("signs common-data bytes through CloudFront, not S3", async () => {
     setDbFactory(fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "read" }]));
     s3Mock.on(HeadObjectCommand).resolves({});
     const res = await handler(
       signedEvent({
         appId: "app1",
         method: "GET",
-        subPath: `/files/${sharedImageKey}/presign`,
+        subPath: `/files/${commonDataImageKey}/presign`,
       }),
       context,
     );
@@ -2947,7 +2947,7 @@ describe("GET /files/{key}/presign — the sync download path", () => {
     const event = signedEvent({
       appId: "app1",
       method: "GET",
-      subPath: `/files/${sharedImageKey}/presign`,
+      subPath: `/files/${commonDataImageKey}/presign`,
     });
     event.headers = {
       ...event.headers,
@@ -2961,7 +2961,7 @@ describe("GET /files/{key}/presign — the sync download path", () => {
 
   // CloudFront never serves apps/*, so app-syncable bytes must stay on S3
   // presign. Routing them through the distribution would need a second origin
-  // and a second grant model for no benefit — they are not shared data.
+  // and a second grant model for no benefit — they are not common data.
   it("leaves app-syncable bytes on S3 presign", async () => {
     setDbFactory(
       fakeDsqlWithGrants().on(/from "shared"\."app_syncable_namespaces"/, [
@@ -2994,7 +2994,7 @@ describe("GET /files/{key}/presign — the sync download path", () => {
       signedEvent({
         appId: "app1",
         method: "GET",
-        subPath: `/files/${sharedImageKey}/presign`,
+        subPath: `/files/${commonDataImageKey}/presign`,
       }),
       context,
     );
@@ -3122,7 +3122,7 @@ describe("GET /data/records derived children", () => {
 // here follows from that.
 describe("POST /files/presign pins the expected checksum", () => {
   const hash = "b".repeat(64);
-  const sharedKey = `shared/test-user/image/bb/${hash}`;
+  const commonDataKey = `shared/test-user/image/bb/${hash}`;
   const expectedChecksum = Buffer.from(hash, "hex").toString("base64");
 
   // Every presign first asks which records are marked no-cloud.
@@ -3136,7 +3136,7 @@ describe("POST /files/presign pins the expected checksum", () => {
         appId: "app1",
         method: "POST",
         subPath: "/files/presign",
-        body: { key: sharedKey, contentType: "image/jpeg" },
+        body: { key: commonDataKey, contentType: "image/jpeg" },
       }),
       context,
     );
@@ -3160,7 +3160,7 @@ describe("POST /files/presign pins the expected checksum", () => {
       context,
     );
     expect(res.statusCode).toBe(200);
-    expect(bodyOf(res)["key"]).toBe(sharedKey);
+    expect(bodyOf(res)["key"]).toBe(commonDataKey);
     expect(bodyOf(res)["checksumSha256"]).toBe(expectedChecksum);
   });
 
@@ -3189,7 +3189,7 @@ describe("POST /files/presign pins the expected checksum", () => {
     const db = fakeDsqlWithGrants([{ type_id: "image", access: "readwrite" }])
       .on(NO_CLOUD_LABELS, [noCloudLabelRow("rec-nc")])
       .on(RECORDS_BY_IDS, [
-        recordRow({ id: "rec-nc", type: "image/jpeg", object_storage_key: sharedKey }),
+        recordRow({ id: "rec-nc", type: "image/jpeg", object_storage_key: commonDataKey }),
       ]);
     setDbFactory(db);
     const res = await handler(
@@ -3197,7 +3197,7 @@ describe("POST /files/presign pins the expected checksum", () => {
         appId: "app1",
         method: "POST",
         subPath: "/files/presign",
-        body: { key: sharedKey },
+        body: { key: commonDataKey },
       }),
       context,
     );
@@ -3218,7 +3218,7 @@ describe("POST /files/presign pins the expected checksum", () => {
           appId: "app1",
           method: "POST",
           subPath: "/files/presign",
-          body: { key: sharedKey },
+          body: { key: commonDataKey },
         }),
         context,
       );
@@ -3235,7 +3235,7 @@ describe("POST /files/presign pins the expected checksum", () => {
           appId: "app1",
           method: "POST",
           subPath: "/files/presign",
-          body: { key: sharedKey, intent: "archive" },
+          body: { key: commonDataKey, intent: "archive" },
         }),
         context,
       );
@@ -3256,7 +3256,7 @@ describe("POST /files/presign pins the expected checksum", () => {
             appId: "app1",
             method: "POST",
             subPath: "/files/presign",
-            body: { key: sharedKey, intent },
+            body: { key: commonDataKey, intent },
           }),
           context,
         );
@@ -3271,7 +3271,7 @@ describe("POST /files/presign pins the expected checksum", () => {
           appId: "app1",
           method: "POST",
           subPath: "/files/presign",
-          body: { key: sharedKey, intent: "archive" },
+          body: { key: commonDataKey, intent: "archive" },
         }),
         context,
       );
@@ -3293,7 +3293,7 @@ describe("POST /files/presign pins the expected checksum", () => {
           appId: "app1",
           method: "POST",
           subPath: "/files/presign",
-          body: { key: sharedKey, intent: "archve" },
+          body: { key: commonDataKey, intent: "archve" },
         }),
         context,
       );
@@ -3310,7 +3310,7 @@ describe("POST /files/presign pins the expected checksum", () => {
         method: "POST",
         subPath: "/files/presign",
         body: {
-          key: sharedKey,
+          key: commonDataKey,
           checksumSha256: Buffer.from("f".repeat(64), "hex").toString("base64"),
         },
       }),
@@ -3319,14 +3319,14 @@ describe("POST /files/presign pins the expected checksum", () => {
     expect(bodyOf(res)["checksumSha256"]).toBe(expectedChecksum);
   });
 
-  it("refuses a declared hash that disagrees with the one a shared key names", async () => {
+  it("refuses a declared hash that disagrees with the one a common-data key names", async () => {
     setDbFactory(fakeDsqlWithGrants([{ type_id: "image", access: "readwrite" }]));
     const res = await handler(
       signedEvent({
         appId: "app1",
         method: "POST",
         subPath: "/files/presign",
-        body: { key: sharedKey, contentHash: "f".repeat(64) },
+        body: { key: commonDataKey, contentHash: "f".repeat(64) },
       }),
       context,
     );
@@ -3494,7 +3494,7 @@ describe("POST /files/presign-batch", () => {
   });
 });
 
-describe("the shared-plane query routes", () => {
+describe("the common-plane query routes", () => {
   const IMAGE_METADATA_SELECT = /from "shared"\."record_image_metadata"/;
   const LABELS_SELECT = /from "shared"\."record_labels" where/;
 
@@ -3884,7 +3884,7 @@ describe("the no-cloud refusal on the other blob-write routes", () => {
 
 describe("multipart upload routes", () => {
   const hash = "d".repeat(64);
-  const sharedKey = `shared/test-user/video/dd/${hash}`;
+  const commonDataKey = `shared/test-user/video/dd/${hash}`;
   const partChecksum = (c: string) => Buffer.from(c.repeat(64), "hex").toString("base64");
   const grantVideo = () =>
     setDbFactory(fakeDsqlWithGrants([{ type_id: "video", access: "readwrite" }]));
@@ -3898,7 +3898,7 @@ describe("multipart upload routes", () => {
         method: "POST",
         subPath: "/files/multipart/presign",
         body: {
-          key: sharedKey,
+          key: commonDataKey,
           contentType: "video/mp4",
           parts: [
             { partNumber: 1, checksumSha256: partChecksum("1") },
@@ -3916,7 +3916,7 @@ describe("multipart upload routes", () => {
     expect(body.uploadId).toBe("UP-1");
     const create = s3Mock.commandCalls(CreateMultipartUploadCommand)[0]!.args[0].input;
     expect(create).toMatchObject({
-      Key: sharedKey,
+      Key: commonDataKey,
       ChecksumAlgorithm: "SHA256",
       ContentType: "video/mp4",
     });
@@ -3938,7 +3938,7 @@ describe("multipart upload routes", () => {
         method: "POST",
         subPath: "/files/multipart/presign",
         body: {
-          key: sharedKey,
+          key: commonDataKey,
           uploadId: "UP-held",
           parts: [{ partNumber: 7, checksumSha256: partChecksum("7") }],
         },
@@ -3984,7 +3984,7 @@ describe("multipart upload routes", () => {
           appId: "app1",
           method: "POST",
           subPath: "/files/multipart/presign",
-          body: { key: sharedKey, parts },
+          body: { key: commonDataKey, parts },
         }),
         context,
       );
@@ -4001,7 +4001,7 @@ describe("multipart upload routes", () => {
         method: "POST",
         subPath: "/files/multipart/complete",
         body: {
-          key: sharedKey,
+          key: commonDataKey,
           uploadId: "UP-1",
           parts: [
             { partNumber: 2, etag: '"e2"', checksumSha256: partChecksum("2") },
@@ -4024,7 +4024,7 @@ describe("multipart upload routes", () => {
         method: "POST",
         subPath: "/files/multipart/complete",
         body: {
-          key: sharedKey,
+          key: commonDataKey,
           uploadId: "UP-1",
           parts: [
             { partNumber: 1, etag: '"e1"', checksumSha256: partChecksum("1") },
@@ -4051,7 +4051,7 @@ describe("multipart upload routes", () => {
         method: "POST",
         subPath: "/files/multipart/complete",
         body: {
-          key: sharedKey,
+          key: commonDataKey,
           uploadId: "UP-gone",
           parts: [{ partNumber: 1, etag: '"e1"', checksumSha256: partChecksum("1") }],
         },

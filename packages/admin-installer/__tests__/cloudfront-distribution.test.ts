@@ -394,7 +394,7 @@ describe("the frame header (ACCESS-247)", () => {
   });
 });
 
-describe("shared/* — Part B signed shared bytes", () => {
+describe("shared/* — Part B signed common-data bytes", () => {
   it("requires CloudFront-signed requests from the key group", () => {
     const behavior = behaviorFor("shared/*");
     expect(behavior).toBeDefined();

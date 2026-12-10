@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /**
  * Install (or reinstall, or update) Starkeep Drive, the User-Data-Owner
- * identity for all shared-record sync. Runs after the cloud data server.
+ * identity for all common-record sync. Runs after the cloud data server.
  *
  * A thin wrapper over the `install-drive` operation
  * (`src/operations/install-drive.ts`), kept for the e2e harness.

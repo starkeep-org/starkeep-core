@@ -5,7 +5,7 @@
  * the install consent gate shows what the manifest asked for, the daemon route
  * really starts and stops a process, a record one app writes is visible to
  * another and its app-private rows are not, identical bytes dedup, uninstall
- * keeps app data and shared records, Delete data deletes the app data, and a
+ * keeps app data and common records, Delete data deletes the app data, and a
  * corrupted HMAC secret turns into a refusal the app surfaces.
  *
  * Probe rather than a real application, because none of these claims is about
@@ -150,14 +150,14 @@ test("a record one app writes is visible to another; its app-private rows are no
   }, NOTE);
   expect(written).toBe(200);
 
-  // Drive — a different app, with all-access over shared data — sees the
-  // shared record and attributes it to Probe.
+  // Drive — a different app, with all-access over common data — sees the
+  // common record and attributes it to Probe.
   await page.goto(driveUrl());
   const row = page.getByRole("row").filter({ hasText: FIXTURE_NAME }).first();
   await expect(row).toBeVisible();
   await expect(row).toContainText("probe");
 
-  // …and Drive's all-access over *shared* data is not access to another app's
+  // …and Drive's all-access over *common* data is not access to another app's
   // private table. Asserted underneath the UI, because the claim is about the
   // data plane rather than about what Drive chose to render.
   const drive = await driveCreds(ldsUrl());
@@ -347,7 +347,7 @@ async function reinstallProbe(page: Page, card: Locator): Promise<string> {
   probeUrl = url;
 
   await page.goto(probeUrl);
-  // Shared data is visible again through the fresh grant.
+  // Common data is visible again through the fresh grant.
   await expect(page.getByAltText(FIXTURE_NAME).first()).toBeVisible({ timeout: 120_000 });
   return page.evaluate(async () => {
     const res = await fetch("/api/local-data/app-data/db/probe_notes");
@@ -355,11 +355,11 @@ async function reinstallProbe(page: Page, card: Locator): Promise<string> {
   });
 }
 
-test("uninstall keeps app data, and shared records survive in Drive", async ({ page }) => {
+test("uninstall keeps app data, and common records survive in Drive", async ({ page }) => {
   const card = await uninstallProbe(page);
   await expect(card.getByText("Data kept", { exact: true })).toBeVisible();
 
-  // The shared record survives the uninstall.
+  // The common record survives the uninstall.
   await page.goto(driveUrl());
   await expect(page.getByRole("row").filter({ hasText: FIXTURE_NAME }).first()).toBeVisible();
 });

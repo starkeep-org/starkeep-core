@@ -307,7 +307,7 @@ export function insertAppLabelKeys(db: RawDatabase, appId: string, labelKeys: La
 
 /**
  * Drops an app's declared keys on uninstall. **The label rows it wrote survive**,
- * matching the existing "shared data outlives uninstall" principle — a reader
+ * matching the existing "common data outlives uninstall" principle — a reader
  * shouldn't lose annotations because the producer was temporarily removed, and
  * reinstalling re-exposes them.
  *

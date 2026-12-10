@@ -5,7 +5,7 @@
  * install, run, serve, sign in to, sync and uninstall without depending on any
  * particular real application. It is deliberately the *smallest* app that
  * touches every surface the platform offers: a served shell, a sign-in flow, a
- * signing proxy, a shared-record write path, a declared label vocabulary, an
+ * signing proxy, a common-record write path, a declared label vocabulary, an
  * app-private table, an analysis read over a snapshot of that table, a
  * JWT-gated compute route, an MCP route for outside clients holding a
  * delegation token, a scheduled job the platform runs for each user who

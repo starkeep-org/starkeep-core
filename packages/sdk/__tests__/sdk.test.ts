@@ -71,7 +71,7 @@ describe("createStarkeepSdk", () => {
         clock,
       });
 
-      const fileData = Buffer.from("shared bytes");
+      const fileData = Buffer.from("common-data bytes");
       const written = await sdkA.data.putWithFile(
         { type: "image/jpeg", originAppId: "test" },
         fileData,
@@ -85,7 +85,7 @@ describe("createStarkeepSdk", () => {
 
       const fileFromB = await localObjectStorage.get(readBack!.objectStorageKey);
       expect(fileFromB).not.toBeNull();
-      expect(Buffer.from(fileFromB!.data).toString()).toBe("shared bytes");
+      expect(Buffer.from(fileFromB!.data).toString()).toBe("common-data bytes");
     });
 
     it("should delete a record", async () => {

@@ -225,7 +225,7 @@ export function installLocal(
  * It removes the registry row, the access grants, the label-key declarations
  * and the syncable namespace row. It keeps the app's syncable tables and its
  * `apps/<appId>/` files, and records them in `retained_app_data` so they stay
- * visible and a reinstall adopts them. Shared records and label rows the app
+ * visible and a reinstall adopts them. Common records and label rows the app
  * wrote also stay; they belong to the data, not the app.
  *
  * Deleting the kept data is a separate action: {@link deleteAppDataLocal}.
@@ -252,7 +252,7 @@ export function uninstallLocal(db: RawDatabase, appId: string): void {
   });
 
   // Only the *declarations* go. The label rows this app wrote survive, per the
-  // "shared data outlives uninstall" principle — reinstalling re-exposes them,
+  // "common data outlives uninstall" principle — reinstalling re-exposes them,
   // and a reader shouldn't lose annotations because the producer was
   // temporarily removed. See deleteAppLabelKeys.
   runStep(db, appId, "uninstall", "revoke_label_keys", done, () => {

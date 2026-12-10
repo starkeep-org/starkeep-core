@@ -1,7 +1,7 @@
 /**
  * Install, reinstall or update the cloud data server: the foundational
  * infrastructure (DSQL, the files bucket, Lambda, API Gateway, CloudFront)
- * and the shared schema. Writes the install's outputs to `config.json`.
+ * and the cloud schema. Writes the install's outputs to `config.json`.
  */
 import { isDeploymentName } from "@starkeep/aws-bootstrap";
 import { deriveInstallerArns } from "../app-cli-config";

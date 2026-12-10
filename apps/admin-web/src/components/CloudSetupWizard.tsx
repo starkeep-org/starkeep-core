@@ -968,11 +968,11 @@ function Step4Deploy({
         <ul className="text-sm text-muted-foreground flex flex-col gap-0.5 pl-4">
           <li>
             • <strong>cloud-data-server</strong> — Aurora DSQL cluster, S3 file bucket, Lambda + API
-            Gateway (Cognito JWT authorizer), shared-schema migrations
+            Gateway (Cognito JWT authorizer), database migrations
           </li>
           <li>
-            • <strong>Starkeep Drive</strong> — the User-Data-Owner identity that owns shared-record
-            sync (IAM role + grants; no compute)
+            • <strong>Starkeep Drive</strong> — the User-Data-Owner identity that owns file sync
+            (IAM role + grants; no compute)
           </li>
         </ul>
       </div>

@@ -1,6 +1,6 @@
 /**
  * Install (or re-install / update) the Starkeep Drive built-in app — the
- * User-Data-Owner identity for all shared-record sync.
+ * User-Data-Owner identity for all common-record sync.
  *
  * Mirrors the cloud-data-server install route: runs the installer's
  * `install-drive` operation as a detached process and streams its output to

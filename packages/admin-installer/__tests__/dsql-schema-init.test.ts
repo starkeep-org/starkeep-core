@@ -1,11 +1,11 @@
 /**
- * The shared-schema DDL, as a statement sequence.
+ * The cloud schema DDL, as a statement sequence.
  *
  * This file exists mostly for one statement: the reverse label index. Its
  * column order is load-bearing in a way nothing in the code can enforce, was
  * settled by measurement against a live cluster, and is exactly the kind of
  * thing a later reader "tidies". Nothing else in CI would notice —
- * `initializeSharedSchema` only ever runs against a real DSQL endpoint.
+ * `initializeCloudSchema` only ever runs against a real DSQL endpoint.
  *
  *   (user_id, app_id, key, deleted_at, value, record_id) INCLUDE (record_type)
  *
@@ -79,7 +79,7 @@ vi.mock("pg", () => {
   return { default: { Pool: FakePool, Client: class {} }, Pool: FakePool };
 });
 
-import { initializeSharedSchema } from "../src/dsql-schema-init";
+import { initializeCloudSchema } from "../src/dsql-schema-init";
 
 beforeEach(() => {
   state.exists = false;
@@ -89,7 +89,7 @@ beforeEach(() => {
 });
 
 async function init() {
-  await initializeSharedSchema({
+  await initializeCloudSchema({
     hostname: "fake.dsql.us-east-1.on.aws",
     region: "us-east-1",
     stackPrefix: "starkeep",
@@ -213,7 +213,7 @@ describe("shared.object_availability", () => {
   });
 });
 
-describe("the shared node watermarks", () => {
+describe("the common-data node watermarks", () => {
   it("grant the labels' entries to PUBLIC, as the labels are, and the records' entries to no one here", async () => {
     // The records' entries are granted per app (dsql-ddl.ts), mirroring
     // shared.records; Drive's role holds them through the default privileges.

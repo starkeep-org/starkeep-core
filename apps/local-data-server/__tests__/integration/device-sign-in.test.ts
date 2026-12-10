@@ -131,7 +131,7 @@ describe("signing this machine in", () => {
       fileName: "member.jpg",
     });
     await eventually(async () => {
-      const ids = (await cloud.sharedRecords()).map((r) => r.id);
+      const ids = (await cloud.commonRecords()).map((r) => r.id);
       expect(ids).toContain(record.id);
     });
   });

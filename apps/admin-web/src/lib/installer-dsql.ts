@@ -5,7 +5,7 @@
  * Credentials must be the admin-app session creds (the same ones the
  * cloud-install modal uses). At install time those are mapped to the
  * `${stackPrefix}_installer` PG role via the IAM-to-PG mapping set up by
- * initializeSharedSchema (see admin-installer's dsql-schema-init.ts).
+ * initializeCloudSchema (see admin-installer's dsql-schema-init.ts).
  *
  * The pool itself comes from `@starkeep/operator/cloud-registry`, which the CLI
  * uses too, rather than from @starkeep/admin-installer, because that package

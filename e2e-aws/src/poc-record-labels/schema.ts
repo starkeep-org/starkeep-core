@@ -5,7 +5,7 @@
  *   Design A — row per (record, app, key), scalar `value`.
  *   Design B — row per (record, app), all keys in one `jsonb` column.
  *
- * Both carry the same HLC bookkeeping columns the rest of the shared plane uses
+ * Both carry the same HLC bookkeeping columns the rest of the common plane uses
  * (`updated_at` / `node_id` / `deleted_at`) so the sync-path comparison is fair.
  *
  * DSQL DDL rules observed here (see dsql-schema-init.ts): one statement per

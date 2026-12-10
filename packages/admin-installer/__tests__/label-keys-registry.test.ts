@@ -3,7 +3,7 @@
  *
  * The lifecycle here is deliberately asymmetric and easy to get wrong: the
  * *declarations* are revoked on uninstall and on an upgrade that drops a key,
- * but the *label rows* those keys produced are shared data and survive both.
+ * but the *label rows* those keys produced are common data and survive both.
  * That leaves live rows on an undeclared key, which is the intended steady
  * state rather than corruption — so these tests pin the asymmetry rather than
  * just the happy path.

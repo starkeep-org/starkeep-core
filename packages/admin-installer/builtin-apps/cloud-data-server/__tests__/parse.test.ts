@@ -57,7 +57,7 @@ describe("parseAppPath", () => {
 });
 
 describe("parseObjectKey — shared/ namespace", () => {
-  it("allows a shared key whose category the caller can read/write", () => {
+  it("allows a common-data key whose category the caller can read/write", () => {
     const g = grants({ readableCategories: ["image"], writableCategories: ["image"] });
     expect(parseObjectKey(as("photos"), "shared/u1/image/ab/abc123", g, "read")).toEqual({
       ok: true,
@@ -67,7 +67,7 @@ describe("parseObjectKey — shared/ namespace", () => {
     });
   });
 
-  it("403s a shared key outside the caller's grants, per mode", () => {
+  it("403s a common-data key outside the caller's grants, per mode", () => {
     const g = grants({ readableCategories: ["image"] });
     expect(parseObjectKey(as("photos"), "shared/u1/video/ab/abc123", g, "read")).toMatchObject({
       ok: false,
@@ -80,7 +80,7 @@ describe("parseObjectKey — shared/ namespace", () => {
     });
   });
 
-  it("400s malformed shared keys before authorization", () => {
+  it("400s malformed common-data keys before authorization", () => {
     const g = grants({ readableCategories: ["image"] });
     expect(parseObjectKey(as("photos"), "shared/u1/image/onlyhash", g, "read")).toMatchObject({
       ok: false,
@@ -92,7 +92,7 @@ describe("parseObjectKey — shared/ namespace", () => {
     });
   });
 
-  it("all-access (Drive) passes any shared category, including other", () => {
+  it("all-access (Drive) passes any common-data category, including other", () => {
     const g = grants({ allAccess: true });
     expect(parseObjectKey(as("starkeep-drive"), "shared/u1/other/ab/abc123", g, "write")).toEqual({
       ok: true,
@@ -141,7 +141,7 @@ describe("parseObjectKey — apps/ namespace", () => {
 });
 
 describe("parseObjectKey — the user segment", () => {
-  it("403s another user's shared key, even for all-access", () => {
+  it("403s another user's common-data key, even for all-access", () => {
     const g = grants({ allAccess: true });
     expect(
       parseObjectKey(as("starkeep-drive"), "shared/u2/image/ab/abc123", g, "read"),

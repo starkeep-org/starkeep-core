@@ -195,7 +195,7 @@ describe("on an app's own address (CLOUD-RUN-078)", () => {
     }
   });
 
-  it("answers 404 for another app's pages, the root, shared files and other platform paths", async () => {
+  it("answers 404 for another app's pages, the root, common-data files and other platform paths", async () => {
     for (const path of [
       "/apps/photos/",
       "/apps/photos/data/records",

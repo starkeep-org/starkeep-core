@@ -153,7 +153,7 @@ export function createSessionRoutes(opts: SessionRouteOptions): {
    * Whether a member is signed in. The member's id names the browser's
    * offline copy (STA-95). With `?include=access`, the answer adds the app's
    * installed `grants` and `labelKeys`, as the platform enforces them, which
-   * the copy checks its shared-record writes against. Only the copy asks,
+   * the copy checks its common-record writes against. Only the copy asks,
    * because the platform answers them on a request of its own.
    */
   async function probe(req: MinimalRequest): Promise<Response> {

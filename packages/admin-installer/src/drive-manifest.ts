@@ -22,7 +22,7 @@ export function drivePackageDir(): string {
  *
  * Drive's `"compute": { "enabled": false }` is load-bearing and is the ONLY
  * reason it looks exempt from the app-authentication work. It is a full cloud
- * principal — the always-on Drive sync channel ships every shared record the
+ * principal — the always-on Drive sync channel ships every common record the
  * user owns to `/apps/starkeep-drive/*` — and it holds `fileAccessAll` and the
  * User-Data-Owner boundary. It simply has no Lambda, so it has no anonymous
  * surface for anyone to reach.

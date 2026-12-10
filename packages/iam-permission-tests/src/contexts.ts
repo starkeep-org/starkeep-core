@@ -1249,21 +1249,21 @@ const CONTEXTS: Record<string, ContextBuilder> = {
     },
     expectedCalls({ stackPrefix, appId }) {
       const id = requireAppId("runtime-app", appId);
-      const sharedObject = `arn:aws:s3:::${stackPrefix}-files-*/shared/${SESSION_USER}/image/photo.jpg`;
+      const commonDataObject = `arn:aws:s3:::${stackPrefix}-files-*/shared/${SESSION_USER}/image/photo.jpg`;
       return [
         {
           action: "s3:GetObject",
-          resource: sharedObject,
-          why: "Reading a shared blob in a granted category.",
+          resource: commonDataObject,
+          why: "Reading a common-data blob in a granted category.",
         },
         {
           action: "s3:PutObject",
-          resource: sharedObject,
-          why: "Writing a shared blob in a granted category (write access granted).",
+          resource: commonDataObject,
+          why: "Writing a common-data blob in a granted category (write access granted).",
         },
         {
           action: "s3:PutObjectTagging",
-          resource: sharedObject,
+          resource: commonDataObject,
           why:
             "POST /archive tags the original with starkeep:intent + starkeep:ladder — the " +
             "conjunction the Deep Archive lifecycle rule filters on. This runs under the " +
@@ -1271,7 +1271,7 @@ const CONTEXTS: Record<string, ContextBuilder> = {
         },
         {
           action: "s3:RestoreObject",
-          resource: sharedObject,
+          resource: commonDataObject,
           why:
             "POST /thaw-archive thaws an archived original under the calling app's role. Without " +
             "the grant the endpoint records `restoring` and nothing ever becomes readable.",
@@ -1484,14 +1484,14 @@ const CONTEXTS: Record<string, ContextBuilder> = {
   "runtime-user-data-owner": {
     description:
       "Starkeep Drive's role at runtime — the identity the CDS Lambda wears " +
-      "for shared-record custody and for the availability paths (S3-event " +
+      "for common-record custody and for the availability paths (S3-event " +
       "ingest, inventory reconcile), capped by the user-data-owner boundary.",
     build({ stackPrefix, accountId }) {
       const roleName = `${stackPrefix}-app-${USER_DATA_OWNER_APP_ID}-role`;
       const runtime: PolicyDoc = {
         name: "runtime",
         // Drive installs with fileAccess=all — the cross-cutting shared/*
-        // write ceiling that powers every app's shared-record sync.
+        // write ceiling that powers every app's common-record sync.
         policy: JSON.parse(buildRuntimePolicy(stackPrefix, USER_DATA_OWNER_APP_ID, [], true, true)),
       };
       return {
@@ -1506,7 +1506,7 @@ const CONTEXTS: Record<string, ContextBuilder> = {
       };
     },
     expectedCalls({ stackPrefix }) {
-      const sharedObject = `arn:aws:s3:::${stackPrefix}-files-*/shared/${SESSION_USER}/image/photo.jpg`;
+      const commonDataObject = `arn:aws:s3:::${stackPrefix}-files-*/shared/${SESSION_USER}/image/photo.jpg`;
       return [
         {
           action: "s3:GetObject",
@@ -1518,14 +1518,14 @@ const CONTEXTS: Record<string, ContextBuilder> = {
         },
         {
           action: "s3:PutObjectTagging",
-          resource: sharedObject,
+          resource: commonDataObject,
           why:
             "POST /archive tags an original with starkeep:intent + starkeep:ladder — the " +
             "conjunction the Deep Archive lifecycle rule filters on. Untagged, nothing archives.",
         },
         {
           action: "s3:RestoreObject",
-          resource: sharedObject,
+          resource: commonDataObject,
           why:
             "POST /thaw-archive issues RestoreObject to thaw an archived original. Without the grant " +
             "the endpoint records `restoring` and thaws nothing — the exact gap item 19 closed.",

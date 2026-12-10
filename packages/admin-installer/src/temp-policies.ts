@@ -8,7 +8,7 @@
 /**
  * The single app id permitted to use the user-data-owner permissions boundary.
  * Starkeep Drive owns the cross-cutting `shared/*` write ceiling that powers all
- * shared-record sync. Centralizing the choice here (rather than letting callers
+ * common-record sync. Centralizing the choice here (rather than letting callers
  * pass the boundary they want) guarantees a third-party app cannot escape the
  * regular per-app boundary even if a future code path forgets to enforce it.
  *
@@ -511,7 +511,7 @@ export function buildTempInstallCloudDataServerPolicy(
         },
       },
       {
-        // The cluster's lifecycle and the admin connection the shared-schema
+        // The cluster's lifecycle and the admin connection the cloud schema
         // DDL runs over, in one statement for the role's inline-policy quota.
         Sid: "TempInstallDsql",
         Effect: "Allow",
@@ -915,7 +915,7 @@ function customDomainStatements(
 /**
  * Runtime policy attached permanently to a per-app role (not temp).
  *
- * Shared-data S3 access is keyed by **category** (D3): one `shared/<category>/*`
+ * Common-data S3 access is keyed by **category** (D3): one `shared/<category>/*`
  * resource per granted category, or `shared/*` for Drive (`fileAccessAll`),
  * which covers the `other` catch-all. The per-extension app-layer check
  * (access_grants) is the exact confinement; this IAM ceiling is intentionally
@@ -1018,7 +1018,7 @@ export function buildRuntimePolicy(
   // Every shared and app-file grant names the session's user: the broker tags
   // each session with `starkeep:userId`, so one user's request reaches only
   // that user's objects. A session that names no user (Manager's install and
-  // uninstall) reaches the app's own prefix whole, and no shared data.
+  // uninstall) reaches the app's own prefix whole, and no common data.
   const user = "${aws:PrincipalTag/starkeep:userId}";
   const s3SharedResources: string[] = [];
   if (fileAccessAll) {
@@ -1080,7 +1080,7 @@ export function buildRuntimePolicy(
 
   // The inventory report is read by the availability reconcile, which runs as
   // Starkeep Drive (the S3-event path in the CDS Lambda writes availability as
-  // Drive, since availability is a fact about shared blobs). The report lives
+  // Drive, since availability is a fact about common-data blobs). The report lives
   // under a reserved infrastructure prefix, not under shared/*, so no other
   // grant reaches it — and without this the daily backstop fails on every
   // manifest read, quietly, in a code path nothing else exercises.
@@ -1097,7 +1097,7 @@ export function buildRuntimePolicy(
     const s3Actions: string[] = [
       "s3:GetObject",
       // Thawing an archived original. A read-only app still needs it: an app
-      // that may read a shared object must be able to make it readable, or the
+      // that may read a common-data object must be able to make it readable, or the
       // restore endpoint 403s for exactly the callers it exists to serve.
       "s3:RestoreObject",
     ];

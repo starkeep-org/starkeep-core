@@ -36,14 +36,14 @@ import { LOCAL_WATCHER_APP_ID } from "../../packages/admin-installer/src/iam.js"
 
 /**
  * The reserved app id of the always-on Starkeep Drive channel — the single
- * channel that carries all shared records. Mirrors
+ * channel that carries all common records. Mirrors
  * USER_DATA_OWNER_APP_ID in packages/admin-installer/src/iam.ts.
  */
 export const DRIVE_APP_ID = "starkeep-drive";
 
 /**
  * App ids that have no per-app cloud channel and therefore must never get a
- * per-app sync engine. The always-on Drive engine carries their (shared-data
+ * per-app sync engine. The always-on Drive engine carries their (common-data
  * only) writes; spinning a per-app channel for them would just produce a
  * permanent 403 loop because the cloud-side per-app IAM role doesn't exist.
  */
@@ -241,7 +241,7 @@ export interface SyncSupervisor {
    */
   cloudReplicaProbe(): ReplicaProbe | null;
   /**
-   * Bring one shared record's bytes to this node now, through the Drive
+   * Bring one common record's bytes to this node now, through the Drive
    * channel. The on-demand half of residency: a file above this node's
    * ceiling arrives when something asks for it, and stays until "Free up
    * space".
@@ -253,10 +253,10 @@ export interface SyncSupervisor {
    * Resolves false when the Drive engine is not running, when the record has
    * no file, or when the transfer failed.
    */
-  fetchSharedBlob(record: AnyRecord): Promise<boolean>;
+  fetchCommonDataBlob(record: AnyRecord): Promise<boolean>;
 
   /**
-   * Put one shared record's bytes back in the cloud, through the Drive channel.
+   * Put one common record's bytes back in the cloud, through the Drive channel.
    *
    * The repair for bytes the cloud has lost. Availability already reports `absent`
    * and reads and restores answer 409, so the loss is visible — and nothing
@@ -269,7 +269,7 @@ export interface SyncSupervisor {
    * Resolves false when the Drive engine is not running, when the record has no
    * file, when this node does not hold the bytes, or when the upload failed.
    */
-  pushSharedBlob(record: AnyRecord): Promise<boolean>;
+  pushCommonDataBlob(record: AnyRecord): Promise<boolean>;
 
   /**
    * The deployment's settings document, read from the cloud's Drive channel:
@@ -459,10 +459,10 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
   }
 
   /**
-   * The always-on Drive channel. It ships and applies *all* shared records and
+   * The always-on Drive channel. It ships and applies *all* common records and
    * nothing app-specific (no appSyncableSource, syncCommonRecords true). It
    * runs independently of the installed-app set — started in start() and never
-   * torn down by rescan() — so shared-data sync is identical before and after
+   * torn down by rescan() — so common-data sync is identical before and after
    * any app's cloud install.
    */
   /** The Drive channel's cloud storage, once its engine has started. */
@@ -527,7 +527,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
 
     const narrowedNamespaces = narrowNamespaceStore(namespaceStore, appId);
 
-    // Per-app channels carry only this app's app-specific rows. Shared records
+    // Per-app channels carry only this app's app-specific rows. Common records
     // sync exclusively via the Drive channel, so syncCommonRecords is false
     // here.
     const engine = createSyncEngine({
@@ -711,7 +711,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
 
   // Local-write routing: nudge only the engine that owns the affected data
   // plane. Shape-A convention:
-  //   - `local-change-recorded` with no originAppId → shared-record write,
+  //   - `local-change-recorded` with no originAppId → common-record write,
   //     owned by the always-on Drive channel.
   //   - `local-change-recorded` with originAppId set → app-specific write,
   //     owned by that app's per-app engine (no-op if the app has no engine,
@@ -796,7 +796,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     // Not serialized behind the engine runner. The fetch writes no sync state,
     // and a person waiting on one photo should not wait behind a drain; a
     // fetch for a key a round is moving joins that transfer instead.
-    async fetchSharedBlob(record) {
+    async fetchCommonDataBlob(record) {
       const entry = engines.get(DRIVE_APP_ID);
       const candidate = blobCandidateForRecord(record);
       if (!entry || !candidate) return false;
@@ -811,7 +811,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       );
     },
 
-    async pushSharedBlob(record) {
+    async pushCommonDataBlob(record) {
       const entry = engines.get(DRIVE_APP_ID);
       const candidate = blobCandidateForRecord(record);
       if (!entry || !candidate) return false;
@@ -851,14 +851,14 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       // Always-on Drive channel first, then reconcile per-app channels.
       //
       // Drive failing to start is serious — it is the channel that carries all
-      // shared data — but it is not a reason for the per-app channels not to
+      // common data — but it is not a reason for the per-app channels not to
       // run. Same argument as the per-app loop in `rescan`: one channel's
       // failure must not silently take the others with it.
       try {
         startDriveEngine();
       } catch (err) {
         console.error(
-          `[sync] could not start the always-on Drive channel; shared data will not sync:`,
+          `[sync] could not start the always-on Drive channel; common data will not sync:`,
           err,
         );
       }

@@ -5,7 +5,7 @@
  * - **The app's own channel** carries the app's private rows, scoped to the
  *   app's namespace, as the phone's private channel does (`createMobileNode`
  *   in starkeep-apps).
- * - **Drive's channel** carries the shared records. The data server narrows a
+ * - **Drive's channel** carries the common records. The data server narrows a
  *   browser key's Drive exchange to the app's granted types, so the node keeps
  *   every record it receives.
  *
@@ -47,7 +47,7 @@ import {
 import type { ObjectStorageAdapter } from "@starkeep/storage-adapter";
 import { readFact, writeFact } from "./sql.js";
 
-/** Drive's app id, whose channel carries the shared records. */
+/** Drive's app id, whose channel carries the common records. */
 export const DRIVE_CHANNEL = "starkeep-drive";
 
 /** Holds nothing and accepts nothing: rows only, every file elided. */
@@ -107,7 +107,7 @@ export interface BrowserNodeOptions {
   /**
    * The app's installed grants and label keys, as the session probe answered
    * them. The replica keeps the last one it learned; with none learned, the
-   * shared-record routes go to the data proxy.
+   * common-record routes go to the data proxy.
    */
   access?: AppAccess;
 }
@@ -117,10 +117,10 @@ export interface BrowserNode {
   /** The row API over the replica, as the data servers serve it. */
   readonly view: AppSpecificOperations;
   /**
-   * The shared-record routes over the replica, as the local data server
+   * The common-record routes over the replica, as the local data server
    * answers them, or null while the node knows no access for the app.
    */
-  readonly shared: CommonRecordRouteContext | null;
+  readonly commonRecords: CommonRecordRouteContext | null;
   /** Check later writes against `access`, and keep it for the next open. */
   setAccess(access: AppAccess): void;
   /** The app's own channel, or null without a cloud. */
@@ -201,23 +201,23 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
   })({ subjectType: "app", subjectId: o.appId });
   if (!view) throw new Error(`${o.appId} declares no app-specific tables`);
 
-  let shared: CommonRecordRouteContext | null = null;
+  let commonRecords: CommonRecordRouteContext | null = null;
   const setAccess = (access: AppAccess) => {
     writeFact(raw, ACCESS_FACT, JSON.stringify(access));
-    shared = sharedRecordContext(adapter, clock, o.appId, access);
+    commonRecords = commonRecordContext(adapter, clock, o.appId, access);
   };
   if (o.access) setAccess(o.access);
   else {
     const cached = readFact(raw, ACCESS_FACT);
     const access = cached ? parseAppAccess(JSON.parse(cached)) : null;
-    if (access) shared = sharedRecordContext(adapter, clock, o.appId, access);
+    if (access) commonRecords = commonRecordContext(adapter, clock, o.appId, access);
   }
 
   return {
     adapter,
     view,
-    get shared() {
-      return shared;
+    get commonRecords() {
+      return commonRecords;
     },
     setAccess,
     appEngine,
@@ -227,11 +227,11 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
 }
 
 /**
- * The shared-record routes' view of the replica. The copy keeps no bytes, so
+ * The common-record routes' view of the replica. The copy keeps no bytes, so
  * every record answers `absent`, with no path and no URL; file reads go to the
  * data proxy.
  */
-function sharedRecordContext(
+function commonRecordContext(
   adapter: SqliteDatabaseAdapter,
   clock: ReturnType<typeof createHLCClock>,
   appId: string,

@@ -179,7 +179,7 @@ async function ensureIndex(db: Kysely<Record<string, never>>, createSql: string)
 }
 
 /**
- * Apply the full shared-schema DDL. Each statement runs in its own implicit
+ * Apply the full cloud schema DDL. Each statement runs in its own implicit
  * transaction — see the DSQL note at the top of this file.
  *
  * A DSQL optimistic-concurrency conflict (`OC001`, "schema has been updated by
@@ -189,11 +189,11 @@ async function ensureIndex(db: Kysely<Record<string, never>>, createSql: string)
  * creates tables and indexes back to back can meet one. Every statement here
  * is idempotent, so a replay converges.
  */
-export async function initializeSharedSchema(opts: SchemaInitOptions): Promise<CloudMigrateResult> {
-  return retryOnTransientDbError("shared schema DDL", () => applySharedSchema(opts));
+export async function initializeCloudSchema(opts: SchemaInitOptions): Promise<CloudMigrateResult> {
+  return retryOnTransientDbError("cloud schema DDL", () => applyCloudSchema(opts));
 }
 
-async function applySharedSchema(opts: SchemaInitOptions): Promise<CloudMigrateResult> {
+async function applyCloudSchema(opts: SchemaInitOptions): Promise<CloudMigrateResult> {
   const installer = installerPgUser(opts.stackPrefix);
 
   const db = await makeDb(opts);
@@ -249,7 +249,7 @@ export async function applyBaselineDdl(
     await sql.raw(stmt).execute(db);
   }
 
-  // shared.records — single flat table for all shared data types.
+  // shared.records — single flat table for all common data types.
   // parent_id is a plain text column: DSQL has no FK constraints, so the
   // app must clear/repoint dangling parent_id values on delete.
   // Every record is file-backed; no inline content column.
@@ -378,7 +378,7 @@ export async function applyBaselineDdl(
     .raw(`GRANT INSERT, UPDATE, DELETE ON shared.app_mobile_identities TO "${installer}"`)
     .execute(db);
 
-  // shared.record_labels — cross-app assertions about shared records.
+  // shared.record_labels — cross-app assertions about common records.
   //
   // app_id is a column, never a client-supplied prefix: both data servers
   // set it from the authenticated subject, so an app cannot express another

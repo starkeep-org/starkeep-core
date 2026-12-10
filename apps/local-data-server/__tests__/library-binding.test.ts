@@ -87,7 +87,7 @@ describe("bindLibrary", () => {
     expect(record.objectStorageKey).toMatch(/^shared\/local\/image\//);
   });
 
-  it("moves shared and app files to the user's segment and rewrites every stored key", async () => {
+  it("moves common-data and app files to the user's segment and rewrites every stored key", async () => {
     const record = await lib.sdk.data.putWithFile(
       { type: "image/jpeg", originAppId: "test" },
       Buffer.from("a"),

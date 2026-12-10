@@ -117,7 +117,7 @@ export function git(cwd: string, ...args: string[]): string {
 
 export interface StandInOptions {
   version?: string;
-  /** The shared types the app reads. A new type asks for different access. */
+  /** The common-data types the app reads. A new type asks for different access. */
   reads?: string[];
   /** Extra package.json fields, such as a failing install script. */
   packageJson?: Record<string, unknown>;

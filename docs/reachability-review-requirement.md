@@ -14,11 +14,11 @@ that party down.
 Produce a table. The table is the deliverable; a paragraph saying "the auth
 looks fine" is not the same artifact and does not compose.
 
-| Capability                                           | Where it lives                                                     | Least-authenticated reachable caller                     |
-| ---------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------- |
-| Signs data-plane requests with the app's HMAC secret | `photos/app/api/local-data/[...path]/route.ts`                     | anonymous internet                                       |
-| Mints CloudFront signed URLs for `shared/*`          | `cloud-data-server/src/api-handler.ts` (`signSharedCloudFrontUrl`) | any app with a valid HMAC signature and a matching grant |
-| Assumes a per-app role                               | `cloud-data-server` broker path                                    | any app with a valid HMAC signature                      |
+| Capability                                           | Where it lives                                                         | Least-authenticated reachable caller                     |
+| ---------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------- |
+| Signs data-plane requests with the app's HMAC secret | `photos/app/api/local-data/[...path]/route.ts`                         | anonymous internet                                       |
+| Mints CloudFront signed URLs for `shared/*`          | `cloud-data-server/src/api-handler.ts` (`signCommonDataCloudFrontUrl`) | any app with a valid HMAC signature and a matching grant |
+| Assumes a per-app role                               | `cloud-data-server` broker path                                        | any app with a valid HMAC signature                      |
 
 ## Rules
 

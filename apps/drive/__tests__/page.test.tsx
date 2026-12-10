@@ -150,11 +150,11 @@ describe("the records table", () => {
     expect(screen.queryByRole("link", { name: "remote.png" })).toBeNull();
   });
 
-  it("says so when there is nothing shared yet", async () => {
+  it("says so when there are no files yet", async () => {
     recordsBody = { records: [], cloud: { available: true } };
     render(<DrivePage />);
 
-    expect(await screen.findByText("No shared records yet.")).toBeDefined();
+    expect(await screen.findByText("No files yet.")).toBeDefined();
   });
 
   it("surfaces a failed load instead of rendering an empty table", async () => {

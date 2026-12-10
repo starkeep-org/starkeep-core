@@ -365,7 +365,7 @@ describe("a signed request", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it("refuses a push carrying shared records on its app's own channel", async () => {
+  it("refuses a push carrying common records on its app's own channel", async () => {
     const { token, keyId, key } = await registered();
     const body = JSON.stringify({ watermarks: {}, records: [{ id: "r1", type: "image/jpeg" }] });
     const res = await handler(

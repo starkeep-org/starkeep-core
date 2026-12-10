@@ -1,6 +1,6 @@
 /**
  * Direct local-data-server access for e2e assertions that go underneath the
- * UIs — creating shared records as Drive for the Drive smoke test, or
+ * UIs — creating common records as Drive for the Drive smoke test, or
  * checking what survived an uninstall. Mirrors the Tier-1 suite's helpers but
  * keyed off a URL, so starkeep-apps suites can use it against a harness-booted
  * stack without importing core test files.
@@ -51,7 +51,7 @@ export async function driveCreds(ldsUrl: string): Promise<LdsApp> {
   });
 }
 
-/** Upload bytes and register a shared record for them. */
+/** Upload bytes and register a common record for them. */
 export async function createRecordWithBytes(
   app: LdsApp,
   options: {
