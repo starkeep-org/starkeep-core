@@ -775,8 +775,10 @@ Scenario: [SYNC-081] An app developer reads the sync version from either data se
 Scenario Outline: [SYNC-082] An app developer whose phone app sends another sync version to the cloud gets 426 and a message naming the side to update
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > answers a device on sync version %s against a cloud at 2 with 426 and the side to update (SYNC-082)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > refuses an exchange on another version before the signature check or any read"
   # Result: not run yet
-  # Note: A phone app that hosts the phone's library, as Photos does, sends the version in the "Starkeep-Sync-Version" header on sync exchanges, file requests and capability credential requests. The cloud answers each of them the same way.
+  # Coverage: partial. The tests show the refusal comes before the signature check and any read or write; the member's library is not read back.
+  # Note: A phone app that hosts the phone's library, as Photos does, sends the version in the "Starkeep-Sync-Version" header on sync exchanges and file requests, the only routes the cloud checks. A device at version 1 may leave the header out, because a missing header counts as version 1.
   Given the cloud runs sync version 2
   When the app sends a sync exchange with "Starkeep-Sync-Version: <sent>"
   Then the app receives HTTP 426 with the message "This device uses sync version <sent>, and the cloud uses 2. <update>"
