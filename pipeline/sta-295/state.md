@@ -7,11 +7,11 @@
 - Order: 3
 - Operator: amkoller
 - Step: 4 in progress (implementer for PR A, `impl-295a`)
-- Next: step 4 continues with plan section "Steps for PR A", step 2 onwards. Step 1 and the owner's answers of 2026-12-08 are recorded (requirements R24, R58, R59, R60; scenarios SYNC-083 to SYNC-085, MIGRATE-022, MIGRATE-027, CLOUD-SETUP-219, CLOUD-SETUP-228; MIGRATE-028 and CLOUD-SETUP-229 wait in scenarios-later.md for PR C).
+- Next: step 4 continues with plan section "Steps for PR A", step 11 (the cloud data server's health fields, maintenance 503 and 426 gate). Steps 1 to 10 are committed.
 - Blocked by: none for PR A. PR C waited for STA-309, which merged as core #273.
-- PR: —
+- PR: #282 (draft), https://github.com/starkeep-org/starkeep-core/pull/282
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59
-- Updated: 2026-12-09 22:20
+- Updated: 2026-12-10 00:20
 
 ## Request
 
@@ -45,3 +45,4 @@ Add /Users/amkoller/projects/starkeep/plan-common-data-rename-and-versioning-202
 - Rebased onto main 61e644c8 (core #254, STA-148's #271, STA-309's #273) on 2026-12-09. Conflicts only in `scenarios/README.md` and `scenarios/cloud-setup.md`, additions on both sides; both kept.
 - The owner's answers of 2026-12-08 recorded in `requirements.md` and `plan.md`: F45's note and follow-up (R24, R58), F49's question (R59), F50's amendment (R60). F44 to F51 are all answered.
 - Plan section "Collisions with open work", D11 and D12 rewritten against the merged code. Decisions: 5 entries added in step 4.
+- Deviations from the plan, each with a decision entry: adopt creates missing baseline tables (D4); one `migrate` option object; the crash test uses a failing step; the cloud baseline keeps its guards; the cloud shape check covers the records table; batched cloud steps name their key; the early cloud migration runs before the sign-in clients; refusals use `REFUSED` and `INSTALL_FAILED`; the ledger statements are plain parameterised SQL.

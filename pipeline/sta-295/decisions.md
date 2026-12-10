@@ -207,3 +207,75 @@
 - Choice: Refuse, because a domain or cost-report change should never start a maintenance window as a side effect, and `starkeep update --platform` stays the one command that asks first.
 - Cost to reverse: low, the commands pass `allowBreaking` after their own question.
 - Tags: cloud, cli
+
+### STA-295 · step 4 · 2026-12-09 23:40 — adopting a store creates baseline tables it lacks
+
+- Question: When a store from before the ledger lacks a baseline table, does adopt refuse the store or create the table (plan D4)?
+- Alternatives: create the missing tables with the baseline's `IF NOT EXISTS` statements, and refuse only a store without the records table or its key columns; refuse any store that lacks a baseline table.
+- Choice: Create them, because earlier builds added tables over time, and an older store that lacks a later table is a real Starkeep store, not an unknown layout. The records table and its key columns still decide whether a store is Starkeep's (MIGRATE-005, MIGRATE-006).
+- Cost to reverse: low, one check in each runner.
+- Tags: local, cloud
+
+### STA-295 · step 4 · 2026-12-09 23:40 — the runners' options and the crash test
+
+- Question: How do callers pass the runner's options, and how does the test of a run that stopped stop the run (plan D4, further test F1)?
+- Alternatives: one `migrate` option object on the SQLite adapter and on the schema initializer; separate options for the build, the migrations and the backup path. A failing step to stop the run; crash hooks in the runner.
+- Choice: One option object and a failing step, because both keep test-only hooks out of the runner, and a failing step leaves the same unfinished ledger row that a crash leaves.
+- Cost to reverse: low.
+- Tags: tests
+
+### STA-295 · step 4 · 2026-12-09 23:40 — the cloud baseline keeps its guards in place
+
+- Question: Does the cloud's `0001_baseline` fold the `ADD COLUMN IF NOT EXISTS` guards into a separate adopt routine, as the SQLite runner does, or keep them inside the baseline's DDL?
+- Alternatives: keep the guards in `applyBaselineDdl`, where the baseline runs them on adopt and they do nothing on a new cluster; move them to an adopt-only routine.
+- Choice: Keep them in place, because the DSQL DDL interleaves the guards with backfills and grants in an order the live clusters already ran, and moving them risks a reorder on a live store for no gain. The baseline is released, and later layout changes go into new migrations.
+- Cost to reverse: low, the guards move once a second runner needs them.
+- Tags: cloud
+
+### STA-295 · step 4 · 2026-12-09 23:40 — the cloud's shape check covers the records table only
+
+- Question: What does the cloud runner check before it stamps a cluster from before the ledger (plan D4)?
+- Alternatives: `shared.records` and its key columns; every baseline table and column, as the SQLite runner checks.
+- Choice: The records table and its key columns, because the baseline's guards add every later column on adopt, and the full DDL needs DSQL's IAM mappings, which PGlite cannot run, so a full list could not be tested beside the DDL. The integration test runs the check against the cloud's PGlite schema.
+- Cost to reverse: low, one list.
+- Tags: cloud, tests
+
+### STA-295 · step 4 · 2026-12-09 23:40 — batched cloud steps name their key
+
+- Question: How does a DSQL backfill or key rewrite stay under 3,000 rows per transaction?
+- Alternatives: each batched step names its key columns (`key` on `backfill`, already on `rewriteKeyPrefix`), and the runner updates 1,000 rows at a time by key; a cursor over `ctid`, which DSQL does not offer.
+- Choice: Name the key, because DSQL tables have primary keys and the statement stays plain SQL. A DSQL backfill without a key fails before any change.
+- Cost to reverse: low.
+- Tags: cloud
+
+### STA-295 · step 4 · 2026-12-09 23:40 — the early cloud migration runs before the sign-in clients
+
+- Question: Where in `installCloudDataServer` do migrations on an existing cluster run (plan D8, "before `pulumi up`")?
+- Alternatives: first, right after the manager role chain, before the sign-in clients and the app role's grants; just before `pulumi up`.
+- Choice: First, because a refusal or a failure then leaves every part of the deployment as it was, and the app role, which holds the cluster's admin connect, exists on every existing deployment. A recorded hostname that no longer resolves, left by an uninstall, counts as no cluster, and the migrations run after `pulumi up` on the new one.
+- Cost to reverse: low, one block moves.
+- Tags: cloud
+
+### STA-295 · step 4 · 2026-12-09 23:40 — migration refusals use the install's existing error codes
+
+- Question: Which operation error codes carry the runner's refusals and failures?
+- Alternatives: `REFUSED` for a refusal before any change and `INSTALL_FAILED` for a failed migration; a new code per migration error.
+- Choice: The existing codes, because each caller shows the message, and the message names the next step. `starkeep update --platform` reads the ledger itself before the install and never meets `NEEDS_CONFIRMATION`.
+- Cost to reverse: low.
+- Tags: cloud, cli
+
+### STA-295 · step 4 · 2026-12-09 23:50 — the cloud ledger's statements are plain parameterised SQL
+
+- Question: Do the cloud runner and the ledger and flag reads use Kysely's builder, as the project's rule for new SQL asks, or plain parameterised SQL?
+- Alternatives: plain parameterised SQL behind a one-function runner type, which `pg.Pool.query`, a Kysely connection and PGlite all fit; Kysely's builder with a typed database interface for the `platform` tables.
+- Choice: Plain SQL, because the cloud data server's bundle, the operator's installer pool and the runner share the reads through `state.ts` without a Kysely instance, and the runner's DDL names tables and columns that come from each migration, which Kysely's builder does not type. Every value travels as a parameter, and every identifier passes a plain-identifier check.
+- Cost to reverse: medium, the reads move to Kysely in each caller.
+- Tags: cloud
+
+### STA-295 · step 4 · 2026-12-10 00:10 — devices at sync version 1 send no version header
+
+- Question: Do the sync transports send `Starkeep-Sync-Version: 1` on every request in release 1 (plan D13, further test F8)?
+- Alternatives: send the header only above version 1; send it always, and add it to the CORS headers both data servers allow.
+- Choice: Only above version 1, because a missing header counts as 1 (F44), so the header says nothing new at version 1, while a browser node on an own host that sends it to a cloud from before this release fails the CORS preflight, which breaks SYNC-084 for browsers. Both data servers now allow the header, so the first version above 1 can send it to any cloud updated since. The cloud's gate refuses a missing header exactly as it refuses version 1.
+- Cost to reverse: low, one function.
+- Tags: sync, device

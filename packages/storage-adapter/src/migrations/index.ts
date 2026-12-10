@@ -33,8 +33,12 @@ export type MigrationStep =
   | { kind: "createIndex"; name: string; table: string; columns: string[] }
   /** A nullable column. */
   | { kind: "addColumn"; table: string; column: string; type: string }
-  /** `UPDATE <table> SET <set> WHERE <where>`; `where` must exclude rows already done. */
-  | { kind: "backfill"; table: string; set: string; where: string }
+  /**
+   * `UPDATE <table> SET <set> WHERE <where>`; `where` must exclude rows
+   * already done. The cloud runs it in batches keyed by the primary-key
+   * column `key`, under DSQL's row limit per transaction, and needs `key`.
+   */
+  | { kind: "backfill"; table: string; set: string; where: string; key?: string }
   /** A grant statement; the cloud only. */
   | { kind: "grant"; sql: string }
   /** Rename a table in place, or move it into `toSchema` (the cloud only). */
@@ -245,12 +249,24 @@ export function currentLine(store: StoreLabel, newest: string): string {
   return `${store.prefix}: current, ${newest}.`;
 }
 
+/**
+ * A pending breaking migration that the caller may not run, such as
+ * admin-web's redeploy: only `starkeep update --platform` asks first and
+ * holds the cloud upgrading (CLOUD-SETUP-218).
+ */
+export const NEEDS_UPDATE_COMMAND_MESSAGE =
+  "This update changes stored data. Run `starkeep update --platform`.";
+
 /** A migration that failed (MIGRATE-014). */
 export function failedMessage(upgrade: string, reason: string): string {
   return `Upgrade ${upgrade} failed: ${reason.replace(/\.$/, "")}.`;
 }
 
-export type MigrationErrorCode = "UNKNOWN_LAYOUT" | "AHEAD_BREAKING" | "FAILED";
+export type MigrationErrorCode =
+  | "UNKNOWN_LAYOUT"
+  | "AHEAD_BREAKING"
+  | "NEEDS_CONFIRMATION"
+  | "FAILED";
 
 /** A refusal or failure of a runner, with the message a person reads. */
 export class MigrationError extends Error {

@@ -1,0 +1,21 @@
+/**
+ * The cloud database's migrations as IDs and kinds, with no dependencies, so
+ * the cloud data server's bundle and admin-web can judge the ledger without
+ * loading the runner (STA-295, plan D1, D10). A test holds this list to
+ * `CLOUD_MIGRATIONS`, and the `--to` guard reads the IDs at another commit
+ * from the file names in this folder.
+ */
+export interface CloudCatalogEntry {
+  id: string;
+  kind: "additive" | "breaking";
+}
+
+export const CLOUD_MIGRATION_CATALOG: readonly CloudCatalogEntry[] = [
+  { id: "0001_baseline", kind: "additive" },
+];
+
+/** The ledger table of the cloud database. */
+export const CLOUD_LEDGER_TABLE = "platform.schema_migrations";
+
+/** The one-row maintenance flag of the cloud database (F51). */
+export const CLOUD_MAINTENANCE_TABLE = "platform.maintenance";

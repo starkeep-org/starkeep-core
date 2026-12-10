@@ -38,6 +38,8 @@ import {
 } from "./iam";
 import { pulumiUpInline, pulumiDestroyInline, type StateResource } from "./compute-stack";
 import { initializeSharedSchema } from "./dsql-schema-init";
+import type { CloudMigrateOptions } from "./dsql-migrations";
+import { MigrationError } from "@starkeep/storage-adapter";
 import { buildCloudDataServerProgram } from "./builtin-programs/cloud-data-server-program";
 import {
   deleteSigningParameters,
@@ -107,6 +109,15 @@ function loadCloudDataServerManifest(): CloudDataServerManifest {
 }
 
 export interface CloudDataServerInstallConfig {
+  /**
+   * The cluster an earlier install created, from `config.json`'s
+   * `auroraEndpoint`. When set, the cloud database's migrations run before
+   * any change to the cloud data server, so a refusal changes nothing and
+   * the new code meets the new layout (STA-295, plan D8).
+   */
+  existingAuroraHostname?: string;
+  /** How this install runs the cloud database's migrations. */
+  migrate?: CloudMigrateOptions;
   stackPrefix: string;
   region: string;
   accountId: string;
@@ -212,6 +223,16 @@ export const EPHEMERAL_FLAG = "--ephemeral";
  */
 export function isEphemeralInstall(flags: readonly string[]): boolean {
   return flags.includes(EPHEMERAL_FLAG);
+}
+
+/** Whether a connection error says the cluster's hostname no longer resolves. */
+function isClusterGone(err: unknown): boolean {
+  // A migration that started found the cluster.
+  if (err instanceof MigrationError) return false;
+  const e = err as { code?: string; errors?: unknown[]; cause?: unknown };
+  if (e?.code === "ENOTFOUND") return true;
+  if (Array.isArray(e?.errors)) return e.errors.some(isClusterGone);
+  return e?.cause !== undefined && e.cause !== err && isClusterGone(e.cause);
 }
 
 export interface CloudDataServerInstallOutputs {
@@ -448,6 +469,40 @@ export async function installCloudDataServer(
   assertCustomDomainPolicyFits(config, customDomains);
 
   const managerCreds = await roleChain([config.managerRoleArn]);
+
+  // The cloud database's migrations, on a cluster an earlier install
+  // created: before the sign-in clients, the role and `pulumi up`, so a
+  // refused or failed migration leaves the cloud data server as it was, and
+  // the code `pulumi up` deploys finds the layout it reads. A new cluster
+  // runs them after `pulumi up`, in step 5.
+  let migratedEarly = false;
+  if (config.existingAuroraHostname) {
+    console.log("Upgrading the cloud database before the deploy…");
+    const earlyCreds = await roleChain([config.managerRoleArn, appRoleArn]);
+    try {
+      await initializeSharedSchema({
+        hostname: config.existingAuroraHostname,
+        region: config.region,
+        stackPrefix: config.stackPrefix,
+        accountId: config.accountId,
+        credentials: {
+          accessKeyId: earlyCreds.accessKeyId,
+          secretAccessKey: earlyCreds.secretAccessKey,
+          sessionToken: earlyCreds.sessionToken,
+        },
+        ...(config.migrate ? { migrate: config.migrate } : {}),
+      });
+      migratedEarly = true;
+    } catch (err) {
+      // An uninstall deletes the cluster but leaves its hostname in
+      // `config.json`. A name that no longer resolves means no cluster, and
+      // the migrations run against the new one after `pulumi up`.
+      if (!isClusterGone(err)) throw err;
+      console.log(
+        `The cloud database at ${config.existingAuroraHostname} no longer exists; the deploy creates one.`,
+      );
+    }
+  }
 
   // Step 0: Find or create the sign-in clients, as admin-app. The broker's
   // environment and the gateway's authorizers name them, so their ids must
@@ -773,10 +828,14 @@ export async function installCloudDataServer(
       }
     }
 
-    // Step 5: Initialize the shared schema against the now-existing DSQL
-    // cluster. Fully idempotent — see dsql-schema-init.ts.
+    // Step 5: Run the cloud database's migrations against the now-existing
+    // DSQL cluster, and rebind the installer's mapping. After step 0's early
+    // run this finds the database current and says nothing.
     console.log("Initializing shared schema…");
     await initializeSharedSchema({
+      ...(config.migrate
+        ? { migrate: migratedEarly ? { ...config.migrate, onEvent: undefined } : config.migrate }
+        : {}),
       hostname: auroraHostname,
       region: config.region,
       stackPrefix: config.stackPrefix,

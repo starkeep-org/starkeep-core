@@ -3,6 +3,8 @@
  * and the outputs it writes back to `config.json`.
  */
 import { describe, expect, it } from "vitest";
+import { MigrationError, NEEDS_UPDATE_COMMAND_MESSAGE } from "@starkeep/storage-adapter";
+import type { CloudDataServerInstallConfig } from "../../src/builtin-installs.js";
 import { installCloudDataServerOp } from "../../src/operations/install-cloud-data-server.js";
 import type { CloudDataServerInstallOutputs } from "../../src/builtin-installs.js";
 import { platformFingerprint, type PlatformDeployRecord } from "../../src/deployed-source.js";
@@ -674,5 +676,82 @@ describe("installCloudDataServerOp: backups (STA-309)", () => {
       }),
     );
     expect(readConfigIn(dir)).toMatchObject({ auroraEndpoint: "new.dsql.us-east-1.on.aws" });
+  });
+
+  describe("the cloud database's migrations (STA-295)", () => {
+    function migrating(
+      seen: CloudDataServerInstallConfig[],
+      behave: (config: CloudDataServerInstallConfig) => void = () => {},
+    ) {
+      return {
+        ...stubs([]),
+        installCloudDataServer: async (config: CloudDataServerInstallConfig) => {
+          seen.push(config);
+          behave(config);
+          return OUTPUTS;
+        },
+      };
+    }
+
+    it("aims the migrations at the recorded cluster, and never allows a breaking one unless asked", async () => {
+      const seen: CloudDataServerInstallConfig[] = [];
+      const t = testContext(
+        starkeepDirWith({ ...INSTALLED_CONFIG, auroraEndpoint: "old.dsql.us-east-1.on.aws" }),
+        migrating(seen) as never,
+      );
+      await installCloudDataServerOp(t.ctx, {}, t.emit);
+      expect(seen[0]?.existingAuroraHostname).toBe("old.dsql.us-east-1.on.aws");
+      expect(seen[0]?.migrate?.allowBreaking).toBe(false);
+
+      const first: CloudDataServerInstallConfig[] = [];
+      const fresh = testContext(starkeepDirWith(BOOTSTRAPPED), migrating(first) as never);
+      await installCloudDataServerOp(fresh.ctx, { allowBreaking: true }, fresh.emit);
+      expect(first[0]?.existingAuroraHostname).toBeUndefined();
+      expect(first[0]?.migrate?.allowBreaking).toBe(true);
+    });
+
+    it("shows the migrations' lines as progress (CLOUD-SETUP-211)", async () => {
+      const t = testContext(
+        starkeepDirWith(INSTALLED_CONFIG),
+        migrating([], (config) =>
+          config.migrate?.onEvent?.({
+            type: "line",
+            message: "Cloud database: upgraded 0001_baseline → 0002_keys.",
+          }),
+        ) as never,
+      );
+      await installCloudDataServerOp(t.ctx, {}, t.emit);
+      expect(t.progress()).toContain("Cloud database: upgraded 0001_baseline → 0002_keys.");
+    });
+
+    it("refuses a pending breaking migration with the update command, and records no outputs (CLOUD-SETUP-218)", async () => {
+      const t = testContext(
+        starkeepDirWith({ ...INSTALLED_CONFIG, auroraEndpoint: "old.dsql.us-east-1.on.aws" }),
+        migrating([], () => {
+          throw new MigrationError("NEEDS_CONFIRMATION", NEEDS_UPDATE_COMMAND_MESSAGE);
+        }) as never,
+      );
+      await expect(installCloudDataServerOp(t.ctx, {}, t.emit)).rejects.toMatchObject({
+        code: "REFUSED",
+        message: "This update changes stored data. Run `starkeep update --platform`.",
+      });
+      expect(readConfigIn(t.ctx.starkeepDir)).toMatchObject({
+        auroraEndpoint: "old.dsql.us-east-1.on.aws",
+        apiGatewayUrl: INSTALLED_CONFIG.apiGatewayUrl,
+      });
+    });
+
+    it("reports a failed migration as a failed install (CLOUD-SETUP-216)", async () => {
+      const t = testContext(
+        starkeepDirWith(INSTALLED_CONFIG),
+        migrating([], () => {
+          throw new MigrationError("FAILED", "Upgrade 0002_keys failed: boom.", "0002_keys");
+        }) as never,
+      );
+      await expect(installCloudDataServerOp(t.ctx, {}, t.emit)).rejects.toMatchObject({
+        code: "INSTALL_FAILED",
+        message: "Upgrade 0002_keys failed: boom.",
+      });
+    });
   });
 });
