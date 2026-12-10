@@ -3587,6 +3587,24 @@
     "commit": "ee063cf8",
     "date": "2026-12-09"
   },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp: the cloud database's migrations (STA-295) > announces the redeploy after the cloud database's line (CLOUD-SETUP-211)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "13fb75f8",
+    "date": "2026-12-10"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp: the cloud database's migrations (STA-295) > refuses a pending breaking migration with the update command, and records no outputs (CLOUD-SETUP-218)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "13fb75f8",
+    "date": "2026-12-10"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp: the cloud database's migrations (STA-295) > shows the migrations' lines as progress (CLOUD-SETUP-211)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "13fb75f8",
+    "date": "2026-12-10"
+  },
   "packages/admin-installer/__tests__/operations/install-local-app.test.ts › installLocalAppOp > reports MANIFEST_INVALID naming the id for an id that cannot be an address": {
     "status": "passing",
     "tier": "unit",

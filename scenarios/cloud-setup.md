@@ -1589,7 +1589,7 @@ Scenario: [CLOUD-SETUP-211] A cloud operator whose update brings a database upgr
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > runs an additive upgrade without a question and without holding the cloud (CLOUD-SETUP-211)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp: the cloud database's migrations (STA-295) > shows the migrations' lines as progress (CLOUD-SETUP-211)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp: the cloud database's migrations (STA-295) > announces the redeploy after the cloud database's line (CLOUD-SETUP-211)"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (unit, 13fb75f8)
   # Coverage: partial. The tests cover the command's flow and the install's line order with stand-ins for the cloud; members' apps answering during the upgrade wait for tier 3.
   Given the checkout holds an upgrade that adds a table, and the cloud's database lacks it
   When the cloud operator runs "starkeep update --platform"
