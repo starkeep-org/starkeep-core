@@ -117,9 +117,19 @@ describe("a store that stopped during an upgrade", () => {
 
   it("reports a failed upgrade by its ID and reason, and retries it at the next open (MIGRATE-014)", () => {
     const db = preLedgerStore();
+    // The upgrade reads a table that is missing until the cause is fixed, as a
+    // full disk is until the operator frees space.
     const failing = defineMigration({
       id: "0002_fails",
-      steps: [{ kind: "createTable", table: "x", sql: "CREATE TABLE ((" }],
+      steps: [
+        { kind: "addColumn", table: "shared_records", column: "note", type: "TEXT" },
+        {
+          kind: "backfill",
+          table: "shared_records",
+          set: "note = (SELECT value FROM cause_fixed)",
+          where: "note IS NULL",
+        },
+      ],
     });
     let thrown: unknown;
     try {
@@ -129,11 +139,18 @@ describe("a store that stopped during an upgrade", () => {
     }
     expect(thrown).toBeInstanceOf(MigrationError);
     expect((thrown as MigrationError).code).toBe("FAILED");
+    // The reason is the driver's own text, which the browser's driver prefixes with its code.
     expect((thrown as MigrationError).message).toMatch(
-      /^Upgrade 0002_fails failed: .*syntax error.*\.$/,
+      /^Upgrade 0002_fails failed: (SQLITE_ERROR: sqlite3 result code 1: )?no such table: cause_fixed\.$/,
     );
-    expect(said(db, [...LOCAL_MIGRATIONS, ADDITIVE])).toEqual([
-      "data.db: upgraded 0001_baseline → 0002_record_note.",
+    expect(readLocalLedger(db as never)?.map((r) => r.id)).toEqual(["0001_baseline"]);
+
+    db.exec("CREATE TABLE cause_fixed (value TEXT); INSERT INTO cause_fixed VALUES ('kept')");
+    expect(said(db, [...LOCAL_MIGRATIONS, failing])).toEqual([
+      "data.db: upgraded 0001_baseline → 0002_fails.",
+    ]);
+    expect(db.prepare("SELECT id, note FROM shared_records").all()).toEqual([
+      { id: "r1", note: "kept" },
     ]);
   });
 });
