@@ -24,7 +24,7 @@ offers an app:
   `@starkeep/app-client` rather than reimplemented;
 - an `/api/local-data/*` signing proxy, the browser's only route to the data
   plane;
-- a browser upload that presigns, PUTs to S3 and registers a shared record;
+- a browser upload that presigns, PUTs to S3 and registers a common record;
 - a declared label vocabulary (`variant` as a size class, `flag` valueless,
   `tag` valued) and an app-private `probe_notes` table;
 - `GET /api/notes-summary`, an analysis read in SQL over a cached snapshot of

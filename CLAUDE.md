@@ -10,7 +10,7 @@ Released schemas change only through ledger migrations, because deployments hold
 
 Conversely, anything that does get implemented must be fully hooked up to the relevant system so we can actually test how it works. Implementing disconnected modules create an impression that more has been done than we thought and causes gotchas later.
 
-When working with shared or app specific data, refer to the "How data is classified" section of docs/system-design.md.
+When working with common or app-specific data, refer to the "How data is classified" section of docs/system-design.md.
 
 Always write plans, designs, and other long-form output to a file. Never leave substantial detail only in chat — summarize in chat and link the file.
 

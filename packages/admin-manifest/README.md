@@ -48,7 +48,7 @@ In addition to schema parsing, the validator enforces:
 
 - `id`, `name`, `version`, `tier` (`official` | `verified` | `community`)
 - `targets`: where the app can be installed — `local`, `cloud`, or both. Drives the Dashboard's Local / Cloud split.
-- `requiredPermissions`, `optionalPermissions`: IAM-shaped entries against shared-data resources (`type` / `collection` / `wildcard`) with `read` / `write` / `delete` / `admin`.
+- `requiredPermissions`, `optionalPermissions`: IAM-shaped entries against common-data resources (`type` / `collection` / `wildcard`) with `read` / `write` / `delete` / `admin`.
 - `infraRequirements`:
   - `fileAccess[]`: enumerated extension grants with rationale and optional `metadataWrite`.
   - `fileAccessAll`: Drive-only all-access.
