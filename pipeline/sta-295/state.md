@@ -6,12 +6,12 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: 7 run 1 done: tier 3 red on both prefixes, on one STA-295 defect (step 7 notes)
-- Next: step 4 rework (the early cloud migration's admin connect), then step 7 again on both prefixes.
+- Step: 4 rework 4 done (the early cloud migration connects as admin through install-ddl under `temp-install-ddl-cloud-data-server`)
+- Next: step 7 (shipper: rerun tiers) on both prefixes.
 - Blocked by: none for PR A. PR C waited for STA-309, which merged as core #273.
 - PR: #282 (draft), https://github.com/starkeep-org/starkeep-core/pull/282
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59
-- Updated: 2026-12-10 02:12
+- Updated: 2026-12-10 02:27
 
 ## Request
 
@@ -71,4 +71,3 @@ AWS rejected the admin's sign-in as expired or invalid. Run `starkeep login --ad
 - Tier 3 standard, `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_TEARDOWN=none STARKEEP_AWS_STACK_PREFIX=sktest95 pnpm scenario-marks aws` on 4c495ce9: 45/1/85. "installs cloud-data-server via the real CLI" fails on the same refusal. sktest95 stays as it was, on 778d787b, with no temporary policy attached.
 - Tier 3 extended, `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest pnpm scenario-marks aws` on 4c495ce9 from a torn-down stack: 47/1/83. The cold install passed and created the cloud database at `0001_baseline` (review 2's single grant holds). The cost-report step's second install fails on the same refusal. The red run left sktest up: bootstrap and the cloud data server on 4c495ce9.
 - Not reached: CLOUD-SETUP-211, CLOUD-SETUP-212, CLOUD-SETUP-228, CLOUD-SETUP-230, MIGRATE-004, MIGRATE-021, SYNC-081 and the rest of both journeys, the extended teardown included.
-
