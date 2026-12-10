@@ -38,9 +38,8 @@ import {
 } from "./iam";
 import { pulumiUpInline, pulumiDestroyInline, type StateResource } from "./compute-stack";
 import { initializeSharedSchema } from "./dsql-schema-init";
-import { migrateExistingCloudDatabase } from "./early-cloud-migration";
+import { isClusterGone, migrateExistingCloudDatabase } from "./early-cloud-migration";
 import type { CloudMigrateOptions } from "./dsql-migrations";
-import { MigrationError } from "@starkeep/storage-adapter";
 import { buildCloudDataServerProgram } from "./builtin-programs/cloud-data-server-program";
 import {
   deleteSigningParameters,
@@ -230,16 +229,6 @@ export const EPHEMERAL_FLAG = "--ephemeral";
  */
 export function isEphemeralInstall(flags: readonly string[]): boolean {
   return flags.includes(EPHEMERAL_FLAG);
-}
-
-/** Whether a connection error says the cluster's hostname no longer resolves. */
-function isClusterGone(err: unknown): boolean {
-  // A migration that started found the cluster.
-  if (err instanceof MigrationError) return false;
-  const e = err as { code?: string; errors?: unknown[]; cause?: unknown };
-  if (e?.code === "ENOTFOUND") return true;
-  if (Array.isArray(e?.errors)) return e.errors.some(isClusterGone);
-  return e?.cause !== undefined && e.cause !== err && isClusterGone(e.cause);
 }
 
 export interface CloudDataServerInstallOutputs {
@@ -503,7 +492,7 @@ export async function installCloudDataServer(
       // An uninstall deletes the cluster but leaves its hostname in
       // `config.json`. A name that no longer resolves means no cluster, and
       // the migrations run against the new one after `pulumi up`.
-      if (!isClusterGone(err)) throw err;
+      if (!isClusterGone(err, config.existingAuroraHostname)) throw err;
       console.log(
         `The cloud database at ${config.existingAuroraHostname} no longer exists; the deploy creates one.`,
       );

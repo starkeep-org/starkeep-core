@@ -4,7 +4,7 @@
  *
  * IAM and DSQL are stood in for by one small model: a role's inline policies,
  * and a connect as `admin` that DSQL refuses unless the session's role holds
- * `dsql:DbConnectAdmin` in a policy attached before the session. The policy
+ * `dsql:DbConnectAdmin` in an attached policy when the connect runs. The policy
  * documents are the real ones, so the check follows the action IAM requires.
  * Tier 3 found that the first version connected through the cloud data
  * server's role, which holds only `dsql:DbConnect` between installs.
@@ -23,7 +23,15 @@ const iam = vi.hoisted(() => ({
   /** DSQL refuses this many connects after an attach, as IAM propagates. */
   staleDenials: 0,
   migrationError: null as Error | null,
+  attachError: null as Error | null,
+  detachError: null as Error | null,
 }));
+
+function noSuchEntity(policy: string): Error {
+  return Object.assign(new Error(`The role policy with name ${policy} cannot be found.`), {
+    name: "NoSuchEntityException",
+  });
+}
 
 function holdsAdminConnect(role: string): boolean {
   for (const doc of iam.policies.get(role)?.values() ?? []) {
@@ -52,14 +60,17 @@ vi.mock("../src/iam", async (importOriginal) => {
   return {
     ...real,
     attachTempInstallDdlPolicy: vi.fn(async (prefix: string, appId: string) => {
+      if (iam.attachError) throw iam.attachError;
       const role = `${prefix}-install-ddl-role`;
       if (!iam.policies.has(role)) iam.policies.set(role, new Map());
       iam.policies.get(role)!.set(`temp-install-ddl-${appId}`, buildTempInstallDdlPolicy(prefix));
       iam.calls.push(`attach temp-install-ddl-${appId}`);
     }),
     detachTempInstallDdlPolicy: vi.fn(async (prefix: string, appId: string) => {
-      iam.policies.get(`${prefix}-install-ddl-role`)?.delete(`temp-install-ddl-${appId}`);
       iam.calls.push(`detach temp-install-ddl-${appId}`);
+      if (iam.detachError) throw iam.detachError;
+      const name = `temp-install-ddl-${appId}`;
+      if (!iam.policies.get(`${prefix}-install-ddl-role`)?.delete(name)) throw noSuchEntity(name);
     }),
   };
 });
@@ -78,7 +89,8 @@ vi.mock("../src/dsql-schema-init", () => ({
   }),
 }));
 
-const { migrateExistingCloudDatabase } = await import("../src/early-cloud-migration");
+const { migrateExistingCloudDatabase, isClusterGone } =
+  await import("../src/early-cloud-migration");
 
 const input = {
   hostname: "abc.dsql.us-east-2.on.aws",
@@ -112,6 +124,9 @@ beforeEach(() => {
   iam.calls = [];
   iam.staleDenials = 0;
   iam.migrationError = null;
+  iam.attachError = null;
+  iam.detachError = null;
+  vi.useRealTimers();
 });
 
 describe("the cloud database's migrations before the deploy", () => {
@@ -144,5 +159,36 @@ describe("the cloud database's migrations before the deploy", () => {
     await expect(migrateExistingCloudDatabase(input)).rejects.toBe(iam.migrationError);
     expect(iam.calls.at(-1)).toBe("detach temp-install-ddl-cloud-data-server");
     expect(holdsAdminConnect(INSTALL_DDL_ROLE)).toBe(false);
+  });
+});
+
+describe("a cluster that no longer exists", () => {
+  const host = input.hostname;
+  const dnsError = (hostname: string) =>
+    Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), {
+      code: "ENOTFOUND",
+      syscall: "getaddrinfo",
+      hostname,
+    });
+
+  it("is a name lookup of the cluster's own hostname that finds nothing", () => {
+    expect(isClusterGone(dnsError(host), host)).toBe(true);
+    expect(isClusterGone(new Error("wrapped", { cause: dnsError(host) }), host)).toBe(true);
+  });
+
+  it("is not a lookup of another AWS endpoint that finds nothing", () => {
+    expect(isClusterGone(dnsError("iam.amazonaws.com"), host)).toBe(false);
+    expect(isClusterGone(dnsError("sts.us-east-2.amazonaws.com"), host)).toBe(false);
+  });
+
+  it("is not a migration that started", () => {
+    const err = new MigrationError("FAILED", "Upgrade 0002_keys failed.");
+    expect(isClusterGone(err, host)).toBe(false);
+  });
+
+  it("is not an attach that IAM's endpoint could not be found for", async () => {
+    iam.attachError = dnsError("iam.amazonaws.com");
+    const err = await migrateExistingCloudDatabase(input).catch((e: unknown) => e);
+    expect(isClusterGone(err, host)).toBe(false);
   });
 });
