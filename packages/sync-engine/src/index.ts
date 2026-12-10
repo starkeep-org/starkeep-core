@@ -122,7 +122,18 @@ export {
 } from "./transports/http-object-storage.js";
 export { localPartDigestsFor, type LocalPartDigests } from "./local-part-digests.js";
 export { createHttpSyncHandler, type HttpSyncServerOptions } from "./transports/http-server.js";
-export { SyncError } from "./errors.js";
+export {
+  SyncError,
+  SyncVersionMismatchError,
+  syncVersionHeader,
+  type SyncVersionUpdate,
+} from "./errors.js";
+export {
+  createSyncVersionGate,
+  type SyncVersionGate,
+  type SyncVersionGateOptions,
+  type SyncVersionGateState,
+} from "./sync-version-gate.js";
 export {
   sanitizeExchangeRequest,
   sanitizeWatermarkMap,

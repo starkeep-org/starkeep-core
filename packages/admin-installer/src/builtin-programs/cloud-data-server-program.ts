@@ -845,6 +845,8 @@ export function buildCloudDataServerProgram(
           "X-Starkeep-App-Id",
           "X-Starkeep-App-Sig",
           "X-Starkeep-App-Ts",
+          // A device above sync version 1 names its version (STA-295).
+          "Starkeep-Sync-Version",
         ],
       },
       tags: {

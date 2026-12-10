@@ -1317,7 +1317,7 @@ async function main() {
     res.setHeader(
       "Access-Control-Allow-Headers",
       "Content-Type, X-Starkeep-App-Id, X-Starkeep-App-Sig, X-Starkeep-App-Ts, " +
-        "x-amz-checksum-sha256, x-amz-storage-class, x-amz-tagging",
+        "Starkeep-Sync-Version, x-amz-checksum-sha256, x-amz-storage-class, x-amz-tagging",
     );
 
     if (req.method === "OPTIONS") {

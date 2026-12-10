@@ -27,6 +27,8 @@ import type {
   PresignedPut,
   UploadBatchReport,
 } from "../uploader.js";
+import { SYNC_PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
+import { syncVersionErrorFrom, syncVersionHeader } from "../errors.js";
 
 /** Lowercase-hex SHA-256 of bytes in hand, with the platform's portable hasher. */
 function hashHex(data: Uint8Array): string {
@@ -111,6 +113,8 @@ function presignHeaders(response: {
 export interface HttpObjectStorageAdapterOptions {
   readonly baseUrl: string;
   readonly fetch?: typeof globalThis.fetch;
+  /** The sync version this device sends. Defaults to `SYNC_PROTOCOL_VERSION`; tests set others. */
+  readonly syncVersion?: number;
   /**
    * Produce per-request auth headers from the HTTP method, the request path
    * (relative to the per-app mount, i.e. starting at `/files...` or `/health`),
@@ -253,6 +257,7 @@ export type UploadFile = (
 export class HttpObjectStorageAdapter implements ObjectStorageAdapter {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof globalThis.fetch;
+  private readonly syncVersion: number;
   private readonly signRequest?: (
     method: string,
     path: string,
@@ -283,7 +288,16 @@ export class HttpObjectStorageAdapter implements ObjectStorageAdapter {
 
   constructor(options: HttpObjectStorageAdapterOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, "");
-    this.fetchImpl = options.fetch ?? globalThis.fetch;
+    // Every answer passes the sync version check: only the cloud answers
+    // 426, for a request whose sync version differs from its own (SYNC-082).
+    const fetchImpl = options.fetch ?? globalThis.fetch;
+    const syncVersion = options.syncVersion ?? SYNC_PROTOCOL_VERSION;
+    this.syncVersion = syncVersion;
+    this.fetchImpl = async (input, init) => {
+      const response = await fetchImpl(input, init);
+      if (response.status === 426) throw await syncVersionErrorFrom(response, syncVersion);
+      return response;
+    };
     this.signRequest = options.signRequest;
     this.uploadFile = options.uploadFile ?? null;
     this.multipart =
@@ -325,6 +339,7 @@ export class HttpObjectStorageAdapter implements ObjectStorageAdapter {
   ): Record<string, string> {
     return {
       ...(extra ?? {}),
+      ...syncVersionHeader(this.syncVersion),
       ...(this.signRequest?.(method, path, body) ?? {}),
     };
   }
