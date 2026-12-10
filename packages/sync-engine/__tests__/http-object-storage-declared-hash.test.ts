@@ -2,7 +2,7 @@
  * Every presign the device uploader asks for carries the upload's SHA-256.
  *
  * The cloud pins that hash into the signed URL, so S3 checks the whole file
- * against it and keeps a whole-file checksum. A shared key names its own hash;
+ * against it and keeps a whole-file checksum. A common-data key names its own hash;
  * an app-syncable key does not, and without the declared hash the cloud now
  * refuses to sign it.
  */

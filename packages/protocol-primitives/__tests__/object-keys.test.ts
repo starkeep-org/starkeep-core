@@ -3,12 +3,12 @@ import {
   dataRecordObjectKey,
   appSyncableObjectKey,
   appSyncableObjectPrefix,
-  categoryFromSharedObjectKey,
+  categoryFromCommonDataObjectKey,
   contentHashFromDataRecordObjectKey,
   LOCAL_USER_SEGMENT,
   rebindObjectKey,
   shardlessUrlPathFromDataRecordObjectKey,
-  sharedObjectPrefix,
+  commonDataObjectPrefix,
   userIdFromObjectKey,
 } from "../src/storage/object-keys.js";
 import { CATEGORY_IDS } from "../src/types/core-types.js";
@@ -29,7 +29,7 @@ describe("contentHashFromDataRecordObjectKey", () => {
   // content-addressed blob dictate that pin.
   it.each([
     ["a shard that disagrees with the hash", `shared/${USER}/image/zz/${hash}`],
-    ["a non-shared namespace", `apps/photos/${USER}/syncable/${hash}`],
+    ["a namespace outside common data", `apps/photos/${USER}/syncable/${hash}`],
     ["a hash that isn't 64 hex chars", `shared/${USER}/image/ab/not-a-hash`],
     ["uppercase hex", `shared/${USER}/image/AB/${hash.toUpperCase()}`],
     ["the old layout with no user segment", `shared/image/ab/${hash}`],
@@ -133,17 +133,21 @@ describe("the user segment", () => {
     expect(userIdFromObjectKey(`shared/`)).toBeNull();
   });
 
-  it("names the category of a shared key", () => {
-    expect(categoryFromSharedObjectKey(dataRecordObjectKey(USER, "video/mp4", hash))).toBe("video");
-    expect(categoryFromSharedObjectKey(appSyncableObjectKey("memo", USER, "a"))).toBeNull();
+  it("names the category of a common-data key", () => {
+    expect(categoryFromCommonDataObjectKey(dataRecordObjectKey(USER, "video/mp4", hash))).toBe(
+      "video",
+    );
+    expect(categoryFromCommonDataObjectKey(appSyncableObjectKey("memo", USER, "a"))).toBeNull();
   });
 
   it("is renamed by binding, in both namespaces, and nothing else changes", () => {
-    const shared = dataRecordObjectKey(LOCAL_USER_SEGMENT, "image/jpeg", hash);
-    expect(rebindObjectKey(shared, USER)).toBe(dataRecordObjectKey(USER, "image/jpeg", hash));
+    const commonDataKey = dataRecordObjectKey(LOCAL_USER_SEGMENT, "image/jpeg", hash);
+    expect(rebindObjectKey(commonDataKey, USER)).toBe(
+      dataRecordObjectKey(USER, "image/jpeg", hash),
+    );
     const app = appSyncableObjectKey("memo", LOCAL_USER_SEGMENT, "media/a.mp3");
     expect(rebindObjectKey(app, USER)).toBe(appSyncableObjectKey("memo", USER, "media/a.mp3"));
     expect(rebindObjectKey("apps/memo/.keep", USER)).toBe("apps/memo/.keep");
-    expect(sharedObjectPrefix(USER)).toBe(`shared/${USER}/`);
+    expect(commonDataObjectPrefix(USER)).toBe(`shared/${USER}/`);
   });
 });

@@ -39,13 +39,13 @@ import {
   buildAppRowQuery,
   collectAggregatePage,
   collectRowPage,
-  sharedQueryExcludesSoftDeleted,
-  sharedQuerySchema,
-  sharedQueryTableName,
+  commonDataQueryExcludesSoftDeleted,
+  commonDataQuerySchema,
+  commonDataQueryTableName,
   SQLITE_APP_QUERY_DIALECT,
   type ParsedQuery,
   type ParsedQueryResult,
-  type SharedQueryTarget,
+  type CommonDataQueryTarget,
   type WhereClause,
   type SoftDeletedScope,
   buildGetLabel,
@@ -428,22 +428,22 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
   }
 
   /**
-   * See `DatabaseAdapter.queryShared`. Compiled by the same builder the
+   * See `DatabaseAdapter.queryCommonData`. Compiled by the same builder the
    * app-syncable plane uses, against the table the target names on this engine.
    */
-  async queryShared(
-    target: SharedQueryTarget,
+  async queryCommonData(
+    target: CommonDataQueryTarget,
     query: ParsedQuery,
     options: {
       readonly serverWhere?: readonly WhereClause[];
       readonly softDeleted?: SoftDeletedScope;
     } = {},
   ): Promise<ParsedQueryResult> {
-    const schema = sharedQuerySchema(target);
-    const table = sharedQueryTableName(target, "sqlite");
+    const schema = commonDataQuerySchema(target);
+    const table = commonDataQueryTableName(target, "sqlite");
     const build = {
       serverWhere: options.serverWhere,
-      excludeSoftDeleted: sharedQueryExcludesSoftDeleted(target),
+      excludeSoftDeleted: commonDataQueryExcludesSoftDeleted(target),
       ...(options.softDeleted ? { softDeleted: options.softDeleted } : {}),
     };
     // Only the metadata tables declare one today (model3d's two flags), but
@@ -638,7 +638,7 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
   /**
    * The reverse label read, run through the query grammar — see
    * `label-find.ts`. The grant rides in as `serverWhere` rather than as one of
-   * the caller's own predicates, which is the separation every other shared
+   * the caller's own predicates, which is the separation every other common-data
    * query draws.
    */
   async findByLabel(query: FindByLabelQuery): Promise<FindByLabelResult> {
@@ -647,7 +647,7 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
     const plan = planFindByLabel(query);
     if (!plan) return emptyLabelPage();
     return labelPageFrom(
-      await this.queryShared(LABEL_QUERY_TARGET, plan.query, {
+      await this.queryCommonData(LABEL_QUERY_TARGET, plan.query, {
         serverWhere: plan.serverWhere,
       }),
     );

@@ -10,7 +10,7 @@
  * the order the hand-written path spelled.
  *
  * So the reverse query is built here as a {@link RowQuery} and run through
- * `DatabaseAdapter.queryShared`, which is the same compiler, the same keyset
+ * `DatabaseAdapter.queryCommonData`, which is the same compiler, the same keyset
  * predicate and the same page token the `/data/labels` route already uses.
  * One access path, one cursor convention, one conformance suite.
  *
@@ -30,22 +30,22 @@
 import { decodePageToken } from "./app-page-token.js";
 import type { OrderTerm, ParsedQueryResult, RowQuery, WhereClause } from "./app-query-types.js";
 import { rowToLabel, type LabelRow } from "./label-row.js";
-import { sharedQuerySchema, type SharedQueryTarget } from "./shared-query-schemas.js";
+import { commonDataQuerySchema, type CommonDataQueryTarget } from "./common-data-query-schemas.js";
 import type { FindByLabelQuery, FindByLabelResult } from "./types.js";
 
 /** The target every function here runs against. */
-export const LABEL_QUERY_TARGET: SharedQueryTarget = { kind: "labels" };
+export const LABEL_QUERY_TARGET: CommonDataQueryTarget = { kind: "labels" };
 
 export const DEFAULT_FIND_LIMIT = 50;
 
-const LABEL_SCHEMA = sharedQuerySchema(LABEL_QUERY_TARGET);
+const LABEL_SCHEMA = commonDataQuerySchema(LABEL_QUERY_TARGET);
 
 /**
  * The ordering, taken from the schema rather than restated.
  *
  * The parser completes a row query with the table's primary key when the caller
  * names no order, and the labels schema declares `(value, record_id)` as that
- * key for the reason `shared-query-schemas.ts` gives: `app_id` and `key` are
+ * key for the reason `common-data-query-schemas.ts` gives: `app_id` and `key` are
  * pinned on every label query, so the index's residual order *is* a total order
  * over the result. Deriving it here is what keeps a token cut by this path and
  * one cut by `/data/labels` interchangeable — they carry the same signature
@@ -64,7 +64,7 @@ export interface LabelFindPlan {
    * The caller's read grant, as a predicate on `record_type`.
    *
    * Separate from `query.where` because it is the server's and a caller cannot
-   * write it — the same separation `queryShared` draws everywhere else. Empty
+   * write it — the same separation `queryCommonData` draws everywhere else. Empty
    * means all-access, which is the User-Data-Owner and nobody else.
    */
   readonly serverWhere: readonly WhereClause[];
@@ -121,10 +121,10 @@ export function planFindByLabel(query: FindByLabelQuery): LabelFindPlan | null {
   };
 }
 
-/** The page `queryShared` returned, as {@link FindByLabelResult}. */
+/** The page `queryCommonData` returned, as {@link FindByLabelResult}. */
 export function labelPageFrom(result: ParsedQueryResult): FindByLabelResult {
   if (result.mode !== "rows") {
-    throw new Error("planFindByLabel builds a row query; queryShared answered an aggregate");
+    throw new Error("planFindByLabel builds a row query; queryCommonData answered an aggregate");
   }
   return {
     labels: result.rows.map((row) => rowToLabel(row as unknown as LabelRow)),

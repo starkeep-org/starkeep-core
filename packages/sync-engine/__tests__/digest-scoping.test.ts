@@ -65,11 +65,11 @@ function driveChannel(local: Side, cloud: Side, syncState: SyncStateStore) {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     }),
     clock: local.clock,
     syncState,
-    syncSharedRecords: true,
+    syncCommonRecords: true,
   });
 }
 
@@ -83,11 +83,11 @@ function appChannel(local: Side, cloud: Side, syncState: SyncStateStore) {
       clock: cloud.clock,
       objectStorage: cloud.storage,
       appSyncableSource: { namespaces: cloud.namespaces, applier: cloud.applier },
-      syncSharedRecords: false,
+      syncCommonRecords: false,
     }),
     clock: local.clock,
     syncState,
-    syncSharedRecords: false,
+    syncCommonRecords: false,
     appSyncableSource: { namespaces: local.namespaces, applier: local.applier },
   });
 }
@@ -269,7 +269,7 @@ describe("a compensating swap between a record and a label", () => {
 
   // The half that is not masked, so the limit is bounded rather than open: an
   // *uncompensated* record loss on the same channel is still caught. The digest
-  // is not blind to shared records — it is blind to one exact cancellation.
+  // is not blind to common records — it is blind to one exact cancellation.
   it("still catches the same loss when nothing compensates for it", async () => {
     const { local, cloud } = await twoSides();
     const engine = driveChannel(local, cloud, createMemorySyncStateStore());
@@ -307,7 +307,7 @@ describe("comparing against a peer whose digest carries no scopes", () => {
       clock: cloud.clock,
       objectStorage: cloud.storage,
       appSyncableSource: { namespaces: cloud.namespaces, applier: cloud.applier },
-      syncSharedRecords: false,
+      syncCommonRecords: false,
     });
     const engine = createSyncEngine({
       localDatabaseAdapter: local.db,
@@ -326,7 +326,7 @@ describe("comparing against a peer whose digest carries no scopes", () => {
       },
       clock: local.clock,
       syncState,
-      syncSharedRecords: false,
+      syncCommonRecords: false,
       appSyncableSource: { namespaces: local.namespaces, applier: local.applier },
     });
 
@@ -420,7 +420,7 @@ describe("every verify() refusal", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     for (let i = 0; i < 4; i += 1) await seedRecord(local);
 
@@ -432,7 +432,7 @@ describe("every verify() refusal", () => {
       transport: replacement ?? transport,
       clock: local.clock,
       syncState,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     await engine.sync();
     return { engine, syncState };

@@ -31,7 +31,7 @@ import type {
   SyncRecordItem,
   Watermarks,
 } from "../types.js";
-import { SHARED_DIGEST_SCOPE } from "../types.js";
+import { COMMON_DATA_DIGEST_SCOPE } from "../types.js";
 import { advanceWatermark } from "../watermarks.js";
 import {
   advanceBytesWatermark,
@@ -72,12 +72,12 @@ export interface InProcessTransportOptions {
   readonly objectStorage: ObjectStorageAdapter;
   /**
    * Channel split (responder side). When true (default), this transport
-   * applies and scans shared records (the `shared.records` table). The
+   * applies and scans common records (the `shared.records` table). The
    * cloud-side Drive channel sets this true with no `appSyncableSource`; per-app
    * channels set it false and serve only that app's app-specific rows. Mirrors
-   * `SyncEngineOptions.syncSharedRecords` on the requester side.
+   * `SyncEngineOptions.syncCommonRecords` on the requester side.
    */
-  readonly syncSharedRecords?: boolean;
+  readonly syncCommonRecords?: boolean;
   /**
    * Asked before a synced tombstone replaces a live row this side holds. True
    * refuses the tombstone: the live row is re-written under this side's clock,
@@ -117,7 +117,7 @@ export interface InProcessTransportOptions {
    */
   readonly byteCoverage?: ByteCoverageStore;
   /**
-   * The shared records the bytes watermark walks, when they differ from
+   * The common records the bytes watermark walks, when they differ from
    * `databaseAdapter`'s. A mobile app's exchange runs on an adapter narrowed to
    * the app's types, but the bytes watermark is stored per channel and every
    * caller of the Drive channel shares it: a walk over the narrowed rows would
@@ -137,7 +137,7 @@ export interface InProcessTransportOptions {
    */
   readonly declinesBlobs?: (objectStorageKeys: readonly string[]) => Promise<ReadonlySet<string>>;
   /**
-   * Called with the shared records whose files this side's bytes watermark has
+   * Called with the common records whose files this side's bytes watermark has
    * just moved past, after the walk saves the new value. A declined file
    * counts, as it does for the watermark.
    *
@@ -184,7 +184,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
     databaseAdapter,
     clock,
     appSyncableSource,
-    syncSharedRecords = true,
+    syncCommonRecords = true,
     keepLiveOnTombstone,
     onApplied,
     declinesBlobs,
@@ -193,11 +193,11 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
   } = options;
   const byteCoverage = options.byteCoverage ?? createMemoryByteCoverageStore();
 
-  // This channel's file-bearing rows on this side: shared records on the Drive
+  // This channel's file-bearing rows on this side: common records on the Drive
   // channel, each app's reserved file table on a per-app channel.
   const scanCapableApplier = appSyncableSource?.applier as ScanCapableApplier | undefined;
   const fileRowSources: FileRowSources = {
-    records: syncSharedRecords ? (options.fileRecords ?? databaseAdapter) : null,
+    records: syncCommonRecords ? (options.fileRecords ?? databaseAdapter) : null,
     fileTables:
       appSyncableSource && typeof scanCapableApplier?.scanSince === "function"
         ? appSyncableSource.namespaces
@@ -385,11 +385,11 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       //    An app row that fails, or names an app this side does not know,
       //    halts its author for the rest of this round. What was applied before
       //    it is a contiguous prefix of the author's run, so the coverage it
-      //    raised is honest, and the rest re-ships next round. A shared-record
+      //    raised is honest, and the rest re-ships next round. A common-record
       //    or label write that throws fails the whole exchange instead, so no
       //    response reports coverage over a partial author.
       //
-      //    Only the Drive channel (syncSharedRecords=true) applies records and
+      //    Only the Drive channel (syncCommonRecords=true) applies records and
       //    labels; a per-app channel drops them, which is the channel-split
       //    guard.
       const haltedNodes = new Set<string>();
@@ -513,21 +513,21 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         if (await databaseAdapter.putLabel(incoming)) appliedLabels.push(incoming);
       };
 
-      if (!syncSharedRecords && (request.records?.length ?? 0) > 0) {
+      if (!syncCommonRecords && (request.records?.length ?? 0) > 0) {
         // A channel-split violation on the requester side. Dropped, with a
         // warning so the misbehaving peer is discoverable.
         console.warn(
-          `[sync] in-process transport dropped ${request.records?.length ?? 0} shared record(s) on a per-app channel (syncSharedRecords=false)`,
+          `[sync] in-process transport dropped ${request.records?.length ?? 0} common record(s) on a per-app channel (syncCommonRecords=false)`,
         );
       }
-      if (!syncSharedRecords && (request.labels?.length ?? 0) > 0) {
+      if (!syncCommonRecords && (request.labels?.length ?? 0) > 0) {
         console.warn(
-          `[sync] in-process transport dropped ${request.labels?.length ?? 0} record label(s) on a per-app channel (syncSharedRecords=false)`,
+          `[sync] in-process transport dropped ${request.labels?.length ?? 0} record label(s) on a per-app channel (syncCommonRecords=false)`,
         );
       }
       const inboundByNode = groupInboundByNodeId(
-        syncSharedRecords ? (request.records ?? []) : [],
-        syncSharedRecords ? (request.labels ?? []) : [],
+        syncCommonRecords ? (request.records ?? []) : [],
+        syncCommonRecords ? (request.labels ?? []) : [],
         request.appSyncableRows ?? [],
       );
       for (const [nodeId, items] of inboundByNode) {
@@ -581,9 +581,9 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       const candidates: RoundItem<OutboundRow>[] = [];
       let unreadableStream = false;
 
-      // Per-app channels (syncSharedRecords=false) never scan or ship shared
+      // Per-app channels (syncCommonRecords=false) never scan or ship common
       // records or labels.
-      if (syncSharedRecords) {
+      if (syncCommonRecords) {
         const page = await databaseAdapter.querySince(request.watermarks, limit);
         truncations.push(page.truncated);
         for (const record of page.rows) {
@@ -675,7 +675,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
 
       // 4. Coverage watermarks over this channel's full post-apply state
       //    (see SyncExchangeResponse.responderWatermarks). Scoped to the
-      //    channel's own data plane: shared records only on the Drive
+      //    channel's own data plane: common records only on the Drive
       //    channel, only the registered namespaces' tables on per-app
       //    channels.
       //
@@ -707,7 +707,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       //    that app. Report the degradation; do not weaponize it.
       const responderWatermarks: Watermarks = {};
       const unreadableCoverage: string[] = [];
-      if (syncSharedRecords) {
+      if (syncCommonRecords) {
         // A union over BOTH tables on this channel. Missing the label half
         // would let the watermark overstate coverage — the requester would
         // stop re-shipping labels the responder never received.
@@ -724,9 +724,9 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
           }
         } catch (err) {
           console.warn(
-            `[sync] in-process transport getNodeWatermarks failed for shared records: ${(err as Error).message}`,
+            `[sync] in-process transport getNodeWatermarks failed for common records: ${(err as Error).message}`,
           );
-          unreadableCoverage.push(SHARED_DIGEST_SCOPE);
+          unreadableCoverage.push(COMMON_DATA_DIGEST_SCOPE);
         }
       }
       if (appSyncableSource) {
@@ -765,7 +765,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       // changes when something has gone wrong.
       //
       // Scoped to this channel's data plane, exactly like the scans and the
-      // coverage watermarks above. A per-app channel digesting shared records
+      // coverage watermarks above. A per-app channel digesting common records
       // would hand the caller counts over rows this channel never carries.
       const prefixLength = request.digestPrefixLength ?? DEFAULT_BUCKET_PREFIX_LENGTH;
       let digest: DigestBucket[] | undefined;
@@ -774,18 +774,18 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         const buckets: DigestBucket[] = [];
         const scopes: string[] = [];
         let complete = true;
-        if (syncSharedRecords) {
-          scopes.push(SHARED_DIGEST_SCOPE);
+        if (syncCommonRecords) {
+          scopes.push(COMMON_DATA_DIGEST_SCOPE);
           try {
             buckets.push(
               ...scopeDigestBuckets(
                 await databaseAdapter.bucketDigest(prefixLength),
-                SHARED_DIGEST_SCOPE,
+                COMMON_DATA_DIGEST_SCOPE,
               ),
             );
           } catch (err) {
             console.warn(
-              `[sync] in-process transport bucketDigest failed for shared records: ${(err as Error).message}`,
+              `[sync] in-process transport bucketDigest failed for common records: ${(err as Error).message}`,
             );
             complete = false;
           }

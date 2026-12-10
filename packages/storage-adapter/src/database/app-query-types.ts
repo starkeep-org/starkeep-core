@@ -25,7 +25,7 @@
  * server's grant predicate can be ANDed into the same parsed value rather than
  * applied to whatever a scan returned. That makes one parser, one operator set,
  * one cursor convention and one conformance suite serve every surface. Two
- * parsers would mean the shared plane drifting from the app plane again, which
+ * parsers would mean the common plane drifting from the app plane again, which
  * is the failure this design exists to prevent.
  */
 
@@ -115,7 +115,7 @@ export const LIKE_ESCAPE_CHAR = "\\";
  * One literal `WHERE` term: a column and a predicate over a value, ANDed with
  * the rest.
  *
- * `column` is a {@link ColumnRef}. The shared plane only ever holds bare names.
+ * `column` is a {@link ColumnRef}. The common plane only ever holds bare names.
  */
 export interface WhereClause {
   readonly column: ColumnRef;
@@ -185,20 +185,20 @@ export interface InSubqueryTerm {
  * One term of a `where`, a join's `on` or a subquery's `where`, ANDed with the
  * rest.
  *
- * A {@link WhereClause} carries no `kind`, so the shared plane's literal
+ * A {@link WhereClause} carries no `kind`, so the common plane's literal
  * clauses need no change. Only the app-syncable plane holds the other forms.
  */
 export type WhereTerm = WhereClause | CompareTerm | ExistsTerm | InSubqueryTerm;
 
-/** Is this term a literal clause, the one form the shared plane holds? */
+/** Is this term a literal clause, the one form the common plane holds? */
 export function isWhereClause(term: WhereTerm): term is WhereClause {
   return !("kind" in term);
 }
 
 /**
- * Narrow a parsed `where` to literal clauses, for the shared plane.
+ * Narrow a parsed `where` to literal clauses, for the common plane.
  *
- * The parser never hands the shared plane another form, because the shared
+ * The parser never hands the common plane another form, because the common
  * plane passes no table resolver. The check makes that promise loud here
  * rather than silent in a consumer that reads `column` and `predicate`.
  */
@@ -281,7 +281,7 @@ export interface RowQuery {
    * under its qualified name, such as `"programs.name"`.
    */
   readonly select: readonly ColumnRef[] | null;
-  /** Joined tables, in order. Empty on the shared plane and when absent. */
+  /** Joined tables, in order. Empty on the common plane and when absent. */
   readonly joins: readonly JoinSpec[];
   readonly where: readonly WhereTerm[];
   /**
@@ -298,7 +298,7 @@ export interface RowQuery {
   readonly limit: number;
   readonly pageToken: PageToken | null;
   /**
-   * Platform edges to hydrate after the page is cut. Shared plane only; app
+   * Platform edges to hydrate after the page is cut. Common plane only; app
    * tables carry no platform edges, so this is always empty there.
    */
   readonly include: readonly string[];
@@ -320,7 +320,7 @@ export interface AggregateQuery {
    */
   readonly groupBy: readonly ColumnRef[];
   readonly aggregates: readonly AggregateTerm[];
-  /** Joined tables, in order. Empty on the shared plane and when absent. */
+  /** Joined tables, in order. Empty on the common plane and when absent. */
   readonly joins: readonly JoinSpec[];
   readonly where: readonly WhereTerm[];
   /** May name a grouping column or an aggregate output name, and nothing else. */
@@ -353,7 +353,7 @@ export interface AggregateQueryResult {
 
 /**
  * Named `ParsedQueryResult` rather than `QueryResult` because
- * `@starkeep/storage-adapter` already exports a `QueryResult` for the shared
+ * `@starkeep/storage-adapter` already exports a `QueryResult` for the common
  * record path, and a file importing both would have to alias one of them.
  */
 export type ParsedQueryResult = RowQueryResult | AggregateQueryResult;
@@ -361,7 +361,7 @@ export type ParsedQueryResult = RowQueryResult | AggregateQueryResult;
 /**
  * What the parser needs to know about the table being queried.
  *
- * Deliberately not the namespace entry itself: the shared plane has no
+ * Deliberately not the namespace entry itself: the common plane has no
  * namespace registry, and records, labels and metadata each describe
  * themselves. One shape means one parser.
  */
@@ -372,7 +372,7 @@ export interface QueryTableSchema {
    *
    * Always present. An app-syncable table's columns come from its namespace
    * registry row, which both installers write from the manifest through one
-   * helper; the shared plane's tables describe themselves in code. A registry
+   * helper; the common plane's tables describe themselves in code. A registry
    * row carrying no columns is an install that did not finish, and the
    * namespace stores refuse to load one rather than letting a second, weaker
    * grammar exist for it.
@@ -395,7 +395,7 @@ export interface QueryTableSchema {
    *
    * The parser refuses `updated_at` and `node_id` in `where` on every table,
    * because filtering on a sync-internal clock is not a promise the platform
-   * makes. The shared tables extend that list by one: `created_at` is a
+   * makes. The common-data tables extend that list by one: `created_at` is a
    * serialized HLC there too, while on an app-syncable table it is an ordinary
    * app-owned column with app-chosen meaning. One rule, stated per table rather
    * than hard-coded for both planes.

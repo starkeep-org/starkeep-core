@@ -15,7 +15,7 @@
  * app's other reserved tables (`dsql-ddl.ts`). The Drive channel is installed
  * as an app and gets one the same way. Drive's alone is readable by every
  * app's role, so the cloud data server can tell on an app's request whether a
- * shared file has reached S3 (`cloud-data-server/src/byte-presence.ts`).
+ * common-data file has reached S3 (`cloud-data-server/src/byte-presence.ts`).
  */
 
 import { deserializeHLC, serializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";

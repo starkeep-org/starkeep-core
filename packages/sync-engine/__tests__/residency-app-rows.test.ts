@@ -1,13 +1,13 @@
 /**
  * Residency on the **app-syncable** path — a per-app channel's own files.
  *
- * `residency-exchange.test.ts` covers the shared-record path thoroughly and has
+ * `residency-exchange.test.ts` covers the common-record path thoroughly and has
  * no `appSyncableRows` case at all, so two pieces of production code that only
  * this path reaches were untested: `candidateForAppRow`, which builds the
  * candidate from a `_starkeep_sync_records` row, and `labelInputs`' early return
  * for `candidate.appId !== null`.
  *
- * They are not a variation on the shared-record path. An app-syncable blob is a
+ * They are not a variation on the common-record path. An app-syncable blob is a
  * different kind of thing at every step:
  *
  *   - it has **no labels**, so there is nothing to read and no ladder rung to
@@ -15,7 +15,7 @@
  *   - it has **no parent**, so nothing can re-derive it, and this node may hold
  *     the only copy. Reading "re-derivable" off the namespace, as the class name
  *     alone would suggest, would make every app's own files freely deletable;
- *   - it arrives on a channel with `syncSharedRecords: false`, which is a
+ *   - it arrives on a channel with `syncCommonRecords: false`, which is a
  *     different loop through `exchange()` than the one every existing residency
  *     test drives.
  */
@@ -85,7 +85,7 @@ async function seedAppFile(
   return { id, key, sizeBytes };
 }
 
-/** A per-app channel: app rows only, no shared records. */
+/** A per-app channel: app rows only, no common records. */
 function appChannel(
   local: Side,
   cloud: Side,
@@ -101,11 +101,11 @@ function appChannel(
       clock: cloud.clock,
       objectStorage: cloud.storage,
       appSyncableSource: { namespaces: cloud.namespaces, applier: cloud.applier },
-      syncSharedRecords: false,
+      syncCommonRecords: false,
     }),
     clock: local.clock,
     syncState,
-    syncSharedRecords: false,
+    syncCommonRecords: false,
     appSyncableSource: { namespaces: local.namespaces, applier: local.applier },
     ...(residency ? { residency } : {}),
   });
@@ -167,7 +167,7 @@ describe("the candidate built from an app-syncable file row", () => {
    * `type: null` and `parentId: null`, and both matter downstream.
    *
    * A null type is what stops `capturedAtMs` asking the per-category metadata
-   * table for a row that does not exist — an app-syncable file has no shared
+   * table for a row that does not exist — an app-syncable file has no common
    * record and therefore no category. A null parent is what makes
    * `requiresProof` true: nothing derived these bytes, so nothing can make them
    * again, and this node may hold the only copy.
@@ -270,7 +270,7 @@ describe("the candidate built from an app-syncable file row", () => {
 });
 
 // ---------------------------------------------------------------------------
-// r4 #8 — a decline advances the watermark on a shared-record-free channel
+// r4 #8 — a decline advances the watermark on a common-record-free channel
 // ---------------------------------------------------------------------------
 
 describe("eliding an app-syncable blob", () => {
@@ -278,9 +278,9 @@ describe("eliding an app-syncable blob", () => {
    * The property the whole residency design rests on, asserted on the channel
    * shape it had never been asserted on.
    *
-   * Every existing case for it runs on a channel with `syncSharedRecords: true`,
+   * Every existing case for it runs on a channel with `syncCommonRecords: true`,
    * which is a different loop through `exchange()` — a decline there advances a
-   * watermark that the shared-record half of the same round is also moving. Here
+   * watermark that the common-record half of the same round is also moving. Here
    * the app-row loop is the only thing advancing anything, so if the decline did
    * not advance it, nothing would.
    */

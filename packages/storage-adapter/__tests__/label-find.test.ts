@@ -27,8 +27,8 @@ import {
   encodePageToken,
   planFindByLabel,
   QueryParseError,
-  sharedQueryExcludesSoftDeleted,
-  sharedQueryTableName,
+  commonDataQueryExcludesSoftDeleted,
+  commonDataQueryTableName,
   LABEL_QUERY_TARGET,
   type AppQueryDb,
   type FindByLabelQuery,
@@ -54,12 +54,12 @@ const postgres = new Kysely<AppQueryDb>({
 
 const rid = (s: string) => s as StarkeepId;
 
-/** Compile one reverse query the way an adapter's `queryShared` does. */
+/** Compile one reverse query the way an adapter's `queryCommonData` does. */
 function compiled(k: Kysely<AppQueryDb>, dialect: "pg" | "sqlite", query: FindByLabelQuery) {
   const plan = planFindByLabel(query)!;
-  return buildAppRowQuery(k, sharedQueryTableName(LABEL_QUERY_TARGET, dialect), plan.query, {
+  return buildAppRowQuery(k, commonDataQueryTableName(LABEL_QUERY_TARGET, dialect), plan.query, {
     serverWhere: plan.serverWhere,
-    excludeSoftDeleted: sharedQueryExcludesSoftDeleted(LABEL_QUERY_TARGET),
+    excludeSoftDeleted: commonDataQueryExcludesSoftDeleted(LABEL_QUERY_TARGET),
   });
 }
 

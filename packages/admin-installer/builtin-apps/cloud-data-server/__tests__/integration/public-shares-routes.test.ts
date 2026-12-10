@@ -30,8 +30,8 @@ import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js"
 import { installUserTokenFixture, mintTestUserToken } from "../user-token.js";
 import {
   createAppNodeWatermarks,
-  createSharedSchema,
-} from "../../../../../storage-aurora-dsql/__tests__/pg-shared-schema.js";
+  createCloudSchema,
+} from "../../../../../storage-aurora-dsql/__tests__/pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 
 const ssmMock = mockClient(SSMClient);
@@ -96,7 +96,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await dropAllUserSchemas(pg);
-  await createSharedSchema(pg);
+  await createCloudSchema(pg);
   await pg.exec(`
     INSERT INTO shared.access_grants (app_id, type_id, access, metadata_write) VALUES
       ('${PHOTOS}', 'image/jpeg', 'readwrite', true),

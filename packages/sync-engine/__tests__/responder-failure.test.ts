@@ -70,7 +70,7 @@ async function makeCloud(
     databaseAdapter: db,
     clock: makeClock("cloud"),
     objectStorage: storage,
-    syncSharedRecords: false,
+    syncCommonRecords: false,
     appSyncableSource: {
       namespaces: source.namespaces,
       applier: failingApplier(source.applier, (entry) => {
@@ -101,7 +101,7 @@ async function makeDevice(
     transport,
     clock,
     syncState,
-    syncSharedRecords: false,
+    syncCommonRecords: false,
     appSyncableSource: { namespaces: app.namespaces, applier: app.applier },
   });
   return { clock, db, storage, syncState, app, engine };

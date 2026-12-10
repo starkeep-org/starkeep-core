@@ -1,8 +1,8 @@
 /**
- * A view of one user's shared records narrowed to the types an app may read.
+ * A view of one user's common records narrowed to the types an app may read.
  *
  * A mobile app syncs through the Drive channel, whose exchange carries every
- * shared type, but may reach only the types its manifest grants. Filtering the
+ * common-data type, but may reach only the types its manifest grants. Filtering the
  * exchange's answer after the fact would not do: the exchange also reports
  * coverage watermarks and digests, and a watermark or digest computed over
  * rows the phone never receives would make the two sides disagree forever.

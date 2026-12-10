@@ -10,7 +10,7 @@ import {
   LABELS_SOURCE,
   RECORDS_SOURCE,
   buildWatermarkRaises,
-  readSharedWatermarks,
+  readCommonDataWatermarks,
   writtenStamp,
   type WrittenStamp,
 } from "./node-watermarks.js";
@@ -43,13 +43,13 @@ import {
   buildAppRowQuery,
   collectAggregatePage,
   collectRowPage,
-  sharedQueryExcludesSoftDeleted,
-  sharedQuerySchema,
-  sharedQueryTableName,
+  commonDataQueryExcludesSoftDeleted,
+  commonDataQuerySchema,
+  commonDataQueryTableName,
   POSTGRES_APP_QUERY_DIALECT,
   type ParsedQuery,
   type ParsedQueryResult,
-  type SharedQueryTarget,
+  type CommonDataQueryTarget,
   type WhereClause,
   type SoftDeletedScope,
   buildGetLabel,
@@ -355,7 +355,11 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
   // The entries never decrease, so an author whose rows were all superseded
   // keeps its entry; see `node-watermarks.ts`.
   private async getNodeWatermarksRaw(): Promise<Record<string, HLCTimestamp>> {
-    this.recordWatermarks ??= await readSharedWatermarks(this.getClient(), this.qb, RECORDS_SOURCE);
+    this.recordWatermarks ??= await readCommonDataWatermarks(
+      this.getClient(),
+      this.qb,
+      RECORDS_SOURCE,
+    );
     return { ...this.recordWatermarks };
   }
 
@@ -468,22 +472,22 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
   }
 
   /**
-   * See `DatabaseAdapter.queryShared`. Compiled by the same builder the
+   * See `DatabaseAdapter.queryCommonData`. Compiled by the same builder the
    * app-syncable plane uses, against the table the target names on this engine.
    */
-  async queryShared(
-    target: SharedQueryTarget,
+  async queryCommonData(
+    target: CommonDataQueryTarget,
     query: ParsedQuery,
     options: {
       readonly serverWhere?: readonly WhereClause[];
       readonly softDeleted?: SoftDeletedScope;
     } = {},
   ): Promise<ParsedQueryResult> {
-    const schema = sharedQuerySchema(target);
-    const table = sharedQueryTableName(target, "pg");
+    const schema = commonDataQuerySchema(target);
+    const table = commonDataQueryTableName(target, "pg");
     const build = {
       serverWhere: options.serverWhere,
-      excludeSoftDeleted: sharedQueryExcludesSoftDeleted(target),
+      excludeSoftDeleted: commonDataQueryExcludesSoftDeleted(target),
       ...(options.softDeleted ? { softDeleted: options.softDeleted } : {}),
     };
     const converters = pgConvertersFor(schema.columns);
@@ -731,10 +735,10 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
   /**
    * The reverse label read, run through the query grammar — see
    * `label-find.ts`. The grant rides in as `serverWhere` rather than as one of
-   * the caller's own predicates, which is the separation every other shared
+   * the caller's own predicates, which is the separation every other common-data
    * query draws.
    *
-   * Still wrapped in {@link withOccRetry}: `queryShared` is not, and a read
+   * Still wrapped in {@link withOccRetry}: `queryCommonData` is not, and a read
    * DSQL aborts for a concurrency conflict is retryable wherever it is issued.
    */
   async findByLabel(query: FindByLabelQuery): Promise<FindByLabelResult> {
@@ -744,7 +748,7 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
     if (!plan) return emptyLabelPage();
     return withOccRetry("findByLabel", async () =>
       labelPageFrom(
-        await this.queryShared(LABEL_QUERY_TARGET, plan.query, {
+        await this.queryCommonData(LABEL_QUERY_TARGET, plan.query, {
           serverWhere: plan.serverWhere,
         }),
       ),
@@ -878,7 +882,11 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
 
   // From `shared.node_watermarks_labels`, as `getNodeWatermarksRaw` reads records.
   private async getLabelNodeWatermarksRaw(): Promise<Record<string, HLCTimestamp>> {
-    this.labelWatermarks ??= await readSharedWatermarks(this.getClient(), this.qb, LABELS_SOURCE);
+    this.labelWatermarks ??= await readCommonDataWatermarks(
+      this.getClient(),
+      this.qb,
+      LABELS_SOURCE,
+    );
     return { ...this.labelWatermarks };
   }
 

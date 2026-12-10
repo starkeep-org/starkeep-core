@@ -14,7 +14,7 @@ import type { SyncStateStore, Watermarks } from "../src/types.js";
 /**
  * Label sync over the Drive channel.
  *
- * Labels are shared data, so they ride the Drive channel with records — a
+ * Labels are common data, so they ride the Drive channel with records — a
  * second stream on the same channel rather than a channel of their own. That
  * makes two things load-bearing and easy to get subtly wrong:
  *
@@ -95,7 +95,7 @@ describe("label sync", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     return createSyncEngine({
       localDatabaseAdapter: local.db,
@@ -104,7 +104,7 @@ describe("label sync", () => {
       transport,
       clock: local.clock,
       syncState: opts.syncState ?? createMemorySyncStateStore(),
-      syncSharedRecords: true,
+      syncCommonRecords: true,
       ...(opts.maxItems !== undefined ? { maxItems: opts.maxItems } : {}),
     });
   }
@@ -255,7 +255,7 @@ describe("label sync", () => {
   });
 
   it("ships a rename as a retraction plus a set, and both land", async () => {
-    // With no person identity in the shared plane, a rename is exactly this:
+    // With no person identity in the common plane, a rename is exactly this:
     // two rows, both carrying HLCs, both tombstone-aware, both shipped.
     const { local, cloud } = await twoSides();
     const recordId = await seedRecord(local);
@@ -313,7 +313,7 @@ describe("label sync", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     const response = await transport.exchange({ watermarks: {} });
 
@@ -325,7 +325,7 @@ describe("label sync", () => {
     void local;
   });
 
-  it("a per-app channel drops inbound labels, as it drops shared records", async () => {
+  it("a per-app channel drops inbound labels, as it drops common records", async () => {
     // Without this guard the channel split holds for records and silently
     // does not for labels — the kind of gap that gets left out because the
     // responder "shouldn't" ship them.
@@ -339,7 +339,7 @@ describe("label sync", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     const engine = createSyncEngine({
       localDatabaseAdapter: local.db,
@@ -348,7 +348,7 @@ describe("label sync", () => {
       transport,
       clock: local.clock,
       syncState: createMemorySyncStateStore(),
-      syncSharedRecords: false,
+      syncCommonRecords: false,
       appSyncableSource: {
         namespaces: local.namespaces,
         applier: local.applier as never,
@@ -371,7 +371,7 @@ describe("label sync", () => {
       clock: cloud.clock,
       objectStorage: cloud.storage,
       appSyncableSource: { namespaces: cloud.namespaces, applier: cloud.applier },
-      syncSharedRecords: false,
+      syncCommonRecords: false,
     });
     const response = await transport.exchange({ watermarks: {} });
 
@@ -509,7 +509,7 @@ describe("label sync", () => {
       clock: cloud.clock,
       objectStorage: cloud.storage,
       appSyncableSource: { namespaces: cloud.namespaces, applier: cloud.applier },
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
 
     await transport.exchange({

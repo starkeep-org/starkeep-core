@@ -19,7 +19,7 @@ import {
   upsertEnrollment,
   type NewEnrollment,
 } from "../../src/job-store.js";
-import { createSharedSchema } from "../../../../../storage-aurora-dsql/__tests__/pg-shared-schema.js";
+import { createCloudSchema } from "../../../../../storage-aurora-dsql/__tests__/pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 
 let pg: PGlite;
@@ -62,7 +62,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await dropAllUserSchemas(pg);
-  await createSharedSchema(pg);
+  await createCloudSchema(pg);
 });
 
 describe("enrollmentId", () => {

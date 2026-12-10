@@ -53,10 +53,10 @@ export interface BlobCandidate {
   /** Canonical Starkeep type, or null for app-syncable rows. */
   readonly type: string | null;
   readonly parentId: string | null;
-  /** Owning app for an app-syncable row; null for shared records. */
+  /** Owning app for an app-syncable row; null for common records. */
   readonly appId: string | null;
   /**
-   * The shared record's stand-in role, when it is a stand-in. Absent or null
+   * The common record's stand-in role, when it is a stand-in. Absent or null
    * on app-syncable rows and on every other record.
    */
   readonly standInRole?: StandInRole | null;

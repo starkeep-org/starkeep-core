@@ -13,7 +13,7 @@ import {
   registerBrowserKey,
   touchBrowserKey,
 } from "../../src/browser-keys.js";
-import { createSharedSchema } from "../../../../../storage-aurora-dsql/__tests__/pg-shared-schema.js";
+import { createCloudSchema } from "../../../../../storage-aurora-dsql/__tests__/pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
@@ -40,7 +40,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await dropAllUserSchemas(pg);
-  await createSharedSchema(pg);
+  await createCloudSchema(pg);
 });
 
 function spki(): string {

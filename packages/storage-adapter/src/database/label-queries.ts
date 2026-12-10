@@ -22,7 +22,7 @@
  * be `buildFindByLabel` beside these, with its own cursor and its own null
  * ordering note. It is a parsed query now: see `label-find.ts`, which builds it
  * against the labels schema and runs it through the same compiler every other
- * shared query uses. What survives here is the write path, the forward lookup
+ * common-data query uses. What survives here is the write path, the forward lookup
  * and the sync-side scan, none of which the grammar expresses.
  */
 

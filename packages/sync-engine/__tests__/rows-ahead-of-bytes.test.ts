@@ -109,7 +109,7 @@ function responder(
     databaseAdapter: cloud.db,
     clock: cloud.clock,
     objectStorage: cloud.storage,
-    syncSharedRecords: true,
+    syncCommonRecords: true,
     ...extra,
   });
 }
@@ -132,7 +132,7 @@ function engine(
     transport,
     clock: node.clock,
     syncState: options.syncState ?? createMemorySyncStateStore(),
-    syncSharedRecords: true,
+    syncCommonRecords: true,
     ...(options.maxBytes !== undefined ? { maxBytes: options.maxBytes } : {}),
     ...(options.residency ? { residency: options.residency } : {}),
     ...(options.filesOwedCap !== undefined ? { filesOwedCap: options.filesOwedCap } : {}),
@@ -243,7 +243,7 @@ describe("the responder's bytes watermark", () => {
       databaseAdapter: cloud!.db,
       clock: cloud!.clock,
       objectStorage: cloud!.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
       onWalk: (walk) => walks.push(walk),
     });
 
@@ -313,7 +313,7 @@ describe("the responder's bytes watermark", () => {
       databaseAdapter: cloud!.db,
       clock: cloud!.clock,
       objectStorage: cloud!.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
       onWalk: (report) => walks.push(report),
       declinesBlobs: async () => {
         throw new Error("[test] lookup failed");
@@ -393,7 +393,7 @@ describe("the responder's bytes watermark", () => {
       databaseAdapter: cloud!.db,
       clock: cloud!.clock,
       objectStorage: cloud!.storage,
-      syncSharedRecords: false,
+      syncCommonRecords: false,
       appSyncableSource: { namespaces: app.namespaces, applier: app.applier },
       byteCoverage: {
         load: async () => {

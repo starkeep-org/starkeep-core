@@ -36,7 +36,7 @@ export type {
   ResidencyHooks,
   AcquireResult,
 } from "./types.js";
-export { SHARED_DIGEST_SCOPE, parseAppSyncableTables } from "./types.js";
+export { COMMON_DATA_DIGEST_SCOPE, parseAppSyncableTables } from "./types.js";
 export {
   computeCeilings,
   cutRound,

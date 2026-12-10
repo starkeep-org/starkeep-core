@@ -2,7 +2,7 @@
  * Per-app, per-type access-grant model and the predicates that read it.
  *
  * `shared.records` (DSQL) / `shared_records` (SQLite) is one flat table holding
- * every shared type, and DSQL has no row-level security — so neither PG GRANTs
+ * every common-data type, and DSQL has no row-level security — so neither PG GRANTs
  * nor SQLite alone can scope an app to its own types. Both data servers load the
  * caller app's grant rows and gate reads/writes in application code. This module
  * is the **single** home for that gate: the grant→category derivation and the
@@ -31,7 +31,7 @@ export interface AccessGrantRow {
 
 /**
  * A resolved snapshot of one app's grants. `allAccess` is the User-Data-Owner
- * (Starkeep Drive) — and, locally, the watcher — which operate on all shared
+ * (Starkeep Drive) — and, locally, the watcher — which operate on all common
  * data (every type plus the Drive-only `other` catch-all) and so cannot be
  * represented as a finite set of grant rows; they are authorized by app id.
  */
@@ -50,7 +50,7 @@ export interface AccessGrants {
   readonly writableCategories: ReadonlySet<string>;
   /** Categories the app may write metadata for (local-only `metadataWrite`). */
   readonly writableMetadataCategories: ReadonlySet<string>;
-  /** Unrestricted read/write across all shared data. */
+  /** Unrestricted read/write across all common data. */
   readonly allAccess: boolean;
 }
 
@@ -141,9 +141,9 @@ export function canWriteMetadataCategory(grants: AccessGrants, category: string)
 export const APP_ACCESS_ROUTE = "/data/access";
 
 /**
- * An app's installed shared-record access, as the cloud enforces it: one row
+ * An app's installed common-record access, as the cloud enforces it: one row
  * per granted type, and the label keys the install recorded. A browser's
- * offline copy checks each shared-record write against this before it queues
+ * offline copy checks each common-record write against this before it queues
  * the write, so the copy never queues a write the cloud refuses.
  */
 export interface AppAccess {

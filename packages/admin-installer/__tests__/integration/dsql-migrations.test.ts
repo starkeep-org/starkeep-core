@@ -6,13 +6,13 @@
  * DSQL's rules: one statement per query text, so no transaction ever holds
  * two DDL statements, and `CREATE INDEX ASYNC` (which PGlite lacks) for every
  * index. The real baseline needs DSQL's IAM mappings, so these tests inject
- * the cloud's shared schema as PGlite writes it (`pg-shared-schema.ts`).
+ * the cloud's shared schema as PGlite writes it (`pg-cloud-schema.ts`).
  */
 import { PGlite } from "@electric-sql/pglite";
 import { Kysely, PostgresDialect, type PostgresPoolClient } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { MigrationError, defineMigration, type Migration } from "@starkeep/storage-adapter";
-import { createSharedSchema } from "../../../storage-aurora-dsql/__tests__/pg-shared-schema";
+import { createCloudSchema } from "../../../storage-aurora-dsql/__tests__/pg-cloud-schema";
 import { dropAllUserSchemas } from "../../../storage-aurora-dsql/__tests__/pglite-reset";
 import {
   CLOUD_MIGRATIONS,
@@ -78,7 +78,7 @@ beforeEach(async () => {
 /** The cloud's shared schema, as the stand-in for the baseline's DDL, idempotent like the real one. */
 const baseline = async () => {
   const { rows } = await pg.query(`SELECT to_regclass('shared.records') IS NOT NULL AS present`);
-  if (!(rows[0] as { present: boolean }).present) await createSharedSchema(pg);
+  if (!(rows[0] as { present: boolean }).present) await createCloudSchema(pg);
 };
 
 async function run(options: CloudMigrateOptions = {}): Promise<string[]> {
@@ -96,7 +96,7 @@ async function run(options: CloudMigrateOptions = {}): Promise<string[]> {
 
 /** A cluster that a build from before the ledger installed, with one member's record. */
 async function preLedgerCluster(): Promise<void> {
-  await createSharedSchema(pg);
+  await createCloudSchema(pg);
   await pg.exec(`INSERT INTO shared.records (user_id, id, type, created_at, updated_at, node_id,
       content_hash, object_storage_key, size_bytes, origin_app_id)
     VALUES ('u1', 'r1', 'image', 'c', 'u', 'n', 'h', 'shared/u1/h', 1, 'photos')`);

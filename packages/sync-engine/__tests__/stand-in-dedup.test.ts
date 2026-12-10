@@ -46,7 +46,7 @@ describe("stand-in slot collisions across nodes", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
       ...(opts.keepLiveOnTombstone ? { keepLiveOnTombstone: opts.keepLiveOnTombstone } : {}),
       ...(opts.onApplied ? { onApplied: opts.onApplied } : {}),
     });
@@ -57,7 +57,7 @@ describe("stand-in slot collisions across nodes", () => {
       transport,
       clock: local.clock,
       syncState: opts.syncState ?? createMemorySyncStateStore(),
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
   }
 

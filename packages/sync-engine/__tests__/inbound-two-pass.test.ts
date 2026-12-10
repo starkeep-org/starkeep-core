@@ -70,11 +70,11 @@ function driveChannel(
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     }),
     clock: local.clock,
     syncState,
-    syncSharedRecords: true,
+    syncCommonRecords: true,
     residency,
     ...(maxBytes !== undefined ? { maxBytes } : {}),
   });

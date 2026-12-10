@@ -30,7 +30,7 @@ export function createDataRecord(input: CreateDataRecordInput, clock: HLCClock):
     // Content-addressed from exactly the columns the uniqueness constraint
     // names, so two nodes that produce the same file produce the same row and
     // sync merges them instead of hitting the index. Unconditional: every
-    // shared record falls under the constraint, including a nameless one, which
+    // common record falls under the constraint, including a nameless one, which
     // both indexes cover by treating a missing filename as a value rather than
     // as an unknown. See `identifiers/content-id.ts`.
     //

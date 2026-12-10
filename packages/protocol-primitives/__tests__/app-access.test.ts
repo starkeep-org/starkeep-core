@@ -1,7 +1,7 @@
 /**
  * An app's installed access as the data server answers it (STA-95): the
  * grants and the declared label keys, which a browser's offline copy checks
- * its shared-record writes against.
+ * its common-record writes against.
  */
 import { describe, expect, it } from "vitest";
 import {

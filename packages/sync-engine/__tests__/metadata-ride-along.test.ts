@@ -123,7 +123,7 @@ async function metadataOf(db: MockDatabaseAdapter, id: StarkeepId): Promise<Meta
 
 /** The ids a metadata query sees on the live side of the tombstone. */
 async function liveMetadataIds(db: MockDatabaseAdapter): Promise<string[]> {
-  const result = await db.queryShared(
+  const result = await db.queryCommonData(
     { kind: "metadata", category: "image" },
     {
       mode: "rows",

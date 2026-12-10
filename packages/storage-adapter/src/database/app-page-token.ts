@@ -34,7 +34,7 @@ import {
  */
 /**
  * Named `appOrderSignature` because `query-cursor.ts` already exports an
- * `orderSignature` for the shared-record cursor. The two encode different
+ * `orderSignature` for the common-record cursor. The two encode different
  * orderings for different tables and must not be confused for each other.
  */
 export function appOrderSignature(order: readonly OrderTerm[]): string {

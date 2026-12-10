@@ -36,8 +36,8 @@ import { installUserTokenFixture, mintTestUserToken } from "../user-token.js";
 import { makeDelegationKeyPem } from "../delegation-key.js";
 import {
   createAppNodeWatermarks,
-  createSharedSchema,
-} from "../../../../../storage-aurora-dsql/__tests__/pg-shared-schema.js";
+  createCloudSchema,
+} from "../../../../../storage-aurora-dsql/__tests__/pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 
 const ssmMock = mockClient(SSMClient);
@@ -110,7 +110,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await dropAllUserSchemas(pg);
-  await createSharedSchema(pg);
+  await createCloudSchema(pg);
   await pg.exec(`DELETE FROM delegation.grants; DELETE FROM shared.app_registry;`);
   const tables = [
     {

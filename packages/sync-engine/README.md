@@ -1,8 +1,8 @@
 # @starkeep/sync-engine
 
-Cross-cutting sync engine for Starkeep: a single `exchange()` round performs a per-`nodeId` HLC version-vector exchange between a local node and a peer (the cloud data server in production; an in-process peer in tests), transferring shared records and app-specific rows together with their blobs.
+Cross-cutting sync engine for Starkeep: a single `exchange()` round performs a per-`nodeId` HLC version-vector exchange between a local node and a peer (the cloud data server in production; an in-process peer in tests), transferring common records and app-specific rows together with their blobs.
 
-The package is data-kind-aware: shared data (always file-backed, no owning app) and app-specific data (owned by exactly one app, optionally file-backed) flow as two first-class streams on each side. Conflict resolution is pure HLC last-write-wins.
+The package is data-kind-aware: common data (always file-backed, no owning app) and app-specific data (owned by exactly one app, optionally file-backed) flow as two first-class streams on each side. Conflict resolution is pure HLC last-write-wins.
 
 Rows travel ahead of their files. Each receiver keeps two watermarks per author: a rows watermark and a bytes watermark, which says every file it wants up to that point is in its storage. A responder reports both, so a requester uploads the files the responder says it lacks, and downloads the files it lacks itself. A failed transfer holds only the affected author's bytes watermark, so rows keep flowing and the next round retries the file.
 
@@ -27,9 +27,9 @@ const transport = createInProcessSyncTransport({
   databaseAdapter: peerDatabase,
   objectStorage: peerStorage,
   clock: peerClock,
-  // Channel split: true (default) handles shared records; false handles a
+  // Channel split: true (default) handles common records; false handles a
   // single app's app-specific rows via `appSyncableSource`.
-  syncSharedRecords: true,
+  syncCommonRecords: true,
 });
 
 const syncEngine = createSyncEngine({
@@ -40,7 +40,7 @@ const syncEngine = createSyncEngine({
   syncState: createSqliteSyncStateStore(sqliteDb),
   // Optional: omit for the always-on Drive channel; set for a per-app channel.
   // appSyncableSource: { namespaces, applier },
-  // syncSharedRecords: true,
+  // syncCommonRecords: true,
 });
 
 // Run one exchange round. The supervisor calls this on its schedule; if
@@ -98,9 +98,9 @@ const unsubscribe = syncEngine.changeNotifier.subscribe((event) => {
 
 | Type                                                                    | Description                                                                                                                                                                                                                          |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `SyncEngineOptions`                                                     | Local DB adapter, local object storage, transport, clock, optional `syncState`, `appSyncableSource`, `syncSharedRecords` (default `true`), `maxBytes` (default 25 MB), `maxItems` (default 1000), `transferConcurrency` (default 4). |
+| `SyncEngineOptions`                                                     | Local DB adapter, local object storage, transport, clock, optional `syncState`, `appSyncableSource`, `syncCommonRecords` (default `true`), `maxBytes` (default 25 MB), `maxItems` (default 1000), `transferConcurrency` (default 4). |
 | `SyncTransport`                                                         | `{ exchange(request) }`.                                                                                                                                                                                                             |
-| `SyncExchangeRequest` / `SyncExchangeResponse`                          | Wire shape: `watermarks`, `records?` (shared), `appSyncableRows?` (app-specific), `limit?` / `hasMore`, and the responder's `responderWatermarks` and `responderByteWatermarks`.                                                     |
+| `SyncExchangeRequest` / `SyncExchangeResponse`                          | Wire shape: `watermarks`, `records?` (common data), `appSyncableRows?` (app-specific), `limit?` / `hasMore`, and the responder's `responderWatermarks` and `responderByteWatermarks`.                                                |
 | `ExchangeResult`                                                        | Row counts (`applied`, `shipped`), file counts (`landed`, `uploaded`, and bytes of each), `elided`, `blocked`, `progressed`, and the three `…HasMore` signals.                                                                       |
 | `ByteCoverageStore`                                                     | Where a responder keeps its own bytes watermark between exchanges.                                                                                                                                                                   |
 | `Watermarks`                                                            | Per-`nodeId` HLC map.                                                                                                                                                                                                                |

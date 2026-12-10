@@ -173,7 +173,7 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
         transport: transport(o.appId),
         clock,
         syncState: createChannelSyncStateStore(raw, driveState, o.appId),
-        syncSharedRecords: false,
+        syncCommonRecords: false,
         residency: ELIDE_EVERY_FILE,
         uploadQueue: createSqliteUploadQueueStore({ db: raw, channel: o.appId }),
         appSyncableSource: { namespaces: only, applier },

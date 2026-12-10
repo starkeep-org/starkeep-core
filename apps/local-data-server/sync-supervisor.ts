@@ -460,7 +460,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
 
   /**
    * The always-on Drive channel. It ships and applies *all* shared records and
-   * nothing app-specific (no appSyncableSource, syncSharedRecords true). It
+   * nothing app-specific (no appSyncableSource, syncCommonRecords true). It
    * runs independently of the installed-app set — started in start() and never
    * torn down by rescan() — so shared-data sync is identical before and after
    * any app's cloud install.
@@ -492,7 +492,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       transport,
       clock: sdk.clock,
       syncState,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
       maxBytes,
       maxItems,
       ...(residency ? { residency } : {}),
@@ -528,7 +528,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     const narrowedNamespaces = narrowNamespaceStore(namespaceStore, appId);
 
     // Per-app channels carry only this app's app-specific rows. Shared records
-    // sync exclusively via the Drive channel, so syncSharedRecords is false
+    // sync exclusively via the Drive channel, so syncCommonRecords is false
     // here.
     const engine = createSyncEngine({
       localDatabaseAdapter: databaseAdapter,
@@ -537,7 +537,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       transport,
       clock: sdk.clock,
       syncState,
-      syncSharedRecords: false,
+      syncCommonRecords: false,
       maxBytes,
       maxItems,
       ...(residency ? { residency } : {}),

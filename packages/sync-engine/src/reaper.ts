@@ -152,7 +152,7 @@ export interface ReaperDeps {
 /**
  * Reclaim the bytes of items deleted longer ago than the retention window.
  *
- * Reads only this host's own catalogue, which is sound because shared records sync
+ * Reads only this host's own catalogue, which is sound because common records sync
  * everywhere: each host reaches the same verdict about the same key from its own
  * copy, and a host that reaps bytes another host later needs re-acquires them
  * through the existing paths.

@@ -26,7 +26,7 @@ import type {
   SoftDeletedScope,
   WhereClause,
 } from "./app-query-types.js";
-import type { SharedQueryTarget } from "./shared-query-schemas.js";
+import type { CommonDataQueryTarget } from "./common-data-query-schemas.js";
 
 export interface DatabaseAdapter {
   init(): Promise<void>;
@@ -86,13 +86,13 @@ export interface DatabaseAdapter {
   countRecordsByType(query: Query): Promise<RecordTypeCount[]>;
 
   /**
-   * Run a parsed query against one of the shared plane's three queryable
+   * Run a parsed query against one of the common plane's three queryable
    * tables — `shared.records`, `shared.record_labels`, or a per-category
    * metadata table.
    *
    * The same {@link ParsedQuery} the app-syncable plane runs, compiled by the
    * same builder. One grammar, one operator set, one cursor convention and one
-   * conformance suite across both planes: two parsers would mean the shared
+   * conformance suite across both planes: two parsers would mean the common
    * plane drifting from the app plane again, which is the failure the design
    * exists to prevent.
    *
@@ -111,8 +111,8 @@ export interface DatabaseAdapter {
    * passes `only` and a caller telling "absent" from "deleted" passes `include`;
    * no caller can name the column, so neither reading can be contradicted.
    */
-  queryShared(
-    target: SharedQueryTarget,
+  queryCommonData(
+    target: CommonDataQueryTarget,
     query: ParsedQuery,
     options?: {
       readonly serverWhere?: readonly WhereClause[];
@@ -281,7 +281,7 @@ export interface DatabaseAdapter {
    * {@link FindByLabelQuery.cursor}.
    *
    * Implemented as a parsed query over `shared.record_labels` and run through
-   * {@link queryShared}, so it is the same compiler, the same keyset predicate
+   * {@link queryCommonData}, so it is the same compiler, the same keyset predicate
    * and the same page token the `/data/labels` route uses. See `label-find.ts`
    * for what that bought and what it cost.
    */

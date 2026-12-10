@@ -95,7 +95,7 @@ import type {
   VerifyResult,
   Watermarks,
 } from "./types.js";
-import { SHARED_DIGEST_SCOPE } from "./types.js";
+import { COMMON_DATA_DIGEST_SCOPE } from "./types.js";
 import { createChangeNotifier } from "./change-notifier.js";
 import { createMemoryUploadQueueStore } from "./upload-queue-store.js";
 import { createUploadTarget, createUploader } from "./uploader.js";
@@ -192,7 +192,7 @@ const DEFAULT_FILES_OWED_CAP = 10_000;
  * reported one for uploads. A file that fails holds only the bytes watermark,
  * so its row still shows and later rows still arrive. See `file-rows.ts`.
  *
- * Shared records (SR) and app-record rows in the reserved `_starkeep_sync_records`
+ * Common records (SR) and app-record rows in the reserved `_starkeep_sync_records`
  * table (AR) are interleaved per nodeId in HLC order so the contiguous-prefix
  * rule covers both streams, for rows and for files alike. Without that, a
  * per-nodeId watermark could leapfrog a failed item.
@@ -210,7 +210,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     clock,
     syncState,
     appSyncableSource,
-    syncSharedRecords = true,
+    syncCommonRecords = true,
     residency,
   } = options;
 
@@ -261,8 +261,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * Bucketed row counts over **this channel's** data plane.
    *
    * Scoped the same way every other operation on the channel is: the Drive
-   * channel digests shared records and labels, a per-app channel digests that
-   * app's tables. A digest that always covered shared records would compare a
+   * channel digests common records and labels, a per-app channel digests that
+   * app's tables. A digest that always covered common records would compare a
    * per-app channel against rows it never carries — arming floors for a repair
    * the channel cannot perform, and reporting divergence that means nothing.
    */
@@ -272,17 +272,17 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const buckets: DigestBucket[] = [];
     const scopes: string[] = [];
     let complete = true;
-    if (syncSharedRecords) {
-      scopes.push(SHARED_DIGEST_SCOPE);
+    if (syncCommonRecords) {
+      scopes.push(COMMON_DATA_DIGEST_SCOPE);
       try {
         buckets.push(
           ...scopeDigestBuckets(
             await localDatabaseAdapter.bucketDigest(prefixLength),
-            SHARED_DIGEST_SCOPE,
+            COMMON_DATA_DIGEST_SCOPE,
           ),
         );
       } catch (err) {
-        console.warn(`[sync] bucketDigest failed for shared records: ${(err as Error).message}`);
+        console.warn(`[sync] bucketDigest failed for common records: ${(err as Error).message}`);
         complete = false;
       }
     }
@@ -342,17 +342,17 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // declined: an unreadable stream would read as a drained outbound side, so
     // every bucket it holds gets reported as loss on the peer's end.
     let readable = true;
-    // The shared-record probes are inside the guard for the same reason the
+    // The common-record probes are inside the guard for the same reason the
     // app-table loop below is, and their absence from it was the whole of R5:
     // on the Drive channel these are the *only* two streams, so `readable` could
     // never be false there and `verify()`'s unreadable-outbound guard could
     // never fire. Worse, both callers got an exception rather than the
     // fail-safe answer — including the one whose comment promised the pushing
     // round would log it properly, which it does not: it throws too.
-    // `localBucketDigest` already catches this exact failure for shared
+    // `localBucketDigest` already catches this exact failure for common
     // records, so leaving it uncaught here meant one fault produced
     // `supported: false` through one guard and a thrown round through the other.
-    if (syncSharedRecords) {
+    if (syncCommonRecords) {
       try {
         if ((await localDatabaseAdapter.querySince(peerWatermarks, 1)).rows.length > 0) {
           return { owed: true, readable: true };
@@ -361,7 +361,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           return { owed: true, readable: true };
         }
       } catch (err) {
-        console.warn(`[sync] backlog check failed for shared records: ${(err as Error).message}`);
+        console.warn(`[sync] backlog check failed for common records: ${(err as Error).message}`);
         readable = false;
       }
     }
@@ -413,7 +413,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /** This channel's file-bearing rows, on this node. */
   const localFileRows: FileRowSources = {
-    records: syncSharedRecords ? localDatabaseAdapter : null,
+    records: syncCommonRecords ? localDatabaseAdapter : null,
     fileTables: appSyncableSource
       ? appSyncableSource.namespaces
           .list()
@@ -438,7 +438,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     : () => Date.now();
   const uploads = createUploader({
     sources: localFileRows,
-    records: syncSharedRecords ? localDatabaseAdapter : null,
+    records: syncCommonRecords ? localDatabaseAdapter : null,
     localObjectStorage,
     target: createUploadTarget(remoteObjectStorage),
     store: options.uploadQueue ?? createMemoryUploadQueueStore(),
@@ -805,12 +805,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const candidates: RoundItem<OutboundItem>[] = [];
     let unreadableStream = false;
 
-    // Only the Drive channel ships shared records. Per-app channels set
-    // syncSharedRecords=false and leave this empty — they carry only
+    // Only the Drive channel ships common records. Per-app channels set
+    // syncCommonRecords=false and leave this empty — they carry only
     // app-specific rows.
-    if (push && syncSharedRecords) {
+    if (push && syncCommonRecords) {
       // Caught for the same reason the app-table scan below is, and the
-      // absence of this was the other half of R5: an unreadable shared-record
+      // absence of this was the other half of R5: an unreadable common-record
       // stream threw straight out of `exchange()` and out of `sync()`, so the
       // Drive channel had no fail-safe path at all while every per-app channel
       // did. A stream that would not read might hold rows older than anything
@@ -832,7 +832,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           });
         }
 
-        // Labels are shared data too, so the same channel rule and the same
+        // Labels are common data too, so the same channel rule and the same
         // delta scan apply. A label is a row, never a blob, so it costs no
         // byte budget.
         const labelPage = await localDatabaseAdapter.queryLabelsSince(peerWatermarks, maxItems);
@@ -845,7 +845,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           });
         }
       } catch (err) {
-        console.warn(`[sync] exchange scan failed for shared records: ${(err as Error).message}`);
+        console.warn(`[sync] exchange scan failed for common records: ${(err as Error).message}`);
         unreadableStream = true;
       }
     }
@@ -1000,26 +1000,26 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // responder reports its coverage in `responderWatermarks` (computed
     // after applying our outbound), which replaces the whole map below.
     // ---------------------------------------------------------------------
-    // A per-app channel (syncSharedRecords=false) must never apply shared
+    // A per-app channel (syncCommonRecords=false) must never apply common
     // records. The responder shouldn't ship them, but guard inbound too so
     // the channel split holds even if a peer over-ships.
-    if (!syncSharedRecords && (response.records?.length ?? 0) > 0) {
+    if (!syncCommonRecords && (response.records?.length ?? 0) > 0) {
       console.warn(
-        `[sync] dropped ${response.records?.length ?? 0} shared record(s) received on a per-app channel (syncSharedRecords=false)`,
+        `[sync] dropped ${response.records?.length ?? 0} common record(s) received on a per-app channel (syncCommonRecords=false)`,
       );
     }
-    // Labels are shared data too, so the same guard applies. Without this
+    // Labels are common data too, so the same guard applies. Without this
     // the channel split would hold for records and silently not for
     // labels — the kind of gap that gets left out because the responder
     // "shouldn't" ship them.
-    if (!syncSharedRecords && (response.labels?.length ?? 0) > 0) {
+    if (!syncCommonRecords && (response.labels?.length ?? 0) > 0) {
       console.warn(
-        `[sync] dropped ${response.labels?.length ?? 0} record label(s) received on a per-app channel (syncSharedRecords=false)`,
+        `[sync] dropped ${response.labels?.length ?? 0} record label(s) received on a per-app channel (syncCommonRecords=false)`,
       );
     }
     const inboundByNode = groupInboundByNodeId(
-      syncSharedRecords ? response.records : [],
-      syncSharedRecords ? (response.labels ?? []) : [],
+      syncCommonRecords ? response.records : [],
+      syncCommonRecords ? (response.labels ?? []) : [],
       response.appSyncableRows,
     );
     const appliedIds: StarkeepId[] = [];

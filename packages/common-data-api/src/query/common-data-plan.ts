@@ -32,10 +32,10 @@ import {
   hasMetadataTable,
 } from "@starkeep/protocol-primitives";
 import {
-  sharedQueryDiscriminant,
-  sharedQuerySchema,
+  commonDataQueryDiscriminant,
+  commonDataQuerySchema,
   withDeclaredProjection,
-  type SharedQueryTarget,
+  type CommonDataQueryTarget,
 } from "@starkeep/storage-adapter";
 import { ApiError } from "../errors.js";
 import { parseQuery } from "./parse.js";
@@ -45,7 +45,7 @@ import type { SoftDeletedScope } from "@starkeep/storage-adapter";
 
 /** A parsed query and the server-owned predicate that goes with it. */
 export interface CommonDataQueryPlan {
-  readonly target: SharedQueryTarget;
+  readonly target: CommonDataQueryTarget;
   readonly query: ParsedQuery;
   /** Empty only under `allAccess`, where there is nothing to restrict. */
   readonly serverWhere: readonly WhereClause[];
@@ -96,7 +96,7 @@ export function planMetadataQuery(
     // Drive-only, ungrantable, and it has no metadata table to query.
     throw new ApiError(`Category "${category}" has no metadata table`, 400);
   }
-  const target: SharedQueryTarget = { kind: "metadata", category };
+  const target: CommonDataQueryTarget = { kind: "metadata", category };
   return plan(target, grants, source, readableTypesIn(grants, category));
 }
 
@@ -120,7 +120,7 @@ export function planLabelQuery(grants: AccessGrants, source: ParamSource): Commo
 const COMMON_DATA_READ_SERVER_PARAMS: readonly string[] = ["deleted"];
 
 function plan(
-  target: SharedQueryTarget,
+  target: CommonDataQueryTarget,
   grants: AccessGrants,
   source: ParamSource,
   readable: readonly string[],
@@ -128,7 +128,7 @@ function plan(
   if (!grants.allAccess && readable.length === 0) {
     throw new ApiError("Forbidden", 403);
   }
-  const schema = sharedQuerySchema(target);
+  const schema = commonDataQuerySchema(target);
   // The projection is narrowed to the declared columns before it leaves here,
   // so `record_type` — present on every row, and the thing the predicate below
   // is built on — is not returned by a caller's bare `SELECT *`.
@@ -147,7 +147,7 @@ function plan(
       ? []
       : [
           {
-            column: sharedQueryDiscriminant(target),
+            column: commonDataQueryDiscriminant(target),
             predicate: { op: "in", values: readable },
           },
         ],

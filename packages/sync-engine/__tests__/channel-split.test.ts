@@ -14,10 +14,10 @@ import type { AppSyncableRowEntry, SyncStateStore, Watermarks } from "../src/typ
 /**
  * Channel split — SR vs. AR/AW.
  *
- * The always-on Starkeep Drive channel (syncSharedRecords=true, no
- * appSyncableSource) carries *all* shared records and nothing app-specific;
- * every per-app channel (syncSharedRecords=false) carries only that app's
- * app-specific rows and no shared records. These tests lock that split in on
+ * The always-on Starkeep Drive channel (syncCommonRecords=true, no
+ * appSyncableSource) carries *all* common records and nothing app-specific;
+ * every per-app channel (syncCommonRecords=false) carries only that app's
+ * app-specific rows and no common records. These tests lock that split in on
  * both the engine (requester) and the in-process transport (responder).
  */
 describe("channel split — SR vs. AR/AW", () => {
@@ -61,7 +61,7 @@ describe("channel split — SR vs. AR/AW", () => {
     return pk;
   }
 
-  it("per-app channel (syncSharedRecords=false) ships only AR, not SR", async () => {
+  it("per-app channel (syncCommonRecords=false) ships only AR, not SR", async () => {
     let t = 0;
     const wallClock = () => t++;
     const appId = "photos";
@@ -76,7 +76,7 @@ describe("channel split — SR vs. AR/AW", () => {
       clock: cloud.clock,
       objectStorage: cloud.storage,
       appSyncableSource: { namespaces: cloud.namespaces, applier: cloud.applier },
-      syncSharedRecords: false,
+      syncCommonRecords: false,
     });
     const engine = createSyncEngine({
       localDatabaseAdapter: local.db,
@@ -85,7 +85,7 @@ describe("channel split — SR vs. AR/AW", () => {
       transport,
       clock: local.clock,
       syncState: createMemorySyncStateStore(),
-      syncSharedRecords: false,
+      syncCommonRecords: false,
       appSyncableSource: {
         namespaces: local.namespaces,
         applier: local.applier as never,
@@ -101,7 +101,7 @@ describe("channel split — SR vs. AR/AW", () => {
     expect(arRows.length).toBe(1);
   });
 
-  it("Drive channel (syncSharedRecords=true, no appSyncableSource) ships SR only", async () => {
+  it("Drive channel (syncCommonRecords=true, no appSyncableSource) ships SR only", async () => {
     let t = 0;
     const wallClock = () => t++;
     const appId = "photos";
@@ -116,7 +116,7 @@ describe("channel split — SR vs. AR/AW", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     const engine = createSyncEngine({
       localDatabaseAdapter: local.db,
@@ -125,7 +125,7 @@ describe("channel split — SR vs. AR/AW", () => {
       transport,
       clock: local.clock,
       syncState: createMemorySyncStateStore(),
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
 
     await engine.exchange();
@@ -142,19 +142,19 @@ describe("channel split — SR vs. AR/AW", () => {
  * The integrity check has to respect the channel split too.
  *
  * A per-app channel carries only that app's tables. A digest that always
- * covered shared records would hand it counts over rows the channel never
+ * covered common records would hand it counts over rows the channel never
  * ships — divergence that means nothing, and repair floors for a repair the
  * channel cannot perform.
  */
 describe("verify() is scoped to the channel", () => {
-  it("digests the app's tables on a per-app channel, not shared records", async () => {
+  it("digests the app's tables on a per-app channel, not common records", async () => {
     let t = 0;
     const wallClock = () => t++;
     const local = await buildSide({ role: "local", nodeId: "L", wallClock, appId: "test-app" });
     const cloud = await buildSide({ role: "cloud", nodeId: "C", wallClock, appId: "test-app" });
 
-    // Shared records exist on both sides but are not this channel's business.
-    // Only the local one, so a shared-record digest would report divergence.
+    // Common records exist on both sides but are not this channel's business.
+    // Only the local one, so a common-record digest would report divergence.
     await local.db.put(
       createDataRecord(
         {
@@ -177,18 +177,18 @@ describe("verify() is scoped to the channel", () => {
         databaseAdapter: cloud.db,
         clock: cloud.clock,
         objectStorage: cloud.storage,
-        syncSharedRecords: false,
+        syncCommonRecords: false,
         appSyncableSource: { namespaces: cloud.namespaces, applier: cloud.applier },
       }),
       clock: local.clock,
       syncState: createMemorySyncStateStore(),
-      syncSharedRecords: false,
+      syncCommonRecords: false,
       appSyncableSource: { namespaces: local.namespaces, applier: local.applier },
     });
 
     const result = await engine.verify();
     expect(result.supported).toBe(true);
-    // The local shared record is invisible to this channel in both directions.
+    // The local common record is invisible to this channel in both directions.
     expect(result.localRows).toBe(0);
     expect(result.divergentBuckets).toBe(0);
     expect(result.missingLocally).toBe(0);
@@ -224,12 +224,12 @@ describe("verify() is scoped to the channel", () => {
         databaseAdapter: cloud.db,
         clock: cloud.clock,
         objectStorage: cloud.storage,
-        syncSharedRecords: false,
+        syncCommonRecords: false,
         appSyncableSource: { namespaces: cloud.namespaces, applier: cloud.applier },
       }),
       clock: local.clock,
       syncState: createMemorySyncStateStore(),
-      syncSharedRecords: false,
+      syncCommonRecords: false,
       appSyncableSource: { namespaces: local.namespaces, applier: local.applier },
     });
     await engine.sync();

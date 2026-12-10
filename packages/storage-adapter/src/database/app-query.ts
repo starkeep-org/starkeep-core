@@ -364,7 +364,7 @@ function applyPageToken(c: Compilation, qb: Qb, query: RowQuery): Qb {
 export interface BuildOptions {
   /**
    * Predicates the server adds and a caller cannot express — the grant
-   * predicate on the shared plane, and anything else the route owns.
+   * predicate on the common plane, and anything else the route owns.
    *
    * ANDed in beside the caller's own, so the grant rides *inside* the access
    * path rather than filtering what the access path returned. That property is
@@ -399,7 +399,7 @@ export interface BuildOptions {
   /**
    * The physical name of one of the app's tables, for joins and subqueries.
    *
-   * Required only by a query that holds one; the shared plane never does.
+   * Required only by a query that holds one; the common plane never does.
    * `softDeleted` applies to the base table alone. A joined or subquery table
    * always excludes its deleted rows.
    */

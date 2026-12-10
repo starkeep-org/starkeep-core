@@ -20,7 +20,7 @@ import {
   type QueryTableSchema,
   type RowQuery,
   type AggregateQuery,
-  sharedQuerySchema,
+  commonDataQuerySchema,
   withDeclaredProjection,
 } from "../src/query/index.js";
 import { planFindByLabel } from "@starkeep/storage-adapter";
@@ -422,8 +422,8 @@ describe("aggregate", () => {
 });
 
 describe("the common plane's own table descriptions", () => {
-  const LABELS = sharedQuerySchema({ kind: "labels" });
-  const IMAGE_METADATA = sharedQuerySchema({ kind: "metadata", category: "image" });
+  const LABELS = commonDataQuerySchema({ kind: "labels" });
+  const IMAGE_METADATA = commonDataQuerySchema({ kind: "metadata", category: "image" });
   const pinned = JSON.stringify({ app_id: "photos", key: "album" });
 
   it("requires app_id and key on the label table", () => {
@@ -478,7 +478,7 @@ describe("the common plane's own table descriptions", () => {
   });
 
   it("has no metadata table for the catch-all category", () => {
-    expect(() => sharedQuerySchema({ kind: "metadata", category: "other" })).toThrow(
+    expect(() => commonDataQuerySchema({ kind: "metadata", category: "other" })).toThrow(
       /no metadata table/,
     );
   });

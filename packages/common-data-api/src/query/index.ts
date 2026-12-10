@@ -28,12 +28,12 @@ export {
   type RecordVariantRequest,
 } from "./records-plan.js";
 export {
-  sharedQuerySchema,
-  sharedQueryTableName,
-  sharedQueryDiscriminant,
-  sharedQueryExcludesSoftDeleted,
+  commonDataQuerySchema,
+  commonDataQueryTableName,
+  commonDataQueryDiscriminant,
+  commonDataQueryExcludesSoftDeleted,
   withDeclaredProjection,
-  type SharedQueryTarget,
+  type CommonDataQueryTarget,
 } from "@starkeep/storage-adapter";
 export { queryParamsFrom } from "./params.js";
 export { validateLikePattern, MAX_LIKE_PATTERN_LENGTH } from "./like.js";

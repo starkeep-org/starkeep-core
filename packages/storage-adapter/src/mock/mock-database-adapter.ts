@@ -31,10 +31,10 @@ import { orderingFor } from "../database/record-queries.js";
 import { matchesWhere, runInMemoryQuery } from "../database/app-query-memory.js";
 import { labelToRow } from "../database/label-row.js";
 import {
-  sharedQuerySchema,
-  sharedQueryExcludesSoftDeleted,
-  type SharedQueryTarget,
-} from "../database/shared-query-schemas.js";
+  commonDataQuerySchema,
+  commonDataQueryExcludesSoftDeleted,
+  type CommonDataQueryTarget,
+} from "../database/common-data-query-schemas.js";
 import type {
   ParsedQuery,
   ParsedQueryResult,
@@ -242,7 +242,7 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
       }
     }
     // The grammar's own predicates, evaluated by the one in-memory evaluator
-    // the shared-plane path uses. Against a column view of the record, because
+    // the common-plane path uses. Against a column view of the record, because
     // a `where` clause names a column and this store holds camelCase objects.
     if (query.where && query.where.length > 0) {
       const clauses = query.where;
@@ -392,7 +392,7 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
   }
 
   /**
-   * See `DatabaseAdapter.queryShared`. Evaluated in JavaScript by
+   * See `DatabaseAdapter.queryCommonData`. Evaluated in JavaScript by
    * `app-query-memory.ts` against the same parsed value the SQL adapters
    * compile, over a row-shaped view of whichever store the target names.
    *
@@ -401,8 +401,8 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
    * caller writes names a *column*. Answering over the objects would make the
    * mock accept a grammar the real backends reject and reject one they accept.
    */
-  async queryShared(
-    target: SharedQueryTarget,
+  async queryCommonData(
+    target: CommonDataQueryTarget,
     query: ParsedQuery,
     options: {
       readonly serverWhere?: readonly WhereClause[];
@@ -411,22 +411,22 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
   ): Promise<ParsedQueryResult> {
     // Asked for its side effect: an unknown category, or `other`, has no
     // metadata table and must fail here rather than answer an empty page.
-    sharedQuerySchema(target);
-    const rows = this.sharedRows(target);
+    commonDataQuerySchema(target);
+    const rows = this.commonDataRows(target);
     // The compiler applies the soft-delete predicate; nothing parses it, so it
     // is applied here for every table that carries the column.
     const scope = options.softDeleted ?? "exclude";
     const tombstoned = (row: Record<string, unknown>): boolean =>
       row["deleted_at"] !== null && row["deleted_at"] !== undefined;
     const selected =
-      !sharedQueryExcludesSoftDeleted(target) || scope === "include"
+      !commonDataQueryExcludesSoftDeleted(target) || scope === "include"
         ? rows
         : rows.filter((row) => (scope === "only" ? tombstoned(row) : !tombstoned(row)));
     return runInMemoryQuery(selected, query, { serverWhere: options.serverWhere });
   }
 
-  /** A column-shaped view of one shared table. */
-  private sharedRows(target: SharedQueryTarget): Record<string, unknown>[] {
+  /** A column-shaped view of one common-data table. */
+  private commonDataRows(target: CommonDataQueryTarget): Record<string, unknown>[] {
     if (target.kind === "labels") {
       return [...this.labels.values()].map((label) => ({ ...labelToRow(label) }));
     }
@@ -643,14 +643,14 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
    * `label-find.ts`.
    *
    * Built from the same plan the SQL adapters run and evaluated by the same
-   * in-memory evaluator every other shared query uses here, so an in-memory run
+   * in-memory evaluator every other common-data query uses here, so an in-memory run
    * and a real one page identically instead of agreeing only by coincidence.
    */
   async findByLabel(query: FindByLabelQuery): Promise<FindByLabelResult> {
     const plan = planFindByLabel(query);
     if (!plan) return emptyLabelPage();
     return labelPageFrom(
-      await this.queryShared(LABEL_QUERY_TARGET, plan.query, {
+      await this.queryCommonData(LABEL_QUERY_TARGET, plan.query, {
         serverWhere: plan.serverWhere,
       }),
     );
@@ -867,7 +867,7 @@ function pageByNode<T>(items: T[], hlcOf: (item: T) => HLCTimestamp, limit: numb
 /**
  * A `DataRecord` as the columns of `shared.records`.
  *
- * One mapping, used by both the shared-plane query path and the record query's
+ * One mapping, used by both the common-plane query path and the record query's
  * grammar predicates: a `where` clause names a column, and the mock holds
  * camelCase objects.
  */

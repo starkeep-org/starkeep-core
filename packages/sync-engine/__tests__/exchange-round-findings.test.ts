@@ -78,7 +78,7 @@ describe("exchange round: findings from the TLA+ model", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     return createSyncEngine({
       localDatabaseAdapter: device.db,
@@ -87,7 +87,7 @@ describe("exchange round: findings from the TLA+ model", () => {
       transport,
       clock: device.clock,
       syncState: createMemorySyncStateStore(),
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
   }
 
@@ -361,7 +361,7 @@ describe("exchange round: findings from the TLA+ model", () => {
 
   /** The ids whose image metadata is live, that is, not tombstoned. */
   async function liveMetadataIds(side: Side): Promise<string[]> {
-    const result = await side.db.queryShared(
+    const result = await side.db.queryCommonData(
       { kind: "metadata", category: "image" },
       {
         mode: "rows",

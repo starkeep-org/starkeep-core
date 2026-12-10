@@ -155,7 +155,7 @@ describe("a real round trip over HTTP", () => {
         databaseAdapter: cloud.db,
         clock: cloud.clock,
         objectStorage: cloud.storage,
-        syncSharedRecords: true,
+        syncCommonRecords: true,
       }),
     });
 

@@ -7,7 +7,7 @@
  * exercises the cut where it is made, against real Postgres. PGlite stands in
  * for DSQL for the reason `app-syncable-conformance.test.ts` gives.
  *
- * The tables come from `pg-shared-schema.ts`, written the way the installer
+ * The tables come from `pg-cloud-schema.ts`, written the way the installer
  * creates them: the owner first, and first in every primary key.
  *
  * See `~/projects/starkeep/plan-multi-user-roles-2026-10-16.md`, phase 4
@@ -22,7 +22,7 @@ import { DsqlAppSyncableApplier } from "../../src/app-syncable/apply.js";
 import { createDsqlByteCoverageStore } from "../../src/byte-coverage.js";
 import { assertOwnerScoped } from "../../src/owner-scope.js";
 import type { DatabaseClient } from "../../src/types.js";
-import { createAppNodeWatermarks, createSharedSchema } from "../pg-shared-schema.js";
+import { createAppNodeWatermarks, createCloudSchema } from "../pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../pglite-reset.js";
 import { guardNodeWatermarks } from "../../src/node-watermarks.js";
 import { guardSingleFlight } from "../../src/single-flight.js";
@@ -84,7 +84,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await dropAllUserSchemas(pg);
-  await createSharedSchema(pg);
+  await createCloudSchema(pg);
   await pg.exec(`
     CREATE SCHEMA ${SCHEMA};
     CREATE TABLE ${SCHEMA}.cards (
@@ -125,7 +125,7 @@ function photo(userId: string, name = "cat.jpg"): DataRecord {
   );
 }
 
-describe("shared records", () => {
+describe("common records", () => {
   it("keeps two users' records apart, even under one id", async () => {
     const [a, b] = [await adapterFor(A), await adapterFor(B)];
     const ra = photo(A);

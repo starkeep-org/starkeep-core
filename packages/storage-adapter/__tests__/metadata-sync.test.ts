@@ -102,7 +102,7 @@ describe("applyRecordMetadata", () => {
   it("drops a column the category does not declare", async () => {
     // A peer on a newer build may name a column this one has never heard of.
     // Letting it through would put an unknown identifier in an INSERT, which
-    // throws — and a shared-record apply that throws aborts the whole exchange.
+    // throws — and a common-record apply that throws aborts the whole exchange.
     await applyRecordMetadata(
       db,
       photo,
@@ -198,7 +198,7 @@ describe("deleteRecordMetadata", () => {
 
 /** The record ids a metadata query returns on one side of the tombstone. */
 async function rowsVisibleTo(softDeleted: SoftDeletedScope): Promise<string[]> {
-  const result = await db.queryShared(
+  const result = await db.queryCommonData(
     { kind: "metadata", category: "image" },
     {
       mode: "rows",

@@ -310,8 +310,8 @@ Scenario: [SHARED-019] An app receives a watched file's own created and modified
 Scenario: [SHARED-190] An app filters and orders by the source file's own dates
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/watcher.test.ts › "live filesystem events > records the file's own dates, on the list and on the single record"
-  # Test: packages/storage-sqlite/__tests__/shared-records-original-dates.test.ts › "shared_records original dates > round-trip through a record's serialization"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Test: packages/storage-sqlite/__tests__/common-records-original-dates.test.ts › "shared_records original dates > round-trip through a record's serialization"
+  # Result: not run yet
   # Coverage: partial. Local: `apps/local-data-server/__tests__/integration/watcher.test.ts` › "live filesystem events records the file's own dates, on the list and on the single record" (integration) filters on `original_updated_at` and orders by both dates, nulls last. Cloud: no test filters or orders on the dates.
   Given a member's library holds watched files with different modified dates
   When an app lists records whose source modified date falls after a given day, ordered by that date
@@ -3115,10 +3115,10 @@ Scenario: [SHARED-186] An app receives the same records and labels from the loca
   # Intent: confirmed
   # Test: packages/storage-sqlite/__tests__/label-conformance.test.ts › "label contract — SqliteDatabaseAdapter > pages a key whose values are a MIX of flags and strings"
   # Test: packages/storage-adapter/__tests__/label-find.test.ts › "planFindByLabel > orders on the index's residual key, identically on both backends"
-  # Test: packages/storage-adapter/__tests__/mock-shared-query.test.ts › "MockDatabaseAdapter.queryShared > orders with the term's own null position and pages by keyset"
+  # Test: packages/storage-adapter/__tests__/mock-common-data-query.test.ts › "MockDatabaseAdapter.queryCommonData > orders with the term's own null position and pages by keyset"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
   # Test: e2e/tests/probe-platform.spec.ts › "every app-facing data route answers through the app's own proxy"
-  # Result: passing since 2026-12-08 (aws, ea6aa437)
+  # Result: not run yet
   # Coverage: partial. Unit: `label-conformance.test.ts` runs one label contract against the in-memory and the SQLite adapters (for example › "label contract — SqliteDatabaseAdapter pages a key whose values are a MIX of flags and strings"); Both: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" and `probe-platform.spec.ts` › "every app-facing data route answers through the app's own proxy" run one sweep on each surface. No test compares the two servers' answers to one query.
   Given a member's computer and the member's cloud hold the same records and labels
   When an app sends the same records query, label query, or reverse query to each

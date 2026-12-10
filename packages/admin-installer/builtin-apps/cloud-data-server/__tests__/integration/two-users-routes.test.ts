@@ -29,8 +29,8 @@ import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js"
 import { installUserTokenFixture, mintTestUserToken } from "../user-token.js";
 import {
   createAppNodeWatermarks,
-  createSharedSchema,
-} from "../../../../../storage-aurora-dsql/__tests__/pg-shared-schema.js";
+  createCloudSchema,
+} from "../../../../../storage-aurora-dsql/__tests__/pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 import { createHash, sign } from "node:crypto";
 import { PutParameterCommand, ParameterAlreadyExists } from "@aws-sdk/client-ssm";
@@ -125,7 +125,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await dropAllUserSchemas(pg);
-  await createSharedSchema(pg);
+  await createCloudSchema(pg);
   await pg.exec(`
     INSERT INTO shared.app_label_keys (app_id, key, description) VALUES ('${DRIVE}', 'faces', null);
     CREATE SCHEMA app_starkeep_drive;

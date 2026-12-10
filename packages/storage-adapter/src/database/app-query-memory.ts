@@ -41,7 +41,7 @@ export async function runInMemoryQuery(
   query: ParsedQuery,
   options: { readonly serverWhere?: readonly WhereClause[] } = {},
 ): Promise<ParsedQueryResult> {
-  // The shared plane is the only caller, and the parser never hands it a join
+  // The common plane is the only caller, and the parser never hands it a join
   // or a subquery. Refusing them keeps the mock's promise: it refuses a
   // question the real adapters answer rather than answering it differently.
   if (query.joins.length > 0) {

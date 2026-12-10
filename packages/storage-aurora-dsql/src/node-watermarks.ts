@@ -178,7 +178,7 @@ export function buildWatermarkRaises(
  * `shared.record_labels`. One statement; a type-scoped compiler narrows it to
  * the scope's types. Reads one row per type and author.
  */
-export async function readSharedWatermarks(
+export async function readCommonDataWatermarks(
   client: DatabaseClient,
   qb: PostgresCompiler,
   source: typeof RECORDS_SOURCE | typeof LABELS_SOURCE,
