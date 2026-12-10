@@ -1015,17 +1015,19 @@ export function buildRuntimePolicy(
   hasWriteAccess: boolean,
   fileAccessAll: boolean,
 ): string {
-  // Every shared and app-file grant names the session's user: the broker tags
+  // Every common-data and app-file grant names the session's user: the broker tags
   // each session with `starkeep:userId`, so one user's request reaches only
   // that user's objects. A session that names no user (Manager's install and
   // uninstall) reaches the app's own prefix whole, and no common data.
   const user = "${aws:PrincipalTag/starkeep:userId}";
-  const s3SharedResources: string[] = [];
+  const s3CommonDataResources: string[] = [];
   if (fileAccessAll) {
-    s3SharedResources.push(`arn:aws:s3:::${stackPrefix}-files-*/shared/${user}/*`);
+    s3CommonDataResources.push(`arn:aws:s3:::${stackPrefix}-files-*/shared/${user}/*`);
   } else {
     for (const category of categories) {
-      s3SharedResources.push(`arn:aws:s3:::${stackPrefix}-files-*/shared/${user}/${category}/*`);
+      s3CommonDataResources.push(
+        `arn:aws:s3:::${stackPrefix}-files-*/shared/${user}/${category}/*`,
+      );
     }
   }
   const noUser = { Null: { "aws:PrincipalTag/starkeep:userId": "true" } };
@@ -1093,7 +1095,7 @@ export function buildRuntimePolicy(
     });
   }
 
-  if (s3SharedResources.length > 0) {
+  if (s3CommonDataResources.length > 0) {
     const s3Actions: string[] = [
       "s3:GetObject",
       // Thawing an archived original. A read-only app still needs it: an app
@@ -1115,7 +1117,7 @@ export function buildRuntimePolicy(
       Sid: "AppS3SharedData",
       Effect: "Allow",
       Action: [...new Set(s3Actions)],
-      Resource: [...new Set(s3SharedResources)],
+      Resource: [...new Set(s3CommonDataResources)],
     });
   }
 

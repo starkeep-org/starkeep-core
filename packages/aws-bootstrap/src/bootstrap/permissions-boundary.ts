@@ -5,8 +5,8 @@ import type { IamStatement } from "../iam-utils.js";
  *
  * This boundary is attached to every Manager-minted per-app role (NOT admin-app,
  * whose bootstrap-time operational grants exceed it). It caps what any per-app
- * role can ever do at *runtime*: per-app S3 prefix on the files bucket, shared
- * S3 root, DSQL DbConnect (not Admin), log writes to the app's own log group,
+ * role can ever do at *runtime*: per-app S3 prefix on the files bucket, the
+ * common-data S3 prefix, DSQL DbConnect (not Admin), log writes to the app's own log group,
  * and lambda:InvokeFunction on the app's own functions. All install-time
  * provisioning power (Lambda admin, log-group admin, API Gateway admin,
  * Pulumi state write, iam:PassRole) lives on the install-infra-role instead;

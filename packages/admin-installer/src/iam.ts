@@ -36,7 +36,7 @@ import {
 /**
  * The session tag the broker sets on each per-app session: the user the
  * request acts for. The per-app boundaries and runtime policies scope every
- * shared and app-file object to `${aws:PrincipalTag/starkeep:userId}`.
+ * common-data and app-file object to `${aws:PrincipalTag/starkeep:userId}`.
  */
 export const SESSION_USER_TAG = "starkeep:userId";
 
