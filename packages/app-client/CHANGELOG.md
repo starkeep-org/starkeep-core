@@ -1,5 +1,35 @@
 # @starkeep/app-client
 
+## 0.16.0
+
+### Minor Changes
+
+- 78f3051: A browser's offline copy of a cloud app can register a signing key and sync through the exchange. `registerBrowserKey` forwards a browser's public key under the app's signature and the member's token, and the session routes serve it at `POST /api/session/browser-key`. `BROWSER_KEYS_ROUTE`, `BROWSER_KEY_ID_HEADER`, `SYNC_CHANNEL_HEADER` and `BROWSER_KEY_IDLE_LIFETIME_MS` name the route, the headers and the key's idle lifetime.
+- c87ab8f: `@starkeep/app-client/browser` exports `openOfflineData`, an app page's data client that answers the data proxy's row routes (`app-data/db/<table>`) from the signed-in member's offline copy and sends every other route to the data proxy. Once the copy knows the app's installed grants and label keys, the client also answers the shared-record routes from the copy: `GET data/records`, `data/records/:id`, `data/records/:id/metadata/:typeId` and `data/labels`, and `POST data/records/:id/metadata`, `DELETE data/records/:id` and `POST data/labels`, `data/labels/values` and `data/labels/retract`. File routes stay online. The copy lives in the origin-private file system through the SQLite WebAssembly build, in a worker that `@starkeep/app-client/browser/worker` provides, and syncs the app's rows and Drive's shared records with a browser key. `@sqlite.org/sqlite-wasm` is an optional peer dependency. The copy checks each shared-record write against the installed grants and label keys before it queues the write, keeps the last ones it learned, and sends the shared-record routes to the data proxy until it learns them. The client's `status` reads `offline-ready`, `online-only` (no copy in this browser), `storage-unavailable` (the browser refused offline storage, as some private windows do), `signed-out` (the cloud no longer knows the member's session) or `refused` (the cloud refused the copy's waiting changes, which a new sign-in does not fix), in every tab of the app. The session probe (`GET /api/session`) now answers the member's id as `userId`, and with `?include=access` it also answers the app's installed `grants` (`{ typeId, access }` rows) and `labelKeys`, which the copy reads. The client takes the app's `manifest` and refuses one that does not set `infraRequirements.offline.replica`, before it touches any storage. It remembers the last member the session probe named, so a page loaded with no network opens that member's copy, and a page whose member signed out reports `signed-out` while the copy stays. `signOut()` answers within 30 seconds, and signs out of the remembered member's copy even when no tab holds it open.
+- 8c0a2a7: An offline-ready app's pages now load with no network. `@starkeep/app-client/web` exports `writeShellWorker`, a build step that writes `shell-worker.js` into the app's assets directory: a service worker that keeps the app's shell, its `_immutable/` and `_static/` files and its other static files (25 MB at most), answers the app's client routes with the kept shell, and leaves data calls, the session routes and the sign-in page to the network. The app declares `/shell-worker.js` in its handler's `publicPaths` and `staticAssetPaths`. `@starkeep/app-client/browser` exports `registerShellWorker({ basePath })`, which registers the worker only in a browser that offers offline storage. A new build reaches the member on the second online visit. When the cloud operator moves the app to another address, the worker notices on the member's next online visit to the old address, moves the changes waiting there to the cloud, deletes the old copy and lands on the same page at the new address; with no network the old address keeps working. A member whose session on the old address ended is asked to sign in there, and the changes then move.
+- f52f4c1: The offline copy reports the status `update-required` when the cloud runs another sync version than the app. The copy keeps its waiting changes, and a reload of the app's matching version sends them. Show "Update required" with a "Reload" button for this status.
+- 41193ed: On an app's own address, which the platform edge marks with `x-starkeep-host-mode: own`, the session routes, `mintIdToken`, `requireSession` and `createOriginGate` read and write `__Host-sk_session` and `__Host-sk_token` at `Path=/`. The browser refuses a `__Host-` cookie that another app's page sets for the parent domain, so a planted cookie cannot sign the member in as anyone else. Apps on the shared address keep `sk_session` and `sk_token` at `/apps/<appId>`.
+
+### Patch Changes
+
+- Updated dependencies [1f7a25f]
+- Updated dependencies [78f3051]
+- Updated dependencies [527ce1f]
+- Updated dependencies [e39dfd9]
+- Updated dependencies [442b10a]
+- Updated dependencies [1e7d960]
+- Updated dependencies [e389a41]
+- Updated dependencies [3cb44e2]
+- Updated dependencies [f44f1cd]
+- Updated dependencies [c87ab8f]
+- Updated dependencies [923357e]
+- Updated dependencies [8bb9a94]
+  - @starkeep/protocol-primitives@0.15.0
+  - @starkeep/storage-sqlite@0.11.0
+  - @starkeep/storage-adapter@0.12.0
+  - @starkeep/shared-space-api@0.11.0
+  - @starkeep/sync-engine@0.15.0
+
 ## 0.15.1
 
 ### Patch Changes

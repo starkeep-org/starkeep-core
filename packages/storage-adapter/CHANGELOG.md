@@ -1,5 +1,28 @@
 # @starkeep/storage-adapter
 
+## 0.12.0
+
+### Minor Changes
+
+- e39dfd9: Versioned migrations: `defineMigration` checks a migration of typed steps (`baseline`, `createTable`, `createIndex`, `addColumn`, `backfill`, `grant`, `renameTable`, `renameColumn`, `rewriteKeyPrefix`) and refuses a breaking one that does not declare `pendingChanges`. `compareLedger` judges a store's ledger against the migrations a build knows as current, behind, ahead by additive migrations, or ahead by a breaking one. The message functions give the lines and refusals that the runners, the data servers and the CLI print.
+- e389a41: `@starkeep/protocol-primitives` exports `utf8Encode`, `utf8Decode`, `base64Encode`, `base64Decode`, `base64UrlEncode`, `base64UrlDecode`, `bytesToHex` and `hexToBytes`. They use no host global, so they run in Node, under Hermes and in a browser, and they produce exactly what `Buffer` produces.
+
+  `@starkeep/storage-adapter` no longer calls `Buffer`, so a paged row query works in a browser. Page tokens keep their format, and a token minted by an earlier version still decodes. `collectStream` and `MockObjectStorageAdapter.get` now return a plain `Uint8Array` instead of a `Buffer`; decode text with `utf8Decode` or `TextDecoder` instead of calling `.toString()`.
+
+### Patch Changes
+
+- 527ce1f: `@starkeep/storage-sqlite/browser` exports `createWasmSqliteDriver`, a `SqliteDriver` over the SQLite WebAssembly build, and `openSahPool`, which keeps databases in the origin-private file system from a dedicated worker. The driver caches compiled statements in a bounded LRU, because the WebAssembly heap never frees a statement on its own. `@sqlite.org/sqlite-wasm` is an optional peer dependency: install it only for the browser entry.
+
+  `@starkeep/storage-adapter`'s query conformance cases carry an optional `nodeOnly` flag. The process-zone case sets it, so a suite that runs in a browser can skip that case.
+
+- Updated dependencies [1f7a25f]
+- Updated dependencies [78f3051]
+- Updated dependencies [442b10a]
+- Updated dependencies [1e7d960]
+- Updated dependencies [e389a41]
+- Updated dependencies [923357e]
+  - @starkeep/protocol-primitives@0.15.0
+
 ## 0.11.2
 
 ### Patch Changes

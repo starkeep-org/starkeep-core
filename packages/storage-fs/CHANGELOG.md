@@ -1,5 +1,14 @@
 # @starkeep/storage-fs
 
+## 0.4.13
+
+### Patch Changes
+
+- Updated dependencies [527ce1f]
+- Updated dependencies [e39dfd9]
+- Updated dependencies [e389a41]
+  - @starkeep/storage-adapter@0.12.0
+
 ## 0.4.12
 
 ### Patch Changes

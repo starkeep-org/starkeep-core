@@ -1,5 +1,30 @@
 # @starkeep/storage-sqlite
 
+## 0.11.0
+
+### Minor Changes
+
+- 527ce1f: `@starkeep/storage-sqlite/browser` exports `createWasmSqliteDriver`, a `SqliteDriver` over the SQLite WebAssembly build, and `openSahPool`, which keeps databases in the origin-private file system from a dedicated worker. The driver caches compiled statements in a bounded LRU, because the WebAssembly heap never frees a statement on its own. `@sqlite.org/sqlite-wasm` is an optional peer dependency: install it only for the browser entry.
+
+  `@starkeep/storage-adapter`'s query conformance cases carry an optional `nodeOnly` flag. The process-zone case sets it, so a suite that runs in a browser can skip that case.
+
+- f44f1cd: Every SQLite store now keeps a migration ledger, `platform_schema_migrations`. `SqliteDatabaseAdapter.init` runs `migrateLocalStore`: a new store runs `0001_baseline`, a store from before the ledger gets the columns earlier builds added and a stamp at `0001_baseline` with no row changed, and later migrations run in order, one transaction each. A store that matches no Starkeep layout, or that holds a breaking migration the build does not know, is refused before any change with a `MigrationError`. The adapter's new `migrate` option records the build, runs an app's own namespaced migrations after the platform's, and names where to copy the store before a breaking migration. The fresh-start contract is gone: the local schema changes only through new migrations.
+
+### Patch Changes
+
+- Updated dependencies [1f7a25f]
+- Updated dependencies [78f3051]
+- Updated dependencies [527ce1f]
+- Updated dependencies [e39dfd9]
+- Updated dependencies [442b10a]
+- Updated dependencies [1e7d960]
+- Updated dependencies [e389a41]
+- Updated dependencies [3cb44e2]
+- Updated dependencies [923357e]
+  - @starkeep/protocol-primitives@0.15.0
+  - @starkeep/storage-adapter@0.12.0
+  - @starkeep/shared-space-api@0.11.0
+
 ## 0.10.2
 
 ### Patch Changes

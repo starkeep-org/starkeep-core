@@ -1,5 +1,27 @@
 # @starkeep/shared-space-api
 
+## 0.11.0
+
+### Minor Changes
+
+- 3cb44e2: `answerSharedRecordRoute` answers the data proxy's shared-record routes (records, their metadata, labels and deletes) over a SQLite node's database, with the node's grants, label keys, availability and file URLs passed in. The local data server and a browser's offline copy both call it. `adapterRecordStore` gives a node without the SDK the record reads and the metadata write that moves a record's clock.
+
+### Patch Changes
+
+- Updated dependencies [1f7a25f]
+- Updated dependencies [78f3051]
+- Updated dependencies [527ce1f]
+- Updated dependencies [e39dfd9]
+- Updated dependencies [442b10a]
+- Updated dependencies [1e7d960]
+- Updated dependencies [e389a41]
+- Updated dependencies [c87ab8f]
+- Updated dependencies [923357e]
+- Updated dependencies [8bb9a94]
+  - @starkeep/protocol-primitives@0.15.0
+  - @starkeep/storage-adapter@0.12.0
+  - @starkeep/sync-engine@0.15.0
+
 ## 0.10.2
 
 ### Patch Changes

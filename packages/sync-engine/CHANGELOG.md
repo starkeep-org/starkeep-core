@@ -1,5 +1,25 @@
 # @starkeep/sync-engine
 
+## 0.15.0
+
+### Minor Changes
+
+- c87ab8f: `createHttpSyncTransport` accepts a `signRequest` that answers asynchronously, as a browser's WebCrypto key signs. `createChannelSyncStateStore` keeps one app channel's sync state beside Drive's in one database, with the node's one clock shared.
+- 8bb9a94: `createHttpSyncTransport` and `HttpObjectStorageAdapter` send the `Starkeep-Sync-Version` header above sync version 1 and raise `SyncVersionMismatchError` when the cloud answers 426, naming the side to update. `createSyncVersionGate` holds a node's sync rounds while the cloud's `/health` reports another sync version, asks again once a minute, and opens without a restart once the versions match. `refresh()` asks the cloud at once, for a person who presses "Sync now".
+
+### Patch Changes
+
+- Updated dependencies [1f7a25f]
+- Updated dependencies [78f3051]
+- Updated dependencies [527ce1f]
+- Updated dependencies [e39dfd9]
+- Updated dependencies [442b10a]
+- Updated dependencies [1e7d960]
+- Updated dependencies [e389a41]
+- Updated dependencies [923357e]
+  - @starkeep/protocol-primitives@0.15.0
+  - @starkeep/storage-adapter@0.12.0
+
 ## 0.14.0
 
 ### Minor Changes
