@@ -2340,11 +2340,10 @@
     "date": "2026-12-09"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > turns the cost report on, off and on again, and keeps the bucket's files at each turn (CLOUD-SETUP-202, CLOUD-SETUP-204, CLOUD-SETUP-206)": {
-    "status": "failing",
+    "status": "passing",
     "tier": "aws",
-    "commit": "4c495ce9",
-    "date": "2026-12-10",
-    "message": "Error: cli-install-cloud-data-server --ephemeral --cost-report on exited with code 1"
+    "commit": "3ea1bc37",
+    "date": "2026-12-10"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > uninstalls probe: app plane gone, shared records persist": {
     "status": "passing",
