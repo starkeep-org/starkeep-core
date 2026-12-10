@@ -1,7 +1,7 @@
 # @starkeep/sdk
 
 Host-side facade that wires the Starkeep data plane together: record + file
-operations, per-category metadata, the shared-space API surface, and the HLC
+operations, per-category metadata, the common-data API surface, and the HLC
 clock / change notifier that the local-data-server shares with its sync
 supervisor. It runs the **local** side against a SQLite database adapter and a
 filesystem/S3 object-storage adapter; the cloud-data-server is a separate
@@ -26,7 +26,7 @@ const sdk = await createStarkeepSdk({
   // clock,            // inject a custom HLC clock
 });
 
-// Write a shared record from in-memory bytes. `type` is a canonical
+// Write a common record from in-memory bytes. `type` is a canonical
 // `<category>/<format>` Starkeep type id (e.g. "image/jpeg"); the SDK computes
 // the content hash, the content-addressed object key, size, and mime type.
 const record = await sdk.data.putWithFile(
@@ -49,7 +49,7 @@ await sdk.data.delete(record.id);
 await sdk.data.putMetadata("image/jpeg", { recordId: record.id, width: 800, height: 600 });
 const meta = await sdk.data.getMetadata("image", record.id);
 
-// Shared-space API surface (used by the local-data-server's HTTP routes).
+// Common-data API surface (used by the local-data-server's HTTP routes).
 const response = await sdk.api.handleRequest({
   path: "/data/records",
   method: "GET",
@@ -82,7 +82,7 @@ await sdk.close();
 | Member           | Description                                                                                                                                                                          |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `data`           | `DataOperations` — `putWithFile`, `putWithLocalFile`, `putWithExistingBlob`, `get`, `update`, `delete`, `query`, and per-category `putMetadata` / `getMetadata` / `getMetadataByIds` |
-| `api`            | `ApiOperations` — `router`, `handleRequest`, `handleWebSocketConnect` for the shared-space API                                                                                       |
+| `api`            | `ApiOperations` — `router`, `handleRequest`, `handleWebSocketConnect` for the common-data API                                                                                        |
 | `changeNotifier` | `ChangeNotifier` — emits `local-change-recorded` on every write; the sync supervisor forwards its events onto the same channel                                                       |
 | `clock`          | `HLCClock` — the clock backing this SDK, exposed so the supervisor can share it                                                                                                      |
 | `close()`        | Flush pending clock state and close the adapters                                                                                                                                     |

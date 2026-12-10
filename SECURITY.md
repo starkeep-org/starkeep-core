@@ -54,7 +54,7 @@ The stance does not outsource Starkeep's own platform code: the broker, the acce
 
 ## Assets worth protecting
 
-- **Shared user data.** Each person's photos and documents, in `shared.records` and under the `shared/<userId>/<category>/*` prefix in S3. Shared data is cross-app and platform-owned, and it outlives any app.
+- **Common user data.** Each person's photos and documents, in `shared.records` and under the `shared/<userId>/<category>/*` prefix in S3. Common data is cross-app and platform-owned, and it outlives any app.
 - **App-specific data.** Each app's private rows in `app_<appId>.*` and files under `apps/<appId>/<userId>/syncable/*`. Only the owning app reaches it.
 - **The AWS account and its infrastructure.** The power to mint IAM roles, connect to DSQL as admin or provision compute. A subverted infrastructure power is far more dangerous than any single data item.
 - **Accounts and sessions.** The admin's Cognito sign-in, and every person's sessions on computers, phones and cloud apps.
@@ -70,7 +70,7 @@ The stance does not outsource Starkeep's own platform code: the broker, the acce
 | Mobile app on a phone      | partially trusted tenant     | A mobile-apps token for one account, plus a hardware key attested to one app.                          |
 | Installed app              | **partially trusted tenant** | A data role, an execution role, a Postgres role and an HMAC secret, all capped to the app's manifest.  |
 | Internet caller            | untrusted                    | The public CloudFront and API Gateway addresses, and any signed URL the caller obtains.                |
-| Starkeep Drive             | trusted built-in             | The data role that writes all shared-record sync (the User-Data-Owner).                                |
+| Starkeep Drive             | trusted built-in             | The data role that writes all common-record sync (the User-Data-Owner).                                |
 | Broker (cloud data server) | trusted but bounded          | The power to assume any app's data role. No standing data permissions of its own.                      |
 
 The load-bearing property, as `docs/data-roles-and-permissions.md` states it, is **(1) user data stays confined to the identities authorized for it**. Two properties support it: **(2) powerful permissions are centralized, bounded and ephemeral**, and **(3) authorization is layered as nested ceilings**. The threats below ask what would have to break for property (1) to fail, and then cover the infrastructure and availability threats around it.
@@ -81,7 +81,7 @@ The load-bearing property, as `docs/data-roles-and-permissions.md` states it, is
 
 ## T1: a malicious or buggy installed app
 
-**Threat.** An installed app runs arbitrary code in its Lambda. The app tries to read or write data outside its declared grants: another app's app-specific data, shared types it was not granted, another person's library, or the AWS infrastructure itself.
+**Threat.** An installed app runs arbitrary code in its Lambda. The app tries to read or write data outside its declared grants: another app's app-specific data, common-data types it was not granted, another person's library, or the AWS infrastructure itself.
 
 **Stance.** The architecture is built around this threat. Five independent layers defend against it, each set by a separate install step:
 
@@ -95,9 +95,9 @@ The net property: an app in the cloud can do exactly what its manifest declared.
 
 **Assessment: Strong.** The layers are not copies of one rule: IAM and Postgres are category-granular, and the application layer is type-granular. Three caveats remain:
 
-- **A grant is a grant.** Confinement stops an app from escaping its manifest. Confinement does not limit the manifest itself. An app granted `readwrite` on images can read, overwrite or tombstone every image in a person's library, whichever app wrote it. That is the intended shared-data model, and it makes the install-time grant decision the real security boundary for shared data. The admin is the only review gate (see T8).
+- **A grant is a grant.** Confinement stops an app from escaping its manifest. Confinement does not limit the manifest itself. An app granted `readwrite` on images can read, overwrite or tombstone every image in a person's library, whichever app wrote it. That is the intended common-data model, and it makes the install-time grant decision the real security boundary for common data. The admin is the only review gate (see T8).
 - **The application layer is load-bearing.** A future code path on `shared.records` that skipped the enforcer would leak a same-category, wrong-type record, because the coarser layers would not catch it. One shared module, `protocol-primitives/access`, serves both data servers, which narrows the risk. The layer remains the thinnest.
-- **Shared reads skip the IAM ceiling.** The broker serves shared file bytes through CloudFront signed URLs, and the signing key is not category-scoped. On that path, the application-layer check is the only per-category and per-user cut. One chokepoint, `signCommonDataCloudFrontUrl`, re-checks every key's namespace, user segment and category against the caller just before signing. The CloudFront distribution serves only `shared/*`, so the worst case of a bug is a leak within shared data, never of private app files. `docs/data-roles-and-permissions.md` covers the trade.
+- **Common-data reads skip the IAM ceiling.** The broker serves common-data file bytes through CloudFront signed URLs, and the signing key is not category-scoped. On that path, the application-layer check is the only per-category and per-user cut. One chokepoint, `signCommonDataCloudFrontUrl`, re-checks every key's namespace, user segment and category against the caller just before signing. The CloudFront distribution serves only `shared/*`, so the worst case of a bug is a leak within common data, never of private app files. `docs/data-roles-and-permissions.md` covers the trade.
 
 ## T2: app-identity forgery and request replay
 
@@ -120,13 +120,13 @@ A valid app signature no longer suffices. Every data call also needs the end use
 
 ## T3: cross-app data access
 
-**Threat.** App A reaches app B's app-specific data, or reads or writes shared data it has no grant for.
+**Threat.** App A reaches app B's app-specific data, or reads or writes common data it has no grant for.
 
-**Stance.** App-specific data has one owner. The rows live in `app_<appId>.*`, which only the app's Postgres role reaches. The files live under `apps/<appId>/<userId>/syncable/*`, which the per-app boundary, the bucket policy and the broker's app-id checks on every route all confine. No other app, and neither Drive nor the broker's own credentials, can see it. The object-key builder rejects path traversal and slashes in an app id (`object-keys.ts`), and `parseObjectKey` rejects another app's keys before any AWS call. Cross-app shared reads are allowed only when the reader's grants cover the type, which is the intended shared-data design.
+**Stance.** App-specific data has one owner. The rows live in `app_<appId>.*`, which only the app's Postgres role reaches. The files live under `apps/<appId>/<userId>/syncable/*`, which the per-app boundary, the bucket policy and the broker's app-id checks on every route all confine. No other app, and neither Drive nor the broker's own credentials, can see it. The object-key builder rejects path traversal and slashes in an app id (`object-keys.ts`), and `parseObjectKey` rejects another app's keys before any AWS call. Cross-app common-data reads are allowed only when the reader's grants cover the type, which is the intended common-data design.
 
 A phone's app reaches its own private rows on its own channel, under its own data role, and the broker refuses every other app's channel to that phone (see T12).
 
-**Assessment: Strong** for app-specific data, with three enforcement layers that no app controls. Shared data is type-confined rather than app-private by design, as T1 explains.
+**Assessment: Strong** for app-specific data, with three enforcement layers that no app controls. Common data is type-confined rather than app-private by design, as T1 explains.
 
 ## T4: an unauthenticated internet caller
 
@@ -137,7 +137,7 @@ A phone's app reaches its own private rows on its own channel, under its own dat
 - **The data plane requires a named user.** An app's signed request must carry an ID token from the cloud-apps client. A signed-in computer presents a device-client ID token. A mobile app presents a mobile-apps token and a signature by its attested key. The broker verifies each token against the user pool's keys and its client, checks that the account belongs to `starkeep-users`, and acts for that user alone. Before 2026-08-23, nothing on the data path checked the end user, and an internal postmortem records that exposure.
 - **App routes declare their own gate.** Each route in an app's manifest declares `auth: "jwt"`, `"session"` or `"public"`. A `jwt` route sits behind the gateway's Cognito JWT authorizer. A `session` route sits behind the platform's session authorizer, which verifies the `sk_token` cookie, and the route's `publicPaths` list names the paths that skip the authorizer, such as Photos' shell and sign-in page. A `public` route reaches the Lambda unauthenticated. Both authorizers accept only cloud-apps tokens.
 - **CloudFront sends a signed-out browser to sign-in.** A CloudFront function redirects any page load without `sk_token` to the app's sign-in page. CloudFront is an optimization layer and not a security boundary. The gateway stays directly reachable, so every check above runs at the gateway or in the handler.
-- **Signed URLs are bearer tokens.** CloudFront signed URLs serve shared file bytes, and S3 presigned URLs serve uploads and app-private files. Both expire, and anyone holding one can use it until then.
+- **Signed URLs are bearer tokens.** CloudFront signed URLs serve common-data file bytes, and S3 presigned URLs serve uploads and app-private files. Both expire, and anyone holding one can use it until then.
 - **The files bucket allows cross-origin requests**, so browsers can upload directly through presigned URLs.
 - **No VPC or Tailscale layer sits in front of the gateway.** The architecture has no self-managed host behind the gateway to shield, so the managed gateway and the identity checks form the boundary.
 
@@ -202,11 +202,11 @@ The current model assumes one operator who installs apps from trusted sources. T
 **Stance: isolation between people.** Every owned cloud table leads its primary key with `user_id`, and every object key carries the owner's user segment. The broker takes the user from the verified token's `sub` on every request, and the cut is layered:
 
 - **In the database, the cut is application-layer.** DSQL has no row-level security, and a session tag does not change the Postgres role. One compiler plugin (`storage-aurora-dsql/src/owner-scope.ts`) adds the user's predicate to every read, update and delete of an owned table and stamps every insert with the user. The broker's database client refuses any statement on an owned table that skipped the plugin.
-- **In S3, IAM makes the cut.** The broker tags each assumed session with `starkeep:userId`, and the app's role may set that one tag and no other. The permissions boundaries scope every shared and app-private object to the tagged user.
+- **In S3, IAM makes the cut.** The broker tags each assumed session with `starkeep:userId`, and the app's role may set that one tag and no other. The permissions boundaries scope every common-data and app-private object to the tagged user.
 - **On CloudFront signed URLs, the signing chokepoint makes the cut.** `signCommonDataCloudFrontUrl` compares each key's user segment with the request's user before signing.
 - **On sync, the device and mobile branches refuse keys under another user's segment.** A computer's library binds to the first account that signs in. A sign-in as a different account later leaves sync off rather than mixing two libraries.
 
-One exception to per-user tables is deliberate. Every app role may read Drive's bytes watermark table, `_starkeep_byte_coverage`, so the broker can decide whether a shared file has reached S3 before it signs a URL. The table holds one clock value per device per user and no content, and the owner-scope plugin confines the read to the request's user.
+One exception to per-user tables is deliberate. Every app role may read Drive's bytes watermark table, `_starkeep_byte_coverage`, so the broker can decide whether a common-data file has reached S3 before it signs a URL. The table holds one clock value per device per user and no content, and the owner-scope plugin confines the read to the request's user.
 
 **Stance: at rest and in transit.** All external traffic uses HTTPS, through CloudFront and API Gateway, and every signed URL uses TLS. The install program (`cloud-data-server-program.ts`) sets the files bucket's protection explicitly: SSE-S3 (AES-256) encryption, versioning and a full public-access block. The DSQL cluster carries deletion protection, and the bucket keeps the default destroy guard. CloudFront reaches the bucket through origin access control, and the bucket policy admits the distribution only to `shared/*`.
 
@@ -226,7 +226,7 @@ The cloud end-to-end suite provisions disposable infrastructure that skips this 
 
 Reserved Lambda concurrency on the broker is **disabled**. A new AWS account allows ten concurrent Lambda executions in total, and AWS refuses any reservation that leaves fewer than ten unreserved, so a reservation breaks the install on a default account. The account-wide limit of ten caps parallel spend for now, and also throttles legitimate use: one cloud app page load can exceed it.
 
-Storage grows without bound. Tombstoned shared records keep their S3 files, and no job collects them or repairs `parent_id` links (todo 6).
+Storage grows without bound. Tombstoned common records keep their S3 files, and no job collects them or repairs `parent_id` links (todo 6).
 
 **Assessment: Partial.** The throttle caps the request rate, which keeps an unbounded bill from internet traffic unlikely. Four gaps remain:
 
@@ -295,7 +295,7 @@ Storage grows without bound. Tombstoned shared records keep their S3 files, and 
 
 **Soft spots, in priority order.**
 
-1. **Shared-data grants are the real boundary, and only the admin judges them** (T1, T8). A granted app can touch all of a person's data in its categories, nothing reviews grant requests, and app bundles have no provenance.
+1. **Common-data grants are the real boundary, and only the admin judges them** (T1, T8). A granted app can touch all of a person's data in its categories, nothing reviews grant requests, and app bundles have no provenance.
 2. **The broker is the single high-value target** (T5). A compromise reaches every person's data, though not the account. The broker's code also makes the database cut between people (T9).
 3. **Sign-in strength** (T7, T12). No MFA, a weak password policy, ten-year device refresh tokens, per-account revocation only, and a debug-signed mobile app.
 4. **Cost and growth** (T10). Only the stage throttle bounds the request rate, and storage and attested keys grow without bound.

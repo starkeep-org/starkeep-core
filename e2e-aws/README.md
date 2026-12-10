@@ -48,7 +48,7 @@ pnpm exec playwright install chromium
 The journey is app-agnostic. `src/journey.ts` exports `defineCloudJourney(app)`,
 which registers only **platform** assertions; the app arrives as a `JourneyApp`
 describing what differs between apps — its id, its directory, the label keys and
-table its manifest declared, the route behind its JWT authorizer, and the shared
+table its manifest declared, the route behind its JWT authorizer, and the common-data
 file it writes.
 
 | `STARKEEP_AWS_APP_DIR` | What runs                                                                                                                                           |
@@ -60,7 +60,7 @@ A path holding no `starkeep.manifest.json` **fails the run** rather than falling
 back. Asking for a real app and silently getting the fixture would report a
 green journey that never tested what was asked for.
 
-A configured app writes its shared file in the first `readwrite` grant that also
+A configured app writes its common-data file in the first `readwrite` grant that also
 holds `metadataWrite`. An image grant writes the journey's default PNG. Any other
 grant writes a line of text under the grant's first type, and its metadata write
 sets the category's first integer column. A manifest with no such grant fails
@@ -138,7 +138,7 @@ command holds the lock only while it works. Without `STARKEEP_AWS_TESTS=1`,
    have the cloud app write an app-private row. Then sign the machine out,
    install the app locally (it works at once; its sync channel does not
    start), sign back in, and assert the channel starts and pulls the row down.
-8. Create a record of the app's shared-file type locally, `POST /sync/now`, and
+8. Create a record of the app's common-data file type locally, `POST /sync/now`, and
    assert the row + blob landed in the cloud under Drive with the app as origin.
 9. Cross-app labels against real DSQL: write, hydrate, reverse query, retract.
    The keys come from the app's manifest, because the broker rejects an
@@ -157,7 +157,7 @@ command holds the lock only while it works. Without `STARKEEP_AWS_TESTS=1`,
       `file-urls` sign no URL for it and report it as awaiting upload, and
       `/sync/verify` counts it in `filesOwed`. Afterwards every read signs a
       URL that fetches the bytes, and `filesOwed` reads 0. Skipped for an app
-      whose shared file is not an image, since stand-ins exist only for images
+      whose common-data file is not an image, since stand-ins exist only for images
       and video.
     - **A file in S3 ahead of the cloud's walk.** The bytes land through the
       cloud's own upload route while the desktop is paused, so no exchange
@@ -165,7 +165,7 @@ command holds the lock only while it works. Without `STARKEEP_AWS_TESTS=1`,
       lands, the reads must find it with a real S3 HEAD and serve it while
       the original still reads as awaiting upload, and the watermark must stay
       below the original. Once the original lands, every read serves both.
-      Skipped for an app whose shared file is not an image.
+      Skipped for an app whose common-data file is not an image.
     - **Rows ahead of bytes, the app's own channel.** The same property for an
       app-private file in `_starkeep_sync_records`, through the per-app
       handler and the app's own role. Skipped for an app whose manifest
@@ -187,7 +187,7 @@ command holds the lock only while it works. Without `STARKEEP_AWS_TESTS=1`,
     `Authorization` survives the edge).
 19. An app-private row through the cloud `/app-data` plane.
 20. Part A: shell + `_immutable` assets through the CloudFront distribution (edge hit).
-    Part B: shared bytes via CloudFront signed URL — edge hit, tamper rejected,
+    Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected,
     `apps/*` isolated.
 21. The app's own steps (`extraSteps`), if it has any.
 22. A public site over its whole life, for an app that declares one: a
@@ -196,7 +196,7 @@ command holds the lock only while it works. Without `STARKEEP_AWS_TESTS=1`,
     drops its site from the manifest and is uninstalled (`src/site-steps.ts`). This is the only
     coverage of the sandbox opt-out's upload on S3, of the two settings' ETags,
     and of CloudFront handing the marker to the response function.
-23. Uninstall; assert the app plane is gone but shared records survive.
+23. Uninstall; assert the app plane is gone but common records survive.
 
 ## Environment contract (`src/env.ts`)
 

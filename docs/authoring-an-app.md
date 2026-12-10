@@ -104,7 +104,7 @@ folder out of the repository and installs, typechecks, builds and bundles it.
 
 `test-apps/probe` in this repository is the smallest app that touches every
 surface the platform offers: a served shell, a sign-in flow, a signing proxy, a
-shared-record write path, a declared label vocabulary, an app-private table and
+common-record write path, a declared label vocabulary, an app-private table and
 a JWT-gated compute route. Read `src/app.ts` for the server half, `src/serve.ts`
 for the local surface and `src/static-handler.ts` for the cloud one.
 
@@ -125,14 +125,14 @@ would test the build step. Copy the example app rather than Probe.
 | Runtime-config route                   | If the app uses data  | Tells the browser whether this build is paired with a cloud data server or the local one.                                                        |
 | Signing proxy route                    | If the app uses data  | Server-side proxy that signs browser requests with the app's HMAC credential. Serves both surfaces, and carries the end-user decision (§4, §10). |
 | A data client                          | If the app uses data  | The code that actually calls `/data/records`, `/files/presign`, etc.                                                                             |
-| `appSpecificSyncable` tables/files     | Optional              | App-private rows and blobs that sync alongside shared records.                                                                                   |
+| `appSpecificSyncable` tables/files     | Optional              | App-private rows and blobs that sync alongside common records.                                                                                   |
 | `compute` handlers + a `bundle` script | Optional (cloud only) | Lambda handlers and the deployment-zip builder for a cloud install.                                                                              |
 | `jobs`                                 | Optional (cloud only) | Work the platform runs for each user who turns it on, on a schedule or on request (§7c).                                                         |
 | The credential vault                   | Optional (cloud only) | Each user's secrets for your app's third-party services, read only by your jobs (§7d).                                                           |
 | Sign-in page + session routes          | Required in cloud     | A `/sign-in` page (`createSignInPage`, or your own) and the `/api/session` routes, so a person can sign in to the cloud surface (§8).            |
 | Server-side end-user check             | **Required in cloud** | Nothing upstream of your app checks who the end user is. See §10.                                                                                |
 
-"If the app uses data" means the app reads or writes Starkeep data: shared
+"If the app uses data" means the app reads or writes Starkeep data: common
 records, files, labels or its own app-specific tables. An app that keeps no
 data with Starkeep needs none of those rows, and nothing checks for them.
 
@@ -195,10 +195,10 @@ example and `@starkeep/admin-manifest`'s `appManifestSchema` for the full schema
 
 - `targets` — `["local"]`, `["cloud"]`, or both. Defaults to `["local"]`. The
   admin Dashboard derives its Local/Cloud lists from this.
-- `infraRequirements.fileAccess[]` — the **shared file types** the app operates
+- `infraRequirements.fileAccess[]` — the **common-data file types** the app operates
   on. Each entry lists exact `<category>/<format>` type ids (e.g. `image/jpeg`),
   an `access` of `"read"` or `"readwrite"`, an optional `metadataWrite` flag (to
-  write into the shared metadata table for those types), and a `rationale` shown
+  write into the common-data metadata table for those types), and a `rationale` shown
   to the user at install. Photos enumerates the raster image types and sets
   `metadataWrite: true` because it writes EXIF/dimensions.
 - `infraRequirements.labelKeys[]` — the **cross-app labels** this app publishes.
@@ -385,7 +385,7 @@ refresh) and `src/lib/data-server-client.ts` (the calls). The key endpoints:
   naming no type is server-scoped to the app's granted types**, so Photos gets
   every image type in one call without hardcoding a filter.
 - `GET /data/records/:id/file-url` — presigned download URL.
-- `POST /data/records/:id/metadata` — write into the shared metadata table
+- `POST /data/records/:id/metadata` — write into the common-data metadata table
   (requires `metadataWrite` in the manifest).
 
 For the local target these go through the `/api/local-data` proxy from §4; for a
@@ -423,7 +423,7 @@ different granularities are in play, and it's easy to confuse them:
   route. Declaring `image/jpeg` and `image/png` no longer reaches an `image/svg`
   record's metadata. If a type matters to your app, declare it.
 
-**A note on advisory labels.** If your app writes shared records that may not be
+**A note on advisory labels.** If your app writes common records that may not be
 of interest to _other_ apps that read that same type, include a `label` on
 `POST /data/records` so those apps can easily filter them out. The convention is
 `<yourAppId>/<purpose>` — e.g. Photos tags each generated thumbnail
@@ -451,7 +451,7 @@ and show only the originals. Guidance:
 ### 6. App-specific syncable data
 
 > **Note — there is no runtime "policy" or "bootstrap" step.** An app's access to
-> shared types comes entirely from the `fileAccess` block in its manifest (§2): at
+> common-data types comes entirely from the `fileAccess` block in its manifest (§2): at
 > install the data-server writes one `shared_access_grants` row per declared
 > `<category>/<format>` type, and both data servers enforce reads/writes against
 > those rows (full type for records, category for object keys and metadata — see
@@ -1112,7 +1112,7 @@ Keep large bytes off the Lambda path:
 | Bytes                                              | Where they belong                | How the browser gets them                                                                 |
 | -------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------- |
 | Build output: code, WebAssembly, fonts, models     | `/_immutable/` or `/_static/`    | CloudFront serves each file from S3, with no Lambda and no size limit                     |
-| A person's shared data                             | Shared records with files (§5)   | `POST /files/presign` to upload, a signed file URL to download                            |
+| A person's common data                             | Common records with files (§5)   | `POST /files/presign` to upload, a signed file URL to download                            |
 | App-private bytes that the app or a person creates | `appSpecificSyncable.files` (§6) | `POST /app-data/files/presign` to upload, `GET /app-data/files/<subKey>` for a signed URL |
 | A large result your server half computes           | `appSpecificSyncable.files` (§6) | Write the file, then answer with a signed URL instead of the bytes                        |
 
@@ -1479,7 +1479,7 @@ online visit. `registerShellWorker` registers the worker only in a browser that
 keeps offline storage, so a private window never opens the app without its
 data.
 
-**What works offline.** The app's own rows, shared records and labels work
+**What works offline.** The app's own rows, common records and labels work
 offline. File bytes, MCP and the app's own routes stay online-only.
 
 **Statuses.** `data.status` tells the page what the member has, and
@@ -1616,7 +1616,7 @@ one for the user experience if you like, and do the enforcement in §4 and §10.
 
 ### 9. Cross-app labels
 
-A label is an **assertion your app makes about a shared record** — including
+A label is an **assertion your app makes about a common record** — including
 records another app created. It's how you publish something other apps can act
 on without them having to call you about every file: "I have OCR text for this
 image", "this one needs review", "I counted 3 faces here".
@@ -1690,7 +1690,7 @@ Things worth knowing before you design around them:
 - **Values are small and dumb by design** — 128 bytes, matched by equality
   only, at most 32 per key per record. An enum, an id pointing back at your own
   API, a count, a timestamp, a name. Never a sentence, and never a pointer into
-  the shared data model. There is no null: a bare flag is the empty string, and
+  the common data model. There is no null: a bare flag is the empty string, and
   the thing that carries meaning is the row existing at all.
 - **Page until `nextCursor` is null.** A short page does _not_ mean the end of
   the results; only a null cursor does. Stopping early silently misses matches,
@@ -1708,7 +1708,7 @@ Things worth knowing before you design around them:
 
 ### 9a. Querying metadata and labels
 
-The same grammar §6a describes over your own tables also answers two shared
+The same grammar §6a describes over your own tables also answers two common-data
 tables. Every parameter means what it means there — `where`, `select`, `order`,
 `limit`, `page_token` and `aggregate` — and the response is the same
 `{rows, truncated, page_token}` or `{groups, truncated}`.
@@ -1760,7 +1760,7 @@ ids.
 
 ### 9b. Querying records
 
-`GET /data/records` takes the same grammar, over the columns of the shared
+`GET /data/records` takes the same grammar, over the columns of the common
 records table. It answers a _rendered record_ rather than a row — a category, an
 availability, a stand-in summary, a hydrated metadata row — so `select` is
 the one parameter that does not apply to it, except as an aggregate's grouping
@@ -1880,7 +1880,7 @@ an archive storage tier, and reading it again takes a thaw:
 `POST /data/records/:id/thaw-archive`. Without `confirm: true` the route answers
 a cost and time estimate and does nothing. With it, the thaw starts.
 
-**Your own housekeeping is yours.** The platform deletes the shared record and
+**Your own housekeeping is yours.** The platform deletes the common record and
 everything the platform owns about it. A row in your app's own table keyed by
 `record_id` is yours to remove, in the same route that deletes the record if your
 app is doing the deleting, and from this feed if another app or the person did.
@@ -2156,7 +2156,7 @@ from the app:
 
 - **App-specific rows and files** travel on the app's own channel, between
   every computer with the app installed, the cloud and the phone.
-- **Shared records, metadata and labels** travel on Drive's channel, whichever
+- **Common records, metadata and labels** travel on Drive's channel, whichever
   flavor wrote them.
 
 The flavors must still agree on the data itself: the table schemas, the row
