@@ -433,3 +433,75 @@
 - STA-346 (DSQL "access denied" read as an expired sign-in) stays its own ticket: the fix lies in the CLI's credential-failure signatures, which this rework does not touch.
 - Cost to reverse: low; one module.
 - Tags: admin-installer, iam, install
+
+### STA-295 · step 3 (PR B) · 2026-12-10 14:44 — names bound to stored names
+
+- Question: How does PR B name an identifier whose value is, or which refers to, a stored or deployed name that keeps `shared` until PR C?
+- Alternatives: rename every identifier to the new term and keep every value; keep the old spelling for every identifier near a stored name; rename identifiers that mean the concept (keeping their values), and keep the spelling of identifiers bound one to one to a stored table or a deployed resource.
+- Choice: The third, because a concept name such as `commonDataObjectPrefix` lets PR C change only the value, while a name such as `sharedFilePathFunctionCode` or `sharedRecordsIndexes` should move with the resource or table it names. `SHARED_DIGEST_SCOPE` becomes `COMMON_DATA_DIGEST_SCOPE` with the wire value `"shared"`, because a new value needs a sync version bump.
+- Cost to reverse: low, identifier names only.
+- Tags: naming, data
+
+### STA-295 · step 3 (PR B) · 2026-12-10 14:44 — the cloud schema's setup functions
+
+- Question: What do `initializeSharedSchema`, `applySharedSchema` and the PGlite helper `createSharedSchema` become?
+- Alternatives: `initializeCommonDataSchema` and its siblings; `initializeCloudSchema`, `applyCloudSchema` and `createCloudSchema`.
+- Choice: The cloud names, because the functions create four schemas and the platform tables, and PR C moves the platform tables out of `shared`, so a common-data name would mislead.
+- Cost to reverse: low.
+- Tags: naming
+
+### STA-295 · step 3 (PR B) · 2026-12-10 14:44 — compound names in identifiers
+
+- Question: Which compound does an identifier use, given that R34 forbids a plain `common`?
+- Alternatives: `CommonData…` everywhere; `CommonRecord…` for one-record things and `CommonData…` for the set, its queries and its plane.
+- Choice: The split, because R33 already fixes `CommonDataQueryPlan` for the set, and a route or store that handles one record reads better as `CommonRecordRouteContext` than as `CommonDataRecordRouteContext`.
+- Cost to reverse: low.
+- Tags: naming
+
+### STA-295 · step 3 (PR B) · 2026-12-10 14:44 — renamed exports ship without aliases
+
+- Question: Do the published packages keep deprecated aliases for the renamed exports?
+- Alternatives: rename outright with a minor bump in each package's changeset; keep the old names as deprecated aliases for one release.
+- Choice: Rename outright, because the owner's rule removes retired designs outright, the old package versions stay on npm for consumers that do not upgrade, and the dependent starkeep-apps change switches names in a few files.
+- Cost to reverse: low, an alias is one line per name in a patch release.
+- Tags: api, release
+
+### STA-295 · step 3 (PR B) · 2026-12-10 14:44 — the new package's version line
+
+- Question: Where does `@starkeep/common-data-api` start its versions?
+- Alternatives: continue the old package's version line, with the folder's `CHANGELOG.md` moving along; start at 0.1.0 with a new changelog.
+- Choice: Continue the line, because a consumer who switches packages then sees a newer version and the full history, and `git mv` keeps the changelog with no extra step.
+- Cost to reverse: low before the first publish.
+- Tags: release
+
+### STA-295 · step 3 (PR B) · 2026-12-10 14:44 — PR B merges after release 1 is on npm
+
+- Question: May PR B merge before the owner publishes release 1?
+- Alternatives: merge only after release 1 is published, so release 1's changesets are consumed and PR B never edits them; merge earlier and rewrite the pending changesets to the new package name.
+- Choice: After the release, because PR A must release alone, and a rewrite of release 1's changesets would put the rename into release 1.
+- Cost to reverse: low, a scheduling rule.
+- Tags: release, process
+
+### STA-295 · step 3 (PR B) · 2026-12-10 14:44 — wording of the copy that said "shared with other apps"
+
+- Question: What replaces "Records {name} shared with other apps stay." in admin-web's uninstall and delete-data dialogs and in the delete-data command output, and "shared-data UI" on Drive's card?
+- Alternatives: "Files {name} added to Drive stay." and "File browser, installed with the core."; "{name}'s common records stay."; "Records other apps can read stay."
+- Choice: The Drive wording, because R36 asks for plain words, Drive is where a person finds those records, and the copy stays short. Copy about person-to-person sharing keeps "shared".
+- Cost to reverse: low, copy.
+- Tags: ui
+
+### STA-295 · step 3 (PR B) · 2026-12-10 14:44 — tier 3 extended for a rename
+
+- Question: Does a behaviour-neutral rename need tier 3 extended as well as tier 3 standard?
+- Alternatives: standard only, because nothing deploys differently; standard and extended, because PR B edits install and delete-data code.
+- Choice: Both, because the project profile runs the extended tier on any change to install or delete-data code, and PR B renames the cloud schema's setup function on the install path and changes the delete-data output. The custom-domain tier does not run, because PR B leaves the domain code alone.
+- Cost to reverse: low.
+- Tags: tests
+
+### STA-295 · step 3 (PR B) · 2026-12-10 14:44 — starkeep-apps' links to the scenario file
+
+- Question: How do starkeep-apps' 27 links to `scenarios/shared-data.md` survive the file's rename?
+- Alternatives: the dependent starkeep-apps change updates the links and merges right after PR B; core keeps a stub `shared-data.md` that points to `common-data.md`.
+- Choice: The dependent change, because a stub area file without scenarios breaks the scenario folder's rules, and the links are documentation that a short gap does not harm.
+- Cost to reverse: low.
+- Tags: scenarios, process
