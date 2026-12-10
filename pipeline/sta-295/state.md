@@ -6,13 +6,13 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: step 4 (implementer) done for PR B
-- Next: step 5 (Reviewer A) for PR B
+- Step: step 5 (Reviewer A) done for PR B
+- Next: step 6 for PR B
 - Blocked by: nothing for PR B since release 1 was published on 2026-12-10 (#284). PR C waited for STA-309, which merged as core #273.
 - PR: #282, https://github.com/starkeep-org/starkeep-core/pull/282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59
-- Updated: 2026-12-10 15:45
+- Updated: 2026-12-10 21:15
 
 ## Request
 
@@ -158,3 +158,11 @@ The whole log: /Users/amkoller/.local/state/starkeep-e2e/sktest95/installs/cloud
 - starkeep-apps: draft PR starkeep-apps#90 (`feat/sta-295-common-data-rename`, the 27 links to `common-data.md`), ready to merge right after #283. The stacked branch `feat/sta-295-common-data-package` moves Photos mobile to `@starkeep/common-data-api`; it waits for the owner's release and needs `pnpm install` then.
 - Owner actions after the merge: release the renamed packages, and `npm deprecate @starkeep/shared-space-api "Renamed to @starkeep/common-data-api"`.
 - Decisions: 3 entries added. Owner questions: none.
+
+## PR B step 5 notes
+
+- Review: `pipeline/sta-295/review-b-1.md` (Reviewer A, on fb2862f3).
+- Fixed: ea51abaa (two "Shared types" comments restored, R32), 43a7254c (two comments named the moved `shared-plan.ts`), 3875b919 (the changesets list only real exports; app-client takes a patch, because its browser node is internal).
+- For the coordinator: A, the moved CHANGELOG keeps the heading `# @starkeep/shared-space-api`; B, the PR body's "Risk Areas" still lists app-client's exports as renamed.
+- Guards 1 to 3 pass. starkeep-apps #90 changes links only, and every cited `SHARED-` ID exists in `common-data.md`.
+- Checks on 3875b919: format, both scenario checks, changeset status, lint and typecheck (54/54), unit tests of admin-web 679/0/0, the local data server 66/0/0, the cloud data server 838/0/0.
