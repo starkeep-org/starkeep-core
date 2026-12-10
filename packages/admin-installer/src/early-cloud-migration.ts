@@ -9,6 +9,10 @@
  * server's own role cannot connect as admin here: between installs it holds
  * `dsql:DbConnect` alone, and its temporary install policy, which grants
  * `dsql:DbConnectAdmin`, arrives only after this step.
+ *
+ * A run that crashed between the attach and the detach leaves the policy on
+ * the role until the next install on this cluster, whose attach overwrites it
+ * by name and whose detach removes it, or until `teardown-bootstrap.sh`.
  */
 import { attachTempInstallDdlPolicy, detachTempInstallDdlPolicy } from "./iam";
 import { initializeSharedSchema } from "./dsql-schema-init";
@@ -38,19 +42,21 @@ export async function migrateExistingCloudDatabase(
   input: EarlyCloudMigrationInput,
 ): Promise<CloudMigrateResult> {
   const { stackPrefix, managerCreds } = input;
-  await attachTempInstallDdlPolicy(stackPrefix, EARLY_MIGRATION_DDL_POLICY_SUFFIX, managerCreds);
+  const roleArn = installDdlRoleArnFor(input.accountId, stackPrefix);
+  let result: CloudMigrateResult;
   try {
+    // Inside the try: an attach that threw may still have reached IAM.
+    await attachTempInstallDdlPolicy(stackPrefix, EARLY_MIGRATION_DDL_POLICY_SUFFIX, managerCreds);
     // DSQL learns of the attached policy within seconds to minutes. Each
     // attempt assumes a new session, because a session that met a denial
     // right after a grant can go on meeting stale ones (STA-297). Every
     // migration step can run again safely.
-    return await retryOnAccessDenied(
+    result = await retryOnAccessDenied(
       `dsql:DbConnectAdmin ${input.hostname} (install-ddl)`,
       async () => {
-        const credentials = await roleChain(
-          [input.managerRoleArn, installDdlRoleArnFor(input.accountId, stackPrefix)],
-          { assumeAttempts: 1 },
-        );
+        const credentials = await roleChain([input.managerRoleArn, roleArn], {
+          assumeAttempts: 1,
+        });
         return initializeSharedSchema({
           hostname: input.hostname,
           region: input.region,
@@ -65,8 +71,35 @@ export async function migrateExistingCloudDatabase(
         });
       },
     );
-  } finally {
-    await detachTempInstallDdlPolicy(stackPrefix, EARLY_MIGRATION_DDL_POLICY_SUFFIX, managerCreds);
+  } catch (err) {
+    await detachAfterFailure(input);
+    throw err;
+  }
+  // A detach that fails here stops the install: the role keeps admin access
+  // to the cloud database until someone removes the policy.
+  await detachTempInstallDdlPolicy(stackPrefix, EARLY_MIGRATION_DDL_POLICY_SUFFIX, managerCreds);
+  return result;
+}
+
+/**
+ * The detach after a failure. The failure stays the error the operator sees,
+ * so a failed detach becomes a warning that names the policy left behind, and
+ * a policy the attach never created is no failure at all.
+ */
+async function detachAfterFailure(input: EarlyCloudMigrationInput): Promise<void> {
+  try {
+    await detachTempInstallDdlPolicy(
+      input.stackPrefix,
+      EARLY_MIGRATION_DDL_POLICY_SUFFIX,
+      input.managerCreds,
+    );
+  } catch (err) {
+    if ((err as { name?: string })?.name === "NoSuchEntityException") return;
+    console.warn(
+      `Could not detach temp-install-ddl-${EARLY_MIGRATION_DDL_POLICY_SUFFIX} on ` +
+        `${input.stackPrefix}-install-ddl-role: ${err instanceof Error ? err.message : String(err)}. ` +
+        "The next install of the cloud data server removes it.",
+    );
   }
 }
 
