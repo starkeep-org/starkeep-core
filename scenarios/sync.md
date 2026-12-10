@@ -807,7 +807,7 @@ Scenario: [SYNC-083] A member's computer from before sync versions keeps syncing
 Scenario: [SYNC-084] A member's computer updated to sync version 1 keeps syncing with a cloud from before sync versions
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud from before sync versions > syncs as before, with no update required (SYNC-084)"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (integration, be8e3cbb)
   # Coverage: partial. The test shows the change reach the cloud; the member's other devices wait for tier 3.
   # Note: Such a cloud reports no sync version on its health.
   Given the local operator updated a member's computer to the first build with sync versions
@@ -837,7 +837,7 @@ Scenario: [SYNC-085] A member whose open offline-ready app meets a cloud with a 
 Scenario: [SYNC-086] A member's computer and phone keep working while the cloud upgrades, and catch up afterwards without a restart
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud that is upgrading > keeps the computer's changes without an update required, and they reach the cloud afterwards (SYNC-086)"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (integration, be8e3cbb)
   # Coverage: partial. The phone's half lands with PR A-apps.
   # Note: During the upgrade, the cloud answers every request except its health check with "upgrading". Devices wait and try again, as for any busy cloud. [CLOUD-SETUP-214](cloud-setup.md) states what the cloud operator sees.
   Given the cloud operator's update set the cloud to upgrading for an upgrade that keeps the sync version
