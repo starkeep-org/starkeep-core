@@ -58,6 +58,7 @@ export interface CloudDatabaseAccess {
   setUpgrading(io: Io, migrationId: string, build: string): Promise<void>;
   clearUpgrading(io: Io): Promise<void>;
   serves(io: Io): Promise<boolean>;
+  codeReadsFlag(io: Io): Promise<boolean>;
 }
 
 /**
@@ -91,6 +92,27 @@ export async function clearCloudUpgrading(io: Io): Promise<void> {
   const replaced = replacedAccess();
   if (replaced) return replaced.clearUpgrading(io);
   await withInstaller(io, (run) => clearMaintenance(run));
+}
+
+/**
+ * Whether the code the cloud runs reads the maintenance flag. The cloud's
+ * health reports its sync version exactly when its code checks the flag,
+ * since both arrived in one change (STA-295). A probe that fails counts as
+ * no, which takes the safe path: deploy this checkout's code first.
+ */
+export async function cloudCodeReadsFlag(io: Io): Promise<boolean> {
+  const replaced = replacedAccess();
+  if (replaced) return replaced.codeReadsFlag(io);
+  const base = readConfig()?.apiGatewayUrl;
+  if (typeof base !== "string") return false;
+  try {
+    const res = await fetch(`${base.replace(/\/+$/, "")}/health`);
+    if (!res.ok) return false;
+    const health = (await res.json()) as { syncProtocolVersion?: unknown };
+    return typeof health.syncProtocolVersion === "number";
+  } catch {
+    return false;
+  }
 }
 
 /**

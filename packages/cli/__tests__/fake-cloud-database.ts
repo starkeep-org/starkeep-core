@@ -15,6 +15,8 @@ export const fakeCloudDatabase = {
   maintenance: null as MaintenanceRow | null,
   /** Whether the cloud answers its health and a sample read after an upgrade. */
   serves: true,
+  /** Whether the code the cloud runs reads the maintenance flag. */
+  codeReadsFlag: true,
   /** The flag's writes, in order: the migration set, or "cleared". */
   flagWrites: [] as string[],
 };
@@ -34,6 +36,7 @@ export function resetFakeCloudDatabase(): void {
   fakeCloudDatabase.ledger = currentLedger();
   fakeCloudDatabase.maintenance = null;
   fakeCloudDatabase.serves = true;
+  fakeCloudDatabase.codeReadsFlag = true;
   fakeCloudDatabase.flagWrites = [];
 }
 
@@ -62,5 +65,8 @@ export const fakeCloudDatabaseAccess: CloudDatabaseAccess = {
   },
   async serves() {
     return fakeCloudDatabase.serves;
+  },
+  async codeReadsFlag() {
+    return fakeCloudDatabase.codeReadsFlag;
   },
 };

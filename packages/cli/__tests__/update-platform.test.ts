@@ -27,6 +27,8 @@ const state = vi.hoisted(() => ({
   bootstrapRerunHint: undefined as boolean | undefined,
   bootstrapRecordOutputs: undefined as boolean | undefined,
   cloud: null as unknown,
+  /** Whether the first of two installs fails after its migrations, before its deploy. */
+  failFirstInstall: false,
   /** Whether the cloud was held upgrading when each cloud run started. */
   heldAtRun: [] as boolean[],
   /** A repository that stands in for the platform checkout, or null for the real one. */
@@ -70,8 +72,15 @@ vi.mock("../src/cloud", async (original) => ({
     state.runs.push({ name: run.name, input: run.input });
     const { fakeCloudDatabase: db, currentLedger } = await import("./fake-cloud-database");
     state.heldAtRun.push(db.maintenance !== null);
-    // The install's migrations stamp a cloud from before the ledger.
-    if (run.name === "install-cloud-data-server" && db.ledger === null) db.ledger = currentLedger();
+    if (run.name === "install-cloud-data-server") {
+      // The install's migrations stamp a cloud from before the ledger, then
+      // its deploy brings code that reads the flag.
+      if (db.ledger === null) db.ledger = currentLedger();
+      if (run.input.stopBeforeBreaking && state.failFirstInstall) {
+        throw new Error("pulumi up failed");
+      }
+      db.codeReadsFlag = true;
+    }
     state.locks[run.name] = run.lock;
     for (const message of state.progress[run.name] ?? []) io.event({ type: "progress", message });
     return state.results[run.name] ?? {};
@@ -145,6 +154,7 @@ beforeEach(() => {
   bootstrapNeeds.version = 0;
   state.runs = [];
   state.heldAtRun = [];
+  state.failFirstInstall = false;
   state.results = {};
   state.locks = {};
   state.progress = {};
@@ -802,6 +812,7 @@ describe("the cloud database's upgrade (STA-295)", () => {
     state.cloud = current;
     catalog.list = [...catalog.list, BREAKING];
     fakeCloudDatabase.ledger = null;
+    fakeCloudDatabase.codeReadsFlag = false;
     const t = io();
     await applyPlatform(t.handle, upgrade);
     expect(deploys()).toEqual([
@@ -818,6 +829,41 @@ describe("the cloud database's upgrade (STA-295)", () => {
     expect(state.heldAtRun.slice(0, 2)).toEqual([false, true]);
     expect(fakeCloudDatabase.flagWrites).toEqual([BREAKING.id, "cleared"]);
     expect((t.out() + t.err()).trim().endsWith("The cloud is back in service.")).toBe(true);
+  });
+
+  it("deploys first again when an earlier first install stopped before its deploy, so the cloud is held (CLOUD-SETUP-230)", async () => {
+    state.cloud = current;
+    catalog.list = [...catalog.list, BREAKING];
+    fakeCloudDatabase.ledger = null;
+    fakeCloudDatabase.codeReadsFlag = false;
+    state.failFirstInstall = true;
+    await expect(applyPlatform(io().handle, upgrade)).rejects.toThrow("pulumi up failed");
+    // The database holds a ledger now, and the cloud still runs the old code.
+    expect(fakeCloudDatabase.ledger).not.toBeNull();
+    expect(fakeCloudDatabase.flagWrites).toEqual([]);
+
+    state.failFirstInstall = false;
+    state.runs = [];
+    state.heldAtRun = [];
+    const t = io();
+    await applyPlatform(t.handle, upgrade);
+    expect(deploys().map((r) => r.input)).toEqual([
+      { stopBeforeBreaking: true, redeployLine: REDEPLOY },
+      { allowBreaking: true, redeployLine: REDEPLOY },
+    ]);
+    expect(state.heldAtRun.slice(0, 2)).toEqual([false, true]);
+    expect(fakeCloudDatabase.flagWrites).toEqual([BREAKING.id, "cleared"]);
+    expect((t.out() + t.err()).trim().endsWith("The cloud is back in service.")).toBe(true);
+  });
+
+  it("runs a breaking upgrade in one install when the cloud's code already reads the flag (CLOUD-SETUP-213)", async () => {
+    state.cloud = current;
+    catalog.list = [...catalog.list, BREAKING];
+    await applyPlatform(io().handle, upgrade);
+    expect(deploys().map((r) => r.input)).toEqual([
+      { allowBreaking: true, redeployLine: REDEPLOY },
+    ]);
+    expect(state.heldAtRun[0]).toBe(true);
   });
 
   it("keeps the cloud upgrading when it does not answer after the upgrade", async () => {
