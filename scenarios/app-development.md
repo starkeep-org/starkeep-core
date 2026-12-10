@@ -417,7 +417,7 @@ Scenario: [APP-DEV-132] An app developer reads and writes rows through the offli
 Scenario: [APP-DEV-133] An app developer reads records and labels offline, and gets an "available online only" answer for a file's bytes
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > reads a common record offline, labels it, and ships the label to the cloud"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (browser, 82e874d4)
   # Coverage: partial. No test asks for a file's bytes offline.
   # Note: The copy holds the records of the types the app may use, never another app's private rows. App routes beyond the row API and the common-record API, such as MCP routes, stay online-only.
   Given an app developer's offline-ready app may read images

@@ -5579,6 +5579,48 @@
     "commit": "3a919e44",
     "date": "2026-12-09"
   },
+  "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > checks a write against the install's access, not the manifest the app bundles (ACCESS-251)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "82e874d4",
+    "date": "2026-12-10"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > keeps the access it learned for an open whose probe answers none (ACCESS-252)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "82e874d4",
+    "date": "2026-12-10"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > reads a common record offline, labels it, and ships the label to the cloud": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "82e874d4",
+    "date": "2026-12-10"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > refuses later writes the narrowed access forbids, and keeps the queued ones (ACCESS-253)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "82e874d4",
+    "date": "2026-12-10"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > sends common-record calls to the data proxy until it knows the install's access (ACCESS-252)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "82e874d4",
+    "date": "2026-12-10"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > shows a record another device added within a round, with no call from the app (SYNC-068)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "82e874d4",
+    "date": "2026-12-10"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "82e874d4",
+    "date": "2026-12-10"
+  },
   "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > answers a follower's sign-out at the leader's deadline, and keeps the copy (ACCESS-243)": {
     "status": "passing",
     "tier": "browser",

@@ -326,7 +326,7 @@ Scenario: [SYNC-064] A member opens an offline-ready app with no network after o
 Scenario: [SYNC-065] A member's edits in an offline-ready app made with no network reach the member's other devices after the network returns
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > reads a common record offline, labels it, and ships the label to the cloud"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (browser, 82e874d4)
   # Coverage: partial. No test reads the change on a computer.
   Given a member uses an offline-ready app in a browser and on a computer
   And the browser has no network connection
@@ -369,7 +369,7 @@ Scenario: [SYNC-068] A member sees a change from another device in an open offli
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > shows a record another device added within a round, with no call from the app (SYNC-068)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > has a visible follower tell the leader so every round, so a hidden leader keeps syncing (SYNC-068)"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (browser, 82e874d4)
   # Coverage: partial. The test shortens the minute between rounds to half a second, and a common record that the fake cloud receives stands in for a row changed on a computer.
   # Note: An open copy syncs when it opens, when the network returns, two seconds after a local change, and every minute while a tab of the app is visible. A copy with no visible tab pauses.
   Given a member has an offline-ready app open in a visible browser tab
