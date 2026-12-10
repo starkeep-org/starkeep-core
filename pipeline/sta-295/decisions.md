@@ -505,3 +505,27 @@
 - Choice: The dependent change, because a stub area file without scenarios breaks the scenario folder's rules, and the links are documentation that a short gap does not harm.
 - Cost to reverse: low.
 - Tags: scenarios, process
+
+### STA-295 · step 4 (PR B) · 2026-12-10 15:05 — commits joined
+
+- Question: Does PR B keep the plan's nine code commits, or join neighbours?
+- Alternatives: one commit per plan step 2 to 9; join steps 3 and 4 (the storage and sync layer), and steps 5 to 8 (the clients, servers, suites and copy).
+- Choice: Join them, as section "Commit order" allows, because the identifier renames cross those packages' call sites and each joined commit still builds and passes alone. The package rename and the docs keep their own commits.
+- Cost to reverse: low, history only.
+- Tags: process
+
+### STA-295 · step 4 (PR B) · 2026-12-10 15:05 — local names and abbreviations
+
+- Question: Which names outside the plan's identifier map change, and which stay?
+- Alternatives: rename only the mapped names; rename every local name in the common-data sense too.
+- Choice: Rename local names in the common-data sense (`sharedKey`, `sharedObject`, `sharedFile`, `JourneySharedFile`, `sharedRecordId` and similar become `commonData…` or `commonRecord…`), and keep names in the ordinary sense (`sharedTime`, `sharedApp` in the edge function code, `sharedContentOf`, `fromSharedPage`). `sharedDirs` in the local cutover script stays, because it lists the stored `objects/shared` folder. The test abbreviations SR, AR and AW in sync-engine stay, because they label test titles across many files and carry no user-facing meaning.
+- Cost to reverse: low, names only.
+- Tags: naming
+
+### STA-295 · step 4 (PR B) · 2026-12-10 15:05 — copy outside the plan's table
+
+- Question: What replaces the copy that the plan's table missed: Drive's page description "Unified view of all your shared data." and the cloud install's log lines "Initializing shared schema…" and "Shared schema initialized."?
+- Alternatives: the plan's plain words ("files", "cloud schema"); "common data".
+- Choice: "Unified view of all your files.", "Initializing the cloud schema…" and "Cloud schema initialized.", by R36's plain words and the renamed `initializeCloudSchema`.
+- Cost to reverse: low, copy.
+- Tags: ui
