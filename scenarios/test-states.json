@@ -1751,6 +1751,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › common records across the wire > a watched file's record deleted on B is excluded on A, and comes back when B restores it": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "a141aa05",
+    "date": "2026-12-10"
+  },
   "apps/local-data-server/__tests__/integration/sync-version.test.ts › a cloud from before sync versions > syncs as before, with no update required (SYNC-084)": {
     "status": "passing",
     "tier": "integration",
@@ -6575,6 +6581,36 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
+  "packages/cli/__tests__/integration/cloud-commands.test.ts › a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > asks nothing when the person declines the update that adds the flag": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "a141aa05",
+    "date": "2026-12-10"
+  },
+  "packages/cli/__tests__/integration/cloud-commands.test.ts › a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > asks when the update adds the offline flag in the same command": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "a141aa05",
+    "date": "2026-12-10"
+  },
+  "packages/cli/__tests__/integration/cloud-commands.test.ts › a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > moves the app on a yes": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "a141aa05",
+    "date": "2026-12-10"
+  },
+  "packages/cli/__tests__/integration/cloud-commands.test.ts › a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > needs --yes without a terminal, and moves with it": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "a141aa05",
+    "date": "2026-12-10"
+  },
+  "packages/cli/__tests__/integration/cloud-commands.test.ts › a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > says other apps can read the copies, and moves nothing on a no": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "a141aa05",
+    "date": "2026-12-10"
+  },
   "packages/cli/__tests__/integration/cloud-commands.test.ts › install with a cloud target > asks once and installs the surfaces --cloud names (APP-LIFE-112)": {
     "status": "passing",
     "tier": "integration",
@@ -6616,6 +6652,12 @@
     "tier": "integration",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/cli/__tests__/integration/cloud-commands.test.ts › the offline copy's consent (APP-LIFE-297, APP-LIFE-311) > prints them for a local and cloud install, which asks once for both": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "a141aa05",
+    "date": "2026-12-10"
   },
   "packages/cli/__tests__/integration/cloud-commands.test.ts › uninstall with a cloud target > asks for the id before any change, and a mismatch removes nothing": {
     "status": "passing",

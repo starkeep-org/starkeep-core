@@ -1811,7 +1811,7 @@ Scenario: [SHARED-110] An app on one device stops listing a photo that an app on
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "common records across the wire > a watched file's record deleted on B is excluded on A, and comes back when B restores it"
   # Test: packages/storage-sqlite/__tests__/delta-scan.test.ts › "querySince — delta scan > includes tombstones — a deletion has to reach the peer too"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (integration, a141aa05)
   # Coverage: partial. `apps/local-data-server/__tests__/integration/sync-over-wire.test.ts` › "common records across the wire a watched file's record deleted on B is excluded on A, and comes back when B restores it" (integration, local and an in-process cloud) covers a watched file's record only.
   # Note: Sync.md owns the generic exchange.
   Given a member's laptop and desktop both list a photo
@@ -2002,7 +2002,7 @@ Scenario: [SHARED-122] An app on one device lists a photo again after an app on 
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "common records across the wire > a watched file's record deleted on B is excluded on A, and comes back when B restores it"
   # Test: packages/common-data-api/__tests__/delete-and-restore.test.ts › "applyRecordRestore > advances the version rather than writing the old one back"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (integration, a141aa05)
   # Coverage: partial. `sync-over-wire.test.ts` › "common records across the wire a watched file's record deleted on B is excluded on A, and comes back when B restores it" (integration, local and an in-process cloud) covers a watched file's record only.
   # Note: Sync.md owns the generic exchange.
   Given a member deleted a photo on the desktop, and the deletion reached the laptop
@@ -2627,7 +2627,7 @@ Scenario: [SHARED-153] A visitor plays a video's stand-in, and not the original,
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a public share > sees a video's poster frame and playable stand-in, and not the video itself"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > stops receiving the original once a playable stand-in is in the cloud"
-  # Result: passing since 2026-12-03 (integration, 73c5b49e)
+  # Result: passing since 2026-12-10 (integration, a141aa05)
   Given a member's album holds a video whose playable stand-in is in the cloud
   When a visitor opens the album's public link
   Then the visitor sees the video's poster frame and can play its stand-in
@@ -2656,7 +2656,7 @@ Scenario: [SHARED-213] A visitor of a Photos link sees only the poster frame of 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > sees only the poster when it is archived, and starts no thaw"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > sees only the poster when it is restoring, and starts no thaw"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > sees only the poster while the original is still on a device"
-  # Result: passing since 2026-12-03 (integration, 73c5b49e)
+  # Result: passing since 2026-12-10 (integration, a141aa05)
   Given a member made a public link in Photos that shows a video with no playable stand-in
   And the video's original is archived, or has not finished uploading
   When a visitor opens the link
