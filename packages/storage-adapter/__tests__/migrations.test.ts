@@ -183,6 +183,9 @@ describe("messages", () => {
     expect(behindMessage(CLOUD_STORE, "0001_baseline", "0002_a")).toBe(
       "The cloud database is at 0001_baseline and this build needs 0002_a. Run `starkeep update --platform`.",
     );
+    expect(behindMessage(CLOUD_STORE, null, "0001_baseline")).toBe(
+      "The cloud database needs its first upgrade. Run `starkeep update --platform`.",
+    );
   });
 
   it("names the unknown upgrade for a store ahead of its code (MIGRATE-012, MIGRATE-018)", () => {

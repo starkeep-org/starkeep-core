@@ -214,7 +214,10 @@ const UPDATE_COMMAND = "Run `starkeep update --platform`.";
 
 /** A store behind its code (MIGRATE-019, MIGRATE-021, R16). */
 export function behindMessage(store: StoreLabel, at: string | null, needs: string): string {
-  return `${store.subject} is at ${at ?? "no upgrade"} and this build needs ${needs}. ${UPDATE_COMMAND}`;
+  // A store from before the ledger, as every deployment is until its first
+  // update with this build: the command stamps it and changes no data.
+  if (at === null) return `${store.subject} needs its first upgrade. ${UPDATE_COMMAND}`;
+  return `${store.subject} is at ${at} and this build needs ${needs}. ${UPDATE_COMMAND}`;
 }
 
 /** A store ahead of its code by a breaking migration (MIGRATE-012, MIGRATE-018, R17). */
