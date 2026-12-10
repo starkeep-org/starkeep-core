@@ -650,7 +650,7 @@ async function forEachBounded<T>(
  * Run one common-plane query and write its page.
  *
  * The plan — parse, then the caller's grant as a predicate — is built by
- * `shared-plan.ts` and shared with the cloud handler, so the two servers cannot
+ * `common-data-plan.ts` and shared with the cloud handler, so the two servers cannot
  * drift on the one thing that matters here. What stays local is the transport:
  * a status code and a JSON body.
  */
