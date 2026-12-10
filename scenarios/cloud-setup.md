@@ -1615,7 +1615,7 @@ Scenario: [CLOUD-SETUP-213] A cloud operator is asked before an upgrade that ren
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > asks before an upgrade that changes stored data, holds the cloud through it, and serves again before Drive (CLOUD-SETUP-213, CLOUD-SETUP-214)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > asks at a terminal, and a no changes nothing and exits 1 (CLOUD-SETUP-215)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > runs a breaking upgrade in one install when the cloud's code already reads the flag (CLOUD-SETUP-213)"
-  # Result: passing since 2026-12-10 (unit, ff102ca6)
+  # Result: passing since 2026-12-10 (unit, aa081ddf)
   # Note: "--yes" answers the question.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
   When the cloud operator runs "starkeep update --platform"
@@ -1736,7 +1736,7 @@ Scenario: [CLOUD-SETUP-230] A cloud operator whose first update stopped before t
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > deploys first again when an earlier first install stopped before its deploy, so the cloud is held (CLOUD-SETUP-230)"
   # Test: packages/cli/__tests__/cloud-database.test.ts › "whether the cloud's code reads the maintenance flag > says no for code from before the flag, whose health reports no sync version"
-  # Result: passing since 2026-12-10 (unit, ff102ca6)
+  # Result: passing since 2026-12-10 (unit, aa081ddf)
   # Coverage: partial. The tests run the command against a stand-in cloud and the health check against a stand-in answer; a live run with a failed deploy waits for the first release with an upgrade that changes stored data.
   # Note: The update deploys this checkout's code before such an upgrade whenever the cloud's code does not report a sync version, so a deploy that failed after the database was recorded is repeated.
   Given a deployment installed before the cloud's database recorded upgrades
