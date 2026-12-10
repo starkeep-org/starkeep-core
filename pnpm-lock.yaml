@@ -817,6 +817,9 @@ importers:
       '@starkeep/protocol-primitives':
         specifier: workspace:*
         version: link:../protocol-primitives
+      '@starkeep/storage-adapter':
+        specifier: workspace:*
+        version: link:../storage-adapter
     devDependencies:
       '@aws-sdk/client-cloudformation':
         specifier: ^3.645.0

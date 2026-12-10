@@ -11,6 +11,8 @@ import {
   callerIdentity,
   createBootstrapStack,
   describeBootstrapStack,
+  bootstrapVersionOf,
+  bootstrapVersionRefusal,
 } from "../src/bootstrap";
 
 const OUTPUTS = [
@@ -111,5 +113,21 @@ describe("the bootstrap stack", () => {
   it("names the update for a stack that predates an output setup needs", () => {
     const old = { ...STACK, Outputs: OUTPUTS.filter((o) => o.OutputKey !== "CognitoDomain") };
     expect(() => bootstrapOutputs(old)).toThrow("update-bootstrap.sh");
+  });
+});
+
+describe("the bootstrap version (STA-295)", () => {
+  it("counts a stack that records no version as 0, which release 1 accepts", () => {
+    expect(bootstrapVersionOf({})).toBe(0);
+    expect(bootstrapVersionOf(null)).toBe(0);
+    expect(bootstrapVersionOf({ bootstrapVersion: 3 })).toBe(3);
+    expect(bootstrapVersionRefusal({})).toBeNull();
+  });
+
+  it("refuses a stack below the checkout's version with the command (CLOUD-SETUP-217)", () => {
+    expect(bootstrapVersionRefusal({ bootstrapVersion: 1 }, 2)).toBe(
+      "The bootstrap stack is at version 1, and this checkout needs version 2. Run `starkeep update --platform --bootstrap`.",
+    );
+    expect(bootstrapVersionRefusal({ bootstrapVersion: 2 }, 2)).toBeNull();
   });
 });

@@ -724,6 +724,25 @@ describe("installCloudDataServerOp: backups (STA-309)", () => {
       expect(t.progress()).toContain("Cloud database: upgraded 0001_baseline → 0002_keys.");
     });
 
+    it("announces the redeploy after the cloud database's line (CLOUD-SETUP-211)", async () => {
+      const redeploy = "Redeploying the cloud data server. This takes 10 to 20 minutes.";
+      const t = testContext(
+        starkeepDirWith(INSTALLED_CONFIG),
+        migrating([], (config) => {
+          config.migrate?.onEvent?.({
+            type: "line",
+            message: "Cloud database: upgraded 0001_baseline → 0002_keys.",
+          });
+          config.onDatabaseChecked?.();
+        }) as never,
+      );
+      await installCloudDataServerOp(t.ctx, { redeployLine: redeploy }, t.emit);
+      const progress = t.progress();
+      const upgraded = progress.indexOf("Cloud database: upgraded 0001_baseline → 0002_keys.");
+      expect(upgraded).toBeGreaterThan(-1);
+      expect(progress.indexOf(redeploy)).toBeGreaterThan(upgraded);
+    });
+
     it("refuses a pending breaking migration with the update command, and records no outputs (CLOUD-SETUP-218)", async () => {
       const t = testContext(
         starkeepDirWith({ ...INSTALLED_CONFIG, auroraEndpoint: "old.dsql.us-east-1.on.aws" }),

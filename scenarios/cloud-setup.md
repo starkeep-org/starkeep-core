@@ -1586,7 +1586,11 @@ The update upgrades the cloud's database before it redeploys the cloud data serv
 @cloud
 Scenario: [CLOUD-SETUP-211] A cloud operator whose update brings a database upgrade sees it applied before the cloud data server redeploys, while the cloud keeps answering
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > runs an additive upgrade without a question and without holding the cloud (CLOUD-SETUP-211)"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp > the cloud database's migrations (STA-295) > shows the migrations' lines as progress (CLOUD-SETUP-211)"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp > the cloud database's migrations (STA-295) > announces the redeploy after the cloud database's line (CLOUD-SETUP-211)"
+  # Result: not run yet
+  # Coverage: partial. The tests cover the command's flow and the install's line order with stand-ins for the cloud; members' apps answering during the upgrade wait for tier 3.
   Given the checkout holds an upgrade that adds a table, and the cloud's database lacks it
   When the cloud operator runs "starkeep update --platform"
   Then the output says "Cloud database: upgraded <old upgrade> → <new upgrade>." before "Redeploying the cloud data server. This takes 10 to 20 minutes."
@@ -1597,7 +1601,8 @@ Scenario: [CLOUD-SETUP-211] A cloud operator whose update brings a database upgr
 @cloud
 Scenario: [CLOUD-SETUP-212] A cloud operator whose cloud database already holds every upgrade of the checkout is told so
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > says the cloud database is current when it holds every upgrade, and redeploys nothing (CLOUD-SETUP-212)"
+  # Result: not run yet
   Given the cloud's database holds every upgrade the checkout holds
   When the cloud operator runs "starkeep update --platform"
   Then the output says "Cloud database: current, <newest upgrade>."
@@ -1607,7 +1612,9 @@ Scenario: [CLOUD-SETUP-212] A cloud operator whose cloud database already holds 
 @cloud
 Scenario: [CLOUD-SETUP-213] A cloud operator is asked before an upgrade that renames or moves stored data
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > asks before an upgrade that changes stored data, holds the cloud through it, and serves again before Drive (CLOUD-SETUP-213, CLOUD-SETUP-214)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > asks at a terminal, and a no changes nothing and exits 1 (CLOUD-SETUP-215)"
+  # Result: not run yet
   # Note: "--yes" answers the question.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
   When the cloud operator runs "starkeep update --platform"
@@ -1620,8 +1627,9 @@ Scenario: [CLOUD-SETUP-213] A cloud operator is asked before an upgrade that ren
 Scenario: [CLOUD-SETUP-214] A cloud operator's update sets the cloud to upgrading for an upgrade that changes stored data, and returns it to service afterwards
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the maintenance flag > answers every route but health with 503 upgrading and Retry-After 30 (CLOUD-SETUP-214)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > asks before an upgrade that changes stored data, holds the cloud through it, and serves again before Drive (CLOUD-SETUP-213, CLOUD-SETUP-214)"
   # Result: not run yet
-  # Coverage: partial. The test covers the cloud data server's answer while the flag is set; the update command's lines wait for its own test.
+  # Coverage: partial. The tests cover the cloud data server's answer while the flag is set and the command's lines with a stand-in database; a release has no upgrade that changes stored data before PR B, so the whole run waits for tier 3.
   Given the checkout holds an upgrade that renames or moves stored data
   When the cloud operator runs "starkeep update --platform" and answers yes
   Then the output says "The cloud is upgrading." before the upgrade starts
@@ -1633,7 +1641,9 @@ Scenario: [CLOUD-SETUP-214] A cloud operator's update sets the cloud to upgradin
 @cloud
 Scenario: [CLOUD-SETUP-215] A cloud operator who declines an upgrade that changes stored data finds the cloud as it was
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > asks at a terminal, and a no changes nothing and exits 1 (CLOUD-SETUP-215)"
+  # Result: not run yet
+  # Coverage: partial. The test runs the command against a stand-in cloud; the cloud answering members afterwards waits for tier 3.
   Given the checkout holds an upgrade that renames or moves stored data
   When the cloud operator runs "starkeep update --platform" and answers no to "Continue?"
   Then the output says "The upgrade was declined. Nothing was changed."
@@ -1646,8 +1656,9 @@ Scenario: [CLOUD-SETUP-215] A cloud operator who declines an upgrade that change
 Scenario: [CLOUD-SETUP-216] A cloud operator whose update stopped during an upgrade finds the cloud still upgrading, and the next update finishes it
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a pending upgrade that changes stored data > finishes at the next run after a run that stopped partway, with every row once (CLOUD-SETUP-216)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > finishes an upgrade an earlier update left, without asking (CLOUD-SETUP-216)"
   # Result: not run yet
-  # Coverage: partial. The test reruns the runner after a stopped migration; the update command's messages wait for its own test.
+  # Coverage: partial. The tests rerun the runner after a stopped migration and the command against a stand-in flag; Drive listing every file once waits for PR B's upgrade and tier 3.
   # Note: Every upgrade step can run again safely, so the next update finishes from where the last one stopped.
   Given the cloud operator's terminal closed while "starkeep update --platform" ran an upgrade that changes stored data
   When the cloud operator runs "starkeep update --platform" again
@@ -1660,7 +1671,9 @@ Scenario: [CLOUD-SETUP-216] A cloud operator whose update stopped during an upgr
 @cloud
 Scenario: [CLOUD-SETUP-217] A cloud operator whose bootstrap stack is older than the checkout needs is stopped before the cloud's database and the cloud data server
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > stops before the cloud when the bootstrap stack is older than the checkout needs (CLOUD-SETUP-217)"
+  # Result: not run yet
+  # Coverage: partial. Release 1 needs bootstrap version 0, so the test raises the checkout's need; reading the stack's version without AWS credentials waits for PR C's template output.
   # Note: Each bootstrap template carries a version number. The update reads the stack's number whether or not the terminal holds AWS credentials. A stack from before version numbers counts as version 0, and the first build with version numbers needs none.
   Given the checkout's code needs bootstrap version 2, and the bootstrap stack reports version 1
   When the cloud operator runs "starkeep update --platform"
@@ -1688,7 +1701,8 @@ Scenario: [CLOUD-SETUP-218] A cloud operator who redeploys from admin-web with a
 @cloud
 Scenario: [CLOUD-SETUP-219] A cloud operator cannot return the cloud to code from before an upgrade that changed stored data
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/update-continues.test.ts › "a --to move of the platform past the cloud database's upgrades (STA-295) > refuses a commit from before an upgrade that changed stored data, and moves nothing (CLOUD-SETUP-219)"
+  # Result: not run yet
   Given the cloud's database holds an upgrade that renamed or moved stored data
   When the cloud operator runs "starkeep update --platform --to <commit from before that upgrade>"
   Then the output says "The cloud database holds upgrade <upgrade>, which <commit> does not know. Pick a later commit."
@@ -1701,8 +1715,9 @@ Scenario: [CLOUD-SETUP-219] A cloud operator cannot return the cloud to code fro
 Scenario: [CLOUD-SETUP-228] A cloud operator whose cloud skipped the release that first recorded upgrades reaches the newest upgrade in one update
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a cluster from before the ledger > is stamped and upgraded in one run when the build holds a later upgrade (CLOUD-SETUP-228)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > redeploys a cloud whose database lacks an upgrade, though its code matches the checkout (CLOUD-SETUP-228)"
   # Result: not run yet
-  # Coverage: partial. The test runs the runner with a test upgrade; the update command's question and closing line wait for its own test.
+  # Coverage: partial. The tests run the runner with a test upgrade and the command against a stand-in ledger; the two lines in one live run wait for tier 3.
   # Note: The owner's question on F49 (2026-12-08): an operator who skipped releases updates once, not once per release missed. A release whose code needs a newer bootstrap stack takes "--bootstrap" in the same command (CLOUD-SETUP-217).
   Given a deployment installed before the cloud's database recorded upgrades
   And the checkout holds a later upgrade that renames or moves stored data

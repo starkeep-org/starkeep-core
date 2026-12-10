@@ -303,3 +303,35 @@
 - Choice: The root health, because it is the cheapest read, answers the same version, and keeps the gate working while the machine is signed out. "Sync now" refreshes the gate rather than waiting out the minute, because a person who presses it after updating expects sync to resume. The supervisor's test of channel credentials now leaves the root health out, since it is no channel.
 - Cost to reverse: low, one URL.
 - Tags: sync
+
+### STA-295 · step 4 · 2026-12-10 03:00 — the install announces the redeploy after the database's line
+
+- Question: How does `starkeep update --platform` print "Cloud database: upgraded …" before "Redeploying the cloud data server …" (CLOUD-SETUP-211), when the migrations run inside the install?
+- Alternatives: the CLI passes the redeploy line to the install, which prints it once the existing cluster's migrations ran; the CLI runs the migrations itself before the install, which needs the install's role chain in the CLI; the CLI keeps printing the line first, against the scenario.
+- Choice: The install prints the line the CLI passes, from a hook that the install calls after the early migration. The migrations keep one home, and admin-web's redeploy is unchanged.
+- Cost to reverse: low.
+- Tags: cli, install
+
+### STA-295 · step 4 · 2026-12-10 03:00 — a held cloud that does not answer stays upgrading
+
+- Question: What does the update do when the cloud fails its health and sample read after an upgrade that changes stored data (plan D11 step 6)?
+- Alternatives: keep the flag set and exit 1 with the command to run again; clear the flag anyway.
+- Choice: Keep the flag and exit 1, because a cloud that cannot read its data should not serve members, and the next update finishes from the flag (CLOUD-SETUP-216).
+- Cost to reverse: low.
+- Tags: cli
+
+### STA-295 · step 4 · 2026-12-10 03:00 — `cloud domain` and `cloud cost report` refuse while the flag is set too
+
+- Question: Should the two other callers of the install refuse only a pending breaking migration, or also a flag an earlier update left?
+- Alternatives: refuse both; refuse the pending migration only and let the install run under a held cloud.
+- Choice: Refuse both with "This update changes stored data. Run `starkeep update --platform`.", because only that command finishes a held upgrade and clears the flag.
+- Cost to reverse: low.
+- Tags: cli
+
+### STA-295 · step 4 · 2026-12-10 03:00 — CLI tests read a stand-in cloud database through a global key
+
+- Question: How do the CLI's unit tests keep every update path from opening a DSQL connection?
+- Alternatives: a stand-in that the shared setup places under a `globalThis` symbol, which `cloud-database.ts` reads; a `vi.mock` in each of the many test files that reach an update; a setter that the setup imports, which loads the module before the test files' mocks and breaks them.
+- Choice: The global key, set in `__tests__/setup.ts`, with a ledger at the checkout's newest migration by default.
+- Cost to reverse: low.
+- Tags: tests

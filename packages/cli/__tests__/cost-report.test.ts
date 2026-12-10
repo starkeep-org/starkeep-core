@@ -60,6 +60,7 @@ vi.mock("@starkeep/operator/costs", async (original) => ({
 }));
 
 const { main } = await import("../src/main");
+const { fakeCloudDatabase } = await import("./fake-cloud-database");
 const { CliError } = await import("../src/errors");
 
 async function run(argv: string[]) {
@@ -123,6 +124,20 @@ describe("starkeep cloud cost report", () => {
       },
     ]);
     expect(out).toContain("The cost report is on.");
+  });
+
+  it("refuses while the cloud database awaits an upgrade that changes stored data, and runs nothing (CLOUD-SETUP-218)", async () => {
+    state.check = { on: false, allowed: true, bootstrapPredates: false };
+    // An earlier `starkeep update --platform` stopped during such an upgrade.
+    fakeCloudDatabase.maintenance = {
+      upgradingSince: "2026-12-09T00:00:00Z",
+      migrationId: "0002_rename_shared_tables",
+      build: "abc",
+    };
+    const { code, err } = await run(["cloud", "cost", "report", "on"]);
+    expect(code).toBe(1);
+    expect(err).toContain("This update changes stored data. Run `starkeep update --platform`.");
+    expect(state.runs).toEqual([]);
   });
 
   it("turns the report off with an update that names the request (CLOUD-SETUP-204)", async () => {

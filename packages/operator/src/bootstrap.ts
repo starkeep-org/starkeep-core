@@ -135,6 +135,37 @@ const OPTIONAL_OUTPUTS: Record<string, keyof BootstrapConfigOutputs> = {
   PulumiStateBucketName: "pulumiStateBucket",
 };
 
+/**
+ * The bootstrap version this checkout's code needs (STA-295, plan D12, R25,
+ * R26). Release 1 needs none, so every stack passes. The template's
+ * `BootstrapVersion` output, and its entry in the outputs `config.json`
+ * records, arrive with the first template that raises the minimum.
+ */
+export const REQUIRED_BOOTSTRAP_VERSION = 0;
+
+/**
+ * The bootstrap version `config.json` records for the stack. A stack from
+ * before version numbers records none, which counts as version 0.
+ */
+export function bootstrapVersionOf(config: { bootstrapVersion?: unknown } | null): number {
+  const raw = config?.bootstrapVersion;
+  const n = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN;
+  return Number.isInteger(n) && n >= 0 ? n : 0;
+}
+
+/** The refusal of an update whose checkout needs a newer bootstrap stack (CLOUD-SETUP-217). */
+export function bootstrapVersionRefusal(
+  config: { bootstrapVersion?: unknown } | null,
+  required: number = REQUIRED_BOOTSTRAP_VERSION,
+): string | null {
+  const have = bootstrapVersionOf(config);
+  if (have >= required) return null;
+  return (
+    `The bootstrap stack is at version ${have}, and this checkout needs version ${required}. ` +
+    "Run `starkeep update --platform --bootstrap`."
+  );
+}
+
 export function bootstrapOutputs(stack: Stack): BootstrapConfigOutputs {
   const byKey = new Map((stack.Outputs ?? []).map((o) => [o.OutputKey, o.OutputValue] as const));
   const out: Partial<BootstrapConfigOutputs> = {};

@@ -79,6 +79,12 @@ export interface InstallCloudDataServerInput {
    * before any change (STA-295, CLOUD-SETUP-218).
    */
   allowBreaking?: boolean;
+  /**
+   * A line to print once the cloud database's migrations are through,
+   * before the deploy itself: `starkeep update --platform` announces the
+   * redeploy here, after the database's line (CLOUD-SETUP-211).
+   */
+  redeployLine?: string;
 }
 
 /**
@@ -326,6 +332,9 @@ export const installCloudDataServerOp: Operation<
       ...customDomainInstallInput(config),
       ...(input.costReport ? { costReport: input.costReport } : {}),
       ...(config.auroraEndpoint ? { existingAuroraHostname: config.auroraEndpoint } : {}),
+      ...(input.redeployLine
+        ? { onDatabaseChecked: () => emit({ type: "progress", message: input.redeployLine! }) }
+        : {}),
       migrate: {
         build: deploying.commit ?? "unknown",
         allowBreaking: input.allowBreaking === true,
