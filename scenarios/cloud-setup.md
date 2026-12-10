@@ -1658,7 +1658,7 @@ Scenario: [CLOUD-SETUP-216] A cloud operator whose update stopped during an upgr
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a pending upgrade that changes stored data > finishes at the next run after a run that stopped partway, with every row once (CLOUD-SETUP-216)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > finishes an upgrade an earlier update left, without asking (CLOUD-SETUP-216)"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (integration, 0680f1f1)
   # Coverage: partial. The tests rerun the runner after a stopped migration and the command against a stand-in flag; Drive listing every file once waits for PR B's upgrade and tier 3.
   # Note: Every upgrade step can run again safely, so the next update finishes from where the last one stopped.
   Given the cloud operator's terminal closed while "starkeep update --platform" ran an upgrade that changes stored data
@@ -1690,7 +1690,7 @@ Scenario: [CLOUD-SETUP-218] A cloud operator who redeploys from admin-web with a
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp: the cloud database's migrations (STA-295) > refuses a pending breaking migration with the update command, and records no outputs (CLOUD-SETUP-218)"
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a pending upgrade that changes stored data > is refused before any change unless the caller allows it (CLOUD-SETUP-218)"
   # Test: apps/admin-web/__tests__/install-stream.test.ts › "the cloud-data-server pass > sends a redeploy with an upgrade that changes stored data pending to the command (CLOUD-SETUP-218)"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (integration, 0680f1f1)
   # Coverage: partial. The tests cover the install operation, the runner and admin-web's stream with a stand-in run.
   # Note: Only the command asks first and keeps the cloud upgrading for the upgrade's duration.
   Given this computer's checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
@@ -1720,7 +1720,7 @@ Scenario: [CLOUD-SETUP-228] A cloud operator whose cloud skipped the release tha
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > redeploys a cloud whose database lacks an upgrade, though its code matches the checkout (CLOUD-SETUP-228)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > deploys a cloud from before the ledger first, then holds it through the upgrade that changes stored data (CLOUD-SETUP-228)"
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a cluster from before the ledger > is stamped, and stops before the upgrade that changes stored data, when told to, then finishes in a second run (CLOUD-SETUP-228)"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (integration, 0680f1f1)
   # Coverage: partial. The tests run the runner with a test upgrade that changes stored data and the command against a stand-in ledger with the same upgrade; one live run of both installs waits for tier 3.
   # Note: The owner's question on F49 (2026-12-08): an operator who skipped releases updates once, not once per release missed. A release whose code needs a newer bootstrap stack takes "--bootstrap" in the same command (CLOUD-SETUP-217).
   Given a deployment installed before the cloud's database recorded upgrades
@@ -1731,6 +1731,7 @@ Scenario: [CLOUD-SETUP-228] A cloud operator whose cloud skipped the release tha
 ```
 
 ```gherkin
+@cloud
 Scenario: [CLOUD-SETUP-230] A cloud operator whose first update stopped before the cloud's new code deployed finds the next update holding the cloud through an upgrade that changes stored data
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > deploys first again when an earlier first install stopped before its deploy, so the cloud is held (CLOUD-SETUP-230)"
