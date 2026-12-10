@@ -1709,96 +1709,6 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "apps/local-data-server/__tests__/integration/shared-query.test.ts › GET /data/labels > counts per value in the engine rather than in the browser": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "apps/local-data-server/__tests__/integration/shared-query.test.ts › GET /data/labels > lets the owner see the label the reader cannot": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "apps/local-data-server/__tests__/integration/shared-query.test.ts › GET /data/labels > narrows on value, which is an ordered key column of the index": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "apps/local-data-server/__tests__/integration/shared-query.test.ts › GET /data/labels > requires app_id and key, because the reverse index does": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "apps/local-data-server/__tests__/integration/shared-query.test.ts › GET /data/labels > returns another app's labels, gated on the labelled record's type": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "apps/local-data-server/__tests__/integration/shared-query.test.ts › GET /data/metadata/:category > 400s a path segment that is not a category": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "apps/local-data-server/__tests__/integration/shared-query.test.ts › GET /data/metadata/:category > 400s the category with no metadata table": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "apps/local-data-server/__tests__/integration/shared-query.test.ts › GET /data/metadata/:category > 403s a category the caller holds no type in": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "apps/local-data-server/__tests__/integration/shared-query.test.ts › GET /data/metadata/:category > does not return the grant discriminant": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "apps/local-data-server/__tests__/integration/shared-query.test.ts › GET /data/metadata/:category > filters and aggregates over the caller's rows only": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "apps/local-data-server/__tests__/integration/shared-query.test.ts › GET /data/metadata/:category > orders by capture time, which is what the index is for": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "apps/local-data-server/__tests__/integration/shared-query.test.ts › GET /data/metadata/:category > pages with a keyset token that walks every row once": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "apps/local-data-server/__tests__/integration/shared-query.test.ts › GET /data/metadata/:category > refuses a predicate on the grant discriminant": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "apps/local-data-server/__tests__/integration/shared-query.test.ts › GET /data/metadata/:category > returns only the rows whose record_type the caller may read": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "apps/local-data-server/__tests__/integration/shared-query.test.ts › GET /data/metadata/:category > returns the png row to the app that holds the png grant": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
   "apps/local-data-server/__tests__/integration/stand-ins-read.test.ts › DELETE /data/records/:id > answers 404 for a missing record and 403 without a write grant": {
     "status": "passing",
     "tier": "integration",
@@ -1836,12 +1746,6 @@
     "date": "2026-12-03"
   },
   "apps/local-data-server/__tests__/integration/stand-ins-write.test.ts › restoring a stand-in > answers 409 when another stand-in has taken its slot since the delete": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › shared records across the wire > a watched file's record deleted on B is excluded on A, and comes back when B restores it": {
     "status": "passing",
     "tier": "integration",
     "commit": "f754629c",
@@ -2201,12 +2105,6 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > Part B: shared bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated": {
-    "status": "passing",
-    "tier": "aws",
-    "commit": "88dacd6c",
-    "date": "2026-12-07"
-  },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > a browser registers an offline-copy key for probe and syncs both channels with it (STA-95)": {
     "status": "passing",
     "tier": "aws",
@@ -2344,12 +2242,6 @@
     "tier": "aws",
     "commit": "3ea1bc37",
     "date": "2026-12-10"
-  },
-  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > uninstalls probe: app plane gone, shared records persist": {
-    "status": "passing",
-    "tier": "aws",
-    "commit": "02b449fc",
-    "date": "2026-12-07"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > uninstalls the site-only app": {
     "status": "passing",
@@ -3293,11 +3185,11 @@
     "commit": "3a919e44",
     "date": "2026-12-09"
   },
-  "packages/admin-installer/__tests__/edge-router.test.ts › on an app's own address (CLOUD-RUN-078) > answers 404 for another app's pages, the root, shared files and other platform paths": {
+  "packages/admin-installer/__tests__/edge-router.test.ts › on an app's own address (CLOUD-RUN-078) > answers 404 for another app's pages, the root, common-data files and other platform paths": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c8e5303e",
-    "date": "2026-12-04"
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
   },
   "packages/admin-installer/__tests__/edge-router.test.ts › on an app's own address (CLOUD-RUN-078) > answers 404 on a name that no app owns, and on deeper names": {
     "status": "passing",
@@ -4391,11 +4283,11 @@
     "commit": "74fc234b",
     "date": "2026-12-08"
   },
-  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/cloudfront-signing.test.ts › signSharedCloudFrontUrl — no shard in the URL > signs a path with no shard segment for all 256 shards": {
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/cloudfront-signing.test.ts › signCommonDataCloudFrontUrl — no shard in the URL > signs a path with no shard segment for all 256 shards": {
     "status": "passing",
     "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser's signed exchange > forbids a channel header that names any app but Drive (ACCESS-242)": {
     "status": "passing",
@@ -5363,6 +5255,30 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › the common-plane query routes > 403s a category the caller holds no type in, without querying": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › the common-plane query routes > gates a label query on the labelled record's type": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › the common-plane query routes > puts the caller's readable types inside the metadata access path": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › the common-plane query routes > requires app_id and key on the label route": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
+  },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › the query grammar on /data/records > answers a count over the readable library without paging through it": {
     "status": "passing",
     "tier": "unit",
@@ -5388,30 +5304,6 @@
     "date": "2026-12-03"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › the query grammar on /data/records > keeps this handler's own page size rather than taking the grammar's": {
-    "status": "passing",
-    "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › the shared-plane query routes > 403s a category the caller holds no type in, without querying": {
-    "status": "passing",
-    "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › the shared-plane query routes > gates a label query on the labelled record's type": {
-    "status": "passing",
-    "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › the shared-plane query routes > puts the caller's readable types inside the metadata access path": {
-    "status": "passing",
-    "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › the shared-plane query routes > requires app_id and key on the label route": {
     "status": "passing",
     "tier": "unit",
     "commit": "f754629c",
@@ -5621,19 +5513,19 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
+  "packages/app-client/__tests__/browser-handler.test.ts › the common-record routes from the replica > checks writes against the access it was last given, not an earlier one": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
+  },
+  "packages/app-client/__tests__/browser-handler.test.ts › the common-record routes from the replica > keeps the last access it learned in the replica, for an open that learns none": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
+  },
   "packages/app-client/__tests__/browser-handler.test.ts › the row API from the replica > writes, patches, reads and deletes rows with the data servers' answers": {
-    "status": "passing",
-    "tier": "unit",
-    "commit": "3a919e44",
-    "date": "2026-12-09"
-  },
-  "packages/app-client/__tests__/browser-handler.test.ts › the shared-record routes from the replica > checks writes against the access it was last given, not an earlier one": {
-    "status": "passing",
-    "tier": "unit",
-    "commit": "3a919e44",
-    "date": "2026-12-09"
-  },
-  "packages/app-client/__tests__/browser-handler.test.ts › the shared-record routes from the replica > keeps the last access it learned in the replica, for an open that learns none": {
     "status": "passing",
     "tier": "unit",
     "commit": "3a919e44",
@@ -5826,48 +5718,6 @@
     "date": "2026-12-09"
   },
   "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > stops syncing and says so when the member's session ends, and syncs again after a sign-in (ACCESS-240)": {
-    "status": "passing",
-    "tier": "browser",
-    "commit": "c9fbb607",
-    "date": "2026-12-09"
-  },
-  "packages/app-client/__tests__/browser/offline.test.ts › the shared-record routes from the copy > checks a write against the install's access, not the manifest the app bundles (ACCESS-251)": {
-    "status": "passing",
-    "tier": "browser",
-    "commit": "c9fbb607",
-    "date": "2026-12-09"
-  },
-  "packages/app-client/__tests__/browser/offline.test.ts › the shared-record routes from the copy > keeps the access it learned for an open whose probe answers none (ACCESS-252)": {
-    "status": "passing",
-    "tier": "browser",
-    "commit": "c9fbb607",
-    "date": "2026-12-09"
-  },
-  "packages/app-client/__tests__/browser/offline.test.ts › the shared-record routes from the copy > reads a shared record offline, labels it, and ships the label to the cloud": {
-    "status": "passing",
-    "tier": "browser",
-    "commit": "c9fbb607",
-    "date": "2026-12-09"
-  },
-  "packages/app-client/__tests__/browser/offline.test.ts › the shared-record routes from the copy > refuses later writes the narrowed access forbids, and keeps the queued ones (ACCESS-253)": {
-    "status": "passing",
-    "tier": "browser",
-    "commit": "c9fbb607",
-    "date": "2026-12-09"
-  },
-  "packages/app-client/__tests__/browser/offline.test.ts › the shared-record routes from the copy > sends shared-record calls to the data proxy until it knows the install's access (ACCESS-252)": {
-    "status": "passing",
-    "tier": "browser",
-    "commit": "c9fbb607",
-    "date": "2026-12-09"
-  },
-  "packages/app-client/__tests__/browser/offline.test.ts › the shared-record routes from the copy > shows a record another device added within a round, with no call from the app (SYNC-068)": {
-    "status": "passing",
-    "tier": "browser",
-    "commit": "c9fbb607",
-    "date": "2026-12-09"
-  },
-  "packages/app-client/__tests__/browser/offline.test.ts › the shared-record routes from the copy > tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)": {
     "status": "passing",
     "tier": "browser",
     "commit": "c9fbb607",
@@ -6226,6 +6076,12 @@
     "tier": "unit",
     "commit": "ee063cf8",
     "date": "2026-12-09"
+  },
+  "packages/cli/__tests__/cloud-database.test.ts › whether the cloud's code reads the maintenance flag > says no for code from before the flag, whose health reports no sync version": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
   },
   "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain (CLOUD-SETUP-179) > lists the records to add, the check, and the step a pending external domain awaits": {
     "status": "passing",
@@ -7679,6 +7535,18 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/cli/__tests__/start-data-server.test.ts › starting the local data server > ends the start with the failed upgrade's message (MIGRATE-029)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
+  },
+  "packages/cli/__tests__/start-data-server.test.ts › starting the local data server > says what the start did to the computer's data before it says Started (MIGRATE-029)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
+  },
   "packages/cli/__tests__/status.test.ts › the CLOUD line of starkeep status > shows a joined computer the address it joined by, and its sync sign-in (LDS-111)": {
     "status": "passing",
     "tier": "unit",
@@ -7931,6 +7799,12 @@
     "commit": "88f30e0b",
     "date": "2026-12-10"
   },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > deploys first again when an earlier first install stopped before its deploy, so the cloud is held (CLOUD-SETUP-230)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
+  },
   "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > finishes an upgrade an earlier update left, without asking (CLOUD-SETUP-216)": {
     "status": "passing",
     "tier": "unit",
@@ -7941,6 +7815,12 @@
     "status": "passing",
     "tier": "unit",
     "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > runs a breaking upgrade in one install when the cloud's code already reads the flag (CLOUD-SETUP-213)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
     "date": "2026-12-10"
   },
   "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > runs an additive upgrade without a question and without holding the cloud (CLOUD-SETUP-211)": {
@@ -8068,6 +7948,48 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/common-data-api/__tests__/delete-and-restore.test.ts › applyRecordDelete > keeps the deleted record out of a metadata query": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
+  },
+  "packages/common-data-api/__tests__/delete-and-restore.test.ts › applyRecordRestore > advances the version rather than writing the old one back": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
+  },
+  "packages/common-data-api/__tests__/delete-and-restore.test.ts › applyRecordRestore > brings the metadata row back on every record in the cascade": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
+  },
+  "packages/common-data-api/__tests__/delete-and-restore.test.ts › applyRecordRestore > brings the original and its cascade back, original first": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
+  },
+  "packages/common-data-api/__tests__/delete-and-restore.test.ts › applyRecordRestore > lifts the labels the delete retracted, and no others": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
+  },
+  "packages/common-data-api/__tests__/delete-and-restore.test.ts › planRecordRestore > leaves a stand-in whose slot a live sibling already holds": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
+  },
+  "packages/common-data-api/__tests__/delete-and-restore.test.ts › planRecordRestore > refuses a stand-in whose slot a live sibling already holds": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
   },
   "packages/iam-permission-tests/test/admin-app-backups.test.ts › backup role: the deployment's own cluster only > backs up a cluster tagged with the deployment's prefix": {
     "status": "passing",
@@ -8345,6 +8267,12 @@
     "commit": "0ae9b8d8",
     "date": "2026-12-09"
   },
+  "packages/operator/__tests__/data-server-state.test.ts › the data server's state file > holds the data's lines once the data is ready, for the terminal that started the server (MIGRATE-029)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
+  },
   "packages/operator/__tests__/deployment-state.test.ts › comparePlatform > is ahead when the cloud runs a branch's commits, and diverged when both sides moved": {
     "status": "passing",
     "tier": "unit",
@@ -8513,48 +8441,6 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "packages/shared-space-api/__tests__/delete-and-restore.test.ts › applyRecordDelete > keeps the deleted record out of a metadata query": {
-    "status": "passing",
-    "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "packages/shared-space-api/__tests__/delete-and-restore.test.ts › applyRecordRestore > advances the version rather than writing the old one back": {
-    "status": "passing",
-    "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "packages/shared-space-api/__tests__/delete-and-restore.test.ts › applyRecordRestore > brings the metadata row back on every record in the cascade": {
-    "status": "passing",
-    "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "packages/shared-space-api/__tests__/delete-and-restore.test.ts › applyRecordRestore > brings the original and its cascade back, original first": {
-    "status": "passing",
-    "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "packages/shared-space-api/__tests__/delete-and-restore.test.ts › applyRecordRestore > lifts the labels the delete retracted, and no others": {
-    "status": "passing",
-    "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "packages/shared-space-api/__tests__/delete-and-restore.test.ts › planRecordRestore > leaves a stand-in whose slot a live sibling already holds": {
-    "status": "passing",
-    "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
-  "packages/shared-space-api/__tests__/delete-and-restore.test.ts › planRecordRestore > refuses a stand-in whose slot a live sibling already holds": {
-    "status": "passing",
-    "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
   "packages/storage-adapter/__tests__/label-find.test.ts › planFindByLabel > orders on the index's residual key, identically on both backends": {
     "status": "passing",
     "tier": "unit",
@@ -8585,13 +8471,13 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "packages/storage-adapter/__tests__/mock-object-storage-adapter.test.ts › MockObjectStorageAdapter > checksum enforcement > stores a body that matches the declared checksum": {
+  "packages/storage-adapter/__tests__/mock-common-data-query.test.ts › MockDatabaseAdapter.queryCommonData > orders with the term's own null position and pages by keyset": {
     "status": "passing",
     "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
   },
-  "packages/storage-adapter/__tests__/mock-shared-query.test.ts › MockDatabaseAdapter.queryShared > orders with the term's own null position and pages by keyset": {
+  "packages/storage-adapter/__tests__/mock-object-storage-adapter.test.ts › MockObjectStorageAdapter > checksum enforcement > stores a body that matches the declared checksum": {
     "status": "passing",
     "tier": "unit",
     "commit": "f754629c",
@@ -8644,6 +8530,12 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/storage-sqlite/__tests__/common-records-original-dates.test.ts › shared_records original dates > round-trip through a record's serialization": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ff102ca6",
+    "date": "2026-12-10"
   },
   "packages/storage-sqlite/__tests__/delta-scan.test.ts › querySince — delta scan > includes tombstones — a deletion has to reach the peer too": {
     "status": "passing",
@@ -8770,12 +8662,6 @@
     "tier": "unit",
     "commit": "88f30e0b",
     "date": "2026-12-10"
-  },
-  "packages/storage-sqlite/__tests__/shared-records-original-dates.test.ts › shared_records original dates > round-trip through a record's serialization": {
-    "status": "passing",
-    "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
   },
   "packages/storage-sqlite/__tests__/sorted-paging.test.ts › paging a sorted query > does not lose rows that tie on the sort key": {
     "status": "passing",

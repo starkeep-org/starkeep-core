@@ -311,7 +311,7 @@ Scenario: [SHARED-190] An app filters and orders by the source file's own dates
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/watcher.test.ts › "live filesystem events > records the file's own dates, on the list and on the single record"
   # Test: packages/storage-sqlite/__tests__/common-records-original-dates.test.ts › "shared_records original dates > round-trip through a record's serialization"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (unit, ff102ca6)
   # Coverage: partial. Local: `apps/local-data-server/__tests__/integration/watcher.test.ts` › "live filesystem events records the file's own dates, on the list and on the single record" (integration) filters on `original_updated_at` and orders by both dates, nulls last. Cloud: no test filters or orders on the dates.
   Given a member's library holds watched files with different modified dates
   When an app lists records whose source modified date falls after a given day, ordered by that date
@@ -1454,7 +1454,7 @@ Scenario: [SHARED-088] An app gets a time-limited URL for a record's file and th
 Scenario: [SHARED-214] An app's page on the app's own address loads a record's file from its file URL
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "GET /files/{key}/presign — the sync download path > signs on the main address for a request from an app's own address"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
+  # Result: passing since 2026-12-10 (unit, ff102ca6)
   # Coverage: partial. No test loads the bytes from a page on an own address.
   # Note: A signed file link opens on the cloud's main address only (CLOUD-RUN-080 in cloud-runtime.md). app-lifecycle.md owns the choice of address.
   Given a member's library holds a photo that an app on its own address can read
@@ -1757,7 +1757,7 @@ Scenario: [SHARED-107] An app that deletes a record no longer finds it, its stan
   # Test: example-app/e2e/example-app.spec.ts › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › "DELETE /data/records/:id > tombstones the original's stand-ins and derived records with it"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › "DELETE /data/records/:id cascades to labels > tombstones the record's labels in the same request"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (unit, ff102ca6)
   # Coverage: partial. Both: `example-app.spec.ts` › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes" (end to end, local and cloud projects) covers the derived copy and the deleted feed. The stand-ins and labels reach the cloud only through cloud `stand-ins.test.ts` › "DELETE /data/records/:id tombstones the original's stand-ins and derived records with it" and cloud `labels.test.ts` › "DELETE /data/records/:id cascades to labels tombstones the record's labels in the same request" (unit with a fake database), and no local route test checks the labels after a delete.
   Given a member's library holds a photo with two stand-ins, a derived copy, and labels from two apps
   When an app with a readwrite grant on the photo's type deletes the photo
@@ -1919,7 +1919,7 @@ Scenario: [SHARED-116] An app that restores a record gets it back with its stand
   # Test: packages/storage-adapter/__tests__/metadata-sync.test.ts › "deleteRecordMetadata > is lifted again by restoreRecordMetadata"
   # Test: example-app/e2e/example-app.spec.ts › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "per-record routes honor read/write grants > POST /data/records/:id/restore takes a delete back > lifts a deleted record's tombstone and answers its ids"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (unit, ff102ca6)
   # Coverage: partial. Both: `example-app.spec.ts` › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes" (the derived copy comes back). Cloud: `routes-db.test.ts` › "per-record routes honor read/write grants POST /data/records/:id/restore takes a delete back lifts a deleted record's tombstone and answers its ids" (unit with a fake database). No route test restores stand-ins, and no cloud test reads the labels or the metadata after a restore.
   Given a member deleted a photo that had stand-ins, a derived copy, labels, and image metadata
   When an app with a readwrite grant on the photo's type restores the photo
@@ -1973,7 +1973,7 @@ Scenario: [SHARED-120] An app cannot restore a stand-in whose slot another stand
   # Test: apps/local-data-server/__tests__/integration/stand-ins-write.test.ts › "restoring a stand-in > answers 409 when another stand-in has taken its slot since the delete"
   # Test: packages/common-data-api/__tests__/delete-and-restore.test.ts › "planRecordRestore > leaves a stand-in whose slot a live sibling already holds"
   # Test: packages/common-data-api/__tests__/delete-and-restore.test.ts › "planRecordRestore > refuses a stand-in whose slot a live sibling already holds"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (unit, ff102ca6)
   # Coverage: partial. Local: `apps/local-data-server/__tests__/integration/stand-ins-write.test.ts` › "restoring a stand-in answers 409 when another stand-in has taken its slot since the delete" (integration) covers the last clause. Cloud: no route test.
   Given a member deleted a photo with a 400-pixel stand-in
   And an app has since registered a new 400-pixel stand-in for the photo
@@ -2386,7 +2386,7 @@ Scenario: [SHARED-139] A visitor is told an app's link does not exist once an up
 Scenario: [SHARED-203] A visitor is told an app's links do not exist once the app is no longer installed
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/dsql-ddl.test.ts › "uninstall DDL > deletes the app's public shares, its capability, its delegations, their OAuth rows, its job enrollments and its browser keys"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
+  # Result: passing since 2026-12-10 (unit, ff102ca6)
   # Coverage: partial. No test opens a link after an uninstall.
   Given Photos made public links to two albums
   And Photos is no longer installed in the cloud
@@ -3016,7 +3016,7 @@ Scenario: [SHARED-177] A visitor may still see a stopped link's album for up to 
 Scenario: [SHARED-178] A cloud operator sees every public link in the deployment, with its app, what it shows, its owner, and its expiry
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/public-shares-section.test.tsx › "PublicSharesSection > lists each link with its app, owner and expiry, and says when it serves an original"
-  # Result: passing since 2026-12-03 (unit, 4df3f7d6)
+  # Result: passing since 2026-12-10 (unit, ff102ca6)
   Given members made public links in Photos and Drive
   When the cloud operator opens the Public Links section of admin-web
   Then the section lists every link with its app, its title, its owner, and its expiry
@@ -3118,7 +3118,7 @@ Scenario: [SHARED-186] An app receives the same records and labels from the loca
   # Test: packages/storage-adapter/__tests__/mock-common-data-query.test.ts › "MockDatabaseAdapter.queryCommonData > orders with the term's own null position and pages by keyset"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
   # Test: e2e/tests/probe-platform.spec.ts › "every app-facing data route answers through the app's own proxy"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (unit, ff102ca6)
   # Coverage: partial. Unit: `label-conformance.test.ts` runs one label contract against the in-memory and the SQLite adapters (for example › "label contract — SqliteDatabaseAdapter pages a key whose values are a MIX of flags and strings"); Both: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" and `probe-platform.spec.ts` › "every app-facing data route answers through the app's own proxy" run one sweep on each surface. No test compares the two servers' answers to one query.
   Given a member's computer and the member's cloud hold the same records and labels
   When an app sends the same records query, label query, or reverse query to each
