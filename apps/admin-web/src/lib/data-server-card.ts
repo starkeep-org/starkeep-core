@@ -11,7 +11,8 @@
  */
 export type DataServerState =
   | { state: "upgrading"; migration: string }
-  | { state: "failed"; message: string };
+  | { state: "failed"; message: string }
+  | { state: "ready"; lines: string[] };
 
 export type SyncUpdateRequired = "cloud" | "device" | null;
 

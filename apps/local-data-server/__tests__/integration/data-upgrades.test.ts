@@ -63,7 +63,11 @@ describe("a first start", () => {
         protocolVersion: "1.2.0",
         syncProtocolVersion: 1,
       });
-      expect(readDataServerState(server.starkeepDir)).toBeNull();
+      // The data's lines wait for the terminal that started the server (MIGRATE-029).
+      expect(readDataServerState(server.starkeepDir)).toEqual({
+        state: "ready",
+        lines: ["data.db: created at 0001_baseline."],
+      });
     } finally {
       await server.stopKeepData();
     }
@@ -134,7 +138,10 @@ describe("a store the server refuses", () => {
     const server = await startLocalDataServer({ starkeepDir: dir, signIn: false });
     try {
       expect((await fetch(`${server.url}/health`)).status).toBe(200);
-      expect(readDataServerState(dir)).toBeNull();
+      expect(readDataServerState(dir)).toEqual({
+        state: "ready",
+        lines: ["data.db: current, 0001_baseline."],
+      });
       expect(server.logs()).toContain("data.db: current, 0001_baseline.");
     } finally {
       await server.stopKeepData();
@@ -152,7 +159,7 @@ describe("a store the server refuses", () => {
     const server = await startLocalDataServer({ starkeepDir: dir, signIn: false });
     try {
       expect((await fetch(`${server.url}/health`)).status).toBe(200);
-      expect(readDataServerState(dir)).toBeNull();
+      expect(readDataServerState(dir)?.state).toBe("ready");
     } finally {
       await server.stopKeepData();
     }

@@ -4,7 +4,9 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { starkeepDir } from "@starkeep/app-client";
 import { readRegistry } from "@starkeep/operator/apps";
+import { readDataServerState } from "@starkeep/operator/data-server-state";
 import { daemonPort } from "@starkeep/operator/commands";
 import { cloudAddress, readConfig } from "@starkeep/operator/config";
 import { PIDS_DIR, spawnDaemon, stopById } from "@starkeep/operator/daemons";
@@ -60,6 +62,14 @@ export async function startOne(io: Io, id: string): Promise<boolean> {
   const outcome = await startService(id);
   if (outcome.ok) {
     recordWanted(id, true);
+    // The data server's start says what it did to the computer's data:
+    // recorded, upgraded or current (STA-295, MIGRATE-029).
+    if (id === "local-data-server" && !outcome.adopted) {
+      const state = readDataServerState(starkeepDir());
+      if (state?.state === "ready") {
+        for (const line of state.lines) io.event({ type: "progress", message: line });
+      }
+    }
     const where = outcome.port ? ` on http://localhost:${outcome.port}` : "";
     io.event({
       type: "progress",
@@ -75,7 +85,10 @@ export async function startOne(io: Io, id: string): Promise<boolean> {
     io.event({ type: "progress", message: outcome.error });
     return true;
   }
-  io.warn(`Could not start ${name}: ${outcome.error}`);
+  // A failed upgrade's own message says what to do (MIGRATE-029).
+  const failed = id === "local-data-server" ? readDataServerState(starkeepDir()) : null;
+  if (failed?.state === "failed") io.warn(failed.message);
+  else io.warn(`Could not start ${name}: ${outcome.error}`);
   return false;
 }
 

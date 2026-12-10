@@ -1634,8 +1634,8 @@ Scenario: [CLOUD-SETUP-214] A cloud operator's update sets the cloud to upgradin
   Given the checkout holds an upgrade that renames or moves stored data
   When the cloud operator runs "starkeep update --platform" and answers yes
   Then the output says "The cloud is upgrading." before the upgrade starts
-  And until the update ends, the cloud answers every request except its health check with HTTP 503 "upgrading"
-  And the output ends with "The cloud is back in service." after the cloud data server redeploys and a member's records read back
+  And until the upgrade finishes, the cloud answers every request except its health check with HTTP 503 "upgrading"
+  And the output then says "The cloud is back in service." once the cloud data server redeploys and a member's records read back, before the update redeploys Drive
 ```
 
 ```gherkin
@@ -1664,7 +1664,7 @@ Scenario: [CLOUD-SETUP-216] A cloud operator whose update stopped during an upgr
   Given the cloud operator's terminal closed while "starkeep update --platform" ran an upgrade that changes stored data
   When the cloud operator runs "starkeep update --platform" again
   Then the output says "The cloud is still upgrading from an earlier update. Finishing upgrade <upgrade>."
-  And the output ends with "The cloud is back in service."
+  And the output then says "The cloud is back in service." before the update redeploys Drive
   And Drive in the cloud lists every file once
 ```
 
@@ -1727,7 +1727,7 @@ Scenario: [CLOUD-SETUP-228] A cloud operator whose cloud skipped the release tha
   And the checkout holds a later upgrade that renames or moves stored data
   When the cloud operator runs "starkeep update --platform" and answers yes
   Then the output says "Cloud database: recorded at 0001_baseline." and then "Cloud database: upgraded 0001_baseline → <newest upgrade>."
-  And the output ends with "The cloud is back in service."
+  And the output then says "The cloud is back in service." before the update redeploys Drive
 ```
 
 ```gherkin
@@ -1744,7 +1744,7 @@ Scenario: [CLOUD-SETUP-230] A cloud operator whose first update stopped before t
   And the cloud operator's last update printed "Cloud database: recorded at 0001_baseline." and stopped before the cloud data server redeployed
   When the cloud operator runs "starkeep update --platform" again and answers yes
   Then members' cloud apps answer no requests while the upgrade runs
-  And the output ends with "The cloud is back in service."
+  And the output then says "The cloud is back in service." before the update redeploys Drive
 ```
 
 ## Updating the bootstrap stack

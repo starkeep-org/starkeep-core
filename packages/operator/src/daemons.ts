@@ -15,6 +15,7 @@ import {
 } from "@starkeep/admin-installer/approved-commands";
 import { dirname, join, resolve } from "node:path";
 import { DAEMON_COMMANDS, REPO_ROOT, type DaemonId } from "./commands";
+import { readDataServerState } from "./data-server-state";
 
 const STARKEEP_DIR = starkeepDir();
 export const PIDS_DIR = join(STARKEEP_DIR, "pids");
@@ -488,7 +489,14 @@ export async function spawnDaemon(opts: SpawnDaemonOptions): Promise<StartOutcom
     await sleep(500);
     if (pidByPort(port) !== null) return success();
     if (child.pid === undefined || !isAlive(child.pid)) return failure();
-    if (Date.now() > deadline) return success();
+    if (Date.now() > deadline) {
+      // The local data server upgrades its data before it listens, however
+      // long that takes, so the start waits for it (STA-295, MIGRATE-029).
+      if (id === "local-data-server" && readDataServerState(STARKEEP_DIR)?.state === "upgrading") {
+        continue;
+      }
+      return success();
+    }
   }
 }
 
