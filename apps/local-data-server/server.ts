@@ -1470,6 +1470,9 @@ async function main() {
           status: "ok",
           protocolVersion: PROTOCOL_VERSION,
           syncProtocolVersion: SYNC_PROTOCOL_VERSION,
+          // The side that must update before sync resumes, for admin-web's
+          // Data Server card, which reads no app-signed route (STA-295).
+          updateRequired: supervisor?.status().updateRequired ?? null,
         });
         return;
       }

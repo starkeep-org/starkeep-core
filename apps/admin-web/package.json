@@ -29,6 +29,7 @@
     "@starkeep/aws-bootstrap": "workspace:*",
     "@starkeep/operator": "workspace:*",
     "@starkeep/protocol-primitives": "workspace:*",
+    "@starkeep/storage-adapter": "workspace:*",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "hono": "^4.12.30",

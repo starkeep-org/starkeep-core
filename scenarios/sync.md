@@ -676,8 +676,9 @@ Every device and the cloud agree on one sync version, a whole number that change
 Scenario: [SYNC-075] A local operator whose computer runs a newer sync version than the cloud sees "Update required" on the Data Server card, naming the cloud
   # Intent: confirmed
   # Test: packages/sync-engine/__tests__/sync-version.test.ts › "the sync version gate (F9) > holds rounds while the cloud runs an older version, and names the cloud (SYNC-075)"
+  # Test: apps/admin-web/__tests__/data-server-card.test.ts › "the Data Server card > names the cloud when the computer runs the newer sync version (SYNC-075)"
   # Result: not run yet
-  # Coverage: partial. The test runs the gate against a cloud on an older version; the card's sentence waits for admin-web's test, and a computer on a newer build than the cloud waits for the first version above 1.
+  # Coverage: partial. The tests run the gate against a cloud on an older version and derive the card's sentence; a computer on a newer build than the cloud waits for the first version above 1.
   Given the cloud runs sync version 1
   And the local operator updated a member's computer to a build with sync version 2
   When the local operator starts the computer's data server
@@ -706,8 +707,9 @@ Scenario: [SYNC-076] A member's changes made on a computer while sync waited for
 Scenario: [SYNC-077] A local operator whose computer runs an older sync version than the cloud sees "Update required" on the Data Server card, naming this computer
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud on a newer sync version > holds the computer's changes, names this computer, and resumes once the versions match (SYNC-077, SYNC-076)"
+  # Test: apps/admin-web/__tests__/data-server-card.test.ts › "the Data Server card > names this computer when the cloud runs the newer sync version (SYNC-077)"
   # Result: not run yet
-  # Coverage: partial. The test reads /sync/status and the cloud's records; the card's sentence waits for admin-web's test.
+  # Coverage: partial. The tests read /sync/status, health and the cloud's records, and derive the card's sentence; the page's rendering waits for the owner's visual review.
   Given the cloud runs sync version 2
   And a member's computer runs a build with sync version 1
   When the computer next syncs

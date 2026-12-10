@@ -1688,8 +1688,9 @@ Scenario: [CLOUD-SETUP-218] A cloud operator who redeploys from admin-web with a
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp > the cloud database's migrations (STA-295) > refuses a pending breaking migration with the update command, and records no outputs (CLOUD-SETUP-218)"
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a pending upgrade that changes stored data > is refused before any change unless the caller allows it (CLOUD-SETUP-218)"
+  # Test: apps/admin-web/__tests__/install-stream.test.ts › "the cloud-data-server pass > sends a redeploy with an upgrade that changes stored data pending to the command (CLOUD-SETUP-218)"
   # Result: not run yet
-  # Coverage: partial. The tests cover the install operation and the runner; admin-web's message waits for its own test.
+  # Coverage: partial. The tests cover the install operation, the runner and admin-web's stream with a stand-in run.
   # Note: Only the command asks first and keeps the cloud upgrading for the upgrade's duration.
   Given this computer's checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
   When the cloud operator redeploys the cloud data server from admin-web's cloud setup

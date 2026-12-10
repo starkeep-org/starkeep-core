@@ -324,6 +324,29 @@ describe("the cloud-data-server pass", () => {
     });
   });
 
+  it("sends a redeploy with an upgrade that changes stored data pending to the command (CLOUD-SETUP-218)", async () => {
+    const res = await cloudDataServer();
+    const child = lastChild();
+    const stream = readSse(res);
+    expect(operationOf(child).input.allowBreaking).toBeUndefined();
+    child.say(
+      resultLine({
+        ok: false,
+        error: {
+          message: "This update changes stored data. Run `starkeep update --platform`.",
+          code: "REFUSED",
+        },
+      }),
+    );
+    child.exit(1);
+    const events = await stream.rest();
+    expect(events.at(-1)!.event).toBe("error");
+    expect(JSON.parse(events.at(-1)!.data)).toEqual({
+      message: "This update changes stored data. Run `starkeep update --platform`.",
+      code: "REFUSED",
+    });
+  });
+
   it("reports an error rather than a done when the outputs cannot be read back", async () => {
     // A run that succeeded and left an unreadable config is not a success the
     // wizard can act on: its next step needs those outputs.

@@ -31,6 +31,11 @@ import { LocalFoldersModal, type Watch } from "../components/LocalFoldersModal";
 import { CommandOutputModal } from "../components/CommandOutputModal";
 import { targetsOf, type KeptAppData, type LocalAppEntry } from "../lib/app-types";
 import { localDataServerUrl } from "../lib/runtime-config";
+import {
+  dataServerCard,
+  type DataServerReading,
+  type SyncUpdateRequired,
+} from "../lib/data-server-card";
 import { ACTION_OCCASIONAL, ACTION_OPEN, ACTION_START } from "../lib/action-colors";
 
 // ---------------------------------------------------------------------------
@@ -68,6 +73,9 @@ export function DashboardPage() {
 
   // Local data server
   const [localOnline, setLocalOnline] = useState<boolean | null>(null);
+  // What else the Data Server card reads: the state its start left while it
+  // does not answer, and the side its sync waits on (STA-295).
+  const [localDetail, setLocalDetail] = useState<Omit<DataServerReading, "online">>({});
   const [watches, setWatches] = useState<Watch[] | null>(null);
   const [addingBack, setAddingBack] = useState<string | null>(null);
 
@@ -103,6 +111,7 @@ export function DashboardPage() {
 
   // Poll every 2s while any daemon is starting
   const anyDaemonLoading = Object.values(daemonLoading).some(Boolean);
+  const localCard = dataServerCard({ online: localOnline, ...localDetail });
   useEffect(() => {
     if (!anyDaemonLoading) return;
     const timer = setInterval(() => setLocalRefreshKey((k) => k + 1), 2000);
@@ -202,12 +211,19 @@ export function DashboardPage() {
       try {
         const healthResp = await fetch(`${base}/health`, { signal: controller.signal });
         if (!healthResp.ok) {
+          await readStartState();
           setLocalOnline(false);
           return;
         }
+        const health = (await healthResp.json().catch(() => ({}))) as {
+          updateRequired?: SyncUpdateRequired;
+        };
+        setLocalDetail({ updateRequired: health.updateRequired ?? null });
         setLocalOnline(true);
       } catch {
-        if (!controller.signal.aborted) setLocalOnline(false);
+        if (controller.signal.aborted) return;
+        await readStartState();
+        setLocalOnline(false);
         return;
       }
       // Server is reachable. /watches is an admin endpoint exempt from
@@ -218,6 +234,24 @@ export function DashboardPage() {
         if (watchesResp.ok) setWatches((await watchesResp.json()).watches);
       } catch {
         /* leave per-section state null */
+      }
+    }
+
+    // A server that does not answer may be upgrading its data, or may have
+    // failed to (MIGRATE-011, MIGRATE-014).
+    async function readStartState() {
+      try {
+        const res = await fetch("/api/exec/daemon/status?id=local-data-server", {
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const status = (await res.json()) as {
+          running?: boolean;
+          dataServer?: DataServerReading["state"];
+        };
+        setLocalDetail({ running: status.running === true, state: status.dataServer ?? null });
+      } catch {
+        /* keep the last reading */
       }
     }
 
@@ -384,11 +418,22 @@ export function DashboardPage() {
                       <Badge variant="secondary" className="text-xs">
                         Built-in
                       </Badge>
-                      <StatusBadge online={localOnline} />
+                      <StatusBadge
+                        online={localOnline}
+                        label={
+                          localCard.badge === "Upgrading" || localCard.badge === "Update required"
+                            ? { text: localCard.badge, tone: "waiting" }
+                            : null
+                        }
+                      />
                     </>
                   }
                   description={
-                    localOnline === false ? (
+                    localCard.message ? (
+                      localCard.message
+                    ) : localCard.badge === "Upgrading" ? (
+                      "Upgrading this computer's data."
+                    ) : localOnline === false ? (
                       "The local data server must be running for local features to work."
                     ) : localOnline === true ? (
                       // The folder list itself lives in the modal — the card reports
@@ -435,7 +480,7 @@ export function DashboardPage() {
                       >
                         {watchCount === 0 ? "Add Local Folder" : "Manage Local Folders"}
                       </Button>
-                    ) : localOnline === false ? (
+                    ) : localOnline === false && localCard.badge !== "Upgrading" ? (
                       <Button
                         size="sm"
                         className={ACTION_START}

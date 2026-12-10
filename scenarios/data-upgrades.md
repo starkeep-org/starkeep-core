@@ -163,7 +163,9 @@ Scenario: [MIGRATE-027] A local operator whose computer skipped the build that f
 @local
 Scenario: [MIGRATE-011] A local operator sees the Data Server card say "Upgrading" while the data server upgrades its data
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/admin-web/__tests__/data-server-card.test.ts › "the Data Server card > shows Upgrading while the start upgrades the computer's data, with no time limit (MIGRATE-011)"
+  # Result: not run yet
+  # Coverage: partial. The test reads the state file through the status route and derives the badge; the page's rendering waits for the owner's visual review.
   Given the build the local operator just installed holds an upgrade the computer's data lacks
   When the local operator presses "Start Data Server"
   Then the card's badge shows "Upgrading" until the upgrade finishes, however long it takes
@@ -203,7 +205,9 @@ Scenario: [MIGRATE-013] A local operator who returned a computer to an older bui
 @local
 Scenario: [MIGRATE-014] A local operator whose upgrade fails reads the reason on the card, and the next start tries again
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/admin-web/__tests__/data-server-card.test.ts › "the Data Server card > says why the upgrade failed, and leaves the start to the operator (MIGRATE-014)"
+  # Result: not run yet
+  # Coverage: partial. The test reads a failed state through the status route; a real full disk and the retry wait for tier 3.
   Given the computer's disk fills up while the data server upgrades its data
   When the local operator presses "Start Data Server"
   Then the Data Server card says "Upgrade <upgrade> failed: <reason>."
@@ -256,7 +260,8 @@ Scenario: [MIGRATE-017] An app developer's own upgrades run once, after the plat
 @cloud
 Scenario: [MIGRATE-018] A cloud operator whose checkout is older than the cloud's database by an upgrade that changed stored data is told to update this checkout
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/admin-web/__tests__/cloud-database-version.test.ts › "the cloud sections' database check > names the upgrade this checkout does not know, and the command (MIGRATE-018)"
+  # Result: not run yet
   Given another computer's update upgraded the cloud's database with an upgrade that renames or moves stored data
   And this computer's checkout predates that upgrade
   When the cloud operator opens admin-web's cloud sections on this computer
@@ -267,7 +272,9 @@ Scenario: [MIGRATE-018] A cloud operator whose checkout is older than the cloud'
 @cloud
 Scenario: [MIGRATE-019] A cloud operator whose checkout needs a newer cloud database is told the command, not a database error
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/admin-web/__tests__/cloud-database-version.test.ts › "the cloud sections' database check > names the upgrade the cloud database lacks, and the command, with no database error (MIGRATE-019)"
+  # Result: not run yet
+  # Coverage: partial. Release 1 holds one cloud upgrade, so the test passes a two-upgrade catalog to the check the route runs.
   Given this computer's checkout holds an upgrade that the cloud's database lacks
   When the cloud operator opens admin-web's cloud sections on this computer
   Then admin-web says "The cloud database is at <old upgrade> and this build needs <new upgrade>. Run `starkeep update --platform`."
@@ -278,7 +285,9 @@ Scenario: [MIGRATE-019] A cloud operator whose checkout needs a newer cloud data
 @cloud
 Scenario: [MIGRATE-020] A cloud operator whose checkout is older than the cloud's database by an upgrade that only added tables works as before
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/admin-web/__tests__/cloud-database-version.test.ts › "the cloud sections' database check > lists the cloud's apps as before when the database is ahead by upgrades that only add tables (MIGRATE-020)"
+  # Result: not run yet
+  # Coverage: partial. The test covers the apps list; the users list reads no ledger.
   Given the cloud's database holds an upgrade that only adds tables or columns
   And this computer's checkout predates that upgrade
   When the cloud operator opens admin-web's cloud sections on this computer

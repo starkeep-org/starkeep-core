@@ -81,6 +81,8 @@ export type CloudRegistry =
   | { kind: "loading" }
   | { kind: "signed-out" }
   | { kind: "error" }
+  /** The cloud database is on other upgrades than this checkout (STA-295). */
+  | { kind: "database"; message: string }
   | { kind: "ready"; rows: CloudRegistryRow[] };
 
 /** Where an app's cloud install stands against its folder. */
@@ -135,6 +137,8 @@ function cloudUpdateOf(
       return { kind: "unknown", reason: "Sign in to the cloud to update it." };
     case "error":
       return { kind: "unknown", reason: "Admin could not read the cloud's app registry." };
+    case "database":
+      return { kind: "unknown", reason: registry.message };
   }
   const row = registry.rows.find((r) => r.appId === entry.appId);
   if (!row) return { kind: "none" };
@@ -298,7 +302,14 @@ export function AppUpdateProvider({
         throw err;
       }
       if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        const body = (await res.json().catch(() => null)) as {
+          error?: string;
+          database?: boolean;
+        } | null;
+        if (body?.database && body.error) {
+          setRegistry({ kind: "database", message: body.error });
+          return;
+        }
         throw new Error(body?.error ?? `cloud registry list failed: ${res.status}`);
       }
       const body = (await res.json()) as { apps: CloudRegistryRow[] };
