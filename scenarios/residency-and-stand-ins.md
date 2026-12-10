@@ -4,7 +4,7 @@ This file specifies which file bytes each of a member's devices keeps, how apps 
 
 Related files:
 
-- [shared-data.md](shared-data.md): deleting records and their stand-ins, the Trash and its window, reclaiming deleted files, reading archived records and thawing them, and the answers an app receives for file URLs.
+- [common-data.md](common-data.md): deleting records and their stand-ins, the Trash and its window, reclaiming deleted files, reading archived records and thawing them, and the answers an app receives for file URLs.
 - [local-data-server.md](local-data-server.md): watched folders, and what happens when a file leaves a watched folder.
 - [uploads-and-file-bytes.md](uploads-and-file-bytes.md): uploads, the cloud refusing bytes it must not hold, moving queued files down to a device, and files still awaiting upload.
 - [sync.md](sync.md): the exchange that carries records between devices, sync robustness, and "Check sync integrity".
@@ -213,7 +213,7 @@ Scenario: [RESIDENCY-015] An app that asks for a photo at the canonical size can
 @local
 Scenario: [RESIDENCY-016] An app that asks for many file URLs at once can load every one of them offline afterwards
   # Intent: confirmed
-  # Note: The shape of the URL answers belongs to shared-data.md, SHARED-088 and SHARED-093.
+  # Note: The shape of the URL answers belongs to common-data.md, SHARED-088 and SHARED-093.
   Given an app runs on a member's computer that lacks three photos' originals
   When the app asks for the three originals' file URLs in one request
   Then the app receives a URL for each original
@@ -224,7 +224,7 @@ Scenario: [RESIDENCY-016] An app that asks for many file URLs at once can load e
 @local
 Scenario: [RESIDENCY-017] A member whose original could not come from the cloud opens it once the cloud recovers
   # Intent: confirmed
-  # Note: The gateway error the app receives belongs to shared-data.md, SHARED-092.
+  # Note: The gateway error the app receives belongs to common-data.md, SHARED-092.
   Given a member's computer lists a photo whose original sits only in the cloud
   And the cloud cannot hand over the original's bytes
   When the member opens the photo's original in an app
@@ -254,7 +254,7 @@ Scenario: [RESIDENCY-019] An app still gets the other URLs in a batch when the c
   And the answer leaves out the original
 ```
 
-- A computer with no cloud answers not found for a file it does not hold: see SHARED-091 in [shared-data.md](shared-data.md) (formerly RESIDENCY-020).
+- A computer with no cloud answers not found for a file it does not hold: see SHARED-091 in [common-data.md](common-data.md) (formerly RESIDENCY-020).
 
 ```gherkin
 @local
@@ -656,7 +656,7 @@ Scenario: [RESIDENCY-056] An app that sends the same stand-in again gets the exi
   Then the app receives the existing stand-in, marked as a duplicate
 ```
 
-- Deleting a smaller stand-in alone frees its slot: see SHARED-195 in [shared-data.md](shared-data.md) (formerly RESIDENCY-057).
+- Deleting a smaller stand-in alone frees its slot: see SHARED-195 in [common-data.md](common-data.md) (formerly RESIDENCY-057).
 
 ### An original's own size and quality stamp
 
@@ -900,7 +900,7 @@ Scenario: [RESIDENCY-078] An app that asks for a size of an original with no rep
   Then the app receives a not-found answer with the error "FidelityUnknown"
 ```
 
-- A size read of archived bytes is refused like any archived read: see SHARED-131 in [shared-data.md](shared-data.md) (formerly RESIDENCY-079).
+- A size read of archived bytes is refused like any archived read: see SHARED-131 in [common-data.md](common-data.md) (formerly RESIDENCY-079).
 
 ### Stand-ins across devices
 
@@ -947,7 +947,7 @@ Scenario: [RESIDENCY-083] An app never sees a losing stand-in from a computer th
 
 ## Archiving originals
 
-The cloud marks an original for deep archive by tagging its file with `starkeep:intent=archive` and `starkeep:ladder=complete`. A lifecycle rule on the files bucket then moves a tagged file to Deep Archive after a seven-day hold. The cloud operator sees the tags and the storage class in the AWS console. Reading and thawing archived records belong to [shared-data.md](shared-data.md), SHARED-130 to SHARED-137.
+The cloud marks an original for deep archive by tagging its file with `starkeep:intent=archive` and `starkeep:ladder=complete`. A lifecycle rule on the files bucket then moves a tagged file to Deep Archive after a seven-day hold. The cloud operator sees the tags and the storage class in the AWS console. Reading and thawing archived records belong to [common-data.md](common-data.md), SHARED-130 to SHARED-137.
 
 ```gherkin
 @cloud
@@ -1003,7 +1003,7 @@ Scenario: [RESIDENCY-089] A cloud operator finds the archive tags gone once an a
 @cloud
 Scenario: [RESIDENCY-140] A cloud operator finds an original already in Deep Archive left there when an app labels it do-not-archive
   # Intent: confirmed
-  # Note: Bringing the file back is the member's thaw: see SHARED-133 and SHARED-134 in shared-data.md. While deep archiving stays paused (RESIDENCY-136), only a file that moved before the pause can be in this state.
+  # Note: Bringing the file back is the member's thaw: see SHARED-133 and SHARED-134 in common-data.md. While deep archiving stays paused (RESIDENCY-136), only a file that moved before the pause can be in this state.
   Given a member's photo original has moved to Deep Archive
   And an app then labelled the original "do-not-archive"
   When the cloud operator inspects the original's file in the files bucket
@@ -1107,7 +1107,7 @@ Scenario: [RESIDENCY-095] An app that asks for an unknown backlog kind is refuse
 
 ## Library standards and deployment settings
 
-The deployment's settings hold the library's quality thresholds, the video resolutions, and the trash window. With a cloud, the settings live in the cloud and every device reads them. Without a cloud, they live on the computer. The trash window's own behavior belongs to [shared-data.md](shared-data.md), SHARED-114, SHARED-115, and SHARED-199.
+The deployment's settings hold the library's quality thresholds, the video resolutions, and the trash window. With a cloud, the settings live in the cloud and every device reads them. Without a cloud, they live on the computer. The trash window's own behavior belongs to [common-data.md](common-data.md), SHARED-114, SHARED-115, and SHARED-199.
 
 ### Reading the library's settings
 
@@ -1282,7 +1282,7 @@ Scenario: [RESIDENCY-135] A cloud operator whose computer's settings do not chec
 
 ## The admin-web Storage page
 
-A local operator opens the Storage page from the Data Server card's menu in admin-web. The quality section's saves on a computer with a cloud need a sign-in with cloud operator rights, so those scenarios belong to the cloud operator. The page's "Photos & videos" panel holds "Quality kept when originals archive", "Sync-down ceilings", "Keep originals here", "Backlog", "Free up space", "Reclaim deleted files", and "Check sync integrity". "Reclaim deleted files" belongs to [shared-data.md](shared-data.md), and "Check sync integrity" belongs to [sync.md](sync.md).
+A local operator opens the Storage page from the Data Server card's menu in admin-web. The quality section's saves on a computer with a cloud need a sign-in with cloud operator rights, so those scenarios belong to the cloud operator. The page's "Photos & videos" panel holds "Quality kept when originals archive", "Sync-down ceilings", "Keep originals here", "Backlog", "Free up space", "Reclaim deleted files", and "Check sync integrity". "Reclaim deleted files" belongs to [common-data.md](common-data.md), and "Check sync integrity" belongs to [sync.md](sync.md).
 
 ### Quality kept when originals archive
 
@@ -1479,7 +1479,7 @@ Scenario: [RESIDENCY-129] A local operator on a computer with no cloud learns th
 
 ### Reclaim deleted files
 
-- The local operator permanently deletes items only from an estimate: see SHARED-196 in [shared-data.md](shared-data.md) (formerly RESIDENCY-130).
+- The local operator permanently deletes items only from an estimate: see SHARED-196 in [common-data.md](common-data.md) (formerly RESIDENCY-130).
 - The page says the computer does not know the trash window rather than reporting a clean run: see SHARED-197 (formerly RESIDENCY-131).
 - The page names deleted files held in deep archive: see SHARED-198 (formerly RESIDENCY-132).
 - The cloud operator changes how long deleted items are kept: see SHARED-199 (formerly RESIDENCY-133).

@@ -7,7 +7,7 @@ Related files:
 - [app-lifecycle.md](app-lifecycle.md): manifest validation, install, start, update, and uninstall.
 - [users-and-access.md](users-and-access.md): sign-in helpers, the data proxy's refusals, local request checks, and outside-client tokens.
 - [app-data.md](app-data.md): app tables, joins, snapshots, background jobs, and the credential vault.
-- [shared-data.md](shared-data.md): records, labels, deletion and restore, and public links.
+- [common-data.md](common-data.md): records, labels, deletion and restore, and public links.
 - [cloud-runtime.md](cloud-runtime.md): hosting an app's server half and serving its build files.
 - [uploads-and-file-bytes.md](uploads-and-file-bytes.md): uploads and files awaiting upload.
 - [local-data-server.md](local-data-server.md): the data folder and several instances on one computer.
@@ -419,7 +419,7 @@ Scenario: [APP-DEV-133] An app developer reads records and labels offline, and g
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > reads a shared record offline, labels it, and ships the label to the cloud"
   # Result: passing since 2026-12-09 (browser, c9fbb607)
   # Coverage: partial. No test asks for a file's bytes offline.
-  # Note: The copy holds the records of the types the app may use, never another app's private rows. App routes beyond the row API and the shared-record API, such as MCP routes, stay online-only.
+  # Note: The copy holds the records of the types the app may use, never another app's private rows. App routes beyond the row API and the common-record API, such as MCP routes, stay online-only.
   Given an app developer's offline-ready app may read images
   And a member's browser has no network connection
   When the app lists the member's images, reads their labels, and asks for one image's bytes

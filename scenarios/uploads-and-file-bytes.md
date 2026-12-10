@@ -6,7 +6,7 @@ Related files:
 
 - [sync.md](sync.md): records and rows reaching other devices, files listed before their bytes download, a phone's video shown while its original uploads, failed downloads, and "Check sync integrity", including the count of files still to upload.
 - [residency-and-stand-ins.md](residency-and-stand-ins.md): which file bytes each device keeps, stand-ins, raising a ceiling, "Keep originals here", and "Free up space".
-- [shared-data.md](shared-data.md): registering a record after its upload, duplicates, file URLs, the batch answer that names files awaiting upload, public links to files not uploaded yet, and damaged or truncated downloads.
+- [common-data.md](common-data.md): registering a record after its upload, duplicates, file URLs, the batch answer that names files awaiting upload, public links to files not uploaded yet, and damaged or truncated downloads.
 - [users-and-access.md](users-and-access.md): which categories an app may upload, keys under another member, and a device writing the platform's own files.
 - [app-data.md](app-data.md): listing, deleting, and confining an app's private files.
 - [cloud-runtime.md](cloud-runtime.md): the cloud's logs, load, and limits in general.
@@ -207,7 +207,7 @@ Scenario: [BYTES-017] A member's video larger than 5 GB uploads from the compute
 @local @mobile
 Scenario: [BYTES-018] A member's other devices never receive a file whose bytes on the uploading device no longer match it
   # Intent: confirmed
-  # Note: The cloud's storage checks every whole upload against the file's content hash and stores nothing that differs. shared-data.md SHARED-182 owns the same guarantee for downloads.
+  # Note: The cloud's storage checks every whole upload against the file's content hash and stores nothing that differs. common-data.md SHARED-182 owns the same guarantee for downloads.
   Given a member's computer recorded a document, and the document's bytes in the computer's data folder later changed before the document uploaded
   When the member opens the document in Drive in the cloud
   Then the document does not open with the changed bytes
@@ -259,7 +259,7 @@ A device sends a file's record ahead of the file's bytes, so the cloud can list 
 @cloud
 Scenario: [BYTES-024] An app's request for a link to a file still on the member's phone fails as awaiting upload
   # Intent: confirmed
-  # Note: A read of the photo's content at a chosen size gets the same answer. The answer for a batch of links is SHARED-096 in shared-data.md, and the availability field in a listing is SHARED-130.
+  # Note: A read of the photo's content at a chosen size gets the same answer. The answer for a batch of links is SHARED-096 in common-data.md, and the availability field in a listing is SHARED-130.
   Given a member's phone has sent a new photo's record to the cloud, and the photo's original is still on the phone
   When an app asks the cloud for a link to the photo's original
   Then the app's request fails as a conflict with the error "AwaitingUpload"
@@ -300,13 +300,13 @@ Scenario: [BYTES-027] An app that asks about more than 512 files awaiting upload
 
 An app puts a file's bytes into the member's library before it registers a record for them. The app developer is the actor in this section.
 
-### Shared files
+### Common-data files
 
 ```gherkin
 @local @cloud
 Scenario: [BYTES-028] An app uploads a file's bytes through a presigned link, naming only the type and the content hash
   # Intent: confirmed
-  # Note: The app never needs to know which member's library it writes to. The cloud's answer also names the storage class and any tags, and the upload must carry them. Registering the record is SHARED-007 in shared-data.md. Which categories an app may upload is ACCESS-122 and ACCESS-123 in users-and-access.md.
+  # Note: The app never needs to know which member's library it writes to. The cloud's answer also names the storage class and any tags, and the upload must carry them. Registering the record is SHARED-007 in common-data.md. Which categories an app may upload is ACCESS-122 and ACCESS-123 in users-and-access.md.
   Given an app holds a readwrite grant on image/jpeg
   When the app asks for an upload link naming the type image/jpeg and the photo's content hash, and sends the photo's bytes to the link with the checksum the answer names
   Then the upload succeeds
@@ -327,7 +327,7 @@ Scenario: [BYTES-029] An app's local upload of bytes that do not match the conte
 @cloud
 Scenario: [BYTES-030] An app's cloud upload of bytes that do not match the content hash stores nothing
   # Intent: confirmed
-  # Note: The cloud's storage refuses the bytes itself, because the link carries the content hash. The registration's refusal is SHARED-008 in shared-data.md.
+  # Note: The cloud's storage refuses the bytes itself, because the link carries the content hash. The registration's refusal is SHARED-008 in common-data.md.
   Given a cloud app received an upload link for a photo's content hash
   When the app sends different bytes to the link
   Then the upload fails
@@ -346,7 +346,7 @@ Scenario: [BYTES-031] An app's local upload link stops working after it expires
 
 ```gherkin
 @local
-Scenario Outline: [BYTES-032] An app's local presign request that names no file, a malformed content hash, or a key outside the shared files is refused
+Scenario Outline: [BYTES-032] An app's local presign request that names no file, a malformed content hash, or a key outside the common-data files is refused
   # Intent: confirmed
   Given an app on a member's computer holds a readwrite grant on image/jpeg
   When the app asks the computer for an upload link with <request>

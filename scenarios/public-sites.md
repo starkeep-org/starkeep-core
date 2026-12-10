@@ -5,7 +5,7 @@ This file specifies public sites: static websites that a cloud app ships in its 
 Related files:
 
 - [app-lifecycle.md](app-lifecycle.md): installing, reinstalling, and uninstalling cloud apps, and publishing an app's build files at install.
-- [shared-data.md](shared-data.md): public links to single items, which a visitor also opens without signing in.
+- [common-data.md](common-data.md): public links to single items, which a visitor also opens without signing in.
 - [users-and-access.md](users-and-access.md): the signed-out redirect that sends a visitor of a member's app to its sign-in page.
 - [cloud-setup.md](cloud-setup.md): updating the bootstrap stack and reinstalling the cloud data server.
 
@@ -423,7 +423,7 @@ Scenario Outline: [SITES-012] A site disappears when the cloud operator uninstal
   # Test: packages/admin-installer/__tests__/s3-retry.test.ts › "deleteAppArtifactsObjects while IAM propagates the temp uninstall policy (STA-312) > deletes the bundle when S3 refuses the first calls"
   # Test: packages/admin-installer/__tests__/s3-retry.test.ts › "deleteAppArtifactsObjects while IAM propagates the temp uninstall policy (STA-312) > takes a new install-infra session after each refusal"
   # Result: passing since 2026-12-08 (aws, 73f5ed6f)
-  # Note: Coverage before the migration: `e2e-aws/src/site-steps.ts` "removing the web app alone takes the site down, and an install brings it back" and "uninstalls the site-only app", tier-3 AWS, cloud; `e2e-aws/src/journey.ts` "uninstalls probe: app plane gone, shared records persist", tier-3 AWS, cloud.
+  # Note: Coverage before the migration: `e2e-aws/src/site-steps.ts` "removing the web app alone takes the site down, and an install brings it back" and "uninstalls the site-only app", tier-3 AWS, cloud; `e2e-aws/src/journey.ts` "uninstalls probe: app plane gone, common records persist", tier-3 AWS, cloud.
   Given a cloud operator installed an app whose manifest declares a public site
   When the cloud operator runs "<command>"
   And a visitor opens the site's home page a minute later

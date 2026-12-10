@@ -7,7 +7,7 @@ Related files:
 - [cloud-setup.md](cloud-setup.md): the deploy's Drive pass, and removing Drive at teardown
 - [users-and-access.md](users-and-access.md): Drive's reach over every type, the computer's read of the cloud's records, and the rule that local surfaces stay on this computer
 - [local-data-server.md](local-data-server.md): the data server Drive reads through, watched folders, and running a second instance
-- [shared-data.md](shared-data.md): records and types, deletion, the trash window and restore, and what a public link serves a visitor
+- [common-data.md](common-data.md): records and types, deletion, the trash window and restore, and what a public link serves a visitor
 - [residency-and-stand-ins.md](residency-and-stand-ins.md): which file bytes a computer keeps after a file is opened
 - [sync.md](sync.md): what travels on Drive's channel between a member's devices and the cloud
 - [app-lifecycle.md](app-lifecycle.md): installed apps' start, stop, and ports, and records that outlive an uninstall
@@ -15,7 +15,7 @@ Related files:
 
 ## Drive's card in admin-web
 
-Drive's card sits on admin-web's Dashboard beside the Data Server card. The card is named "Starkeep Drive", says "File browser and shared-data UI, installed with the core.", and carries the badge "Built-in".
+Drive's card sits on admin-web's Dashboard beside the Data Server card. The card is named "Starkeep Drive", says "File browser, installed with the core.", and carries the badge "Built-in".
 
 ```gherkin
 @local
@@ -112,7 +112,7 @@ Drive answers only on this computer's loopback address and refuses a write that 
 
 ## Drive's sharing switch
 
-Drive's card carries the "Enable sharing" switch that decides whether Drive may create public links. SHARED-140, SHARED-141, and SHARED-142 in [shared-data.md](shared-data.md) own what the switch permits. This section owns how the switch appears on the card. The switch reads and writes a setting in the cloud with the cloud operator's AWS credentials, so the cloud operator uses it.
+Drive's card carries the "Enable sharing" switch that decides whether Drive may create public links. SHARED-140, SHARED-141, and SHARED-142 in [common-data.md](common-data.md) own what the switch permits. This section owns how the switch appears on the card. The switch reads and writes a setting in the cloud with the cloud operator's AWS credentials, so the cloud operator uses it.
 
 ```gherkin
 @local
@@ -170,7 +170,7 @@ Scenario: [DRIVE-011] A local operator on a joined computer learns where Drive's
 
 ## The library
 
-The Drive page opens on its Library view, under the heading "Starkeep Drive" and the line "Everything you own across all your apps — including data from apps that aren't cloud-installed. Each row shows whether it lives only on this device, only in the cloud, or is synced to both. The Trash lists what you have deleted, when each item goes for good, and lets you put one back. Links lists the files you have shared with a public link." Three buttons switch between the "Library", "Trash", and "Links" views. Drive shows every type, including files no other app can see (SHARED-004 in [shared-data.md](shared-data.md)), and never shows an app's own rows (APP-DATA-005 in [app-data.md](app-data.md)).
+The Drive page opens on its Library view, under the heading "Starkeep Drive" and the line "Everything you own across all your apps — including data from apps that aren't cloud-installed. Each row shows whether it lives only on this device, only in the cloud, or is synced to both. The Trash lists what you have deleted, when each item goes for good, and lets you put one back. Links lists the files you have shared with a public link." Three buttons switch between the "Library", "Trash", and "Links" views. Drive shows every type, including files no other app can see (SHARED-004 in [common-data.md](common-data.md)), and never shows an app's own rows (APP-DATA-005 in [app-data.md](app-data.md)).
 
 ```gherkin
 @local
@@ -219,11 +219,11 @@ Scenario: [DRIVE-015] A member sees a type button for a type that only the cloud
 
 ```gherkin
 @local
-Scenario: [DRIVE-016] A member with no files reads "No shared records yet."
+Scenario: [DRIVE-016] A member with no files reads "No files yet."
   # Intent: confirmed
   Given the member's library holds no files
   When the member opens Drive
-  Then the Library view says "No shared records yet."
+  Then the Library view says "No files yet."
 ```
 
 ```gherkin
@@ -341,7 +341,7 @@ Scenario: [DRIVE-026] A member sees "Cloud only" on a file that is not on this c
 @local @cloud
 Scenario Outline: [DRIVE-027] A member sees "Archived" or "Restoring" beside a file whose cloud original is archived or coming back from the archive
   # Intent: confirmed
-  # Note: Residency-and-stand-ins.md owns when an original archives, and SHARED-133 and SHARED-134 in shared-data.md own bringing one back.
+  # Note: Residency-and-stand-ins.md owns when an original archives, and SHARED-133 and SHARED-134 in common-data.md own bringing one back.
   Given the member's computer is signed in to the member's cloud
   And the cloud's original of a large photo <archive state>
   When the member opens Drive
@@ -401,7 +401,7 @@ Scenario: [DRIVE-031] A member opens a file of a type no app recognizes on the m
 
 ## Opening a file
 
-A file's name in the library is a link when Drive can fetch the file's bytes through this computer. The link opens the file in a new browser tab. What stays on the computer afterwards belongs to [residency-and-stand-ins.md](residency-and-stand-ins.md), and what an app receives for the same read is SHARED-091 in [shared-data.md](shared-data.md).
+A file's name in the library is a link when Drive can fetch the file's bytes through this computer. The link opens the file in a new browser tab. What stays on the computer afterwards belongs to [residency-and-stand-ins.md](residency-and-stand-ins.md), and what an app receives for the same read is SHARED-091 in [common-data.md](common-data.md).
 
 ```gherkin
 @local
@@ -484,7 +484,7 @@ Scenario: [DRIVE-037] A member whose file's bytes cannot be fetched reads why in
 
 ## The Trash
 
-The "Trash" button switches Drive to the files the member deleted. The trash window, the restore itself, and reclaiming belong to [shared-data.md](shared-data.md): SHARED-107, SHARED-110, SHARED-114 to SHARED-117, SHARED-120, SHARED-122, SHARED-124, SHARED-199, and SHARED-200.
+The "Trash" button switches Drive to the files the member deleted. The trash window, the restore itself, and reclaiming belong to [common-data.md](common-data.md): SHARED-107, SHARED-110, SHARED-114 to SHARED-117, SHARED-120, SHARED-122, SHARED-124, SHARED-199, and SHARED-200.
 
 ```gherkin
 @local
@@ -528,7 +528,7 @@ Scenario Outline: [DRIVE-040] A member sees "in 12 days", "tomorrow", or "any ti
 @local @cloud
 Scenario: [DRIVE-041] A member whose computer cannot read the deployment's settings sees "unknown" and why
   # Intent: confirmed
-  # Note: SHARED-115 and SHARED-126 in shared-data.md own the unknown window itself.
+  # Note: SHARED-115 and SHARED-126 in common-data.md own the unknown window itself.
   Given the member's computer cannot read the deployment's settings
   And the member deleted "notes.txt"
   When the member opens Drive's Trash view
@@ -582,7 +582,7 @@ Scenario: [DRIVE-045] A member with more than 500 deleted files can reach every 
 
 ## Sharing a file with a public link
 
-Each library row's "Share link…" button opens Drive's share dialog, headed "Share link". A Drive link is a direct link to one file: anyone holding it gets the file with no page around it. What a link serves a visitor belongs to [shared-data.md](shared-data.md): SHARED-163 to SHARED-168 and SHARED-173 to SHARED-176. Whether Drive may make links at all is the switch in SHARED-140 to SHARED-142.
+Each library row's "Share link…" button opens Drive's share dialog, headed "Share link". A Drive link is a direct link to one file: anyone holding it gets the file with no page around it. What a link serves a visitor belongs to [common-data.md](common-data.md): SHARED-163 to SHARED-168 and SHARED-173 to SHARED-176. Whether Drive may make links at all is the switch in SHARED-140 to SHARED-142.
 
 ```gherkin
 @local @cloud
@@ -627,7 +627,7 @@ Scenario: [DRIVE-048] A member whose computer cannot reach the cloud's links see
 @local @cloud
 Scenario: [DRIVE-049] A member shares a photo's largest stand-in by default and reads what a visitor sees
   # Intent: confirmed
-  # Note: SHARED-163 in shared-data.md owns what the visitor receives.
+  # Note: SHARED-163 in common-data.md owns what the visitor receives.
   Given the member's photo "beach.jpg" shows "Synced", and the cloud holds a stand-in for it
   When the member opens the photo's "Share link" dialog
   Then the dialog offers a "Share" choice between "Largest stand-in" and "Original"
@@ -639,7 +639,7 @@ Scenario: [DRIVE-049] A member shares a photo's largest stand-in by default and 
 @local @cloud
 Scenario: [DRIVE-050] A member chooses to share a photo's original and reads that its location and camera details go with it
   # Intent: confirmed
-  # Note: SHARED-164 in shared-data.md owns what the visitor receives.
+  # Note: SHARED-164 in common-data.md owns what the visitor receives.
   Given the member opened the "Share link" dialog for a photo that has a stand-in in the cloud
   When the member chooses "Original"
   Then the dialog shows "Anyone with the link can download the original, including its location and camera details."
@@ -660,7 +660,7 @@ Scenario: [DRIVE-051] A member shares a photo that has no stand-in in the cloud 
 @local @cloud
 Scenario: [DRIVE-052] A member shares a document and reads that any metadata inside it goes with it
   # Intent: confirmed
-  # Note: SHARED-166 in shared-data.md owns what the visitor receives.
+  # Note: SHARED-166 in common-data.md owns what the visitor receives.
   Given the member's document "report.pdf" shows "Synced"
   When the member opens the document's "Share link" dialog
   Then the dialog offers no "Share" choice
@@ -671,7 +671,7 @@ Scenario: [DRIVE-052] A member shares a document and reads that any metadata ins
 @local @cloud
 Scenario: [DRIVE-053] A member cannot choose the original of a photo whose original is archived
   # Intent: confirmed
-  # Note: The same holds while the photo shows "Restoring". SHARED-173 in shared-data.md owns the cloud's own refusal.
+  # Note: The same holds while the photo shows "Restoring". SHARED-173 in common-data.md owns the cloud's own refusal.
   Given the member's photo shows "Synced" and "Archived" in Drive
   When the member opens the photo's "Share link" dialog
   Then the "Original" choice is greyed out, with the text "This original is archived, so it cannot be shared as itself."
@@ -682,7 +682,7 @@ Scenario: [DRIVE-053] A member cannot choose the original of a photo whose origi
 @local @cloud
 Scenario: [DRIVE-055] A member chooses how long a link lasts, 30 days unless the member picks another
   # Intent: confirmed
-  # Note: SHARED-144 in shared-data.md owns when each lifetime ends.
+  # Note: SHARED-144 in common-data.md owns when each lifetime ends.
   Given the member opened the "Share link" dialog for a file
   When the member opens the "Link expires" choice
   Then the choice offers "1 day", "7 days", "30 days", "1 year", and "Never expires", with "30 days" chosen
@@ -768,7 +768,7 @@ Scenario: [DRIVE-062] A member whose Drive may not make links is pointed to admi
 
 ## Drive's Links view
 
-The "Links" button at the top of Drive opens the Links view, which lists the public links Drive made. Links made in other apps, such as a Photos album link, do not appear here. What a change, a replacement, and a stop do for a visitor belongs to [shared-data.md](shared-data.md): SHARED-146, SHARED-147, SHARED-148, and SHARED-177.
+The "Links" button at the top of Drive opens the Links view, which lists the public links Drive made. Links made in other apps, such as a Photos album link, do not appear here. What a change, a replacement, and a stop do for a visitor belongs to [common-data.md](common-data.md): SHARED-146, SHARED-147, SHARED-148, and SHARED-177.
 
 ```gherkin
 @local @cloud
@@ -886,7 +886,7 @@ Scenario: [DRIVE-070] A member who filtered the library by type still sees each 
 
 ## Drive in the cloud
 
-Drive has a cloud identity that receives the member's shared records, but no code of its own runs in the cloud. The deploy's Drive pass and its removal at teardown belong to [cloud-setup.md](cloud-setup.md): CLOUD-SETUP-040, CLOUD-SETUP-066, and CLOUD-SETUP-067. Drive's identity and its reach over every type belong to [users-and-access.md](users-and-access.md): ACCESS-036 and ACCESS-124.
+Drive has a cloud identity that receives the member's common records, but no code of its own runs in the cloud. The deploy's Drive pass and its removal at teardown belong to [cloud-setup.md](cloud-setup.md): CLOUD-SETUP-040, CLOUD-SETUP-066, and CLOUD-SETUP-067. Drive's identity and its reach over every type belong to [users-and-access.md](users-and-access.md): ACCESS-036 and ACCESS-124.
 
 ```gherkin
 @cloud

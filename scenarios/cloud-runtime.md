@@ -8,7 +8,7 @@ Related files:
 - [app-lifecycle.md](app-lifecycle.md): installing and updating cloud apps, publishing their build files at install, and the install's checks of routes and cold starts.
 - [users-and-access.md](users-and-access.md): admin-web sign-in, the signed-out redirect, pages that answer only on the cloud's address, and request signatures.
 - [app-data.md](app-data.md): job runs as members and app developers see them, and timestamps that read back alike on both surfaces.
-- [shared-data.md](shared-data.md): signed file links, the thaw rate limit, and public links at the edge.
+- [common-data.md](common-data.md): signed file links, the thaw rate limit, and public links at the edge.
 - [sync.md](sync.md): sync that resumes after the cloud comes back.
 - [residency-and-stand-ins.md](residency-and-stand-ins.md): the Storage page's controls.
 - [uploads-and-file-bytes.md](uploads-and-file-bytes.md): uploading file bytes to the cloud's storage.
@@ -600,7 +600,7 @@ Scenario: [CLOUD-RUN-019] A cloud operator finds no cap on how many data server 
 
 Behaviors owned elsewhere:
 
-- The per-app rate limit on thawing archived files: SHARED-133 and the thaw scenarios in [shared-data.md](shared-data.md).
+- The per-app rate limit on thawing archived files: SHARED-133 and the thaw scenarios in [common-data.md](common-data.md).
 
 ## Working under load
 
@@ -1153,7 +1153,7 @@ Scenario: [CLOUD-RUN-060] An app developer gets a hashed build file from the edg
 @cloud
 Scenario: [CLOUD-RUN-061] A member never receives another member's answer from the edge cache
   # Intent: confirmed
-  # Note: The edge caches no answer from the gateway except public-link pages, which shared-data.md owns (SHARED-177).
+  # Note: The edge caches no answer from the gateway except public-link pages, which common-data.md owns (SHARED-177).
   Given two members use Photos in the cloud
   And the first member just loaded the photo list
   When the second member loads the photo list at the same address
@@ -1225,8 +1225,8 @@ Behaviors owned elsewhere:
 
 - Publishing the build files at install, keeping the previous deployment's files, and the size and bucket checks: APP-LIFE-125 to APP-LIFE-129 in [app-lifecycle.md](app-lifecycle.md).
 - An app's pages answering only at the cloud's address, never on the gateway's own hostname: ACCESS-047 in [users-and-access.md](users-and-access.md).
-- A public link answering from the edge cache for up to a minute: SHARED-177 in [shared-data.md](shared-data.md).
-- A tampered signed file link refused at the edge: SHARED-100 in [shared-data.md](shared-data.md), and on a custom domain CLOUD-SETUP-106 in [cloud-setup.md](cloud-setup.md).
+- A public link answering from the edge cache for up to a minute: SHARED-177 in [common-data.md](common-data.md).
+- A tampered signed file link refused at the edge: SHARED-100 in [common-data.md](common-data.md), and on a custom domain CLOUD-SETUP-106 in [cloud-setup.md](cloud-setup.md).
 
 ## The edge signing key
 
@@ -1270,7 +1270,7 @@ Behaviors owned elsewhere:
 
 - Signed links and sign-in on a custom domain and on the cloudfront.net address: CLOUD-SETUP-104 to CLOUD-SETUP-107 in [cloud-setup.md](cloud-setup.md).
 - Deleting the signing key at teardown: CLOUD-SETUP-119 in [cloud-setup.md](cloud-setup.md).
-- The grant checks before the cloud signs a file link, and a forged or expired link: SHARED-099 and SHARED-100 in [shared-data.md](shared-data.md).
+- The grant checks before the cloud signs a file link, and a forged or expired link: SHARED-099 and SHARED-100 in [common-data.md](common-data.md).
 
 ## Checking permissions before a deploy
 
@@ -1303,7 +1303,7 @@ Scenario: [CLOUD-RUN-067] A cloud operator sees the permission check list each d
 @local
 Scenario: [CLOUD-RUN-068] A local operator opening the Storage page reads what this computer keeps, and finds the way back
   # Intent: confirmed
-  # Note: The panel's controls belong to residency-and-stand-ins.md, except "Reclaim deleted files" in shared-data.md and "Check sync integrity" in sync.md.
+  # Note: The panel's controls belong to residency-and-stand-ins.md, except "Reclaim deleted files" in common-data.md and "Check sync integrity" in sync.md.
   Given the local operator uses admin-web on a computer that runs the local data server
   When the local operator opens the Storage page
   Then the page shows the heading "Storage" with an "Experimental" badge

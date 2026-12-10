@@ -6,7 +6,7 @@ Related files:
 
 - [app-lifecycle.md](app-lifecycle.md): declaring tables and jobs in the manifest, the install consent dialog's jobs panel, tables added at update, and app data kept across uninstall and reinstall, including Delete data and `starkeep uninstall --cloud --delete-data`.
 - [users-and-access.md](users-and-access.md): which member's rows an app session reaches, outside-client tokens and their modes, and the consent and connections pages' host.
-- [shared-data.md](shared-data.md): shared records, labels, and how the records, metadata, and label routes apply the query grammar.
+- [common-data.md](common-data.md): common records, labels, and how the records, metadata, and label routes apply the query grammar.
 - [sync.md](sync.md): how an app's rows reach the member's other devices and the cloud.
 - [uploads-and-file-bytes.md](uploads-and-file-bytes.md): uploading an app's private files and moving their bytes.
 - [cloud-runtime.md](cloud-runtime.md): the job dispatcher as a cloud operator sees it.
@@ -62,11 +62,11 @@ Scenario: [APP-DATA-004] Two apps that declare a table with the same name keep s
 @local
 Scenario: [APP-DATA-005] Another app, even Drive, cannot read an app's own rows
   # Intent: confirmed
-  # Note: The shared-record half of this behavior is SHARED-020 in shared-data.md.
+  # Note: The common-record half of this behavior is SHARED-020 in common-data.md.
   Given an app developer's app keeps notes in its own table on a member's computer
   When the app developer signs a request for the app's notes table with Drive's credentials
   Then the request fails
-  And Drive receives none of the app's notes, although Drive reads every shared type
+  And Drive receives none of the app's notes, although Drive reads every type of common record
 ```
 
 ### Writing rows
@@ -310,7 +310,7 @@ Scenario: [APP-DATA-023] A write that names a column the table does not declare 
 
 ## Querying rows
 
-`GET /app-data/db/<table>` takes the query grammar that both data servers share: `where`, `select`, `join`, `order`, `limit`, `page_token`, and `aggregate`. The records, metadata, and label routes apply the same grammar, and [shared-data.md](shared-data.md) states how. The answer is `{rows, truncated, page_token}`, or `{groups, truncated}` for an aggregate.
+`GET /app-data/db/<table>` takes the query grammar that both data servers share: `where`, `select`, `join`, `order`, `limit`, `page_token`, and `aggregate`. The records, metadata, and label routes apply the same grammar, and [common-data.md](common-data.md) states how. The answer is `{rows, truncated, page_token}`, or `{groups, truncated}` for an aggregate.
 
 ### Filters
 
@@ -929,7 +929,7 @@ Scenario Outline: [APP-DATA-156] A malformed batch of file URLs is refused
 @local @cloud
 Scenario: [APP-DATA-076] An app's own rows about a record stay when the member trashes and restores it
   # Intent: confirmed
-  # Note: The platform neither deletes nor restores any of an app's own rows when a record goes to the Trash or comes back. An app that wants to hide its rows for a deleted record reconciles against the deletions feed in shared-data.md. The member's view of this behavior is SHARED-123.
+  # Note: The platform neither deletes nor restores any of an app's own rows when a record goes to the Trash or comes back. An app that wants to hide its rows for a deleted record reconciles against the deletions feed in common-data.md. The member's view of this behavior is SHARED-123.
   Given an app developer's app keeps a note row that names one of the member's files
   And the member deleted the file and later restored it from the Trash
   When the app reads its notes table
