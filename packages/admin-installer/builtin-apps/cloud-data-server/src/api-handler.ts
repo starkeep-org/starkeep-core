@@ -388,7 +388,7 @@ const PLATFORM_CATEGORY = typeCategory(SETTINGS_TYPE_ID);
  * Whether a signed-in device may call this route at all.
  *
  * A device acts as Starkeep Drive or an installed app, and those identities may
- * do far more than sync — Drive may delete records and write anything shared.
+ * do far more than sync — Drive may delete records and write any common record.
  * A device needs a small part of that: it exchanges records, moves bytes and
  * reads the deployment's settings. So a device reaches exactly the routes its
  * host's sync calls, and nothing else. A stolen device can then sync, which its
@@ -871,7 +871,7 @@ export function validateAppHmac(
  * Credentials for one app's role, acting for one user.
  *
  * The session carries the `starkeep:userId` tag, and the per-app boundary and
- * runtime policy scope every shared and app-file object to it, so S3 itself
+ * runtime policy scope every common-data and app-file object to it, so S3 itself
  * refuses one user's session another user's objects — the IAM layer under
  * the broker's own key checks. `userId` null is a session that names no user,
  * which reaches no user's objects: the health check and the S3-event path,
@@ -2080,7 +2080,7 @@ export async function signPublicShareCloudFrontUrl(
 ): Promise<{ ok: true; url: string } | { ok: false; status: number; message: string }> {
   const check = display.check(key);
   if (!check.ok) return check;
-  // The same redundant re-checks the shared signer makes, so neither signer
+  // The same redundant re-checks the common-data signer makes, so neither signer
   // trusts the other's parse.
   if (!key.startsWith("shared/") || userIdFromObjectKey(key) !== display.ownerUserId) {
     return { ok: false, status: 403, message: "Forbidden (another user's key)" };
@@ -5561,8 +5561,8 @@ async function handleEvent(
         await Promise.all(
           toCheck.slice(start, start + PRESENCE_CONCURRENCY).map(async (entry) => {
             const item = items[entry.index]!;
-            const shared = entry.key.startsWith("shared/");
-            let held = shared && presentKeyCache.has(entry.key);
+            const commonData = entry.key.startsWith("shared/");
+            let held = commonData && presentKeyCache.has(entry.key);
             if (!held) {
               try {
                 held = await storage.has(entry.key);
@@ -5571,7 +5571,7 @@ async function handleEvent(
                   `[presign-batch] could not check ${entry.key}; signing it: ${(err as Error).message}`,
                 );
               }
-              if (held && shared) presentKeyCache.add(entry.key);
+              if (held && commonData) presentKeyCache.add(entry.key);
             }
             if (held) {
               answers[entry.index] = { key: item.key, status: "present" };
@@ -6314,7 +6314,7 @@ async function handleEvent(
       if (!canRead(grants, record.type)) return clientErr("Forbidden", 403);
       if (!record.objectStorageKey) return clientErr("Record has no attached file", 404);
       // Refuse rather than hand out a URL that will fail — or worse, one whose
-      // use would trigger a thaw. A read never restores implicitly. Shared
+      // use would trigger a thaw. A read never restores implicitly. Common-data
       // bytes not yet uploaded are refused the same way.
       const readAvailability =
         (await loadAvailabilityForPage(db, [record], presence)).get(record.id) ??

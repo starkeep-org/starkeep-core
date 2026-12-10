@@ -1537,7 +1537,7 @@ export function buildCloudDataServerProgram(
           // Two parameters only: a public direct link pins the file's type
           // and names its download with `response-content-type` and
           // `response-content-disposition`, which S3 honours on the signed
-          // origin request. Every other shared URL carries neither, so its
+          // origin request. Every other common-data URL carries neither, so its
           // cache key stays the path alone. CloudFront strips its own
           // signature parameters before the cache key either way.
           queryStringsConfig: {

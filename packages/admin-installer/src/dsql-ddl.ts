@@ -516,7 +516,7 @@ export async function runAppInstallDdl(
         .raw(`GRANT SELECT, INSERT, UPDATE ON ${schemaName}."${BYTE_COVERAGE_TABLE}" TO ${pgRole}`)
         .execute(db);
       // Drive's watermark alone is readable by every app's role. The cloud
-      // data server reads it on an app's request to tell whether a shared
+      // data server reads it on an app's request to tell whether a common-data
       // file has reached S3 before it signs a URL for it. It holds one HLC per
       // device per user and no record content; writes stay with Drive's role,
       // because a forged watermark would make phones skip uploads. USAGE
