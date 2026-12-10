@@ -147,6 +147,16 @@ export default async function setup() {
       });
       return;
     }
+    if (url.pathname === "/__stand-in-cloud/sync-version" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        // The cloud's sync version: another than the copy's answers 426 (STA-295).
+        cloud.platform.syncProtocolVersion = (JSON.parse(body) as { version: number }).version;
+        json(200, { syncProtocolVersion: cloud.platform.syncProtocolVersion });
+      });
+      return;
+    }
     if (url.pathname === "/__stand-in-cloud/refuse-exchanges" && req.method === "POST") {
       let body = "";
       req.on("data", (c) => (body += c));

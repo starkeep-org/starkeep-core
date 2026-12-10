@@ -143,6 +143,20 @@ describe("the maintenance flag", () => {
     expect((await handler(event("GET", "/health"), context)).statusCode).toBe(200);
   });
 
+  it("answers a cloud app's data routes again once the flag clears, with no step from the app (MIGRATE-022)", async () => {
+    let upgrading = true;
+    __setPlatformStateReaderForTests(async () => ({
+      ...currentPlatformState(),
+      maintenance: upgrading ? { upgradingSince: "t", migrationId: "0002_keys", build: "b" } : null,
+    }));
+    const during = await handler(event("GET", "/apps/photos/data/records"), context);
+    expect(during.statusCode).toBe(503);
+    expect(body(during)).toEqual({ error: "upgrading" });
+    upgrading = false;
+    const after = await handler(event("GET", "/apps/photos/data/records"), context);
+    expect(after.statusCode).not.toBe(503);
+  });
+
   it("serves as before when the flag cannot be read", async () => {
     __setPlatformStateReaderForTests(async () => {
       throw new Error("connection refused");

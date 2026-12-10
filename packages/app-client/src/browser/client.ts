@@ -86,7 +86,14 @@ export type OfflineStatus =
    * app's access forbids. The changes stay in the copy and each round offers
    * them again; signing in again changes nothing.
    */
-  | "refused";
+  | "refused"
+  /**
+   * The cloud runs another sync version than this copy of the app, so rounds
+   * wait. The changes stay in the copy. The app shows "Update required" with
+   * "Reload": a reload loads the app's version that matches the cloud, whose
+   * rounds send the changes (STA-295, SYNC-085).
+   */
+  | "update-required";
 
 export interface OpenOfflineDataOptions {
   /**
@@ -538,7 +545,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     const event = await ask({ type: "sync", id: nextId++ });
     const outcome = event.type === "synced" ? event.outcome : "failed";
     if (outcome === "complete" || outcome === "partial") setStatus("offline-ready");
-    else if (outcome === "signed-out" || outcome === "refused") setStatus(outcome);
+    else if (outcome === "signed-out" || outcome === "refused" || outcome === "update-required") {
+      setStatus(outcome);
+    }
     return outcome;
   }
 
