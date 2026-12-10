@@ -1112,38 +1112,38 @@
   "apps/local-data-server/__tests__/integration/data-upgrades.test.ts › a first start > creates the store at the newest upgrade and reports the sync version (MIGRATE-002, SYNC-081)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "be8e3cbb",
-    "date": "2026-12-09"
+    "commit": "a95ee2dd",
+    "date": "2026-12-10"
   },
   "apps/local-data-server/__tests__/integration/data-upgrades.test.ts › a store from before the ledger > is stamped at the baseline with its rows kept (MIGRATE-001)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "be8e3cbb",
-    "date": "2026-12-09"
+    "commit": "a95ee2dd",
+    "date": "2026-12-10"
   },
   "apps/local-data-server/__tests__/integration/data-upgrades.test.ts › a store the server refuses > leaves the message for the card and the store unchanged when the layout is unknown (MIGRATE-005)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "be8e3cbb",
-    "date": "2026-12-09"
+    "commit": "a95ee2dd",
+    "date": "2026-12-10"
   },
   "apps/local-data-server/__tests__/integration/data-upgrades.test.ts › a store the server refuses > refuses a store ahead by an upgrade that changed stored data (MIGRATE-012)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "be8e3cbb",
-    "date": "2026-12-09"
+    "commit": "a95ee2dd",
+    "date": "2026-12-10"
   },
   "apps/local-data-server/__tests__/integration/data-upgrades.test.ts › a store the server refuses > starts on a store ahead by an upgrade that only added (MIGRATE-013)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "be8e3cbb",
-    "date": "2026-12-09"
+    "commit": "a95ee2dd",
+    "date": "2026-12-10"
   },
   "apps/local-data-server/__tests__/integration/data-upgrades.test.ts › the copy before an upgrade > goes away once the server listens again (MIGRATE-009)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "be8e3cbb",
-    "date": "2026-12-09"
+    "commit": "a95ee2dd",
+    "date": "2026-12-10"
   },
   "apps/local-data-server/__tests__/integration/device-sign-in.test.ts › signing this machine in > takes no password": {
     "status": "passing",
@@ -1844,20 +1844,20 @@
   "apps/local-data-server/__tests__/integration/sync-version.test.ts › a cloud from before sync versions > syncs as before, with no update required (SYNC-084)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "be8e3cbb",
-    "date": "2026-12-09"
+    "commit": "a95ee2dd",
+    "date": "2026-12-10"
   },
   "apps/local-data-server/__tests__/integration/sync-version.test.ts › a cloud on a newer sync version > holds the computer's changes, names this computer, and resumes once the versions match (SYNC-077, SYNC-076)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "be8e3cbb",
-    "date": "2026-12-09"
+    "commit": "a95ee2dd",
+    "date": "2026-12-10"
   },
   "apps/local-data-server/__tests__/integration/sync-version.test.ts › a cloud that is upgrading > keeps the computer's changes without an update required, and they reach the cloud afterwards (SYNC-086)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "be8e3cbb",
-    "date": "2026-12-09"
+    "commit": "a95ee2dd",
+    "date": "2026-12-10"
   },
   "apps/local-data-server/__tests__/integration/trash.test.ts › restore > answers 404 for a record that never existed": {
     "status": "passing",
