@@ -278,7 +278,8 @@ Scenario: [MIGRATE-020] A cloud operator whose checkout is older than the cloud'
 @cloud
 Scenario: [MIGRATE-021] A cloud operator whose cloud data server needs a newer database reads the command in the cloud's log, not a database error
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "a database that disagrees with the build > answers 503 and logs the command once, not a database error (MIGRATE-021)"
+  # Result: not run yet
   # Note: The producing path is a cloud data server deployed without its database upgrade, such as an upgrade that failed before the deploy finished.
   Given the cloud data server runs code that needs an upgrade the cloud's database lacks
   When a member opens a cloud app

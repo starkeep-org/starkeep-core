@@ -751,7 +751,9 @@ Scenario: [SYNC-080] A member's photos taken while the phone waited for an updat
 @local @cloud
 Scenario: [SYNC-081] An app developer reads the sync version from either data server's health
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "health > reports the sync version beside the protocol version (SYNC-081)"
+  # Result: not run yet
+  # Coverage: partial. The test covers the cloud data server's root health; the local data server's health waits for its own test.
   # Note: The sync version differs from the protocol version an app depends on (SYNC-043). Apps never send the sync version; the platform's sync clients do.
   Given an app developer's app talks to a member's local data server and to the cloud data server
   When the app asks each data server for its health
@@ -762,7 +764,8 @@ Scenario: [SYNC-081] An app developer reads the sync version from either data se
 @cloud
 Scenario Outline: [SYNC-082] An app developer whose phone app sends another sync version to the cloud gets 426 and a message naming the side to update
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > answers a device on sync version %s against a cloud at 2 with 426 and the side to update (SYNC-082)"
+  # Result: not run yet
   # Note: A phone app that hosts the phone's library, as Photos does, sends the version in the "Starkeep-Sync-Version" header on sync exchanges, file requests and capability credential requests. The cloud answers each of them the same way.
   Given the cloud runs sync version 2
   When the app sends a sync exchange with "Starkeep-Sync-Version: <sent>"
@@ -779,7 +782,9 @@ Scenario Outline: [SYNC-082] An app developer whose phone app sends another sync
 @local @cloud
 Scenario: [SYNC-083] A member's computer from before sync versions keeps syncing with a cloud that runs sync version 1
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > lets a sync request without the header through, as version 1 (SYNC-083)"
+  # Result: not run yet
+  # Coverage: partial. The test covers the cloud's gate; a computer from before sync versions syncing end to end waits for tier 3.
   # Note: Such a computer sends no sync version. The first build with sync versions changes nothing that devices and the cloud exchange.
   Given the cloud operator updated the cloud to the first build with sync versions
   And a member's computer still runs a build from before sync versions

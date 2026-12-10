@@ -39,6 +39,16 @@ import {
   RECORD_WATERMARKS_TABLE,
   type SingleFlightOptions,
 } from "@starkeep/storage-aurora-dsql";
+import {
+  cachedPlatformState,
+  isHealthRoute,
+  isSyncRoute,
+  platformRefusal,
+  readPlatformState,
+  syncHealthFields,
+  syncVersionRefusalFor,
+  type PlatformState,
+} from "./platform-state.js";
 import { S3ObjectStorageAdapter } from "@starkeep/storage-s3";
 import {
   createDataRecord,
@@ -1405,7 +1415,23 @@ async function checkAppHealth(appId: string, creds: CachedCreds) {
     status: dbHealthy && storageHealthy ? "ok" : "degraded",
     db: dbHealthy,
     storage: storageHealthy,
+    protocolVersion: PROTOCOL_VERSION,
+    ...syncHealthFields(),
   };
+}
+
+// The maintenance flag and the ledger, read as Drive (the grant is PUBLIC)
+// and cached per container; see platform-state.ts.
+function platformStateFor(accountId: string): Promise<PlatformState | null> {
+  return cachedPlatformState(async () => {
+    const closers: Array<() => Promise<void>> = [];
+    try {
+      const client = await platformClient(accountId, closers);
+      return await readPlatformState((text, values) => client.query(text, values));
+    } finally {
+      await Promise.allSettled(closers.map((close) => close()));
+    }
+  });
 }
 
 // Per-Lambda-instance nodeId. The HLC clock requires nodeId to be unique
@@ -3594,7 +3620,17 @@ async function handleEvent(
 
     // Unauthenticated health check — no app role needed
     if (method === "GET" && rawPath === "/health") {
-      return ok({ status: "ok", protocolVersion: PROTOCOL_VERSION });
+      return ok({ status: "ok", protocolVersion: PROTOCOL_VERSION, ...syncHealthFields() });
+    }
+
+    // The cloud operator's update holds the cloud upgrading, or the database
+    // and this build disagree on migrations: every route but the health
+    // checks waits (STA-295, CLOUD-SETUP-214, MIGRATE-021).
+    if (!isHealthRoute(method, rawPath)) {
+      const refusal = platformRefusal(
+        await platformStateFor(getAccountId(context.invokedFunctionArn)),
+      );
+      if (refusal) return refusal;
     }
 
     // GET /auth/config — how a desktop or a mobile app signs in, for one that
@@ -3733,6 +3769,16 @@ async function handleEvent(
     const parsed = parseAppPath(rawPath);
     if (!parsed) return clientErr("Not found", 404);
     const { subPath } = parsed;
+    // A sync client on another sync version is refused before any read or
+    // write (SYNC-082). App routes carry no version and pass.
+    if (isSyncRoute(subPath)) {
+      const headers: Record<string, string | undefined> = {};
+      for (const [key, value] of Object.entries(event.headers ?? {})) {
+        if (typeof value === "string") headers[key.toLowerCase()] = value;
+      }
+      const refusal = syncVersionRefusalFor(headers);
+      if (refusal) return refusal;
+    }
     // The channel the request acts on. Only the browser branch below changes
     // it: a browser's exchange on Drive's channel names the app's own mount,
     // where its session cookie lives, and the branch moves it to Drive's.

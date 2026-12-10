@@ -279,3 +279,19 @@
 - Choice: Only above version 1, because a missing header counts as 1 (F44), so the header says nothing new at version 1, while a browser node on an own host that sends it to a cloud from before this release fails the CORS preflight, which breaks SYNC-084 for browsers. Both data servers now allow the header, so the first version above 1 can send it to any cloud updated since. The cloud's gate refuses a missing header exactly as it refuses version 1.
 - Cost to reverse: low, one function.
 - Tags: sync, device
+
+### STA-295 · step 4 · 2026-12-10 00:50 — the cloud serves as before when it cannot read its platform state
+
+- Question: What does the cloud data server answer when its read of the maintenance flag and the ledger fails (plan D9, D10)?
+- Alternatives: serve the request as before the ledger, and log the failure; answer 503 until the read succeeds.
+- Choice: Serve as before, because a failed read almost always means the database itself is failing, and the route then fails with today's error, while a 503 would turn a passing glitch in the read into an outage of every route. The update waits one cache period after it sets the flag, so a short read failure leaves at most a few requests through during an upgrade, and those meet the old layout or a clear database error.
+- Cost to reverse: low, one branch in `platform-state.ts`.
+- Tags: cloud
+
+### STA-295 · step 4 · 2026-12-10 00:50 — the cloud's tests start at the current platform state
+
+- Question: How do the cloud data server's existing handler tests, which script every AWS call, meet the new read of the platform state?
+- Alternatives: a setup file that answers every test with the build's current ledger and no flag, through a test seam in `platform-state.ts`; a mock of the read in each test file.
+- Choice: The setup file, because no existing test is about the platform state, and a per-file mock would touch 28 files. Tests of the state set their own reader.
+- Cost to reverse: low.
+- Tags: tests
