@@ -1,7 +1,7 @@
 /**
- * The temporary guard that adds `shared_app_registry.source_dir` to a registry
- * created before the column existed. A deployment upgrades by restarting its
- * local data server, which runs `initializeLocalSchema`.
+ * The legacy guard that adds `shared_app_registry.source_dir` to a registry
+ * created before the column existed. A store from before the migration ledger
+ * gains the column when the runner adopts it at `0001_baseline` (STA-295).
  */
 
 import { describe, it, expect } from "vitest";
@@ -16,9 +16,20 @@ function columns(db: DatabaseSync): string[] {
   ).map((c) => c.name);
 }
 
-/** The registry as it was before `source_dir`, with one installed app. */
+/**
+ * A library from before `source_dir`: the records table, and the registry as
+ * it was then, with one installed app.
+ */
 function oldRegistry(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
+  db.exec(`CREATE TABLE shared_records (
+    id text PRIMARY KEY, type text NOT NULL, created_at text NOT NULL, updated_at text NOT NULL,
+    node_id text NOT NULL, deleted_at text, version integer NOT NULL DEFAULT 1,
+    content_hash text NOT NULL, object_storage_key text NOT NULL, mime_type text,
+    size_bytes integer NOT NULL, original_filename text, origin_app_id text NOT NULL,
+    parent_id text, stand_in_role text, fidelity integer, canonical_threshold integer,
+    self_canonical integer, stand_in_slot text
+  )`);
   db.exec(`CREATE TABLE shared_app_registry (
     app_id text PRIMARY KEY,
     name text NOT NULL,

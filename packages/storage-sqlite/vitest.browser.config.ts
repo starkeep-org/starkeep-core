@@ -64,6 +64,8 @@ export default defineConfig({
   worker: { format: "es" },
   test: {
     include: ["__tests__/**/*.test.ts"],
+    // Tests that write files, which the browser has no system for.
+    exclude: ["**/node_modules/**", "__tests__/**/*.node.test.ts"],
     setupFiles: [here("./__tests__/browser/setup.ts")],
     testTimeout: 60_000,
     // WebKit's persistent profile is ignored when files run in parallel.

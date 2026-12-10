@@ -86,7 +86,9 @@ Scenario: [MIGRATE-006] A cloud operator whose cloud database matches no known S
 @local
 Scenario: [MIGRATE-007] A local operator whose data server starts on a build with a new upgrade finds the library intact and the upgrade recorded
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/storage-sqlite/__tests__/migrations-runner.test.ts › "a store one upgrade behind > runs the upgrade, keeps every row and records it (MIGRATE-007)"
+  # Result: not run yet
+  # Coverage: partial. The test runs the store's upgrade, not the data server's start and its log.
   Given the computer's data is one upgrade behind the build the local operator just installed
   When the local operator starts the data server
   Then the data server's log says "data.db: upgraded <old upgrade> → <new upgrade>."
@@ -97,7 +99,9 @@ Scenario: [MIGRATE-007] A local operator whose data server starts on a build wit
 @local
 Scenario: [MIGRATE-008] A local operator finds a copy of the data from before an upgrade that changes stored data
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/storage-sqlite/__tests__/migrations-files.node.test.ts › "the copy before an upgrade that changes stored data > is taken beside the store and opens as the library from before (MIGRATE-008)"
+  # Result: not run yet
+  # Coverage: partial. The test names the copy's path as the data server does, without starting the data server.
   # Note: An upgrade that only adds tables or columns makes no copy, because it cannot lose data.
   Given the build the local operator just installed holds an upgrade that renames or moves stored data
   When the local operator starts the data server
@@ -119,7 +123,9 @@ Scenario: [MIGRATE-009] A local operator's copy from before an upgrade goes away
 @local
 Scenario: [MIGRATE-010] A local operator whose computer stopped during an upgrade finds the upgrade finished at the next start, with nothing lost or doubled
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/storage-sqlite/__tests__/migrations-runner.test.ts › "a store that stopped during an upgrade > finishes the upgrade at the next open with nothing lost or doubled (MIGRATE-010)"
+  # Result: not run yet
+  # Coverage: partial. The test stops the upgrade with a failing step, not a power loss, and does not start the data server.
   # Note: Every upgrade step can run again safely, so a stop after any step leaves data the next start finishes.
   Given the computer lost power while the data server was upgrading its data
   When the local operator starts the data server again
@@ -131,7 +137,9 @@ Scenario: [MIGRATE-010] A local operator whose computer stopped during an upgrad
 @local
 Scenario: [MIGRATE-027] A local operator whose computer skipped the build that first recorded upgrades reaches the newest upgrade in one start
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/storage-sqlite/__tests__/migrations-runner.test.ts › "a store that skipped the release that first recorded upgrades > is stamped and then upgraded in one open, with every row intact (MIGRATE-027)"
+  # Result: not run yet
+  # Coverage: partial. The test runs the store's upgrades, not the data server's start and its log.
   # Note: The owner's question on F49 (2026-12-08): a store that skipped releases upgrades once, not once per release missed.
   Given a member's computer holds a library written by a build from before upgrade records
   And the build the local operator just installed holds a later upgrade
@@ -217,7 +225,8 @@ Scenario: [MIGRATE-016] A member whose phone closed Photos during an upgrade fin
 @mobile
 Scenario: [MIGRATE-017] An app developer's own upgrades run once, after the platform's upgrades of the same launch
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/storage-sqlite/__tests__/migrations-runner.test.ts › "an app's own upgrades > run after the platform's upgrades of the same open, see their values, and run once (MIGRATE-017)"
+  # Result: not run yet
   # Note: An app registers its upgrades under its own name, such as "example/0001", for tables the app keeps on the phone.
   Given an app developer's phone app registers the upgrade "example/0001" for one of its own tables
   And the app's new version also brings a platform upgrade that rewrites the platform's stored values
