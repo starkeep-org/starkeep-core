@@ -1,5 +1,22 @@
 # @starkeep/admin-manifest
 
+## 0.14.0
+
+### Minor Changes
+
+- a6f725c: `validateManifest` refuses an app id that cannot be the first label of an address: the id must hold only lowercase letters, digits and hyphens, run at most 63 characters, and start and end with a letter or digit. The ids `www`, `auth`, `api` and `apps` are reserved.
+- 442b10a: A manifest may set `infraRequirements.offline: { replica: true }` to ask for an offline copy of each member's data in each browser the member uses the app in. `validateManifest` refuses the flag without a table in `appSpecificSyncable`, and without `protocolMinVersion` `1.2.0` or later. `PROTOCOL_VERSION` is now `1.2.0`.
+
+### Patch Changes
+
+- Updated dependencies [1f7a25f]
+- Updated dependencies [78f3051]
+- Updated dependencies [442b10a]
+- Updated dependencies [1e7d960]
+- Updated dependencies [e389a41]
+- Updated dependencies [923357e]
+  - @starkeep/protocol-primitives@0.15.0
+
 ## 0.13.0
 
 ### Minor Changes

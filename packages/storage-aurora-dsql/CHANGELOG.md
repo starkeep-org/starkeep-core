@@ -1,5 +1,25 @@
 # @starkeep/storage-aurora-dsql
 
+## 0.10.3
+
+### Patch Changes
+
+- Updated dependencies [1f7a25f]
+- Updated dependencies [78f3051]
+- Updated dependencies [527ce1f]
+- Updated dependencies [e39dfd9]
+- Updated dependencies [442b10a]
+- Updated dependencies [1e7d960]
+- Updated dependencies [e389a41]
+- Updated dependencies [3cb44e2]
+- Updated dependencies [c87ab8f]
+- Updated dependencies [923357e]
+- Updated dependencies [8bb9a94]
+  - @starkeep/protocol-primitives@0.15.0
+  - @starkeep/storage-adapter@0.12.0
+  - @starkeep/shared-space-api@0.11.0
+  - @starkeep/sync-engine@0.15.0
+
 ## 0.10.2
 
 ### Patch Changes

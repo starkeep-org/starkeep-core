@@ -1,5 +1,19 @@
 # @starkeep/protocol-primitives
 
+## 0.15.0
+
+### Minor Changes
+
+- 1f7a25f: `APP_ACCESS_ROUTE` names `GET /data/access`, where the cloud data server answers the calling app's installed grants and declared label keys as an `AppAccessAnswer`. `appAccessAnswer` builds the answer from an `AccessGrants`, `parseAppAccess` reads the `grants` and `labelKeys` fields back, and `grantsOfAppAccess` turns them into the `AccessGrants` the cloud enforces.
+- 78f3051: A browser's offline copy of a cloud app can register a signing key and sync through the exchange. `registerBrowserKey` forwards a browser's public key under the app's signature and the member's token, and the session routes serve it at `POST /api/session/browser-key`. `BROWSER_KEYS_ROUTE`, `BROWSER_KEY_ID_HEADER`, `SYNC_CHANNEL_HEADER` and `BROWSER_KEY_IDLE_LIFETIME_MS` name the route, the headers and the key's idle lifetime.
+- 442b10a: A manifest may set `infraRequirements.offline: { replica: true }` to ask for an offline copy of each member's data in each browser the member uses the app in. `validateManifest` refuses the flag without a table in `appSpecificSyncable`, and without `protocolMinVersion` `1.2.0` or later. `PROTOCOL_VERSION` is now `1.2.0`.
+- 1e7d960: `AUTH_COMPLETE_ROUTE` names `/auth/complete`, where a sign-in to an app on its own address finishes.
+- e389a41: `@starkeep/protocol-primitives` exports `utf8Encode`, `utf8Decode`, `base64Encode`, `base64Decode`, `base64UrlEncode`, `base64UrlDecode`, `bytesToHex` and `hexToBytes`. They use no host global, so they run in Node, under Hermes and in a browser, and they produce exactly what `Buffer` produces.
+
+  `@starkeep/storage-adapter` no longer calls `Buffer`, so a paged row query works in a browser. Page tokens keep their format, and a token minted by an earlier version still decodes. `collectStream` and `MockObjectStorageAdapter.get` now return a plain `Uint8Array` instead of a `Buffer`; decode text with `utf8Decode` or `TextDecoder` instead of calling `.toString()`.
+
+- 923357e: `SYNC_PROTOCOL_VERSION` is the whole number that devices and the cloud must share before they sync, 1 in this release. `SYNC_VERSION_HEADER` names the `Starkeep-Sync-Version` request header that carries a device's version, `readSyncVersion` reads a header or a `/health` field and counts a missing or malformed value as 1, and `syncVersionMismatchMessage` gives the cloud's refusal, naming the side to update. `syncVersionRefusal` builds the body of that 426 answer, and `UPGRADING_BODY` with `UPGRADING_RETRY_AFTER_SECONDS` describe a data server's 503 while an update holds it upgrading.
+
 ## 0.14.0
 
 ### Minor Changes
