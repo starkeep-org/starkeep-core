@@ -5,7 +5,7 @@
  * Three families, and they share one rule with the rest of the suite: **"I could
  * not look" is not "there is nothing there."** The branch had applied that rule
  * thoroughly to the scan path and not at all to four places on its edges — the
- * residency callbacks, the Drive channel's own two shared-record streams, the
+ * residency callbacks, the Drive channel's own two common-record streams, the
  * response validator, and the responder's own coverage report.
  *
  * The last of those is the expensive one. There, "I could not look" was reported
@@ -52,7 +52,7 @@ async function twoSides() {
   };
 }
 
-/** A shared record carrying a blob, so the residency hooks are reached. */
+/** A common record carrying a blob, so the residency hooks are reached. */
 async function seedRecordWithBlob(side: Side, sizeBytes = 16): Promise<StarkeepId> {
   const id = generateId() as StarkeepId;
   const key = `shared/test/photo/${id}`;
@@ -74,7 +74,7 @@ async function seedRecordWithBlob(side: Side, sizeBytes = 16): Promise<StarkeepI
   return id;
 }
 
-/** A shared record with no blob, for cases about rows rather than bytes. */
+/** A common record with no blob, for cases about rows rather than bytes. */
 async function seedRecord(side: Side): Promise<StarkeepId> {
   const id = generateId() as StarkeepId;
   await side.db.put({
@@ -109,7 +109,7 @@ async function seedAppRow(side: Side, table = "test_rows"): Promise<string> {
   return pk;
 }
 
-/** The Drive channel: shared records and labels, no app-syncable rows. */
+/** The Drive channel: common records and labels, no app-syncable rows. */
 function driveChannel(
   local: Side,
   cloud: Side,
@@ -126,7 +126,7 @@ function driveChannel(
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
   return createSyncEngine({
     localDatabaseAdapter: overrides.localDb ?? local.db,
@@ -135,7 +135,7 @@ function driveChannel(
     transport,
     clock: local.clock,
     syncState,
-    syncSharedRecords: true,
+    syncCommonRecords: true,
     ...(overrides.residency ? { residency: overrides.residency } : {}),
   });
 }
@@ -152,7 +152,7 @@ function appChannel(
     clock: cloud.clock,
     objectStorage: cloud.storage,
     appSyncableSource: { namespaces: cloud.namespaces, applier: cloudApplier },
-    syncSharedRecords: false,
+    syncCommonRecords: false,
   });
   return createSyncEngine({
     localDatabaseAdapter: local.db,
@@ -161,7 +161,7 @@ function appChannel(
     transport,
     clock: local.clock,
     syncState,
-    syncSharedRecords: false,
+    syncCommonRecords: false,
     appSyncableSource: { namespaces: local.namespaces, applier: local.applier },
   });
 }
@@ -255,7 +255,7 @@ describe("a residency hook that throws", () => {
 // R5 — the readable contract on the Drive channel
 // ---------------------------------------------------------------------------
 
-describe("an unreadable shared-record stream", () => {
+describe("an unreadable common-record stream", () => {
   // `OutboundBacklog.readable` is documented as "every stream on this channel
   // answered", and on the Drive channel `querySince`/`queryLabelsSince` are the
   // *only* streams — so it could never be false there, and `verify()`'s
@@ -373,7 +373,7 @@ describe("a responder that cannot read its own coverage", () => {
         namespaces: cloud.namespaces,
         applier: brokenCoverageApplier(cloud),
       },
-      syncSharedRecords: false,
+      syncCommonRecords: false,
     });
 
     const response = await transport.exchange({ watermarks: {} });
@@ -554,7 +554,7 @@ describe("the repeat-shipment backstop", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     const flaky: SyncTransport = {
       exchange: async (request) =>

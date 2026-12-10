@@ -138,7 +138,7 @@ async function buildPair(local: DatabaseSync, cloud: DatabaseSync) {
     databaseAdapter: cloudDb,
     clock: createHLCClock({ nodeId: "cloud" }),
     objectStorage: cloudStorage,
-    syncSharedRecords: false,
+    syncCommonRecords: false,
     appSyncableSource: { namespaces: namespaceStore(), applier: cloudApplier },
   });
 
@@ -155,7 +155,7 @@ async function buildPair(local: DatabaseSync, cloud: DatabaseSync) {
     transport,
     clock: createHLCClock({ nodeId: "device" }),
     syncState,
-    syncSharedRecords: false,
+    syncCommonRecords: false,
     appSyncableSource: { namespaces: namespaceStore(), applier: localApplier },
   });
   return { engine, syncState, transport };

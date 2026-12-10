@@ -29,7 +29,7 @@ export const compiler = new Kysely<DB>({
 });
 
 /**
- * What SQLite calls the tables the shared record queries read.
+ * What SQLite calls the tables the common record queries read.
  *
  * The queries themselves live in `@starkeep/storage-adapter`'s
  * `record-queries.ts`, for the reason stated there: this file and its DSQL twin

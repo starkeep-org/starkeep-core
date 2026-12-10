@@ -190,7 +190,7 @@ export async function answerCommonRecordRoute(
   if (path === "data/labels" && method === "GET") {
     try {
       const plan = planLabelQuery(ctx.grants(), params);
-      const result = await ctx.database.queryShared(plan.target, plan.query, {
+      const result = await ctx.database.queryCommonData(plan.target, plan.query, {
         serverWhere: plan.serverWhere,
         softDeleted: plan.softDeleted,
       });
@@ -261,7 +261,7 @@ async function listRecords(
     // is not a predicate either engine will compile.
     const result = plan.empty
       ? { mode: "aggregate" as const, groups: [], truncated: false }
-      : await db.queryShared({ kind: "records" }, plan.aggregate!, {
+      : await db.queryCommonData({ kind: "records" }, plan.aggregate!, {
           serverWhere: plan.serverWhere,
           // An aggregate carries no `filters`, so the tombstone reading
           // reaches the compiler rather than the query plan.
@@ -294,7 +294,7 @@ async function listRecords(
     // token is the grammar's, cut over `(value, record_id)` — the index's
     // residual order.
     const found = labelPageFrom(
-      await db.queryShared(LABEL_QUERY_TARGET, plan.labelPath.query, {
+      await db.queryCommonData(LABEL_QUERY_TARGET, plan.labelPath.query, {
         serverWhere: plan.labelPath.serverWhere,
       }),
     );

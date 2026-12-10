@@ -45,7 +45,7 @@ async function twoSides() {
   };
 }
 
-/** A shared record with no blob — this file is about rows, not bytes. */
+/** A common record with no blob — this file is about rows, not bytes. */
 async function seedRecord(side: Side): Promise<StarkeepId> {
   const id = generateId() as StarkeepId;
   await side.db.put({
@@ -93,7 +93,7 @@ function appChannel(
     clock: cloud.clock,
     objectStorage: cloud.storage,
     appSyncableSource: { namespaces: cloud.namespaces, applier: cloud.applier },
-    syncSharedRecords: false,
+    syncCommonRecords: false,
   });
   return createSyncEngine({
     localDatabaseAdapter: local.db,
@@ -102,7 +102,7 @@ function appChannel(
     transport,
     clock: local.clock,
     syncState,
-    syncSharedRecords: false,
+    syncCommonRecords: false,
     appSyncableSource: { namespaces: local.namespaces, applier },
   });
 }
@@ -217,7 +217,7 @@ describe("an inbound write that fails holds the author's watermark", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     const breakingEngine = createSyncEngine({
       localDatabaseAdapter: failingMethod(local.db, "put", {
@@ -229,7 +229,7 @@ describe("an inbound write that fails holds the author's watermark", () => {
       transport,
       clock: local.clock,
       syncState,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
 
     // The round completes. A row that will not apply costs that row, not the
@@ -250,7 +250,7 @@ describe("an inbound write that fails holds the author's watermark", () => {
       transport,
       clock: local.clock,
       syncState,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     await healthy.sync();
 
@@ -273,7 +273,7 @@ describe("an inbound write that fails holds the author's watermark", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     const engine = createSyncEngine({
       localDatabaseAdapter: failingMethod(local.db, "put", {
@@ -285,7 +285,7 @@ describe("an inbound write that fails holds the author's watermark", () => {
       transport,
       clock: local.clock,
       syncState,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
 
     await engine.exchange();
@@ -318,7 +318,7 @@ describe("an inbound write that fails holds the author's watermark", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     const engineWith = (db: typeof local.db) =>
       createSyncEngine({
@@ -328,7 +328,7 @@ describe("an inbound write that fails holds the author's watermark", () => {
         transport,
         clock: local.clock,
         syncState,
-        syncSharedRecords: true,
+        syncCommonRecords: true,
       });
 
     await expect(
@@ -361,7 +361,7 @@ describe("a response lost after the peer applied it", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     const engineWith = (transport: typeof base) =>
       createSyncEngine({
@@ -371,7 +371,7 @@ describe("a response lost after the peer applied it", () => {
         transport,
         clock: local.clock,
         syncState,
-        syncSharedRecords: true,
+        syncCommonRecords: true,
       });
 
     await expect(engineWith(losingResponseTransport(base)).exchange()).rejects.toThrow(

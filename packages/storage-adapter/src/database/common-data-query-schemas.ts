@@ -1,8 +1,8 @@
 /**
- * The shared plane's tables, described for the one query parser.
+ * The common plane's tables, described for the one query parser.
  *
  * The app-syncable plane learns a table's shape from the namespace registry an
- * installer wrote from the app's manifest. The shared plane has no registry and
+ * installer wrote from the app's manifest. The common plane has no registry and
  * no manifest: its three queryable tables are declared in this codebase, so
  * they describe themselves here, in the vocabulary
  * {@link QueryTableSchema} already speaks.
@@ -20,7 +20,7 @@
  *
  * The server owns the soft-delete predicate on every table that has the column,
  * and the parser refuses the name outright. The metadata tables do not have the
- * column at all, which is what {@link sharedQueryExcludesSoftDeleted} reports to
+ * column at all, which is what {@link commonDataQueryExcludesSoftDeleted} reports to
  * the SQL compiler.
  */
 
@@ -35,7 +35,7 @@ import {
 import type { AppColumnInfo, ParsedQuery, QueryTableSchema, RowQuery } from "./app-query-types.js";
 
 /**
- * Which shared table a parsed query runs against.
+ * Which common-data table a parsed query runs against.
  *
  * A tagged value rather than a table name, because the physical name differs
  * per engine (`shared.records` against `shared_records`) and the per-category
@@ -43,13 +43,13 @@ import type { AppColumnInfo, ParsedQuery, QueryTableSchema, RowQuery } from "./a
  * rather than the table keeps every caller — route handler, adapter, test —
  * from having to know which engine it is talking to.
  */
-export type SharedQueryTarget =
+export type CommonDataQueryTarget =
   | { readonly kind: "records" }
   | { readonly kind: "labels" }
   | { readonly kind: "metadata"; readonly category: Category };
 
 /** The two spellings of one physical table. */
-export type SharedQueryDialect = "pg" | "sqlite";
+export type CommonDataQueryDialect = "pg" | "sqlite";
 
 const text = (name: string, notNull: boolean, primaryKey = false): AppColumnInfo => ({
   name,
@@ -63,11 +63,11 @@ const text = (name: string, notNull: boolean, primaryKey = false): AppColumnInfo
  *
  * `deleted_at` is the server's. `created_at` and `updated_at` are serialized
  * HLCs rather than wall-clock times, so they are declared `text` and listed in
- * {@link SHARED_RECORD_PROJECTION_ONLY}: a page ordered by sync time is a real
+ * {@link COMMON_RECORD_PROJECTION_ONLY}: a page ordered by sync time is a real
  * question a UI asks, and a predicate over a sync-internal clock is not a
  * promise the platform makes.
  */
-const SHARED_RECORD_COLUMNS: readonly AppColumnInfo[] = [
+const COMMON_RECORD_COLUMNS: readonly AppColumnInfo[] = [
   text("id", true, true),
   text("type", true),
   text("created_at", true),
@@ -119,10 +119,10 @@ const RECORD_LABEL_COLUMNS: readonly AppColumnInfo[] = [
  * Columns a caller may project and order but never filter, beyond the two the
  * parser refuses on every table.
  *
- * `created_at` is a serialized HLC on both shared tables — the same
+ * `created_at` is a serialized HLC on both common-data tables — the same
  * sync-internal clock `updated_at` is, and the same reason applies.
  */
-const SHARED_RECORD_PROJECTION_ONLY: readonly string[] = ["created_at"];
+const COMMON_RECORD_PROJECTION_ONLY: readonly string[] = ["created_at"];
 
 /**
  * Ordering keys `shared.records` answers with a join rather than a column.
@@ -137,7 +137,7 @@ const SHARED_RECORD_PROJECTION_ONLY: readonly string[] = ["created_at"];
  * Declared `timestamp` because that is what both metadata tables declare, and
  * the parser refuses an ordering key whose type has no ordering.
  */
-const SHARED_RECORD_ORDER_ONLY: readonly AppColumnInfo[] = [
+const COMMON_RECORD_ORDER_ONLY: readonly AppColumnInfo[] = [
   { name: "captured_at", type: "timestamp", notNull: false, primaryKey: false },
 ];
 
@@ -180,15 +180,15 @@ function metadataColumns(def: CategoryDef): readonly AppColumnInfo[] {
   ];
 }
 
-/** The parser's description of a shared table. */
-export function sharedQuerySchema(target: SharedQueryTarget): QueryTableSchema {
+/** The parser's description of a common-data table. */
+export function commonDataQuerySchema(target: CommonDataQueryTarget): QueryTableSchema {
   if (target.kind === "records") {
     return {
       name: "records",
-      columns: SHARED_RECORD_COLUMNS,
+      columns: COMMON_RECORD_COLUMNS,
       pkColumns: ["id"],
-      projectionOnly: SHARED_RECORD_PROJECTION_ONLY,
-      orderOnly: SHARED_RECORD_ORDER_ONLY,
+      projectionOnly: COMMON_RECORD_PROJECTION_ONLY,
+      orderOnly: COMMON_RECORD_ORDER_ONLY,
       // The two platform edges `/data/records` hydrates after the page is cut.
       // Both are joins the caller does not express and could not: metadata is
       // one table per category and labels are a second table entirely.
@@ -209,7 +209,7 @@ export function sharedQuerySchema(target: SharedQueryTarget): QueryTableSchema {
       // is `(app_id, key, deleted_at, value, record_id)`, so a query that pins
       // neither scans every app's assertions about every record.
       requiredFilters: ["app_id", "key"],
-      projectionOnly: SHARED_RECORD_PROJECTION_ONLY,
+      projectionOnly: COMMON_RECORD_PROJECTION_ONLY,
       includable: [],
     };
   }
@@ -228,9 +228,9 @@ export function sharedQuerySchema(target: SharedQueryTarget): QueryTableSchema {
 }
 
 /** The physical table one target names on one engine. */
-export function sharedQueryTableName(
-  target: SharedQueryTarget,
-  dialect: SharedQueryDialect,
+export function commonDataQueryTableName(
+  target: CommonDataQueryTarget,
+  dialect: CommonDataQueryDialect,
 ): string {
   switch (target.kind) {
     case "records":
@@ -256,7 +256,7 @@ export function sharedQueryTableName(
  * that answers "does this table have the column", and a table added later may
  * not.
  */
-export function sharedQueryExcludesSoftDeleted(_target: SharedQueryTarget): boolean {
+export function commonDataQueryExcludesSoftDeleted(_target: CommonDataQueryTarget): boolean {
   return true;
 }
 
@@ -268,7 +268,7 @@ export function sharedQueryExcludesSoftDeleted(_target: SharedQueryTarget): bool
  * tables can carry the caller's grant inside its own access path rather than
  * filtering what a scan returned.
  */
-export function sharedQueryDiscriminant(target: SharedQueryTarget): string {
+export function commonDataQueryDiscriminant(target: CommonDataQueryTarget): string {
   return target.kind === "records" ? "type" : METADATA_DISCRIMINANT_COLUMN;
 }
 

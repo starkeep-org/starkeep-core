@@ -18,9 +18,9 @@ import { migrateLocalStore, type LocalMigrateOptions } from "../migrations/runne
  * writes are created here — promotion, metadata enrichment, and the janitor
  * land as separate workstreams with their own DDL.
  *
- *   - shared_records           — all shared data, all types (file-backed only)
+ *   - shared_records           — all common data, all types (file-backed only)
  *   - shared_record_<category>_metadata — per-category metadata rows (typed columns)
- *   - shared_record_labels     — cross-app assertions about shared records
+ *   - shared_record_labels     — cross-app assertions about common records
  *   - shared_access_grants     — per-app, per-type permissions
  *   - shared_app_label_keys    — manifest-declared label keys, per app
  *   - shared_app_registry      — installed apps + HMAC secrets
@@ -260,7 +260,7 @@ export function applyBaselineDdl(db: RawDatabase): void {
       .compile().sql,
   );
 
-  // shared_record_labels — cross-app assertions about shared records; the
+  // shared_record_labels — cross-app assertions about common records; the
   // local mirror of DSQL's shared.record_labels. See records/labels.ts in
   // protocol-primitives for what a label is and why app_id is a column rather
   // than a string prefix.

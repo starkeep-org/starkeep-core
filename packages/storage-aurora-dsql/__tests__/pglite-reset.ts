@@ -18,7 +18,7 @@ import type { PGlite } from "@electric-sql/pglite";
  * schemas and `public` are kept.
  *
  * admin-installer and builtin-cloud-data-server import this file by relative
- * path, as they already do `pg-shared-schema.ts`: the only shared test package,
+ * path, as they already do `pg-cloud-schema.ts`: the only shared test package,
  * `@starkeep/testkit`, depends on `@starkeep/admin-installer`, so a helper there
  * would create a dependency cycle, and a relative test import adds no package
  * dependency.

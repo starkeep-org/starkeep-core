@@ -731,7 +731,7 @@ async function loadMembership(
     });
     if (plan === null) break;
     const found = labelPageFrom(
-      await db.queryShared(LABEL_QUERY_TARGET, plan.query, { serverWhere: plan.serverWhere }),
+      await db.queryCommonData(LABEL_QUERY_TARGET, plan.query, { serverWhere: plan.serverWhere }),
     );
     for (const label of found.labels) ids.push(label.recordId);
     if (ids.length >= PUBLIC_SHARE_MAX_MEMBERS) {

@@ -3,7 +3,7 @@
  * now, reported by whichever data server was asked, about **its own** storage.
  *
  * The same record is `instant` on the laptop and `archived` in the cloud, and
- * both answers are correct. That is why this is not a field on the shared
+ * both answers are correct. That is why this is not a field on the common
  * record: it is not a property of the record, it is a property of a node's
  * relationship to it.
  *

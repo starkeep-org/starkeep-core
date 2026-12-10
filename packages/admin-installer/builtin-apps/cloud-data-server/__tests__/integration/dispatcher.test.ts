@@ -22,7 +22,7 @@ import {
   type JobRow,
 } from "../../src/job-store.js";
 import { makeDelegationKeyPem } from "../delegation-key.js";
-import { createSharedSchema } from "../../../../../storage-aurora-dsql/__tests__/pg-shared-schema.js";
+import { createCloudSchema } from "../../../../../storage-aurora-dsql/__tests__/pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 
 const pem = makeDelegationKeyPem();
@@ -123,7 +123,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await dropAllUserSchemas(pg);
-  await createSharedSchema(pg);
+  await createCloudSchema(pg);
   invokes = [];
   leaseSeq = 0;
   userCheck = { ok: true };

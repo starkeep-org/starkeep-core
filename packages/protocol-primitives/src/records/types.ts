@@ -19,7 +19,7 @@ export interface BaseRecord {
 }
 
 /**
- * A row in the shared records table. Every DataRecord is backed by a file in
+ * A row in the common records table. Every DataRecord is backed by a file in
  * object storage (`objectStorageKey` + `contentHash`); metadata derived from
  * the file lives in the per-category `record_<category>_metadata` table
  * (category = `typeCategory(type)`; `other` records have no metadata table).
@@ -65,7 +65,7 @@ export interface DataRecord extends BaseRecord {
    */
   originAppId: string;
   /**
-   * Optional parent record id linking this record to another shared record
+   * Optional parent record id linking this record to another common record
    * (e.g. a thumbnail's parent is its original). The parent may be of any
    * type; cross-type parent links are permitted.
    */

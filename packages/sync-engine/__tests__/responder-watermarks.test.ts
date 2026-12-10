@@ -113,7 +113,7 @@ async function makeDevice(
   return { clock, db, storage, syncState, app, exchange: () => engine.exchange() };
 }
 
-async function makeCloud(appSource?: MockAppRowStore, syncSharedRecords = true) {
+async function makeCloud(appSource?: MockAppRowStore, syncCommonRecords = true) {
   const clock = makeClock("cloud");
   const db = new MockDatabaseAdapter();
   const storage = new MockObjectStorageAdapter();
@@ -123,7 +123,7 @@ async function makeCloud(appSource?: MockAppRowStore, syncSharedRecords = true) 
     databaseAdapter: db,
     clock,
     objectStorage: storage,
-    syncSharedRecords,
+    syncCommonRecords,
     ...(appSource
       ? {
           appSyncableSource: {
@@ -177,22 +177,22 @@ describe("responderWatermarks — coverage computation", () => {
     expect(serializeHLC(res.responderWatermarks["device-1"]!)).toBe(serializeHLC(pushed.updatedAt));
   });
 
-  it("channel split: a per-app channel covers only its app rows, never shared records", async () => {
+  it("channel split: a per-app channel covers only its app rows, never common records", async () => {
     const appSource = makeMockAppSource("test-app", [{ name: "test_rows", pkColumns: ["id"] }]);
     const cloud = await makeCloud(appSource, false);
-    // Shared record present in the same DB — different plane, must not leak.
-    const sharedNode = makeClock("shared-node");
-    await cloud.db.put(makeRecord(sharedNode));
+    // Common record present in the same DB — different plane, must not leak.
+    const commonRecordNode = makeClock("common-record-node");
+    await cloud.db.put(makeRecord(commonRecordNode));
     const dev = makeClock("device-1");
     const row = appRow("test-app", "test_rows", "r1", dev.now());
     await appSource.applier.apply(row);
 
     const res = await cloud.transport.exchange({ watermarks: {} });
-    expect(res.responderWatermarks["shared-node"]).toBeUndefined();
+    expect(res.responderWatermarks["common-record-node"]).toBeUndefined();
     expect(serializeHLC(res.responderWatermarks["device-1"]!)).toBe(serializeHLC(row.timestamp));
   });
 
-  it("Drive channel with no app source covers only shared records", async () => {
+  it("Drive channel with no app source covers only common records", async () => {
     const cloud = await makeCloud();
     const node = makeClock("node-a");
     const rec = makeRecord(node);

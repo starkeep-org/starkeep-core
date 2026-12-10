@@ -3,7 +3,7 @@
  * being broken.
  *
  * A coverage watermark is one timestamp per author covering *every* table on
- * the channel: shared records, labels, and each app-syncable table. The receiver
+ * the channel: common records, labels, and each app-syncable table. The receiver
  * advances it over the merged inbound run. So a shipment is only truthful if it
  * is a contiguous prefix per author **across all of them at once** — ship a
  * label whose HLC sits above a record that was withheld, and the peer's
@@ -58,11 +58,11 @@ function engineFor(
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     }),
     clock: local.clock,
     syncState,
-    syncSharedRecords: true,
+    syncCommonRecords: true,
     ...opts,
   });
 }

@@ -1,5 +1,5 @@
 /**
- * The mock's `queryShared`, against the same parsed values the SQL adapters
+ * The mock's `queryCommonData`, against the same parsed values the SQL adapters
  * compile.
  *
  * These cases are not a second copy of the conformance suite — that suite runs
@@ -46,7 +46,7 @@ function rowQuery(over: Partial<RowQuery> = {}): RowQuery {
   };
 }
 
-describe("MockDatabaseAdapter.queryShared", () => {
+describe("MockDatabaseAdapter.queryCommonData", () => {
   let adapter: MockDatabaseAdapter;
   /** Three jpegs and one png, each with a metadata row. */
   const ids: string[] = [];
@@ -78,9 +78,13 @@ describe("MockDatabaseAdapter.queryShared", () => {
   ];
 
   it("applies the server's grant predicate inside the query", async () => {
-    const result = await adapter.queryShared({ kind: "metadata", category: "image" }, rowQuery(), {
-      serverWhere: jpegOnly,
-    });
+    const result = await adapter.queryCommonData(
+      { kind: "metadata", category: "image" },
+      rowQuery(),
+      {
+        serverWhere: jpegOnly,
+      },
+    );
     if (result.mode !== "rows") throw new Error("expected rows");
     expect(result.rows.map((r) => r["record_id"])).toEqual(ids.slice(0, 3).sort());
   });
@@ -93,7 +97,7 @@ describe("MockDatabaseAdapter.queryShared", () => {
       ],
       limit: 2,
     });
-    const first = await adapter.queryShared({ kind: "metadata", category: "image" }, query, {
+    const first = await adapter.queryCommonData({ kind: "metadata", category: "image" }, query, {
       serverWhere: jpegOnly,
     });
     if (first.mode !== "rows") throw new Error("expected rows");
@@ -106,7 +110,7 @@ describe("MockDatabaseAdapter.queryShared", () => {
     const token = JSON.parse(
       Buffer.from(first.pageToken!, "base64url").toString("utf8"),
     ) as RowQuery["pageToken"];
-    const second = await adapter.queryShared(
+    const second = await adapter.queryCommonData(
       { kind: "metadata", category: "image" },
       { ...query, pageToken: token },
       { serverWhere: jpegOnly },
@@ -131,7 +135,7 @@ describe("MockDatabaseAdapter.queryShared", () => {
       order: [],
       limit: 100,
     };
-    const result = await adapter.queryShared({ kind: "metadata", category: "image" }, query, {
+    const result = await adapter.queryCommonData({ kind: "metadata", category: "image" }, query, {
       serverWhere: jpegOnly,
     });
     if (result.mode !== "aggregate") throw new Error("expected aggregate");
@@ -143,7 +147,7 @@ describe("MockDatabaseAdapter.queryShared", () => {
     const record = createDataRecord(input(), clock);
     await adapter.put(record);
     await adapter.delete(record.id, clock.now());
-    const result = await adapter.queryShared(
+    const result = await adapter.queryCommonData(
       { kind: "records" },
       rowQuery({ table: "records", order: [{ column: "id", direction: "asc", nulls: "last" }] }),
     );
@@ -153,7 +157,7 @@ describe("MockDatabaseAdapter.queryShared", () => {
 
   it("refuses a category with no metadata table", async () => {
     await expect(
-      adapter.queryShared({ kind: "metadata", category: "other" }, rowQuery()),
+      adapter.queryCommonData({ kind: "metadata", category: "other" }, rowQuery()),
     ).rejects.toThrow(/no metadata table/);
   });
 });

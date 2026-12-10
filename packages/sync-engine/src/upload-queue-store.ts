@@ -47,7 +47,7 @@ export interface QueuedFile {
   readonly key: string;
   /** The row's `updated_at`; its `nodeId` is the author. */
   readonly hlc: HLCTimestamp;
-  /** The shared record naming the file, or null for an app file-table row. */
+  /** The common record naming the file, or null for an app file-table row. */
   readonly recordId: StarkeepId | null;
   /** What a log line names the row by. */
   readonly itemId: string;

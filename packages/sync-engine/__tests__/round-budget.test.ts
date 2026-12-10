@@ -50,7 +50,7 @@ function engineFor(
     databaseAdapter: cloud.db,
     clock: cloud.clock,
     objectStorage: cloud.storage,
-    syncSharedRecords: true,
+    syncCommonRecords: true,
   });
   return createSyncEngine({
     localDatabaseAdapter: local.db,
@@ -59,7 +59,7 @@ function engineFor(
     transport,
     clock: local.clock,
     syncState,
-    syncSharedRecords: true,
+    syncCommonRecords: true,
     uploaderTimers: uploaderClockFor(local),
     ...opts,
   });
@@ -760,7 +760,7 @@ describe("the responder's half of the byte budget", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
   }
 
@@ -1176,7 +1176,7 @@ describe("verify() — both directions", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     const engine = createSyncEngine({
       localDatabaseAdapter: local.db,
@@ -1192,7 +1192,7 @@ describe("verify() — both directions", () => {
       },
       clock: local.clock,
       syncState,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     await engine.sync();
 
@@ -1259,7 +1259,7 @@ describe("verify() — both directions", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     const engine = createSyncEngine({
       localDatabaseAdapter: local.db,
@@ -1278,7 +1278,7 @@ describe("verify() — both directions", () => {
       },
       clock: local.clock,
       syncState,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     await engine.sync();
 
@@ -1449,7 +1449,7 @@ describe("verify() — both directions", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
     const engine = createSyncEngine({
       localDatabaseAdapter: local.db,
@@ -1463,7 +1463,7 @@ describe("verify() — both directions", () => {
       },
       clock: local.clock,
       syncState: createMemorySyncStateStore(),
-      syncSharedRecords: true,
+      syncCommonRecords: true,
     });
 
     expect((await engine.verify()).supported).toBe(false);

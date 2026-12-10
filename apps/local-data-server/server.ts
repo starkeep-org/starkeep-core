@@ -94,7 +94,7 @@ import { deserializeHLC } from "../../packages/protocol-primitives/src/hlc/index
 import {
   dataRecordObjectKey,
   appSyncableObjectKey,
-  categoryFromSharedObjectKey,
+  categoryFromCommonDataObjectKey,
   contentHashFromDataRecordObjectKey,
   userIdFromObjectKey,
 } from "../../packages/protocol-primitives/src/storage/object-keys.js";
@@ -676,7 +676,7 @@ async function runSharedQuery(
     json(res, { error: err instanceof Error ? err.message : String(err) });
     return;
   }
-  const result = await adapter.queryShared(plan.target, plan.query, {
+  const result = await adapter.queryCommonData(plan.target, plan.query, {
     serverWhere: plan.serverWhere,
     softDeleted: plan.softDeleted,
   });
@@ -2471,7 +2471,7 @@ async function main() {
         // app can write that category. Object keys are category-namespaced (see
         // object-keys.ts), so this is a category check. The user segment must
         // be this library's: no other user's keys live here.
-        const category = categoryFromSharedObjectKey(body.key);
+        const category = categoryFromCommonDataObjectKey(body.key);
         if (category === null || contentHashFromDataRecordObjectKey(body.key) === null) {
           res.writeHead(400);
           json(res, {

@@ -10,7 +10,7 @@
  * contract tests, not here.
  *
  * Channel split mirrors production:
- *   - `/apps/starkeep-drive/*` — shared records only (syncSharedRecords=true),
+ *   - `/apps/starkeep-drive/*` — shared records only (syncCommonRecords=true),
  *     and `POST /apps/<app>/sync/exchange` with `X-Starkeep-Sync-Channel:
  *     starkeep-drive`, as a browser's offline copy sends it.
  *   - `/apps/<other>/*`        — that app's app-specific rows only.
@@ -379,7 +379,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
             databaseAdapter,
             clock,
             objectStorage,
-            syncSharedRecords: true,
+            syncCommonRecords: true,
             // The real cloud's Drive channel: stamp what a node recorded
             // without knowing the deployment's value, so the reply carries
             // the stamp back.
@@ -397,7 +397,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
             databaseAdapter,
             clock,
             objectStorage,
-            syncSharedRecords: false,
+            syncCommonRecords: false,
             appSyncableSource: {
               namespaces: {
                 get: (id: string) => namespaceStore.get(id),

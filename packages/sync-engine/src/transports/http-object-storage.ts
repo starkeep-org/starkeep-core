@@ -373,7 +373,7 @@ export class HttpObjectStorageAdapter implements ObjectStorageAdapter {
     contentType: string | undefined,
     contentHash: string | undefined,
   ): Promise<PresignResponse> {
-    // The hash goes with every request that knows it. A shared key names its
+    // The hash goes with every request that knows it. A common-data key names its
     // own hash and the server derives it; an app-syncable key does not, and
     // the server pins what the uploader declares, so every object S3 stores
     // carries a whole-object SHA-256.

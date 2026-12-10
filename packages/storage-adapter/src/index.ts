@@ -92,14 +92,14 @@ export {
 } from "./database/app-query.js";
 
 export {
-  sharedQuerySchema,
-  sharedQueryTableName,
-  sharedQueryExcludesSoftDeleted,
-  sharedQueryDiscriminant,
+  commonDataQuerySchema,
+  commonDataQueryTableName,
+  commonDataQueryExcludesSoftDeleted,
+  commonDataQueryDiscriminant,
   withDeclaredProjection,
-  type SharedQueryTarget,
-  type SharedQueryDialect,
-} from "./database/shared-query-schemas.js";
+  type CommonDataQueryTarget,
+  type CommonDataQueryDialect,
+} from "./database/common-data-query-schemas.js";
 
 export { runInMemoryQuery } from "./database/app-query-memory.js";
 

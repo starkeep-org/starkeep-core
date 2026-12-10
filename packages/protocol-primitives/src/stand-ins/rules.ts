@@ -6,7 +6,7 @@
  * rule written here means one thing everywhere. The stores and the servers
  * gather the facts; these functions decide.
  *
- * ## Three kinds of shared record
+ * ## Three kinds of common record
  *
  * - An **original** is a record in a stand-in category with no parent and no
  *   stand-in role. It is the thing the person added.

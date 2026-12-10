@@ -106,7 +106,7 @@ describe("a repair floor across a restart", () => {
         databaseAdapter: shared,
         clock: createHLCClock({ nodeId: AUTHOR }),
         objectStorage: storage,
-        syncSharedRecords: false,
+        syncCommonRecords: false,
         appSyncableSource: {
           namespaces: namespaceStore(),
           applier: new SqliteAppSyncableApplier(raw, namespaceStore()),
@@ -138,7 +138,7 @@ describe("a repair floor across a restart", () => {
       transport: cloud.transport,
       clock: createHLCClock({ nodeId: "device" }),
       syncState,
-      syncSharedRecords: false,
+      syncCommonRecords: false,
       appSyncableSource: {
         namespaces: namespaceStore(),
         applier: new SqliteAppSyncableApplier(raw, namespaceStore()),

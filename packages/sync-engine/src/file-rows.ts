@@ -89,7 +89,7 @@ export interface FileRowScan {
 
 /** Where a channel's file-bearing rows live, in the shape either side holds. */
 export interface FileRowSources {
-  /** The Drive channel's shared records, or null on a per-app channel. */
+  /** The Drive channel's common records, or null on a per-app channel. */
   readonly records: DatabaseAdapter | null;
   /**
    * Scans one app's reserved file table, for each app on the channel whose
@@ -219,7 +219,7 @@ export function clampToRows(bytes: Watermarks, rows: Watermarks): Watermarks {
 }
 
 /**
- * Normalize a shared record into the shape the residency decision reads.
+ * Normalize a common record into the shape the residency decision reads.
  */
 export function blobCandidateForRecord(record: AnyRecord): BlobCandidate | null {
   if (!record.objectStorageKey) return null;

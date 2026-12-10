@@ -51,7 +51,7 @@ const config = JSON.parse(
 const region = config.region ?? "us-east-2";
 
 /** The shared tables that hold one user's rows, and so predate the owner column. */
-const OWNED_SHARED_TABLES = [
+const OWNED_COMMON_DATA_TABLES = [
   "shared.records",
   "shared.record_labels",
   "shared.object_availability",
@@ -113,7 +113,7 @@ async function main(): Promise<void> {
   });
   await client.connect();
   try {
-    for (const table of OWNED_SHARED_TABLES) {
+    for (const table of OWNED_COMMON_DATA_TABLES) {
       const exists = await client.query(`SELECT to_regclass($1) IS NOT NULL AS e`, [table]);
       if (!exists.rows[0]?.e) {
         console.log(`DSQL ${table}: absent`);
@@ -137,7 +137,7 @@ async function main(): Promise<void> {
       console.log("\nDry run. Pass --yes to clear.");
       return;
     }
-    for (const table of [...OWNED_SHARED_TABLES, ...appTables]) {
+    for (const table of [...OWNED_COMMON_DATA_TABLES, ...appTables]) {
       // One statement each: DSQL runs DDL one statement per transaction.
       await client.query(`DROP TABLE IF EXISTS ${table}`);
       console.log(`dropped ${table}`);

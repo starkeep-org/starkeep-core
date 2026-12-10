@@ -1,5 +1,5 @@
 /**
- * The cloud's shared schema, on Postgres, for tests that run real SQL.
+ * The cloud's schemas, on Postgres, for tests that run real SQL.
  *
  * Written the way `admin-installer/src/dsql-schema-init.ts` creates it, minus
  * what only DSQL has (`CREATE INDEX ASYNC`, the IAM role mappings, the grants).
@@ -13,7 +13,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { CATEGORIES, hasMetadataTable, pgMetadataDdl } from "@starkeep/protocol-primitives";
 
-export async function createSharedSchema(pg: PGlite): Promise<void> {
+export async function createCloudSchema(pg: PGlite): Promise<void> {
   await pg.exec(`
     CREATE SCHEMA IF NOT EXISTS shared;
     CREATE TABLE shared.records (

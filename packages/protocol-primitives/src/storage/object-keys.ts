@@ -90,7 +90,7 @@ export function contentHashFromDataRecordObjectKey(key: string): string | null {
  * {@link contentHashFromDataRecordObjectKey} rejects or whose category is not
  * one of ours.
  *
- * Browsers fetch shared bytes from CloudFront at this path, and a CloudFront
+ * Browsers fetch common-data bytes from CloudFront at this path, and a CloudFront
  * Function on the `shared/*` behavior inserts `<hash[0:2]>/` back before the
  * request reaches S3. The URL then never carries a two-character segment.
  * Ad blockers block the segment `/ad/`, so a URL with the shard failed for one
@@ -126,7 +126,7 @@ export function userIdFromObjectKey(key: string): string | null {
  * The category of a `shared/<userId>/<category>/...` key, or null for any
  * other key.
  */
-export function categoryFromSharedObjectKey(key: string): string | null {
+export function categoryFromCommonDataObjectKey(key: string): string | null {
   const segments = key.split("/");
   if (segments[0] !== "shared" || segments.length < 4) return null;
   return segments[2] ?? null;
@@ -146,9 +146,12 @@ export function rebindObjectKey(key: string, toUserId: string): string {
   return segments.join("/");
 }
 
-/** The prefix every shared object of one user lives under. */
-export function sharedObjectPrefix(userId: string): string {
-  checkUserSegment("sharedObjectPrefix", userId);
+/**
+ * The prefix every common-data object of one user lives under. The stored
+ * prefix is still `shared/`.
+ */
+export function commonDataObjectPrefix(userId: string): string {
+  checkUserSegment("commonDataObjectPrefix", userId);
   return `shared/${userId}/`;
 }
 

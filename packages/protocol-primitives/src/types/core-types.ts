@@ -46,7 +46,7 @@
  *
  * ## The schema rule for anything queryable
  *
- * **Every queryable access path to shared data carries the caller's grant
+ * **Every queryable access path to common data carries the caller's grant
  * discriminant in a position the index can use, and a resource namespaced by
  * category is a ceiling rather than a gate.**
  *
@@ -775,7 +775,7 @@ export function isCategoryId(id: string): id is Category {
 /**
  * The caller's grant discriminant, on every per-category metadata table.
  *
- * The metadata tables were the one shared surface with a ceiling and no gate.
+ * The metadata tables were the one common-data surface with a ceiling and no gate.
  * The IAM policy, the Postgres `GRANT SELECT` and the `canReadCategory` check
  * are three spellings of one category-granular rule, and nothing type-granular
  * sat inside any of them — so a metadata column could not appear in a query
@@ -891,7 +891,7 @@ export const METADATA_DELETED_AT_COLUMN = "deleted_at";
  * rather than trusting the constraint.
  *
  * None of that is wired up, deliberately. Pre-production, the per-category
- * metadata tables are derived data over shared records and are treated as
+ * metadata tables are derived data over common records and are treated as
  * disposable: dropping them lets this statement recreate them with the column
  * and the constraint intact, which is why no `ALTER TABLE` path exists in the
  * installer. The facts above are recorded for whoever first needs to migrate a

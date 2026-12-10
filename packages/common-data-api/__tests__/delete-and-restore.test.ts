@@ -312,7 +312,7 @@ describe("applyRecordRestore", () => {
 
 /** The record ids a metadata query over one category returns. */
 async function metadataQueryIds(category = "image"): Promise<string[]> {
-  const result = await db.queryShared(
+  const result = await db.queryCommonData(
     { kind: "metadata", category: category as "image" },
     {
       mode: "rows",

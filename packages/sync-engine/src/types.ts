@@ -224,7 +224,7 @@ export interface ScanSincePage {
  *
  * No cursor: every row returned is genuinely owed, so a caller wanting more
  * asks again once the peer's watermark advances. See `DatabaseAdapter.querySince`
- * for the same contract on shared records.
+ * for the same contract on common records.
  */
 export interface ScanCapableApplier extends AppSyncableApplier {
   scanSince(
@@ -255,8 +255,8 @@ export interface ScanCapableApplier extends AppSyncableApplier {
    * `DatabaseAdapter.bucketDigest`, and the reason a per-app channel can be
    * integrity-checked at all.
    *
-   * Without it `verify()` on a per-app channel would compare shared-record
-   * digests over a channel that never carries shared records: divergence that
+   * Without it `verify()` on a per-app channel would compare common-record
+   * digests over a channel that never carries common records: divergence that
    * means nothing, and repair floors for rows the channel cannot ship.
    *
    * A **missing** table returns `[]`. A table that exists and will not read
@@ -296,13 +296,13 @@ export interface FileRecordRow {
 // ---------------------------------------------------------------------------
 // Version-vector exchange protocol — each side maintains a per-channel
 // { [nodeId]: HLC } map of "what I've seen per replica" and ships records the
-// peer hasn't seen. Conflict resolution is pure HLC LWW on shared records.
+// peer hasn't seen. Conflict resolution is pure HLC LWW on common records.
 // ---------------------------------------------------------------------------
 
 export type Watermarks = Record<string /* nodeId */, HLCTimestamp>;
 
 /**
- * A shared record on the wire: the row, plus the sender's per-category metadata
+ * A common record on the wire: the row, plus the sender's per-category metadata
  * for it.
  *
  * The metadata is a **passenger**, not a second entity. It has no clock of its
@@ -332,11 +332,11 @@ export interface SyncExchangeRequest {
   /** Records the caller believes the peer hasn't seen yet. */
   readonly records?: SyncRecordItem[];
   /**
-   * Cross-app record labels the caller believes the peer hasn't seen. Shared
+   * Cross-app record labels the caller believes the peer hasn't seen. Common
    * data, so they ride the **Drive channel** with records under
    * `app-starkeep-drive-role` — no new channel, and a per-app channel
-   * (`syncSharedRecords=false`) must drop them inbound exactly as it drops
-   * shared records.
+   * (`syncCommonRecords=false`) must drop them inbound exactly as it drops
+   * common records.
    *
    * Labels are a second stream on the same channel, applied in merged per-node
    * HLC order with records. That merge is what keeps the coverage watermark
@@ -551,11 +551,12 @@ export interface SyncExchangeResponse {
 }
 
 /**
- * The scope name for the Drive channel's shared records and labels in
+ * The scope name for the Drive channel's common records and labels in
  * {@link SyncExchangeResponse.digestScopes}. App-syncable tables name
- * themselves `"<appId>.<table>"`, which cannot collide with this.
+ * themselves `"<appId>.<table>"`, which cannot collide with this. The wire
+ * value is still `"shared"`.
  */
-export const SHARED_DIGEST_SCOPE = "shared";
+export const COMMON_DATA_DIGEST_SCOPE = "shared";
 
 export interface SyncTransport {
   exchange(request: SyncExchangeRequest): Promise<SyncExchangeResponse>;
@@ -653,7 +654,7 @@ export interface ChangeEvent {
   /**
    * For `local-change-recorded`: the appId whose sync channel owns this write.
    * Set when an app-specific data write happens (the calling app); left unset
-   * for shared-record writes (those are owned by the always-on Drive channel
+   * for common-record writes (those are owned by the always-on Drive channel
    * by Shape-A convention, which is a deployment fact the SDK doesn't name).
    * The sync supervisor uses this to nudge only the affected engine.
    */
@@ -1215,13 +1216,13 @@ export interface SyncEngineOptions {
   };
   /**
    * Channel split. When true (default), this engine ships and applies
-   * shared records (SR — the `shared.records` table). The always-on Starkeep
+   * common records (SR — the `shared.records` table). The always-on Starkeep
    * Drive channel sets this true and provides no `appSyncableSource`, so it is
-   * the *only* channel that carries shared records. Per-app channels set this
+   * the *only* channel that carries common records. Per-app channels set this
    * false and carry only their own app-specific (`appSyncableSource`) rows, so
-   * shared-record sync is identical regardless of which apps are cloud-installed.
+   * common-record sync is identical regardless of which apps are cloud-installed.
    */
-  readonly syncSharedRecords?: boolean;
+  readonly syncCommonRecords?: boolean;
   /**
    * Consulted before every inbound blob pull. Returning `"elide"` applies the
    * metadata, skips the blob, and **advances the watermark** — the record is

@@ -72,7 +72,7 @@ import { OWNER_COLUMN, USER_SEGMENT_PATTERN } from "@starkeep/protocol-primitive
 
 export { OWNER_COLUMN };
 
-const OWNED_SHARED_TABLES = new Set([
+const OWNED_COMMON_DATA_TABLES = new Set([
   "records",
   "record_labels",
   "object_availability",
@@ -83,7 +83,7 @@ const OWNED_SHARED_TABLES = new Set([
 /** Whether `schema.table` holds one user's rows. */
 export function isOwnedTable(schema: string | undefined, table: string): boolean {
   if (schema === "shared")
-    return OWNED_SHARED_TABLES.has(table) || /^record_[a-z0-9_]+_metadata$/.test(table);
+    return OWNED_COMMON_DATA_TABLES.has(table) || /^record_[a-z0-9_]+_metadata$/.test(table);
   return schema !== undefined && schema.startsWith("app_");
 }
 

@@ -23,7 +23,7 @@ import {
   TEST_USER_ID,
 } from "../user-token.js";
 import { makeDelegationKeyPem } from "../delegation-key.js";
-import { createSharedSchema } from "../../../../../storage-aurora-dsql/__tests__/pg-shared-schema.js";
+import { createCloudSchema } from "../../../../../storage-aurora-dsql/__tests__/pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 
 const HOST = "abc123.execute-api.us-east-1.amazonaws.com";
@@ -183,7 +183,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await dropAllUserSchemas(pg);
-  await createSharedSchema(pg);
+  await createCloudSchema(pg);
   await installProbe([TICK]);
   now = Date.parse("2026-11-19T12:00:00Z");
   revoked = [];

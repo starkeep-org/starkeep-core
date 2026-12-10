@@ -41,7 +41,7 @@ import { guardSingleFlight } from "../../src/single-flight.js";
 import { assertOwnerScoped } from "../../src/owner-scope.js";
 import { ownerScopedCompiler } from "../../src/query-builder.js";
 import type { DatabaseClient } from "../../src/types.js";
-import { createAppNodeWatermarks, createSharedSchema } from "../pg-shared-schema.js";
+import { createAppNodeWatermarks, createCloudSchema } from "../pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../pglite-reset.js";
 
 const A = "user-a";
@@ -136,7 +136,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await dropAllUserSchemas(pg);
   statements = [];
-  await createSharedSchema(pg);
+  await createCloudSchema(pg);
   await pg.exec(`
     CREATE SCHEMA app_starkeep_drive;
     CREATE TABLE app_starkeep_drive._starkeep_byte_coverage (
@@ -546,7 +546,7 @@ describe("sync exchanges over the entries", () => {
       databaseAdapter: await adapterFor(A),
       clock: createHLCClock({ nodeId: "cloud-1" }),
       objectStorage: new MockObjectStorageAdapter(),
-      syncSharedRecords: false,
+      syncCommonRecords: false,
       appSyncableSource: { namespaces, applier: applierFor(A) },
     });
     return transport.exchange(request);

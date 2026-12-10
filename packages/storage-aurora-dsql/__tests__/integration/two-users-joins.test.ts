@@ -29,7 +29,7 @@ import { DsqlAppSyncableApplier } from "../../src/app-syncable/apply.js";
 import { assertOwnerScoped } from "../../src/owner-scope.js";
 import { PG_RAW_PARSERS } from "../../src/pg-timestamps.js";
 import type { DatabaseClient } from "../../src/types.js";
-import { createAppNodeWatermarks } from "../pg-shared-schema.js";
+import { createAppNodeWatermarks } from "../pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../pglite-reset.js";
 import { guardNodeWatermarks } from "../../src/node-watermarks.js";
 import { guardSingleFlight } from "../../src/single-flight.js";

@@ -57,7 +57,7 @@ import {
   deserializeHLC,
   type HLCTimestamp,
   appSyncableObjectKey,
-  categoryFromSharedObjectKey,
+  categoryFromCommonDataObjectKey,
   contentHashFromDataRecordObjectKey,
   shardlessUrlPathFromDataRecordObjectKey,
   dataRecordObjectKey,
@@ -661,7 +661,7 @@ export function deviceWriteRefusal(method: string, subPath: string, body: Buffer
   const touchesPlatform = named.some(
     (item) =>
       (typeof item?.key === "string" &&
-        categoryFromSharedObjectKey(item.key) === PLATFORM_CATEGORY) ||
+        categoryFromCommonDataObjectKey(item.key) === PLATFORM_CATEGORY) ||
       (typeof item?.type === "string" && typeCategory(item.type) === PLATFORM_CATEGORY),
   );
   return touchesPlatform ? refusal : null;
@@ -1258,7 +1258,7 @@ async function mobilePushRefusal(
       return `${scope.appId} may not write ${record.type} records`;
     }
     const key = record.objectStorageKey;
-    if (key && categoryFromSharedObjectKey(key) !== typeCategory(record.type)) {
+    if (key && categoryFromCommonDataObjectKey(key) !== typeCategory(record.type)) {
       return `A pushed ${record.type} record names a file in another category`;
     }
   }
@@ -2022,7 +2022,7 @@ export async function signSharedCloudFrontUrl(
   if (userIdFromObjectKey(key) !== subject.userId) {
     return { ok: false, status: 403, message: "Forbidden (another user's key)" };
   }
-  const category = categoryFromSharedObjectKey(key);
+  const category = categoryFromCommonDataObjectKey(key);
   if (!category || !canReadCategory(grants, category)) {
     return { ok: false, status: 403, message: "Forbidden" };
   }
@@ -2722,7 +2722,7 @@ async function runSharedQuery(db: DatabaseAdapter, build: () => CommonDataQueryP
     if (status === null) throw err;
     return clientErr(err instanceof Error ? err.message : String(err), status);
   }
-  const result = await db.queryShared(plan.target, plan.query, {
+  const result = await db.queryCommonData(plan.target, plan.query, {
     serverWhere: plan.serverWhere,
     softDeleted: plan.softDeleted,
   });
@@ -4417,7 +4417,7 @@ async function handleEvent(
         // `type IN ()` is not a predicate either engine will compile.
         const result = plan.empty
           ? { mode: "aggregate" as const, groups: [], truncated: false }
-          : await db.queryShared({ kind: "records" }, plan.aggregate!, {
+          : await db.queryCommonData({ kind: "records" }, plan.aggregate!, {
               serverWhere: plan.serverWhere,
               // An aggregate carries no `filters`, so the tombstone reading
               // reaches the compiler rather than the query plan.
@@ -4443,7 +4443,7 @@ async function handleEvent(
         // Its page token is the grammar's, cut over `(value, record_id)` — the
         // index's residual order.
         const found = labelPageFrom(
-          await db.queryShared(LABEL_QUERY_TARGET, plan.labelPath.query, {
+          await db.queryCommonData(LABEL_QUERY_TARGET, plan.labelPath.query, {
             serverWhere: plan.labelPath.serverWhere,
           }),
         );
@@ -6773,7 +6773,7 @@ async function handleEvent(
           ...(exchangeDb !== db ? { fileRecords: db } : {}),
           clock,
           objectStorage: storage,
-          syncSharedRecords: true,
+          syncCommonRecords: true,
           keepLiveOnTombstone: (current, _incoming, exchange) =>
             keepCanonicalOfArchivedOriginal(db, current, exchange),
           // The cloud's own bytes watermark for the Drive channel, in Drive's
@@ -6838,7 +6838,7 @@ async function handleEvent(
             applier: source.applier,
           },
           objectStorage: storage,
-          syncSharedRecords: false,
+          syncCommonRecords: false,
           // In this app's schema, under this app's role, over the same
           // connection the applier uses.
           byteCoverage: createDsqlByteCoverageStore(source.client, appId, subject.userId),

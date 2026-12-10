@@ -1,8 +1,8 @@
 /**
- * Cross-app record labels — attributed assertions one app makes about a shared
+ * Cross-app record labels — attributed assertions one app makes about a common
  * record, including records it did not create.
  *
- * The shared plane holds exactly three kinds of thing: **facts derived from the
+ * The common plane holds exactly three kinds of thing: **facts derived from the
  * bytes** (the per-category metadata tables, `content_hash`, `size_bytes`),
  * **attributed assertions by a named app** (`origin_app_id`, and these), and
  * **facts the source reported** when Starkeep captured the bytes
@@ -34,7 +34,7 @@
  * schema, which is what a label is.
  *
  * A value is an enum, an opaque id pointing at the app's own API, a count, or a
- * timestamp. Never a sentence, and never a pointer into the shared data model.
+ * timestamp. Never a sentence, and never a pointer into the common data model.
  * No cap can enforce that semantically; 128 bytes is small enough that anything
  * substantive has to be chunked across keys, which the key cap then bounds.
  *
@@ -391,7 +391,7 @@ export function planLabelWrites(input: {
  *
  *  - **The key need not still be declared.** An uninstall, or an upgrade that
  *    drops a key, revokes the declaration while the label rows survive as
- *    shared data. Validating the key here would strand those rows permanently
+ *    common data. Validating the key here would strand those rows permanently
  *    out of their own author's reach — which is exactly what the obvious
  *    implementation, one that runs every write through the same gate, does.
  *  - **The record need not exist.** Retracting a label on a deleted record is

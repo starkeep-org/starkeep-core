@@ -1,10 +1,10 @@
 /**
- * The responder's shared-record apply order.
+ * The responder's common-record apply order.
  *
- * Step 1 of `in-process-transport.ts` applies shared records per author in HLC
+ * Step 1 of `in-process-transport.ts` applies common records per author in HLC
  * order, merged with the author's labels and app rows. It used to iterate the
  * wire order, which was
- * safe only because a shared-record `put()` that throws aborts the whole
+ * safe only because a common-record `put()` that throws aborts the whole
  * exchange: no response, so no coverage report over a partially-applied author.
  * A halt is only safe over a contiguous prefix, and the sort keeps every
  * author's applied records contiguous.
@@ -44,7 +44,7 @@ async function twoSides() {
   };
 }
 
-/** A shared record authored by `nodeId` at `wallTime`, not stored anywhere yet. */
+/** A common record authored by `nodeId` at `wallTime`, not stored anywhere yet. */
 function authoredRecord(side: Side, nodeId: string, wallTime: number): AnyRecord {
   const id = generateId() as StarkeepId;
   const base = createDataRecord(
@@ -93,11 +93,11 @@ function responderFor(cloud: Side, db: DatabaseAdapter = cloud.db) {
     databaseAdapter: db,
     clock: cloud.clock,
     objectStorage: cloud.storage,
-    syncSharedRecords: true,
+    syncCommonRecords: true,
   });
 }
 
-describe("shared records handed to the responder out of HLC order", () => {
+describe("common records handed to the responder out of HLC order", () => {
   it("applies every one of them, because LWW does not read wire order", async () => {
     const { local, cloud } = await twoSides();
     const early = authoredRecord(local, "L", 10);
@@ -147,7 +147,7 @@ describe("shared records handed to the responder out of HLC order", () => {
   });
 });
 
-describe("a shared-record apply that fails", () => {
+describe("a common-record apply that fails", () => {
   it("aborts the exchange rather than returning a response", async () => {
     // This is the assertion that fails the moment someone relaxes the throw.
     const { local, cloud } = await twoSides();
@@ -271,7 +271,7 @@ describe("an author's records, labels and app rows", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
       appSyncableSource: {
         namespaces: cloud.namespaces,
         applier: failingApplier(cloud.applier, () => true),
@@ -315,7 +315,7 @@ describe("an author's records, labels and app rows", () => {
       databaseAdapter: cloud.db,
       clock: cloud.clock,
       objectStorage: cloud.storage,
-      syncSharedRecords: true,
+      syncCommonRecords: true,
       appSyncableSource: {
         namespaces: cloud.namespaces,
         applier: failingApplier(cloud.applier, (e) => e.timestamp.nodeId === "M"),
@@ -386,7 +386,7 @@ describe("an author's records, labels and app rows", () => {
         databaseAdapter: cloud.db,
         clock: cloud.clock,
         objectStorage: cloud.storage,
-        syncSharedRecords: true,
+        syncCommonRecords: true,
         appSyncableSource: {
           namespaces: cloud.namespaces,
           applier: failingApplier(cloud.applier, () => failing),
@@ -394,7 +394,7 @@ describe("an author's records, labels and app rows", () => {
       }),
       clock: local.clock,
       syncState: createMemorySyncStateStore(),
-      syncSharedRecords: true,
+      syncCommonRecords: true,
       appSyncableSource: { namespaces: local.namespaces, applier: local.applier },
     });
 

@@ -24,7 +24,7 @@
  *   - **Post-page hydration** — `include`, `labelApps` and `variant` — runs
  *     over the page after it is cut and filters nothing.
  *
- * ## Why this compiles to `Query` rather than running through `queryShared`
+ * ## Why this compiles to `Query` rather than running through `queryCommonData`
  *
  * The records page is cut by `record-queries.ts`, which is the only compiler
  * that knows the two things this route needs and no app table has: the label
@@ -33,7 +33,7 @@
  * themselves are compiled by the same `predicateExpression` the app-syncable
  * plane uses, so one parsed `where` still means one thing on either plane.
  *
- * Aggregates take the other road: `queryShared({kind: "records"})` compiles the
+ * Aggregates take the other road: `queryCommonData({kind: "records"})` compiles the
  * full aggregate grammar and needs neither of those two things, so a count over
  * the library is answered there.
  */
@@ -41,7 +41,7 @@
 import { serializeHLC, type AccessGrants } from "@starkeep/protocol-primitives";
 import {
   planFindByLabel,
-  sharedQuerySchema,
+  commonDataQuerySchema,
   type AggregateQuery,
   type Filter,
   type LabelFindPlan,
@@ -79,7 +79,7 @@ export interface RecordQueryPlan {
    * `filters`, and the caller's grant as a `type IN (…)` clause.
    */
   readonly query: Query;
-  /** The aggregate, for `queryShared({kind: "records"})`. Aggregate mode only. */
+  /** The aggregate, for `queryCommonData({kind: "records"})`. Aggregate mode only. */
   readonly aggregate: AggregateQuery | null;
   /** The grant predicate, which the aggregate path ANDs in itself. */
   readonly serverWhere: readonly WhereClause[];
@@ -122,7 +122,7 @@ export interface RecordQueryPlan {
    * no caller that never sent it sees a change.
    *
    * Rows mode carries it as a `filters` entry on the plan's `query`; aggregate
-   * mode has no `filters`, so the route passes this to `queryShared` and the
+   * mode has no `filters`, so the route passes this to `queryCommonData` and the
    * compiler applies the predicate. Both readings come from here, which is why
    * the field is on the plan rather than derived twice.
    */
@@ -229,7 +229,7 @@ export function planRecordQuery(
   get: ParamSource,
   options: { readonly defaultLimit: number },
 ): RecordQueryPlan {
-  const schema = sharedQuerySchema({ kind: "records" });
+  const schema = commonDataQuerySchema({ kind: "records" });
 
   const pageTokenParam = get("page_token");
   const whereParam = get("where");
@@ -504,7 +504,7 @@ function hlcLowerBound(raw: string | undefined): Filter | null {
 /**
  * The same bound, for the aggregate path.
  *
- * `queryShared` takes the whole predicate in the parsed value, and the records
+ * `queryCommonData` takes the whole predicate in the parsed value, and the records
  * schema declares `updated_at` as `text` — which is what a serialized HLC is —
  * so the bound rides in as an ordinary clause there.
  */
