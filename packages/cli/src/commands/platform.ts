@@ -58,6 +58,7 @@ import { displayName, PLATFORM_SERVICES } from "../names";
 import { readCloudState, ReplacementRefused, runBootstrapUpdate, updateTarget } from "./cloud";
 import {
   clearCloudUpgrading,
+  cloudCodeReadsFlag,
   cloudServes,
   readCloudDatabase,
   setCloudUpgrading,
@@ -275,13 +276,16 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     if (!(await io.confirm("Continue?", { yes: options.yes }))) {
       throw new CliError("The upgrade was declined. Nothing was changed.");
     }
-    if (database.ledger === null) {
+    if (database.ledger === null || !(await cloudCodeReadsFlag(io))) {
       // A cloud from before the ledger runs code that never reads the flag,
-      // and has no flag table yet. A first install stamps the database,
+      // and may have no flag table yet. A first install stamps the database,
       // runs the upgrades before the breaking one, and deploys this
       // checkout's code, which holds the cloud while its database is behind
       // (MIGRATE-021). The flag then holds it through the second install,
-      // which runs the breaking upgrade (R59, CLOUD-SETUP-228).
+      // which runs the breaking upgrade (R59, CLOUD-SETUP-228). The choice
+      // follows the deployed code, not the ledger, because a first install
+      // that stopped before its deploy leaves a ledger beside the old code
+      // (CLOUD-SETUP-230).
       await runCloud(io, {
         name: "install-cloud-data-server",
         input: {
