@@ -12,7 +12,7 @@
  * zero rows, and this refuses to run if that is not still true rather than
  * trusting the measurement that said so.
  *
- * Recreation runs `initializeSharedSchema` rather than a copy of its DDL loop,
+ * Recreation runs `initializeCloudSchema` rather than a copy of its DDL loop,
  * so the tables come back from the installer's own source of truth. Every
  * statement in it is guarded, which is what makes re-running the whole thing
  * cheaper than maintaining a second version of part of it.
@@ -32,7 +32,7 @@ import { IAMClient, PutRolePolicyCommand, DeleteRolePolicyCommand } from "@aws-s
 import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import pg from "pg";
 import { CATEGORIES, pgMetadataTableName, hasMetadataTable } from "@starkeep/protocol-primitives";
-import { initializeSharedSchema } from "../src/dsql-schema-init";
+import { initializeCloudSchema } from "../src/dsql-schema-init";
 import { adminBaseCredentials } from "./admin-credentials";
 
 interface Creds {
@@ -220,7 +220,7 @@ async function auditAppGrants(client: pg.Client): Promise<void> {
     console.log(
       `\n  ${suspect.join(", ")} writes shared.records and cannot touch any metadata\n` +
         `  table. No install produces that: every metadata apply fails with 42501 and\n` +
-        `  takes the whole sync exchange down with it, so shared-record sync is off for\n` +
+        `  takes the whole sync exchange down with it, so common-record sync is off for\n` +
         `  that app entirely. Re-run its install DDL: redeploy the app, or run\n` +
         `  scripts/rerun-app-install-ddl.ts.`,
     );
@@ -291,8 +291,8 @@ async function main(): Promise<void> {
       await client.end().catch(() => {});
     }
 
-    console.log("\nre-running initializeSharedSchema…");
-    await initializeSharedSchema({
+    console.log("\nre-running initializeCloudSchema…");
+    await initializeCloudSchema({
       hostname: cfg.auroraEndpoint,
       region,
       stackPrefix: cfg.stackPrefix,
@@ -312,7 +312,7 @@ async function main(): Promise<void> {
 
       // Per-app grants are the half a drop-and-recreate silently loses, and
       // nobody would notice until an app 403s on a metadata write.
-      // `initializeSharedSchema` issues none of them: they come from
+      // `initializeCloudSchema` issues none of them: they come from
       // `runAppInstallDdl`, which derives them from the app's manifest.
       //
       // **Restoring the snapshot is a floor, not a repair.** It guarantees the

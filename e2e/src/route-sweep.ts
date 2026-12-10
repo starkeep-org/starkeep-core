@@ -4,7 +4,7 @@
  *
  * Server-level suites cover these routes against SQLite and a fake DSQL. They
  * do not cover them through an app's proxy on a deployed stack, and that is
- * where three bugs lived in one week: a shared-query route that crashed the
+ * where three bugs lived in one week: a common-data query route that crashed the
  * cloud data server's Lambda, a metadata route API Gateway could not route
  * because it decoded `%2F`, and a page whose burst of requests overran the
  * app's Lambda concurrency. Each route here is called once, the way an app's

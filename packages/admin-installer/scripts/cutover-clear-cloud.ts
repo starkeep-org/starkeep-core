@@ -9,7 +9,7 @@
  *
  *   - S3: deletes every object under `shared/`, and every object under `apps/`
  *     except each app's `.keep` marker. `_starkeep/` (inventory) stays.
- *   - DSQL: drops the shared owned tables — records, labels, availability and
+ *   - DSQL: drops the common-data owned tables — records, labels, availability and
  *     every metadata table — so the cloud data server's reinstall recreates
  *     them with `user_id`, and every table in every app schema, so each app's
  *     reinstall recreates its tables the same way (the install DDL creates
@@ -22,7 +22,7 @@
  *
  * It runs as the AWS account's administrator — the CLI's default credential
  * chain — not through Starkeep's own roles. Clearing every user's data is no
- * job any Starkeep identity holds: the admin role has no shared-data access by
+ * job any Starkeep identity holds: the admin role has no common-data access by
  * design, and every data role is scoped to one user. A one-off operator act
  * belongs to the account owner.
  *
@@ -50,7 +50,7 @@ const config = JSON.parse(
 ) as { stackPrefix: string; auroraEndpoint: string; s3Bucket: string; region?: string };
 const region = config.region ?? "us-east-2";
 
-/** The shared tables that hold one user's rows, and so predate the owner column. */
+/** The common-data tables that hold one user's rows, and so predate the owner column. */
 const OWNED_COMMON_DATA_TABLES = [
   "shared.records",
   "shared.record_labels",

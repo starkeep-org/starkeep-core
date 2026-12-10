@@ -15,7 +15,7 @@
  * by name and whose detach removes it, or until `teardown-bootstrap.sh`.
  */
 import { attachTempInstallDdlPolicy, detachTempInstallDdlPolicy } from "./iam";
-import { initializeSharedSchema } from "./dsql-schema-init";
+import { initializeCloudSchema } from "./dsql-schema-init";
 import type { CloudMigrateOptions, CloudMigrateResult } from "./dsql-migrations";
 import { MigrationError } from "@starkeep/storage-adapter";
 import { isAccessDeniedError, retryOnAccessDenied } from "./retry-on-access-denied";
@@ -60,7 +60,7 @@ export async function migrateExistingCloudDatabase(
         const credentials = await roleChain([input.managerRoleArn, roleArn], {
           assumeAttempts: 1,
         });
-        return initializeSharedSchema({
+        return initializeCloudSchema({
           hostname: input.hostname,
           region: input.region,
           stackPrefix,

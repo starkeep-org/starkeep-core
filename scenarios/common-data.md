@@ -723,11 +723,11 @@ Scenario: [SHARED-043] An app that names a type it cannot read gets a forbidden 
 @local @cloud
 Scenario: [SHARED-044] An app queries one category's metadata and sees only rows of types it can read
   # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/metadata/:category > returns only the rows whose record_type the caller may read"
-  # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/metadata/:category > returns the png row to the app that holds the png grant"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "the shared-plane query routes > puts the caller's readable types inside the metadata access path"
-  # Result: passing since 2026-12-03 (integration, f754629c)
-  # Coverage: partial. Cloud: `routes-db.test.ts` › "the shared-plane query routes puts the caller's readable types inside the metadata access path" (unit with a fake database) asserts the statement's predicate only; no cloud test shows a PNG row left out.
+  # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > returns only the rows whose record_type the caller may read"
+  # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > returns the png row to the app that holds the png grant"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "the common-plane query routes > puts the caller's readable types inside the metadata access path"
+  # Result: not run yet
+  # Coverage: partial. Cloud: `routes-db.test.ts` › "the common-plane query routes puts the caller's readable types inside the metadata access path" (unit with a fake database) asserts the statement's predicate only; no cloud test shows a PNG row left out.
   Given a member's library holds JPEG and PNG photos with image metadata
   And an app holds a read grant on image/jpeg only
   When the app queries the image metadata table
@@ -740,9 +740,9 @@ Scenario: [SHARED-044] An app queries one category's metadata and sees only rows
 @local @cloud
 Scenario: [SHARED-045] An app cannot filter, order by, or see the grant column on the metadata route
   # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/metadata/:category > does not return the grant discriminant"
-  # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/metadata/:category > refuses a predicate on the grant discriminant"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > does not return the grant discriminant"
+  # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > refuses a predicate on the grant discriminant"
+  # Result: not run yet
   # Coverage: partial. No test orders by the column. Cloud: no test.
   Given an app holds read grants on some image types
   When the app queries the image metadata table
@@ -755,11 +755,11 @@ Scenario: [SHARED-045] An app cannot filter, order by, or see the grant column o
 @local @cloud
 Scenario: [SHARED-046] An app orders, pages, and aggregates metadata rows by capture time
   # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/metadata/:category > orders by capture time, which is what the index is for"
-  # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/metadata/:category > pages with a keyset token that walks every row once"
-  # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/metadata/:category > filters and aggregates over the caller's rows only"
+  # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > orders by capture time, which is what the index is for"
+  # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > pages with a keyset token that walks every row once"
+  # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > filters and aggregates over the caller's rows only"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
-  # Result: passing since 2026-12-08 (aws, ea6aa437)
+  # Result: not run yet
   # Coverage: partial. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3) asserts only that a page and an aggregate answer.
   Given a member's library holds many photos with capture times
   When an app queries the image metadata ordered by capture time, page by page
@@ -772,12 +772,12 @@ Scenario: [SHARED-046] An app orders, pages, and aggregates metadata rows by cap
 @local @cloud
 Scenario Outline: [SHARED-047] An app is refused a metadata query on a category it cannot use
   # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/metadata/:category > 403s a category the caller holds no type in"
-  # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/metadata/:category > 400s the category with no metadata table"
-  # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/metadata/:category > 400s a path segment that is not a category"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "the shared-plane query routes > 403s a category the caller holds no type in, without querying"
-  # Result: passing since 2026-12-03 (integration, f754629c)
-  # Coverage: partial. Cloud: `routes-db.test.ts` › "the shared-plane query routes 403s a category the caller holds no type in, without querying" (unit) covers the first row only.
+  # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > 403s a category the caller holds no type in"
+  # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > 400s the category with no metadata table"
+  # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > 400s a path segment that is not a category"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "the common-plane query routes > 403s a category the caller holds no type in, without querying"
+  # Result: not run yet
+  # Coverage: partial. Cloud: `routes-db.test.ts` › "the common-plane query routes 403s a category the caller holds no type in, without querying" (unit) covers the first row only.
   Given an app holds read grants on image types only
   When the app queries the metadata of <category>
   Then the app's request fails with <error>
@@ -793,9 +793,9 @@ Scenario Outline: [SHARED-047] An app is refused a metadata query on a category 
 @local @cloud
 Scenario: [SHARED-048] An app must name the labelling app and the key to query label rows
   # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/labels > requires app_id and key, because the reverse index does"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "the shared-plane query routes > requires app_id and key on the label route"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/labels > requires app_id and key, because the reverse index does"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "the common-plane query routes > requires app_id and key on the label route"
+  # Result: not run yet
   Given a member's library holds labelled records
   When an app queries label rows without naming both a labelling app and a key
   Then the app's request fails as a bad request
@@ -805,11 +805,11 @@ Scenario: [SHARED-048] An app must name the labelling app and the key to query l
 @local @cloud
 Scenario: [SHARED-049] An app receives another app's label rows only for records of types it can read
   # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/labels > returns another app's labels, gated on the labelled record's type"
-  # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/labels > lets the owner see the label the reader cannot"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "the shared-plane query routes > gates a label query on the labelled record's type"
-  # Result: passing since 2026-12-03 (integration, f754629c)
-  # Coverage: partial. Cloud: `routes-db.test.ts` › "the shared-plane query routes gates a label query on the labelled record's type" (unit with a fake database) asserts the statement's predicate only.
+  # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/labels > returns another app's labels, gated on the labelled record's type"
+  # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/labels > lets the owner see the label the reader cannot"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "the common-plane query routes > gates a label query on the labelled record's type"
+  # Result: not run yet
+  # Coverage: partial. Cloud: `routes-db.test.ts` › "the common-plane query routes gates a label query on the labelled record's type" (unit with a fake database) asserts the statement's predicate only.
   Given a labelling app labelled a JPEG photo and a PNG photo with the key "person"
   And a reading app holds a read grant on image/jpeg only
   When the reading app queries the labelling app's "person" label rows
@@ -822,10 +822,10 @@ Scenario: [SHARED-049] An app receives another app's label rows only for records
 @local @cloud
 Scenario: [SHARED-050] An app counts records per label value in one query
   # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/labels > counts per value in the engine rather than in the browser"
-  # Test: apps/local-data-server/__tests__/integration/shared-query.test.ts › "GET /data/labels > narrows on value, which is an ordered key column of the index"
+  # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/labels > counts per value in the engine rather than in the browser"
+  # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/labels > narrows on value, which is an ordered key column of the index"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
-  # Result: passing since 2026-12-08 (aws, ea6aa437)
+  # Result: not run yet
   # Coverage: partial. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3; counts per value). The narrowing clause has no cloud test.
   Given a labelling app labelled photos with the values "x" and "y" under one key
   When an app asks for a count of that key's label rows grouped by value
@@ -1437,9 +1437,9 @@ Scenario: [SHARED-087] An app that asks the variant listing to choose a size is 
 Scenario: [SHARED-088] An app gets a time-limited URL for a record's file and the browser loads it
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/auth.test.ts › "token-in-URL exemptions > serves file bytes to an unauthenticated GET with a valid token"
-  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: shared bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated"
   # Test: example-app/e2e/example-app.spec.ts › "Example files: a derived copy, the copies and originals filters, and file URLs"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
+  # Result: not run yet
   # Coverage: partial. Local: `apps/local-data-server/__tests__/integration/auth.test.ts` › "token-in-URL exemptions serves file bytes to an unauthenticated GET with a valid token" (integration) loads the bytes. Both: `example-app.spec.ts` › "Example files: a derived copy, the copies and originals filters, and file URLs" (end to end, both projects) loads batch URLs. No test asserts the lifetime, the content type, or the size in a single file-URL answer.
   Given a member's library holds a photo that an app can read
   When the app asks for the photo's file URL
@@ -1594,9 +1594,9 @@ Scenario: [SHARED-098] An app receives a file that the browser may cache only as
 Scenario: [SHARED-099] An app's page that loads an invalid, forged, or expired file URL is refused
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/auth.test.ts › "token-in-URL exemptions > rejects garbage and forged tokens"
-  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: shared bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
-  # Coverage: partial. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) Part B: shared bytes via CloudFront signed URL — edge hit, tamper rejected, apps/\* isolated" (tier-3; a tampered URL). No test loads an expired URL in either environment.
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated"
+  # Result: not run yet
+  # Coverage: partial. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/\* isolated" (tier-3; a tampered URL). No test loads an expired URL in either environment.
   # Note: Users-and-access.md links here for the local file link refusal.
   Given an app holds a file URL for a photo
   When the app's page loads a URL whose token is garbage, carries a forged signature, or has expired
@@ -1621,8 +1621,8 @@ Scenario: [SHARED-194] A member with Photos open generally keeps seeing photos a
 @cloud
 Scenario: [SHARED-100] An app's page cannot load a tampered cloud file URL or reach an app's private files through it
   # Intent: confirmed
-  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: shared bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated"
+  # Result: not run yet
   Given an app holds a signed cloud URL for a photo in common data
   When the app's page loads the URL with a changed signature
   Then the page receives a refusal and no bytes
@@ -1634,10 +1634,10 @@ Scenario: [SHARED-100] An app's page cannot load a tampered cloud file URL or re
 @cloud
 Scenario Outline: [SHARED-211] A viewer with an ad blocker sees every photo in the cloud, whatever its stored name
   # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/cloudfront-signing.test.ts › "signSharedCloudFrontUrl — no shard in the URL > signs a path with no shard segment for all 256 shards"
-  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: shared bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
-  # Coverage: partial. `cloudfront-signing.test.ts` › "signSharedCloudFrontUrl — no shard in the URL signs a path with no shard segment for all 256 shards" (unit) and `public-share-signing.test.ts` (unit) check that no file URL carries the stored name's two-character folder. `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) Part B: shared bytes via CloudFront signed URL — edge hit, tamper rejected, apps/\* isolated" (tier-3, cloud) loads such a URL's bytes. No test runs a browser with an ad blocker.
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/cloudfront-signing.test.ts › "signCommonDataCloudFrontUrl — no shard in the URL > signs a path with no shard segment for all 256 shards"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated"
+  # Result: not run yet
+  # Coverage: partial. `cloudfront-signing.test.ts` › "signCommonDataCloudFrontUrl — no shard in the URL signs a path with no shard segment for all 256 shards" (unit) and `public-share-signing.test.ts` (unit) check that no file URL carries the stored name's two-character folder. `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/\* isolated" (tier-3, cloud) loads such a URL's bytes. No test runs a browser with an ad blocker.
   # Note: A stored name groups files into folders by its first two characters, and ad blockers block a folder named `ad`, so about one photo in 256 failed to load before STA-118.
   Given a member's cloud holds a photo whose stored name starts with "ad"
   And a viewer's browser runs an ad blocker with the common filter lists
@@ -1809,10 +1809,10 @@ Scenario: [SHARED-195] An app that deletes a smaller stand-in alone frees its sl
 @local @cloud
 Scenario: [SHARED-110] An app on one device stops listing a photo that an app on another device deleted
   # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "shared records across the wire > a watched file's record deleted on B is excluded on A, and comes back when B restores it"
+  # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "common records across the wire > a watched file's record deleted on B is excluded on A, and comes back when B restores it"
   # Test: packages/storage-sqlite/__tests__/delta-scan.test.ts › "querySince — delta scan > includes tombstones — a deletion has to reach the peer too"
-  # Result: passing since 2026-12-03 (integration, f754629c)
-  # Coverage: partial. `apps/local-data-server/__tests__/integration/sync-over-wire.test.ts` › "shared records across the wire a watched file's record deleted on B is excluded on A, and comes back when B restores it" (integration, local and an in-process cloud) covers a watched file's record only.
+  # Result: not run yet
+  # Coverage: partial. `apps/local-data-server/__tests__/integration/sync-over-wire.test.ts` › "common records across the wire a watched file's record deleted on B is excluded on A, and comes back when B restores it" (integration, local and an in-process cloud) covers a watched file's record only.
   # Note: Sync.md owns the generic exchange.
   Given a member's laptop and desktop both list a photo
   And an app on the desktop deleted the photo
@@ -2000,10 +2000,10 @@ Scenario: [SHARED-204] An app cannot restore a record permanently deleted after 
 @local @cloud
 Scenario: [SHARED-122] An app on one device lists a photo again after an app on another device restores it
   # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "shared records across the wire > a watched file's record deleted on B is excluded on A, and comes back when B restores it"
+  # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "common records across the wire > a watched file's record deleted on B is excluded on A, and comes back when B restores it"
   # Test: packages/common-data-api/__tests__/delete-and-restore.test.ts › "applyRecordRestore > advances the version rather than writing the old one back"
   # Result: not run yet
-  # Coverage: partial. `sync-over-wire.test.ts` › "shared records across the wire a watched file's record deleted on B is excluded on A, and comes back when B restores it" (integration, local and an in-process cloud) covers a watched file's record only.
+  # Coverage: partial. `sync-over-wire.test.ts` › "common records across the wire a watched file's record deleted on B is excluded on A, and comes back when B restores it" (integration, local and an in-process cloud) covers a watched file's record only.
   # Note: Sync.md owns the generic exchange.
   Given a member deleted a photo on the desktop, and the deletion reached the laptop
   And an app on the desktop restored the photo

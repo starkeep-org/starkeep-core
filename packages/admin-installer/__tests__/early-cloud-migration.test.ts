@@ -76,7 +76,7 @@ vi.mock("../src/iam", async (importOriginal) => {
 });
 
 vi.mock("../src/dsql-schema-init", () => ({
-  initializeSharedSchema: vi.fn(async (opts: { credentials: { accessKeyId: string } }) => {
+  initializeCloudSchema: vi.fn(async (opts: { credentials: { accessKeyId: string } }) => {
     const role = opts.credentials.accessKeyId;
     if (!holdsAdminConnect(role) || iam.staleDenials > 0) {
       if (holdsAdminConnect(role)) iam.staleDenials--;

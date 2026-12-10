@@ -152,7 +152,7 @@ describe("the row API from the replica", () => {
   });
 });
 
-describe("the shared-record routes from the replica", () => {
+describe("the common-record routes from the replica", () => {
   /** The app's installed access, as the session probe answers it. */
   const access = {
     grants: [{ typeId: "image/jpeg", access: "readwrite" as const }],
@@ -188,7 +188,7 @@ describe("the shared-record routes from the replica", () => {
   it("reads and writes records, metadata and labels under the app's declared access", async () => {
     const { n, id } = await withRecord(true);
     const ask = (method: string, path: string, body?: unknown, search = "") =>
-      answerFromReplica(n.view, req(method, path, body, search), n.shared);
+      answerFromReplica(n.view, req(method, path, body, search), n.commonRecords);
 
     const list = await ask("GET", "data/records", undefined, "include=labels");
     expect(list?.status).toBe(200);
@@ -237,19 +237,19 @@ describe("the shared-record routes from the replica", () => {
   it("answers a malformed body as the caller's error", async () => {
     const { n } = await withRecord(true);
     const bad = { method: "POST", path: "data/labels", search: "", body: "{" };
-    expect((await answerFromReplica(n.view, bad, n.shared))?.status).toBe(400);
+    expect((await answerFromReplica(n.view, bad, n.commonRecords))?.status).toBe(400);
     await n.close();
   });
 
-  it("leaves the shared-record routes to the network until it knows the app's access", async () => {
+  it("leaves the common-record routes to the network until it knows the app's access", async () => {
     const { n } = await withRecord(false);
-    expect(n.shared).toBeNull();
-    expect(await answerFromReplica(n.view, req("GET", "data/records"), n.shared)).toBeNull();
+    expect(n.commonRecords).toBeNull();
+    expect(await answerFromReplica(n.view, req("GET", "data/records"), n.commonRecords)).toBeNull();
     expect(
       await answerFromReplica(
         n.view,
         req("POST", "data/labels", { labels: [{ recordId: "r1", key: "faces" }] }),
-        n.shared,
+        n.commonRecords,
       ),
     ).toBeNull();
     await n.close();
@@ -261,7 +261,7 @@ describe("the shared-record routes from the replica", () => {
       answerFromReplica(
         n.view,
         req("POST", "data/labels", { labels: [{ recordId: id, key: "faces", value: "Ann" }] }),
-        n.shared,
+        n.commonRecords,
       );
     expect((await label())?.status).toBe(200);
     // The install now grants a read only, and no label key.
@@ -270,15 +270,16 @@ describe("the shared-record routes from the replica", () => {
     const meta = await answerFromReplica(
       n.view,
       req("POST", `data/records/${id}/metadata`, { typeId: "image/jpeg", metadata: { w: 1 } }),
-      n.shared,
+      n.commonRecords,
     );
     expect(meta?.status).toBe(403);
     expect(
-      (await answerFromReplica(n.view, req("DELETE", `data/records/${id}`), n.shared))?.status,
+      (await answerFromReplica(n.view, req("DELETE", `data/records/${id}`), n.commonRecords))
+        ?.status,
     ).toBe(403);
     // The record stays readable under the read grant.
     expect(
-      (await answerFromReplica(n.view, req("GET", `data/records/${id}`), n.shared))?.status,
+      (await answerFromReplica(n.view, req("GET", `data/records/${id}`), n.commonRecords))?.status,
     ).toBe(200);
     await n.close();
   });
@@ -304,7 +305,7 @@ describe("the shared-record routes from the replica", () => {
         req("POST", "data/labels", {
           labels: [{ recordId: first.id, key: "faces", value: "Ann" }],
         }),
-        second.shared,
+        second.commonRecords,
       );
       expect(answer?.status).toBe(200);
       await second.close();

@@ -15,7 +15,7 @@
  * Schema init runs for real, but the mock forwards only its statements about
  * the three registry tables: the rest are DSQL-only (`CREATE INDEX ASYNC`, IAM
  * role mappings) or grants to roles PGlite has no reason to hold. So the tables
- * here are the ones `initializeSharedSchema` creates, column for column.
+ * here are the ones `initializeCloudSchema` creates, column for column.
  *
  * See `~/projects/starkeep/findings-test-coverage-mobile-private-channel-2026-10-27.md`,
  * problems 2 and 3.
@@ -68,7 +68,7 @@ vi.mock("pg", () => {
   return { default: { Pool: FakePool, Client: class {} }, Pool: FakePool };
 });
 
-import { initializeSharedSchema } from "../../src/dsql-schema-init";
+import { initializeCloudSchema } from "../../src/dsql-schema-init";
 import { createDsqlRegistry, type Registry } from "../../src/registry";
 import { manifestForUninstall } from "../../src/app-cli-config";
 
@@ -90,7 +90,7 @@ const connection = {
 async function initSchema(): Promise<void> {
   state.forward = registryStatement;
   try {
-    await initializeSharedSchema({ ...connection, accountId: "123456789012" });
+    await initializeCloudSchema({ ...connection, accountId: "123456789012" });
   } finally {
     state.forward = () => true;
   }

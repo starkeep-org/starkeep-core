@@ -58,7 +58,7 @@ export function deletionSummary(counts: AppDataCountsDsql): string {
   lines.push(
     "",
     `Deleting it removes ${rows}${counts.files ? " and the files" : ""} from the cloud, ` +
-      "for every account in this deployment. Records the app shared with other apps stay.",
+      "for every account in this deployment. Files the app added to Drive stay.",
     "Devices that keep this app's data do not upload it again after the deletion: " +
       "each device keeps its own copy, and the cloud's copy stays partial.",
   );

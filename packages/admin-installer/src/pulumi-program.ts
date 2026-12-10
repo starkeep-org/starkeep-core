@@ -16,7 +16,7 @@ import type { ComputeContext } from "./compute-stack";
  * Sub-paths under /apps/{appId}/ claimed by the cloud-data-server's
  * explicit APIGW routes (see cloud-data-server-program.ts). Per-app
  * handlers may not register literal routes whose first sub-segment matches
- * one of these — those paths are routed to the shared data broker by
+ * one of these — those paths are routed to the common data broker by
  * APIGW v2 specificity regardless of any app's {proxy+} claim, so a
  * literal collision in a manifest is always a mistake.
  */

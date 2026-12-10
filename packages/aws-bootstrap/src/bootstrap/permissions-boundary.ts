@@ -72,7 +72,7 @@ export function appPermissionsBoundaryStatements(stackPrefix: string): IamStatem
       },
     },
     {
-      // One user's shared data. Per-category narrowing lives in
+      // One user's common data. Per-category narrowing lives in
       // buildRuntimePolicy's AppS3SharedData Sid; the boundary permits the
       // session's own user's shared root so the runtime grants are reachable
       // through the ceiling (G2). A session that names no user reaches none.

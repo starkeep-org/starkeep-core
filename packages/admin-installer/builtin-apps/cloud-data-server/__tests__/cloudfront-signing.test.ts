@@ -1,8 +1,8 @@
 /**
- * Adversarial tests for the CloudFront shared-file signing chokepoint
- * (signSharedCloudFrontUrl) and the parseObjectKey hardening behind it.
+ * Adversarial tests for the CloudFront common-data file signing chokepoint
+ * (signCommonDataCloudFrontUrl) and the parseObjectKey hardening behind it.
  *
- * With Part B, the per-app IAM ceiling is gone from the shared read path, so
+ * With Part B, the per-app IAM ceiling is gone from the common-data read path, so
  * this in-process chokepoint is the ONLY per-request defense before a URL is
  * signed. These tests treat the key as adversarial input — foreign categories,
  * apps/* and unknown namespaces, path traversal, encoding tricks, case
@@ -32,7 +32,7 @@ const CF_KEY_PAIR_ID = "KTESTPAIR";
 const CF_SIGNING_PARAM = "/teststack/app-creds/_cloudfront-signing";
 
 type HandlerModule = typeof import("../src/api-handler.js");
-let signSharedCloudFrontUrl: HandlerModule["signSharedCloudFrontUrl"];
+let signCommonDataCloudFrontUrl: HandlerModule["signCommonDataCloudFrontUrl"];
 
 beforeAll(async () => {
   process.env.STACK_PREFIX = "teststack";
@@ -43,7 +43,7 @@ beforeAll(async () => {
   process.env.HMAC_CACHE_TTL_MS = "0";
   vi.spyOn(console, "warn").mockImplementation(() => {});
   const mod = await import("../src/api-handler.js");
-  signSharedCloudFrontUrl = mod.signSharedCloudFrontUrl;
+  signCommonDataCloudFrontUrl = mod.signCommonDataCloudFrontUrl;
 });
 
 afterAll(() => {
@@ -84,9 +84,9 @@ function grants(
 const hashFrom = (prefix: string) => prefix.padEnd(64, "0");
 const AB_HASH = hashFrom("abc123def456");
 
-describe("signSharedCloudFrontUrl — happy path", () => {
-  it("signs the shard-less URL of a well-formed shared key the caller can read", async () => {
-    const res = await signSharedCloudFrontUrl(
+describe("signCommonDataCloudFrontUrl — happy path", () => {
+  it("signs the shard-less URL of a well-formed common-data key the caller can read", async () => {
+    const res = await signCommonDataCloudFrontUrl(
       as("photos"),
       `shared/u1/image/ab/${AB_HASH}`,
       grants({ readableCategories: ["image"] }),
@@ -102,7 +102,7 @@ describe("signSharedCloudFrontUrl — happy path", () => {
   });
 
   it("lets an allAccess (Drive) caller sign any category", async () => {
-    const res = await signSharedCloudFrontUrl(
+    const res = await signCommonDataCloudFrontUrl(
       as("starkeep-drive"),
       `shared/u1/audio/cd/${hashFrom("cd")}`,
       grants({ allAccess: true }),
@@ -115,11 +115,11 @@ describe("signSharedCloudFrontUrl — happy path", () => {
 // STA-118. Ad blockers block a path segment like `/ad/`, and the key's shard
 // is a two-character segment. Checking every shard value proves no signed URL
 // carries one, whatever the hash.
-describe("signSharedCloudFrontUrl — no shard in the URL", () => {
+describe("signCommonDataCloudFrontUrl — no shard in the URL", () => {
   it("signs a path with no shard segment for all 256 shards", async () => {
     for (let i = 0; i < 256; i++) {
       const shard = i.toString(16).padStart(2, "0");
-      const res = await signSharedCloudFrontUrl(
+      const res = await signCommonDataCloudFrontUrl(
         as("photos"),
         `shared/u1/image/${shard}/${hashFrom(shard)}`,
         grants({ readableCategories: ["image"] }),
@@ -138,15 +138,20 @@ describe("signSharedCloudFrontUrl — no shard in the URL", () => {
     ["a hash that is not 64 hex characters", "shared/u1/image/ab/abc123"],
     ["a shard that disagrees with the hash", `shared/u1/image/zz/${AB_HASH}`],
   ])("400s %s without reading the signing config", async (_label, key) => {
-    const res = await signSharedCloudFrontUrl(as("photos"), key, grants({ allAccess: true }), 3600);
+    const res = await signCommonDataCloudFrontUrl(
+      as("photos"),
+      key,
+      grants({ allAccess: true }),
+      3600,
+    );
     expect(res).toMatchObject({ ok: false, status: 400 });
     expect(ssmMock.calls()).toHaveLength(0);
   });
 });
 
-describe("signSharedCloudFrontUrl — grant enforcement", () => {
+describe("signCommonDataCloudFrontUrl — grant enforcement", () => {
   it("403s a category the caller cannot read", async () => {
-    const res = await signSharedCloudFrontUrl(
+    const res = await signCommonDataCloudFrontUrl(
       as("photos"),
       "shared/u1/audio/ab/abc123",
       grants({ readableCategories: ["image"] }),
@@ -156,7 +161,7 @@ describe("signSharedCloudFrontUrl — grant enforcement", () => {
   });
 
   it("does not reach the signer when the grant check fails (SSM never read)", async () => {
-    await signSharedCloudFrontUrl(
+    await signCommonDataCloudFrontUrl(
       as("photos"),
       "shared/u1/audio/ab/abc123",
       grants({ readableCategories: ["image"] }),
@@ -166,9 +171,9 @@ describe("signSharedCloudFrontUrl — grant enforcement", () => {
   });
 });
 
-describe("signSharedCloudFrontUrl — user confinement", () => {
+describe("signCommonDataCloudFrontUrl — user confinement", () => {
   it("403s another user's key, even for an allAccess caller, without reaching the signer", async () => {
-    const res = await signSharedCloudFrontUrl(
+    const res = await signCommonDataCloudFrontUrl(
       as("starkeep-drive"),
       "shared/u2/image/ab/abc123",
       grants({ allAccess: true }),
@@ -179,7 +184,7 @@ describe("signSharedCloudFrontUrl — user confinement", () => {
   });
 
   it("400s a key in the old layout, which names no user", async () => {
-    const res = await signSharedCloudFrontUrl(
+    const res = await signCommonDataCloudFrontUrl(
       as("starkeep-drive"),
       "shared/image/ab/abc123",
       grants({ allAccess: true }),
@@ -189,9 +194,9 @@ describe("signSharedCloudFrontUrl — user confinement", () => {
   });
 });
 
-describe("signSharedCloudFrontUrl — namespace confinement", () => {
+describe("signCommonDataCloudFrontUrl — namespace confinement", () => {
   it("400s an apps/* key even for its owner (CloudFront never serves apps/*)", async () => {
-    const res = await signSharedCloudFrontUrl(
+    const res = await signCommonDataCloudFrontUrl(
       as("photos"),
       "apps/photos/u1/syncable/files/thumb.png",
       grants({ allAccess: true }),
@@ -204,7 +209,7 @@ describe("signSharedCloudFrontUrl — namespace confinement", () => {
   it.each(["private/photos/x", "", "sharedish/image/ab/hash", "shared", "shared/u1/"])(
     "400s the unknown/short namespace %j",
     async (key) => {
-      const res = await signSharedCloudFrontUrl(
+      const res = await signCommonDataCloudFrontUrl(
         as("photos"),
         key,
         grants({ allAccess: true }),
@@ -217,7 +222,7 @@ describe("signSharedCloudFrontUrl — namespace confinement", () => {
   );
 });
 
-describe("signSharedCloudFrontUrl — path traversal & encoding", () => {
+describe("signCommonDataCloudFrontUrl — path traversal & encoding", () => {
   it.each([
     // ".." segments that a client/edge would normalize into a different key
     "shared/u1/image/../audio/abc123",
@@ -235,7 +240,12 @@ describe("signSharedCloudFrontUrl — path traversal & encoding", () => {
     "shared/u1/image/ab/ab\thash",
     "shared/u1/image/ab/ab\nhash",
   ])("rejects the adversarial key %j (allAccess grant — pure key defense)", async (key) => {
-    const res = await signSharedCloudFrontUrl(as("photos"), key, grants({ allAccess: true }), 3600);
+    const res = await signCommonDataCloudFrontUrl(
+      as("photos"),
+      key,
+      grants({ allAccess: true }),
+      3600,
+    );
     expect(res).toMatchObject({ ok: false });
     if (res.ok) throw new Error("expected rejection");
     expect(res.status).toBe(400);
@@ -244,7 +254,7 @@ describe("signSharedCloudFrontUrl — path traversal & encoding", () => {
   });
 
   it("rejects an uppercase category even if the lowercase form is granted (no case-bypass)", async () => {
-    const res = await signSharedCloudFrontUrl(
+    const res = await signCommonDataCloudFrontUrl(
       as("photos"),
       "shared/u1/IMAGE/ab/abc123",
       grants({ readableCategories: ["image"] }),
@@ -259,7 +269,12 @@ describe("signSharedCloudFrontUrl — path traversal & encoding", () => {
     "shared/u1//ab/abc123", // empty category
     "shared/u1/image/hash", // three segments
   ])("400s malformed/empty-segment key %j", async (key) => {
-    const res = await signSharedCloudFrontUrl(as("photos"), key, grants({ allAccess: true }), 3600);
+    const res = await signCommonDataCloudFrontUrl(
+      as("photos"),
+      key,
+      grants({ allAccess: true }),
+      3600,
+    );
     expect(res).toMatchObject({ ok: false, status: 400 });
   });
 });

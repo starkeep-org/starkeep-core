@@ -1,5 +1,5 @@
 /**
- * DSQL / PostgreSQL DDL for the shared schema and per-app install/uninstall.
+ * DSQL / PostgreSQL DDL for the cloud schema and per-app install/uninstall.
  *
  * All SQL is composed with Kysely (schema-builder API or sql`...` template
  * literals for statements Kysely doesn't model). The records-table query
@@ -172,7 +172,7 @@ async function makeDb(opts: DsqlDdlOptions): Promise<Kysely<DdlDb>> {
 
 /**
  * Per-app install DDL. Run under the app's STS-assumed session.
- * Creates the app's PG role, private schema, and shared grants.
+ * Creates the app's PG role, private schema, and common-data grants.
  */
 export async function runAppInstallDdl(
   opts: DsqlDdlOptions,
@@ -494,7 +494,7 @@ export async function runAppInstallDdl(
       // still owes, and stores it so each exchange checks only newer files.
       //
       // In the app's own schema, under the app's own role, for every app —
-      // the Drive channel is installed as an app and carries the shared files,
+      // the Drive channel is installed as an app and carries the common-data files,
       // and a files-enabled app's channel carries its private ones. Keeping it
       // here rather than in `shared` is what stops one app's role from moving
       // another channel's value. Never registered as a syncable table: it is
@@ -660,7 +660,7 @@ export async function runAppUninstallDdl(
       await sql`REVOKE USAGE ON SCHEMA shared FROM ${sql.raw(pgRole)}`.execute(db);
 
       await db.deleteFrom("shared.access_grants").where("app_id", "=", appId).execute();
-      // Declarations only. The app's rows in shared.record_labels are shared
+      // Declarations only. The app's rows in shared.record_labels are common
       // data and outlive the uninstall, so reinstalling re-exposes them and a
       // reader doesn't lose annotations because the producer was temporarily
       // removed. That leaves live label rows on an undeclared key, which is the

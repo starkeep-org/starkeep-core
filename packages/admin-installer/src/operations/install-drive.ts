@@ -1,6 +1,6 @@
 /**
  * Install, reinstall or update Starkeep Drive, the User-Data-Owner identity
- * for all shared-record sync. Drive has no compute: the install mints its
+ * for all common-record sync. Drive has no compute: the install mints its
  * role, runs its DDL and registers it. It needs the cloud data server's
  * outputs in `config.json`.
  */

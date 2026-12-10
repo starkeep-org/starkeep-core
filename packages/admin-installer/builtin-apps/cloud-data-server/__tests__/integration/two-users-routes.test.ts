@@ -669,7 +669,7 @@ describe("a mobile app through the broker", () => {
     expect(pulledB.body["appSyncableRows"]).toEqual([]);
   });
 
-  it("refuses shared records and labels on the app's own channel, whole", async () => {
+  it("refuses common records and labels on the app's own channel, whole", async () => {
     await registerPhotosMobile();
     await createPhotosPrivateTables();
     const phone = await phoneOf(A);

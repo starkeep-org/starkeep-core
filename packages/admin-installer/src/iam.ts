@@ -112,7 +112,7 @@ export { USER_DATA_OWNER_APP_ID, appExecRoleName } from "./temp-policies";
 /**
  * The local-data-server's built-in file-watcher identity. This is a
  * *local-only* identity and an immutable `origin_app_id` data tag: records the
- * watcher creates are shared records that sync to the cloud via the Starkeep
+ * watcher creates are common records that sync to the cloud via the Starkeep
  * Drive channel under Drive's role, carrying `origin_app_id = "local-watcher"`.
  * There is no dedicated cloud write-role for it (the retired `local-data-sync`
  * cloud identity). It is reserved here only so no third-party app can claim the

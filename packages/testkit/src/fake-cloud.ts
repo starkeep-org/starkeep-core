@@ -10,7 +10,7 @@
  * contract tests, not here.
  *
  * Channel split mirrors production:
- *   - `/apps/starkeep-drive/*` — shared records only (syncCommonRecords=true),
+ *   - `/apps/starkeep-drive/*` — common records only (syncCommonRecords=true),
  *     and `POST /apps/<app>/sync/exchange` with `X-Starkeep-Sync-Channel:
  *     starkeep-drive`, as a browser's offline copy sends it.
  *   - `/apps/<other>/*`        — that app's app-specific rows only.
@@ -154,7 +154,7 @@ export interface FakeCloud {
   dir: string;
   /** Raw cloud-side DB handle for direct assertions. */
   db: RawDatabase;
-  /** The cloud-side database, for seeding shared records and reading their labels. */
+  /** The cloud-side database, for seeding common records and reading their labels. */
   adapter: SqliteDatabaseAdapter;
   /**
    * "Cloud-install" an app: registers it and creates its syncable tables in
@@ -209,8 +209,8 @@ export interface FakeCloud {
   cognitoEndpoint: string;
   /** The fake managed login page's token endpoint. */
   cognitoTokenEndpoint: string;
-  /** Shared records currently in the cloud DB. */
-  sharedRecords(): Promise<AnyRecord[]>;
+  /** Common records currently in the cloud DB. */
+  commonRecords(): Promise<AnyRecord[]>;
   /** Rows in a cloud-side app-syncable table (empty if table absent). */
   appRows(appId: string, table: string): Array<Record<string, unknown>>;
   /**
@@ -350,8 +350,8 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     return timingSafeEqual(sigBuf as unknown as Uint8Array, expBuf as unknown as Uint8Array);
   }
 
-  /** All non-paginated shared records currently in the cloud DB. */
-  async function collectSharedRecords(): Promise<AnyRecord[]> {
+  /** All non-paginated common records currently in the cloud DB. */
+  async function collectCommonRecords(): Promise<AnyRecord[]> {
     const all: AnyRecord[] = [];
     let cursor: string | undefined = undefined;
     for (;;) {
@@ -367,7 +367,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
   }
 
   // One transport per channel, mirroring the production split: the Drive
-  // channel carries shared records and nothing app-specific; a per-app channel
+  // channel carries common records and nothing app-specific; a per-app channel
   // carries only that app's rows.
   const transports = new Map<string, SyncTransport>();
   function transportFor(appId: string): SyncTransport {
@@ -728,9 +728,9 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     // Read endpoints the LDS `/cloud/data/*` proxy targets. Mirror the real
     // cloud-data-server (api-handler.ts) response shape so a Drive client
     // reading the cloud-side view through the proxy gets the same contract.
-    // Drive has all-access, so these scan every shared record.
+    // Drive has all-access, so these scan every common record.
     if (rest === "/data/types" && req.method === "GET") {
-      const records = (await collectSharedRecords()).filter((r) => !r.deletedAt);
+      const records = (await collectCommonRecords()).filter((r) => !r.deletedAt);
       const counts = new Map<string, number>();
       for (const r of records) counts.set(r.type, (counts.get(r.type) ?? 0) + 1);
       const types = Array.from(counts.entries()).map(([record_type, count]) => ({
@@ -748,7 +748,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
       // real server rather than against this.
       const where = new URL(req.url ?? "/", url).searchParams.get("where");
       const typeFilter = where === null ? undefined : (JSON.parse(where) as { type?: string }).type;
-      const records = (await collectSharedRecords()).filter(
+      const records = (await collectCommonRecords()).filter(
         (r) => !r.deletedAt && (typeFilter === undefined || r.type === typeFilter),
       );
       sendJson(res, 200, { records, hasMore: false, nextCursor: null });
@@ -909,7 +909,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     setAppSecret: (appId, hmacSecret) => {
       appSecrets.set(appId, hmacSecret);
     },
-    sharedRecords: () => collectSharedRecords(),
+    commonRecords: () => collectCommonRecords(),
     appRows(appId, table) {
       const fullName = appSyncableTableName(appId, table);
       try {

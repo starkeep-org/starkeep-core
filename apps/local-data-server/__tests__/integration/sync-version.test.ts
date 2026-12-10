@@ -52,7 +52,7 @@ async function documentOnComputer(name: string): Promise<string> {
   return record.id;
 }
 
-const inCloud = async (id: string) => (await cloud.sharedRecords()).some((r) => r.id === id);
+const inCloud = async (id: string) => (await cloud.commonRecords()).some((r) => r.id === id);
 
 /** Sync until the record reaches the cloud, or fail after a few rounds. */
 async function syncUntilInCloud(id: string): Promise<void> {

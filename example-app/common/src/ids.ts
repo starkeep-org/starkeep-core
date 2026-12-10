@@ -10,7 +10,7 @@
 export const APP_ID = "example-app";
 
 /**
- * The one shared type the app reads and writes. The `example` category exists
+ * The one common-data type the app reads and writes. The `example` category exists
  * only for this app, so its files never mix with a person's real ones.
  */
 export const EXAMPLE_TYPE = "example/plaintext";

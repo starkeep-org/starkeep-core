@@ -1,5 +1,5 @@
 /**
- * The query grammar over the shared plane: per-category metadata, and labels.
+ * The query grammar over the common plane: per-category metadata, and labels.
  *
  * The case that matters on both routes is the same one, and it is the reason
  * the metadata tables gained `record_type` at all: an app holding *some* of a
@@ -30,7 +30,7 @@ beforeAll(async () => {
   owner = await installApp(
     server,
     testAppManifest({
-      id: "shared-query-owner",
+      id: "common-data query-owner",
       infraRequirements: {
         fileAccess: [
           {
@@ -47,7 +47,7 @@ beforeAll(async () => {
   reader = await installApp(
     server,
     testAppManifest({
-      id: "shared-query-reader",
+      id: "common-data query-reader",
       infraRequirements: {
         fileAccess: [{ types: ["image/jpeg"], access: "read", rationale: "test" }],
       },
@@ -203,7 +203,7 @@ describe("GET /data/labels", () => {
   });
 
   it("returns another app's labels, gated on the labelled record's type", async () => {
-    // A label is a cross-app assertion, so the caller reading `shared-query-owner`'s
+    // A label is a cross-app assertion, so the caller reading `common-data query-owner`'s
     // labels is the normal case rather than the exception. What restricts the
     // answer is the record's type, which the reader holds for jpeg only.
     const res = await labelQuery(reader, {

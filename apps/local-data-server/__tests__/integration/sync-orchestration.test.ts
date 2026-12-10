@@ -4,7 +4,7 @@
  *
  * Covers: /sync/now, /sync/pause, /sync/resume reflected in /sync/status;
  * backoff growth on failing exchanges and reset on success; nudge routing
- * (shared writes → Drive channel only, app-data writes → that app's channel
+ * (common-data writes → Drive channel only, app-data writes → that app's channel
  * only — the 2026-06-01 fix); and the id-token auth gate (no token → no
  * exchanges, no 401 storm).
  */
@@ -92,7 +92,7 @@ describe("nudge routing and pause/resume (long tick interval)", () => {
     expect(status.perApp.map((e) => e.appId).sort()).toEqual(["starkeep-drive", "testapp"]);
   });
 
-  it("a shared-record write nudges only the Drive channel", async () => {
+  it("a common-record write nudges only the Drive channel", async () => {
     await createRecordWithBytes(app, { type: "image/jpeg" });
     await eventually(() => {
       const driveExchanges = cloud.exchangeLog.filter((e) => e.appId === "starkeep-drive");

@@ -26,7 +26,7 @@ export const fileAccessSchema = z.strictObject({
 });
 
 /**
- * One label key this app publishes into the shared plane, e.g.
+ * One label key this app publishes into the common plane, e.g.
  * `{ key: "ocr-available", description: "This app holds OCR text for the record" }`.
  *
  * Keys are declared rather than counted at runtime because **discoverability is
@@ -476,7 +476,7 @@ export const appSpecificSyncableSchema = z.strictObject({
     }),
   // Opt-in for apps/<appId>/syncable/ object-storage prefix. App-specific
   // (private) data is not necessarily file-backed — apps with row-only
-  // app-specific data leave this false. (Shared data is always file-backed
+  // app-specific data leave this false. (Common data is always file-backed
   // and is not controlled by this flag.)
   files: z.boolean().default(false),
 });
@@ -592,7 +592,7 @@ export const infraRequirementsSchema = z.strictObject({
   /**
    * An offline copy of each member's data for this app in each browser the
    * member uses it in, so its pages work with no network (STA-95). The copy
-   * holds the app's syncable rows and the shared records its grants reach, so
+   * holds the app's syncable rows and the common records its grants reach, so
    * `replica: true` needs a table in `appSpecificSyncable`; the validator
    * enforces that. The consent dialog discloses the copy.
    */

@@ -11,7 +11,7 @@
  *
  * After {@link ADMIN_IDLE_EXPIRY_MS} without a privileged action, the session
  * ends and the next action needs a new sign-in. An admin can install an app
- * that grants itself every shared type, so the admin token gets this bound
+ * that grants itself every common-data type, so the admin token gets this bound
  * while the ten-year device token does not.
  *
  * Any local process can read the file, as it could read admin-web's browser

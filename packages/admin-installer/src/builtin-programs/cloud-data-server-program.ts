@@ -610,7 +610,7 @@ export function buildCloudDataServerProgram(
       // Where /auth/start sends a browser to sign in.
       STARKEEP_COGNITO_DOMAIN: ctx.cognitoDomain,
       // Part B: SSM SecureString holding { keyPairId, domain, privateKey }
-      // for signing shared-file CloudFront URLs. Name only — the Lambda
+      // for signing common-data file CloudFront URLs. Name only — the Lambda
       // reads and caches the value once per warm container.
       CLOUDFRONT_SIGNING_PARAM: cloudfrontSigningParamName,
       // SSM SecureString holding the delegation signing key's PEM. Name
@@ -795,7 +795,7 @@ export function buildCloudDataServerProgram(
             //
             // A separate entry rather than widening the prefix above: these
             // are different events about different things, and one filter
-            // covering both would deliver every shared-object creation too.
+            // covering both would deliver every common-data object creation too.
             lambdaFunctionArn: fn.arn,
             events: ["s3:ObjectCreated:*"],
             filterPrefix: INVENTORY_PREFIX,
@@ -1434,7 +1434,7 @@ export function buildCloudDataServerProgram(
       code: mainAddressOnlyFunctionCode(edgeOpts),
     });
 
-    // Viewer-request shard insertion for shared file URLs (STA-118), which
+    // Viewer-request shard insertion for common-data file URLs (STA-118), which
     // also refuses every own address. The `shared/*` behavior is the only one
     // that runs this function.
     const sharedFilePath = new aws.cloudfront.Function("shared-file-path", {
@@ -1470,15 +1470,15 @@ export function buildCloudDataServerProgram(
     const gatewayOriginId = "api-gateway";
 
     // -----------------------------------------------------------------------
-    // Part B — shared-data file bytes via CloudFront signed URLs
+    // Part B — common-data file bytes via CloudFront signed URLs
     //
     // A second origin (the files bucket, locked with OAC) plus a `shared/*`
     // behavior that requires CloudFront-signed requests from a key group. The
     // cloud-data-server Lambda signs URLs with the private key (read from SSM);
-    // the read path stops minting S3 presigned URLs for shared bytes.
+    // the read path stops minting S3 presigned URLs for common-data bytes.
     //
     // Trust note (see docs/data-roles-and-permissions.md + the plan): this removes
-    // the per-app IAM ceiling from the shared *read* path. Blast radius is
+    // the per-app IAM ceiling from the common-data *read* path. Blast radius is
     // capped structurally at `shared/*` — the distribution has no behavior for
     // apps/* or any other prefix, and OAC opens the bucket only to this
     // distribution. Writes and app-data files are untouched.
@@ -1518,7 +1518,7 @@ export function buildCloudDataServerProgram(
       signingProtocol: "sigv4",
     });
 
-    // Custom cache policy for shared bytes: cache by PATH only. The signed-URL
+    // Custom cache policy for common-data bytes: cache by PATH only. The signed-URL
     // query params (Expires/Signature/Key-Pair-Id) are validated by CloudFront
     // and then EXCLUDED from the cache key — otherwise every freshly-signed URL
     // is a distinct key and the edge cache never hits. Objects are
@@ -1694,7 +1694,7 @@ export function buildCloudDataServerProgram(
           },
         },
         {
-          // Part B: the shared-data files bucket, locked with OAC.
+          // Part B: the common-data files bucket, locked with OAC.
           originId: filesOriginId,
           domainName: bucket.bucketRegionalDomainName,
           // No s3OriginConfig: the provider sends the empty identity the API
@@ -1767,7 +1767,7 @@ export function buildCloudDataServerProgram(
           ],
         },
         {
-          // Part B: content-addressed shared file bytes. Served from S3,
+          // Part B: content-addressed common-data file bytes. Served from S3,
           // require CloudFront-signed requests from the key group, path-keyed
           // caching. Viewers ask for shared/<userId>/<category>/<hash>, and
           // the shared-file-path function inserts the shard of the key
@@ -2006,7 +2006,7 @@ export function buildCloudDataServerProgram(
         name: "availability",
         includedObjectVersions: "Current",
         schedule: { frequency: "Daily" },
-        // Only shared blobs. App-syncable files are not subject to archiving,
+        // Only common-data blobs. App-syncable files are not subject to archiving,
         // so listing them would be paying to enumerate rows nothing reads.
         filter: { prefix: "shared/" },
         optionalFields: [

@@ -90,7 +90,7 @@ import {
   type TestStackConfig,
   type AdminCredentials,
 } from "./run-state.js";
-import type { JourneyApp, JourneyContext, JourneySharedFile } from "./journey-app.js";
+import type { JourneyApp, JourneyContext, JourneyCommonDataFile } from "./journey-app.js";
 import { defineMemberSteps } from "./member-steps.js";
 import { defineSiteSteps } from "./site-steps.js";
 import { defineDelegationSteps } from "./delegation-steps.js";
@@ -155,12 +155,12 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
   // record (and its exact bytes) apply down into the local registry.
   let browserUploadName: string;
   let browserUploadBytes: Buffer;
-  // The shared file the app writes, unique per run: the cloud is kept up between
+  // The common-data file the app writes, unique per run: the cloud is kept up between
   // runs and dedupes records by content hash on live rows, so a constant file
   // would ship only on its very first run and report shipped: 0 thereafter. The
   // default PNG takes a random colour + size (well over the 24-bit colour space,
   // so collisions stay negligible even across a long-lived stack).
-  const sharedFile: JourneySharedFile = app.sharedFile ?? {
+  const commonDataFile: JourneyCommonDataFile = app.commonDataFile ?? {
     type: "image/png",
     contentType: "image/png",
     fileName: "tier3.png",
@@ -171,10 +171,10 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       ),
     metadata: { width: 1, height: 1 },
   };
-  const sharedFileBytes = sharedFile.bytes();
+  const commonDataFileBytes = commonDataFile.bytes();
   // The stand-in steps write image originals and image stand-ins as the app,
   // and the platform takes stand-ins for images and video alone.
-  const appWritesImages = typeCategory(sharedFile.type) === "image";
+  const appWritesImages = typeCategory(commonDataFile.type) === "image";
 
   /**
    * What an app's own steps read. Getters rather than values: the steps are
@@ -406,7 +406,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
     expect(result.body.deduped, detail).toBeFalsy();
   }
 
-  /** The tags on a shared object, read straight from S3 with the operator's credentials. */
+  /** The tags on a common-data object, read straight from S3 with the operator's credentials. */
   async function objectTags(key: string): Promise<Record<string, string>> {
     const s3 = new S3Client({ region: REGION });
     const out = await s3.send(new GetObjectTaggingCommand({ Bucket: config.s3Bucket!, Key: key }));
@@ -1256,10 +1256,10 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
 
       it(`syncs a record to the cloud: row + blob under Drive, origin ${app.appId}`, async () => {
         const { record } = await createRecordWithBytes(appUnderTest, {
-          type: sharedFile.type,
-          contentType: sharedFile.contentType,
-          bytes: sharedFileBytes,
-          fileName: sharedFile.fileName,
+          type: commonDataFile.type,
+          contentType: commonDataFile.contentType,
+          bytes: commonDataFileBytes,
+          fileName: commonDataFile.fileName,
         });
         syncedRecordId = record.id;
 
@@ -1319,7 +1319,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         const { url } = (await urlRes.json()) as { url: string };
         const blob = await fetch(url);
         expect(blob.status).toBe(200);
-        expect(Buffer.from(await blob.arrayBuffer()).equals(sharedFileBytes)).toBe(true);
+        expect(Buffer.from(await blob.arrayBuffer()).equals(commonDataFileBytes)).toBe(true);
       });
 
       it("cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract", async () => {
@@ -1765,7 +1765,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         const metaRes = await fetch(`${proxyBase}/data/records/${syncedRecordId}/metadata`, {
           method: "POST",
           headers: { "Content-Type": "application/json", cookie },
-          body: JSON.stringify({ typeId: sharedFile.type, metadata: sharedFile.metadata }),
+          body: JSON.stringify({ typeId: commonDataFile.type, metadata: commonDataFile.metadata }),
         });
         expect(metaRes.status).toBe(200);
       });
@@ -1829,12 +1829,12 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         const REFUSED = [401, 403];
         const REFUSED_OR_ABSENT = [401, 403, 404];
         const mounts = [
-          { label: "shared records (list)", path: "/data/records?limit=1", allow: REFUSED },
+          { label: "common records (list)", path: "/data/records?limit=1", allow: REFUSED },
           { label: "app-data rows", path: "/app-data/db/probe", allow: REFUSED },
           { label: "file bytes", path: "/files/probe", allow: REFUSED },
           { label: "sync exchange", path: "/sync/exchange", allow: REFUSED },
           {
-            label: "proxy: shared records (list)",
+            label: "proxy: common records (list)",
             path: "/api/local-data/data/records?limit=1",
             allow: REFUSED_OR_ABSENT,
           },
@@ -1860,13 +1860,16 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           // still an exposure, and the catch-all must be ANY for the write to
           // reach the app at all.
           probes.push({
-            label: `${app.appId} proxy: shared records (write)`,
+            label: `${app.appId} proxy: common records (write)`,
             url: `${appBase}/api/local-data/data/records/${syncedRecordId}/metadata`,
             allow: REFUSED_OR_ABSENT,
             init: {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ typeId: sharedFile.type, metadata: sharedFile.metadata }),
+              body: JSON.stringify({
+                typeId: commonDataFile.type,
+                metadata: commonDataFile.metadata,
+              }),
             },
           });
         }
@@ -2051,7 +2054,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
               .first()
               .waitFor({ state: "visible", timeout: 120_000 });
 
-            // Cross-check the data plane: the shared record now exists in the cloud.
+            // Cross-check the data plane: the common record now exists in the cloud.
             const list = await cloudApp(appUnderTest).fetch("/data/records?limit=500");
             expect(list.status).toBe(200);
             const { records } = (await list.json()) as {
@@ -2189,7 +2192,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         async () => {
           // The reverse direction of the earlier ship test. The browser upload above
           // landed in the cloud via browser→proxy→broker→S3 and never touched the
-          // local data server, so it is a genuinely cloud-origin shared record. The
+          // local data server, so it is a genuinely cloud-origin common record. The
           // Drive supervisor must now pull it DOWN and apply it — record row and blob
           // bytes — into the local registry, which is what makes a photo taken/added
           // on one device show up on another. `/sync/now` runs a full exchange (it
@@ -2470,10 +2473,10 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         });
       }
 
-      it("Part B: shared bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated", async () => {
+      it("Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated", async () => {
         const base = config.publicBaseUrl!;
 
-        // The shared file-url endpoint now mints a CloudFront signed URL on the
+        // The common-data file-url endpoint now mints a CloudFront signed URL on the
         // distribution (was an S3 presigned URL). Same auth checks, new minting.
         const urlRes = await cloudApp(drive).fetch(`/data/records/${syncedRecordId}/file-url`);
         expect(urlRes.status).toBe(200);
@@ -2483,7 +2486,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         // STA-118: the URL leaves out the key's shard, so an ad blocker never
         // sees a segment like `/ad/`. The shared-file-path function inserts it.
         const shardless = signed.pathname.match(/^\/shared\/([^/]+)\/([a-z0-9]+)\/([0-9a-f]{64})$/);
-        expect(shardless, `not a shard-less shared path: ${signed.pathname}`).toBeTruthy();
+        expect(shardless, `not a shard-less common-data path: ${signed.pathname}`).toBeTruthy();
         const signature = signed.searchParams.get("Signature");
         expect(signature).toBeTruthy();
         expect(signed.searchParams.get("Key-Pair-Id")).toBeTruthy();
@@ -2492,7 +2495,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         // function mapped the URL to the right key.
         const first = await fetchWhenReady(url);
         expect(first.status).toBe(200);
-        expect(Buffer.from(await first.arrayBuffer()).equals(sharedFileBytes)).toBe(true);
+        expect(Buffer.from(await first.arrayBuffer()).equals(commonDataFileBytes)).toBe(true);
 
         // A URL signed for the full key, as every URL was before STA-118,
         // still loads: the function passes the five-segment form through.
@@ -2517,7 +2520,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         });
         const old = await fetchWhenReady(fullKeyUrl);
         expect(old.status).toBe(200);
-        expect(Buffer.from(await old.arrayBuffer()).equals(sharedFileBytes)).toBe(true);
+        expect(Buffer.from(await old.arrayBuffer()).equals(commonDataFileBytes)).toBe(true);
 
         // A signature covers the exact path the viewer asks for, not the key
         // the function maps it to. The shard-less URL's signature on the
@@ -2799,9 +2802,9 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           {
             appId: app.appId,
             file: {
-              type: sharedFile.type,
-              contentType: sharedFile.contentType,
-              bytes: sharedFile.bytes,
+              type: commonDataFile.type,
+              contentType: commonDataFile.contentType,
+              bytes: commonDataFile.bytes,
             },
             labelKey: app.labelKeys.valued,
             table: { name: app.appTable.name, keyColumn: keyColumn!, valueColumn: valueColumn! },
@@ -2873,7 +2876,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         defineSiteSteps({ paths, config: () => config, session: () => session });
       }
 
-      it(`uninstalls ${app.appId}: app plane gone, shared records persist`, async () => {
+      it(`uninstalls ${app.appId}: app plane gone, common records persist`, async () => {
         await runInstallCli("cli-uninstall-app", [app.appId], paths, session);
 
         // App-plane access is gone (HMAC secret deleted → 401, or routes 404).
@@ -2893,7 +2896,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           expect(status, `${site} after uninstall`).toBe(404);
         }
 
-        // Shared records survive under Drive. The lookup filters by id, since a
+        // Common records survive under Drive. The lookup filters by id, since a
         // stack kept up across runs holds more records than one page returns.
         const listRes = await cloudApp(drive).fetch(
           `/data/records?where=${encodeURIComponent(JSON.stringify({ id: syncedRecordId }))}`,

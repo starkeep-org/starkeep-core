@@ -3,7 +3,7 @@
  *
  * The journey asserts platform properties — an app installs, its bundle
  * deploys, its routes register, its shell serves, its session gates, its
- * records sync, its app-private table takes a row, its uninstall leaves shared
+ * records sync, its app-private table takes a row, its uninstall leaves common
  * data behind. None of those claims is about a particular application, but
  * making any of them requires *an* application, and the details differ: which
  * label keys the manifest declared, what the app-private table is called, which
@@ -62,13 +62,13 @@ export interface JourneyBrowserSurface {
 }
 
 /**
- * The shared file the journey creates as the app, and the metadata it writes on
+ * The common-data file the journey creates as the app, and the metadata it writes on
  * that file.
  *
  * The broker authorizes a write by the category of the file's type, so the type
  * must sit in a category the manifest grants `readwrite` and `metadataWrite`.
  */
-export interface JourneySharedFile {
+export interface JourneyCommonDataFile {
   /** A canonical Starkeep type id, e.g. "image/png". */
   readonly type: string;
   /** The HTTP content type the bytes upload with. */
@@ -89,13 +89,13 @@ export interface JourneyApp {
   /** Absolute path to the app's source directory (holding `starkeep.manifest.json`). */
   readonly appDir: string;
   /**
-   * The shared file the app writes. Omitted, the app writes a small PNG, so
+   * The common-data file the app writes. Omitted, the app writes a small PNG, so
    * the app must hold `readwrite` and `metadataWrite` on `image`.
    *
    * The stand-in steps run only for a file in the `image` category, because
    * the platform takes stand-ins for images and video alone.
    */
-  readonly sharedFile?: JourneySharedFile;
+  readonly commonDataFile?: JourneyCommonDataFile;
   /** Label keys the manifest declares, for the cross-app label step. */
   readonly labelKeys: JourneyLabelKeys;
   /** The app-private table the app-data step writes to. */

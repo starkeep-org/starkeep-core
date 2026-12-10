@@ -1,5 +1,5 @@
 /**
- * Whether a shared file is in S3, decided from Drive's bytes watermark and,
+ * Whether a common-data file is in S3, decided from Drive's bytes watermark and,
  * above it, a HEAD.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";

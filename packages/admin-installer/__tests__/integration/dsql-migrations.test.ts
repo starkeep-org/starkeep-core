@@ -6,7 +6,7 @@
  * DSQL's rules: one statement per query text, so no transaction ever holds
  * two DDL statements, and `CREATE INDEX ASYNC` (which PGlite lacks) for every
  * index. The real baseline needs DSQL's IAM mappings, so these tests inject
- * the cloud's shared schema as PGlite writes it (`pg-cloud-schema.ts`).
+ * the cloud schema as PGlite writes it (`pg-cloud-schema.ts`).
  */
 import { PGlite } from "@electric-sql/pglite";
 import { Kysely, PostgresDialect, type PostgresPoolClient } from "kysely";
@@ -75,7 +75,7 @@ beforeEach(async () => {
   seen.maxRowsChanged = 0;
 });
 
-/** The cloud's shared schema, as the stand-in for the baseline's DDL, idempotent like the real one. */
+/** The cloud schema, as the stand-in for the baseline's DDL, idempotent like the real one. */
 const baseline = async () => {
   const { rows } = await pg.query(`SELECT to_regclass('shared.records') IS NOT NULL AS present`);
   if (!(rows[0] as { present: boolean }).present) await createCloudSchema(pg);

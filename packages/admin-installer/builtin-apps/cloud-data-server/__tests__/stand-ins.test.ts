@@ -1194,7 +1194,7 @@ describe("GET /deployment/settings", () => {
   });
 });
 
-// ---- Whether a shared file has reached S3 -----------------------------------
+// ---- Whether a common-data file has reached S3 -----------------------------------
 //
 // A row travels ahead of its file, so the cloud can list a record whose bytes
 // are still on the phone. The lazy reads check before they sign: at or below

@@ -176,7 +176,7 @@ export function fakeDsqlWithGrants(
       // stand-ins, to build each item's size summary. None by default; a test
       // about stand-ins answers with `on(STAND_INS_OF_PAGE, …)`, which wins.
       .otherwise(STAND_INS_OF_PAGE, [])
-      // The lazy reads check whether a shared file is in S3, starting from
+      // The lazy reads check whether a common-data file is in S3, starting from
       // Drive's bytes watermark. None by default, so every key takes a HEAD,
       // which the S3 mock answers.
       .otherwise(/from "app_starkeep_drive"\."_starkeep_byte_coverage"/, [])
@@ -194,11 +194,11 @@ export function fakeDsqlWithGrants(
   );
 }
 
-/** A node watermark raise, on the shared tables or an app's. */
+/** A node watermark raise, on the common-data tables or an app's. */
 export const NODE_WATERMARK_RAISE =
   /^insert into "(?:shared"\."node_watermarks_(?:records|labels)|app_\w+"\."_starkeep_node_watermarks)" /;
 
-/** A coverage read of the node watermarks, on the shared tables or an app's. */
+/** A coverage read of the node watermarks, on the common-data tables or an app's. */
 export const NODE_WATERMARK_READ =
   /^select .* from "(?:shared"\."node_watermarks_(?:records|labels)|app_\w+"\."_starkeep_node_watermarks)"/;
 

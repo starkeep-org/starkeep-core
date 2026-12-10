@@ -2,10 +2,10 @@
  * The per-app runtime policy scopes every object to the session's user.
  *
  * The broker tags each per-app session with `starkeep:userId`, so a user's
- * request reaches only that user's shared data and that user's part of the
+ * request reaches only that user's common data and that user's part of the
  * app's own prefix, under IAM as well as under the broker's key checks. A
  * session that names no user — Manager's install and uninstall — reaches the
- * app's own prefix whole and no shared data. See
+ * app's own prefix whole and no common data. See
  * `~/projects/starkeep/plan-multi-user-roles-2026-10-16.md`, steps 4.6–4.7.
  */
 import { describe, expect, it } from "vitest";

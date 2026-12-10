@@ -2,7 +2,7 @@
  * Drive's anonymous surface, pinned.
  *
  * Drive is a full cloud principal: the always-on sync channel ships every
- * shared record the user owns to `/apps/starkeep-drive/*`, and it holds
+ * common record the user owns to `/apps/starkeep-drive/*`, and it holds
  * `fileAccessAll` plus the User-Data-Owner boundary. The one thing that keeps
  * it out of the app-authentication work is that it has no compute, so there is
  * no Lambda and nothing on the internet to reach.

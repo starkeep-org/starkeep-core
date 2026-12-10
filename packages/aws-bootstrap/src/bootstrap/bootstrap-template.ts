@@ -325,7 +325,7 @@ ${foundationalBoundaryPolicyYaml}
 
   # User-Data-Owner Permissions Boundary — only for the Starkeep Drive role,
   # minted at Drive install. It adds read/write across shared/*, the layer-2
-  # hard floor for shared-record custody, and nothing else: no Lambda, API
+  # hard floor for common-record custody, and nothing else: no Lambda, API
   # Gateway, per-app schema, DSQL cluster admin or IAM mutation. The installer
   # routes only the \`starkeep-drive\` app id here.
   UserDataOwnerPermissionsBoundary:

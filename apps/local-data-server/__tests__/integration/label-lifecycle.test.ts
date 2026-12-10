@@ -4,7 +4,7 @@
  * The asymmetry here is the whole point, and it is what an implementation that
  * runs every write path through one gate gets wrong: the *declarations* are
  * revoked on uninstall and on an upgrade that drops a key, while the *label
- * rows* are shared data and survive both. So a live row on an undeclared key is
+ * rows* are common data and survive both. So a live row on an undeclared key is
  * the intended steady state — reads return it, new writes to that key are
  * rejected, and **retraction stays legal**, because refusing it would strand
  * rows permanently out of their own author's reach.
@@ -119,7 +119,7 @@ describe("uninstall", () => {
     expect(await declaredKeys(owner)).not.toContain("annotator/keep-me");
     expect(await declaredKeys(owner)).not.toContain("annotator/drop-me");
     // ...but a reader does not lose annotations because the producer was
-    // temporarily removed. Shared data outlives the app that wrote it.
+    // temporarily removed. Common data outlives the app that wrote it.
     expect(await labelsOnRecord(owner)).toEqual(
       expect.arrayContaining(["annotator/keep-me", "annotator/drop-me"]),
     );

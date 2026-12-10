@@ -90,7 +90,7 @@ export function CloudAppsSection({
   // Resolve the browser-facing base URL from the persisted cloud config so each
   // app's Open ↗ link (`${browserBaseUrl}/apps/${appId}/`) survives a reload.
   // Prefer the CloudFront distribution (publicBaseUrl) so the app loads
-  // same-origin with the shared image bytes it fetches; fall back to the raw
+  // same-origin with the common-data image bytes it fetches; fall back to the raw
   // gateway for pre-CloudFront configs. Once cloud is set up, showing the link
   // is harmless even before install.
   useEffect(() => {

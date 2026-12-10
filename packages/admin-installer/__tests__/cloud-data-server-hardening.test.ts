@@ -375,9 +375,9 @@ describe("availability maintenance (media plan item 19b)", () => {
     await run(false);
     const notifications = bucketNotification();
     expect(notifications).toHaveLength(1);
-    // Two subscriptions: readability events on shared blobs, and the inventory
+    // Two subscriptions: readability events on common-data blobs, and the inventory
     // manifest landing. Separate entries rather than one broad filter, because
-    // a filter covering both would deliver every shared-object creation too.
+    // a filter covering both would deliver every common-data object creation too.
     const fns = notifications[0]!.inputs.lambdaFunctions as Array<{
       events: string[];
       filterPrefix?: string;
@@ -415,7 +415,7 @@ describe("availability maintenance (media plan item 19b)", () => {
       filterPrefix?: string;
     }>;
     // The inventory subscription does use ObjectCreated, but only under its own
-    // reserved prefix — the shared-blob subscription must not.
+    // reserved prefix — the common-data blob subscription must not.
     expect(fns.find((f) => f.filterPrefix === "shared/")!.events.join(",")).not.toContain(
       "ObjectCreated",
     );
@@ -444,7 +444,7 @@ describe("availability maintenance (media plan item 19b)", () => {
 
   // App-syncable files are not subject to archiving, so listing them would be
   // paying to enumerate rows nothing reads.
-  it("inventories only shared blobs", async () => {
+  it("inventories only common-data blobs", async () => {
     await run(false);
     const filter = byTypeSuffix("s3/inventory:Inventory")[0]!.inputs.filter as { prefix: string };
     expect(filter.prefix).toBe("shared/");

@@ -37,7 +37,7 @@ import {
   detachTempInstallCloudDataServerPolicy,
 } from "./iam";
 import { pulumiUpInline, pulumiDestroyInline, type StateResource } from "./compute-stack";
-import { initializeSharedSchema } from "./dsql-schema-init";
+import { initializeCloudSchema } from "./dsql-schema-init";
 import { isClusterGone, migrateExistingCloudDatabase } from "./early-cloud-migration";
 import type { CloudMigrateOptions } from "./dsql-migrations";
 import { buildCloudDataServerProgram } from "./builtin-programs/cloud-data-server-program";
@@ -440,10 +440,10 @@ function assertCustomDomainPolicyFits(
  *
  * Idempotent — safe to re-run. Each AWS-side check is an existence check,
  * each compute step is Pulumi (which natively no-ops on unchanged state),
- * and the shared-schema DDL is fully idempotent (CREATE ... IF NOT EXISTS).
+ * and the cloud schema DDL is fully idempotent (CREATE ... IF NOT EXISTS).
  *
  * On a fresh AWS account the steps are: mint role → attach temp policy →
- * pulumi up (creates DSQL/S3/Lambda/APIGw) → initialize shared schema
+ * pulumi up (creates DSQL/S3/Lambda/APIGw) → initialize the cloud schema
  * (creates shared.records et al) → detach temp policy. On re-run: role
  * exists (skip), temp policy reattaches (idempotent PutRolePolicy), pulumi
  * up no-ops, schema init re-applies idempotent DDL, detach succeeds.
@@ -827,8 +827,8 @@ export async function installCloudDataServer(
     // Step 5: Run the cloud database's migrations against the now-existing
     // DSQL cluster, and rebind the installer's mapping. After step 0's early
     // run this finds the database current and says nothing.
-    console.log("Initializing shared schema…");
-    await initializeSharedSchema({
+    console.log("Initializing the cloud schema…");
+    await initializeCloudSchema({
       ...(config.migrate
         ? { migrate: migratedEarly ? { ...config.migrate, onEvent: undefined } : config.migrate }
         : {}),
@@ -842,7 +842,7 @@ export async function installCloudDataServer(
         sessionToken: appCreds.sessionToken,
       },
     });
-    console.log("Shared schema initialized.");
+    console.log("Cloud schema initialized.");
 
     // Step 5.5: Delete the certificates this run left unused: after the
     // operator changed the domain or moved its zone, or a pending external
@@ -1034,7 +1034,7 @@ export async function uninstallCloudDataServer(
  * the orchestrator's existing stages
  * mint `...-app-starkeep-drive-role` with the user-data-owner boundary (routed
  * by the magic-string check in `createAppRole`), run the per-app DDL (PG role +
- * wildcard-expanded shared-type `access_grants`), skip compute
+ * wildcard-expanded common-data type `access_grants`), skip compute
  * (`compute.enabled: false`), and register the app. No Lambda, no API Gateway.
  *
  * Must be called after `installCloudDataServer` has provisioned the foundational

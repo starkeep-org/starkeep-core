@@ -1,5 +1,5 @@
 /**
- * Whether a shared file has reached S3, asked before the cloud signs a URL
+ * Whether a common-data file has reached S3, asked before the cloud signs a URL
  * for it.
  *
  * A row travels ahead of its file, so the cloud can list a record whose bytes
@@ -37,7 +37,7 @@ export interface BytePresence {
 /**
  * Keys known to be in storage, kept for the life of a warm Lambda.
  *
- * Positive only. Shared keys are content-addressed, so a key once present
+ * Positive only. Common-data keys are content-addressed, so a key once present
  * stays present; a key that was missing may land at any moment, so a miss is
  * never remembered.
  */

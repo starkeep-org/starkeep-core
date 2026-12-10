@@ -1,4 +1,4 @@
-// Shared types and response helpers for Lambda handlers.
+// Common-data types and response helpers for Lambda handlers.
 
 export interface APIGatewayEvent {
   rawPath: string;

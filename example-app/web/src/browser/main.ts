@@ -183,7 +183,7 @@ connection.controls.append(
 
 const files = section(
   "Example files",
-  "Shared records of type example/plaintext. Create one from text, upload a file, derive a copy, filter, page and delete.",
+  "Common records of type example/plaintext. Create one from text, upload a file, derive a copy, filter, page and delete.",
 );
 const nameInput = el("input", { value: "hello.skexample" });
 const textInput = el("textarea", { rows: 3, value: "Hello, Starkeep.\nThis file is an example." });

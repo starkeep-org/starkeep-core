@@ -14,7 +14,7 @@
  *
  * Only the built-in Drive manifest is resolved here. Drive is the app this
  * failure mode reaches first and hardest: it is the User-Data-Owner, it ships
- * every shared record the user owns, and having no Lambda and no compute stack
+ * every common record the user owns, and having no Lambda and no compute stack
  * it is the one a redeploy most looks like it covered. An installed app's
  * manifest lives outside this package, so pass `--manifest <path>` for those.
  *

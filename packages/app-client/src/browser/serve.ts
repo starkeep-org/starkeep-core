@@ -43,7 +43,7 @@ export type WorkerCommand =
       /**
        * The session probe's answer, whose `grants` and `labelKeys` are the
        * app's installed access. Without them, the copy uses the last access
-       * it learned, or sends the shared-record routes online.
+       * it learned, or sends the common-record routes online.
        */
       access?: unknown;
       /** Where the copy syncs: both channels' exchanges and the key routes. */
@@ -361,7 +361,11 @@ async function onCommand(event: MessageEvent<WorkerCommand>): Promise<void> {
         return;
       case "request": {
         if (!open) return post({ type: "answer", id: cmd.id, answer: null });
-        const answer = await answerFromReplica(open.node.view, cmd.request, open.node.shared);
+        const answer = await answerFromReplica(
+          open.node.view,
+          cmd.request,
+          open.node.commonRecords,
+        );
         if (answer && writes(cmd.request) && answer.status < 300) {
           setPending(open.node, pending(open.node) + 1);
         }

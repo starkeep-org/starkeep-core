@@ -159,7 +159,7 @@ describe("per-app permissions boundary (the per-app runtime ceiling)", () => {
     expect(whole.Condition).toEqual({ Null: { "aws:PrincipalTag/starkeep:userId": "true" } });
   });
 
-  it("caps shared data at the session's own user", () => {
+  it("caps common data at the session's own user", () => {
     expect(byId(statements, "AppS3SharedData").Resource).toBe(
       `arn:aws:s3:::${PREFIX}-files-*/shared/\${aws:PrincipalTag/starkeep:userId}/*`,
     );
@@ -193,7 +193,7 @@ describe("per-app permissions boundary (the per-app runtime ceiling)", () => {
 describe("user-data-owner boundary (Drive's layer-2 hard floor)", () => {
   const statements = userDataOwnerPermissionsBoundaryStatements(PREFIX);
 
-  it("caps shared-data custody at the session's own user's shared prefix", () => {
+  it("caps common-data custody at the session's own user's shared prefix", () => {
     const shared = byId(statements, "UserDataOwnerS3SharedData");
     expect(shared.Resource).toBe(
       `arn:aws:s3:::${PREFIX}-files-*/shared/\${aws:PrincipalTag/starkeep:userId}/*`,
@@ -207,7 +207,7 @@ describe("user-data-owner boundary (Drive's layer-2 hard floor)", () => {
     ]);
   });
 
-  // The inventory report is infrastructure, not shared data: it lands under a
+  // The inventory report is infrastructure, not common data: it lands under a
   // reserved prefix that the shared/* and own-prefix grants deliberately do not
   // reach, and Drive is the identity the CDS Lambda wears to ingest it.
   it("admits reading the inventory prefix, read-only", () => {

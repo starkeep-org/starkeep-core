@@ -152,7 +152,7 @@ export function LocalDriveSection({
   return (
     <AppCard
       name="Starkeep Drive"
-      description="File browser and shared-data UI, installed with the core."
+      description="File browser, installed with the core."
       actions={actions}
       badges={
         <>

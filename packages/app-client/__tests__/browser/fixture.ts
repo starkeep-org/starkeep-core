@@ -11,7 +11,7 @@ export const DICE_DECLARATION = {
   ],
 };
 
-/** The app's shared-record access, as its manifest declares it. */
+/** The app's common-record access, as its manifest declares it. */
 export const DICE_ACCESS = {
   fileAccess: [
     {

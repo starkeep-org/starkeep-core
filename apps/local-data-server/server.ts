@@ -266,7 +266,7 @@ function grantsForApp(db: RawDatabase, appId: string): AppGrantRow[] {
 }
 
 // All-access local identities: Starkeep Drive (the User-Data-Owner) and the
-// local watcher. Both operate on all shared data — every extension plus the
+// local watcher. Both operate on all common data — every extension plus the
 // Drive-only `other` catch-all — which cannot be represented as a finite set of
 // type grant rows, so they are authorized by app id (matching the cloud
 // access-enforcer for Drive). `type` is the record's Starkeep type id.
@@ -647,7 +647,7 @@ async function forEachBounded<T>(
 }
 
 /**
- * Run one shared-plane query and write its page.
+ * Run one common-plane query and write its page.
  *
  * The plan — parse, then the caller's grant as a predicate — is built by
  * `shared-plan.ts` and shared with the cloud handler, so the two servers cannot
@@ -661,7 +661,7 @@ async function forEachBounded<T>(
  * the status they mean. Anything else rethrows, because a 500 that reads as a
  * 400 is a bug hidden behind a plausible answer.
  */
-async function runSharedQuery(
+async function runCommonDataQuery(
   res: import("node:http").ServerResponse,
   adapter: SqliteDatabaseAdapter,
   build: () => CommonDataQueryPlan,
@@ -961,7 +961,7 @@ async function main() {
   // Hoisted so the app-specific factory and the SDK share one notifier:
   // app-specific writes (via the factory) emit `local-change-recorded` tagged
   // with the writing app's id, and the supervisor subscribes once to route
-  // nudges to the owning per-app engine. The SDK's own shared-record writes
+  // nudges to the owning per-app engine. The SDK's own common-record writes
   // emit on the same notifier without an originAppId (Drive owns them).
   const changeNotifier = createChangeNotifier();
 
@@ -990,8 +990,8 @@ async function main() {
     userId: () => libraryUser,
   });
 
-  /** This node, as the shared-record routes see it for one calling app. */
-  const sharedRecordContext = (callerAppId: string): CommonRecordRouteContext => ({
+  /** This node, as the common-record routes see it for one calling app. */
+  const commonRecordContext = (callerAppId: string): CommonRecordRouteContext => ({
     appId: callerAppId,
     grants: () => appGrants(localDb, callerAppId),
     declaredLabelKeys: () => appDeclaredLabelKeys(localDb, callerAppId),
@@ -1014,7 +1014,7 @@ async function main() {
       standInUrl: localStandInUrl,
     },
     // Nudges the Drive channel with the affected records. originAppId is left
-    // unset on purpose: shared data belongs to the always-on Drive channel.
+    // unset on purpose: common data belongs to the always-on Drive channel.
     onChange: (recordIds, timestamp) =>
       changeNotifier.emit({ eventType: "local-change-recorded", recordIds, timestamp }),
   });
@@ -1049,12 +1049,12 @@ async function main() {
    *
    * A local read never hands out a presigned S3 URL. The person's own
    * identity may read only `apps/admin/*`, so a presign for a `shared/` key
-   * always answers 403; only Drive's role reads shared bytes.
+   * always answers 403; only Drive's role reads common-data bytes.
    */
   async function ensureLocalBytes(record: AnyRecord): Promise<boolean> {
     if (!record.objectStorageKey) return false;
     if (await localAdapter.has(record.objectStorageKey)) return true;
-    return (await supervisor?.fetchSharedBlob(record)) ?? false;
+    return (await supervisor?.fetchCommonDataBlob(record)) ?? false;
   }
 
   // Files a round declined that this node now wants. A ceiling change restarts
@@ -1123,7 +1123,7 @@ async function main() {
   // Built-in local file-watcher identity. All records originated by LDS
   // built-in features (notably the file watcher) are stamped with this appId
   // as their immutable origin_app_id, both in the local change log and on the
-  // wire. This is a *local-only* identity: its records are shared records that
+  // wire. This is a *local-only* identity: its records are common records that
   // sync to the cloud via the Starkeep Drive channel under Drive's role — there
   // is no dedicated cloud write-role for it. Its grants flow
   // through the same local access-control path as any other app. No user
@@ -1151,10 +1151,10 @@ async function main() {
   // no access_grants rows; the access functions grant it all-access by app id.
   // Thus:
   //   - the always-on Drive sync engine is the legitimate all-access identity
-  //     that scans all shared records for the single Drive channel;
+  //     that scans all common records for the single Drive channel;
   //   - the Drive UI authenticates as `starkeep-drive` over HMAC and reads all
-  //     shared data through the same appCanRead path as any app — no bypass.
-  // No cloud credentials live here; the cloud-side write identity for shared
+  //     common data through the same appCanRead path as any app — no bypass.
+  // No cloud credentials live here; the cloud-side write identity for common
   // data is always Drive, assumed inside cloud-data-server based on the channel
   // path.
   const driveManifest = {
@@ -1942,19 +1942,19 @@ async function main() {
         return;
       }
 
-      // The shared-record routes: GET /data/records, /data/records/:id and its
+      // The common-record routes: GET /data/records, /data/records/:id and its
       // metadata, GET /data/labels, and the metadata, delete and label writes.
       // common-data-api answers them, and a browser's offline copy calls the
       // same function, so the two cannot drift (STA-95).
-      const sharedAnswer = await answerCommonRecordRoute(sharedRecordContext(appId!), {
+      const commonRecordAnswer = await answerCommonRecordRoute(commonRecordContext(appId!), {
         method: req.method ?? "GET",
         path,
         search: url.search.slice(1),
         readBody: () => readBody(req),
       });
-      if (sharedAnswer) {
-        res.writeHead(sharedAnswer.status);
-        json(res, sharedAnswer.body);
+      if (commonRecordAnswer) {
+        res.writeHead(commonRecordAnswer.status);
+        json(res, commonRecordAnswer.body);
         return;
       }
 
@@ -2401,7 +2401,7 @@ async function main() {
         // already does, and does it better: metadata isn't even one request.
         if (Array.isArray(labels) && labels.length > 0) {
           const plan = await planLabelWriteBatch(
-            sharedRecordContext(appId!),
+            commonRecordContext(appId!),
             labels.map((l) => ({ ...l, recordId: record.id })),
           );
           if (!plan.ok) {
@@ -2532,7 +2532,7 @@ async function main() {
           json(res, { error: "Request body must not be empty" });
           return;
         }
-        // Shared-data keys are content-addressed (shared/<typeId>/<shard>/<hash>),
+        // Common-data keys are content-addressed (shared/<typeId>/<shard>/<hash>),
         // so verify the body actually hashes to the expected key — otherwise the
         // caller is trying to write mismatched bytes under a fixed name. App-data
         // keys (apps/<appId>/syncable/<subKey>) are *not* content-addressed (the
@@ -2778,7 +2778,7 @@ async function main() {
         // files. Body: { subKeys: string[], expiresIn? }. Per-subKey semantics
         // match GET /app-data/files/<subKey>, except that a subKey with no live
         // index row is omitted from the response instead of failing the batch,
-        // which mirrors /data/records/file-urls on the shared plane.
+        // which mirrors /data/records/file-urls on the common plane.
         //
         // Exists because the per-file shape costs one request per file, and a
         // client that needs N of them at once — a study screen prefetching the
@@ -3426,7 +3426,7 @@ async function main() {
       // reason. A schedule can follow once the reports read clean.
       //
       // Each host reaps its own store from its own catalogue, which is sound
-      // because shared records sync everywhere. A host that reaps bytes another
+      // because common records sync everywhere. A host that reaps bytes another
       // host later needs re-acquires them through the existing paths.
       if (path === "/residency/reap" && req.method === "POST") {
         const body = JSON.parse((await readBody(req)) || "{}") as { dryRun?: unknown };
@@ -3549,7 +3549,7 @@ async function main() {
           json(res, { error: `"${category}" is not a category` });
           return;
         }
-        await runSharedQuery(res, databaseAdapter, () =>
+        await runCommonDataQuery(res, databaseAdapter, () =>
           planMetadataQuery(category, appGrants(localDb, appId!), url.searchParams),
         );
         return;
@@ -3640,7 +3640,7 @@ async function main() {
           json(res, { error: "NoCloud", detail: "no cloud is configured on this machine" });
           return;
         }
-        const pushed = await supervisor.pushSharedBlob(record);
+        const pushed = await supervisor.pushCommonDataBlob(record);
         if (!pushed) {
           res.writeHead(502);
           json(res, {

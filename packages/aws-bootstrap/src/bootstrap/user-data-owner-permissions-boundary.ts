@@ -6,11 +6,11 @@ import type { IamStatement } from "../iam-utils.js";
  *
  * This boundary is the *ceiling* for the single User-Data-Owner role minted at
  * Starkeep Drive install (the `starkeep-drive` app id). Drive is the standing
- * cloud-write identity for all shared-record sync: every shared record reaches
+ * cloud-write identity for all common-record sync: every common record reaches
  * the cloud under Drive's role, type-confined locally before ship (layer 1) and
  * bounded here in the cloud by Drive's IAM grant (layer 2 — the hard floor).
  *
- * It permits read/write across the *whole* of one user's shared data
+ * It permits read/write across the *whole* of one user's common data
  * (`shared/<userId>/*`, the user the session's `starkeep:userId` tag names),
  * where Drive's runtime policy keeps it; an ordinary app's runtime policy
  * narrows the same ceiling to its granted categories. It also retains the same
@@ -29,7 +29,7 @@ export function userDataOwnerPermissionsBoundaryStatements(stackPrefix: string):
   return [
     {
       // dsql:DbConnect (not admin): Drive maps to a PG role with the wildcard
-      // shared-type grants created by its install DDL. No cluster admin.
+      // common-data type grants created by its install DDL. No cluster admin.
       Sid: "UserDataOwnerDsqlConnect",
       Effect: "Allow",
       Action: "dsql:DbConnect",
@@ -61,10 +61,10 @@ export function userDataOwnerPermissionsBoundaryStatements(stackPrefix: string):
       Condition: { Null: { "aws:PrincipalTag/starkeep:userId": "true" } },
     },
     {
-      // The layer-2 hard floor: read/write across one user's shared data, the
+      // The layer-2 hard floor: read/write across one user's common data, the
       // user the session's `starkeep:userId` tag names. The boundary caps Drive
       // at `shared/<userId>/*`, so a compromised host writing through Drive can
-      // never exceed that user's shared data.
+      // never exceed that user's common data.
       Sid: "UserDataOwnerS3SharedData",
       Effect: "Allow",
       Action: [
@@ -80,7 +80,7 @@ export function userDataOwnerPermissionsBoundaryStatements(stackPrefix: string):
     },
     {
       // The daily inventory report. Drive is the identity the CDS Lambda wears
-      // when it ingests one (availability is a fact about shared blobs), and
+      // when it ingests one (availability is a fact about common-data blobs), and
       // the report lands under a reserved infrastructure prefix that neither
       // the shared nor the own-prefix grant above reaches. Read-only: nothing
       // in Starkeep writes here, S3 does.
@@ -92,7 +92,7 @@ export function userDataOwnerPermissionsBoundaryStatements(stackPrefix: string):
     {
       // Bucket-level ListBucket, scoped to the app's own prefix and the shared
       // prefix so Drive can enumerate its own objects (uninstall cleanup) and
-      // shared objects, but not other apps' private prefixes.
+      // common-data objects, but not other apps' private prefixes.
       Sid: "UserDataOwnerS3ListOwnAndShared",
       Effect: "Allow",
       Action: "s3:ListBucket",

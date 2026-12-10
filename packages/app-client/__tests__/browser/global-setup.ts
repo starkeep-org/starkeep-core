@@ -218,7 +218,7 @@ export default async function setup() {
       req.socket.destroy();
       return;
     }
-    // A shared photo in the cloud, as another device's upload leaves it.
+    // A photo in the cloud's common data, as another device's upload leaves it.
     if (url.pathname === "/__stand-in-cloud/record" && req.method === "POST") {
       const hash = `h-${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const record = createDataRecord(

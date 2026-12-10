@@ -30,7 +30,7 @@ describe("a transient error inside a failed migration", () => {
     vi.useFakeTimers();
     try {
       let attempts = 0;
-      const run = retryOnTransientDbError("shared schema DDL", async () => {
+      const run = retryOnTransientDbError("cloud schema DDL", async () => {
         attempts++;
         if (attempts === 1) {
           throw wrapped(Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }));

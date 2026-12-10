@@ -76,7 +76,7 @@ export function UninstallDialog({
         </DialogHeader>
         <ul className="list-disc pl-5 text-sm flex flex-col gap-1">
           <li>{name}&rsquo;s own data stays on this machine, and reinstalling brings it back.</li>
-          <li>Records {name} shared with other apps stay.</li>
+          <li>Files {name} added to Drive stay.</li>
           <li>To delete {name}&rsquo;s data, choose Delete data on its card after uninstalling.</li>
         </ul>
         <DialogFooter>
@@ -146,8 +146,8 @@ export function DeleteDataDialog({
         <DialogHeader>
           <DialogTitle>Delete {name}&rsquo;s data on this machine?</DialogTitle>
           <DialogDescription>
-            The deletion removes {name}&rsquo;s own tables and files from this machine. Records{" "}
-            {name} shared with other apps stay, and other devices keep their copies.
+            The deletion removes {name}&rsquo;s own tables and files from this machine. Files {name}{" "}
+            added to Drive stay, and other devices keep their copies.
           </DialogDescription>
         </DialogHeader>
 
