@@ -2280,10 +2280,11 @@
     "date": "2026-12-07"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI": {
-    "status": "passing",
+    "status": "failing",
     "tier": "aws",
-    "commit": "88dacd6c",
-    "date": "2026-12-07"
+    "commit": "4c495ce9",
+    "date": "2026-12-10",
+    "message": "Error: cli-install-cloud-data-server --ephemeral exited with code 1"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > removing the web app alone takes the site down, and an install brings it back": {
     "status": "passing",
