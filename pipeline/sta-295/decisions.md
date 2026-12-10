@@ -383,3 +383,19 @@
 - Choice: The first sentence. It names the command without suggesting damage. Listing as before would read a layout the checkout has not confirmed, which MIGRATE-019 rules out. MIGRATE-019's note records the sentence.
 - Cost to reverse: low.
 - Tags: admin-web, copy
+
+### STA-295 · step 4 rework 2 · 2026-12-10 07:00 — the update deploys first whenever the cloud's code does not read the flag
+
+- Question: How does `starkeep update --platform` decide to run the first of two installs before a breaking upgrade, when a first install that stopped after its migrations leaves a ledger beside code that never reads the flag (review 2, finding F)?
+- Alternatives: (1) ask the cloud's `/health`: code that reports `syncProtocolVersion` reads the flag, because both arrived in one change, and a failed probe takes the two-install path; (2) check the deployed record's commit for `packages/admin-installer/src/dsql-migrations/catalog.ts` with `git ls-tree`, which needs the commit in this checkout and a readable deploy record; (3) record in the ledger whether the code deployed, which writes a new kind of row.
+- Choice: (1), together with the absent ledger. It asks the running code itself, needs no git history and no new state, and a probe that fails costs only a second, quick deploy. The ledger still forces the first install, because a cloud with no ledger has no flag table. The decision "a cloud from before the ledger takes two installs before a breaking upgrade" keeps its flow; only the trigger changes. CLOUD-SETUP-230 states the recovered path.
+- Cost to reverse: low; one probe in `cloud-database.ts`.
+- Tags: cli, install
+
+### STA-295 · step 4 rework 2 · 2026-12-10 07:00 — the window's S3 and dispatcher gap and the update's sample read wait for PR C
+
+- Question: Do review 2's findings G (the flag holds no S3 availability events or jobs dispatcher) and H (the sample read names `shared.app_registry`) need code in PR A?
+- Alternatives: fix both in PR A; record both as PR C's work, since release 1 ships no breaking migration and no move of `shared`.
+- Choice: Record both in plan section "Outline: PR C, the breaking migration and the prefix move" and in `scenarios-later.md`. Neither fix is trivial: G is a design choice between holding the S3 path and narrowing R27, and H's new read must follow the layout PR C introduces.
+- Cost to reverse: low.
+- Tags: cloud, cli
