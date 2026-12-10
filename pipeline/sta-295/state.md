@@ -6,12 +6,12 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: 4 rework 4 done (the early cloud migration connects as admin through install-ddl under `temp-install-ddl-cloud-data-server`)
+- Step: review 4 of rework 4 done (`review-4.md`): four fixes, design findings L to O handed over
 - Next: step 7 (shipper: rerun tiers) on both prefixes.
 - Blocked by: none for PR A. PR C waited for STA-309, which merged as core #273.
 - PR: #282 (draft), https://github.com/starkeep-org/starkeep-core/pull/282
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59
-- Updated: 2026-12-10 02:27
+- Updated: 2026-12-10 02:52
 
 ## Request
 
@@ -71,3 +71,10 @@ AWS rejected the admin's sign-in as expired or invalid. Run `starkeep login --ad
 - Tier 3 standard, `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_TEARDOWN=none STARKEEP_AWS_STACK_PREFIX=sktest95 pnpm scenario-marks aws` on 4c495ce9: 45/1/85. "installs cloud-data-server via the real CLI" fails on the same refusal. sktest95 stays as it was, on 778d787b, with no temporary policy attached.
 - Tier 3 extended, `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest pnpm scenario-marks aws` on 4c495ce9 from a torn-down stack: 47/1/83. The cold install passed and created the cloud database at `0001_baseline` (review 2's single grant holds). The cost-report step's second install fails on the same refusal. The red run left sktest up: bootstrap and the cloud data server on 4c495ce9.
 - Not reached: CLOUD-SETUP-211, CLOUD-SETUP-212, CLOUD-SETUP-228, CLOUD-SETUP-230, MIGRATE-004, MIGRATE-021, SYNC-081 and the rest of both journeys, the extended teardown included.
+
+## Review 4 notes
+
+- Review 4 (`review-4.md`) covered rework 4 only. History: 23bf482a folded into the rework commit (now db05afe9), and its `state.md` timestamp into the decision commit (now 68fbbbe1). `git diff 23bf482a 68fbbbe1` is empty. Force-pushed with lease.
+- Fixes: 95c62ddc (gone cluster only on the cluster's own lookup), 711fd8c5 (detach on every path), 64d2f05f (a lasting refusal names install-ddl, not an expired sign-in), and 4003f7fc (CLOUD-SETUP-081's test citation).
+- Design findings L to O wait for the implementer; none blocks step 7.
+- Unit 1227/0/0 and integration 43/0/0 for admin-installer on 4003f7fc.
