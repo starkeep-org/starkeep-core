@@ -211,6 +211,14 @@ For **sync**, the local-data-server and cloud-data-server perform a single `/syn
 
 ---
 
+## Schema and sync versions
+
+Every store keeps a ledger of the schema migrations it holds: `platform_schema_migrations` in each SQLite store, and `platform.schema_migrations` in the cloud database. Each consumer compares the ledger with the migrations its build knows. A store behind its code is upgraded, or the consumer names `starkeep update --platform`. A store ahead by migrations that only add tables or columns still serves. A store ahead by a breaking migration, one that renames or moves stored data, is refused, because the older code cannot read its layout.
+
+- The local data server runs pending migrations before it listens, after a copy of the database file. admin-web shows "Upgrading" while it runs, and the reason when it fails.
+- The cloud database's migrations run inside the cloud data server's install, before `pulumi up`. Only `starkeep update --platform` runs a breaking one: it asks, sets `platform.maintenance`, and clears the flag once the cloud answers. While the flag is set, every route but health answers 503 `upgrading`.
+- The sync protocol carries its own version, `SYNC_PROTOCOL_VERSION`, in the `Starkeep-Sync-Version` header above version 1. The cloud answers another version with 426, and a node holds its rounds, keeps its changes, and resumes without a restart once the versions match. The cloud's health reports its version.
+
 ## Why this layout, in one paragraph
 
 The user owns the data; the platform owns the type system, the broker, and the install/uninstall mechanism; apps are tenants with declared, narrow access. Shared data is structurally cross-app and outlives any one app, so it lives in a single platform-owned records table and a typed file layout that the cloud-data-server brokers access to. App-specific data is structurally per-app, so it lives in a namespaced schema and filespace that is invisible to other apps. Uninstall keeps it, and deleting it is a separate, explicit action at each location. The cloud-data-server is the only service in the cloud that touches data, and it does so under the calling app's identity rather than its own, for the user the request names, so every byte is attributable and every library stays its owner's. The local-data-server is its on-device twin, built from the same data-plane primitives and the same access-grant predicate, so authorization and typing mistakes surface in the same shape during development as they do in production. The admin app, which the human user drives, never appears on the data path — it deploys, installs, and uninstalls, and stops there.
