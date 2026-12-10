@@ -7,6 +7,15 @@ export { compiler as sqliteCompiler } from "./query-builder.js";
 export type { SqliteDatabaseAdapterOptions } from "./adapter.js";
 export { initializeLocalSchema, applyConnectionPragmas } from "./schema/bootstrap.js";
 export {
+  migrateLocalStore,
+  readLocalLedger,
+  LEDGER_TABLE,
+  type LocalMigrateOptions,
+  type LocalMigrateResult,
+  type LocalMigrationEvent,
+} from "./migrations/runner.js";
+export { LOCAL_MIGRATIONS } from "./migrations/local.js";
+export {
   appSyncableTableName,
   getAppSyncableNamespace,
   upsertAppSyncableNamespace,

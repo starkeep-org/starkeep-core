@@ -1,6 +1,7 @@
 /**
  * The source file's own dates on `shared_records`: a fresh table declares
- * them, the temporary guard adds them to a table created before them, and a
+ * them, the legacy guard adds them to a table created before them when the
+ * migration runner adopts a store from before the ledger (STA-295), and a
  * record round-trips them through the adapter's serialization.
  */
 

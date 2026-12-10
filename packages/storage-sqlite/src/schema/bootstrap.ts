@@ -7,6 +7,7 @@ import {
   hasMetadataTable,
 } from "@starkeep/protocol-primitives";
 import { compiler as qb } from "../query-builder.js";
+import { migrateLocalStore, type LocalMigrateOptions } from "../migrations/runner.js";
 
 /**
  * Local sqlite schema bootstrap.
@@ -25,11 +26,15 @@ import { compiler as qb } from "../query-builder.js";
  *   - shared_app_registry      — installed apps + HMAC secrets
  *   - shared_app_install_steps — idempotent install/uninstall ledger
  *
- * No migration system: this is a fresh-start schema. The user removes
- * ~/.starkeep/data.db (or the local-data-server's STARKEEP_DIR is fresh)
- * before this code runs. Two temporary guards are the exception: one adds
- * `shared_app_registry.source_dir` to a registry created before the column,
- * and one adds the original-date columns to `shared_records`.
+ * This DDL is migration `0001_baseline` of every SQLite store (STA-295):
+ * a computer's `data.db`, a phone's database and a browser's offline copy.
+ * `migrateLocalStore` in `../migrations/runner.ts` runs it once on a new
+ * store, and stamps an existing store from before the ledger at the baseline
+ * after `applyLegacyGuards`. The baseline is released, so a change to a
+ * table, a column or an index here is a change to stored data that no
+ * existing store would receive: write a new migration in
+ * `../migrations/local.ts` instead. The shape test in
+ * `__tests__/migrations-baseline.test.ts` fails when this DDL changes.
  */
 /**
  * Connection settings the query grammar's portability depends on.
@@ -50,11 +55,47 @@ export function applyConnectionPragmas(db: RawDatabase): void {
   db.exec("PRAGMA case_sensitive_like = ON");
 }
 
-function applyLocalSchemaDdl(db: RawDatabase): void {
+/** The settings of every connection to a local store, run outside any transaction. */
+export function applyLocalPragmas(db: RawDatabase): void {
   db.exec("PRAGMA journal_mode = WAL");
   db.exec("PRAGMA foreign_keys = ON");
   applyConnectionPragmas(db);
+}
 
+/**
+ * The columns that builds from before the ledger added to existing tables
+ * with temporary guards. A store from before the ledger may lack them, and
+ * `applyLegacyGuards` adds them before the stamp at `0001_baseline`.
+ */
+export const LEGACY_GUARD_COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  // Added 2026-11-13: the source file's own dates.
+  shared_records: ["original_created_at", "original_updated_at"],
+  // The folder an app was installed from.
+  shared_app_registry: ["source_dir"],
+};
+
+/** Add each legacy guard column that an existing table lacks, as nullable text. */
+export function applyLegacyGuards(db: RawDatabase): void {
+  for (const [table, columns] of Object.entries(LEGACY_GUARD_COLUMNS)) {
+    const have = tableColumns(db, table);
+    if (have.length === 0) continue;
+    for (const column of columns) {
+      if (!have.includes(column)) {
+        db.exec(qb.schema.alterTable(table).addColumn(column, "text").compile().sql);
+      }
+    }
+  }
+}
+
+/** The column names of a table, or none when the table does not exist. */
+export function tableColumns(db: RawDatabase, table: string): string[] {
+  return (
+    db.prepare("SELECT name FROM pragma_table_info(?)").all(table) as Array<{ name: string }>
+  ).map((c) => c.name);
+}
+
+/** Migration `0001_baseline`'s DDL: every table, index and metadata table of a local store. */
+export function applyBaselineDdl(db: RawDatabase): void {
   // shared_records: node_id is denormalized from updated_at (its nodeId
   // component) on every write — it feeds the sync responder's per-node
   // coverage watermark via the (node_id, updated_at) index without scanning
@@ -95,17 +136,6 @@ function applyLocalSchemaDdl(db: RawDatabase): void {
       .addColumn("stand_in_slot", "text")
       .compile().sql,
   );
-  // TEMPORARY: adds the source file's dates to a shared_records table created
-  // before 2026-11-13. Replaced by
-  // ~/projects/starkeep/plan-schema-and-bootstrap-versioning-2026-11-08.md.
-  const recordColumns = db
-    .prepare("SELECT name FROM pragma_table_info('shared_records')")
-    .all() as Array<{ name: string }>;
-  for (const column of ["original_created_at", "original_updated_at"]) {
-    if (!recordColumns.some((c) => c.name === column)) {
-      db.exec(qb.schema.alterTable("shared_records").addColumn(column, "text").compile().sql);
-    }
-  }
 
   const sharedRecordsIndexes = [
     qb.schema
@@ -194,11 +224,10 @@ function applyLocalSchemaDdl(db: RawDatabase): void {
   // `NULLS NOT DISTINCT` does there and what `content-id.ts` does when it
   // hashes.
   //
-  // Nothing drops the `uq_shared_records_filename_hash` this replaces: the
-  // schema is fresh-start (see the note at the top of this file), so an
-  // existing `data.db` is removed rather than migrated. A database carrying the
-  // superseded index would keep enforcing the narrower rule and reject exactly
-  // the derived children this key exists to separate.
+  // Nothing drops the `uq_shared_records_filename_hash` this replaces, which
+  // predates the ledger. A database carrying the superseded index would keep
+  // enforcing the narrower rule and reject exactly the derived children this
+  // key exists to separate; dropping it needs a migration.
   db.exec(
     qb.schema
       .createIndex("uq_shared_records_parent_filename_hash")
@@ -340,16 +369,6 @@ function applyLocalSchemaDdl(db: RawDatabase): void {
       .addColumn("source_dir", "text")
       .compile().sql,
   );
-  // TEMPORARY: adds source_dir to a registry created before it existed. Replaced
-  // by ~/projects/starkeep/plan-schema-and-bootstrap-versioning-2026-11-08.md.
-  const registryColumns = db
-    .prepare("SELECT name FROM pragma_table_info('shared_app_registry')")
-    .all() as Array<{ name: string }>;
-  if (!registryColumns.some((c) => c.name === "source_dir")) {
-    db.exec(
-      qb.schema.alterTable("shared_app_registry").addColumn("source_dir", "text").compile().sql,
-    );
-  }
 
   db.exec(
     qb.schema
@@ -418,23 +437,11 @@ function applyLocalSchemaDdl(db: RawDatabase): void {
   }
 }
 
-export function initializeLocalSchema(db: RawDatabase): void {
-  try {
-    applyLocalSchemaDdl(db);
-  } catch (err) {
-    // The DDL above is all `CREATE ... IF NOT EXISTS`, so it is a no-op against
-    // an up-to-date DB and cannot fail on a fresh one. In practice the way it
-    // DOES fail is a pre-existing DB written before a column was added: the
-    // table already exists (so it is not recreated, and never gains the
-    // column), and the first statement referencing the new column dies with a
-    // bare "no such column: x". That message names the symptom, not the cause,
-    // and the cause is the fresh-start contract in this file's header. Say so.
-    throw new Error(
-      `Local schema bootstrap failed: ${(err as Error).message}. This usually ` +
-        `means the SQLite DB predates the current schema. There is no ` +
-        `migration system by design — delete the DB ($STARKEEP_DIR/data.db, ` +
-        `default ~/.starkeep/data.db) and it will be rebuilt on next start.`,
-      { cause: err },
-    );
-  }
+/**
+ * Bring a local store to the newest migration this build knows: create a new
+ * store, stamp a store from before the ledger, and run pending migrations.
+ * Kept for callers that open a store without the adapter, such as tests.
+ */
+export function initializeLocalSchema(db: RawDatabase, options: LocalMigrateOptions = {}): void {
+  migrateLocalStore(db, options);
 }

@@ -85,7 +85,11 @@ import {
   buildTypeCountsQuery,
   compiler as qb,
 } from "./query-builder.js";
-import { initializeLocalSchema } from "./schema/bootstrap.js";
+import {
+  migrateLocalStore,
+  type LocalMigrateOptions,
+  type LocalMigrateResult,
+} from "./migrations/runner.js";
 import { booleanColumnNames, fromSqliteRows, toSqliteParam } from "./row-values.js";
 
 export interface SqliteDatabaseAdapterOptions {
@@ -115,6 +119,13 @@ export interface SqliteDatabaseAdapterOptions {
    * rather than using op-sqlite's prepared statements.
    */
   driver: SqliteDriver;
+  /**
+   * How `init` runs the store's migrations (STA-295): the build to record,
+   * an app's own migrations, where to copy the store before a breaking
+   * migration, and where progress goes. `init` throws the runner's
+   * `MigrationError` when the store is refused or a migration fails.
+   */
+  migrate?: LocalMigrateOptions;
 }
 
 export interface SqliteDriver {
@@ -166,6 +177,8 @@ const RECORDS = "shared_records";
 
 export class SqliteDatabaseAdapter implements DatabaseAdapter {
   private database: RawDatabase | null = null;
+  /** What `init`'s migrations did, or null before `init`. */
+  migrationResult: LocalMigrateResult | null = null;
   private readonly options: SqliteDatabaseAdapterOptions;
   private readonly driver: SqliteDriver;
 
@@ -182,8 +195,14 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
     // than a path this layer may create. "How a connection comes into being"
     // includes "making sure there is somewhere to put it", so both belong to
     // the driver together.
-    this.database = this.driver.open(this.options.path);
-    initializeLocalSchema(this.database);
+    const database = this.driver.open(this.options.path);
+    try {
+      this.migrationResult = migrateLocalStore(database, this.options.migrate);
+    } catch (err) {
+      this.driver.close(database);
+      throw err;
+    }
+    this.database = database;
   }
 
   async close(): Promise<void> {
