@@ -160,6 +160,39 @@ describe("the cloud database's migrations before the deploy", () => {
     expect(iam.calls.at(-1)).toBe("detach temp-install-ddl-cloud-data-server");
     expect(holdsAdminConnect(INSTALL_DDL_ROLE)).toBe(false);
   });
+
+  it("remove a policy that a crashed earlier run left attached", async () => {
+    iam.policies.set(
+      INSTALL_DDL_ROLE,
+      new Map([["temp-install-ddl-cloud-data-server", '{"Statement":[]}']]),
+    );
+    await migrateExistingCloudDatabase(input);
+    expect(iam.policies.get(INSTALL_DDL_ROLE)?.has("temp-install-ddl-cloud-data-server")).toBe(
+      false,
+    );
+  });
+
+  it("try the detach when the attach throws, and pass the attach's failure on", async () => {
+    iam.attachError = Object.assign(new Error("Rate exceeded"), { name: "Throttling" });
+    await expect(migrateExistingCloudDatabase(input)).rejects.toBe(iam.attachError);
+    expect(iam.calls).toEqual(["detach temp-install-ddl-cloud-data-server"]);
+  });
+
+  it("pass a failed migration on when the detach fails too, and say the policy stayed", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    iam.migrationError = new MigrationError("FAILED", "Upgrade 0002_keys failed: disk full.");
+    iam.detachError = Object.assign(new Error("Rate exceeded"), { name: "Throttling" });
+    await expect(migrateExistingCloudDatabase(input)).rejects.toBe(iam.migrationError);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining(`temp-install-ddl-cloud-data-server on ${INSTALL_DDL_ROLE}`),
+    );
+    warn.mockRestore();
+  });
+
+  it("stop when the detach fails after the migrations", async () => {
+    iam.detachError = Object.assign(new Error("Rate exceeded"), { name: "Throttling" });
+    await expect(migrateExistingCloudDatabase(input)).rejects.toBe(iam.detachError);
+  });
 });
 
 describe("a cluster that no longer exists", () => {
