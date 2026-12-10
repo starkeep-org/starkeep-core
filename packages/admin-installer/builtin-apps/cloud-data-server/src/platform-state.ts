@@ -57,10 +57,22 @@ export async function readPlatformState(run: SqlRunner): Promise<PlatformState> 
 }
 
 export interface PlatformStateCache {
-  /** The state, from a read no older than the cache period, or null when the read failed. */
+  /**
+   * The state from the last read, no older than the cache period. After a
+   * failed read, the state the read before it returned, or null when none
+   * succeeded yet.
+   */
   get(): Promise<PlatformState | null>;
 }
 
+/**
+ * The platform state, read at most once per cache period per container
+ * (plan F10). A failed read keeps the last state and waits out the period
+ * like a successful one, so a database fault costs one connection attempt
+ * per period, not one per request. A container that never read the state
+ * serves as before (decision "the cloud serves as before when it cannot read
+ * its platform state").
+ */
 export function createPlatformStateCache(options: {
   read: () => Promise<PlatformState>;
   ttlMs?: number;
@@ -68,17 +80,18 @@ export function createPlatformStateCache(options: {
 }): PlatformStateCache {
   const ttl = options.ttlMs ?? 10_000;
   const now = options.now ?? Date.now;
-  let cached: { at: number; state: PlatformState } | null = null;
+  let cached: { at: number; state: PlatformState | null } | null = null;
   return {
     async get() {
       if (cached && now() - cached.at < ttl) return cached.state;
+      const at = now();
       try {
-        cached = { at: now(), state: await options.read() };
-        return cached.state;
+        cached = { at, state: await options.read() };
       } catch (err) {
         console.warn("[platform-state] reading the maintenance flag and the ledger failed:", err);
-        return null;
+        cached = { at, state: cached?.state ?? null };
       }
+      return cached.state;
     },
   };
 }

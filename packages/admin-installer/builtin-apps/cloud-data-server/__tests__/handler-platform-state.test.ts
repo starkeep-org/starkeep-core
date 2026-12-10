@@ -165,6 +165,61 @@ describe("the maintenance flag", () => {
     expect(res.statusCode).not.toBe(503);
   });
 
+  it("keeps the last state after a failed read, and tries again only after the cache period", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let reads = 0;
+    let fail = false;
+    let clock = 0;
+    const upgrading: PlatformState = {
+      ...currentPlatformState(),
+      maintenance: { upgradingSince: "t", migrationId: "0002_keys", build: "b" },
+    };
+    const cache = createPlatformStateCache({
+      read: async () => {
+        reads++;
+        if (fail) throw new Error("connection refused");
+        return upgrading;
+      },
+      now: () => clock,
+    });
+    try {
+      expect(await cache.get()).toEqual(upgrading);
+      fail = true;
+      clock = 10_000;
+      expect(await cache.get()).toEqual(upgrading);
+      // Requests within the period after the failure open no connection.
+      clock = 15_000;
+      expect(await cache.get()).toEqual(upgrading);
+      expect(reads).toBe(2);
+      clock = 20_000;
+      await cache.get();
+      expect(reads).toBe(3);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("serves as before after a failed first read, and tries again only after the cache period", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let reads = 0;
+    let clock = 0;
+    const cache = createPlatformStateCache({
+      read: async () => {
+        reads++;
+        throw new Error("connection refused");
+      },
+      now: () => clock,
+    });
+    try {
+      expect(await cache.get()).toBeNull();
+      clock = 9_999;
+      expect(await cache.get()).toBeNull();
+      expect(reads).toBe(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("is read once per cache period", async () => {
     let reads = 0;
     let clock = 0;
