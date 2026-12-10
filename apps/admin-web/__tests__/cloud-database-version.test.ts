@@ -87,12 +87,12 @@ describe("the cloud sections' database check", () => {
     );
   });
 
-  it("sends a cloud from before the ledger to the command", async () => {
+  it("sends a cloud from before the ledger to the command without naming a missing upgrade (MIGRATE-019)", async () => {
     cloud.ledger = null;
     const { status, body } = await list();
     expect(status).toBe(409);
     expect(body.error).toBe(
-      "The cloud database is at no upgrade and this build needs 0001_baseline. Run `starkeep update --platform`.",
+      "The cloud database needs its first upgrade. Run `starkeep update --platform`.",
     );
   });
 
