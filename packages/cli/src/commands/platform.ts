@@ -17,10 +17,16 @@
  *    `--bootstrap`, a pending change waits for the owner, and so do the cloud
  *    redeploys, since the change may grant what they need. After `--to`
  *    without `--bootstrap`, the stack keeps the template it runs.
- * 5. Redeploy the cloud data server when its deployed record differs from
- *    this checkout, and Drive when its manifest differs. The deploy refuses
- *    to remove commits the cloud runs, unless `--force`. After `--to`,
- *    commits the branch held before the move, or its upstream holds, may go.
+ * 5. Refuse a bootstrap stack older than this checkout needs. Read the
+ *    cloud database's ledger and maintenance flag, and before an upgrade
+ *    that changes stored data, ask, then hold the cloud upgrading. An
+ *    earlier update that stopped mid-upgrade is finished without asking.
+ * 6. Redeploy the cloud data server when its deployed record differs from
+ *    this checkout or the cloud database lacks a migration, and Drive when
+ *    its manifest differs. The install runs the database's migrations first.
+ *    The deploy refuses to remove commits the cloud runs, unless `--force`.
+ *    After `--to`, commits the branch held before the move, or its upstream
+ *    holds, may go. A held cloud serves again once it answers.
  *
  * The platform goes before the apps, because an app may need a newer
  * platform but a platform never needs a newer app.
@@ -31,6 +37,10 @@ import { join } from "node:path";
 import { starkeepDir } from "@starkeep/app-client";
 import { assertNotBackward, withoutHeld } from "@starkeep/admin-installer/operations/deploy-guard";
 import { readConfig } from "@starkeep/operator/config";
+import { bootstrapVersionRefusal } from "@starkeep/operator/bootstrap";
+import { sourceCommitOf } from "@starkeep/admin-installer/deployed-source";
+import { CLOUD_MIGRATION_CATALOG } from "@starkeep/admin-installer/dsql-migrations/catalog";
+import { aheadMessage, CLOUD_STORE, compareLedger, currentLine } from "@starkeep/storage-adapter";
 import type { EnsureBackupsOpResult } from "@starkeep/admin-installer/operations";
 import { PLATFORM_RUN_OWNERS } from "@starkeep/operator/operation-runs";
 import {
@@ -46,6 +56,12 @@ import { CliError } from "../errors";
 import type { Io } from "../io";
 import { displayName, PLATFORM_SERVICES } from "../names";
 import { readCloudState, ReplacementRefused, runBootstrapUpdate, updateTarget } from "./cloud";
+import {
+  clearCloudUpgrading,
+  cloudServes,
+  readCloudDatabase,
+  setCloudUpgrading,
+} from "./cloud-database";
 import { startOne } from "./services";
 
 /**
@@ -60,6 +76,16 @@ export const MOVED_FROM_ENV = "STARKEEP_UPDATE_MOVED_FROM";
  * server and Drive.
  */
 const APPLY_BOOTSTRAP = "starkeep update --platform --bootstrap";
+
+/**
+ * How long the cloud data server caches its platform state. A held cloud
+ * refuses every request once the cache expires, so the update waits this
+ * long after setting the flag before the upgrade starts (plan D11).
+ */
+export const PLATFORM_STATE_CACHE_MS = 10_000;
+
+/** The redeploy's announcement, which the install prints after the database's line. */
+const REDEPLOY_LINE = "Redeploying the cloud data server. This takes 10 to 20 minutes.";
 
 export interface PlatformScope {
   local: boolean;
@@ -85,6 +111,8 @@ export interface PlatformOptions {
    * rest of this update. Defaults to `starkeep update --platform --bootstrap`.
    */
   applyCommand?: string;
+  /** How long to wait after holding the cloud upgrading. Tests shorten it. */
+  upgradeWaitMs?: number;
 }
 
 export interface PlatformOutcome {
@@ -206,22 +234,64 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
   if (!options.scope.cloud) return outcome;
 
   if (!cloudInstalled()) return outcome;
+  // A checkout that needs a newer bootstrap stack stops before the cloud's
+  // database and the cloud data server (CLOUD-SETUP-217).
+  const bootstrapRefusal = bootstrapVersionRefusal(readConfig());
+  if (bootstrapRefusal) throw new CliError(bootstrapRefusal);
   const state = await readCloudState(io, { signIn: true });
   if (!state) throw new CliError("Could not read the cloud. Run `starkeep login --admin`.");
   io.event({ type: "progress", message: `Cloud data server: ${platformLine(state.platform)}.` });
-  let installed: { backups?: EnsureBackupsOpResult } | null = null;
-  if (platformNeedsDeploy(state.platform)) {
+
+  const database = await readCloudDatabase(io);
+  const migrations = compareLedger([...CLOUD_MIGRATION_CATALOG], database.ledger ?? []);
+  if (migrations.unknownBreaking) {
+    // A later checkout changed stored data that this one cannot read (MIGRATE-018).
+    throw new CliError(aheadMessage(CLOUD_STORE, migrations.unknownBreaking.id, "this checkout"));
+  }
+  // Pending migrations force the install, though the deployed record may
+  // match: an earlier run may have stopped between a migration and the deploy.
+  const pending = database.ledger === null || migrations.pending.length > 0;
+  const needsDeploy = platformNeedsDeploy(state.platform) || pending;
+  if (needsDeploy && !options.force) {
     // Refuse before the long redeploy is announced; the deploy checks again.
-    if (!options.force) refuseBackward(state.platform, options.held ?? []);
+    refuseBackward(state.platform, options.held ?? []);
+  }
+  let holding = false;
+  if (database.maintenance) {
+    // An earlier update stopped during an upgrade that changes stored data;
+    // its question was answered then (CLOUD-SETUP-216).
+    const id = database.maintenance.migrationId ?? migrations.pending[0]?.id ?? "unknown";
     io.event({
       type: "progress",
-      message: "Redeploying the cloud data server. This takes 10 to 20 minutes.",
+      message: `The cloud is still upgrading from an earlier update. Finishing upgrade ${id}.`,
     });
+    holding = true;
+  } else if (migrations.pendingBreaking) {
+    const breaking = migrations.pending.find((m) => m.kind === "breaking")!;
+    io.event({
+      type: "progress",
+      message: `Upgrade ${breaking.id} changes stored data. The cloud answers no requests while it runs.`,
+    });
+    if (!(await io.confirm("Continue?", { yes: options.yes }))) {
+      throw new CliError("The upgrade was declined. Nothing was changed.");
+    }
+    await setCloudUpgrading(io, breaking.id, sourceCommitOf(repoRoot()).commit ?? "unknown");
+    io.event({ type: "progress", message: "The cloud is upgrading." });
+    await new Promise((resolve) =>
+      setTimeout(resolve, options.upgradeWaitMs ?? PLATFORM_STATE_CACHE_MS),
+    );
+    holding = true;
+  }
+
+  let installed: { backups?: EnsureBackupsOpResult } | null = null;
+  if (needsDeploy) {
     installed = (await runCloud(io, {
       name: "install-cloud-data-server",
       input: {
         ...(options.force ? { allowBackward: true } : {}),
         ...(options.held ? { heldCommits: options.held } : {}),
+        ...(holding ? { allowBreaking: true } : {}),
+        redeployLine: REDEPLOY_LINE,
       },
       owner: PLATFORM_RUN_OWNERS.installCloudDataServer,
       lock: "platform",
@@ -229,7 +299,23 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     })) as { backups?: EnsureBackupsOpResult } | null;
     outcome.cloudDataServer = "redeployed";
   } else {
+    // Nothing to run: say so, as the install's migrations would (CLOUD-SETUP-212).
+    io.event({
+      type: "progress",
+      message: currentLine(CLOUD_STORE, migrations.head ?? "no upgrade"),
+    });
     outcome.cloudDataServer = "up to date";
+  }
+  if (holding) {
+    // The cloud serves again once it answers; Drive and the backups need no
+    // window, so the flag clears before them (CLOUD-SETUP-214).
+    if (!(await cloudServes(io))) {
+      throw new CliError(
+        "The cloud did not answer after the upgrade, so it stays upgrading. Run `starkeep update --platform` again.",
+      );
+    }
+    await clearCloudUpgrading(io);
+    io.event({ type: "progress", message: "The cloud is back in service." });
   }
   if (state.drive === false || (state.drive === null && outcome.cloudDataServer === "redeployed")) {
     io.event({ type: "progress", message: "Redeploying Drive…" });

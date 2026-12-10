@@ -1,0 +1,62 @@
+/**
+ * A stand-in for the cloud database's ledger and maintenance flag, which
+ * every CLI unit test starts with at this checkout's newest migration
+ * (STA-295). A test that needs another state changes `fakeCloudDatabase`.
+ */
+import type {
+  CloudLedgerRow,
+  MaintenanceRow,
+} from "@starkeep/admin-installer/dsql-migrations/state";
+import { CLOUD_MIGRATION_CATALOG } from "@starkeep/admin-installer/dsql-migrations/catalog";
+import type { CloudDatabaseAccess } from "../src/commands/cloud-database";
+
+export const fakeCloudDatabase = {
+  ledger: null as CloudLedgerRow[] | null,
+  maintenance: null as MaintenanceRow | null,
+  /** Whether the cloud answers its health and a sample read after an upgrade. */
+  serves: true,
+  /** The flag's writes, in order: the migration set, or "cleared". */
+  flagWrites: [] as string[],
+};
+
+/** The ledger of a cloud that holds every migration this checkout knows. */
+export function currentLedger(): CloudLedgerRow[] {
+  return CLOUD_MIGRATION_CATALOG.map((m) => ({
+    id: m.id,
+    kind: m.kind,
+    startedAt: "2026-12-01T00:00:00Z",
+    finishedAt: "2026-12-01T00:00:01Z",
+    build: "abc",
+  }));
+}
+
+export function resetFakeCloudDatabase(): void {
+  fakeCloudDatabase.ledger = currentLedger();
+  fakeCloudDatabase.maintenance = null;
+  fakeCloudDatabase.serves = true;
+  fakeCloudDatabase.flagWrites = [];
+}
+
+export const fakeCloudDatabaseAccess: CloudDatabaseAccess = {
+  async read() {
+    return {
+      ledger: fakeCloudDatabase.ledger,
+      maintenance: fakeCloudDatabase.maintenance,
+    };
+  },
+  async setUpgrading(_io, migrationId, build) {
+    fakeCloudDatabase.flagWrites.push(migrationId);
+    fakeCloudDatabase.maintenance = {
+      upgradingSince: new Date().toISOString(),
+      migrationId,
+      build,
+    } as MaintenanceRow;
+  },
+  async clearUpgrading() {
+    fakeCloudDatabase.flagWrites.push("cleared");
+    fakeCloudDatabase.maintenance = null;
+  },
+  async serves() {
+    return fakeCloudDatabase.serves;
+  },
+};

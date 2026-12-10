@@ -4,7 +4,7 @@
  * its own result. The first process then adds nothing, so `--json` output
  * still ends with exactly one result.
  */
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -25,6 +25,8 @@ const continued = vi.hoisted(() => ({
   changes: [] as string[],
   /** How many upstream commits the checkout lacks before the pull. */
   behind: 1,
+  /** The cloud migration files the named commit holds. */
+  migrationFiles: ["0001_baseline.ts", "catalog.ts", "runner.ts"],
 }));
 
 vi.mock("../src/git", async (original) => {
@@ -44,6 +46,7 @@ vi.mock("../src/git", async (original) => {
     unpushedBetween: () => [],
     // The named commit's CLI reads the options under this scheme.
     fileAt: () => "export const UPDATE_SCHEME = 2;\n",
+    filesAt: () => continued.migrationFiles,
     resetKeep: (_root: string, commit: string) => {
       continued.head = commit;
     },
@@ -83,8 +86,10 @@ vi.mock("@starkeep/operator/apps", async (original) => ({
 }));
 
 let main: typeof import("../src/main").main;
+let fakeCloudDatabase: typeof import("./fake-cloud-database").fakeCloudDatabase;
 beforeAll(async () => {
   ({ main } = await import("../src/main"));
+  ({ fakeCloudDatabase } = await import("./fake-cloud-database"));
 });
 
 async function run(argv: string[]) {
@@ -288,4 +293,59 @@ describe("an update that continues in a new process", () => {
       }
     });
   });
+});
+
+describe("a --to move of the platform past the cloud database's upgrades (STA-295)", () => {
+  const RENAME = "0002_rename_shared_tables";
+
+  function withCloud(body: () => Promise<void>) {
+    return async () => {
+      writeFileSync(
+        join(dataDir, "config.json"),
+        JSON.stringify({ stackPrefix: "sk", auroraEndpoint: "db.example", userPoolId: "p" }),
+      );
+      fakeCloudDatabase.ledger = [
+        ...(fakeCloudDatabase.ledger ?? []),
+        {
+          id: RENAME,
+          kind: "breaking",
+          startedAt: "2026-12-09T00:00:00Z",
+          finishedAt: "2026-12-09T00:01:00Z",
+          build: "abc",
+        },
+      ];
+      continued.code = 0;
+      continued.calls = 0;
+      continued.head = "a".repeat(40);
+      try {
+        await body();
+      } finally {
+        rmSync(join(dataDir, "config.json"), { force: true });
+        continued.migrationFiles = ["0001_baseline.ts", "catalog.ts", "runner.ts"];
+      }
+    };
+  }
+
+  it(
+    "refuses a commit from before an upgrade that changed stored data, and moves nothing (CLOUD-SETUP-219)",
+    withCloud(async () => {
+      const { code, err } = await run(["update", "--platform", "--to", "c1c1c1c1"]);
+      expect(code).toBe(1);
+      expect(err).toContain(
+        `The cloud database holds upgrade ${RENAME}, which c1c1c1c1 does not know. Pick a later commit.`,
+      );
+      expect(continued.head).toBe("a".repeat(40));
+      expect(continued.calls).toBe(0);
+    }),
+  );
+
+  it(
+    "moves to a commit that knows every such upgrade",
+    withCloud(async () => {
+      continued.migrationFiles = [...continued.migrationFiles, `${RENAME}.ts`];
+      const { code } = await run(["update", "--platform", "--to", "c1c1c1c1"]);
+      expect(code).toBe(0);
+      expect(continued.head).toBe("c1c1c1c1".padEnd(40, "0"));
+    }),
+  );
 });

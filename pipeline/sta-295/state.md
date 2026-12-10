@@ -7,11 +7,11 @@
 - Order: 3
 - Operator: amkoller
 - Step: 4 in progress (implementer for PR A, `impl-295a`)
-- Next: step 4 continues with plan section "Steps for PR A", step 14 (operator and CLI: the bootstrap version check, the update's upgrade flow, and the refusals). Steps 1 to 13 are committed.
+- Next: step 4 continues with plan section "Steps for PR A", step 16 (admin-web: the Data Server card states, the cloud section's version check and the redeploy refusal). Steps 1 to 15 are committed.
 - Blocked by: none for PR A. PR C waited for STA-309, which merged as core #273.
 - PR: #282 (draft), https://github.com/starkeep-org/starkeep-core/pull/282
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59
-- Updated: 2026-12-10 02:10
+- Updated: 2026-12-10 03:00
 
 ## Request
 

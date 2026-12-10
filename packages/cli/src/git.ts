@@ -71,6 +71,12 @@ export function fileAt(root: string, rev: string, path: string): string | null {
   return r.status === 0 ? (r.stdout ?? "") : null;
 }
 
+/** The names of the files in one folder of a commit's tree, or [] when the folder is absent. */
+export function filesAt(root: string, rev: string, folder: string): string[] {
+  const r = git(root, ["ls-tree", "--name-only", `${rev}:${folder}`]);
+  return r.ok ? r.out.split("\n").filter((n) => n.length > 0) : [];
+}
+
 export function pullFastForward(root: string): void {
   const r = git(root, ["pull", "--ff-only", "--quiet"]);
   if (!r.ok) throw new Error(`git pull --ff-only failed in ${root}: ${r.err}`);

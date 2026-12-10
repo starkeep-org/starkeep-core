@@ -31,6 +31,28 @@ const state = vi.hoisted(() => ({
   repoRoot: null as string | null,
 }));
 
+/** The checkout's cloud migrations; a test adds a breaking one. */
+const catalog = vi.hoisted(() => ({
+  list: [{ id: "0001_baseline", kind: "additive" }] as { id: string; kind: string }[],
+}));
+vi.mock("@starkeep/admin-installer/dsql-migrations/catalog", async (original) => ({
+  ...(await original<typeof import("@starkeep/admin-installer/dsql-migrations/catalog")>()),
+  get CLOUD_MIGRATION_CATALOG() {
+    return catalog.list;
+  },
+}));
+
+/** The bootstrap version the checkout needs; release 1 needs none. */
+const bootstrapNeeds = vi.hoisted(() => ({ version: 0 }));
+vi.mock("@starkeep/operator/bootstrap", async (original) => {
+  const real = await original<typeof import("@starkeep/operator/bootstrap")>();
+  return {
+    ...real,
+    bootstrapVersionRefusal: (config: { bootstrapVersion?: unknown } | null) =>
+      real.bootstrapVersionRefusal(config, bootstrapNeeds.version),
+  };
+});
+
 vi.mock("@starkeep/operator/repo-root", async (original) => {
   const real = await original<typeof import("@starkeep/operator/repo-root")>();
   return { ...real, repoRoot: () => state.repoRoot ?? real.repoRoot() };
@@ -83,6 +105,7 @@ vi.mock("../src/commands/services", async (original) => ({
 }));
 
 const { applyPlatform } = await import("../src/commands/platform");
+const { fakeCloudDatabase } = await import("./fake-cloud-database");
 const { createIo } = await import("../src/io");
 
 const RECORD = { commit: "abc", dirty: false, branch: "main", fingerprint: "f", deployedAt: "" };
@@ -105,10 +128,15 @@ function io() {
 
 const both = { local: true, cloud: true };
 
+/** The redeploy's line, which the install prints after the cloud database's line. */
+const REDEPLOY = "Redeploying the cloud data server. This takes 10 to 20 minutes.";
+
 /** The cloud runs that deploy something; every cloud update also ensures backups (STA-309). */
 const deploys = () => state.runs.filter((r) => r.name !== "ensure-backups");
 
 beforeEach(() => {
+  catalog.list = [{ id: "0001_baseline", kind: "additive" }];
+  bootstrapNeeds.version = 0;
   state.runs = [];
   state.results = {};
   state.locks = {};
@@ -170,7 +198,9 @@ describe("applyPlatform", () => {
       bootstrap: true,
       held: null,
     });
-    expect(deploys()).toEqual([{ name: "install-cloud-data-server", input: {} }]);
+    expect(deploys()).toEqual([
+      { name: "install-cloud-data-server", input: { redeployLine: REDEPLOY } },
+    ]);
     expect(outcome).toMatchObject({ cloudDataServer: "redeployed", drive: "up to date" });
   });
 
@@ -221,7 +251,7 @@ describe("applyPlatform", () => {
       held: null,
     });
     expect(deploys()).toEqual([
-      { name: "install-cloud-data-server", input: { allowBackward: true } },
+      { name: "install-cloud-data-server", input: { allowBackward: true, redeployLine: REDEPLOY } },
     ]);
   });
 
@@ -431,7 +461,7 @@ describe("applyPlatform", () => {
     expect(deploys()).toEqual([
       {
         name: "install-cloud-data-server",
-        input: { heldCommits: ["n".repeat(40), "u".repeat(40)] },
+        input: { heldCommits: ["n".repeat(40), "u".repeat(40)], redeployLine: REDEPLOY },
       },
     ]);
     expect(outcome.cloudDataServer).toBe("redeployed");
@@ -648,5 +678,148 @@ describe("applyPlatform: the database's backups (STA-309)", () => {
   it("leaves backups alone on a local update", async () => {
     await applyPlatform(io().handle, { ...options, scope: { local: true, cloud: false } });
     expect(state.runs).toEqual([]);
+  });
+});
+
+describe("the cloud database's upgrade (STA-295)", () => {
+  const current = {
+    platform: { kind: "current", record: RECORD },
+    drive: true,
+    apps: [],
+  };
+  const upgrade = {
+    scope: both,
+    yes: true,
+    force: false,
+    pulled: false,
+    bootstrap: false,
+    held: null,
+    upgradeWaitMs: 0,
+  };
+  const BREAKING = { id: "0002_rename_shared_tables", kind: "breaking" };
+
+  it("says the cloud database is current when it holds every upgrade, and redeploys nothing (CLOUD-SETUP-212)", async () => {
+    state.cloud = current;
+    const t = io();
+    await applyPlatform(t.handle, upgrade);
+    expect(t.out() + t.err()).toContain("Cloud database: current, 0001_baseline.");
+    expect(deploys()).toEqual([]);
+  });
+
+  it("redeploys a cloud whose database lacks an upgrade, though its code matches the checkout (CLOUD-SETUP-228)", async () => {
+    state.cloud = current;
+    fakeCloudDatabase.ledger = null;
+    await applyPlatform(io().handle, upgrade);
+    expect(deploys()).toEqual([
+      { name: "install-cloud-data-server", input: { redeployLine: REDEPLOY } },
+    ]);
+    expect(fakeCloudDatabase.flagWrites).toEqual([]);
+  });
+
+  it("runs an additive upgrade without a question and without holding the cloud (CLOUD-SETUP-211)", async () => {
+    state.cloud = current;
+    catalog.list = [...catalog.list, { id: "0002_add_table", kind: "additive" }];
+    const t = io();
+    // No terminal and no --yes: a question would stop the run.
+    await applyPlatform(t.handle, { ...upgrade, yes: false });
+    expect(deploys().map((r) => r.input.allowBreaking)).toEqual([undefined]);
+    expect(fakeCloudDatabase.flagWrites).toEqual([]);
+    expect(t.out() + t.err()).not.toContain("The cloud is upgrading.");
+  });
+
+  it("asks before an upgrade that changes stored data, holds the cloud through it, and serves again before Drive (CLOUD-SETUP-213, CLOUD-SETUP-214)", async () => {
+    state.cloud = current;
+    catalog.list = [...catalog.list, BREAKING];
+    state.progress["install-drive"] = ["Drive redeployed."];
+    state.cloud = { ...current, drive: false };
+    const t = io();
+    await applyPlatform(t.handle, upgrade);
+    const out = t.out() + t.err();
+    expect(out).toContain(
+      `Upgrade ${BREAKING.id} changes stored data. The cloud answers no requests while it runs.`,
+    );
+    expect(out).toContain("The cloud is upgrading.");
+    expect(deploys()[0]).toEqual({
+      name: "install-cloud-data-server",
+      input: { allowBreaking: true, redeployLine: REDEPLOY },
+    });
+    expect(fakeCloudDatabase.flagWrites).toEqual([BREAKING.id, "cleared"]);
+    expect(out.indexOf("The cloud is back in service.")).toBeGreaterThan(-1);
+    expect(out.indexOf("The cloud is back in service.")).toBeLessThan(
+      out.indexOf("Drive redeployed."),
+    );
+  });
+
+  it("asks at a terminal, and a no changes nothing and exits 1 (CLOUD-SETUP-215)", async () => {
+    state.cloud = current;
+    catalog.list = [...catalog.list, BREAKING];
+    let err = "";
+    const handle = createIo({
+      json: false,
+      cwd: dir,
+      interactive: true,
+      answers: ["n"],
+      stdout: (x) => void (err += x),
+      stderr: (x) => void (err += x),
+    });
+    const run = applyPlatform(handle, { ...upgrade, yes: false });
+    await expect(run).rejects.toMatchObject({
+      message: "The upgrade was declined. Nothing was changed.",
+      exitCode: 1,
+    });
+    expect(err).toContain("Continue? [y/N]");
+    expect(deploys()).toEqual([]);
+    expect(fakeCloudDatabase.flagWrites).toEqual([]);
+  });
+
+  it("finishes an upgrade an earlier update left, without asking (CLOUD-SETUP-216)", async () => {
+    state.cloud = current;
+    catalog.list = [...catalog.list, BREAKING];
+    fakeCloudDatabase.maintenance = {
+      upgradingSince: "2026-12-09T00:00:00Z",
+      migrationId: BREAKING.id,
+      build: "abc",
+    };
+    const t = io();
+    await applyPlatform(t.handle, { ...upgrade, yes: false });
+    const out = t.out() + t.err();
+    expect(out).toContain(
+      `The cloud is still upgrading from an earlier update. Finishing upgrade ${BREAKING.id}.`,
+    );
+    expect(deploys()[0]!.input.allowBreaking).toBe(true);
+    expect(fakeCloudDatabase.flagWrites).toEqual(["cleared"]);
+    expect(out.trim().endsWith("The cloud is back in service.")).toBe(true);
+  });
+
+  it("keeps the cloud upgrading when it does not answer after the upgrade", async () => {
+    state.cloud = current;
+    catalog.list = [...catalog.list, BREAKING];
+    fakeCloudDatabase.serves = false;
+    await expect(applyPlatform(io().handle, upgrade)).rejects.toThrow(
+      "The cloud did not answer after the upgrade, so it stays upgrading. Run `starkeep update --platform` again.",
+    );
+    expect(fakeCloudDatabase.flagWrites).toEqual([BREAKING.id]);
+  });
+
+  it("stops before the cloud when the bootstrap stack is older than the checkout needs (CLOUD-SETUP-217)", async () => {
+    state.cloud = current;
+    fakeCloudDatabase.ledger = null;
+    bootstrapNeeds.version = 2;
+    writeFileSync(
+      join(dir, "config.json"),
+      JSON.stringify({
+        stackPrefix: "sk",
+        userPoolId: "us-east-2_abc",
+        deploymentName: "Home",
+        bootstrapVersion: 1,
+      }),
+    );
+    await expect(applyPlatform(io().handle, upgrade)).rejects.toMatchObject({
+      message:
+        "The bootstrap stack is at version 1, and this checkout needs version 2. Run `starkeep update --platform --bootstrap`.",
+      exitCode: 1,
+    });
+    expect(deploys()).toEqual([]);
+    expect(fakeCloudDatabase.flagWrites).toEqual([]);
   });
 });

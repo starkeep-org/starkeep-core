@@ -116,6 +116,12 @@ export interface CloudDataServerInstallConfig {
    * the new code meets the new layout (STA-295, plan D8).
    */
   existingAuroraHostname?: string;
+  /**
+   * Called once the existing cluster's migrations ran, or found nothing to
+   * run, before the deploy changes anything else, so the caller's
+   * announcement of the redeploy follows the database's line.
+   */
+  onDatabaseChecked?: () => void;
   /** How this install runs the cloud database's migrations. */
   migrate?: CloudMigrateOptions;
   stackPrefix: string;
@@ -503,6 +509,7 @@ export async function installCloudDataServer(
       );
     }
   }
+  config.onDatabaseChecked?.();
 
   // Step 0: Find or create the sign-in clients, as admin-app. The broker's
   // environment and the gateway's authorizers name them, so their ids must
