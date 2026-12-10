@@ -91,6 +91,7 @@ vi.mock("../src/dsql-schema-init", () => ({
 
 const { migrateExistingCloudDatabase, isClusterGone } =
   await import("../src/early-cloud-migration");
+const { toOperationError } = await import("../src/operations/errors");
 
 const input = {
   hostname: "abc.dsql.us-east-2.on.aws",
@@ -192,6 +193,35 @@ describe("the cloud database's migrations before the deploy", () => {
   it("stop when the detach fails after the migrations", async () => {
     iam.detachError = Object.assign(new Error("Rate exceeded"), { name: "Throttling" });
     await expect(migrateExistingCloudDatabase(input)).rejects.toBe(iam.detachError);
+  });
+
+  it("give up on a lasting refusal after the retry's bound, as a failed install, not an expired sign-in", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    iam.staleDenials = Number.POSITIVE_INFINITY;
+    const run = migrateExistingCloudDatabase(input);
+    const failed = run.then(
+      () => null,
+      (err: unknown) => err,
+    );
+    await vi.runAllTimersAsync();
+    const err = (await failed) as Error;
+    vi.mocked(console.log).mockRestore();
+
+    const connects = iam.calls.filter((c) => c.startsWith("connect admin"));
+    expect(connects).toHaveLength(24);
+    expect(iam.calls.at(-1)).toBe("detach temp-install-ddl-cloud-data-server");
+    expect(err.message).toContain(`${INSTALL_DDL_ROLE}`);
+    expect(err.message).toContain(input.hostname);
+    const op = toOperationError(err);
+    expect(op.code).toBe("INSTALL_FAILED");
+  });
+
+  it("pass a refused attach on as it came", async () => {
+    iam.attachError = Object.assign(new Error("not authorized to perform: iam:PutRolePolicy"), {
+      name: "AccessDenied",
+    });
+    await expect(migrateExistingCloudDatabase(input)).rejects.toBe(iam.attachError);
   });
 });
 

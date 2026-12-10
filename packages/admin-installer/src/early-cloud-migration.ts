@@ -18,7 +18,7 @@ import { attachTempInstallDdlPolicy, detachTempInstallDdlPolicy } from "./iam";
 import { initializeSharedSchema } from "./dsql-schema-init";
 import type { CloudMigrateOptions, CloudMigrateResult } from "./dsql-migrations";
 import { MigrationError } from "@starkeep/storage-adapter";
-import { retryOnAccessDenied } from "./retry-on-access-denied";
+import { isAccessDeniedError, retryOnAccessDenied } from "./retry-on-access-denied";
 import { roleChain, type AwsCredentials } from "./session";
 
 /** The temporary policy's name ends in this, on `<prefix>-install-ddl-role`. */
@@ -43,10 +43,13 @@ export async function migrateExistingCloudDatabase(
 ): Promise<CloudMigrateResult> {
   const { stackPrefix, managerCreds } = input;
   const roleArn = installDdlRoleArnFor(input.accountId, stackPrefix);
+  const started = Date.now();
   let result: CloudMigrateResult;
+  let attached = false;
   try {
     // Inside the try: an attach that threw may still have reached IAM.
     await attachTempInstallDdlPolicy(stackPrefix, EARLY_MIGRATION_DDL_POLICY_SUFFIX, managerCreds);
+    attached = true;
     // DSQL learns of the attached policy within seconds to minutes. Each
     // attempt assumes a new session, because a session that met a denial
     // right after a grant can go on meeting stale ones (STA-297). Every
@@ -73,7 +76,7 @@ export async function migrateExistingCloudDatabase(
     );
   } catch (err) {
     await detachAfterFailure(input);
-    throw err;
+    throw attached ? lastingRefusal(err, input, started) : err;
   }
   // A detach that fails here stops the install: the role keeps admin access
   // to the cloud database until someone removes the policy.
@@ -101,6 +104,23 @@ async function detachAfterFailure(input: EarlyCloudMigrationInput): Promise<void
         "The next install of the cloud data server removes it.",
     );
   }
+}
+
+/**
+ * A refusal that outlasted the propagation wait, named for what it is. DSQL's
+ * own text, "unable to accept connection, access denied", reads as an expired
+ * sign-in to the CLI (STA-346), and here it cannot be one: every attempt
+ * assumed a new session from the admin's sign-in.
+ */
+function lastingRefusal(err: unknown, input: EarlyCloudMigrationInput, started: number): unknown {
+  if (err instanceof MigrationError || !isAccessDeniedError(err)) return err;
+  const seconds = Math.round((Date.now() - started) / 1000);
+  const role = `${input.stackPrefix}-install-ddl-role`;
+  const refusal =
+    (err as { name?: string })?.name === "AccessDenied"
+      ? `AWS refused Manager's assume of ${role} for ${seconds}s, so the cloud database at ${input.hostname} was not upgraded.`
+      : `The cloud database at ${input.hostname} refused the admin connection as ${role} for ${seconds}s.`;
+  return new Error(`${refusal} The install changed nothing.`, { cause: err });
 }
 
 /**
