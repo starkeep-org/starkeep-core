@@ -116,22 +116,6 @@ export function __setPlatformStateReaderForTests(
   cache = null;
 }
 
-/** The state of a database at this build's newest migration, with no flag. */
-export function currentPlatformState(
-  catalog: readonly CloudCatalogEntry[] = CLOUD_MIGRATION_CATALOG,
-): PlatformState {
-  return {
-    maintenance: null,
-    ledger: catalog.map((m) => ({
-      id: m.id,
-      kind: m.kind,
-      startedAt: "2026-12-09T00:00:00.000Z",
-      finishedAt: "2026-12-09T00:00:00.000Z",
-      build: "test",
-    })),
-  };
-}
-
 /** Whether a request is one of the two health checks, which every state serves. */
 export function isHealthRoute(method: string, rawPath: string): boolean {
   return method === "GET" && (rawPath === "/health" || /^\/apps\/[^/]+\/health$/.test(rawPath));

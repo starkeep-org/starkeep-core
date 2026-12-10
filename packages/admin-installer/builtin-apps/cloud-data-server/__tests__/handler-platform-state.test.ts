@@ -17,12 +17,12 @@ import {
   __resetPlatformLogForTests,
   __setPlatformStateReaderForTests,
   createPlatformStateCache,
-  currentPlatformState,
   isHealthRoute,
   platformRefusal,
   syncVersionRefusalFor,
   type PlatformState,
 } from "../src/platform-state.js";
+import { currentPlatformState } from "./platform-state-fixtures.js";
 
 const context: LambdaContext = {
   invokedFunctionArn: "arn:aws:lambda:us-east-1:123456789012:function:teststack-cds",

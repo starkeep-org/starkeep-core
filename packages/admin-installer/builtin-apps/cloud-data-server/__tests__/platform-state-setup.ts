@@ -5,7 +5,8 @@
  * their own reader (STA-295).
  */
 import { beforeEach } from "vitest";
-import { __setPlatformStateReaderForTests, currentPlatformState } from "../src/platform-state.js";
+import { __setPlatformStateReaderForTests } from "../src/platform-state.js";
+import { currentPlatformState } from "./platform-state-fixtures.js";
 
 beforeEach(() => {
   __setPlatformStateReaderForTests(async () => currentPlatformState());
