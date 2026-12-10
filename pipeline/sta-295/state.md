@@ -6,12 +6,12 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: 5 done (Reviewer A, `rev1-295a`, `pipeline/sta-295/review-1.md`: 3 fixed, 5 design findings A to E); step 4 rework next
-- Next: the implementer answers design findings A to E of `review-1.md` (A: R59's breaking path; B: fold a64c96b4 into b84fe663 and 5296d647 into ecea48e5, then force-push with lease), then step 6.
+- Step: 4 rework done (review 1 findings A to E, `impl-295a`); step 6 (Reviewer B) next
+- Next: step 6, Reviewer B on PR A. Review 1's design findings A to E are answered on the branch (decisions of 2026-12-10 05:30).
 - Blocked by: none for PR A. PR C waited for STA-309, which merged as core #273.
 - PR: #282 (draft), https://github.com/starkeep-org/starkeep-core/pull/282
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59
-- Updated: 2026-12-10 04:30
+- Updated: 2026-12-10 05:40
 
 ## Request
 
@@ -48,3 +48,4 @@ Add /Users/amkoller/projects/starkeep/plan-common-data-rename-and-versioning-202
 - Deviations from the plan, each with a decision entry: adopt creates missing baseline tables (D4); one `migrate` option object; the crash test uses a failing step; the cloud baseline keeps its guards; the cloud shape check covers the records table; batched cloud steps name their key; the early cloud migration runs before the sign-in clients; refusals use `REFUSED` and `INSTALL_FAILED`; the ledger statements are plain parameterised SQL.; the install prints the redeploy line after the database's line; `cloud domain` and `cloud cost report` also refuse while the flag is set; admin-web reads the sync wait from the local health and the state file through the daemon status route; admin-web's cloud list answers 409 for a database on other upgrades; the offline copy reports `update-required`, and the app's own "Reload" UI waits for PR A-apps.
 - Tests at 2 workers on the last head: storage-sqlite unit 308 and browser 620 (2 skipped), sync-engine 644 (2 expected fail), cloud-data-server unit 835 plus 12 platform-state, admin-installer unit 1211, CLI unit 402, operator 157, admin-web unit 679, app-client unit 464 and browser 92 (chromium and firefox), local-data-server integration 454 (one fix to the credential test since), `pnpm check:scenarios:strict` 0 errors. Tier 2 and tier 3 not run.
 - Reachability: the new privileged paths are the admin session's installer connection, which sets and clears `platform.maintenance`, and the install's early migration through the existing manager and app role chain. Both reach no user data; `docs/data-roles-and-permissions.md` records the grants.
+- Rework after review 1 (2026-12-10): history rewritten so every commit passes CI alone (the browser-suite fix folded into the SQLite runner commit, the format fix into the cloud ledger commit; tree unchanged against a73198cc). Deviations, each with a decision entry: a cloud from before the ledger takes two installs before a breaking upgrade (plan D11); the platform-state cache keeps the last state after a failed read; "Update required" and "Reload" live in each app, with STA-345 for the browser apps (plan D13, step 17); a store from before the ledger "needs its first upgrade".

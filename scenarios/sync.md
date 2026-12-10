@@ -826,7 +826,7 @@ Scenario: [SYNC-085] A member whose open offline-ready app meets a cloud with a 
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > says an update is required while the cloud runs a newer sync version, keeps the changes, and sends them after the reload (SYNC-085)"
   # Result: passing since 2026-12-09 (browser, c9fbb607)
-  # Coverage: partial. The test reads the copy's status and stands in for the reload with a reopen against a cloud back at the copy's version; the app's "Update required" and "Reload" are the app's own UI, which waits for PR A-apps.
+  # Coverage: partial. The test reads the copy's status and stands in for the reload with a reopen against a cloud back at the copy's version; the app's "Update required" and "Reload" are each app's own UI, which STA-345 adds to the offline-ready browser apps.
   # Note: The browser's copy upgrades its stored data on the first load of the app's new version, as a phone does. The upgrade never discards changes not yet synced on its own: each upgrade that changes stored data states which of them it carries, and the member learns of any it drops.
   Given a member has an offline-ready app open in a browser, with changes made offline
   And the cloud operator updated the cloud to a newer sync version meanwhile, with an upgrade that carries changes not yet synced
