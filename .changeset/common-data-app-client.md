@@ -1,6 +1,6 @@
 ---
-"@starkeep/app-client": minor
+"@starkeep/app-client": patch
 "@starkeep/admin-manifest": patch
 ---
 
-`@starkeep/app-client`: the browser node's `shared` property, the common-record routes over the replica, is now `commonRecords`, without an alias. `@starkeep/admin-manifest`: comments say "the common plane".
+`@starkeep/app-client`: the offline copy's worker calls its common-record routes `commonRecords` instead of `shared`. The browser node is internal, so the package's public API does not change. `@starkeep/admin-manifest`: comments say "the common plane".
