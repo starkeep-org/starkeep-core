@@ -6,12 +6,12 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: 6 done (Reviewer B, `rev2-295a`): `pipeline/sta-295/review-2.md`, 3 findings fixed, design findings F, G and H for the implementer
-- Next: step 4 rework of review 2's design findings F (a stopped first install leaves a cloud from before the ledger unheld), G and H (PR C notes); then step 7, Reviewer C, and the tiers. Tier 3 extended covers the cold install that fixed finding 1 unblocked.
+- Step: 4 rework 2 done (review 2 findings F to H, `impl-295a`); step 7 (Reviewer C) next
+- Next: step 7, Reviewer C on PR A. Review 2's design findings F to H are answered on the branch (decisions of 2026-12-10 07:00).
 - Blocked by: none for PR A. PR C waited for STA-309, which merged as core #273.
 - PR: #282 (draft), https://github.com/starkeep-org/starkeep-core/pull/282
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59
-- Updated: 2026-12-10
+- Updated: 2026-12-10 07:00
 
 ## Request
 
@@ -49,3 +49,4 @@ Add /Users/amkoller/projects/starkeep/plan-common-data-rename-and-versioning-202
 - Tests at 2 workers on the last head: storage-sqlite unit 308 and browser 620 (2 skipped), sync-engine 644 (2 expected fail), cloud-data-server unit 835 plus 12 platform-state, admin-installer unit 1211, CLI unit 402, operator 157, admin-web unit 679, app-client unit 464 and browser 92 (chromium and firefox), local-data-server integration 454 (one fix to the credential test since), `pnpm check:scenarios:strict` 0 errors. Tier 2 and tier 3 not run.
 - Reachability: the new privileged paths are the admin session's installer connection, which sets and clears `platform.maintenance`, and the install's early migration through the existing manager and app role chain. Both reach no user data; `docs/data-roles-and-permissions.md` records the grants.
 - Rework after review 1 (2026-12-10): history rewritten so every commit passes CI alone (the browser-suite fix folded into the SQLite runner commit, the format fix into the cloud ledger commit; tree unchanged against a73198cc). Deviations, each with a decision entry: a cloud from before the ledger takes two installs before a breaking upgrade (plan D11); the platform-state cache keeps the last state after a failed read; "Update required" and "Reload" live in each app, with STA-345 for the browser apps (plan D13, step 17); a store from before the ledger "needs its first upgrade".
+- Rework after review 2 (2026-12-10): the update chooses the first of two installs by whether the cloud's code reads the flag (its health reports `syncProtocolVersion`), as well as by an absent ledger; new scenario CLOUD-SETUP-230. Findings G and H are PR C's work, in plan section "Outline: PR C, the breaking migration and the prefix move" and in `scenarios-later.md`.

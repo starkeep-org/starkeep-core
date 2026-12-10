@@ -12,6 +12,7 @@ This file holds the scenarios of PR C and PR D, off PR A's branch. STA-309's CLO
 - `scenarios/sync.md` gets SYNC-087 and SYNC-088 after SYNC-086, and its related-files line for `data-upgrades.md` gets back ", and what the move to the common data layout leaves on each device".
 - `scenarios/README.md` gets back the cover ", and the move to the common data layout" on the `data-upgrades.md` row.
 - PR C also edits CLOUD-RUN-080's link path from `/shared/` to `/common-data/` (decision of step 2).
+- PR C adds a Test line, or a scenario in the reserved CLOUD-SETUP range, for the update's check after the upgrade (CLOUD-SETUP-214's "The cloud is back in service."), once that check reads the new layout (plan section "Outline: PR C, the breaking migration and the prefix move", review 2's finding H). If PR C extends the maintenance window to S3 availability events and the jobs dispatcher, a scenario states what a member's upload during the window finds afterwards (finding G).
 - MIGRATE-028 goes into a section "### Changes not yet synced" of `scenarios/data-upgrades.md`, after "Upgrades on a phone", with this introduction: "An upgrade that changes stored data never discards a device's changes not yet synced on its own. Each such upgrade carries them, or drops named kinds of them and tells the member which." CLOUD-SETUP-229 goes after CLOUD-SETUP-252, beside STA-309's other pre-upgrade backup scenarios, which PR C's tests decide too (requirement R60).
 
 ### For `scenarios/data-upgrades.md`
