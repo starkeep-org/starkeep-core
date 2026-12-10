@@ -1,0 +1,352 @@
+/**
+ * The cloud database's migration runner (STA-295, plan D4, D7).
+ *
+ * Runs over the installer's `admin` connection inside the cloud data server
+ * install. Aurora DSQL allows one DDL statement per transaction and 3,000
+ * rows per transaction, so every statement runs on its own, and row updates
+ * run in batches. A migration's ledger row is written with `started_at`
+ * first and `finished_at` after its last step, so a run that stopped shows,
+ * and the next run repeats the migration's idempotent steps.
+ *
+ * - A new cluster (no Starkeep tables) runs every migration in order.
+ * - A cluster with tables and no ledger is adopted: the runner checks that
+ *   `shared.records` holds its key columns, then runs the baseline, whose
+ *   guards add the columns earlier builds added, and stamps `0001_baseline`.
+ *   A cluster that matches no layout is refused before any change.
+ * - A cluster whose ledger holds a breaking migration this build does not
+ *   know is refused before any change, and so is a pending breaking
+ *   migration the caller did not allow (CLOUD-SETUP-218).
+ */
+import { CompiledQuery, type Kysely } from "kysely";
+import {
+  BASELINE_ID,
+  CLOUD_STORE,
+  MigrationError,
+  NEEDS_UPDATE_COMMAND_MESSAGE,
+  aheadMessage,
+  compareLedger,
+  createdLine,
+  currentLine,
+  failedMessage,
+  kindOf,
+  newestKnown,
+  recordedLine,
+  unknownLayoutMessage,
+  upgradedLine,
+  type Migration,
+  type MigrationStep,
+} from "@starkeep/storage-adapter";
+import { CLOUD_LEDGER_TABLE, CLOUD_MAINTENANCE_TABLE } from "./catalog";
+import { readCloudLedger, type SqlRunner } from "./state";
+import { CLOUD_MIGRATIONS } from "./migrations";
+
+export type CloudMigrationEvent =
+  | { type: "upgrading"; migration: string }
+  | { type: "line"; message: string };
+
+export interface CloudMigrateOptions {
+  /** The build that runs the migrations, recorded in the ledger. */
+  build?: string;
+  /** The cloud's migrations. Defaults to `CLOUD_MIGRATIONS`; tests inject others. */
+  migrations?: readonly Migration[];
+  /** Run a pending breaking migration. Only `starkeep update --platform` passes it. */
+  allowBreaking?: boolean;
+  onEvent?: (event: CloudMigrationEvent) => void;
+  /** Rows per transaction in a batched step; 1,000 keeps under DSQL's 3,000-row limit. */
+  batchSize?: number;
+}
+
+export interface CloudMigrateResult {
+  outcome: "created" | "recorded" | "upgraded" | "current";
+  head: string | null;
+  ran: string[];
+}
+
+interface RunnerInput extends CloudMigrateOptions {
+  /** The installer's Postgres role, which may write the flag. */
+  installer: string;
+  /** Migration `0001_baseline`'s DDL. */
+  baseline: () => Promise<void>;
+}
+
+/** The tables whose presence marks a cluster as Starkeep's, in the schemas the baseline creates. */
+const STARKEEP_SCHEMAS = ["shared", "public_sharing", "delegation", "platform"];
+
+/** The columns every layout of `shared.records` has held. */
+const RECORDS_KEY_COLUMNS = [
+  "user_id",
+  "id",
+  "type",
+  "object_storage_key",
+  "updated_at",
+  "node_id",
+];
+
+const IDENT = /^[a-z_][a-z0-9_]*$/;
+
+function quoted(name: string): string {
+  return name
+    .split(".")
+    .map((part) => {
+      if (!IDENT.test(part)) throw new Error(`${name} is not a plain SQL identifier.`);
+      return `"${part}"`;
+    })
+    .join(".");
+}
+
+function splitName(name: string): { schema: string; table: string } {
+  const [schema, table] = name.includes(".") ? name.split(".") : ["public", name];
+  return { schema: schema!, table: table! };
+}
+
+/** A {@link SqlRunner} over a Kysely connection. */
+export function kyselyRunner(db: Kysely<never>): SqlRunner {
+  return async (text, values = []) => {
+    const result = await db.executeQuery(CompiledQuery.raw(text, values));
+    return { rows: result.rows as Array<Record<string, unknown>> };
+  };
+}
+
+async function affected(db: Kysely<never>, text: string, values: unknown[]): Promise<number> {
+  const result = await db.executeQuery(CompiledQuery.raw(text, values));
+  return Number(result.numAffectedRows ?? 0n);
+}
+
+async function columnsOf(run: SqlRunner, name: string): Promise<string[]> {
+  const { schema, table } = splitName(name);
+  const { rows } = await run(
+    `SELECT column_name FROM information_schema.columns
+     WHERE table_schema = $1 AND table_name = $2 ORDER BY ordinal_position`,
+    [schema, table],
+  );
+  return rows.map((r) => String(r.column_name));
+}
+
+async function starkeepTableCount(run: SqlRunner): Promise<number> {
+  const { rows } = await run(
+    `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = ANY($1)`,
+    [STARKEEP_SCHEMAS],
+  );
+  return Number(rows[0]?.n ?? 0);
+}
+
+async function ensurePlatformTables(run: SqlRunner, installer: string): Promise<void> {
+  for (const statement of [
+    `CREATE SCHEMA IF NOT EXISTS platform`,
+    `CREATE TABLE IF NOT EXISTS ${CLOUD_LEDGER_TABLE} (
+       id text PRIMARY KEY,
+       kind text NOT NULL CHECK (kind IN ('additive', 'breaking')),
+       started_at text NOT NULL,
+       finished_at text,
+       build text NOT NULL
+     )`,
+    `CREATE TABLE IF NOT EXISTS ${CLOUD_MAINTENANCE_TABLE} (
+       id text PRIMARY KEY CHECK (id = 'upgrade'),
+       upgrading_since text NOT NULL,
+       migration_id text,
+       build text
+     )`,
+    `GRANT USAGE ON SCHEMA platform TO PUBLIC`,
+    `GRANT SELECT ON ${CLOUD_LEDGER_TABLE} TO PUBLIC`,
+    `GRANT SELECT ON ${CLOUD_MAINTENANCE_TABLE} TO PUBLIC`,
+    `GRANT SELECT, INSERT, UPDATE, DELETE ON ${CLOUD_MAINTENANCE_TABLE} TO ${quoted(installer)}`,
+  ]) {
+    await run(statement);
+  }
+}
+
+async function applyStep(
+  db: Kysely<never>,
+  run: SqlRunner,
+  step: MigrationStep,
+  input: RunnerInput,
+): Promise<void> {
+  const batch = input.batchSize ?? 1000;
+  switch (step.kind) {
+    case "baseline":
+      await input.baseline();
+      return;
+    case "createTable":
+    case "grant":
+      await run(step.sql);
+      return;
+    case "createIndex":
+      if ((await columnsOf(run, step.table)).length === 0) return;
+      await run(
+        `CREATE INDEX ASYNC IF NOT EXISTS ${quoted(step.name)} ON ${quoted(step.table)} (${step.columns
+          .map(quoted)
+          .join(", ")})`,
+      );
+      return;
+    case "addColumn":
+      if ((await columnsOf(run, step.table)).length === 0) return;
+      await run(
+        `ALTER TABLE ${quoted(step.table)} ADD COLUMN IF NOT EXISTS ${quoted(step.column)} ${step.type}`,
+      );
+      return;
+    case "backfill": {
+      if ((await columnsOf(run, step.table)).length === 0) return;
+      const key = step
+        .key!.split(",")
+        .map((k) => quoted(k.trim()))
+        .join(", ");
+      const t = quoted(step.table);
+      while (
+        (await affected(
+          db,
+          `UPDATE ${t} SET ${step.set} WHERE (${key}) IN (SELECT ${key} FROM ${t} WHERE ${step.where} LIMIT ${batch})`,
+          [],
+        )) > 0
+      );
+      return;
+    }
+    case "renameTable": {
+      const from = splitName(step.from);
+      const target = step.toSchema ?? from.schema;
+      let current = step.from;
+      if (step.to !== from.table) {
+        const renamed = `${from.schema}.${step.to}`;
+        if (
+          (await columnsOf(run, step.from)).length > 0 &&
+          (await columnsOf(run, renamed)).length === 0
+        ) {
+          await run(`ALTER TABLE ${quoted(step.from)} RENAME TO ${quoted(step.to)}`);
+        }
+        current = renamed;
+      }
+      if (target !== from.schema) {
+        const moved = `${target}.${step.to}`;
+        if (
+          (await columnsOf(run, current)).length > 0 &&
+          (await columnsOf(run, moved)).length === 0
+        ) {
+          await run(`ALTER TABLE ${quoted(current)} SET SCHEMA ${quoted(target)}`);
+        }
+      }
+      return;
+    }
+    case "renameColumn": {
+      const have = await columnsOf(run, step.table);
+      if (!have.includes(step.from) || have.includes(step.to)) return;
+      await run(
+        `ALTER TABLE ${quoted(step.table)} RENAME COLUMN ${quoted(step.from)} TO ${quoted(step.to)}`,
+      );
+      return;
+    }
+    case "rewriteKeyPrefix": {
+      if (!(await columnsOf(run, step.table)).includes(step.column)) return;
+      const key = step.key
+        .split(",")
+        .map((k) => quoted(k.trim()))
+        .join(", ");
+      const t = quoted(step.table);
+      const c = quoted(step.column);
+      while (
+        (await affected(
+          db,
+          `UPDATE ${t} SET ${c} = $1 || substr(${c}, $2) WHERE (${key}) IN (SELECT ${key} FROM ${t} WHERE left(${c}, $3) = $4 LIMIT ${batch})`,
+          [step.to, step.from.length + 1, step.from.length, step.from],
+        )) > 0
+      );
+      return;
+    }
+  }
+}
+
+async function runMigration(
+  db: Kysely<never>,
+  run: SqlRunner,
+  migration: Migration,
+  input: RunnerInput,
+): Promise<void> {
+  input.onEvent?.({ type: "upgrading", migration: migration.id });
+  try {
+    await run(
+      `INSERT INTO ${CLOUD_LEDGER_TABLE} (id, kind, started_at, finished_at, build)
+       VALUES ($1, $2, $3, NULL, $4)
+       ON CONFLICT (id) DO UPDATE SET finished_at = NULL, build = EXCLUDED.build`,
+      [migration.id, kindOf(migration), new Date().toISOString(), input.build ?? "unknown"],
+    );
+    for (const step of migration.steps) await applyStep(db, run, step, input);
+    await run(`UPDATE ${CLOUD_LEDGER_TABLE} SET finished_at = $1 WHERE id = $2`, [
+      new Date().toISOString(),
+      migration.id,
+    ]);
+  } catch (err) {
+    throw new MigrationError(
+      "FAILED",
+      failedMessage(migration.id, err instanceof Error ? err.message : String(err)),
+      migration.id,
+      { cause: err },
+    );
+  }
+}
+
+/**
+ * Bring the cloud database to the newest migration this build knows. Throws
+ * a {@link MigrationError}: `UNKNOWN_LAYOUT`, `AHEAD_BREAKING` and
+ * `NEEDS_CONFIRMATION` before any change, `FAILED` once a migration failed,
+ * with its ledger row left unfinished for the next run.
+ */
+export async function migrateCloudDatabase(
+  db: Kysely<never>,
+  input: RunnerInput,
+): Promise<CloudMigrateResult> {
+  const run = kyselyRunner(db);
+  const migrations = input.migrations ?? CLOUD_MIGRATIONS;
+  const ledger = await readCloudLedger(run);
+  let adopt = false;
+  if (ledger === null && (await starkeepTableCount(run)) > 0) {
+    const have = await columnsOf(run, "shared.records");
+    if (RECORDS_KEY_COLUMNS.some((c) => !have.includes(c))) {
+      throw new MigrationError("UNKNOWN_LAYOUT", unknownLayoutMessage(CLOUD_STORE));
+    }
+    adopt = true;
+  }
+  const rows = ledger ?? [];
+  const comparison = compareLedger([...migrations], rows);
+  if (comparison.unknownBreaking) {
+    throw new MigrationError(
+      "AHEAD_BREAKING",
+      aheadMessage(CLOUD_STORE, comparison.unknownBreaking.id, "this checkout"),
+    );
+  }
+  if (comparison.pendingBreaking && !input.allowBreaking) {
+    throw new MigrationError("NEEDS_CONFIRMATION", NEEDS_UPDATE_COMMAND_MESSAGE);
+  }
+  const pending = comparison.pending.map((p) => migrations.find((m) => m.id === p.id)!);
+  for (const migration of pending) {
+    for (const step of migration.steps) {
+      if (step.kind === "backfill" && !step.key) {
+        throw new Error(
+          `${migration.id} backfills ${step.table} without its key, which DSQL needs.`,
+        );
+      }
+    }
+  }
+  if (pending.length > 0) await ensurePlatformTables(run, input.installer);
+  for (const migration of pending) await runMigration(db, run, migration, input);
+
+  const newest = newestKnown([...migrations]) ?? BASELINE_ID;
+  const line = (message: string) => input.onEvent?.({ type: "line", message });
+  let outcome: CloudMigrateResult["outcome"];
+  if (ledger === null && !adopt) {
+    outcome = "created";
+    line(createdLine(CLOUD_STORE, newest));
+  } else if (adopt) {
+    outcome = "recorded";
+    line(recordedLine(CLOUD_STORE));
+    if (newest !== BASELINE_ID) line(upgradedLine(CLOUD_STORE, BASELINE_ID, newest));
+  } else if (pending.length > 0) {
+    outcome = "upgraded";
+    line(upgradedLine(CLOUD_STORE, comparison.head ?? "no upgrade", newest));
+  } else {
+    outcome = "current";
+    line(currentLine(CLOUD_STORE, comparison.head ?? newest));
+  }
+  return {
+    outcome,
+    head: pending.length > 0 ? newest : comparison.head,
+    ran: pending.map((m) => m.id),
+  };
+}

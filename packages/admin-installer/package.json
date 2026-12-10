@@ -32,7 +32,10 @@
     "./deployed-source": "./src/deployed-source.ts",
     "./operations/deploy-guard": "./src/operations/deploy-guard.ts",
     "./drive-manifest": "./src/drive-manifest.ts",
-    "./dsql-pool": "./src/dsql-pool.ts"
+    "./dsql-pool": "./src/dsql-pool.ts",
+    "./dsql-migrations": "./src/dsql-migrations/index.ts",
+    "./dsql-migrations/catalog": "./src/dsql-migrations/catalog.ts",
+    "./dsql-migrations/state": "./src/dsql-migrations/state.ts"
   },
   "scripts": {
     "cli:install-cloud-data-server": "tsx scripts/cli-install-cloud-data-server.ts",

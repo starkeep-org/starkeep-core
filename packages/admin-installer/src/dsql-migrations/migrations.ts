@@ -1,0 +1,9 @@
+/**
+ * The cloud database's migrations, in order (STA-295). A released migration
+ * never changes. A change to the cloud's layout adds the next numbered file,
+ * `NNNN_<name>.ts`, here and its entry in `catalog.ts`.
+ */
+import type { Migration } from "@starkeep/storage-adapter";
+import baseline from "./0001_baseline";
+
+export const CLOUD_MIGRATIONS: readonly Migration[] = [baseline];

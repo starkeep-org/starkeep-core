@@ -21,6 +21,7 @@ import {
   type InstallerFileConfig,
 } from "./config";
 import { OperationError } from "./errors";
+import { MigrationError } from "@starkeep/storage-adapter";
 import { runCommand, workspaceRoot } from "./steps";
 import {
   platformFingerprint,
@@ -71,6 +72,24 @@ export interface InstallCloudDataServerInput {
    * that does not name the switch must.
    */
   costReport?: "on" | "off";
+  /**
+   * Run a pending cloud database migration that changes stored data. Only
+   * `starkeep update --platform` passes it, after it asked the operator and
+   * set the maintenance flag. Without it, such a migration stops the install
+   * before any change (STA-295, CLOUD-SETUP-218).
+   */
+  allowBreaking?: boolean;
+}
+
+/**
+ * A migration error as the operation's error: a refusal changed nothing, and
+ * a failure left the stopped migration for the next run (CLOUD-SETUP-216).
+ */
+function migrationOperationError(err: unknown): unknown {
+  if (!(err instanceof MigrationError)) return err;
+  return new OperationError(err.code === "FAILED" ? "INSTALL_FAILED" : "REFUSED", err.message, {
+    cause: err,
+  });
 }
 
 /** A `pulumi up` failure whose cause is a refused `cur:PutReportDefinition`. */
@@ -306,6 +325,14 @@ export const installCloudDataServerOp: Operation<
       // certificate this run may need to delete.
       ...customDomainInstallInput(config),
       ...(input.costReport ? { costReport: input.costReport } : {}),
+      ...(config.auroraEndpoint ? { existingAuroraHostname: config.auroraEndpoint } : {}),
+      migrate: {
+        build: deploying.commit ?? "unknown",
+        allowBreaking: input.allowBreaking === true,
+        onEvent: (event) => {
+          if (event.type === "line") emit({ type: "progress", message: event.message });
+        },
+      },
     });
   } catch (err) {
     // A creation that an organization policy refuses although the check
@@ -314,7 +341,7 @@ export const installCloudDataServerOp: Operation<
     if (isReportCreationDenied(err)) {
       throw new OperationError("COST_REPORT_DENIED", COST_REPORT_DENIED_MESSAGE, { cause: err });
     }
-    throw err;
+    throw migrationOperationError(err);
   }
 
   const updated: InstallerFileConfig = {

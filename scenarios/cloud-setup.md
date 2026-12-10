@@ -1643,7 +1643,9 @@ Scenario: [CLOUD-SETUP-215] A cloud operator who declines an upgrade that change
 @cloud
 Scenario: [CLOUD-SETUP-216] A cloud operator whose update stopped during an upgrade finds the cloud still upgrading, and the next update finishes it
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a pending upgrade that changes stored data > finishes at the next run after a run that stopped partway, with every row once (CLOUD-SETUP-216)"
+  # Result: not run yet
+  # Coverage: partial. The test reruns the runner after a stopped migration; the update command's messages wait for its own test.
   # Note: Every upgrade step can run again safely, so the next update finishes from where the last one stopped.
   Given the cloud operator's terminal closed while "starkeep update --platform" ran an upgrade that changes stored data
   When the cloud operator runs "starkeep update --platform" again
@@ -1669,7 +1671,10 @@ Scenario: [CLOUD-SETUP-217] A cloud operator whose bootstrap stack is older than
 @cloud
 Scenario: [CLOUD-SETUP-218] A cloud operator who redeploys from admin-web with an upgrade that changes stored data pending is sent to the command
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp > the cloud database's migrations (STA-295) > refuses a pending breaking migration with the update command, and records no outputs (CLOUD-SETUP-218)"
+  # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a pending upgrade that changes stored data > is refused before any change unless the caller allows it (CLOUD-SETUP-218)"
+  # Result: not run yet
+  # Coverage: partial. The tests cover the install operation and the runner; admin-web's message waits for its own test.
   # Note: Only the command asks first and keeps the cloud upgrading for the upgrade's duration.
   Given this computer's checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
   When the cloud operator redeploys the cloud data server from admin-web's cloud setup
@@ -1693,7 +1698,9 @@ Scenario: [CLOUD-SETUP-219] A cloud operator cannot return the cloud to code fro
 @cloud
 Scenario: [CLOUD-SETUP-228] A cloud operator whose cloud skipped the release that first recorded upgrades reaches the newest upgrade in one update
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a cluster from before the ledger > is stamped and upgraded in one run when the build holds a later upgrade (CLOUD-SETUP-228)"
+  # Result: not run yet
+  # Coverage: partial. The test runs the runner with a test upgrade; the update command's question and closing line wait for its own test.
   # Note: The owner's question on F49 (2026-12-08): an operator who skipped releases updates once, not once per release missed. A release whose code needs a newer bootstrap stack takes "--bootstrap" in the same command (CLOUD-SETUP-217).
   Given a deployment installed before the cloud's database recorded upgrades
   And the checkout holds a later upgrade that renames or moves stored data
