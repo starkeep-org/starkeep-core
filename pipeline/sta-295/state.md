@@ -72,6 +72,65 @@ AWS rejected the admin's sign-in as expired or invalid. Run `starkeep login --ad
 - Tier 3 extended, `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest pnpm scenario-marks aws` on 4c495ce9 from a torn-down stack: 47/1/83. The cold install passed and created the cloud database at `0001_baseline` (review 2's single grant holds). The cost-report step's second install fails on the same refusal. The red run left sktest up: bootstrap and the cloud data server on 4c495ce9.
 - Not reached: CLOUD-SETUP-211, CLOUD-SETUP-212, CLOUD-SETUP-228, CLOUD-SETUP-230, MIGRATE-004, MIGRATE-021, SYNC-081 and the rest of both journeys, the extended teardown included.
 
+### Rerun after rework 4 (2026-12-10)
+
+- `STARKEEP_DIR=~/.local/state/starkeep-e2e/sktest95 pnpm starkeep update --platform` from this checkout on 3ea1bc37, against sktest95 (cloud data server on 778d787b, no ledger), exited 1 at the deploy. The CLI's lines are verbatim; `[…]` marks Pulumi progress and repeated lines left out:
+
+```
+The checkout changed since its last install.
+Installing Starkeep's dependencies (pnpm install)…
+Fetching /Users/amkoller/projects/starkeep/starkeep-core-sta-295…
+/Users/amkoller/projects/starkeep/starkeep-core-sta-295 is up to date with origin/feat/sta-295-versioned-migrations.
+Checking the bootstrap stack for changes (preview only)…
+Stack:           sktest95-bootstrap
+Account:         026090522855
+Region:          us-west-2
+Deployment name: Starkeep e2e
+
+Creating a change set…
+The stack already matches this template. Nothing to do.
+Cloud data server: behind this checkout by 64 commit(s); runs 778d787b (feat/sta-309-database-backups).
+Starkeep cloud data server install
+  Region : us-west-2
+  Prefix : sktest95
+  Account: 026090522855
+Building the cloud data server bundle…
+Checking the Pulumi state passphrase…
+  The passphrase exists; leaving it as it is.
+Installing the cloud data server…
+Cloud database: recorded at 0001_baseline.
+Redeploying the cloud data server. This takes 10 to 20 minutes.
+
+code: -2
+ stdout:
+ stderr: Command failed with exit code 1: /Users/amkoller/.starkeep/pulumi/bin/pulumi up --yes --skip-preview --client=127.0.0.1:63612 --exec-kind auto.inline --stack sktest95-cloud-data-server --non-interactive
+Updating (sktest95-cloud-data-server):
+[…]
+ ~  aws:s3:BucketV2 sktest95-files **updating failed** [diff: ~forceDestroy,objectLockEnabled]; error: 1 error occurred:
+[…]
+ ~  aws:dsql:Cluster sktest95-db updated (1s) [diff: ~deletionProtectionEnabled]
+[…]
+Diagnostics:
+  aws:s3:BucketV2 (sktest95-files):
+    error:   sdk-v2/provider2.go:574: sdk.helper_schema: putting S3 Bucket (sktest95-files-026090522855-us-west-2) object lock configuration: operation error S3: PutObjectLockConfiguration, https response error StatusCode: 409, RequestID: 4BAGJHMJ79G5232F, […] api error InvalidBucketState: Versioning must be 'Enabled' on the bucket to apply a Object Lock configurati
+[…]
+Resources:
+    ~ 3 updated
+    21 unchanged
+    2 errored
+
+Duration: 8s
+[…]
+The whole log: /Users/amkoller/.local/state/starkeep-e2e/sktest95/installs/cloud-data-server/output.log
+```
+
+- The early migration now works on an existing cluster. It connected as install-ddl, stamped the baseline ("Cloud database: recorded at 0001_baseline."), and detached `temp-install-ddl-cloud-data-server`: the install-ddl role held no inline policy afterwards.
+- The deploy failed outside STA-295's code (STA-349). The e2e harness installs the cloud data server with `--ephemeral`, and `starkeep update --platform` installs without it, so Pulumi tried to turn on Object Lock on the unversioned test bucket. The partial apply turned on DSQL deletion protection and turned off `forceDestroy` on the billing bucket; the next tier 3 install, with `--ephemeral`, returned both. The run left `temp-install-cloud-data-server` attached, as main's install does after any failure, and the next install removed it.
+- The two-install path did not run, and cannot run on release 1. The catalog holds only `0001_baseline`, which is additive, so the update takes one install with no flag, no hold and no "The cloud is back in service." line. CLOUD-SETUP-228's breaking leg, CLOUD-SETUP-230 and MIGRATE-021's producing path need an upgrade that changes stored data, which PR C brings; their tests stay at the unit and integration tiers. The Drive redeploy after the deploy was not reached, because of STA-349.
+- Tier 3 standard, `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_TEARDOWN=none STARKEEP_AWS_STACK_PREFIX=sktest95 pnpm scenario-marks aws` on 3ea1bc37: 81/1/8. Every install step passed, the early migration's included ("Cloud database: current, 0001_baseline."). SITES-021's step failed on a 403 from the Pulumi state bucket during probe-site's reinstall, an IAM propagation race in the app install path, which STA-295 does not touch (STA-350). No earlier run's state log holds the error, and the step passed in every earlier green run.
+- Tier 3 standard rerun, the same command on 02d781d4 (marks only since 3ea1bc37) against the warm stack: 168/0/1. sktest95 stays up on 3ea1bc37's code.
+- Review 4's findings L and M became STA-347 and STA-348. Tier 3 covers finding O: the cloud data server's install on sktest95's existing cluster ran `installCloudDataServer`'s early migration as install-ddl in both runs.
+
 ## Review 4 notes
 
 - Review 4 (`review-4.md`) covered rework 4 only. History: 23bf482a folded into the rework commit (now db05afe9), and its `state.md` timestamp into the decision commit (now 68fbbbe1). `git diff 23bf482a 68fbbbe1` is empty. Force-pushed with lease.
