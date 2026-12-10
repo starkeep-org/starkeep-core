@@ -255,6 +255,9 @@ function runMigration(
   const startedAt = new Date().toISOString();
   db.exec("BEGIN IMMEDIATE");
   try {
+    // Inside the transaction: a stamp that rolls back leaves no empty ledger,
+    // so the next open still adopts the store (R5).
+    ensureLedger(db);
     for (const step of migration.steps) applyStep(db, step, adopt);
     db.prepare(
       `INSERT OR REPLACE INTO ${LEDGER_TABLE} (id, kind, started_at, finished_at, build) VALUES (?, ?, ?, ?, ?)`,
@@ -340,7 +343,6 @@ export function migrateLocalStore(
   const ran: string[] = [];
   const backups: string[] = [];
   const pending = comparison.pending.map((p) => platform.find((m) => m.id === p.id)!);
-  if (pending.length > 0 || appComparisons.some((c) => c.pending.length > 0)) ensureLedger(db);
   for (const migration of pending) {
     runMigration(db, migration, options, adopt && migration.id === BASELINE_ID, backups);
     ran.push(migration.id);

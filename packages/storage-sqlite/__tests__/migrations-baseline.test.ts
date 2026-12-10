@@ -115,6 +115,30 @@ describe("a store from before the ledger", () => {
     ]);
   });
 
+  it("is adopted at the next open after a stamp that stopped partway (R5)", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec(PRE_LEDGER_SCHEMA.replace(/,\s*"?original_created_at"? text/, ""));
+    const stopping = {
+      id: "0001_baseline",
+      steps: [
+        { kind: "baseline" as const },
+        { kind: "createTable" as const, table: "stop", sql: "CREATE TABLE stop (" },
+      ],
+    };
+    expect(() => migrateLocalStore(db as never, { migrations: [stopping] })).toThrow(
+      MigrationError,
+    );
+    const said = lines((onEvent) => migrateLocalStore(db as never, { onEvent }));
+    expect(said).toEqual(["data.db: recorded at 0001_baseline."]);
+    expect(
+      (
+        db.prepare("SELECT name FROM pragma_table_info('shared_records')").all() as Array<{
+          name: string;
+        }>
+      ).map((c) => c.name),
+    ).toContain("original_created_at");
+  });
+
   it("gains a baseline table it lacks, empty (F4)", () => {
     const db = preLedgerStore();
     db.exec("DROP TABLE retained_app_data");
