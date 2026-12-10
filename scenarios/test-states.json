@@ -2213,6 +2213,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "f0ab2636",
+    "date": "2026-12-10"
+  },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > a browser registers an offline-copy key for probe and syncs both channels with it (STA-95)": {
     "status": "passing",
     "tier": "aws",
@@ -2349,6 +2355,12 @@
     "status": "passing",
     "tier": "aws",
     "commit": "3ea1bc37",
+    "date": "2026-12-10"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > uninstalls probe: app plane gone, common records persist": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "f0ab2636",
     "date": "2026-12-10"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > uninstalls the site-only app": {
