@@ -1,5 +1,5 @@
 /**
- * The shared plane's query routes, minus the transport.
+ * The common plane's query routes, minus the transport.
  *
  * Both data servers expose the same two routes over the same two tables, and
  * the only interesting thing either route does is turn the caller's grants into
@@ -13,7 +13,7 @@
  *
  * ## The rule these functions implement
  *
- * Every queryable access path to shared data carries the caller's grant
+ * Every queryable access path to common data carries the caller's grant
  * discriminant in a position the index can use. `record_type` is a column of
  * both tables, so the grant compiles to an ordinary `IN` predicate ANDed in
  * beside the caller's own — the grant rides *inside* the access path rather
@@ -44,7 +44,7 @@ import { queryParamsFrom, rawParam, type ParamSource } from "./params.js";
 import type { SoftDeletedScope } from "@starkeep/storage-adapter";
 
 /** A parsed query and the server-owned predicate that goes with it. */
-export interface SharedQueryPlan {
+export interface CommonDataQueryPlan {
   readonly target: SharedQueryTarget;
   readonly query: ParsedQuery;
   /** Empty only under `allAccess`, where there is nothing to restrict. */
@@ -91,7 +91,7 @@ export function planMetadataQuery(
   category: Category,
   grants: AccessGrants,
   source: ParamSource,
-): SharedQueryPlan {
+): CommonDataQueryPlan {
   if (!hasMetadataTable(category)) {
     // Drive-only, ungrantable, and it has no metadata table to query.
     throw new ApiError(`Category "${category}" has no metadata table`, 400);
@@ -112,19 +112,19 @@ export function planMetadataQuery(
  * is what `record_type IN (…)` decides. Restricting a caller to its own labels
  * would break the one thing the table exists for.
  */
-export function planLabelQuery(grants: AccessGrants, source: ParamSource): SharedQueryPlan {
+export function planLabelQuery(grants: AccessGrants, source: ParamSource): CommonDataQueryPlan {
   return plan({ kind: "labels" }, grants, source, [...grants.readableTypes].sort());
 }
 
 /** The parameters these two routes own rather than the grammar. */
-const SHARED_READ_SERVER_PARAMS: readonly string[] = ["deleted"];
+const COMMON_DATA_READ_SERVER_PARAMS: readonly string[] = ["deleted"];
 
 function plan(
   target: SharedQueryTarget,
   grants: AccessGrants,
   source: ParamSource,
   readable: readonly string[],
-): SharedQueryPlan {
+): CommonDataQueryPlan {
   if (!grants.allAccess && readable.length === 0) {
     throw new ApiError("Forbidden", 403);
   }
@@ -136,7 +136,7 @@ function plan(
   // the caller's own `where`, `order` and the rest, and would refuse a column the
   // schema does not declare — which `deleted_at` deliberately is not.
   const query = withDeclaredProjection(
-    parseQuery(schema, queryParamsFrom(source, SHARED_READ_SERVER_PARAMS)),
+    parseQuery(schema, queryParamsFrom(source, COMMON_DATA_READ_SERVER_PARAMS)),
     schema,
   );
   return {

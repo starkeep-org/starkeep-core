@@ -252,7 +252,7 @@ Column types are `text`, `integer`, `bigint`, `real`, `blob`, `boolean`, and `ti
 @local @cloud
 Scenario Outline: [APP-DATA-019] A value that does not match its column's declared type is refused, and nothing is written
   # Intent: confirmed
-  # Note: The value descriptions come from `packages/shared-space-api/src/query/values.ts` (`describe`): an array reads "an array", an object "an object", and any other value its JSON type and spelling. A filter value that does not match its column is refused with the same message, without the table prefix.
+  # Note: The value descriptions come from `packages/common-data-api/src/query/values.ts` (`describe`): an array reads "an array", an object "an object", and any other value its JSON type and spelling. A filter value that does not match its column is refused with the same message, without the table prefix.
   Given an app developer's app declares the "tasks" column "<column>" as <type>
   When the app posts a task whose "<column>" is <value>
   Then the write fails with a bad-request error that reads "tasks: \"<column>\" is declared <type> and received <received>: <detail>"
@@ -301,7 +301,7 @@ Scenario: [APP-DATA-022] Numbers and timestamps read back in one form on both su
 @local @cloud
 Scenario: [APP-DATA-023] A write that names a column the table does not declare is refused
   # Intent: confirmed
-  # Note: The type check passes an undeclared key through, and the database refuses it, so the message is the database's own and differs between the two surfaces (`packages/shared-space-api/src/app-syncable/factory.ts`, `validateRow`).
+  # Note: The type check passes an undeclared key through, and the database refuses it, so the message is the database's own and differs between the two surfaces (`packages/common-data-api/src/app-syncable/factory.ts`, `validateRow`).
   Given an app developer's app declares a "tasks" table without a "colour" column
   When the app posts a task with a "colour" value
   Then the write fails with a bad-request error

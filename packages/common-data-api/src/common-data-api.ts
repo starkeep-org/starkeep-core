@@ -1,6 +1,6 @@
 import type {
-  SharedSpaceApi,
-  SharedSpaceApiOptions,
+  CommonDataApi,
+  CommonDataApiOptions,
   ApiRequest,
   ApiResponse,
   ApiContext,
@@ -31,7 +31,7 @@ function parseRoutePath(fullPath: string): {
   return { namespace, version, path };
 }
 
-export function createSharedSpaceApi(options: SharedSpaceApiOptions): SharedSpaceApi {
+export function createCommonDataApi(options: CommonDataApiOptions): CommonDataApi {
   const { databaseAdapter, objectStorageAdapter, clock, changeNotifier, getAppSpecific } = options;
   const router = createApiRouter();
 

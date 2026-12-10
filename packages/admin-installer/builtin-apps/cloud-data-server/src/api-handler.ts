@@ -164,17 +164,17 @@ import {
   type ArchiveTrigger,
   type BacklogKind,
   type RecordQueryPlan,
-  type SharedQueryPlan,
+  type CommonDataQueryPlan,
   type StandInWriteError,
   type WireStandInSummary,
-} from "@starkeep/shared-space-api";
+} from "@starkeep/common-data-api";
 import {
   createBytePresence,
   createPresentKeyCache,
   PRESENCE_CONCURRENCY,
   type BytePresence,
 } from "./byte-presence.js";
-import type { AppSpecificOperations } from "@starkeep/shared-space-api";
+import type { AppSpecificOperations } from "@starkeep/common-data-api";
 import type {
   DatabaseClientFactory,
   DatabaseClient,
@@ -2702,12 +2702,12 @@ const VARIANT_URL_TTL_SECONDS = 6 * 60 * 60;
  * Run one shared-plane query and return its page.
  *
  * The plan — parse, then the caller's grant as a predicate — is built by
- * `shared-plan.ts` in `@starkeep/shared-space-api` and shared with the local
+ * `shared-plan.ts` in `@starkeep/common-data-api` and shared with the local
  * handler, so the two servers cannot drift on the one thing that matters here.
  * What stays local is the transport: a status code and a JSON body.
  */
-async function runSharedQuery(db: DatabaseAdapter, build: () => SharedQueryPlan) {
-  let plan: SharedQueryPlan;
+async function runSharedQuery(db: DatabaseAdapter, build: () => CommonDataQueryPlan) {
+  let plan: CommonDataQueryPlan;
   try {
     plan = build();
   } catch (err) {
@@ -4315,7 +4315,7 @@ async function handleEvent(
 
     // Lazy per-request app-specific view used by /app-data/*. Mirrors the
     // local-data-server's appSpecificFactory wiring (apps/local-data-server/
-    // server.ts:429-439) — same shared-space-api factory, DSQL applier instead
+    // server.ts:429-439) — same common-data-api factory, DSQL applier instead
     // of SQLite, S3 storage instead of local.
     //
     // We deliberately do NOT pass buildFileUrl: the factory's fileUrl() is

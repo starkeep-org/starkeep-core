@@ -15,7 +15,7 @@ import type { RawDatabase } from "@starkeep/storage-adapter";
 import { sql } from "kysely";
 import { compareHLC, deserializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
 import { appSyncableTableName, sqliteCompiler as qb } from "@starkeep/storage-sqlite";
-import { FILE_RECORDS_TABLE, type AppSyncableTableInfo } from "@starkeep/shared-space-api";
+import { FILE_RECORDS_TABLE, type AppSyncableTableInfo } from "@starkeep/common-data-api";
 import { perAppSyncStateKeys } from "./per-app-sync-state-store.js";
 
 export interface AppDataPreviewTable {

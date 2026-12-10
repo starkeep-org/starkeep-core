@@ -1,5 +1,5 @@
 /**
- * The shared-record routes both SQLite nodes answer (STA-95): the local data
+ * The common-record routes both SQLite nodes answer (STA-95): the local data
  * server, and a browser's offline copy. These pin the grant gates, the write
  * paths and the node-supplied answers (availability, path, URLs); the local
  * data server's own tests pin the same routes over HTTP.
@@ -15,9 +15,9 @@ import {
 import { MockDatabaseAdapter } from "@starkeep/storage-adapter";
 import {
   adapterRecordStore,
-  answerSharedRecordRoute,
-  type SharedRecordRouteContext,
-} from "../src/shared-records/routes.js";
+  answerCommonRecordRoute,
+  type CommonRecordRouteContext,
+} from "../src/common-records/routes.js";
 import { DEFAULT_STAND_IN_STANDARDS } from "@starkeep/protocol-primitives";
 
 const clock = createHLCClock({ nodeId: "node-a" });
@@ -33,8 +33,8 @@ beforeEach(async () => {
 
 function ctx(
   grants: Array<{ typeId: string; access: "read" | "readwrite"; metadataWrite?: boolean }>,
-  over: Partial<SharedRecordRouteContext> = {},
-): SharedRecordRouteContext {
+  over: Partial<CommonRecordRouteContext> = {},
+): CommonRecordRouteContext {
   return {
     appId: "photos",
     grants: () =>
@@ -71,13 +71,13 @@ async function put(type = "image/jpeg"): Promise<DataRecord> {
 }
 
 function call(
-  c: SharedRecordRouteContext,
+  c: CommonRecordRouteContext,
   method: string,
   path: string,
   body?: unknown,
   search = "",
 ) {
-  return answerSharedRecordRoute(c, {
+  return answerCommonRecordRoute(c, {
     method,
     path,
     search,
@@ -87,7 +87,7 @@ function call(
 
 const READ_IMAGES = [{ typeId: "image/jpeg", access: "read" as const }];
 
-describe("shared-record reads", () => {
+describe("common-record reads", () => {
   it("lists only the types the app may read, with the node's availability and path", async () => {
     const image = await put("image/jpeg");
     await put("text/markdown");
@@ -142,7 +142,7 @@ describe("shared-record reads", () => {
   });
 });
 
-describe("shared-record writes", () => {
+describe("common-record writes", () => {
   it("writes metadata with a metadataWrite grant, and moves the record's clock", async () => {
     const image = await put();
     const c = ctx([{ typeId: "image/jpeg", access: "read", metadataWrite: true }]);

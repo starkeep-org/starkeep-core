@@ -421,7 +421,7 @@ describe("aggregate", () => {
   });
 });
 
-describe("the shared plane's own table descriptions", () => {
+describe("the common plane's own table descriptions", () => {
   const LABELS = sharedQuerySchema({ kind: "labels" });
   const IMAGE_METADATA = sharedQuerySchema({ kind: "metadata", category: "image" });
   const pinned = JSON.stringify({ app_id: "photos", key: "album" });
@@ -444,7 +444,7 @@ describe("the shared plane's own table descriptions", () => {
     expect(parsed.order.map((t) => t.column)).toEqual(["value", "record_id"]);
   });
 
-  it("treats created_at as sync-internal on the shared plane", () => {
+  it("treats created_at as sync-internal on the common plane", () => {
     // A serialized HLC, not a wall clock. Ordering by sync time is a real
     // question a UI asks; filtering on the encoding is not a promise the
     // platform makes.

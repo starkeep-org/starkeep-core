@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { createHLCClock } from "@starkeep/protocol-primitives";
 import { MockDatabaseAdapter, MockObjectStorageAdapter } from "@starkeep/storage-adapter";
 import { createApiRouter } from "../src/api-router.js";
-import { createSharedSpaceApi } from "../src/shared-space-api.js";
+import { createCommonDataApi } from "../src/common-data-api.js";
 import { parseQueryParams } from "../src/helpers/query-params.js";
 import { formatPaginatedResponse } from "../src/helpers/pagination.js";
 import { RouteNotFoundError } from "../src/errors.js";
@@ -91,7 +91,7 @@ describe("createApiRouter", () => {
   });
 });
 
-describe("createSharedSpaceApi", () => {
+describe("createCommonDataApi", () => {
   function createTestApi() {
     const databaseAdapter = new MockDatabaseAdapter();
     const objectStorageAdapter = new MockObjectStorageAdapter();
@@ -100,7 +100,7 @@ describe("createSharedSpaceApi", () => {
       wallClockFunction: () => 1000,
     });
 
-    const api = createSharedSpaceApi({
+    const api = createCommonDataApi({
       databaseAdapter,
       objectStorageAdapter,
       clock,

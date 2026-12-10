@@ -44,7 +44,7 @@
 
 import { sql, type CompiledQuery } from "kysely";
 import { deserializeHLC, serializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
-import { BYTE_COVERAGE_TABLE, NODE_WATERMARKS_TABLE } from "@starkeep/shared-space-api";
+import { BYTE_COVERAGE_TABLE, NODE_WATERMARKS_TABLE } from "@starkeep/common-data-api";
 import { appSchemaName } from "./byte-coverage.js";
 import { OWNER_COLUMN } from "./owner-scope.js";
 import { ownerScopedCompiler, type PostgresCompiler } from "./query-builder.js";

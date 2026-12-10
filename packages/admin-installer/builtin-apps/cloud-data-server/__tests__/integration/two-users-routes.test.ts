@@ -45,7 +45,7 @@ import {
   FILE_RECORDS_COLUMNS,
   FILE_RECORDS_TABLE,
   FILE_RECORDS_TABLE_INFO,
-} from "@starkeep/shared-space-api";
+} from "@starkeep/common-data-api";
 import { resetMobileKeyCaches } from "../../src/mobile-keys.js";
 import {
   TEST_CERT_DIGEST,

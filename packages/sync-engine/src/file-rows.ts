@@ -25,7 +25,7 @@ import type { BlobCandidate } from "./residency-policy.js";
 import { computeCeilings, type StreamTruncation } from "./round-cut.js";
 import type { AppSyncableRowEntry, FileSyncManifest, ScanSincePage, Watermarks } from "./types.js";
 
-// Mirror of `FILE_RECORDS_TABLE` from `@starkeep/shared-space-api`. The sync
+// Mirror of `FILE_RECORDS_TABLE` from `@starkeep/common-data-api`. The sync
 // engine cannot import that package (cycle), but it needs the table name to
 // recognize which app-syncable rows carry blobs. Keep these in sync.
 export const FILE_RECORDS_TABLE = "_starkeep_sync_records";

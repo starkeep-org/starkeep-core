@@ -97,7 +97,7 @@ import {
   FILE_RECORDS_COLUMNS,
   FILE_RECORDS_TABLE_INFO,
   appSyncableTableInfo,
-} from "@starkeep/shared-space-api";
+} from "@starkeep/common-data-api";
 import { pgColumnType } from "@starkeep/protocol-primitives";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

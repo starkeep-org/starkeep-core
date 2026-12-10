@@ -45,7 +45,7 @@ export function rawParam(source: ParamSource, name: string): string | undefined 
  * function serves both and neither has to spell the parameter list itself.
  *
  * `serverParams` names parameters the *route* owns rather than the grammar —
- * `deleted` on the shared plane's two read routes. They are accepted and left
+ * `deleted` on the common plane's two read routes. They are accepted and left
  * out of the result, because the parser would refuse a name the table's schema
  * does not declare, and the columns these choose between are deliberately
  * undeclared. A route that does not name one keeps rejecting it, so a parameter

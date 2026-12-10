@@ -34,7 +34,7 @@
  *
  * On the app-syncable plane a query may join the app's other tables and test
  * them through `exists`, `not_exists` and `in`/`not_in` subqueries. The route
- * hands the parser an {@link AppTables} for that; the shared plane passes none,
+ * hands the parser an {@link AppTables} for that; the common plane passes none,
  * and every multi-table form is then refused. Names follow one rule: a bare
  * name is a column of the base table, and `<qualifier>.<column>` names any
  * table in scope. Inside a join's `on` and inside a subquery every name carries
@@ -135,7 +135,7 @@ const PROJECTION_ONLY_SYSTEM_COLUMNS = new Set(["updated_at", "node_id"]);
  *
  * The app-syncable route builds this from the app's namespace, so a reserved
  * or undeclared table stays unreachable through a join exactly as it is
- * through the path. The shared plane passes none.
+ * through the path. The common plane passes none.
  */
 export interface AppTables {
   /** Every table the app may query, which is also every name an `as` must avoid. */
@@ -278,7 +278,7 @@ class Scope {
     if (columnName.includes(".") || qualifier === "" || columnName === "") {
       throw new QueryParseError(`"${name}" is not a column name; use <table>.<column>`);
     }
-    // The base table is the one table the shared plane holds, and naming it
+    // The base table is the one table the common plane holds, and naming it
     // qualified is harmless; naming anything else is a multi-table form.
     const entry = this.entries.find((e) => e.qualifier === qualifier);
     if (!entry) {
@@ -436,7 +436,7 @@ function compareTerm(
   operand: Record<string, unknown>,
   context: PredicateContext,
 ): WhereTerm {
-  // The shared plane's consumers read literal clauses only.
+  // The common plane's consumers read literal clauses only.
   scope.requireTables("a column operand");
   refuseUnknownFields(operand, ["col"], "a column operand");
   if (typeof operand["col"] !== "string") {

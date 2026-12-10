@@ -106,7 +106,7 @@ function writeConditions(options: {
 
 /**
  * Builds the per-request `appSpecific` view. Returns a factory shaped to
- * plug directly into `createSharedSpaceApi({ getAppSpecific })`.
+ * plug directly into `createCommonDataApi({ getAppSpecific })`.
  *
  * All row mutations are applied directly via the applier, which uses LWW on
  * `updated_at`. The same applier the pull path uses is called here, making

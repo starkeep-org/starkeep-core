@@ -18,7 +18,7 @@
 
 import { sql, type Kysely } from "kysely";
 import { OWNER_COLUMN } from "@starkeep/protocol-primitives";
-import { NODE_WATERMARKS_TABLE } from "@starkeep/shared-space-api";
+import { NODE_WATERMARKS_TABLE } from "@starkeep/common-data-api";
 
 export { NODE_WATERMARKS_TABLE };
 

@@ -4,7 +4,7 @@
  *
  * Every host keeps one — both data servers and the phone's embedded node — so
  * the rules below are one implementation rather than three. Here rather than in
- * shared-space-api because the phone links this package and not that one. The
+ * common-data-api because the phone links this package and not that one. The
  * document's shape lives in protocol-primitives
  * (`settings/deployment-settings.ts`).
  *

@@ -15,7 +15,7 @@ import type {
   ApiSubject,
   AppSpecificOperations,
   WebSocketConnection,
-} from "@starkeep/shared-space-api";
+} from "@starkeep/common-data-api";
 
 /**
  * Input to `data.putWithFile` / `data.putWithLocalFile` — the file-bytes /
@@ -266,7 +266,7 @@ export interface StarkeepSdk {
    * Broadcast channel for record-level events. The SDK emits
    * `local-change-recorded` on every write; the sync supervisor forwards
    * `local-data-synced` from its per-app engines onto this same notifier so
-   * subscribers (sharedSpaceApi, SSE clients) see one unified stream.
+   * subscribers (commonDataApi, SSE clients) see one unified stream.
    */
   readonly changeNotifier: ChangeNotifier;
   /** The clock backing this SDK — exposed so the supervisor can share it. */

@@ -19,7 +19,7 @@ export {
   pageTokenFrom,
 } from "@starkeep/storage-adapter";
 export { prefixUpperBound } from "./prefix.js";
-export { planMetadataQuery, planLabelQuery, type SharedQueryPlan } from "./shared-plan.js";
+export { planMetadataQuery, planLabelQuery, type CommonDataQueryPlan } from "./common-data-plan.js";
 export {
   planRecordQuery,
   assertRecordParams,

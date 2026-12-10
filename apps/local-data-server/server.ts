@@ -45,26 +45,26 @@ import {
 import {
   createAppSpecificFactory,
   CorruptFileIndexRowError,
-} from "../../packages/shared-space-api/src/app-syncable/factory.js";
-import { queryParamsFrom } from "../../packages/shared-space-api/src/query/params.js";
-import { flatOrderDeprecation } from "../../packages/shared-space-api/src/query/order-deprecation.js";
-import { appFileListingJson } from "../../packages/shared-space-api/src/app-syncable/file-listing.js";
+} from "../../packages/common-data-api/src/app-syncable/factory.js";
+import { queryParamsFrom } from "../../packages/common-data-api/src/query/params.js";
+import { flatOrderDeprecation } from "../../packages/common-data-api/src/query/order-deprecation.js";
+import { appFileListingJson } from "../../packages/common-data-api/src/app-syncable/file-listing.js";
 import {
   refuseMisplacedConditions,
   rowWriteResponse,
   type RowWriteResponse,
-} from "../../packages/shared-space-api/src/app-syncable/row-write-response.js";
+} from "../../packages/common-data-api/src/app-syncable/row-write-response.js";
 import {
   planMetadataQuery,
-  type SharedQueryPlan,
-} from "../../packages/shared-space-api/src/query/shared-plan.js";
+  type CommonDataQueryPlan,
+} from "../../packages/common-data-api/src/query/common-data-plan.js";
 import {
-  answerSharedRecordRoute,
+  answerCommonRecordRoute,
   clientErrorStatus,
   planLabelWriteBatch,
   STAND_IN_METADATA_REFUSAL,
-  type SharedRecordRouteContext,
-} from "../../packages/shared-space-api/src/shared-records/routes.js";
+  type CommonRecordRouteContext,
+} from "../../packages/common-data-api/src/common-records/routes.js";
 import { FsObjectStorageAdapter } from "../../packages/storage-fs/src/adapter.js";
 import type { Filter } from "../../packages/storage-adapter/src/database/types.js";
 import { createNodeClock, createStarkeepSdk } from "../../packages/sdk/src/sdk.js";
@@ -160,18 +160,18 @@ import {
   recordOriginalFidelity,
   markSelfCanonical,
   standInExists,
-} from "../../packages/shared-space-api/src/stand-ins/write.js";
+} from "../../packages/common-data-api/src/stand-ins/write.js";
 import {
   applyRecordRestore,
   RESTORE_SLOT_TAKEN,
   planRecordRestore,
-} from "../../packages/shared-space-api/src/stand-ins/delete.js";
+} from "../../packages/common-data-api/src/stand-ins/delete.js";
 import {
   BACKLOG_KINDS,
   countBacklog,
   pageBacklog,
   type BacklogKind,
-} from "../../packages/shared-space-api/src/stand-ins/backlog.js";
+} from "../../packages/common-data-api/src/stand-ins/backlog.js";
 import { MigrationError, isStandInSlotConflict } from "@starkeep/storage-adapter";
 import {
   clearDataServerState,
@@ -184,7 +184,7 @@ import {
   type RetentionWindow,
 } from "../../packages/sync-engine/src/library-settings.js";
 import { createSqliteDeploymentSettingsCache } from "../../packages/sync-engine/src/deployment-settings-cache-sqlite.js";
-import { resolveContentRead } from "../../packages/shared-space-api/src/stand-ins/read.js";
+import { resolveContentRead } from "../../packages/common-data-api/src/stand-ins/read.js";
 import type { AnyRecord, DataRecord } from "@starkeep/protocol-primitives";
 import type { StarkeepId } from "@starkeep/protocol-primitives";
 import { starkeepDir } from "@starkeep/app-client";
@@ -664,9 +664,9 @@ async function forEachBounded<T>(
 async function runSharedQuery(
   res: import("node:http").ServerResponse,
   adapter: SqliteDatabaseAdapter,
-  build: () => SharedQueryPlan,
+  build: () => CommonDataQueryPlan,
 ): Promise<void> {
-  let plan: SharedQueryPlan;
+  let plan: CommonDataQueryPlan;
   try {
     plan = build();
   } catch (err) {
@@ -991,7 +991,7 @@ async function main() {
   });
 
   /** This node, as the shared-record routes see it for one calling app. */
-  const sharedRecordContext = (callerAppId: string): SharedRecordRouteContext => ({
+  const sharedRecordContext = (callerAppId: string): CommonRecordRouteContext => ({
     appId: callerAppId,
     grants: () => appGrants(localDb, callerAppId),
     declaredLabelKeys: () => appDeclaredLabelKeys(localDb, callerAppId),
@@ -1944,9 +1944,9 @@ async function main() {
 
       // The shared-record routes: GET /data/records, /data/records/:id and its
       // metadata, GET /data/labels, and the metadata, delete and label writes.
-      // shared-space-api answers them, and a browser's offline copy calls the
+      // common-data-api answers them, and a browser's offline copy calls the
       // same function, so the two cannot drift (STA-95).
-      const sharedAnswer = await answerSharedRecordRoute(sharedRecordContext(appId!), {
+      const sharedAnswer = await answerCommonRecordRoute(sharedRecordContext(appId!), {
         method: req.method ?? "GET",
         path,
         search: url.search.slice(1),
@@ -2231,7 +2231,7 @@ async function main() {
 
         // A stand-in: check it against the standards and the original, and
         // record the original's fidelity if this write is the first to report
-        // it. See `stand-ins/write.ts` in shared-space-api, which the cloud
+        // it. See `stand-ins/write.ts` in common-data-api, which the cloud
         // calls too.
         let standInFields: { standInRole: "canonical" | "smaller"; fidelity: number } | null = null;
         if (isStandInWrite) {
@@ -3485,7 +3485,7 @@ async function main() {
       // POST /data/records/:id/fidelity — report an existing original's
       // fidelity. Body: { fidelity }. Recorded once by the platform; a
       // disagreeing report answers 409. See `planFidelityReport` in
-      // shared-space-api, which the cloud calls too.
+      // common-data-api, which the cloud calls too.
       const fidelityMatch = path.match(/^\/data\/records\/([^/]+)\/fidelity$/);
       if (fidelityMatch && req.method === "POST") {
         const body = JSON.parse((await readBody(req)) || "{}") as { fidelity?: unknown };

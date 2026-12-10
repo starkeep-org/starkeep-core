@@ -1753,11 +1753,11 @@ Scenario: [SHARED-107] An app that deletes a record no longer finds it, its stan
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/stand-ins-read.test.ts › "DELETE /data/records/:id > deletes the original, every stand-in and every derived record"
   # Test: packages/storage-sqlite/__tests__/label-conformance.test.ts › "label contract — SqliteDatabaseAdapter > tombstones every app's labels when a record is deleted, and only that record's"
-  # Test: packages/shared-space-api/__tests__/delete-and-restore.test.ts › "applyRecordDelete > keeps the deleted record out of a metadata query"
+  # Test: packages/common-data-api/__tests__/delete-and-restore.test.ts › "applyRecordDelete > keeps the deleted record out of a metadata query"
   # Test: example-app/e2e/example-app.spec.ts › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/stand-ins.test.ts › "DELETE /data/records/:id > tombstones the original's stand-ins and derived records with it"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › "DELETE /data/records/:id cascades to labels > tombstones the record's labels in the same request"
-  # Result: passing since 2026-12-03 (example-app-e2e, f754629c)
+  # Result: not run yet
   # Coverage: partial. Both: `example-app.spec.ts` › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes" (end to end, local and cloud projects) covers the derived copy and the deleted feed. The stand-ins and labels reach the cloud only through cloud `stand-ins.test.ts` › "DELETE /data/records/:id tombstones the original's stand-ins and derived records with it" and cloud `labels.test.ts` › "DELETE /data/records/:id cascades to labels tombstones the record's labels in the same request" (unit with a fake database), and no local route test checks the labels after a delete.
   Given a member's library holds a photo with two stand-ins, a derived copy, and labels from two apps
   When an app with a readwrite grant on the photo's type deletes the photo
@@ -1913,13 +1913,13 @@ Scenario: [SHARED-115] An app on a device that cannot read the deployment's sett
 Scenario: [SHARED-116] An app that restores a record gets it back with its stand-ins, derived records, labels, and metadata
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/trash.test.ts › "restore > brings the record back with its labels and its metadata"
-  # Test: packages/shared-space-api/__tests__/delete-and-restore.test.ts › "applyRecordRestore > brings the original and its cascade back, original first"
-  # Test: packages/shared-space-api/__tests__/delete-and-restore.test.ts › "applyRecordRestore > brings the metadata row back on every record in the cascade"
-  # Test: packages/shared-space-api/__tests__/delete-and-restore.test.ts › "applyRecordRestore > lifts the labels the delete retracted, and no others"
+  # Test: packages/common-data-api/__tests__/delete-and-restore.test.ts › "applyRecordRestore > brings the original and its cascade back, original first"
+  # Test: packages/common-data-api/__tests__/delete-and-restore.test.ts › "applyRecordRestore > brings the metadata row back on every record in the cascade"
+  # Test: packages/common-data-api/__tests__/delete-and-restore.test.ts › "applyRecordRestore > lifts the labels the delete retracted, and no others"
   # Test: packages/storage-adapter/__tests__/metadata-sync.test.ts › "deleteRecordMetadata > is lifted again by restoreRecordMetadata"
   # Test: example-app/e2e/example-app.spec.ts › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "per-record routes honor read/write grants > POST /data/records/:id/restore takes a delete back > lifts a deleted record's tombstone and answers its ids"
-  # Result: passing since 2026-12-03 (example-app-e2e, f754629c)
+  # Result: not run yet
   # Coverage: partial. Both: `example-app.spec.ts` › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes" (the derived copy comes back). Cloud: `routes-db.test.ts` › "per-record routes honor read/write grants POST /data/records/:id/restore takes a delete back lifts a deleted record's tombstone and answers its ids" (unit with a fake database). No route test restores stand-ins, and no cloud test reads the labels or the metadata after a restore.
   Given a member deleted a photo that had stand-ins, a derived copy, labels, and image metadata
   When an app with a readwrite grant on the photo's type restores the photo
@@ -1971,9 +1971,9 @@ Scenario: [SHARED-119] An app needs a write grant on a record's type to restore 
 Scenario: [SHARED-120] An app cannot restore a stand-in whose slot another stand-in took
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/stand-ins-write.test.ts › "restoring a stand-in > answers 409 when another stand-in has taken its slot since the delete"
-  # Test: packages/shared-space-api/__tests__/delete-and-restore.test.ts › "planRecordRestore > leaves a stand-in whose slot a live sibling already holds"
-  # Test: packages/shared-space-api/__tests__/delete-and-restore.test.ts › "planRecordRestore > refuses a stand-in whose slot a live sibling already holds"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Test: packages/common-data-api/__tests__/delete-and-restore.test.ts › "planRecordRestore > leaves a stand-in whose slot a live sibling already holds"
+  # Test: packages/common-data-api/__tests__/delete-and-restore.test.ts › "planRecordRestore > refuses a stand-in whose slot a live sibling already holds"
+  # Result: not run yet
   # Coverage: partial. Local: `apps/local-data-server/__tests__/integration/stand-ins-write.test.ts` › "restoring a stand-in answers 409 when another stand-in has taken its slot since the delete" (integration) covers the last clause. Cloud: no route test.
   Given a member deleted a photo with a 400-pixel stand-in
   And an app has since registered a new 400-pixel stand-in for the photo
@@ -2001,8 +2001,8 @@ Scenario: [SHARED-204] An app cannot restore a record permanently deleted after 
 Scenario: [SHARED-122] An app on one device lists a photo again after an app on another device restores it
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "shared records across the wire > a watched file's record deleted on B is excluded on A, and comes back when B restores it"
-  # Test: packages/shared-space-api/__tests__/delete-and-restore.test.ts › "applyRecordRestore > advances the version rather than writing the old one back"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Test: packages/common-data-api/__tests__/delete-and-restore.test.ts › "applyRecordRestore > advances the version rather than writing the old one back"
+  # Result: not run yet
   # Coverage: partial. `sync-over-wire.test.ts` › "shared records across the wire a watched file's record deleted on B is excluded on A, and comes back when B restores it" (integration, local and an in-process cloud) covers a watched file's record only.
   # Note: Sync.md owns the generic exchange.
   Given a member deleted a photo on the desktop, and the deletion reached the laptop

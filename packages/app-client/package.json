@@ -94,7 +94,7 @@
   "dependencies": {
     "@aws-sdk/client-ssm": "^3.700.0",
     "@starkeep/protocol-primitives": "workspace:*",
-    "@starkeep/shared-space-api": "workspace:*",
+    "@starkeep/common-data-api": "workspace:*",
     "@starkeep/storage-adapter": "workspace:*",
     "@starkeep/storage-sqlite": "workspace:*",
     "@starkeep/sync-engine": "workspace:*",

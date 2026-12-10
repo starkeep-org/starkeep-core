@@ -44,7 +44,7 @@
   },
   "dependencies": {
     "@starkeep/protocol-primitives": "workspace:*",
-    "@starkeep/shared-space-api": "workspace:*",
+    "@starkeep/common-data-api": "workspace:*",
     "@starkeep/storage-adapter": "workspace:*",
     "kysely": "^0.28.17"
   },

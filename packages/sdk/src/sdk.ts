@@ -24,14 +24,14 @@ async function sha256Hex(data: Uint8Array | Buffer): Promise<string> {
 }
 import { createChangeNotifier } from "@starkeep/sync-engine";
 import {
-  createSharedSpaceApi,
+  createCommonDataApi,
   planRecordDelete,
   applyRecordDelete,
   planRecordRestore,
   applyRecordRestore,
   RESTORE_SLOT_TAKEN,
   ApiError,
-} from "@starkeep/shared-space-api";
+} from "@starkeep/common-data-api";
 import type { SyncStateStore } from "@starkeep/sync-engine";
 import type { StarkeepSdk, StarkeepSdkOptions, DataPutInput } from "./types.js";
 
@@ -151,7 +151,7 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
 
   // One shared change notifier. Writes emit `local-change-recorded`; the
   // supervisor's per-app sync engines forward their own pull/conflict events
-  // onto this same notifier so consumers (sharedSpaceApi, SSE clients) see
+  // onto this same notifier so consumers (commonDataApi, SSE clients) see
   // one unified stream. Callers may inject a notifier (e.g. the local-data-
   // server hoists it to share with the app-specific factory, which emits
   // its own local-change events tagged with the writing app's id).
@@ -211,7 +211,7 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
     return types;
   }
 
-  const sharedSpaceApi = createSharedSpaceApi({
+  const commonDataApi = createCommonDataApi({
     databaseAdapter,
     objectStorageAdapter,
     clock,
@@ -328,7 +328,7 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
         const existing = await databaseAdapter.get(recordId);
         if (!existing || existing.deletedAt) return;
         // The record, its stand-ins and derived records, and every label on
-        // any of them — see `stand-ins/delete.ts` in shared-space-api, which
+        // any of them — see `stand-ins/delete.ts` in common-data-api, which
         // both data servers' delete routes use too. Labels cascade by hand
         // because no FK backs record_id on either backend, and they cross app
         // namespaces deliberately: the record is going away, so every app's
@@ -561,13 +561,13 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
 
     api: {
       get router() {
-        return sharedSpaceApi.router;
+        return commonDataApi.router;
       },
       async handleRequest(request) {
-        return sharedSpaceApi.handleRequest(request);
+        return commonDataApi.handleRequest(request);
       },
       handleWebSocketConnect(connection) {
-        return sharedSpaceApi.handleWebSocketConnect(connection);
+        return commonDataApi.handleWebSocketConnect(connection);
       },
     },
 

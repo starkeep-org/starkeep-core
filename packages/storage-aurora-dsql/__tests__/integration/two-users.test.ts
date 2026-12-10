@@ -16,7 +16,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { createDataRecord, createHLCClock, type DataRecord } from "@starkeep/protocol-primitives";
-import type { AppSyncableNamespaceStore } from "@starkeep/shared-space-api";
+import type { AppSyncableNamespaceStore } from "@starkeep/common-data-api";
 import { AuroraDsqlDatabaseAdapter } from "../../src/adapter.js";
 import { DsqlAppSyncableApplier } from "../../src/app-syncable/apply.js";
 import { createDsqlByteCoverageStore } from "../../src/byte-coverage.js";

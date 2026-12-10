@@ -1,5 +1,5 @@
 /**
- * The data proxy's shared-record routes, for every node that holds a SQLite
+ * The data proxy's common-record routes, for every node that holds a SQLite
  * copy of the library: the local data server, and a browser's offline copy
  * (STA-95). One implementation answers both, so a route cannot mean one thing
  * on a laptop and another in a browser tab.
@@ -10,7 +10,7 @@
  * - `POST data/labels`, `data/labels/values` and `data/labels/retract`
  *
  * The module holds the route logic and no transport. A node supplies what
- * differs between nodes through {@link SharedRecordRouteContext}: the calling
+ * differs between nodes through {@link CommonRecordRouteContext}: the calling
  * app's grants and label keys, where a record's bytes sit, and the URLs it
  * serves bytes on. A browser keeps no bytes, so it answers `absent`, no path
  * and no URL.
@@ -54,12 +54,12 @@ import {
   planRecordQuery,
   type RecordQueryPlan,
 } from "../query/records-plan.js";
-import { planLabelQuery } from "../query/shared-plan.js";
+import { planLabelQuery } from "../query/common-data-plan.js";
 import { applyRecordDelete, planRecordDelete } from "../stand-ins/delete.js";
 import { renderStandInSummary } from "../stand-ins/read.js";
 
 /** One request, as the routes see it. */
-export interface SharedRecordRequest {
+export interface CommonRecordRequest {
   method: string;
   /** The path under the data proxy's mount, with no leading slash, such as `data/records`. */
   path: string;
@@ -70,13 +70,13 @@ export interface SharedRecordRequest {
 }
 
 /** An answer as the data servers send it. */
-export interface SharedRecordAnswer {
+export interface CommonRecordAnswer {
   status: number;
   body: unknown;
 }
 
 /** The record reads and the metadata write, as the SDK's `data` operations offer them. */
-export interface SharedRecordStore {
+export interface CommonRecordStore {
   /** A live record, or null for none and for a tombstone. */
   get(id: StarkeepId): Promise<DataRecord | null>;
   getMetadata(typeId: string, recordId: StarkeepId): Promise<MetadataRow | null>;
@@ -85,7 +85,7 @@ export interface SharedRecordStore {
 }
 
 /** Where a node's bytes sit, and the URLs it serves them on. */
-export interface SharedRecordFiles {
+export interface CommonRecordFiles {
   has(objectStorageKey: string): Promise<boolean>;
   /** A path on this node's disk, or null where the node has none. */
   resolvePath(objectStorageKey: string): Promise<string | null>;
@@ -95,23 +95,23 @@ export interface SharedRecordFiles {
   standInUrl?(size: StandInSize): Promise<string | undefined>;
 }
 
-export interface SharedRecordRouteContext {
+export interface CommonRecordRouteContext {
   /** The calling app: the author of its label writes, and whose grants gate every route. */
   appId: string;
   grants(): AccessGrants;
   /** The label keys the calling app's manifest declares. */
   declaredLabelKeys(): ReadonlySet<string>;
   database: DatabaseAdapter;
-  records: SharedRecordStore;
+  records: CommonRecordStore;
   clock: Pick<HLCClock, "now">;
   standards(): StandInStandards;
-  files: SharedRecordFiles;
+  files: CommonRecordFiles;
   /** Told after a write with the records it touched, so the node can schedule sync. */
   onChange?(recordIds: StarkeepId[], timestamp: HLCTimestamp): void;
 }
 
 /**
- * A {@link SharedRecordStore} over a database adapter, for a node with no SDK,
+ * A {@link CommonRecordStore} over a database adapter, for a node with no SDK,
  * such as a browser's offline copy. `putMetadata` moves the record's clock
  * after the row, as the SDK's does, because the outbound sync scan is a delta
  * scan over `updated_at`; `version` stays, since a derived fact is not a new
@@ -120,7 +120,7 @@ export interface SharedRecordRouteContext {
 export function adapterRecordStore(
   db: DatabaseAdapter,
   clock: Pick<HLCClock, "now">,
-): SharedRecordStore {
+): CommonRecordStore {
   return {
     async get(id) {
       const record = await db.get(id);
@@ -168,20 +168,20 @@ export function labelOnWire(l: RecordLabel) {
   };
 }
 
-const ok = (body: unknown): SharedRecordAnswer => ({ status: 200, body });
-const fail = (status: number, body: unknown): SharedRecordAnswer => ({ status, body });
+const ok = (body: unknown): CommonRecordAnswer => ({ status: 200, body });
+const fail = (status: number, body: unknown): CommonRecordAnswer => ({ status, body });
 
-function caught(err: unknown): SharedRecordAnswer {
+function caught(err: unknown): CommonRecordAnswer {
   const status = clientErrorStatus(err);
   if (status === null) throw err;
   return fail(status, { error: err instanceof Error ? err.message : String(err) });
 }
 
-/** Answers a shared-record route, or null for a path and method this module does not serve. */
-export async function answerSharedRecordRoute(
-  ctx: SharedRecordRouteContext,
-  req: SharedRecordRequest,
-): Promise<SharedRecordAnswer | null> {
+/** Answers a common-record route, or null for a path and method this module does not serve. */
+export async function answerCommonRecordRoute(
+  ctx: CommonRecordRouteContext,
+  req: CommonRecordRequest,
+): Promise<CommonRecordAnswer | null> {
   const method = req.method.toUpperCase();
   const path = req.path.replace(/^\/+/, "");
   const params = new URLSearchParams(req.search);
@@ -236,9 +236,9 @@ export async function answerSharedRecordRoute(
 // here is the hydration and the node's own answers: availability read off the
 // node, and file URLs the node serves.
 async function listRecords(
-  ctx: SharedRecordRouteContext,
+  ctx: CommonRecordRouteContext,
   params: URLSearchParams,
-): Promise<SharedRecordAnswer> {
+): Promise<CommonRecordAnswer> {
   const db = ctx.database;
   let plan: RecordQueryPlan;
   try {
@@ -530,17 +530,17 @@ async function listRecords(
 }
 
 /** Where a record's bytes sit, as this node answers for a size summary. */
-function placementOf(files: SharedRecordFiles) {
+function placementOf(files: CommonRecordFiles) {
   return async (record: DataRecord): Promise<"here" | "cloud"> =>
     record.objectStorageKey && (await files.has(record.objectStorageKey)) ? "here" : "cloud";
 }
 
 // GET data/records/:id
 async function readRecord(
-  ctx: SharedRecordRouteContext,
+  ctx: CommonRecordRouteContext,
   rawId: string,
   params: URLSearchParams,
-): Promise<SharedRecordAnswer> {
+): Promise<CommonRecordAnswer> {
   const db = ctx.database;
   const record = await ctx.records.get(createStarkeepId(rawId));
   if (!record) return fail(404, { error: "Record not found" });
@@ -605,9 +605,9 @@ async function readRecord(
 // metadata table answers, which leaves the path segment carrying nothing. It
 // stays in the URL because existing callers send it, and it is ignored.
 async function readMetadata(
-  ctx: SharedRecordRouteContext,
+  ctx: CommonRecordRouteContext,
   rawId: string,
-): Promise<SharedRecordAnswer> {
+): Promise<CommonRecordAnswer> {
   const record = await ctx.records.get(createStarkeepId(rawId));
   if (!record || record.deletedAt) return fail(404, { error: "Record not found" });
   if (!canRead(ctx.grants(), record.type)) {
@@ -632,10 +632,10 @@ async function readMetadata(
 // ignores its path segment, and for the same reason — a caller-supplied
 // discriminant lets a caller pick which table its grant is checked against.
 async function writeMetadata(
-  ctx: SharedRecordRouteContext,
+  ctx: CommonRecordRouteContext,
   rawId: string,
   text: string,
-): Promise<SharedRecordAnswer> {
+): Promise<CommonRecordAnswer> {
   const { typeId, metadata } = JSON.parse(text) as {
     typeId?: string;
     metadata?: Record<string, unknown>;
@@ -683,9 +683,9 @@ async function writeMetadata(
 // A canonical stand-in whose original is live is refused on its own; deleting
 // the original deletes both.
 async function deleteRecord(
-  ctx: SharedRecordRouteContext,
+  ctx: CommonRecordRouteContext,
   rawId: string,
-): Promise<SharedRecordAnswer> {
+): Promise<CommonRecordAnswer> {
   const db = ctx.database;
   const record = await db.get(createStarkeepId(rawId));
   const grants = ctx.grants();
@@ -716,7 +716,7 @@ type LabelEntry = { recordId?: string; key?: string; value?: string };
  * unwritable.
  */
 async function appLabelValueSets(
-  ctx: SharedRecordRouteContext,
+  ctx: CommonRecordRouteContext,
   recordIds: StarkeepId[],
 ): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>();
@@ -740,7 +740,7 @@ async function appLabelValueSets(
  * to measure first if one is slow.
  */
 export async function planLabelWriteBatch(
-  ctx: SharedRecordRouteContext,
+  ctx: CommonRecordRouteContext,
   entries: Array<{ recordId: StarkeepId; key: string; value?: string }>,
 ) {
   const ids = [...new Set(entries.map((e) => e.recordId))];
@@ -774,7 +774,7 @@ export async function planLabelWriteBatch(
 // `appId` is never in the body: it is the authenticated subject, which is what
 // makes squatting another app's namespace unrepresentable rather than merely
 // rejected.
-async function addLabels(ctx: SharedRecordRouteContext, text: string): Promise<SharedRecordAnswer> {
+async function addLabels(ctx: CommonRecordRouteContext, text: string): Promise<CommonRecordAnswer> {
   const entries = (JSON.parse(text) as { labels?: LabelEntry[] }).labels;
   if (!Array.isArray(entries) || entries.length === 0) {
     return fail(400, { error: "labels must be a non-empty array" });
@@ -792,7 +792,7 @@ async function addLabels(ctx: SharedRecordRouteContext, text: string): Promise<S
   await ctx.database.upsertLabels(plan.writes.map((w) => ({ ...w, appId: ctx.appId, hlc })));
   // A label write does NOT touch records.updated_at — one that did would
   // re-ship the whole record and disturb every peer's watermark. Labels are
-  // shared data, so the Drive channel owns them, not the writing app's.
+  // common data, so the Drive channel owns them, not the writing app's.
   ctx.onChange?.(
     plan.writes.map((w) => w.recordId),
     hlc,
@@ -812,9 +812,9 @@ async function addLabels(ctx: SharedRecordRouteContext, text: string): Promise<S
 // primary key, POST data/labels no longer overwrites, so "set the count to 4"
 // written as a plain add leaves `count=3` beside it.
 async function replaceLabelValues(
-  ctx: SharedRecordRouteContext,
+  ctx: CommonRecordRouteContext,
   text: string,
-): Promise<SharedRecordAnswer> {
+): Promise<CommonRecordAnswer> {
   const entries = (
     JSON.parse(text) as {
       labels?: Array<{ recordId?: string; key?: string; values?: unknown }>;
@@ -897,9 +897,9 @@ async function replaceLabelValues(
 // An omitted `value` retracts **every** value of that key on that record;
 // `value: ""` retracts the bare flag alone.
 async function retractLabels(
-  ctx: SharedRecordRouteContext,
+  ctx: CommonRecordRouteContext,
   text: string,
-): Promise<SharedRecordAnswer> {
+): Promise<CommonRecordAnswer> {
   const entries = (JSON.parse(text) as { labels?: LabelEntry[] }).labels;
   if (!Array.isArray(entries) || entries.length === 0) {
     return fail(400, { error: "labels must be a non-empty array" });

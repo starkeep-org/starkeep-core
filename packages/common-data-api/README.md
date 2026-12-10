@@ -1,19 +1,19 @@
-# @starkeep/shared-space-api
+# @starkeep/common-data-api
 
-Versioned API router and request handler for shared spaces. Provides namespaced, versioned endpoint registration, routing, and pagination helpers.
+Versioned API router and request handler for common data. Provides namespaced, versioned endpoint registration, routing, and pagination helpers.
 
 ## Installation
 
 ```bash
-pnpm add @starkeep/shared-space-api
+pnpm add @starkeep/common-data-api
 ```
 
 ## Usage
 
 ```ts
-import { createSharedSpaceApi, createApiRouter } from "@starkeep/shared-space-api";
+import { createCommonDataApi, createApiRouter } from "@starkeep/common-data-api";
 
-const sharedSpaceApi = createSharedSpaceApi({
+const commonDataApi = createCommonDataApi({
   databaseAdapter: myDatabaseAdapter,
   objectStorageAdapter: myObjectStorage,
   clock: hybridLogicalClock,
@@ -21,7 +21,7 @@ const sharedSpaceApi = createSharedSpaceApi({
 });
 
 // Register a custom endpoint
-sharedSpaceApi.router.register({
+commonDataApi.router.register({
   namespace: "photos",
   version: "v1",
   path: "/albums",
@@ -37,7 +37,7 @@ sharedSpaceApi.router.register({
 });
 
 // Handle an incoming request
-const response = await sharedSpaceApi.handleRequest({
+const response = await commonDataApi.handleRequest({
   path: "/photos/v1/albums",
   method: "GET",
   subject: { subjectType: "user", subjectId: "user-456" },
@@ -50,7 +50,7 @@ console.log(response.status, response.body);
 ### Helpers
 
 ```ts
-import { parseQueryParams, formatPaginatedResponse } from "@starkeep/shared-space-api";
+import { parseQueryParams, formatPaginatedResponse } from "@starkeep/common-data-api";
 
 // Parse standard query parameters
 const parsedParameters = parseQueryParams({ limit: "25", cursor: "xyz", type: "photo" });
@@ -65,12 +65,12 @@ const paginatedResponse = formatPaginatedResponse(items, nextCursor, hasMore);
 
 | Function                                          | Description                                                               |
 | ------------------------------------------------- | ------------------------------------------------------------------------- |
-| `createSharedSpaceApi(options)`                   | Creates a `SharedSpaceApi` with a router and request handler              |
+| `createCommonDataApi(options)`                    | Creates a `CommonDataApi` with a router and request handler               |
 | `createApiRouter()`                               | Creates a standalone `ApiRouter` for endpoint registration and resolution |
 | `parseQueryParams(query)`                         | Parses query string parameters into typed values                          |
 | `formatPaginatedResponse(items, cursor, hasMore)` | Formats items into a standard paginated response shape                    |
 
-### `SharedSpaceApi`
+### `CommonDataApi`
 
 | Member                   | Description                                                           |
 | ------------------------ | --------------------------------------------------------------------- |
@@ -89,7 +89,7 @@ const paginatedResponse = formatPaginatedResponse(items, nextCursor, hasMore);
 
 | Type                    | Description                                                                  |
 | ----------------------- | ---------------------------------------------------------------------------- |
-| `SharedSpaceApiOptions` | Configuration: database adapter, object storage adapter, HLC clock, owner ID |
+| `CommonDataApiOptions`  | Configuration: database adapter, object storage adapter, HLC clock, owner ID |
 | `ApiEndpointDefinition` | Endpoint registration with namespace, version, path, method, and handler     |
 | `ApiRequest`            | Incoming request with path, method, body, query, headers, and subject        |
 | `ApiResponse`           | Response with status code, body, and optional headers                        |
@@ -110,5 +110,5 @@ const paginatedResponse = formatPaginatedResponse(items, nextCursor, hasMore);
 ## Testing
 
 ```bash
-pnpm --filter @starkeep/shared-space-api test
+pnpm --filter @starkeep/common-data-api test
 ```

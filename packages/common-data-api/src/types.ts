@@ -187,7 +187,7 @@ export interface WebSocketConnection {
   send(event: ChangeEvent): void | Promise<void>;
 }
 
-export interface SharedSpaceApi {
+export interface CommonDataApi {
   readonly router: ApiRouter;
   handleRequest(request: ApiRequest): Promise<ApiResponse>;
   /**
@@ -197,7 +197,7 @@ export interface SharedSpaceApi {
   handleWebSocketConnect(connection: WebSocketConnection): () => void;
 }
 
-export interface SharedSpaceApiOptions {
+export interface CommonDataApiOptions {
   readonly databaseAdapter: DatabaseAdapter;
   readonly objectStorageAdapter: ObjectStorageAdapter;
   readonly clock: HLCClock;

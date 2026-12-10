@@ -2,7 +2,7 @@ import type { RawDatabase } from "@starkeep/storage-adapter";
 import { sql, type CompiledQuery } from "kysely";
 import type { AppManifest, FileAccess, LabelKey } from "@starkeep/admin-manifest";
 import { appSyncableTableName, sqliteCompiler as k } from "@starkeep/storage-sqlite";
-import { parseAppSyncableTables, type AppSyncableTableInfo } from "@starkeep/shared-space-api";
+import { parseAppSyncableTables, type AppSyncableTableInfo } from "@starkeep/common-data-api";
 
 export type Operation = "install" | "uninstall";
 export type StepStatus = "pending" | "done" | "failed";

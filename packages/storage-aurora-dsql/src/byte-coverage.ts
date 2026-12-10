@@ -22,7 +22,7 @@ import { deserializeHLC, serializeHLC, type HLCTimestamp } from "@starkeep/proto
 import type { DatabaseClient } from "./types.js";
 import { ownerScopedCompiler } from "./query-builder.js";
 import { withOccRetry } from "./occ-retry.js";
-import { BYTE_COVERAGE_TABLE } from "@starkeep/shared-space-api";
+import { BYTE_COVERAGE_TABLE } from "@starkeep/common-data-api";
 
 export { BYTE_COVERAGE_TABLE };
 

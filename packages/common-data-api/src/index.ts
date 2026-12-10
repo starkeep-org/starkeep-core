@@ -10,15 +10,15 @@ export type {
   RowWriteResult,
   AppFileEntry,
   AppFileListing,
-  SharedSpaceApi,
-  SharedSpaceApiOptions,
+  CommonDataApi,
+  CommonDataApiOptions,
   WebSocketConnection,
   ChangeEvent,
   ChangeNotifier,
 } from "./types.js";
 
 export { createApiRouter } from "./api-router.js";
-export { createSharedSpaceApi } from "./shared-space-api.js";
+export { createCommonDataApi } from "./common-data-api.js";
 export { parseQueryParams, type ParsedQueryParams } from "./helpers/query-params.js";
 export { formatPaginatedResponse, type PaginatedApiResponse } from "./helpers/pagination.js";
 export { ApiError, RouteNotFoundError, MethodNotAllowedError } from "./errors.js";
@@ -126,14 +126,14 @@ export {
 } from "./stand-ins/backlog.js";
 export {
   adapterRecordStore,
-  answerSharedRecordRoute,
+  answerCommonRecordRoute,
   clientErrorStatus,
   labelOnWire,
   planLabelWriteBatch,
   STAND_IN_METADATA_REFUSAL,
-  type SharedRecordAnswer,
-  type SharedRecordFiles,
-  type SharedRecordRequest,
-  type SharedRecordRouteContext,
-  type SharedRecordStore,
-} from "./shared-records/routes.js";
+  type CommonRecordAnswer,
+  type CommonRecordFiles,
+  type CommonRecordRequest,
+  type CommonRecordRouteContext,
+  type CommonRecordStore,
+} from "./common-records/routes.js";
