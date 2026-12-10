@@ -129,3 +129,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-09 | 36ecb9b9 | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | yes | 6100/0/0 |
 | 2026-12-09 | ee063cf8 | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | yes | 6281/0/0 |
 | 2026-12-09 | 778d787b | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=none pnpm turbo run test:aws --continue` | yes | 168/0/1 |
+| 2026-12-09 | be8e3cbb | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/local-data-server -- --maxWorkers=2` | yes | 454/0/0 |

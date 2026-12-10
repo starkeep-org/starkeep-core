@@ -15,7 +15,7 @@ Related files:
 Scenario: [MIGRATE-001] A local operator's computer from before upgrade records keeps its library when the data server first starts on a build that records them
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "a store from before the ledger > is stamped at the baseline with its rows kept (MIGRATE-001)"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (integration, be8e3cbb)
   # Coverage: partial. The test reads the rows in data.db after the start; the apps' views wait for tier 3.
   # Note: The data server stamps the existing database at the first upgrade, "0001_baseline", after it checks that the database has every column the earlier builds added.
   Given a member's computer holds a library written by a build from before upgrade records
@@ -29,7 +29,7 @@ Scenario: [MIGRATE-001] A local operator's computer from before upgrade records 
 Scenario: [MIGRATE-002] A local operator's new computer starts with its data at the newest upgrade
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "a first start > creates the store at the newest upgrade and reports the sync version (MIGRATE-002, SYNC-081)"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (integration, be8e3cbb)
   # Coverage: partial. The test reads the log and the health; the card's badge waits for admin-web's test.
   Given the computer has never run the data server
   When the local operator starts the data server
@@ -68,7 +68,7 @@ Scenario: [MIGRATE-004] A cloud operator's first update that records upgrades st
 Scenario: [MIGRATE-005] A local operator whose data matches no known Starkeep layout is told so, and the data stays untouched
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "a store the server refuses > leaves the message for the card and the store unchanged when the layout is unknown (MIGRATE-005)"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (integration, be8e3cbb)
   # Coverage: partial. The test reads the state file the card shows; the card's text waits for admin-web's test.
   Given the computer's "data.db" holds tables that no Starkeep build wrote, or lacks a column that every known layout has
   When the local operator presses "Start Data Server"
@@ -124,7 +124,7 @@ Scenario: [MIGRATE-008] A local operator finds a copy of the data from before an
 Scenario: [MIGRATE-009] A local operator's copy from before an upgrade goes away at the next successful start
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "the copy before an upgrade > goes away once the server listens again (MIGRATE-009)"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (integration, be8e3cbb)
   Given the data server finished an upgrade that left "data.db.before-<upgrade>" in the data folder
   When the local operator stops the data server and starts it again
   Then the local operator finds no "data.db.before-<upgrade>" in the data folder
@@ -177,7 +177,7 @@ Scenario: [MIGRATE-011] A local operator sees the Data Server card say "Upgradin
 Scenario: [MIGRATE-012] A local operator who returned a computer to an older build is told to update instead of starting on data the build cannot read
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "a store the server refuses > refuses a store ahead by an upgrade that changed stored data (MIGRATE-012)"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (integration, be8e3cbb)
   # Coverage: partial. The test reads the state file the card shows; the card's text waits for admin-web's test.
   # Note: The producing path is "starkeep update --platform --to <older commit>" past an upgrade that renamed or moved stored data.
   Given the computer's data holds an upgrade that renames or moves stored data
@@ -192,7 +192,7 @@ Scenario: [MIGRATE-012] A local operator who returned a computer to an older bui
 Scenario: [MIGRATE-013] A local operator who returned a computer to an older build across an upgrade that only added tables starts the data server normally
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "a store the server refuses > starts on a store ahead by an upgrade that only added (MIGRATE-013)"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (integration, be8e3cbb)
   # Coverage: partial. The test checks the server serves; the card's badge waits for admin-web's test.
   Given the computer's data holds an upgrade that only adds tables or columns
   And the local operator returned the computer to a build from before that upgrade
