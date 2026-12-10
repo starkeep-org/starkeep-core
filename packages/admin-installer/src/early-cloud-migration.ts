@@ -13,6 +13,7 @@
 import { attachTempInstallDdlPolicy, detachTempInstallDdlPolicy } from "./iam";
 import { initializeSharedSchema } from "./dsql-schema-init";
 import type { CloudMigrateOptions, CloudMigrateResult } from "./dsql-migrations";
+import { MigrationError } from "@starkeep/storage-adapter";
 import { retryOnAccessDenied } from "./retry-on-access-denied";
 import { roleChain, type AwsCredentials } from "./session";
 
@@ -67,4 +68,19 @@ export async function migrateExistingCloudDatabase(
   } finally {
     await detachTempInstallDdlPolicy(stackPrefix, EARLY_MIGRATION_DDL_POLICY_SUFFIX, managerCreds);
   }
+}
+
+/**
+ * Whether the error says the cluster no longer exists: a name lookup of the
+ * cluster's own hostname that found nothing. An uninstall deletes the cluster
+ * but leaves its hostname in `config.json`. A lookup of another endpoint that
+ * failed, such as IAM's during the attach, says nothing about the cluster.
+ */
+export function isClusterGone(err: unknown, hostname: string): boolean {
+  // A migration that started found the cluster.
+  if (err instanceof MigrationError) return false;
+  const e = err as { code?: string; hostname?: string; errors?: unknown[]; cause?: unknown };
+  if (e?.code === "ENOTFOUND" && e.hostname === hostname) return true;
+  if (Array.isArray(e?.errors)) return e.errors.some((x) => isClusterGone(x, hostname));
+  return e?.cause !== undefined && e.cause !== err && isClusterGone(e.cause, hostname);
 }
