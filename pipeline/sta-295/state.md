@@ -6,13 +6,13 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: step 5 (Reviewer A) done for PR B
-- Next: step 6 for PR B
+- Step: step 6 (Reviewer B, review 2) done for PR B
+- Next: step 7 shipper for PR B, tier 3 (standard on sktest95, extended on sktest)
 - Blocked by: nothing for PR B since release 1 was published on 2026-12-10 (#284). PR C waited for STA-309, which merged as core #273.
 - PR: #282, https://github.com/starkeep-org/starkeep-core/pull/282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59
-- Updated: 2026-12-10 21:15
+- Updated: 2026-12-10 16:04
 
 ## Request
 
@@ -166,3 +166,11 @@ The whole log: /Users/amkoller/.local/state/starkeep-e2e/sktest95/installs/cloud
 - For the coordinator: A, the moved CHANGELOG keeps the heading `# @starkeep/shared-space-api`; B, the PR body's "Risk Areas" still lists app-client's exports as renamed.
 - Guards 1 to 3 pass. starkeep-apps #90 changes links only, and every cited `SHARED-` ID exists in `common-data.md`.
 - Checks on 3875b919: format, both scenario checks, changeset status, lint and typecheck (54/54), unit tests of admin-web 679/0/0, the local data server 66/0/0, the cloud data server 838/0/0.
+
+## PR B step 6 notes
+
+- Review: `pipeline/sta-295/review-b-2.md` (Reviewer B, on d654b361).
+- Fixed: 1179afdf (nine comments and two local names in the cloud code still said "shared" for common data), 565f8084 (the reserved app paths' comment named a "common data broker"), 13ccb02e (`SECURITY.md`, `docs/system-design.md` and the scope paragraph of `scenarios/common-data.md`).
+- Coordinator decisions applied: fb9cf470 heads the moved changelog with `# @starkeep/common-data-api` and a line about versions up to 0.11.0, with its decision entry; the PR body's "Risk Areas" no longer lists app-client, and names the storage adapters' `queryCommonData` instead.
+- For the coordinator: C, three of the four R36 copy changes (the uninstall and delete-data dialogs, the delete-data summary) have no test that asserts their text.
+- Checks on fb9cf470: lint and typecheck 15/15 for the four touched packages; unit tests admin-installer 1227/0/0, the cloud data server 838/0/0, aws-bootstrap 92/0/0, iam-permission-tests 127/0/0; `pnpm check:scenarios` 0 errors.
