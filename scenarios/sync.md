@@ -677,7 +677,7 @@ Scenario: [SYNC-075] A local operator whose computer runs a newer sync version t
   # Intent: confirmed
   # Test: packages/sync-engine/__tests__/sync-version.test.ts › "the sync version gate (F9) > holds rounds while the cloud runs an older version, and names the cloud (SYNC-075)"
   # Test: apps/admin-web/__tests__/data-server-card.test.ts › "the Data Server card > names the cloud when the computer runs the newer sync version (SYNC-075)"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (unit, 88f30e0b)
   # Coverage: partial. The tests run the gate against a cloud on an older version and derive the card's sentence; a computer on a newer build than the cloud waits for the first version above 1.
   Given the cloud runs sync version 1
   And the local operator updated a member's computer to a build with sync version 2
@@ -693,7 +693,7 @@ Scenario: [SYNC-076] A member's changes made on a computer while sync waited for
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud on a newer sync version > holds the computer's changes, names this computer, and resumes once the versions match (SYNC-077, SYNC-076)"
   # Test: packages/sync-engine/__tests__/sync-version.test.ts › "the sync version gate (F9) > asks the cloud once a minute while closed, and opens without a restart once the versions match (SYNC-076)"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (unit, 88f30e0b)
   # Coverage: partial. The tests show the computer's change reach the cloud without a restart; the member's other devices wait for tier 3.
   Given a member's computer stopped syncing because the cloud runs an older sync version
   And the member added documents on the computer since
@@ -708,7 +708,7 @@ Scenario: [SYNC-077] A local operator whose computer runs an older sync version 
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud on a newer sync version > holds the computer's changes, names this computer, and resumes once the versions match (SYNC-077, SYNC-076)"
   # Test: apps/admin-web/__tests__/data-server-card.test.ts › "the Data Server card > names this computer when the cloud runs the newer sync version (SYNC-077)"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (unit, 88f30e0b)
   # Coverage: partial. The tests read /sync/status, health and the cloud's records, and derive the card's sentence; the page's rendering waits for the owner's visual review.
   Given the cloud runs sync version 2
   And a member's computer runs a build with sync version 1
@@ -777,7 +777,7 @@ Scenario Outline: [SYNC-082] An app developer whose phone app sends another sync
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > answers a device on sync version 1 against a cloud at 2 with 426 and the side to update (SYNC-082)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > answers a device on sync version 3 against a cloud at 2 with 426 and the side to update (SYNC-082)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > refuses an exchange on another version before the signature check or any read"
-  # Result: passing since 2026-12-09 (unit, a5af4d8c)
+  # Result: passing since 2026-12-10 (unit, 88f30e0b)
   # Coverage: partial. The tests show the refusal comes before the signature check and any read or write; the member's library is not read back.
   # Note: A phone app that hosts the phone's library, as Photos does, sends the version in the "Starkeep-Sync-Version" header on sync exchanges and file requests, the only routes the cloud checks. A device at version 1 may leave the header out, because a missing header counts as version 1.
   Given the cloud runs sync version 2
@@ -796,7 +796,7 @@ Scenario Outline: [SYNC-082] An app developer whose phone app sends another sync
 Scenario: [SYNC-083] A member's computer from before sync versions keeps syncing with a cloud that runs sync version 1
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > lets a sync request without the header through, as version 1 (SYNC-083)"
-  # Result: passing since 2026-12-09 (unit, a5af4d8c)
+  # Result: passing since 2026-12-10 (unit, 88f30e0b)
   # Coverage: partial. The test covers the cloud's gate; a computer from before sync versions syncing end to end waits for tier 3.
   # Note: Such a computer sends no sync version. The first build with sync versions changes nothing that devices and the cloud exchange.
   Given the cloud operator updated the cloud to the first build with sync versions

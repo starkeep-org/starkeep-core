@@ -209,6 +209,30 @@
     "commit": "3a919e44",
     "date": "2026-12-09"
   },
+  "apps/admin-web/__tests__/cloud-database-version.test.ts › the cloud sections' database check > lists the cloud's apps as before when the database is ahead by upgrades that only add tables (MIGRATE-020)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
+  "apps/admin-web/__tests__/cloud-database-version.test.ts › the cloud sections' database check > names the upgrade the cloud database lacks, and the command, with no database error (MIGRATE-019)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
+  "apps/admin-web/__tests__/cloud-database-version.test.ts › the cloud sections' database check > names the upgrade this checkout does not know, and the command (MIGRATE-018)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
+  "apps/admin-web/__tests__/cloud-database-version.test.ts › the cloud sections' database check > sends a cloud from before the ledger to the command without naming a missing upgrade (MIGRATE-019)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
   "apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › a deploy that fails > offers a retry and navigates nowhere": {
     "status": "passing",
     "tier": "unit",
@@ -857,6 +881,30 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/admin-web/__tests__/data-server-card.test.ts › the Data Server card > names the cloud when the computer runs the newer sync version (SYNC-075)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
+  "apps/admin-web/__tests__/data-server-card.test.ts › the Data Server card > names this computer when the cloud runs the newer sync version (SYNC-077)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
+  "apps/admin-web/__tests__/data-server-card.test.ts › the Data Server card > says why the upgrade failed, and leaves the start to the operator (MIGRATE-014)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
+  "apps/admin-web/__tests__/data-server-card.test.ts › the Data Server card > shows Upgrading while the start upgrades the computer's data, with no time limit (MIGRATE-011)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
   "apps/admin-web/__tests__/install-stream-client.test.ts › runInstallStream > reconnects with reattach after the stream drops, and finishes on the reconnected stream": {
     "status": "passing",
     "tier": "unit",
@@ -904,6 +952,12 @@
     "tier": "unit",
     "commit": "0ae9b8d8",
     "date": "2026-12-09"
+  },
+  "apps/admin-web/__tests__/install-stream.test.ts › the cloud-data-server pass > sends a redeploy with an upgrade that changes stored data pending to the command (CLOUD-SETUP-218)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
   },
   "apps/admin-web/__tests__/integration/daemon-orphan.test.ts › workspace daemon that replaced itself (stale pid file, successor on the port) > a config-change restart still finds it running": {
     "status": "passing",
@@ -4388,50 +4442,50 @@
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › a database that disagrees with the build > answers 503 and logs the command once, not a database error (MIGRATE-021)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a5af4d8c",
-    "date": "2026-12-09"
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › health > reports the sync version beside the protocol version (SYNC-081)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a5af4d8c",
-    "date": "2026-12-09"
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › the maintenance flag > answers a cloud app's data routes again once the flag clears, with no step from the app (MIGRATE-022)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a5af4d8c",
-    "date": "2026-12-09"
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › the maintenance flag > answers every route but health with 503 upgrading and Retry-After 30 (CLOUD-SETUP-214)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a5af4d8c",
-    "date": "2026-12-09"
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › the sync version gate > answers a device on sync version 1 against a cloud at 2 with 426 and the side to update (SYNC-082)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a5af4d8c",
-    "date": "2026-12-09"
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › the sync version gate > answers a device on sync version 3 against a cloud at 2 with 426 and the side to update (SYNC-082)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a5af4d8c",
-    "date": "2026-12-09"
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › the sync version gate > lets a sync request without the header through, as version 1 (SYNC-083)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a5af4d8c",
-    "date": "2026-12-09"
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › the sync version gate > refuses an exchange on another version before the signature check or any read": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a5af4d8c",
-    "date": "2026-12-09"
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › on an app's own address > completes on the app's host with __Host- cookies at Path=/, and returns to the app": {
     "status": "passing",
@@ -7583,6 +7637,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/cli/__tests__/update-continues.test.ts › a --to move of the platform past the cloud database's upgrades (STA-295) > refuses a commit from before an upgrade that changed stored data, and moves nothing (CLOUD-SETUP-219)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
   "packages/cli/__tests__/update-continues.test.ts › an update that continues in a new process > a bootstrap stack change left pending (CLOUD-SETUP-170) > exits 1 from an update of the platform alone, and mentions no apps": {
     "status": "passing",
     "tier": "unit",
@@ -7786,6 +7846,54 @@
     "tier": "unit",
     "commit": "ee063cf8",
     "date": "2026-12-09"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > asks at a terminal, and a no changes nothing and exits 1 (CLOUD-SETUP-215)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > asks before an upgrade that changes stored data, holds the cloud through it, and serves again before Drive (CLOUD-SETUP-213, CLOUD-SETUP-214)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > deploys a cloud from before the ledger first, then holds it through the upgrade that changes stored data (CLOUD-SETUP-228)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > finishes an upgrade an earlier update left, without asking (CLOUD-SETUP-216)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > redeploys a cloud whose database lacks an upgrade, though its code matches the checkout (CLOUD-SETUP-228)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > runs an additive upgrade without a question and without holding the cloud (CLOUD-SETUP-211)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > says the cloud database is current when it holds every upgrade, and redeploys nothing (CLOUD-SETUP-212)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > stops before the cloud when the bootstrap stack is older than the checkout needs (CLOUD-SETUP-217)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
   },
   "packages/cli/__tests__/update-platform.test.ts › update --bootstrap > updates the bootstrap stack alone, and leaves the checkout and the cloud data server (CLOUD-SETUP-172)": {
     "status": "passing",
@@ -8564,32 +8672,32 @@
   "packages/storage-sqlite/__tests__/migrations-files.node.test.ts › the copy before an upgrade that changes stored data > is taken beside the store and opens as the library from before (MIGRATE-008)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a5af4d8c",
-    "date": "2026-12-09"
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
   },
   "packages/storage-sqlite/__tests__/migrations-runner.test.ts › a store one upgrade behind > runs the upgrade, keeps every row and records it (MIGRATE-007)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a5af4d8c",
-    "date": "2026-12-09"
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
   },
   "packages/storage-sqlite/__tests__/migrations-runner.test.ts › a store that skipped the release that first recorded upgrades > is stamped and then upgraded in one open, with every row intact (MIGRATE-027)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a5af4d8c",
-    "date": "2026-12-09"
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
   },
   "packages/storage-sqlite/__tests__/migrations-runner.test.ts › a store that stopped during an upgrade > finishes the upgrade at the next open with nothing lost or doubled (MIGRATE-010)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a5af4d8c",
-    "date": "2026-12-09"
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
   },
   "packages/storage-sqlite/__tests__/migrations-runner.test.ts › an app's own upgrades > run after the platform's upgrades of the same open, see their values, and run once (MIGRATE-017)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "a5af4d8c",
-    "date": "2026-12-09"
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
   },
   "packages/storage-sqlite/__tests__/shared-records-original-dates.test.ts › shared_records original dates > round-trip through a record's serialization": {
     "status": "passing",
@@ -8734,5 +8842,17 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/sync-engine/__tests__/sync-version.test.ts › the sync version gate (F9) > asks the cloud once a minute while closed, and opens without a restart once the versions match (SYNC-076)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
+  "packages/sync-engine/__tests__/sync-version.test.ts › the sync version gate (F9) > holds rounds while the cloud runs an older version, and names the cloud (SYNC-075)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "88f30e0b",
+    "date": "2026-12-10"
   }
 }
