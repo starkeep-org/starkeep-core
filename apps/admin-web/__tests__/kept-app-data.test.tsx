@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { LocalAppsSection } from "../src/components/LocalAppsSection";
+import { UninstallDialog } from "../src/components/AppDataDialogs";
 import { AppUpdateProvider } from "../src/components/AppUpdate";
 import type { AppDataPreview, KeptAppData, LocalAppEntry } from "../src/lib/app-types";
 
@@ -144,10 +145,48 @@ describe("an app whose data an uninstall kept", () => {
     expect(await screen.findByText(/12 rows and 2 files/)).toBeTruthy();
   });
 
+  it("says the files Dice added to Drive stay, and other devices keep their copies", async () => {
+    serve();
+    show([notInstalled], [keptDice]);
+    const { dialog } = await openDeleteDialog("Dice");
+    expect(
+      await within(dialog).findByText(
+        /Files Dice added to Drive stay, and other devices keep their copies\./,
+      ),
+    ).toBeTruthy();
+  });
+
   it("offers no Delete data on an app without kept data", async () => {
     serve();
     show([notInstalled], []);
     expect(screen.queryByText("Data kept")).toBeNull();
     expect(screen.queryByRole("button", { name: "More actions for Dice" })).toBeNull();
+  });
+});
+
+describe("the uninstall dialog", () => {
+  it("says the app's own data stays, the files it added to Drive stay, and how to delete the data", () => {
+    render(
+      <UninstallDialog
+        appId="dice"
+        name="Dice"
+        busy={false}
+        onConfirm={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Uninstall Dice?")).toBeTruthy();
+    expect(
+      within(dialog).getByText("Uninstall stops Dice and removes its access to your data."),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByText(/own data stays on this machine, and reinstalling brings it back\./),
+    ).toBeTruthy();
+    expect(within(dialog).getByText("Files Dice added to Drive stay.")).toBeTruthy();
+    expect(
+      within(dialog).getByText(/choose Delete data on its card after uninstalling\./),
+    ).toBeTruthy();
+    expect(within(dialog).queryByRole("textbox")).toBeNull();
   });
 });

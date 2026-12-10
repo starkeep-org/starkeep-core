@@ -3242,6 +3242,9 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
 @local
 Scenario: [APP-LIFE-138] A local operator learns from the uninstall dialog that the app's data stays, and how to delete it
   # Intent: confirmed
+  # Test: apps/admin-web/__tests__/kept-app-data.test.tsx › "the uninstall dialog > says the app's own data stays, the files it added to Drive stay, and how to delete the data"
+  # Result: not run yet
+  # Coverage: partial. The test renders the dialog alone; no test opens it from a stopped app's card.
   Given "dice" is installed on this computer and stopped
   When the local operator chooses Uninstall on its card
   Then a dialog titled "Uninstall Dice?" says "Uninstall stops Dice and removes its access to your data."
@@ -3599,6 +3602,11 @@ Scenario: [APP-LIFE-319] A cloud operator's uninstall finishes when one database
 @cloud
 Scenario: [APP-LIFE-160] A cloud operator deletes a cloud app's kept data only after typing the app id
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/operations/delete-app-data.test.ts › "deletionSummary > lists the kept data, and says the deletion covers every account while the files the app added to Drive stay"
+  # Test: packages/admin-installer/__tests__/operations/delete-app-data.test.ts › "deleteAppDataOp > deletes when the input types the app id back"
+  # Test: packages/admin-installer/__tests__/operations/delete-app-data.test.ts › "deleteAppDataOp > reports NOT_CONFIRMED without the id typed back, and for a wrong id before touching AWS"
+  # Result: not run yet
+  # Coverage: partial. The tests drive the operation with a stand-in deletion; no test runs the command in a terminal against a cloud.
   # Note: When "dice" is still installed, the same command uninstalls it first and then shows what the deletion removes.
   Given the cloud keeps the data of an uninstalled "dice"
   When the cloud operator runs "starkeep uninstall dice --cloud --delete-data" in a terminal
