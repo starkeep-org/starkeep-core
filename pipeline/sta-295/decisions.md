@@ -399,3 +399,27 @@
 - Choice: Record both in plan section "Outline: PR C, the breaking migration and the prefix move" and in `scenarios-later.md`. Neither fix is trivial: G is a design choice between holding the S3 path and narrowing R27, and H's new read must follow the layout PR C introduces.
 - Cost to reverse: low.
 - Tags: cloud, cli
+
+### STA-295 · step 4 rework 3 · 2026-12-10 12:00 — the cloud's return to service is stated by its place, not as the last line
+
+- Question: CLOUD-SETUP-214, 216, 228 and 230 said the output "ends with 'The cloud is back in service.'", but the flag clears before Drive's redeploy and the backup step, which print after it (review 3, finding I). Which changes, the wording or the flag's place?
+- Alternatives: reword the Then clauses to say the line comes once the cloud data server serves again, before Drive's redeploy; clear the flag after Drive and the backups so the line is last, which the decision "the flag clears before Drive's redeploy and the backup setup" rejected; mark the scenarios `@intent:unclear` for the owner.
+- Choice: Reword, and keep `# Intent: confirmed`. The person experiences the same thing the owner confirmed: the cloud answers again after the redeploy and the read. CLOUD-SETUP-214's "until the update ends" became "until the upgrade finishes" for the same reason. The CLI tests of 216, 228 and 230 now give the stand-in cloud a Drive to redeploy and check that the line comes before it.
+- Cost to reverse: low.
+- Tags: scenarios, cli
+
+### STA-295 · step 4 rework 3 · 2026-12-10 12:00 — the local start waits for the data's upgrade and prints its lines
+
+- Question: `starkeep update --platform --local` reported "Started" after 20 seconds while an upgrade still ran, and printed nothing about the data (review 3, finding J). Fix it in PR A or in PR C?
+- Alternatives: (1) in PR A: the data server writes `{state:"ready", lines}` to its state file before it listens; the shared start keeps waiting past its 20 seconds while the file says `upgrading`; the CLI's start prints the data's lines before "Started", and a failed start shows the upgrade's message instead of the log's tail; (2) record it for PR C, whose key rewrite is the first long upgrade.
+- Choice: (1). The fix is four small edits in the start path admin-web and the CLI share, and a failed start already exits 1 through `restartPlatformServices`. The data server no longer clears the state file once it listens; a "ready" file reads as no state on the Data Server card. MIGRATE-029 states the terminal's side; no test runs an upgrade past the 20 seconds.
+- Cost to reverse: low.
+- Tags: cli, local-data-server, operator
+
+### STA-295 · step 4 rework 3 · 2026-12-10 12:00 — less copy on the card and the two-install path
+
+- Question: Do the Data Server card's "Upgrading this computer's data." and the second "Redeploying the cloud data server…" line stay (review 3, finding K)?
+- Alternatives: keep both; drop the card's sentence and leave the description empty while the badge says "Upgrading"; print the redeploy line once, at the first install, on the two-install path.
+- Choice: Drop the sentence with an empty description, not the offline sentence, and print the redeploy line once. The owner wants minimal UI copy; the badge and "The cloud is upgrading." say the rest. Both changes are in the PR description's Risk Areas for the owner's visual review.
+- Cost to reverse: low.
+- Tags: admin-web, cli, copy
