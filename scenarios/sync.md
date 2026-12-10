@@ -762,7 +762,7 @@ Scenario: [SYNC-081] An app developer reads the sync version from either data se
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "health > reports the sync version beside the protocol version (SYNC-081)"
   # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "a first start > creates the store at the newest upgrade and reports the sync version (MIGRATE-002, SYNC-081)"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (unit, a5af4d8c)
   # Coverage: partial. The tests read both data servers' health; an app's own request waits for tier 3.
   # Note: The sync version differs from the protocol version an app depends on (SYNC-043). Apps never send the sync version; the platform's sync clients do.
   Given an app developer's app talks to a member's local data server and to the cloud data server
@@ -777,7 +777,7 @@ Scenario Outline: [SYNC-082] An app developer whose phone app sends another sync
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > answers a device on sync version 1 against a cloud at 2 with 426 and the side to update (SYNC-082)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > answers a device on sync version 3 against a cloud at 2 with 426 and the side to update (SYNC-082)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > refuses an exchange on another version before the signature check or any read"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (unit, a5af4d8c)
   # Coverage: partial. The tests show the refusal comes before the signature check and any read or write; the member's library is not read back.
   # Note: A phone app that hosts the phone's library, as Photos does, sends the version in the "Starkeep-Sync-Version" header on sync exchanges and file requests, the only routes the cloud checks. A device at version 1 may leave the header out, because a missing header counts as version 1.
   Given the cloud runs sync version 2
@@ -796,7 +796,7 @@ Scenario Outline: [SYNC-082] An app developer whose phone app sends another sync
 Scenario: [SYNC-083] A member's computer from before sync versions keeps syncing with a cloud that runs sync version 1
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > lets a sync request without the header through, as version 1 (SYNC-083)"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (unit, a5af4d8c)
   # Coverage: partial. The test covers the cloud's gate; a computer from before sync versions syncing end to end waits for tier 3.
   # Note: Such a computer sends no sync version. The first build with sync versions changes nothing that devices and the cloud exchange.
   Given the cloud operator updated the cloud to the first build with sync versions
