@@ -6,13 +6,13 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: step 3 (planner) done for PR B
-- Next: step 4 (implementer) for PR B
-- Blocked by: PR B builds now, and its merge waits for release 1 on npm. PR C waited for STA-309, which merged as core #273.
+- Step: step 4 (implementer) done for PR B
+- Next: step 5 (Reviewer A) for PR B
+- Blocked by: nothing for PR B since release 1 was published on 2026-12-10 (#284). PR C waited for STA-309, which merged as core #273.
 - PR: #282, https://github.com/starkeep-org/starkeep-core/pull/282 (merged 2026-12-10)
-- PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; PR not opened yet
+- PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59
-- Updated: 2026-12-10 14:47
+- Updated: 2026-12-10 15:45
 
 ## Request
 
@@ -147,3 +147,14 @@ The whole log: /Users/amkoller/.local/state/starkeep-e2e/sktest95/installs/cloud
 - PR B merges only after the owner publishes release 1, and needs tier 1, browser, integration, tier 2, the exchange-round model, tier 3 standard on sktest95 and tier 3 extended on sktest.
 - Owner actions after the merge: release the renamed packages, and `npm deprecate @starkeep/shared-space-api "Renamed to @starkeep/common-data-api"`.
 - Decisions: 9 entries added. Owner questions: none.
+
+## PR B step 4 notes
+
+- Draft PR #283. Commits: the scenarios (9d3e6001), the package rename (31757c62), the storage and sync names (3c796f91), the clients, servers, tools, suites and copy (c9e8f4f7), the docs (ff102ca6), a fixture fix (425f143f), and the marks. Plan steps 3 and 4, and 5 to 8, are joined (decision "commits joined").
+- Local tiers: unit 6415/0/0 on ff102ca6; browser (chromium, firefox) 357/0/1 on 82e874d4; integration 1067/0/15 on a141aa05, where the local data server's `common-data-query.test.ts` failed to load on invalid fixture app ids, fixed in 425f143f and rerun 455/0/0 (`--filter @starkeep/local-data-server`); tier 2 45/0/0 on 29e22890.
+- Guards on the head: guard 1 lost only import paths, log and error messages, copy and comments, and kept every SQL text, key, path, resource name, Sid and function code; guard 2 shows one full-line `#` comment in the bootstrap template; guard 3 shows no removed ordinary use.
+- The project's checker copy does not check test names. The implementer compared each `# Test:` title against its file at b0194a72 and at the head; the head has no new mismatch.
+- Not run: tier 3 standard on sktest95 and tier 3 extended on sktest; the shipper runs both after the reviews, with the coordinator's locks. Their marks (Part B, the uninstall step and other renamed `aws` titles) read "not run yet" until then.
+- starkeep-apps: draft PR starkeep-apps#90 (`feat/sta-295-common-data-rename`, the 27 links to `common-data.md`), ready to merge right after #283. The stacked branch `feat/sta-295-common-data-package` moves Photos mobile to `@starkeep/common-data-api`; it waits for the owner's release and needs `pnpm install` then.
+- Owner actions after the merge: release the renamed packages, and `npm deprecate @starkeep/shared-space-api "Renamed to @starkeep/common-data-api"`.
+- Decisions: 3 entries added. Owner questions: none.
