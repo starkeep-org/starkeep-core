@@ -48,7 +48,7 @@ import {
   applyRecordDelete,
   planRecordRestore,
   applyRecordRestore,
-} from "@starkeep/shared-space-api";
+} from "@starkeep/common-data-api";
 import { createFileWatchManager, type FileWatchManager } from "../../watcher.js";
 
 const WATCH_ID = "w1";

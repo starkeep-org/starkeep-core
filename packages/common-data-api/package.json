@@ -1,5 +1,5 @@
 {
-  "name": "@starkeep/shared-space-api",
+  "name": "@starkeep/common-data-api",
   "version": "0.11.0",
   "license": "MIT",
   "type": "module",
@@ -23,9 +23,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/starkeep-org/starkeep-core.git",
-    "directory": "packages/shared-space-api"
+    "directory": "packages/common-data-api"
   },
-  "homepage": "https://github.com/starkeep-org/starkeep-core/tree/main/packages/shared-space-api",
+  "homepage": "https://github.com/starkeep-org/starkeep-core/tree/main/packages/common-data-api",
   "scripts": {
     "build": "tsup",
     "test": "vitest run --project unit",

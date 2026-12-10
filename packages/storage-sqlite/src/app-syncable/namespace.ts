@@ -4,8 +4,8 @@ import type {
   AppSyncableNamespace,
   AppSyncableTableInfo,
   AppSyncableNamespaceStore,
-} from "@starkeep/shared-space-api";
-import { parseAppSyncableTables } from "@starkeep/shared-space-api";
+} from "@starkeep/common-data-api";
+import { parseAppSyncableTables } from "@starkeep/common-data-api";
 
 export type { AppSyncableNamespace, AppSyncableTableInfo };
 

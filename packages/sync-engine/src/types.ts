@@ -272,7 +272,7 @@ export interface ScanCapableApplier extends AppSyncableApplier {
 
 /**
  * A row read from the framework-owned `_starkeep_sync_records` table.
- * Mirrors the column shape declared in `@starkeep/shared-space-api`'s
+ * Mirrors the column shape declared in `@starkeep/common-data-api`'s
  * `FILE_RECORDS_COLUMNS` plus the always-appended HLC bookkeeping columns.
  * The sync engine's file-transfer pass derives upload/download decisions
  * from blob presence (`localObjectStorage.has(key)`), not from any stored

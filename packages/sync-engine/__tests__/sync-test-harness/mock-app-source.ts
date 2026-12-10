@@ -22,7 +22,7 @@ import type {
   ScanCapableApplier,
 } from "../../src/types.js";
 
-// Mirror of `FILE_RECORDS_TABLE` from `@starkeep/shared-space-api` and
+// Mirror of `FILE_RECORDS_TABLE` from `@starkeep/common-data-api` and
 // `sync-engine.ts` — kept in sync by hand because importing across the cycle
 // isn't possible.
 export const FILE_RECORDS_TABLE = "_starkeep_sync_records";

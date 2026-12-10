@@ -33,8 +33,8 @@ import {
   appSyncableTableInfo,
   parseAppSyncableTables,
   syncableIndexName,
-} from "@starkeep/shared-space-api";
-import type { AppSyncableTableInfo } from "@starkeep/shared-space-api";
+} from "@starkeep/common-data-api";
+import type { AppSyncableTableInfo } from "@starkeep/common-data-api";
 import { createDsqlPool, DSQL_CONNECT_TIMEOUT_MS } from "./dsql-pool";
 import { retryOnAccessDenied, retryOnTransientDbError } from "./retry-on-access-denied";
 import {

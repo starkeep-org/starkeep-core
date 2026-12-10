@@ -14,7 +14,7 @@ import { DatabaseSync } from "node:sqlite";
 import { initializeLocalSchema } from "@starkeep/storage-sqlite";
 import { appSyncableTableName, getAppSyncableNamespace } from "@starkeep/storage-sqlite";
 import { installLocal } from "../src/local/installer.js";
-import { FILE_RECORDS_COLUMNS, FILE_RECORDS_TABLE } from "@starkeep/shared-space-api";
+import { FILE_RECORDS_COLUMNS, FILE_RECORDS_TABLE } from "@starkeep/common-data-api";
 import { sqliteColumnType } from "@starkeep/protocol-primitives";
 
 const MANIFEST = {

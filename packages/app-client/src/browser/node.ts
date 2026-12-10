@@ -34,8 +34,8 @@ import {
   adapterRecordStore,
   createAppSpecificFactory,
   type AppSpecificOperations,
-  type SharedRecordRouteContext,
-} from "@starkeep/shared-space-api";
+  type CommonRecordRouteContext,
+} from "@starkeep/common-data-api";
 import {
   createChannelSyncStateStore,
   createHttpSyncTransport,
@@ -120,7 +120,7 @@ export interface BrowserNode {
    * The shared-record routes over the replica, as the local data server
    * answers them, or null while the node knows no access for the app.
    */
-  readonly shared: SharedRecordRouteContext | null;
+  readonly shared: CommonRecordRouteContext | null;
   /** Check later writes against `access`, and keep it for the next open. */
   setAccess(access: AppAccess): void;
   /** The app's own channel, or null without a cloud. */
@@ -201,7 +201,7 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
   })({ subjectType: "app", subjectId: o.appId });
   if (!view) throw new Error(`${o.appId} declares no app-specific tables`);
 
-  let shared: SharedRecordRouteContext | null = null;
+  let shared: CommonRecordRouteContext | null = null;
   const setAccess = (access: AppAccess) => {
     writeFact(raw, ACCESS_FACT, JSON.stringify(access));
     shared = sharedRecordContext(adapter, clock, o.appId, access);
@@ -236,7 +236,7 @@ function sharedRecordContext(
   clock: ReturnType<typeof createHLCClock>,
   appId: string,
   access: AppAccess,
-): SharedRecordRouteContext {
+): CommonRecordRouteContext {
   const grants = grantsOfAppAccess(access);
   const keys = new Set(access.labelKeys);
   return {

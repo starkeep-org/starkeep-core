@@ -20,7 +20,7 @@ import {
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import { signRequest } from "@starkeep/app-client";
-import { appSyncableTableInfo, FILE_RECORDS_TABLE_INFO } from "@starkeep/shared-space-api";
+import { appSyncableTableInfo, FILE_RECORDS_TABLE_INFO } from "@starkeep/common-data-api";
 import { installUserTokenFixture, TEST_USER_ID } from "./user-token.js";
 import { dataRecordObjectKey, serializeHLC } from "@starkeep/protocol-primitives";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";

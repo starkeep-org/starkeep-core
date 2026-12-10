@@ -18,7 +18,7 @@ import {
   type DataRecord,
   type HLCTimestamp,
 } from "@starkeep/protocol-primitives";
-import type { AppSyncableNamespaceStore, AppSyncableRowEntry } from "@starkeep/shared-space-api";
+import type { AppSyncableNamespaceStore, AppSyncableRowEntry } from "@starkeep/common-data-api";
 import { MockObjectStorageAdapter } from "@starkeep/storage-adapter";
 import {
   createInProcessSyncTransport,

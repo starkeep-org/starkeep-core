@@ -25,7 +25,7 @@
     "@peculiar/asn1-x509": "2.10.0",
     "@starkeep/app-client": "workspace:*",
     "@starkeep/protocol-primitives": "workspace:*",
-    "@starkeep/shared-space-api": "workspace:*",
+    "@starkeep/common-data-api": "workspace:*",
     "@starkeep/storage-adapter": "workspace:*",
     "@starkeep/storage-aurora-dsql": "workspace:*",
     "@starkeep/storage-s3": "workspace:*",

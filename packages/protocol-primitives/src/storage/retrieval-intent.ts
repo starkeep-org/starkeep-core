@@ -78,7 +78,7 @@ export const INTENT_TAG_KEY = "starkeep:intent";
  * the lifecycle rule and every object already tagged spell it this way.
  *
  * The platform writes it now, and only when all three archiving conditions
- * hold — see `evaluateArchiving` in shared-space-api.
+ * hold — see `evaluateArchiving` in common-data-api.
  *
  * The archive lifecycle rule requires **both** this and the intent tag. That
  * conjunction is the whole safety argument for archiving originals: an original

@@ -296,15 +296,15 @@ importers:
       '@aws-sdk/dsql-signer':
         specifier: ^3.700.0
         version: 3.1029.0
+      '@starkeep/common-data-api':
+        specifier: workspace:*
+        version: link:../../packages/common-data-api
       '@starkeep/protocol-primitives':
         specifier: workspace:*
         version: link:../../packages/protocol-primitives
       '@starkeep/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
-      '@starkeep/shared-space-api':
-        specifier: workspace:*
-        version: link:../../packages/shared-space-api
       '@starkeep/storage-adapter':
         specifier: workspace:*
         version: link:../../packages/storage-adapter
@@ -549,12 +549,12 @@ importers:
       '@starkeep/app-client':
         specifier: workspace:*
         version: link:../app-client
+      '@starkeep/common-data-api':
+        specifier: workspace:*
+        version: link:../common-data-api
       '@starkeep/protocol-primitives':
         specifier: workspace:*
         version: link:../protocol-primitives
-      '@starkeep/shared-space-api':
-        specifier: workspace:*
-        version: link:../shared-space-api
       '@starkeep/storage-adapter':
         specifier: workspace:*
         version: link:../storage-adapter
@@ -640,12 +640,12 @@ importers:
       '@starkeep/app-client':
         specifier: workspace:*
         version: link:../../../app-client
+      '@starkeep/common-data-api':
+        specifier: workspace:*
+        version: link:../../../common-data-api
       '@starkeep/protocol-primitives':
         specifier: workspace:*
         version: link:../../../protocol-primitives
-      '@starkeep/shared-space-api':
-        specifier: workspace:*
-        version: link:../../../shared-space-api
       '@starkeep/storage-adapter':
         specifier: workspace:*
         version: link:../../../storage-adapter
@@ -714,12 +714,12 @@ importers:
       '@aws-sdk/client-ssm':
         specifier: ^3.700.0
         version: 3.1045.0
+      '@starkeep/common-data-api':
+        specifier: workspace:*
+        version: link:../common-data-api
       '@starkeep/protocol-primitives':
         specifier: workspace:*
         version: link:../protocol-primitives
-      '@starkeep/shared-space-api':
-        specifier: workspace:*
-        version: link:../shared-space-api
       '@starkeep/storage-adapter':
         specifier: workspace:*
         version: link:../storage-adapter
@@ -846,6 +846,31 @@ importers:
         specifier: ^5.0.5
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(jsdom@30.0.1(@noble/hashes@2.2.0))(msw@2.14.6(@types/node@24.19.2)(typescript@5.9.3))(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.13)(yaml@2.9.0))
 
+  packages/common-data-api:
+    dependencies:
+      '@starkeep/protocol-primitives':
+        specifier: workspace:*
+        version: link:../protocol-primitives
+      '@starkeep/storage-adapter':
+        specifier: workspace:*
+        version: link:../storage-adapter
+      '@starkeep/sync-engine':
+        specifier: workspace:*
+        version: link:../sync-engine
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.2
+      tsup:
+        specifier: ^8.0.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.18)(tsx@4.23.13)(typescript@5.9.3)(yaml@2.9.0)
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+      vitest:
+        specifier: ^5.0.5
+        version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(jsdom@30.0.1(@noble/hashes@2.2.0))(msw@2.14.6(@types/node@24.19.2)(typescript@5.9.3))(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.13)(yaml@2.9.0))
+
   packages/iam-permission-tests:
     dependencies:
       '@cloud-copilot/iam-simulate':
@@ -965,34 +990,9 @@ importers:
 
   packages/sdk:
     dependencies:
-      '@starkeep/protocol-primitives':
+      '@starkeep/common-data-api':
         specifier: workspace:*
-        version: link:../protocol-primitives
-      '@starkeep/shared-space-api':
-        specifier: workspace:*
-        version: link:../shared-space-api
-      '@starkeep/storage-adapter':
-        specifier: workspace:*
-        version: link:../storage-adapter
-      '@starkeep/sync-engine':
-        specifier: workspace:*
-        version: link:../sync-engine
-    devDependencies:
-      '@types/node':
-        specifier: ^24.19.2
-        version: 24.19.2
-      tsup:
-        specifier: ^8.0.0
-        version: 8.5.1(jiti@2.7.0)(postcss@8.5.18)(tsx@4.23.13)(typescript@5.9.3)(yaml@2.9.0)
-      typescript:
-        specifier: ^5.7.0
-        version: 5.9.3
-      vitest:
-        specifier: ^5.0.5
-        version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(@vitest/browser-playwright@5.0.5)(@vitest/ui@5.0.5)(jsdom@30.0.1(@noble/hashes@2.2.0))(msw@2.14.6(@types/node@24.19.2)(typescript@5.9.3))(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.16.9)(tsx@4.23.13)(yaml@2.9.0))
-
-  packages/shared-space-api:
-    dependencies:
+        version: link:../common-data-api
       '@starkeep/protocol-primitives':
         specifier: workspace:*
         version: link:../protocol-primitives
@@ -1043,12 +1043,12 @@ importers:
 
   packages/storage-aurora-dsql:
     dependencies:
+      '@starkeep/common-data-api':
+        specifier: workspace:*
+        version: link:../common-data-api
       '@starkeep/protocol-primitives':
         specifier: workspace:*
         version: link:../protocol-primitives
-      '@starkeep/shared-space-api':
-        specifier: workspace:*
-        version: link:../shared-space-api
       '@starkeep/storage-adapter':
         specifier: workspace:*
         version: link:../storage-adapter
@@ -1121,12 +1121,12 @@ importers:
 
   packages/storage-sqlite:
     dependencies:
+      '@starkeep/common-data-api':
+        specifier: workspace:*
+        version: link:../common-data-api
       '@starkeep/protocol-primitives':
         specifier: workspace:*
         version: link:../protocol-primitives
-      '@starkeep/shared-space-api':
-        specifier: workspace:*
-        version: link:../shared-space-api
       '@starkeep/storage-adapter':
         specifier: workspace:*
         version: link:../storage-adapter
@@ -1189,12 +1189,12 @@ importers:
       '@starkeep/app-client':
         specifier: workspace:*
         version: link:../app-client
+      '@starkeep/common-data-api':
+        specifier: workspace:*
+        version: link:../common-data-api
       '@starkeep/protocol-primitives':
         specifier: workspace:*
         version: link:../protocol-primitives
-      '@starkeep/shared-space-api':
-        specifier: workspace:*
-        version: link:../shared-space-api
       '@starkeep/storage-adapter':
         specifier: workspace:*
         version: link:../storage-adapter

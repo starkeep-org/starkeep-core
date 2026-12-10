@@ -7,7 +7,7 @@
  *     `page_token` and `aggregate`, parsed by {@link parseQuery} against the
  *     `shared.records` schema. These replaced a hand-written parameter set —
  *     `type`, `ids`, `parentId`, `cursor` and an unreachable `sort` — which was
- *     the third read grammar on the shared plane and the last one left.
+ *     the third read grammar on the common plane and the last one left.
  *   - **Access path** — `label`, `labelValue`, `notLabel`, `updated_after` and
  *     `deleted` — stays explicit. A reverse-index lookup is a join, `notLabel` is
  *     an anti-join no filter grammar expresses, `updated_after` compares against

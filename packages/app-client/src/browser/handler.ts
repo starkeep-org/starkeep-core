@@ -3,7 +3,7 @@
  *
  * An app's page sends the same requests it sends to its data proxy, relative
  * to the proxy's mount, such as `app-data/db/scores?where=…`. The handler maps
- * each onto `shared-space-api`'s row API, the code both data servers run, and
+ * each onto `common-data-api`'s row API, the code both data servers run, and
  * answers with the bodies the data servers send. The query grammar's parser
  * (`queryParamsFrom`) and the write answers (`rowWriteResponse`) are the same
  * functions the local data server calls, so the shapes cannot drift.
@@ -12,13 +12,13 @@
  * answers `null`, and the client sends it to the data proxy over the network.
  */
 import {
-  answerSharedRecordRoute,
+  answerCommonRecordRoute,
   queryParamsFrom,
   refuseMisplacedConditions,
   rowWriteResponse,
   type AppSpecificOperations,
-  type SharedRecordRouteContext,
-} from "@starkeep/shared-space-api";
+  type CommonRecordRouteContext,
+} from "@starkeep/common-data-api";
 
 export interface OfflineRequest {
   method: string;
@@ -53,7 +53,7 @@ function parseBody(text: string): Record<string, unknown> {
 export async function answerFromReplica(
   view: AppSpecificOperations,
   req: OfflineRequest,
-  shared: SharedRecordRouteContext | null = null,
+  shared: CommonRecordRouteContext | null = null,
 ): Promise<OfflineAnswer | null> {
   const db = req.path.match(/^app-data\/db\/([^/]+)$/);
   if (!db) return shared ? answerShared(shared, req) : null;
@@ -117,11 +117,11 @@ export async function answerFromReplica(
  * body is the caller's error, as the row API answers it.
  */
 async function answerShared(
-  shared: SharedRecordRouteContext,
+  shared: CommonRecordRouteContext,
   req: OfflineRequest,
 ): Promise<OfflineAnswer | null> {
   try {
-    return await answerSharedRecordRoute(shared, { ...req, readBody: async () => req.body });
+    return await answerCommonRecordRoute(shared, { ...req, readBody: async () => req.body });
   } catch (err) {
     if (err instanceof SyntaxError) return { status: 400, body: { error: err.message } };
     throw err;

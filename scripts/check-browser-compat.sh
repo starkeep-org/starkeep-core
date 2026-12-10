@@ -9,7 +9,7 @@ BROWSER_PACKAGES=(
   "packages/sdk/src"
   "packages/access-control/src"
   "packages/metadata-engine/src"
-  "packages/shared-space-api/src"
+  "packages/common-data-api/src"
   "packages/storage-adapter/src"
   "packages/protocol-primitives/src"
   "apps/tasks-packages/tasks-lib/src"

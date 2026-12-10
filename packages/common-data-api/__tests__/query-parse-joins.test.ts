@@ -718,26 +718,29 @@ describe("order", () => {
   });
 });
 
-describe("the shared plane", () => {
-  function sharedRejects(params: Params, match: RegExp): void {
+describe("the common plane", () => {
+  function commonDataRejects(params: Params, match: RegExp): void {
     expect(() => parseQuery(PROJECTS, encode(params))).toThrow(match);
   }
 
   it("refuses every multi-table form without a table resolver", () => {
-    sharedRejects({ join: [TASKS_OF_PROJECT], select: "id" }, /join applies to app tables only/);
-    sharedRejects(
+    commonDataRejects(
+      { join: [TASKS_OF_PROJECT], select: "id" },
+      /join applies to app tables only/,
+    );
+    commonDataRejects(
       { where: { exists: [{ table: "tasks", where: {} }] } },
       /exists applies to app tables only/,
     );
-    sharedRejects(
+    commonDataRejects(
       { where: { id: { in: { table: "tasks", select: "tasks.project_id" } } } },
       /applies to app tables only/,
     );
-    sharedRejects(
+    commonDataRejects(
       { where: { name: { eq: { col: "id" } } } },
       /column operand applies to app tables only/,
     );
-    sharedRejects({ select: "tasks.title" }, /applies to app tables only/);
+    commonDataRejects({ select: "tasks.title" }, /applies to app tables only/);
   });
 
   it("still accepts explicit eq, literal not_in and a qualified base-table name", () => {
@@ -754,6 +757,6 @@ describe("the shared plane", () => {
   it("accepts the JSON form of order, and refuses a joined name in it", () => {
     const parsed = parseQuery(PROJECTS, encode({ order: [{ col: "name", dir: "desc" }] }));
     expect(parsed.order[0]).toEqual({ column: "name", direction: "desc", nulls: "last" });
-    sharedRejects({ order: [{ col: "tasks.due" }] }, /applies to app tables only/);
+    commonDataRejects({ order: [{ col: "tasks.due" }] }, /applies to app tables only/);
   });
 });

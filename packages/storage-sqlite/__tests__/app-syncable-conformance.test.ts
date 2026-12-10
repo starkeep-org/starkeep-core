@@ -17,7 +17,7 @@ import {
   type ConformanceHarness,
   type WriteConformanceHarness,
 } from "@starkeep/storage-adapter/conformance";
-import type { AppSyncableNamespace, AppSyncableNamespaceStore } from "@starkeep/shared-space-api";
+import type { AppSyncableNamespace, AppSyncableNamespaceStore } from "@starkeep/common-data-api";
 import { SqliteAppSyncableApplier } from "../src/app-syncable/apply.js";
 import { appSyncableTableName } from "../src/app-syncable/namespace.js";
 

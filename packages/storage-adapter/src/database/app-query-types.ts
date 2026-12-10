@@ -36,7 +36,7 @@ import type { LogicalColumnType } from "@starkeep/protocol-primitives";
  *
  * Lives here rather than in `sync-engine` — which is where the app-syncable
  * namespace registry's `AppSyncableColumnInfo` is named — because the parser in
- * `shared-space-api` and the compilers in the two storage packages all need it,
+ * `common-data-api` and the compilers in the two storage packages all need it,
  * and `sync-engine` sits above `storage-adapter` rather than below it.
  * `AppSyncableColumnInfo` is an alias of this.
  */

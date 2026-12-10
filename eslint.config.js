@@ -52,7 +52,7 @@ export default [
       "packages/storage-adapter/src/**/*.ts",
       "packages/storage-sqlite/src/**/*.ts",
       "packages/sync-engine/src/**/*.ts",
-      "packages/shared-space-api/src/**/*.ts",
+      "packages/common-data-api/src/**/*.ts",
       "packages/protocol-primitives/src/**/*.ts",
     ],
     ignores: [

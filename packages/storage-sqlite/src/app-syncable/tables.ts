@@ -8,7 +8,7 @@ import {
   syncableIndexName,
   type AppSyncableTableInfo,
   type DeclaredColumn,
-} from "@starkeep/shared-space-api";
+} from "@starkeep/common-data-api";
 import { sqliteColumnType } from "@starkeep/protocol-primitives";
 import { compiler as k } from "../query-builder.js";
 import { appSyncableTableName, upsertAppSyncableNamespace } from "./namespace.js";

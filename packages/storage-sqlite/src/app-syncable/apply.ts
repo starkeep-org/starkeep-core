@@ -10,8 +10,8 @@ import type {
   AppSyncableNamespaceStore,
   ScanCapableApplier,
   ScanSincePage,
-} from "@starkeep/shared-space-api";
-import { requireWellFormedFileIndexRow } from "@starkeep/shared-space-api";
+} from "@starkeep/common-data-api";
+import { requireWellFormedFileIndexRow } from "@starkeep/common-data-api";
 import {
   buildAppAggregateQuery,
   buildAppRowQuery,

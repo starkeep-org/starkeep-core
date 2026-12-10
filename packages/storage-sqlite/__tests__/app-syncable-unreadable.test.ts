@@ -19,7 +19,7 @@
 
 import { describe, it, expect } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import type { AppSyncableNamespace, AppSyncableNamespaceStore } from "@starkeep/shared-space-api";
+import type { AppSyncableNamespace, AppSyncableNamespaceStore } from "@starkeep/common-data-api";
 import { SqliteAppSyncableApplier } from "../src/app-syncable/apply.js";
 import { appSyncableTableName } from "../src/app-syncable/namespace.js";
 

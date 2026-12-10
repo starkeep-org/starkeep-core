@@ -56,7 +56,7 @@ import {
   FAKE_POOL_REGION,
   type FakePool,
 } from "./fake-pool.js";
-import { createAppSpecificFactory, stampUnstampedOriginals } from "@starkeep/shared-space-api";
+import { createAppSpecificFactory, stampUnstampedOriginals } from "@starkeep/common-data-api";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   SqliteDatabaseAdapter,
