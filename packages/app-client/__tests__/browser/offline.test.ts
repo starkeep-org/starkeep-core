@@ -108,6 +108,14 @@ async function offline(value: boolean): Promise<void> {
   });
 }
 
+/** Set the cloud's sync version; the copy's is 1. */
+async function cloudSyncVersion(version: number): Promise<void> {
+  await fetch("/__stand-in-cloud/sync-version", {
+    method: "POST",
+    body: JSON.stringify({ version }),
+  });
+}
+
 async function signedIn(value: boolean): Promise<void> {
   await fetch("/__stand-in-cloud/signed-in", {
     method: "POST",
@@ -543,6 +551,30 @@ describe("the offline copy", () => {
     expect(c.pendingChanges()).toBe(0);
     expect(await c.sync()).toBe("not-leader");
     expect(await c.signOut()).toEqual({ wiped: true, pending: 0 });
+  });
+
+  it("says an update is required while the cloud runs a newer sync version, keeps the changes, and sends them after the reload (SYNC-085)", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    await c.sync();
+    await cloudSyncVersion(2);
+    try {
+      await insert(c, "held", 1);
+      expect(await c.sync()).toBe("update-required");
+      expect(c.status).toBe("update-required");
+      expect(c.pendingChanges()).toBe(1);
+      // The reload loads the app's version that matches the cloud; the
+      // stand-in returns the cloud to the copy's version instead.
+      await cloudSyncVersion(1);
+      c.close();
+      open.splice(open.indexOf(c), 1);
+      const reloaded = await client();
+      await until(() => reloaded.status === "offline-ready");
+      await until(() => reloaded.pendingChanges() === 0);
+      expect(await ids(reloaded)).toContain("held");
+    } finally {
+      await cloudSyncVersion(1);
+    }
   });
 
   it("keeps offline changes across a close, and sends them at the next open with the network back (SYNC-066)", async () => {

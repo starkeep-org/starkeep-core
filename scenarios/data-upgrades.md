@@ -313,7 +313,9 @@ Scenario: [MIGRATE-021] A cloud operator whose cloud data server needs a newer d
 @cloud
 Scenario: [MIGRATE-022] A member using a cloud app while the cloud upgrades finds the app working again afterwards without a reload
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the maintenance flag > answers a cloud app's data routes again once the flag clears, with no step from the app (MIGRATE-022)"
+  # Result: not run yet
+  # Coverage: partial. The test covers the cloud data server's answers during and after the flag; Photos' own message belongs to starkeep-apps.
   # Note: [SYNC-086](sync.md) states what a member's computer and phone do during the upgrade.
   Given a member has Photos open in the cloud
   When the cloud operator's update sets the cloud to upgrading for a few minutes

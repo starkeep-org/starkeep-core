@@ -89,7 +89,15 @@ export type WorkerEvent =
  * changes (403), as it refuses a push that the app's access forbids; signing
  * in again changes nothing.
  */
-export type SyncOutcome = "complete" | "partial" | "offline" | "signed-out" | "refused" | "failed";
+export type SyncOutcome =
+  | "complete"
+  | "partial"
+  | "offline"
+  | "signed-out"
+  | "refused"
+  /** The cloud runs another sync version than this copy of the app (SYNC-085). */
+  | "update-required"
+  | "failed";
 
 const PENDING_KEY = "pending_writes";
 
@@ -223,6 +231,9 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
 }
 
 function outcomeOf(err: unknown): SyncOutcome {
+  if ((err as { name?: unknown } | null)?.name === "SyncVersionMismatchError") {
+    return "update-required";
+  }
   const message = err instanceof Error ? err.message : String(err);
   if (/ 401 /.test(message)) return "signed-out";
   if (/ 403 /.test(message)) return "refused";
