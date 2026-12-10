@@ -6,12 +6,12 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: review 4 of rework 4 done (`review-4.md`): four fixes, design findings L to O handed over
-- Next: step 7 (shipper: rerun tiers) on both prefixes.
+- Step: step 7 (shipper) done: tier 3 standard on sktest95 and tier 3 extended on sktest pass on 3ea1bc37's code
+- Next: step 8 (ready to merge): the coordinator's merge gate.
 - Blocked by: none for PR A. PR C waited for STA-309, which merged as core #273.
-- PR: #282 (draft), https://github.com/starkeep-org/starkeep-core/pull/282
+- PR: #282, https://github.com/starkeep-org/starkeep-core/pull/282
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59
-- Updated: 2026-12-10 02:52
+- Updated: 2026-12-10 03:56
 
 ## Request
 
@@ -129,6 +129,8 @@ The whole log: /Users/amkoller/.local/state/starkeep-e2e/sktest95/installs/cloud
 - The two-install path did not run, and cannot run on release 1. The catalog holds only `0001_baseline`, which is additive, so the update takes one install with no flag, no hold and no "The cloud is back in service." line. CLOUD-SETUP-228's breaking leg, CLOUD-SETUP-230 and MIGRATE-021's producing path need an upgrade that changes stored data, which PR C brings; their tests stay at the unit and integration tiers. The Drive redeploy after the deploy was not reached, because of STA-349.
 - Tier 3 standard, `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_TEARDOWN=none STARKEEP_AWS_STACK_PREFIX=sktest95 pnpm scenario-marks aws` on 3ea1bc37: 81/1/8. Every install step passed, the early migration's included ("Cloud database: current, 0001_baseline."). SITES-021's step failed on a 403 from the Pulumi state bucket during probe-site's reinstall, an IAM propagation race in the app install path, which STA-295 does not touch (STA-350). No earlier run's state log holds the error, and the step passed in every earlier green run.
 - Tier 3 standard rerun, the same command on 02d781d4 (marks only since 3ea1bc37) against the warm stack: 168/0/1. sktest95 stays up on 3ea1bc37's code.
+- Before the extended run, `scripts/teardown-bootstrap.sh --dry-run --prefix sktest --region us-west-2` listed only `sktest` resources, skipped sktest95's cluster `wfujjtl6xsh2ylqwb45ctdbn6q` and kept the live pools in us-east-2. The real teardown then removed sktest. Afterwards, the live API's `/health` answered 200, and the live and sktest95 clusters stayed ACTIVE.
+- Tier 3 extended, `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest pnpm scenario-marks aws` on 3ea1bc37 from the torn-down stack, in a second worktree at the same commit: 169/0/0. The cold install, the lifecycle, the cost report's second install on the existing cluster and the teardown passed. sktest is down.
 - Review 4's findings L and M became STA-347 and STA-348. Tier 3 covers finding O: the cloud data server's install on sktest95's existing cluster ran `installCloudDataServer`'s early migration as install-ddl in both runs.
 
 ## Review 4 notes
