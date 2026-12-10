@@ -1,4 +1,6 @@
-# @starkeep/shared-space-api
+# @starkeep/common-data-api
+
+Published as `@starkeep/shared-space-api` up to 0.11.0.
 
 ## 0.11.0
 
