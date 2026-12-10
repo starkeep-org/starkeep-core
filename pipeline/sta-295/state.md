@@ -6,13 +6,13 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: step 6 (Reviewer B, review 2) done for PR B, with the rework for finding C
-- Next: step 7 shipper for PR B, tier 3 (standard on sktest95, extended on sktest)
+- Step: step 7 done for PR B
+- Next: step 8 merge gate for PR B
 - Blocked by: nothing for PR B since release 1 was published on 2026-12-10 (#284). PR C waited for STA-309, which merged as core #273.
 - PR: #282, https://github.com/starkeep-org/starkeep-core/pull/282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59
-- Updated: 2026-12-10 16:04
+- Updated: 2026-12-10 17:45
 
 ## Request
 
@@ -180,3 +180,13 @@ The whole log: /Users/amkoller/.local/state/starkeep-e2e/sktest95/installs/cloud
 - aa081ddf adds tests of the R36 copy: `apps/admin-web/__tests__/kept-app-data.test.tsx` › "an app whose data an uninstall kept > says the files Dice added to Drive stay, and other devices keep their copies" and "the uninstall dialog > says the app's own data stays, the files it added to Drive stay, and how to delete the data"; `packages/admin-installer/__tests__/operations/delete-app-data.test.ts` › "deletionSummary > lists the kept data, and says the deletion covers every account while the files the app added to Drive stay".
 - APP-LIFE-138, APP-LIFE-160 and DRIVE-016 cite their tests. Unit tier on aa081ddf: 6418/0/0, 8 marks changed, all three scenarios passing.
 - Decision "no third review for PR B" added.
+
+## PR B step 7 notes
+
+- Both tier 3 runs ran on f0ab2636, in parallel, from two worktrees at the same commit. Commits after f0ab2636 hold only marks and this file.
+- Tier 3 standard, `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_TEARDOWN=none STARKEEP_AWS_STACK_PREFIX=sktest95 pnpm scenario-marks aws`, warm from 3ea1bc37: 168/0/1 in 54 minutes. The renamed Part B, uninstall and site titles got their marks back (5 marks).
+- The cloud data server's Pulumi update on sktest95: 5 updated, 86 unchanged, nothing replaced, created or deleted. The 5 updates are the Lambda functions `origin-authorizer`, `session-authorizer`, `delegated-authorizer`, `api` and `dispatcher`, each with the diff `~code,lastModified,sourceCodeHash`. The bootstrap reported 91 unchanged. sktest95 stays up on f0ab2636's code.
+- Tier 3 extended, `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest pnpm scenario-marks aws`, from a torn-down stack: 57/1/73 in 38 minutes. The bootstrap, the cold cloud data server install and the cost-report turns passed. "re-running a cloud install keeps the secret it created, and sync still validates" failed: the Drive reinstall crashed on an unhandled `error` event, "Connection terminated unexpectedly", on a DSQL client the installer held. PR B renames nothing on that path; STA-355 holds the defect.
+- Before the rerun, `scripts/teardown-bootstrap.sh --dry-run --prefix sktest --region us-west-2` listed only sktest resources, skipped sktest95's cluster and kept the live pools in us-east-2.
+- Tier 3 extended rerun, the same command against the warm red stack: 169/0/0 in 46 minutes, the lifecycle and the teardown included. sktest is down. Afterwards, the live API's `/health` answered 200, and sktest95's cluster stayed ACTIVE.
+- CI on 8598e92f (the standard marks): every job green.
