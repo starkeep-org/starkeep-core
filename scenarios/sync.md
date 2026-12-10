@@ -752,8 +752,9 @@ Scenario: [SYNC-080] A member's photos taken while the phone waited for an updat
 Scenario: [SYNC-081] An app developer reads the sync version from either data server's health
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "health > reports the sync version beside the protocol version (SYNC-081)"
+  # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "a first start > creates the store at the newest upgrade and reports the sync version (MIGRATE-002, SYNC-081)"
   # Result: not run yet
-  # Coverage: partial. The test covers the cloud data server's root health; the local data server's health waits for its own test.
+  # Coverage: partial. The tests read both data servers' health; an app's own request waits for tier 3.
   # Note: The sync version differs from the protocol version an app depends on (SYNC-043). Apps never send the sync version; the platform's sync clients do.
   Given an app developer's app talks to a member's local data server and to the cloud data server
   When the app asks each data server for its health

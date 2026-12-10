@@ -113,6 +113,7 @@ import {
   signOut,
   USER_TOKEN_HEADER,
   PROTOCOL_VERSION,
+  SYNC_PROTOCOL_VERSION,
   type AuthTokens,
   type CloudTokenSource,
   type CognitoClient,
@@ -171,7 +172,13 @@ import {
   pageBacklog,
   type BacklogKind,
 } from "../../packages/shared-space-api/src/stand-ins/backlog.js";
-import { isStandInSlotConflict } from "@starkeep/storage-adapter";
+import { MigrationError, isStandInSlotConflict } from "@starkeep/storage-adapter";
+import {
+  clearDataServerState,
+  removeUpgradeCopies,
+  upgradeCopyPath,
+  writeDataServerState,
+} from "../../packages/operator/src/data-server-state.js";
 import {
   createLibrarySettings,
   type RetentionWindow,
@@ -188,7 +195,7 @@ import { Readable } from "node:stream";
 import { parseRangeHeader } from "./range.js";
 import { pipeline } from "node:stream/promises";
 import { openSync, mkdirSync } from "node:fs";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createFileWatchManager } from "./watcher.js";
 import { bindLibrary, libraryUserSegment, LibraryBoundElsewhereError } from "./library-binding.js";
 
@@ -681,10 +688,42 @@ async function runSharedQuery(
   );
 }
 
+/**
+ * The commit this data server runs, recorded beside each migration it runs.
+ * Read from the working folder, which is the checkout when the operator or
+ * admin-web starts the server.
+ */
+function buildId(): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--short=12", "HEAD"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return "unknown";
+  }
+}
+
 async function main() {
+  // A start tries again whatever the last one left (MIGRATE-014).
+  mkdirSync(STARKEEP_DIR, { recursive: true });
+  clearDataServerState(STARKEEP_DIR);
+  // The data's migrations run before the server listens. admin-web reads
+  // `data-server-state.json` meanwhile (STA-295, plan D14).
   const databaseAdapter = new SqliteDatabaseAdapter({
     path: join(STARKEEP_DIR, "data.db"),
     driver: nodeSqliteDriver,
+    migrate: {
+      build: buildId(),
+      backupPath: (migrationId) => upgradeCopyPath(STARKEEP_DIR, migrationId),
+      onEvent: (event) => {
+        if (event.type === "upgrading") {
+          writeDataServerState(STARKEEP_DIR, { state: "upgrading", migration: event.migration });
+        } else {
+          console.log(event.message);
+        }
+      },
+    },
   });
 
   // Local FS is always available — acts as a cache when S3 is configured
@@ -827,8 +866,17 @@ async function main() {
   // apps appear only after going through install.
 
   // Pre-init so we can hand the raw SQLite handle to the sync state store,
-  // which shares the records DB file.
-  await databaseAdapter.init();
+  // which shares the records DB file. Init runs the data's migrations; a
+  // refusal or a failure leaves its message for the Data Server card, and the
+  // server does not start (MIGRATE-005, MIGRATE-012, MIGRATE-014).
+  try {
+    await databaseAdapter.init();
+  } catch (err) {
+    if (!(err instanceof MigrationError)) throw err;
+    writeDataServerState(STARKEEP_DIR, { state: "failed", message: err.message });
+    console.error(err.message);
+    process.exit(1);
+  }
 
   // The state store is used by the SDK for HLC clock state (global, one clock
   // per node); per-app watermarks are owned by the supervisor's per-app
@@ -1418,7 +1466,11 @@ async function main() {
 
     try {
       if (path === "/health") {
-        json(res, { status: "ok", protocolVersion: PROTOCOL_VERSION });
+        json(res, {
+          status: "ok",
+          protocolVersion: PROTOCOL_VERSION,
+          syncProtocolVersion: SYNC_PROTOCOL_VERSION,
+        });
         return;
       }
 
@@ -4010,6 +4062,9 @@ async function main() {
 
   server.listen(PORT, LISTEN_HOST, () => {
     console.log(`Starkeep data server listening on http://${LISTEN_HOST}:${PORT}`);
+    clearDataServerState(STARKEEP_DIR);
+    // The upgrade a copy guarded has finished and served (MIGRATE-009).
+    for (const name of removeUpgradeCopies(STARKEEP_DIR)) console.log(`Removed ${name}.`);
   });
 
   const shutdown = async () => {
