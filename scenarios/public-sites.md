@@ -541,7 +541,7 @@ Scenario: [SITES-021] A reinstall whose manifest drops compute and keeps the sit
   # Intent: confirmed
   # Review: The migration could not match packages/admin-installer/__tests__/orchestrator.test.ts › "a manifest that drops compute" to one test; add the test line or correct the coverage.
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a reinstall whose manifest drops compute removes the Lambda and keeps the site"
-  # Result: passing since 2026-12-07 (aws, 02b449fc)
+  # Result: failing since 2026-12-10 (aws, 3ea1bc37): test 1 fails: Error: cli-install-app probe-site --app-dir /tmp/starkeep-probe-site-sZKCXx exited with code 1
   # Note: Coverage before the migration: `e2e-aws/src/site-steps.ts` "a reinstall whose manifest drops compute removes the Lambda and keeps the site", tier-3 AWS, cloud; `packages/admin-installer/__tests__/orchestrator.test.ts` "a manifest that drops compute", unit.
   # Note: An app that drops compute and has no site loses its Lambda the same way, and its web app then no longer shows as installed. Turning compute back on and reinstalling brings the app back.
   Given a cloud operator installed an app whose manifest declares compute and a public site

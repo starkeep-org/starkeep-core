@@ -2226,10 +2226,11 @@
     "date": "2026-12-07"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > a reinstall whose manifest drops compute removes the Lambda and keeps the site": {
-    "status": "passing",
+    "status": "failing",
     "tier": "aws",
-    "commit": "02b449fc",
-    "date": "2026-12-07"
+    "commit": "3ea1bc37",
+    "date": "2026-12-10",
+    "message": "Error: cli-install-app probe-site --app-dir /tmp/starkeep-probe-site-sZKCXx exited with code 1"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > a reinstall whose manifest drops the site takes it down": {
     "status": "passing",
@@ -2280,11 +2281,10 @@
     "date": "2026-12-07"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI": {
-    "status": "failing",
+    "status": "passing",
     "tier": "aws",
-    "commit": "4c495ce9",
-    "date": "2026-12-10",
-    "message": "Error: cli-install-cloud-data-server --ephemeral exited with code 1"
+    "commit": "3ea1bc37",
+    "date": "2026-12-10"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > removing the web app alone takes the site down, and an install brings it back": {
     "status": "passing",
