@@ -365,6 +365,20 @@ describe("the maintenance flag", () => {
     await clearMaintenance(exec);
     expect(await readMaintenance(exec)).toBeNull();
   });
+
+  it("reads as unset after a first run that stopped between the ledger's table and the flag's, and the next run creates it", async () => {
+    await preLedgerCluster();
+    // DSQL runs one DDL statement per transaction, so a stop can fall between them.
+    await pg.exec(`CREATE SCHEMA IF NOT EXISTS platform`);
+    await pg.exec(`CREATE TABLE platform.schema_migrations (
+      id text PRIMARY KEY, kind text NOT NULL, started_at text NOT NULL,
+      finished_at text, build text NOT NULL)`);
+    const exec = (text: string, values?: unknown[]) => pg.query(text, values) as never;
+    expect(await readMaintenance(exec)).toBeNull();
+    await run();
+    await setMaintenance(exec, { migrationId: "0002_keys", build: "abc" });
+    expect((await readMaintenance(exec))?.migrationId).toBe("0002_keys");
+  });
 });
 
 /** Records of one member, `n` beyond the first. */

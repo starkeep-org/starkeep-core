@@ -31,13 +31,18 @@ export interface MaintenanceRow {
   build: string | null;
 }
 
-/** Whether the ledger exists: a cluster from before the ledger has none. */
-export async function ledgerExists(run: SqlRunner): Promise<boolean> {
+async function platformTableExists(run: SqlRunner, table: string): Promise<boolean> {
   const { rows } = await run(
     `SELECT count(*)::int AS n FROM information_schema.tables
-     WHERE table_schema = 'platform' AND table_name = 'schema_migrations'`,
+     WHERE table_schema = 'platform' AND table_name = $1`,
+    [table],
   );
   return Number(rows[0]?.n ?? 0) > 0;
+}
+
+/** Whether the ledger exists: a cluster from before the ledger has none. */
+export async function ledgerExists(run: SqlRunner): Promise<boolean> {
+  return platformTableExists(run, "schema_migrations");
 }
 
 /** The ledger's rows by ID, or null when the cluster has no ledger. */
@@ -58,7 +63,10 @@ export async function readCloudLedger(run: SqlRunner): Promise<CloudLedgerRow[] 
 
 /** The maintenance flag, or null when the cloud serves normally or has no flag table yet. */
 export async function readMaintenance(run: SqlRunner): Promise<MaintenanceRow | null> {
-  if (!(await ledgerExists(run))) return null;
+  // The flag's own table, not the ledger's: the runner creates them in two
+  // transactions, so a first run that stopped between them leaves a ledger
+  // without a flag table, which the next install's run completes.
+  if (!(await platformTableExists(run, "maintenance"))) return null;
   const { rows } = await run(
     `SELECT upgrading_since, migration_id, build FROM ${CLOUD_MAINTENANCE_TABLE} WHERE id = 'upgrade'`,
   );
