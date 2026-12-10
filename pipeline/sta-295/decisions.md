@@ -351,3 +351,35 @@
 - Choice: The list route, because every cloud section waits on its answer already. A cloud from before the ledger gets MIGRATE-019's message, since `starkeep update --platform` stamps it.
 - Cost to reverse: low.
 - Tags: admin-web
+
+### STA-295 · step 4 rework · 2026-12-10 05:30 — a cloud from before the ledger takes two installs before a breaking upgrade
+
+- Question: How does one `starkeep update --platform` take a cloud that skipped release 1 through an upgrade that changes stored data (R59, F49), when the cloud's code from before release 1 never reads the maintenance flag and the flag's table does not exist yet (review 1, finding A)?
+- Alternatives: (1) the update runs a first install that stamps the baseline, runs the upgrades before the breaking one and deploys this checkout's code, which holds the cloud while the database is behind (MIGRATE-021); then it sets the flag and runs a second install with the breaking upgrade; (2) the runner creates the flag's table and runs the breaking upgrade in the one install, while the old code keeps serving against the changed layout until `pulumi up` replaces it; (3) refuse and ask the operator to update twice, against F49.
+- Choice: (1). It keeps F49's single command and R27's window: members meet a 503 for the whole upgrade, never the old code against a new layout. The cost is a second deploy for that one case, which is quick because the code is unchanged. The question still comes before any change (CLOUD-SETUP-213). A run that stops between the installs leaves a stamped cloud on the new code, and the next update asks again and finishes.
+- Cost to reverse: low; the runner's `stopBeforeBreaking` option and one branch of `applyPlatform`.
+- Tags: cli, install, migrations
+
+### STA-295 · step 4 rework · 2026-12-10 05:30 — the platform-state cache keeps the last state after a failed read
+
+- Question: What does the cloud data server's per-container cache answer after a failed read of the flag and the ledger (plan F10; decision "the cloud serves as before when it cannot read its platform state"; review 1, finding D)?
+- Alternatives: keep the last state and wait out the cache period before the next read, serving as before only when no read ever succeeded; return null and retry on every request, as before.
+- Choice: Keep the last state and stamp the attempt, as F10 says. A database fault then costs one connection attempt per container per period, not one per request. A container with no successful read still serves as before, so the earlier decision holds for that case; an upgrading cloud stays held through a passing read failure.
+- Cost to reverse: low.
+- Tags: cloud
+
+### STA-295 · step 4 rework · 2026-12-10 05:30 — "Update required" and "Reload" live in each app; STA-345 holds the browser apps
+
+- Question: Where do the offline copy's "Update required" and "Reload" live (plan D13 and step 17 named core's offline shell; review 1, finding C)?
+- Alternatives: each app renders them from the offline copy's `update-required` status; core's shell renders a banner into every app's page.
+- Choice: Each app. The shell registers a service worker and renders nothing, and apps own their UI copy and styling. Photos mobile's banner stays in PR A-apps (R14). STA-345 adds the state to the example app and every other offline-ready browser app; SYNC-085's coverage line names it.
+- Cost to reverse: low.
+- Tags: app-client, apps
+
+### STA-295 · step 4 rework · 2026-12-10 05:30 — a store from before the ledger "needs its first upgrade"
+
+- Question: What does admin-web say about a cloud whose database records no upgrade yet, as every cloud does between an operator's `git pull` and the next `starkeep update --platform` (review 1, finding E)?
+- Alternatives: "The cloud database needs its first upgrade. Run `starkeep update --platform`."; keep "is at no upgrade and this build needs 0001_baseline", which reads as an error on release 1's most common path; list the apps as before and say nothing.
+- Choice: The first sentence. It names the command without suggesting damage. Listing as before would read a layout the checkout has not confirmed, which MIGRATE-019 rules out. MIGRATE-019's note records the sentence.
+- Cost to reverse: low.
+- Tags: admin-web, copy
