@@ -298,7 +298,7 @@ Scenario Outline: [APP-LIFE-297] A cloud operator sees that an offline-ready app
   # Test: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the consent dialog and the terminal install say the same words > for an offline copy on the own address"
   # Test: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the consent dialog and the terminal install say the same words > for an offline copy on the shared address"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "the offline copy's consent (APP-LIFE-297, APP-LIFE-311) > prints them for a local and cloud install, which asks once for both"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (integration, a141aa05)
   # Note: "starkeep install <app> --cloud" prints the same lines under "Offline copy:" (APP-LIFE-122). A local install shows no offline lines until a page on a member's computer keeps a copy (APP-DEV-139). The shared-address sentence stays cloud-only, because each app on a member's computer has its own origin.
   Given an app's manifest asks for an offline copy
   And <address>
@@ -3029,7 +3029,7 @@ Scenario: [APP-LIFE-312] A cloud operator who moves an offline-ready app to the 
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > asks nothing when the person declines the update that adds the flag"
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > asks when the cloud runs the offline flag that the folder drops (APP-LIFE-312)"
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > moves at once when only the folder adds the offline flag (APP-LIFE-312)"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (integration, a141aa05)
   # Note: A dashboard move deploys nothing, so the app keeps the manifest the cloud runs. A command that updates the app and moves it keeps the manifest the update deploys.
   Given "dice" has its own address
   And "dice" asks for an offline copy once the move is done
