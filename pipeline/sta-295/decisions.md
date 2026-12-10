@@ -529,3 +529,11 @@
 - Choice: "Unified view of all your files.", "Initializing the cloud schema…" and "Cloud schema initialized.", by R36's plain words and the renamed `initializeCloudSchema`.
 - Cost to reverse: low, copy.
 - Tags: ui
+
+### STA-295 · step 6 (PR B) · 2026-12-10 — the moved changelog takes the new package's heading
+
+- Question: Does `packages/common-data-api/CHANGELOG.md` keep the heading `# @starkeep/shared-space-api` (review 1, finding A)?
+- Alternatives: keep the file as history, unchanged; change the heading to `# @starkeep/common-data-api` and add one line saying the versions up to 0.11.0 shipped as `@starkeep/shared-space-api`.
+- Choice: The new heading and the line (coordinator decision, 2026-12-10), because changesets adds each new entry under the existing heading, so the old heading would label 0.12.0 with the old name. Changesets 8.1.1 inserts a new entry before the first version heading, so the line stays directly under the heading. The version entries stay unchanged.
+- Cost to reverse: low, two lines.
+- Tags: release
