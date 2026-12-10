@@ -91,6 +91,9 @@ export function isTransientConnectionError(err: unknown): boolean {
   if (message.includes("etimedout") || message.includes("econnreset")) return true;
   // AggregateError / wrapped socket errors (e.g. happy-eyeballs ETIMEDOUT).
   if (Array.isArray(e?.errors)) return e.errors.some(isTransientConnectionError);
+  // A failed cloud migration wraps the database's error (STA-295).
+  const cause = (err as { cause?: unknown } | null)?.cause;
+  if (cause !== undefined && cause !== err) return isTransientConnectionError(cause);
   return false;
 }
 
