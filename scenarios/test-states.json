@@ -1139,6 +1139,12 @@
     "commit": "a95ee2dd",
     "date": "2026-12-10"
   },
+  "apps/local-data-server/__tests__/integration/data-upgrades.test.ts › a store the server refuses > tries again at the next start once the cause is gone, and clears the failure the card shows (MIGRATE-014)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "0680f1f1",
+    "date": "2026-12-10"
+  },
   "apps/local-data-server/__tests__/integration/data-upgrades.test.ts › the copy before an upgrade > goes away once the server listens again (MIGRATE-009)": {
     "status": "passing",
     "tier": "integration",
@@ -3352,6 +3358,42 @@
     "tier": "unit",
     "commit": "c8e5303e",
     "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a cluster from before the ledger > is refused before any change when it matches no layout (MIGRATE-006)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "0680f1f1",
+    "date": "2026-12-10"
+  },
+  "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a cluster from before the ledger > is stamped and upgraded in one run when the build holds a later upgrade (CLOUD-SETUP-228)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "0680f1f1",
+    "date": "2026-12-10"
+  },
+  "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a cluster from before the ledger > is stamped at the baseline with members' records unchanged (MIGRATE-004)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "0680f1f1",
+    "date": "2026-12-10"
+  },
+  "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a cluster from before the ledger > is stamped, and stops before the upgrade that changes stored data, when told to, then finishes in a second run (CLOUD-SETUP-228)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "0680f1f1",
+    "date": "2026-12-10"
+  },
+  "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a pending upgrade that changes stored data > finishes at the next run after a run that stopped partway, with every row once (CLOUD-SETUP-216)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "0680f1f1",
+    "date": "2026-12-10"
+  },
+  "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a pending upgrade that changes stored data > is refused before any change unless the caller allows it (CLOUD-SETUP-218)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "0680f1f1",
+    "date": "2026-12-10"
   },
   "packages/admin-installer/__tests__/integration/registry-pglite.test.ts › the recorded source commit > records each install's commit and whether it had changes, and reads it back": {
     "status": "passing",
@@ -8709,6 +8751,12 @@
     "status": "passing",
     "tier": "unit",
     "commit": "88f30e0b",
+    "date": "2026-12-10"
+  },
+  "packages/storage-sqlite/__tests__/migrations-runner.test.ts › a store that stopped during an upgrade > reports a failed upgrade by its ID and reason, and retries it at the next open (MIGRATE-014)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0680f1f1",
     "date": "2026-12-10"
   },
   "packages/storage-sqlite/__tests__/migrations-runner.test.ts › an app's own upgrades > run after the platform's upgrades of the same open, see their values, and run once (MIGRATE-017)": {
