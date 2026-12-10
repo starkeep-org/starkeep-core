@@ -69,7 +69,7 @@ Install grants the app-specific schema, the app's filespace prefix, and the decl
 
 ### Local-data-server
 
-A platform component that runs **outside the cloud**, on the user's machine. It is the local analog of the cloud-data-server: it mediates access to local SQLite and the local filesystem, built from the same shared data-plane primitives the cloud uses (the type/category registry, the sync engine, the app-specific data plane, and the access-grant predicate).
+A platform component that runs **outside the cloud**, on the user's machine. It is the local analog of the cloud-data-server: it mediates access to local SQLite and the local filesystem, built from the same data-plane primitives the cloud uses (the type/category registry, the sync engine, the app-specific data plane, and the access-grant predicate).
 
 - It holds no AWS credentials and never talks to S3 or DSQL directly.
 - It syncs only after a person signs the computer in on Cognito's managed login page, with an account in `starkeep-users`. Its library then belongs to that account.

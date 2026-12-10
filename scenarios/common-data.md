@@ -1,6 +1,6 @@
 # Common data
 
-This file specifies the behavior of common records for members, app developers, cloud operators, and visitors. A member keeps photos, documents, and other files as common records that every granted app can read. An app developer writes, queries, labels, deletes, and restores those records through the data servers on a member's computer and in the cloud. A member publishes records through public links, a visitor opens those links, and a cloud operator audits the links in admin-web. The scope covers types and categories, record metadata, cross-app labels, the query grammar as the shared routes apply it, deletion, the Trash and its window, archived records, variants, file URLs and range serving, public links, and the storage guarantees a user can observe.
+This file specifies the behavior of common records for members, app developers, cloud operators, and visitors. A member keeps photos, documents, and other files as common records that every granted app can read. An app developer writes, queries, labels, deletes, and restores those records through the data servers on a member's computer and in the cloud. A member publishes records through public links, a visitor opens those links, and a cloud operator audits the links in admin-web. The scope covers types and categories, record metadata, cross-app labels, the query grammar as the common-data routes apply it, deletion, the Trash and its window, archived records, variants, file URLs and range serving, public links, and the storage guarantees a user can observe.
 
 Related files:
 
