@@ -1439,7 +1439,7 @@ Scenario: [SHARED-088] An app gets a time-limited URL for a record's file and th
   # Test: apps/local-data-server/__tests__/integration/auth.test.ts › "token-in-URL exemptions > serves file bytes to an unauthenticated GET with a valid token"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated"
   # Test: example-app/e2e/example-app.spec.ts › "Example files: a derived copy, the copies and originals filters, and file URLs"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (aws, f0ab2636)
   # Coverage: partial. Local: `apps/local-data-server/__tests__/integration/auth.test.ts` › "token-in-URL exemptions serves file bytes to an unauthenticated GET with a valid token" (integration) loads the bytes. Both: `example-app.spec.ts` › "Example files: a derived copy, the copies and originals filters, and file URLs" (end to end, both projects) loads batch URLs. No test asserts the lifetime, the content type, or the size in a single file-URL answer.
   Given a member's library holds a photo that an app can read
   When the app asks for the photo's file URL
@@ -1595,7 +1595,7 @@ Scenario: [SHARED-099] An app's page that loads an invalid, forged, or expired f
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/auth.test.ts › "token-in-URL exemptions > rejects garbage and forged tokens"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (aws, f0ab2636)
   # Coverage: partial. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/\* isolated" (tier-3; a tampered URL). No test loads an expired URL in either environment.
   # Note: Users-and-access.md links here for the local file link refusal.
   Given an app holds a file URL for a photo
@@ -1622,7 +1622,7 @@ Scenario: [SHARED-194] A member with Photos open generally keeps seeing photos a
 Scenario: [SHARED-100] An app's page cannot load a tampered cloud file URL or reach an app's private files through it
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (aws, f0ab2636)
   Given an app holds a signed cloud URL for a photo in common data
   When the app's page loads the URL with a changed signature
   Then the page receives a refusal and no bytes
@@ -1636,7 +1636,7 @@ Scenario Outline: [SHARED-211] A viewer with an ad blocker sees every photo in t
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/cloudfront-signing.test.ts › "signCommonDataCloudFrontUrl — no shard in the URL > signs a path with no shard segment for all 256 shards"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (aws, f0ab2636)
   # Coverage: partial. `cloudfront-signing.test.ts` › "signCommonDataCloudFrontUrl — no shard in the URL signs a path with no shard segment for all 256 shards" (unit) and `public-share-signing.test.ts` (unit) check that no file URL carries the stored name's two-character folder. `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/\* isolated" (tier-3, cloud) loads such a URL's bytes. No test runs a browser with an ad blocker.
   # Note: A stored name groups files into folders by its first two characters, and ad blockers block a folder named `ad`, so about one photo in 256 failed to load before STA-118.
   Given a member's cloud holds a photo whose stored name starts with "ad"

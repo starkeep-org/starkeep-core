@@ -422,7 +422,7 @@ Scenario Outline: [SITES-012] A site disappears when the cloud operator uninstal
   # Test: packages/admin-installer/__tests__/static-assets.test.ts › "deleting the app's served files while IAM propagates the temp policy (STA-312) > removes the build files and the site on a new session when S3 refuses the first session's deletes"
   # Test: packages/admin-installer/__tests__/s3-retry.test.ts › "deleteAppArtifactsObjects while IAM propagates the temp uninstall policy (STA-312) > deletes the bundle when S3 refuses the first calls"
   # Test: packages/admin-installer/__tests__/s3-retry.test.ts › "deleteAppArtifactsObjects while IAM propagates the temp uninstall policy (STA-312) > takes a new install-infra session after each refusal"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (aws, f0ab2636)
   # Note: Coverage before the migration: `e2e-aws/src/site-steps.ts` "removing the web app alone takes the site down, and an install brings it back" and "uninstalls the site-only app", tier-3 AWS, cloud; `e2e-aws/src/journey.ts` "uninstalls probe: app plane gone, common records persist", tier-3 AWS, cloud.
   Given a cloud operator installed an app whose manifest declares a public site
   When the cloud operator runs "<command>"
