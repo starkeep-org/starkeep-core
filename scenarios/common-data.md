@@ -726,7 +726,7 @@ Scenario: [SHARED-044] An app queries one category's metadata and sees only rows
   # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > returns only the rows whose record_type the caller may read"
   # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > returns the png row to the app that holds the png grant"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "the common-plane query routes > puts the caller's readable types inside the metadata access path"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (integration, 425f143f)
   # Coverage: partial. Cloud: `routes-db.test.ts` › "the common-plane query routes puts the caller's readable types inside the metadata access path" (unit with a fake database) asserts the statement's predicate only; no cloud test shows a PNG row left out.
   Given a member's library holds JPEG and PNG photos with image metadata
   And an app holds a read grant on image/jpeg only
@@ -742,7 +742,7 @@ Scenario: [SHARED-045] An app cannot filter, order by, or see the grant column o
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > does not return the grant discriminant"
   # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > refuses a predicate on the grant discriminant"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (integration, 425f143f)
   # Coverage: partial. No test orders by the column. Cloud: no test.
   Given an app holds read grants on some image types
   When the app queries the image metadata table
@@ -759,7 +759,7 @@ Scenario: [SHARED-046] An app orders, pages, and aggregates metadata rows by cap
   # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > pages with a keyset token that walks every row once"
   # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > filters and aggregates over the caller's rows only"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (integration, 425f143f)
   # Coverage: partial. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3) asserts only that a page and an aggregate answer.
   Given a member's library holds many photos with capture times
   When an app queries the image metadata ordered by capture time, page by page
@@ -776,7 +776,7 @@ Scenario Outline: [SHARED-047] An app is refused a metadata query on a category 
   # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > 400s the category with no metadata table"
   # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/metadata/:category > 400s a path segment that is not a category"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "the common-plane query routes > 403s a category the caller holds no type in, without querying"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (integration, 425f143f)
   # Coverage: partial. Cloud: `routes-db.test.ts` › "the common-plane query routes 403s a category the caller holds no type in, without querying" (unit) covers the first row only.
   Given an app holds read grants on image types only
   When the app queries the metadata of <category>
@@ -795,7 +795,7 @@ Scenario: [SHARED-048] An app must name the labelling app and the key to query l
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/labels > requires app_id and key, because the reverse index does"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "the common-plane query routes > requires app_id and key on the label route"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (integration, 425f143f)
   Given a member's library holds labelled records
   When an app queries label rows without naming both a labelling app and a key
   Then the app's request fails as a bad request
@@ -808,7 +808,7 @@ Scenario: [SHARED-049] An app receives another app's label rows only for records
   # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/labels > returns another app's labels, gated on the labelled record's type"
   # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/labels > lets the owner see the label the reader cannot"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "the common-plane query routes > gates a label query on the labelled record's type"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (integration, 425f143f)
   # Coverage: partial. Cloud: `routes-db.test.ts` › "the common-plane query routes gates a label query on the labelled record's type" (unit with a fake database) asserts the statement's predicate only.
   Given a labelling app labelled a JPEG photo and a PNG photo with the key "person"
   And a reading app holds a read grant on image/jpeg only
@@ -825,7 +825,7 @@ Scenario: [SHARED-050] An app counts records per label value in one query
   # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/labels > counts per value in the engine rather than in the browser"
   # Test: apps/local-data-server/__tests__/integration/common-data-query.test.ts › "GET /data/labels > narrows on value, which is an ordered key column of the index"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (integration, 425f143f)
   # Coverage: partial. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3; counts per value). The narrowing clause has no cloud test.
   Given a labelling app labelled photos with the values "x" and "y" under one key
   When an app asks for a count of that key's label rows grouped by value
