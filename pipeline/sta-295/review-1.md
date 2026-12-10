@@ -151,4 +151,6 @@ No row is weaker than the paths main already had. The flag's least-authenticated
 | `pnpm scenario-marks integration --filter @starkeep/local-data-server --workers 2`, rerun after the fix                             | c5f39887                    | 454 passed, 0 failed                                    |
 | `pnpm check:scenarios:strict`                                                                                                       | be8e3cbb and the final head | 0 errors                                                |
 
+CI run 48474391805 on c9fbb607 failed its browser job once: Firefox timed out in `packages/app-client/__tests__/browser/offline.test.ts` › "the offline copy > gets the rows back from the cloud after the browser clears the copy (SYNC-071)", with repeated "socket hang up" errors. A rerun of the failed job on the same commit passed, and a local run of `STARKEEP_BROWSERS=chromium,firefox pnpm scenario-marks browser --filter @starkeep/app-client --workers 2` on c9fbb607 passed 92 Vitest tests and 26 Playwright tests. The timeout counts as an observed failure with no defect entry yet; the shipper should watch SYNC-071 in Firefox.
+
 No AWS tier ran, and the review made no AWS call.
