@@ -1149,8 +1149,4 @@ async function ensureInstallerMapping(
     await sql.raw(`AWS IAM REVOKE "${installer}" FROM '${adminAppRoleArn}'`).execute(db);
   }
   await sql.raw(`AWS IAM GRANT "${installer}" TO '${adminAppRoleArn}'`).execute(db);
-  if (existingMapping.rows[0]?.exists) {
-    await sql.raw(`AWS IAM REVOKE "${installer}" FROM '${adminAppRoleArn}'`).execute(db);
-  }
-  await sql.raw(`AWS IAM GRANT "${installer}" TO '${adminAppRoleArn}'`).execute(db);
 }

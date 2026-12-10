@@ -497,10 +497,17 @@ describe("DSQL constraints the whole file lives inside", () => {
 });
 
 describe("the installer's IAM mapping", () => {
-  it("grants without a revoke when no mapping row exists", async () => {
+  /** The mapping statements a run issued, in order. */
+  const mappingStatements = (statements: string[]) =>
+    statements.filter((t) => t.startsWith("AWS IAM "));
+
+  // AWS IAM GRANT is not idempotent: a second grant of a present row fails,
+  // so a run grants exactly once.
+  it("grants once, without a revoke, when no mapping row exists", async () => {
     const statements = await init();
-    expect(statements.some((t) => t.startsWith('AWS IAM GRANT "starkeep_installer"'))).toBe(true);
-    expect(statements.some((t) => t.startsWith("AWS IAM REVOKE"))).toBe(false);
+    expect(mappingStatements(statements)).toEqual([
+      `AWS IAM GRANT "starkeep_installer" TO 'arn:aws:iam::123456789012:role/starkeep-app-admin-role'`,
+    ]);
   });
 
   // A recreated admin-app role keeps its ARN and gets a new principal id, so a
@@ -516,6 +523,10 @@ describe("the installer's IAM mapping", () => {
     );
     expect(revokeIdx).toBeGreaterThanOrEqual(0);
     expect(grantIdx).toBeGreaterThan(revokeIdx);
+    expect(mappingStatements(statements)).toEqual([
+      `AWS IAM REVOKE "starkeep_installer" FROM 'arn:aws:iam::123456789012:role/starkeep-app-admin-role'`,
+      `AWS IAM GRANT "starkeep_installer" TO 'arn:aws:iam::123456789012:role/starkeep-app-admin-role'`,
+    ]);
   });
 });
 
