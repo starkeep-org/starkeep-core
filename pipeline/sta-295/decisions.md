@@ -537,3 +537,11 @@
 - Choice: The new heading and the line (coordinator decision, 2026-12-10), because changesets adds each new entry under the existing heading, so the old heading would label 0.12.0 with the old name. Changesets 8.1.1 inserts a new entry before the first version heading, so the line stays directly under the heading. The version entries stay unchanged.
 - Cost to reverse: low, two lines.
 - Tags: release
+
+### STA-295 · step 6 (PR B) · 2026-12-10 — no third review for PR B
+
+- Question: Does PR B get a third review, as PR A did?
+- Alternatives: a third reviewer before tier 3; tier 3 after two reviews.
+- Choice: Two reviews, because PR B changes no behaviour, both reviews ran the stored-name guards and found no stored or wire change, and tier 3 runs the deployed paths.
+- Cost to reverse: low, a review can run before the merge.
+- Tags: process
