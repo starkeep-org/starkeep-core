@@ -1,4 +1,4 @@
-// Common-data types for the app-discovery / install UI surfaced on the Dashboard.
+// Shared types for the app-discovery / install UI surfaced on the Dashboard.
 // The app list comes from /api/apps/list; membership in the local vs. cloud
 // sections is derived from each app's manifest `targets` (default ["local"]).
 
