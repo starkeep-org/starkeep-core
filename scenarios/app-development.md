@@ -403,7 +403,7 @@ Scenario: [APP-DEV-132] An app developer reads and writes rows through the offli
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers the row API from the copy, counts the write, and ships it to the cloud"
   # Test: packages/app-client/__tests__/browser-handler.test.ts › "the row API from the replica > writes, patches, reads and deletes rows with the data servers' answers"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (browser, c9fbb607)
   # Coverage: partial. No test compares one call online and offline against a deployed data proxy; the browser test runs against the testkit's fake cloud.
   Given an app developer's manifest asks for an offline copy and declares tables that sync
   And the app's page opens the offline data client in a member's browser
@@ -417,7 +417,7 @@ Scenario: [APP-DEV-132] An app developer reads and writes rows through the offli
 Scenario: [APP-DEV-133] An app developer reads records and labels offline, and gets an "available online only" answer for a file's bytes
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the shared-record routes from the copy > reads a shared record offline, labels it, and ships the label to the cloud"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (browser, c9fbb607)
   # Coverage: partial. No test asks for a file's bytes offline.
   # Note: The copy holds the records of the types the app may use, never another app's private rows. App routes beyond the row API and the shared-record API, such as MCP routes, stay online-only.
   Given an app developer's offline-ready app may read images
@@ -432,7 +432,7 @@ Scenario: [APP-DEV-133] An app developer reads records and labels offline, and g
 Scenario: [APP-DEV-134] An app developer learns that a browser refuses offline storage, and the client keeps working online
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps no copy and sends every call to the data proxy when the browser refuses the file system (APP-DEV-134, SYNC-072)"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (browser, c9fbb607)
   # Note: The test worker refuses `navigator.storage.getDirectory()`, as Firefox's private windows do.
   Given a member's browser refuses offline storage, as some private windows do
   When the app's page opens the offline data client
@@ -445,7 +445,7 @@ Scenario: [APP-DEV-134] An app developer learns that a browser refuses offline s
 Scenario: [APP-DEV-135] An app developer learns whether the browser agreed to keep the copy
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > reports whether the browser agreed to keep the copy (APP-DEV-135)"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (browser, c9fbb607)
   # Coverage: partial. The test stands in for the browser's answer to `navigator.storage.persist()`, because a headless browser decides without a person.
   # Note: Safari on an iPhone keeps a home-screen app's data but may delete a tab's data after seven days without a visit. The authoring guide advises adding an offline-ready app to the home screen.
   Given an app developer's offline-ready app opens the offline data client
@@ -458,7 +458,7 @@ Scenario: [APP-DEV-135] An app developer learns whether the browser agreed to ke
 Scenario: [APP-DEV-136] An app developer shows the member how many changes have not reached the cloud yet
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers the row API from the copy, counts the write, and ships it to the cloud"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (browser, c9fbb607)
   # Coverage: partial. The test counts one offline write, not three.
   Given a member made three row changes in an app developer's offline-ready app with no network
   When the app reads the client's count of waiting changes
@@ -486,7 +486,7 @@ Scenario: [APP-DEV-137] An app developer's pages load with no network once the s
 Scenario: [APP-DEV-138] An app developer whose manifest does not ask for an offline copy gets an error that names the manifest field
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > refuses a manifest that does not ask for an offline copy, before it touches any storage (APP-DEV-138)"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (browser, c9fbb607)
   Given an app developer's manifest does not ask for an offline copy
   When the app's page opens the offline data client
   Then the client fails with an error that names the manifest's offline field
@@ -512,7 +512,7 @@ Scenario: [APP-DEV-139] An app developer's offline data client on a member's com
 Scenario: [APP-DEV-140] An app developer learns that the member whose copy the browser holds must sign in again
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > reports signed-out when the session ended and the browser holds the member's copy, sends calls online, and keeps the copy (APP-DEV-140)"
-  # Result: not run yet
+  # Result: passing since 2026-12-09 (browser, c9fbb607)
   # Note: The app sends the member to its sign-in page on this status (ACCESS-240). A browser that holds no copy reports "online-only".
   Given a member's session for an app developer's offline-ready app ended, and the browser holds the member's copy
   When the app's page opens the offline data client with the network up

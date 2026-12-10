@@ -5567,6 +5567,192 @@
     "commit": "3a919e44",
     "date": "2026-12-09"
   },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > answers a follower's sign-out at the leader's deadline, and keeps the copy (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > answers a sign-out whose rounds outlast the deadline with the waiting count, and deletes nothing afterwards (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > answers a tab opened with no network from the open copy (SYNC-069)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > answers the row API from the copy, counts the write, and ships it to the cloud": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > answers two followers' sign-outs at once with one deletion (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > deletes the copy at the deadline when told to discard waiting changes (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > deletes the copy on sign-out, so the next open starts empty (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > gets the rows back from the cloud after the browser clears the copy (SYNC-071)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > has a visible follower tell the leader so every round, so a hidden leader keeps syncing (SYNC-068)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > keeps no copy and sends every call to the data proxy when the browser refuses the file system (APP-DEV-134, SYNC-072)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > keeps offline changes across a close, and sends them at the next open with the network back (SYNC-066)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > keeps one copy per member, so a second member in the same browser sees none of the first member's waiting changes (ACCESS-257)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > keeps the copy without a network while the cloud lacks a change, unless told to discard it (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > leaves every tab off the copy after a follower's sign-out, and the next open opens it again (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > opens the last member's copy when the page loads with no network (SYNC-064)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > refuses a manifest that does not ask for an offline copy, before it touches any storage (APP-DEV-138)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > registers its key again when the cloud no longer knows it, and syncs with no other step (ACCESS-245)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > relays a second tab's calls through the leader, and hands the copy over when the leader closes": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > reports signed-out when the session ended and the browser holds the member's copy, sends calls online, and keeps the copy (APP-DEV-140)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > reports whether the browser agreed to keep the copy (APP-DEV-135)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > says an update is required while the cloud runs a newer sync version, keeps the changes, and sends them after the reload (SYNC-085)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > ships a write made during the sign-out's round before it deletes the copy (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > signs out of the remembered member's copy with no tab leading it, from a signed-out page (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > stops syncing and says so when the member's session ends, and syncs again after a sign-in (ACCESS-240)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the shared-record routes from the copy > checks a write against the install's access, not the manifest the app bundles (ACCESS-251)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the shared-record routes from the copy > keeps the access it learned for an open whose probe answers none (ACCESS-252)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the shared-record routes from the copy > reads a shared record offline, labels it, and ships the label to the cloud": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the shared-record routes from the copy > refuses later writes the narrowed access forbids, and keeps the queued ones (ACCESS-253)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the shared-record routes from the copy > sends shared-record calls to the data proxy until it knows the install's access (ACCESS-252)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the shared-record routes from the copy > shows a record another device added within a round, with no call from the app (SYNC-068)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the shared-record routes from the copy > tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "c9fbb607",
+    "date": "2026-12-09"
+  },
   "packages/app-client/__tests__/integration/browser-node-sync.test.ts › two browser nodes of one member > write offline, sync, and converge on one merged result": {
     "status": "passing",
     "tier": "unit",
