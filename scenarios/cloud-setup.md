@@ -1619,7 +1619,9 @@ Scenario: [CLOUD-SETUP-213] A cloud operator is asked before an upgrade that ren
 @cloud
 Scenario: [CLOUD-SETUP-214] A cloud operator's update sets the cloud to upgrading for an upgrade that changes stored data, and returns it to service afterwards
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the maintenance flag > answers every route but health with 503 upgrading and Retry-After 30 (CLOUD-SETUP-214)"
+  # Result: not run yet
+  # Coverage: partial. The test covers the cloud data server's answer while the flag is set; the update command's lines wait for its own test.
   Given the checkout holds an upgrade that renames or moves stored data
   When the cloud operator runs "starkeep update --platform" and answers yes
   Then the output says "The cloud is upgrading." before the upgrade starts

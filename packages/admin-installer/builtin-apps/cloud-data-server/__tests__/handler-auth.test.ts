@@ -104,6 +104,7 @@ describe("unauthenticated routes", () => {
     expect(JSON.parse(res.body as string)).toEqual({
       status: "ok",
       protocolVersion: PROTOCOL_VERSION,
+      syncProtocolVersion: 1,
     });
   });
 
