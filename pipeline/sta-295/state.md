@@ -6,7 +6,7 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: step 6 (Reviewer B, review 2) done for PR B
+- Step: step 6 (Reviewer B, review 2) done for PR B, with the rework for finding C
 - Next: step 7 shipper for PR B, tier 3 (standard on sktest95, extended on sktest)
 - Blocked by: nothing for PR B since release 1 was published on 2026-12-10 (#284). PR C waited for STA-309, which merged as core #273.
 - PR: #282, https://github.com/starkeep-org/starkeep-core/pull/282 (merged 2026-12-10)
@@ -174,3 +174,9 @@ The whole log: /Users/amkoller/.local/state/starkeep-e2e/sktest95/installs/cloud
 - Coordinator decisions applied: fb9cf470 heads the moved changelog with `# @starkeep/common-data-api` and a line about versions up to 0.11.0, with its decision entry; the PR body's "Risk Areas" no longer lists app-client, and names the storage adapters' `queryCommonData` instead.
 - For the coordinator: C, three of the four R36 copy changes (the uninstall and delete-data dialogs, the delete-data summary) have no test that asserts their text.
 - Checks on fb9cf470: lint and typecheck 15/15 for the four touched packages; unit tests admin-installer 1227/0/0, the cloud data server 838/0/0, aws-bootstrap 92/0/0, iam-permission-tests 127/0/0; `pnpm check:scenarios` 0 errors.
+
+## PR B rework for review 2's finding C
+
+- aa081ddf adds tests of the R36 copy: `apps/admin-web/__tests__/kept-app-data.test.tsx` › "an app whose data an uninstall kept > says the files Dice added to Drive stay, and other devices keep their copies" and "the uninstall dialog > says the app's own data stays, the files it added to Drive stay, and how to delete the data"; `packages/admin-installer/__tests__/operations/delete-app-data.test.ts` › "deletionSummary > lists the kept data, and says the deletion covers every account while the files the app added to Drive stay".
+- APP-LIFE-138, APP-LIFE-160 and DRIVE-016 cite their tests. Unit tier on aa081ddf: 6418/0/0, 8 marks changed, all three scenarios passing.
+- Decision "no third review for PR B" added.
