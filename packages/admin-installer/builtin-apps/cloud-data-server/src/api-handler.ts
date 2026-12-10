@@ -2707,7 +2707,7 @@ const VARIANT_URL_TTL_SECONDS = 6 * 60 * 60;
  * Run one common-plane query and return its page.
  *
  * The plan — parse, then the caller's grant as a predicate — is built by
- * `shared-plan.ts` in `@starkeep/common-data-api` and shared with the local
+ * `common-data-plan.ts` in `@starkeep/common-data-api` and shared with the local
  * handler, so the two servers cannot drift on the one thing that matters here.
  * What stays local is the transport: a status code and a JSON body.
  */
