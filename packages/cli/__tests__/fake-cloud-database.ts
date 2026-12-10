@@ -45,6 +45,10 @@ export const fakeCloudDatabaseAccess: CloudDatabaseAccess = {
     };
   },
   async setUpgrading(_io, migrationId, build) {
+    // A cloud from before the ledger has no flag table either.
+    if (fakeCloudDatabase.ledger === null) {
+      throw new Error('relation "platform.maintenance" does not exist');
+    }
     fakeCloudDatabase.flagWrites.push(migrationId);
     fakeCloudDatabase.maintenance = {
       upgradingSince: new Date().toISOString(),

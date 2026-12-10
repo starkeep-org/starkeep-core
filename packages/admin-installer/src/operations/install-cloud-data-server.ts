@@ -80,6 +80,13 @@ export interface InstallCloudDataServerInput {
    */
   allowBreaking?: boolean;
   /**
+   * Run the cloud database's pending migrations up to the first breaking
+   * one, and deploy. `starkeep update --platform` passes it first for a
+   * cloud from before the ledger, whose code never reads the maintenance
+   * flag (STA-295, CLOUD-SETUP-228).
+   */
+  stopBeforeBreaking?: boolean;
+  /**
    * A line to print once the cloud database's migrations are through,
    * before the deploy itself: `starkeep update --platform` announces the
    * redeploy here, after the database's line (CLOUD-SETUP-211).
@@ -338,6 +345,7 @@ export const installCloudDataServerOp: Operation<
       migrate: {
         build: deploying.commit ?? "unknown",
         allowBreaking: input.allowBreaking === true,
+        ...(input.stopBeforeBreaking ? { stopBeforeBreaking: true } : {}),
         onEvent: (event) => {
           if (event.type === "line") emit({ type: "progress", message: event.message });
         },

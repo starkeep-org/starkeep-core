@@ -199,6 +199,25 @@ describe("a cluster from before the ledger", () => {
     ]);
   });
 
+  it("is stamped, and stops before the upgrade that changes stored data, when told to, then finishes in a second run (CLOUD-SETUP-228)", async () => {
+    await preLedgerCluster();
+    expect(
+      await run({ migrations: [...CLOUD_MIGRATIONS, BREAKING], stopBeforeBreaking: true }),
+    ).toEqual(["Cloud database: recorded at 0001_baseline."]);
+    // The flag's table exists before the breaking run, so the update can hold the cloud.
+    const flag = await pg.query(`SELECT count(*)::int AS n FROM platform.maintenance`);
+    expect(flag.rows).toEqual([{ n: 0 }]);
+    expect(await records()).toEqual([
+      { user_id: "u1", id: "r1", object_storage_key: "shared/u1/h" },
+    ]);
+    expect(await run({ migrations: [...CLOUD_MIGRATIONS, BREAKING], allowBreaking: true })).toEqual(
+      ["Cloud database: upgraded 0001_baseline → 0002_keys."],
+    );
+    expect(await records()).toEqual([
+      { user_id: "u1", id: "r1", object_storage_key: "moved/u1/h" },
+    ]);
+  });
+
   it("is refused before any change when it matches no layout (MIGRATE-006)", async () => {
     await pg.exec(`CREATE SCHEMA shared; CREATE TABLE shared.notes (id text PRIMARY KEY)`);
     await expect(run()).rejects.toMatchObject({
