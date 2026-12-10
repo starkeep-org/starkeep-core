@@ -141,3 +141,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-10 | 0680f1f1 | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/local-data-server -- --maxWorkers=2 __tests__/integration/data-upgrades.test.ts` | yes | 7/0/0 |
 | 2026-12-10 | 0680f1f1 | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/admin-installer -- --maxWorkers=2 __tests__/integration/dsql-migrations.test.ts` | yes | 16/0/0 |
 | 2026-12-10 | 4c495ce9 | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=none pnpm turbo run test:aws --continue` | yes | 45/1/85 |
+| 2026-12-10 | 4c495ce9 | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=all pnpm turbo run test:aws --continue` | yes | 47/1/83 |
