@@ -121,8 +121,34 @@ describe("a store the server refuses", () => {
     expect(fileHash(join(dir, "data.db"))).toBe(before);
   });
 
+  it("tries again at the next start once the cause is gone, and clears the failure the card shows (MIGRATE-014)", async () => {
+    const dir = await storeWithLedgerRow("0002_keys", "breaking");
+    await expect(
+      startLocalDataServer({ starkeepDir: dir, signIn: false, startTimeoutMs: 30_000 }),
+    ).rejects.toThrow(/before becoming healthy/);
+    expect(readDataServerState(dir)?.state).toBe("failed");
+    // The operator removes the cause, as freeing disk space does.
+    const db = new DatabaseSync(join(dir, "data.db"));
+    db.prepare("DELETE FROM platform_schema_migrations WHERE id = ?").run("0002_keys");
+    db.close();
+    const server = await startLocalDataServer({ starkeepDir: dir, signIn: false });
+    try {
+      expect((await fetch(`${server.url}/health`)).status).toBe(200);
+      expect(readDataServerState(dir)).toBeNull();
+      expect(server.logs()).toContain("data.db: current, 0001_baseline.");
+    } finally {
+      await server.stopKeepData();
+    }
+  });
+
   it("starts on a store ahead by an upgrade that only added (MIGRATE-013)", async () => {
     const dir = await storeWithLedgerRow("0002_note", "additive");
+    const before = new DatabaseSync(join(dir, "data.db"));
+    before.exec(`INSERT INTO shared_records (id, type, created_at, updated_at, node_id, content_hash,
+                   object_storage_key, size_bytes, original_filename, origin_app_id)
+                 VALUES ('r1', 'image', '2026-11-01', '2026-11-01', 'n1', 'h1',
+                   'shared/u1/h1', 10, 'a.jpg', 'photos')`);
+    before.close();
     const server = await startLocalDataServer({ starkeepDir: dir, signIn: false });
     try {
       expect((await fetch(`${server.url}/health`)).status).toBe(200);
@@ -130,6 +156,11 @@ describe("a store the server refuses", () => {
     } finally {
       await server.stopKeepData();
     }
+    const after = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
+    expect(after.prepare("SELECT id, object_storage_key FROM shared_records").all()).toEqual([
+      { id: "r1", object_storage_key: "shared/u1/h1" },
+    ]);
+    after.close();
   });
 });
 

@@ -206,8 +206,10 @@ Scenario: [MIGRATE-013] A local operator who returned a computer to an older bui
 Scenario: [MIGRATE-014] A local operator whose upgrade fails reads the reason on the card, and the next start tries again
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/data-server-card.test.ts › "the Data Server card > says why the upgrade failed, and leaves the start to the operator (MIGRATE-014)"
+  # Test: packages/storage-sqlite/__tests__/migrations-runner.test.ts › "a store that stopped during an upgrade > reports a failed upgrade by its ID and reason, and retries it at the next open (MIGRATE-014)"
+  # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "a store the server refuses > tries again at the next start once the cause is gone, and clears the failure the card shows (MIGRATE-014)"
   # Result: passing since 2026-12-10 (unit, 88f30e0b)
-  # Coverage: partial. The test reads a failed state through the status route; a real full disk and the retry wait for tier 3.
+  # Coverage: partial. The tests fail the upgrade with a missing table and the start with a refusal, not a full disk, and derive the card from the state file rather than rendering the page.
   Given the computer's disk fills up while the data server upgrades its data
   When the local operator presses "Start Data Server"
   Then the Data Server card says "Upgrade <upgrade> failed: <reason>."
