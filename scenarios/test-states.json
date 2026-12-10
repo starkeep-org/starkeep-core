@@ -3265,6 +3265,12 @@
     "commit": "74fc234b",
     "date": "2026-12-08"
   },
+  "packages/admin-installer/__tests__/early-cloud-migration.test.ts › the cloud database's migrations before the deploy > connect as admin through the install-ddl role, under a policy attached first and detached after": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "4003f7fc",
+    "date": "2026-12-10"
+  },
   "packages/admin-installer/__tests__/edge-router.test.ts › a moved app > keeps the cookies of the drain's two requests on a main address inside the window": {
     "status": "passing",
     "tier": "unit",
@@ -3364,37 +3370,37 @@
   "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a cluster from before the ledger > is refused before any change when it matches no layout (MIGRATE-006)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "0680f1f1",
+    "commit": "4003f7fc",
     "date": "2026-12-10"
   },
   "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a cluster from before the ledger > is stamped and upgraded in one run when the build holds a later upgrade (CLOUD-SETUP-228)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "0680f1f1",
+    "commit": "4003f7fc",
     "date": "2026-12-10"
   },
   "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a cluster from before the ledger > is stamped at the baseline with members' records unchanged (MIGRATE-004)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "0680f1f1",
+    "commit": "4003f7fc",
     "date": "2026-12-10"
   },
   "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a cluster from before the ledger > is stamped, and stops before the upgrade that changes stored data, when told to, then finishes in a second run (CLOUD-SETUP-228)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "0680f1f1",
+    "commit": "4003f7fc",
     "date": "2026-12-10"
   },
   "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a pending upgrade that changes stored data > finishes at the next run after a run that stopped partway, with every row once (CLOUD-SETUP-216)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "0680f1f1",
+    "commit": "4003f7fc",
     "date": "2026-12-10"
   },
   "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a pending upgrade that changes stored data > is refused before any change unless the caller allows it (CLOUD-SETUP-218)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "0680f1f1",
+    "commit": "4003f7fc",
     "date": "2026-12-10"
   },
   "packages/admin-installer/__tests__/integration/registry-pglite.test.ts › the recorded source commit > records each install's commit and whether it had changes, and reads it back": {

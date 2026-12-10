@@ -55,7 +55,7 @@ Scenario: [MIGRATE-003] A member keeps every photo on the phone after the Photos
 Scenario: [MIGRATE-004] A cloud operator's first update that records upgrades stamps the cloud's database and leaves members' data as it was
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a cluster from before the ledger > is stamped at the baseline with members' records unchanged (MIGRATE-004)"
-  # Result: passing since 2026-12-10 (integration, 0680f1f1)
+  # Result: passing since 2026-12-10 (integration, 4003f7fc)
   # Coverage: partial. The test runs the cloud's runner on Postgres with the cloud's schema; the update command and Drive's listing wait for tier 3.
   Given a deployment installed before the cloud's database recorded upgrades
   When the cloud operator runs "starkeep update --platform"
@@ -81,7 +81,7 @@ Scenario: [MIGRATE-005] A local operator whose data matches no known Starkeep la
 Scenario: [MIGRATE-006] A cloud operator whose cloud database matches no known Starkeep layout is told so before any change
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a cluster from before the ledger > is refused before any change when it matches no layout (MIGRATE-006)"
-  # Result: passing since 2026-12-10 (integration, 0680f1f1)
+  # Result: passing since 2026-12-10 (integration, 4003f7fc)
   # Coverage: partial. The test runs the runner; the update command's exit status waits for its own test.
   Given the cloud's database holds tables that match no known Starkeep layout
   When the cloud operator runs "starkeep update --platform"
