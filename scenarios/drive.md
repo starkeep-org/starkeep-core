@@ -222,7 +222,7 @@ Scenario: [DRIVE-015] A member sees a type button for a type that only the cloud
 Scenario: [DRIVE-016] A member with no files reads "No files yet."
   # Intent: confirmed
   # Test: apps/drive/__tests__/page.test.tsx › "the records table > says so when there are no files yet"
-  # Result: not run yet
+  # Result: passing since 2026-12-10 (unit, aa081ddf)
   Given the member's library holds no files
   When the member opens Drive
   Then the Library view says "No files yet."

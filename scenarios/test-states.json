@@ -965,6 +965,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/admin-web/__tests__/kept-app-data.test.tsx › the uninstall dialog > says the app's own data stays, the files it added to Drive stay, and how to delete the data": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "aa081ddf",
+    "date": "2026-12-10"
+  },
   "apps/admin-web/__tests__/pages.test.tsx › the cloud-setup page > starts at step 1 for a machine with no cloud configured": {
     "status": "passing",
     "tier": "unit",
@@ -1036,6 +1042,12 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "apps/drive/__tests__/page.test.tsx › the records table > says so when there are no files yet": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "aa081ddf",
+    "date": "2026-12-10"
   },
   "apps/local-data-server/__tests__/integration/access-control.test.ts › all-access identities > starkeep-drive reads and writes every type with no grant rows": {
     "status": "passing",
@@ -3284,7 +3296,7 @@
   "packages/admin-installer/__tests__/edge-router.test.ts › on an app's own address (CLOUD-RUN-078) > answers 404 for another app's pages, the root, common-data files and other platform paths": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/admin-installer/__tests__/edge-router.test.ts › on an app's own address (CLOUD-RUN-078) > answers 404 on a name that no app owns, and on deeper names": {
@@ -3418,6 +3430,24 @@
     "tier": "unit",
     "commit": "ee063cf8",
     "date": "2026-12-09"
+  },
+  "packages/admin-installer/__tests__/operations/delete-app-data.test.ts › deleteAppDataOp > deletes when the input types the app id back": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "aa081ddf",
+    "date": "2026-12-10"
+  },
+  "packages/admin-installer/__tests__/operations/delete-app-data.test.ts › deleteAppDataOp > reports NOT_CONFIRMED without the id typed back, and for a wrong id before touching AWS": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "aa081ddf",
+    "date": "2026-12-10"
+  },
+  "packages/admin-installer/__tests__/operations/delete-app-data.test.ts › deletionSummary > lists the kept data, and says the deletion covers every account while the files the app added to Drive stay": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "aa081ddf",
+    "date": "2026-12-10"
   },
   "packages/admin-installer/__tests__/operations/deploy-guard.test.ts › compareWithDeployed > fetches a commit it lacks once, then compares": {
     "status": "passing",
@@ -4382,7 +4412,7 @@
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/cloudfront-signing.test.ts › signCommonDataCloudFrontUrl — no shard in the URL > signs a path with no shard segment for all 256 shards": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser's signed exchange > forbids a channel header that names any app but Drive (ACCESS-242)": {
@@ -5354,25 +5384,25 @@
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › the common-plane query routes > 403s a category the caller holds no type in, without querying": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › the common-plane query routes > gates a label query on the labelled record's type": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › the common-plane query routes > puts the caller's readable types inside the metadata access path": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › the common-plane query routes > requires app_id and key on the label route": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › the query grammar on /data/records > answers a count over the readable library without paging through it": {
@@ -5612,13 +5642,13 @@
   "packages/app-client/__tests__/browser-handler.test.ts › the common-record routes from the replica > checks writes against the access it was last given, not an earlier one": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/app-client/__tests__/browser-handler.test.ts › the common-record routes from the replica > keeps the last access it learned in the replica, for an open that learns none": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/app-client/__tests__/browser-handler.test.ts › the row API from the replica > writes, patches, reads and deletes rows with the data servers' answers": {
@@ -6218,7 +6248,7 @@
   "packages/cli/__tests__/cloud-database.test.ts › whether the cloud's code reads the maintenance flag > says no for code from before the flag, whose health reports no sync version": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/cli/__tests__/cloud-domain.test.ts › starkeep cloud domain (CLOUD-SETUP-179) > lists the records to add, the check, and the step a pending external domain awaits": {
@@ -7712,13 +7742,13 @@
   "packages/cli/__tests__/start-data-server.test.ts › starting the local data server > ends the start with the failed upgrade's message (MIGRATE-029)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/cli/__tests__/start-data-server.test.ts › starting the local data server > says what the start did to the computer's data before it says Started (MIGRATE-029)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/cli/__tests__/status.test.ts › the CLOUD line of starkeep status > shows a joined computer the address it joined by, and its sync sign-in (LDS-111)": {
@@ -7976,7 +8006,7 @@
   "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > deploys first again when an earlier first install stopped before its deploy, so the cloud is held (CLOUD-SETUP-230)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > finishes an upgrade an earlier update left, without asking (CLOUD-SETUP-216)": {
@@ -7994,7 +8024,7 @@
   "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > runs a breaking upgrade in one install when the cloud's code already reads the flag (CLOUD-SETUP-213)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > runs an additive upgrade without a question and without holding the cloud (CLOUD-SETUP-211)": {
@@ -8126,43 +8156,43 @@
   "packages/common-data-api/__tests__/delete-and-restore.test.ts › applyRecordDelete > keeps the deleted record out of a metadata query": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/common-data-api/__tests__/delete-and-restore.test.ts › applyRecordRestore > advances the version rather than writing the old one back": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/common-data-api/__tests__/delete-and-restore.test.ts › applyRecordRestore > brings the metadata row back on every record in the cascade": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/common-data-api/__tests__/delete-and-restore.test.ts › applyRecordRestore > brings the original and its cascade back, original first": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/common-data-api/__tests__/delete-and-restore.test.ts › applyRecordRestore > lifts the labels the delete retracted, and no others": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/common-data-api/__tests__/delete-and-restore.test.ts › planRecordRestore > leaves a stand-in whose slot a live sibling already holds": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/common-data-api/__tests__/delete-and-restore.test.ts › planRecordRestore > refuses a stand-in whose slot a live sibling already holds": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/iam-permission-tests/test/admin-app-backups.test.ts › backup role: the deployment's own cluster only > backs up a cluster tagged with the deployment's prefix": {
@@ -8444,7 +8474,7 @@
   "packages/operator/__tests__/data-server-state.test.ts › the data server's state file > holds the data's lines once the data is ready, for the terminal that started the server (MIGRATE-029)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/operator/__tests__/deployment-state.test.ts › comparePlatform > is ahead when the cloud runs a branch's commits, and diverged when both sides moved": {
@@ -8648,7 +8678,7 @@
   "packages/storage-adapter/__tests__/mock-common-data-query.test.ts › MockDatabaseAdapter.queryCommonData > orders with the term's own null position and pages by keyset": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/storage-adapter/__tests__/mock-object-storage-adapter.test.ts › MockObjectStorageAdapter > checksum enforcement > stores a body that matches the declared checksum": {
@@ -8708,7 +8738,7 @@
   "packages/storage-sqlite/__tests__/common-records-original-dates.test.ts › shared_records original dates > round-trip through a record's serialization": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ff102ca6",
+    "commit": "aa081ddf",
     "date": "2026-12-10"
   },
   "packages/storage-sqlite/__tests__/delta-scan.test.ts › querySince — delta scan > includes tombstones — a deletion has to reach the peer too": {
