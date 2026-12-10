@@ -71,6 +71,11 @@ describe("a cloud on a newer sync version", () => {
       const id = await documentOnComputer("held.pdf");
       expect((await syncNow()).complete).toBe(false);
       expect(await updateRequired()).toBe("device");
+      // admin-web's Data Server card reads the same answer from health.
+      const health = (await (await fetch(`${server.url}/health`)).json()) as {
+        updateRequired: string | null;
+      };
+      expect(health.updateRequired).toBe("device");
       expect(await inCloud(id)).toBe(false);
 
       cloud.platform.syncProtocolVersion = 1;

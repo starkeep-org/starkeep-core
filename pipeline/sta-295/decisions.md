@@ -335,3 +335,19 @@
 - Choice: The global key, set in `__tests__/setup.ts`, with a ledger at the checkout's newest migration by default.
 - Cost to reverse: low.
 - Tags: tests
+
+### STA-295 · step 4 · 2026-12-10 03:40 — admin-web reads the sync wait from the local health, and the state file through the daemon status route
+
+- Question: How does admin-web's Data Server card learn that sync waits for an update, and that the server upgrades or failed to?
+- Alternatives: the local data server's health adds `updateRequired`, and the daemon status route adds the state file, so the card reads two routes it already calls; a new admin route that signs as an app to read `/sync/status`.
+- Choice: The two existing routes. The card shows "Upgrading" only while the process runs, so a file a killed process left reads "Offline", and the next start finishes the upgrade. The card hides "Start Data Server" while it upgrades.
+- Cost to reverse: low.
+- Tags: admin-web
+
+### STA-295 · step 4 · 2026-12-10 03:40 — admin-web's cloud list refuses a database on other upgrades with 409
+
+- Question: Where do admin-web's cloud sections check the cloud database's upgrades (MIGRATE-018 to MIGRATE-020)?
+- Alternatives: the cloud apps list route reads the ledger first and answers 409 with the message, which the Cloud Apps section shows; a separate status route that every cloud section reads.
+- Choice: The list route, because every cloud section waits on its answer already. A cloud from before the ledger gets MIGRATE-019's message, since `starkeep update --platform` stamps it.
+- Cost to reverse: low.
+- Tags: admin-web

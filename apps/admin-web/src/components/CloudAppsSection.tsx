@@ -141,6 +141,12 @@ export function CloudAppsSection({
         </Alert>
       )}
 
+      {registry.kind === "database" && (
+        <Alert>
+          <AlertDescription>{registry.message}</AlertDescription>
+        </Alert>
+      )}
+
       {apps === null && <p className="text-sm text-muted-foreground">Loading…</p>}
       {apps !== null && apps.length === 0 && unlisted.length === 0 && (
         <p className="text-sm text-muted-foreground">No cloud apps found.</p>
