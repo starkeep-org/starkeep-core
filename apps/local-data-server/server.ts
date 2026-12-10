@@ -1745,6 +1745,7 @@ async function main() {
         if (!supervisor) {
           json(res, {
             enabled: false,
+            updateRequired: null,
             syncPaused: false,
             cloudUrl: CLOUD_URL ?? null,
             perApp: [],

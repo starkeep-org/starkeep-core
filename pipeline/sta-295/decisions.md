@@ -295,3 +295,11 @@
 - Choice: The setup file, because no existing test is about the platform state, and a per-file mock would touch 28 files. Tests of the state set their own reader.
 - Cost to reverse: low.
 - Tags: tests
+
+### STA-295 · step 4 · 2026-12-10 02:10 — the computer's gate reads the cloud's root health, and "Sync now" asks at once
+
+- Question: Which health route does the local data server's sync version gate read, and how does a person's "Sync now" meet a closed gate (plan D13)?
+- Alternatives: the cloud's root `/health`, which needs no credential and touches no database, with "Sync now" asking it at once; the Drive channel's app-scoped health, which signs as Drive and opens a database connection on every poll.
+- Choice: The root health, because it is the cheapest read, answers the same version, and keeps the gate working while the machine is signed out. "Sync now" refreshes the gate rather than waiting out the minute, because a person who presses it after updating expects sync to resume. The supervisor's test of channel credentials now leaves the root health out, since it is no channel.
+- Cost to reverse: low, one URL.
+- Tags: sync

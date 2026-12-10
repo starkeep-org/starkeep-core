@@ -137,6 +137,15 @@ describe("the sync version gate (F9)", () => {
     expect(t.changes.map((c) => c.open)).toEqual([false, true]);
   });
 
+  it("asks the cloud at once on refresh, without waiting out the poll interval", async () => {
+    let cloud = 2;
+    const t = gateAgainst(() => json({ syncProtocolVersion: cloud }));
+    expect(await t.gate.allows()).toBe(false);
+    cloud = 1;
+    expect(await t.gate.refresh()).toBe(true);
+    expect(t.asked()).toBe(2);
+  });
+
   it("closes on a transport's 426 and names this device when the cloud is newer (SYNC-077)", async () => {
     const t = gateAgainst(() => json({ syncProtocolVersion: 1 }));
     expect(await t.gate.allows()).toBe(true);

@@ -7,10 +7,13 @@ import {
 } from "@starkeep/protocol-primitives";
 import {
   HttpObjectStorageAdapter,
+  SyncVersionMismatchError,
   blobCandidateForRecord,
   createHttpSyncTransport,
   createSqliteUploadQueueStore,
   createSyncEngine,
+  createSyncVersionGate,
+  type SyncVersionUpdate,
 } from "../../packages/sync-engine/src/index.js";
 import type {
   ExchangeResult,
@@ -156,6 +159,12 @@ interface EngineEntry {
 
 export interface SyncSupervisorStatus {
   readonly enabled: boolean;
+  /**
+   * The side that must update before this node syncs again, while this
+   * node's sync version differs from the cloud's; null otherwise (STA-295,
+   * SYNC-075, SYNC-077).
+   */
+  readonly updateRequired: SyncVersionUpdate | null;
   readonly syncPaused: boolean;
   readonly cloudUrl: string;
   readonly perApp: Array<{
@@ -353,6 +362,22 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
   let paused = false;
   const cloudUrlBase = cloudUrl.replace(/\/+$/, "");
 
+  // Rounds and uploads wait while this node's sync version differs from the
+  // cloud's. Changes made meanwhile stay queued here, and sync resumes
+  // without a restart once the versions match (STA-295, plan D13).
+  const versionGate = createSyncVersionGate({
+    healthUrl: `${cloudUrlBase}/health`,
+    onChange: (state) => {
+      if (state.open) {
+        console.log("[sync] the cloud's sync version matches this node's again; sync resumes.");
+        if (!paused) for (const entry of engines.values()) entry.engine.uploader.start();
+      } else {
+        console.warn(`[sync] ${state.message} Sync waits until the versions match.`);
+        for (const entry of engines.values()) entry.engine.uploader.stop();
+      }
+    },
+  });
+
   /** Whether this machine is signed in, which is the one credential the cloud accepts. */
   function hasCredential(): boolean {
     return getTokenSource() !== null;
@@ -426,7 +451,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     scheduleTick(entry);
     // Uploads run beside the rounds, continuously, with the engine's defaults:
     // small stand-ins first, the same order and lanes as a phone.
-    if (!paused) engine.uploader.start();
+    if (!paused && versionGate.state().open) engine.uploader.start();
     // Drain any pending local writes that accumulated before this engine
     // existed (server restart, install race).
     scheduleNudge(appId);
@@ -614,6 +639,9 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
   }
 
   async function driveDrain(entry: EngineEntry): Promise<void> {
+    // A closed gate skips the round without an error: the cloud is reachable,
+    // and the wait is the operator's update, not a fault (SYNC-075).
+    if (!(await versionGate.allows())) return;
     try {
       // sync(), not one exchange(): a round is bounded by the byte budget, so a
       // backlog needs many of them and running one per timer tick would make a
@@ -632,6 +660,10 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
         }
       }
     } catch (err) {
+      if (err instanceof SyncVersionMismatchError) {
+        versionGate.block(err);
+        return;
+      }
       const message = (err as Error).message;
       const repeated = entry.lastError === message;
       entry.lastError = message;
@@ -874,9 +906,14 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
 
     async resume() {
       paused = false;
-      for (const entry of engines.values()) entry.engine.uploader.start();
+      const open = await versionGate.allows();
+      if (open) for (const entry of engines.values()) entry.engine.uploader.start();
       await Promise.all(
         Array.from(engines.values()).map(async (entry) => {
+          if (!open) {
+            scheduleTick(entry);
+            return;
+          }
           await withEngine(entry, async () => {
             try {
               await entry.engine.sync({ signal: signalFor(entry), onRound: roundLogger(entry) });
@@ -884,6 +921,10 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
               entry.lastError = null;
               entry.backoffMs = exchangeIntervalMs;
             } catch (err) {
+              if (err instanceof SyncVersionMismatchError) {
+                versionGate.block(err);
+                return;
+              }
               entry.lastError = (err as Error).message;
               console.error(`[sync] resume exchange failed for app=${entry.appId}:`, err);
             }
@@ -897,6 +938,9 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       let applied = 0;
       let shipped = 0;
       let complete = true;
+      // "Sync now" asks the cloud's version at once rather than waiting out
+      // the gate's poll.
+      if (!(await versionGate.refresh())) return { applied, shipped, complete: false };
       for (const entry of engines.values()) {
         try {
           // Bounded, and cancellable by /sync/pause. A round is deliberately
@@ -947,8 +991,12 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           entry.lastExchangeAt = new Date().toISOString();
           entry.lastError = null;
         } catch (err) {
-          entry.lastError = (err as Error).message;
           complete = false;
+          if (err instanceof SyncVersionMismatchError) {
+            versionGate.block(err);
+            break;
+          }
+          entry.lastError = (err as Error).message;
           console.error(`[sync] exchangeAll failed for app=${entry.appId}:`, err);
         }
       }
@@ -1025,8 +1073,10 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
         (acc, e) => Math.max(acc, e.backoffMs),
         exchangeIntervalMs,
       );
+      const gate = versionGate.state();
       return {
         enabled: engines.size > 0,
+        updateRequired: gate.open ? null : gate.update,
         syncPaused: paused,
         cloudUrl: cloudUrlBase,
         perApp,
