@@ -1,0 +1,148 @@
+/**
+ * The cloud database's migrations on an existing cluster, before the cloud
+ * data server's install changes anything (STA-295 rework 4).
+ *
+ * IAM and DSQL are stood in for by one small model: a role's inline policies,
+ * and a connect as `admin` that DSQL refuses unless the session's role holds
+ * `dsql:DbConnectAdmin` in a policy attached before the session. The policy
+ * documents are the real ones, so the check follows the action IAM requires.
+ * Tier 3 found that the first version connected through the cloud data
+ * server's role, which holds only `dsql:DbConnect` between installs.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MigrationError } from "@starkeep/storage-adapter";
+
+const PREFIX = "sktest";
+const ACCOUNT = "111122223333";
+const INSTALL_DDL_ROLE = `${PREFIX}-install-ddl-role`;
+const CDS_ROLE = `${PREFIX}-app-cloud-data-server-role`;
+
+const iam = vi.hoisted(() => ({
+  policies: new Map<string, Map<string, string>>(),
+  calls: [] as string[],
+  /** DSQL refuses this many connects after an attach, as IAM propagates. */
+  staleDenials: 0,
+  migrationError: null as Error | null,
+}));
+
+function holdsAdminConnect(role: string): boolean {
+  for (const doc of iam.policies.get(role)?.values() ?? []) {
+    const statements = (
+      JSON.parse(doc) as { Statement: { Effect: string; Action: string | string[] }[] }
+    ).Statement;
+    for (const s of statements) {
+      const actions = Array.isArray(s.Action) ? s.Action : [s.Action];
+      if (s.Effect === "Allow" && actions.includes("dsql:DbConnectAdmin")) return true;
+    }
+  }
+  return false;
+}
+
+vi.mock("../src/session", () => ({
+  roleChain: vi.fn(async (arns: string[]) => {
+    const role = arns.at(-1)!.split("/").at(-1)!;
+    iam.calls.push(`assume ${role}`);
+    return { accessKeyId: role, secretAccessKey: "SK" };
+  }),
+}));
+
+vi.mock("../src/iam", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/iam")>();
+  const { buildTempInstallDdlPolicy } = await import("../src/temp-policies");
+  return {
+    ...real,
+    attachTempInstallDdlPolicy: vi.fn(async (prefix: string, appId: string) => {
+      const role = `${prefix}-install-ddl-role`;
+      if (!iam.policies.has(role)) iam.policies.set(role, new Map());
+      iam.policies.get(role)!.set(`temp-install-ddl-${appId}`, buildTempInstallDdlPolicy(prefix));
+      iam.calls.push(`attach temp-install-ddl-${appId}`);
+    }),
+    detachTempInstallDdlPolicy: vi.fn(async (prefix: string, appId: string) => {
+      iam.policies.get(`${prefix}-install-ddl-role`)?.delete(`temp-install-ddl-${appId}`);
+      iam.calls.push(`detach temp-install-ddl-${appId}`);
+    }),
+  };
+});
+
+vi.mock("../src/dsql-schema-init", () => ({
+  initializeSharedSchema: vi.fn(async (opts: { credentials: { accessKeyId: string } }) => {
+    const role = opts.credentials.accessKeyId;
+    if (!holdsAdminConnect(role) || iam.staleDenials > 0) {
+      if (holdsAdminConnect(role)) iam.staleDenials--;
+      iam.calls.push(`connect admin as ${role}: denied`);
+      throw new Error("unable to accept connection, access denied");
+    }
+    iam.calls.push(`connect admin as ${role}`);
+    if (iam.migrationError) throw iam.migrationError;
+    return { said: ["Cloud database: current, 0001_baseline."] };
+  }),
+}));
+
+const { migrateExistingCloudDatabase } = await import("../src/early-cloud-migration");
+
+const input = {
+  hostname: "abc.dsql.us-east-2.on.aws",
+  region: "us-east-2",
+  stackPrefix: PREFIX,
+  accountId: ACCOUNT,
+  managerRoleArn: `arn:aws:iam::${ACCOUNT}:role/${PREFIX}-manager-role`,
+  managerCreds: {
+    accessKeyId: "manager",
+    secretAccessKey: "SK",
+    sessionToken: "ST",
+    expiration: new Date(0),
+  },
+};
+
+beforeEach(() => {
+  // Between installs: the cloud data server's role connects, but not as admin.
+  iam.policies = new Map([
+    [
+      CDS_ROLE,
+      new Map([
+        [
+          "runtime",
+          JSON.stringify({
+            Statement: [{ Effect: "Allow", Action: "dsql:DbConnect", Resource: "*" }],
+          }),
+        ],
+      ]),
+    ],
+  ]);
+  iam.calls = [];
+  iam.staleDenials = 0;
+  iam.migrationError = null;
+});
+
+describe("the cloud database's migrations before the deploy", () => {
+  it("connect as admin through the install-ddl role, under a policy attached first and detached after", async () => {
+    await migrateExistingCloudDatabase(input);
+    expect(iam.calls).toEqual([
+      "attach temp-install-ddl-cloud-data-server",
+      `assume ${INSTALL_DDL_ROLE}`,
+      `connect admin as ${INSTALL_DDL_ROLE}`,
+      "detach temp-install-ddl-cloud-data-server",
+    ]);
+    expect(holdsAdminConnect(INSTALL_DDL_ROLE)).toBe(false);
+  });
+
+  it("wait out IAM's propagation with a new session per attempt", async () => {
+    iam.staleDenials = 1;
+    await migrateExistingCloudDatabase(input);
+    expect(iam.calls).toEqual([
+      "attach temp-install-ddl-cloud-data-server",
+      `assume ${INSTALL_DDL_ROLE}`,
+      `connect admin as ${INSTALL_DDL_ROLE}: denied`,
+      `assume ${INSTALL_DDL_ROLE}`,
+      `connect admin as ${INSTALL_DDL_ROLE}`,
+      "detach temp-install-ddl-cloud-data-server",
+    ]);
+  });
+
+  it("detach the policy when a migration fails, and pass the failure on", async () => {
+    iam.migrationError = new MigrationError("FAILED", "Upgrade 0002_keys failed: disk full.");
+    await expect(migrateExistingCloudDatabase(input)).rejects.toBe(iam.migrationError);
+    expect(iam.calls.at(-1)).toBe("detach temp-install-ddl-cloud-data-server");
+    expect(holdsAdminConnect(INSTALL_DDL_ROLE)).toBe(false);
+  });
+});

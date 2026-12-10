@@ -38,6 +38,7 @@ import {
 } from "./iam";
 import { pulumiUpInline, pulumiDestroyInline, type StateResource } from "./compute-stack";
 import { initializeSharedSchema } from "./dsql-schema-init";
+import { migrateExistingCloudDatabase } from "./early-cloud-migration";
 import type { CloudMigrateOptions } from "./dsql-migrations";
 import { MigrationError } from "@starkeep/storage-adapter";
 import { buildCloudDataServerProgram } from "./builtin-programs/cloud-data-server-program";
@@ -484,18 +485,17 @@ export async function installCloudDataServer(
   let migratedEarly = false;
   if (config.existingAuroraHostname) {
     console.log("Upgrading the cloud database before the deploy…");
-    const earlyCreds = await roleChain([config.managerRoleArn, appRoleArn]);
     try {
-      await initializeSharedSchema({
+      // As the install-ddl role, under a temporary policy held for the
+      // migrations only: the cloud data server's role cannot connect as
+      // admin until step 2 (STA-295 rework 4).
+      await migrateExistingCloudDatabase({
         hostname: config.existingAuroraHostname,
         region: config.region,
         stackPrefix: config.stackPrefix,
         accountId: config.accountId,
-        credentials: {
-          accessKeyId: earlyCreds.accessKeyId,
-          secretAccessKey: earlyCreds.secretAccessKey,
-          sessionToken: earlyCreds.sessionToken,
-        },
+        managerRoleArn: config.managerRoleArn,
+        managerCreds,
         ...(config.migrate ? { migrate: config.migrate } : {}),
       });
       migratedEarly = true;
