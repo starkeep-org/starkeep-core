@@ -38,3 +38,37 @@ export function protocolSatisfies(required: string, platform: string): boolean {
   if (have[1] !== need[1]) return have[1] > need[1];
   return have[2] >= need[2];
 }
+
+/**
+ * The sync protocol version: a whole number that every device and the cloud
+ * must share before they exchange records and files (STA-295). It differs
+ * from {@link PROTOCOL_VERSION}, which apps depend on: apps never send it,
+ * only the platform's sync clients do. A migration that changes what crosses
+ * the wire, such as stored object keys, raises it. The cloud refuses a
+ * request whose version differs with HTTP 426, and a device stops syncing
+ * when the cloud's `/health` reports another version.
+ */
+export const SYNC_PROTOCOL_VERSION = 1;
+
+/** The request header that carries a device's sync version. */
+export const SYNC_VERSION_HEADER = "Starkeep-Sync-Version";
+
+/**
+ * A peer's sync version from a header or a `/health` field. A missing or
+ * malformed value counts as version 1, the version of the first release with
+ * sync versions, which changed nothing on the wire: that release then refuses
+ * no peer from before it (owner's answer to F44).
+ */
+export function readSyncVersion(value: string | number | null | undefined): number {
+  const n = typeof value === "number" ? value : value ? Number(value) : NaN;
+  return Number.isInteger(n) && n >= 1 ? n : 1;
+}
+
+/**
+ * The cloud's refusal of a device whose sync version differs from its own,
+ * naming the side that must update (SYNC-082).
+ */
+export function syncVersionMismatchMessage(device: number, cloud: number): string {
+  const update = device < cloud ? "Update this device." : "Update the cloud.";
+  return `This device uses sync version ${device}, and the cloud uses ${cloud}. ${update}`;
+}
