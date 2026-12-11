@@ -661,3 +661,7 @@ PR C and PR D release together in release 2, both change the DSQL schema layout,
 - Choice: The runner's rule (R65), because a database created in the same run holds nothing a breaking step could harm, and every install path then works alike.
 - Cost to reverse: low.
 - Tags: data, install
+
+### STA-295 · coordinator (release 2) · 2026-12-11 14:35 — PR C and PR D ship as two stacked PRs
+
+The plan's section "One PR or two" recommends two stacked PRs: PR C on this branch, PR D on a branch stacked on it, merged back to back and released together, with tier 3 once on PR D's head. Alternative: one PR of about 300 files, which saves one rebase and one review cycle but splits a reviewer's attention between two security arguments (IAM and edge vs database confinement). The owner's preference for fewer PRs applies to slices that cannot merge alone, and PR C can. Chosen: two PRs. Cost to reverse: low until PR D's branch exists.
