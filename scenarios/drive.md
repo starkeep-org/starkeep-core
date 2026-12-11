@@ -55,7 +55,12 @@ Scenario: [DRIVE-003] A local operator stops Drive from its card
 @local
 Scenario: [DRIVE-004] A local operator whose Drive exits during startup sees why on the card
   # Intent: confirmed
-  # Review: Suspected defect STA-172, not yet observed. The local operator sees "Starting Drive…" for 20 seconds and then "Stopped" with no message.
+  # Test: apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › "Start when the process exits during startup > says Drive exited, with its last log lines and its log file (DRIVE-004)"
+  # Test: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows why Drive exited during startup, with its last log lines and log file, and stops the spinner (DRIVE-004)"
+  # Result: not run yet
+  # Fails with: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows why Drive exited during startup, with its last log lines and log file, and stops the spinner (DRIVE-004)": expected 'Starkeep DriveFile browser, installed with the core.Built-inStoppedStarting Drive…' to contain '\'drive\' exited during startup.'
+  # Defect: STA-172. The card ignores the start's answer: it shows "Starting Drive…" with a spinner for 20 seconds, then "Stopped" with no message.
+  # Coverage: partial. A stand-in process exits in place of Drive in the route test, and the card test answers Start with the route's message.
   Given Drive exits during startup on the local operator's computer
   When the local operator presses "Start Drive"
   Then Drive's card says "'drive' exited during startup."
@@ -67,7 +72,11 @@ Scenario: [DRIVE-004] A local operator whose Drive exits during startup sees why
 @local
 Scenario: [DRIVE-072] A local operator whose Drive port is taken by another program learns which program holds it
   # Intent: confirmed
-  # Review: Suspected defect STA-172, not yet observed. The local operator sees "Starting Drive…" for 20 seconds and then "Stopped" with no message.
+  # Test: apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › "Start when another program holds the port > names the program that holds Drive's port (DRIVE-072)"
+  # Test: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows which program holds Drive's port, and stops the spinner (DRIVE-072)"
+  # Result: not run yet
+  # Fails with: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows which program holds Drive's port, and stops the spinner (DRIVE-072)": expected 'Starkeep DriveFile browser, installed with the core.Built-inStoppedStarting Drive…' to contain 'Port 9830 is already in use by pid 4343 (python3 -m http.server 9830), which does not look like a Starkeep daemon. Stop that process, then start \'drive\' again.'
+  # Defect: STA-172. The start route names the program, but the card ignores the answer: it shows "Starting Drive…" with a spinner for 20 seconds, then "Stopped" with no message.
   Given another program on the local operator's computer listens on Drive's port, 9830 by default
   When the local operator presses "Start Drive"
   Then Drive's card says "Port 9830 is already in use by pid <pid> (<command>), which does not look like a Starkeep daemon. Stop that process, then start 'drive' again."
@@ -161,7 +170,10 @@ Scenario: [DRIVE-010] A cloud operator sees why the switch could not be read or 
 @local
 Scenario: [DRIVE-011] A local operator on a joined computer learns where Drive's sharing switch can be changed
   # Intent: unclear Q21
-  # Review: Suspected defect STA-173, not yet observed. The card shows the greyed-out checkbox with no explanation.
+  # Test: apps/admin-web/__tests__/pages.test.tsx › "Drive's sharing switch on a joined computer > greys out Enable sharing and says only the computer that deployed the cloud can change it (DRIVE-011)"
+  # Result: not run yet
+  # Fails with: apps/admin-web/__tests__/pages.test.tsx › "Drive's sharing switch on a joined computer > greys out Enable sharing and says only the computer that deployed the cloud can change it (DRIVE-011)": expected 'Starkeep DriveFile browser, installed with the core.Built-inStoppedEnable sharingStart Drive' to match /only the computer that deployed (the|this) cloud/i
+  # Defect: STA-173. On a joined computer, Drive's card shows the "Enable sharing" checkbox greyed out with no explanation.
   Given the local operator's computer joined a cloud that another computer deployed
   When the local operator opens admin-web's Dashboard
   Then Drive's card shows the "Enable sharing" checkbox greyed out
