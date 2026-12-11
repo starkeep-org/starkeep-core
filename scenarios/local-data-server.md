@@ -1639,7 +1639,10 @@ Scenario: [LDS-095] A local operator who runs the reset script is asked to confi
 @local
 Scenario: [LDS-096] A local operator cannot run the reset script while the data server runs
   # Intent: confirmed
-  # Review: Suspected defect STA-188, not yet observed. The script does not check, and deletes the database and stored files from under the running data server.
+  # Test: apps/local-data-server/__tests__/integration/reset-local-data-script.test.ts › "scripts/reset-local-data.sh > refuses while the data server runs, says to stop it first, and leaves the library unchanged (LDS-096)"
+  # Result: not run yet
+  # Fails with: apps/local-data-server/__tests__/integration/reset-local-data-script.test.ts › "scripts/reset-local-data.sh > refuses while the data server runs, says to stop it first, and leaves the library unchanged (LDS-096)": exit code 0, expected 'This will permanently delete: … Deleted …/objects … Deleted …/data.db … Deleted …/watches.json Done. Start the data server to reinitialize.' to match /stop the data server/i; data.db, objects and watches.json were gone, and after a restart expected [] to include 'a.jpg'
+  # Defect: STA-188. The script does not check, deletes the database, the stored files and the watch list from under the running data server, and the library is empty after the next start.
   Given the data server runs
   When the local operator runs `scripts/reset-local-data.sh --yes`
   Then the local operator sees the script refuse, with a message to stop the data server first
