@@ -12,7 +12,7 @@
 - PR: #282, https://github.com/starkeep-org/starkeep-core/pull/282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59. Release 2 uses MIGRATE-030, SYNC-089, CLOUD-SETUP-231, CLOUD-SETUP-232 and SHARED-218 so far.
-- Updated: 2026-12-11 13:46
+- Updated: 2026-12-11 14:35
 
 ## Release 2 notes
 
