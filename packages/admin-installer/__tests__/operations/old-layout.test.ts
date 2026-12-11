@@ -19,6 +19,7 @@ import {
   surveyOldLayoutOp,
 } from "../../src/operations/old-layout";
 import { refreshAppRolesOp } from "../../src/operations/refresh-app-roles";
+import { withOldLayoutAccess } from "../../src/old-layout-access";
 import type { SqlRunner } from "../../src/dsql-migrations/state";
 import { FakeFilesBucket } from "../fake-files-bucket";
 import { INSTALLED_CONFIG, starkeepDirWith, testContext, withCode } from "./helpers";
@@ -265,6 +266,36 @@ describe("clean-up-old-layout", () => {
   it("refuses without a confirmation", async () => {
     const t = context(database().overrides);
     await expect(cleanUpOldLayoutOp(t.ctx, {}, t.emit)).rejects.toEqual(withCode("NOT_CONFIRMED"));
+  });
+});
+
+describe("withOldLayoutAccess", () => {
+  it("names the policy it left behind when Manager's session ended too, beside the first failure", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const manager = vi
+      .fn()
+      .mockResolvedValueOnce({ accessKeyId: "A", secretAccessKey: "S", sessionToken: "T" })
+      .mockRejectedValue(new Error("Sign in again."));
+    await expect(
+      withOldLayoutAccess(
+        {
+          stackPrefix: "sktest",
+          region: "us-east-2",
+          accountId: "111111111111",
+          filesBucket: INSTALLED_CONFIG.s3Bucket,
+          work: "move",
+          manager,
+        },
+        async () => {
+          throw new Error("The copy failed.");
+        },
+      ),
+    ).rejects.toThrow("The copy failed.");
+    expect(policies.has(MOVE_POLICY)).toBe(true);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      `Could not detach ${MOVE_POLICY} on ${CDS_ROLE}: Sign in again. ` +
+        "The next move, cleanup or install of the cloud data server removes it.",
+    );
   });
 });
 
