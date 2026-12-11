@@ -5,7 +5,7 @@ import {
   buildRecordTypeCounts,
   type RecordDialect,
 } from "@starkeep/storage-adapter";
-import { pgMetadataTableName } from "@starkeep/protocol-primitives";
+import { pgMetadataTableName, CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import {
   DummyDriver,
   Kysely,
@@ -38,8 +38,8 @@ export const compiler = new Kysely<DB>({
  * not match the ordering beside it.
  */
 const DIALECT: RecordDialect = {
-  records: "shared.records",
-  labels: "shared.record_labels",
+  records: CLOUD_TABLES.records,
+  labels: CLOUD_TABLES.recordLabels,
   metadataTable: pgMetadataTableName,
 };
 

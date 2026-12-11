@@ -10,6 +10,7 @@
  * per-app access path as any installed app.
  */
 
+import { LOCAL_TABLES } from "@starkeep/protocol-primitives";
 import { DatabaseSync } from "node:sqlite";
 import { dataDbPath, signRequest } from "@starkeep/app-client";
 import {
@@ -53,7 +54,7 @@ function readDriveSecret(): string | null {
     db = new DatabaseSync(DATA_DB_PATH, { readOnly: true });
     db.exec("PRAGMA busy_timeout = 2000");
     const query = sqliteCompiler
-      .selectFrom("shared_app_registry")
+      .selectFrom(LOCAL_TABLES.appRegistry)
       .select("hmac_secret")
       .where("app_id", "=", DRIVE_APP_ID)
       .where("status", "=", "active")

@@ -24,6 +24,9 @@ import {
   pgColumnType,
   hasMetadataTable,
   OWNER_COLUMN,
+  CLOUD_TABLES,
+  COMMON_DATA_SCHEMA,
+  pgMetadataTableName,
 } from "@starkeep/protocol-primitives";
 import {
   FILE_RECORDS_TABLE,
@@ -265,8 +268,10 @@ export async function runAppInstallDdl(
       // exactly: only a role that may land a record may raise its entry, and
       // every role that reads records reads their coverage. See
       // node-watermark-ddl.ts.
-      await sql`GRANT USAGE ON SCHEMA shared TO ${sql.raw(pgRole)}`.execute(db);
-      await sql`GRANT SELECT ON shared.records TO ${sql.raw(pgRole)}`.execute(db);
+      await sql`GRANT USAGE ON SCHEMA ${sql.raw(COMMON_DATA_SCHEMA)} TO ${sql.raw(pgRole)}`.execute(
+        db,
+      );
+      await sql`GRANT SELECT ON ${sql.raw(CLOUD_TABLES.records)} TO ${sql.raw(pgRole)}`.execute(db);
       await sql`GRANT SELECT ON ${sql.raw(RECORD_WATERMARKS_TABLE)} TO ${sql.raw(pgRole)}`.execute(
         db,
       );
@@ -274,7 +279,9 @@ export async function runAppInstallDdl(
       const grants = flattenFileAccess(fileAccess);
       const hasWriteAccess = fileAccessAll || grants.some((g) => g.access === "readwrite");
       if (hasWriteAccess) {
-        await sql`GRANT INSERT, UPDATE, DELETE ON shared.records TO ${sql.raw(pgRole)}`.execute(db);
+        await sql`GRANT INSERT, UPDATE, DELETE ON ${sql.raw(CLOUD_TABLES.records)} TO ${sql.raw(pgRole)}`.execute(
+          db,
+        );
         await sql`GRANT INSERT, UPDATE, DELETE ON ${sql.raw(RECORD_WATERMARKS_TABLE)} TO ${sql.raw(pgRole)}`.execute(
           db,
         );
@@ -285,7 +292,7 @@ export async function runAppInstallDdl(
       // (D3). `other` has no metadata table.
       const categoryGrants = categoriesFromGrants(grants, fileAccessAll);
       for (const cg of categoryGrants) {
-        const metaTable = `shared.record_${cg.category}_metadata`;
+        const metaTable = pgMetadataTableName(cg.category);
         await sql`GRANT SELECT ON ${sql.raw(metaTable)} TO ${sql.raw(pgRole)}`.execute(db);
         if (cg.write || cg.metadataWrite) {
           await sql`GRANT INSERT, UPDATE ON ${sql.raw(metaTable)} TO ${sql.raw(pgRole)}`.execute(
@@ -300,7 +307,7 @@ export async function runAppInstallDdl(
       // access path (see access-enforcer.ts).
       for (const g of grants) {
         await db
-          .insertInto("shared.access_grants")
+          .insertInto(CLOUD_TABLES.accessGrants)
           .values({
             app_id: appId,
             type_id: g.type,
@@ -323,7 +330,7 @@ export async function runAppInstallDdl(
       // discoverability is the reason keys are declared here at all.
       for (const entry of labelKeys) {
         await db
-          .insertInto("shared.app_label_keys")
+          .insertInto(CLOUD_TABLES.appLabelKeys)
           .values({ app_id: appId, key: entry.key, description: entry.description })
           .onConflict((oc) =>
             oc.columns(["app_id", "key"]).doUpdateSet((eb) => ({
@@ -336,7 +343,7 @@ export async function runAppInstallDdl(
       // it. The label *rows* survive — see the uninstall path for why an
       // undeclared key with live rows is the intended steady state.
       {
-        let stale = db.deleteFrom("shared.app_label_keys").where("app_id", "=", appId);
+        let stale = db.deleteFrom(CLOUD_TABLES.appLabelKeys).where("app_id", "=", appId);
         if (labelKeys.length > 0) {
           stale = stale.where(
             "key",
@@ -573,7 +580,7 @@ export async function runAppInstallDdl(
         }
         const tablesJson = JSON.stringify(tablesInfo);
         await db
-          .insertInto("shared.app_syncable_namespaces")
+          .insertInto(CLOUD_TABLES.appSyncableNamespaces)
           .values({
             app_id: appId,
             tables_json: tablesJson,
@@ -597,14 +604,15 @@ export async function runAppInstallDdl(
       // so the install has no record to delete there. Probing keeps installs
       // working until the cloud data server is redeployed; only the uninstall
       // needs the table, and it refuses without it.
+      const [schema, table] = CLOUD_TABLES.retainedAppData.split(".");
       const keptDataTable = await db
         .selectFrom("information_schema.tables")
         .select("table_name")
-        .where("table_schema", "=", "shared")
-        .where("table_name", "=", "retained_app_data")
+        .where("table_schema", "=", schema!)
+        .where("table_name", "=", table!)
         .executeTakeFirst();
       if (keptDataTable) {
-        await db.deleteFrom("shared.retained_app_data").where("app_id", "=", appId).execute();
+        await db.deleteFrom(CLOUD_TABLES.retainedAppData).where("app_id", "=", appId).execute();
       }
     } finally {
       await db.destroy().catch(() => {});
@@ -644,22 +652,24 @@ export async function runAppUninstallDdl(
   await retryOnTransientDbError(`uninstall DDL ${appId}`, async () => {
     const db = await makeDb(opts);
     try {
-      await sql`REVOKE ALL ON shared.records FROM ${sql.raw(pgRole)}`.execute(db);
+      await sql`REVOKE ALL ON ${sql.raw(CLOUD_TABLES.records)} FROM ${sql.raw(pgRole)}`.execute(db);
       await sql`REVOKE ALL ON ${sql.raw(RECORD_WATERMARKS_TABLE)} FROM ${sql.raw(pgRole)}`.execute(
         db,
       );
 
       const categoryGrants = categoriesFromGrants(flattenFileAccess(fileAccess), fileAccessAll);
       for (const cg of categoryGrants) {
-        const metaTable = `shared.record_${cg.category}_metadata`;
+        const metaTable = pgMetadataTableName(cg.category);
         await sql`REVOKE ALL ON ${sql.raw(metaTable)} FROM ${sql.raw(pgRole)}`.execute(db);
       }
 
       // Schema-level USAGE on `shared` is granted on install. The install
       // grants it again, so revoking it here costs a reinstall nothing.
-      await sql`REVOKE USAGE ON SCHEMA shared FROM ${sql.raw(pgRole)}`.execute(db);
+      await sql`REVOKE USAGE ON SCHEMA ${sql.raw(COMMON_DATA_SCHEMA)} FROM ${sql.raw(pgRole)}`.execute(
+        db,
+      );
 
-      await db.deleteFrom("shared.access_grants").where("app_id", "=", appId).execute();
+      await db.deleteFrom(CLOUD_TABLES.accessGrants).where("app_id", "=", appId).execute();
       // Declarations only. The app's rows in shared.record_labels are common
       // data and outlive the uninstall, so reinstalling re-exposes them and a
       // reader doesn't lose annotations because the producer was temporarily
@@ -669,19 +679,19 @@ export async function runAppUninstallDdl(
       // containing app_id, so refusing it would strand rows the app can no
       // longer clean up). Permanently purging a removed app's claims is an
       // explicit admin action, not a side effect of uninstall.
-      await db.deleteFrom("shared.app_label_keys").where("app_id", "=", appId).execute();
+      await db.deleteFrom(CLOUD_TABLES.appLabelKeys).where("app_id", "=", appId).execute();
 
       // The record goes in before the namespace row comes out. A replay after
       // a drop between the two finds no namespace row and the record already
       // written, so no ordering of failures loses the table list.
       const namespace = await db
-        .selectFrom("shared.app_syncable_namespaces")
+        .selectFrom(CLOUD_TABLES.appSyncableNamespaces)
         .select(["tables_json", "files_enabled"])
         .where("app_id", "=", appId)
         .executeTakeFirst();
       if (namespace) {
         await db
-          .insertInto("shared.retained_app_data")
+          .insertInto(CLOUD_TABLES.retainedAppData)
           .values({
             app_id: appId,
             name: appName,
@@ -698,7 +708,7 @@ export async function runAppUninstallDdl(
           )
           .execute();
       }
-      await db.deleteFrom("shared.app_syncable_namespaces").where("app_id", "=", appId).execute();
+      await db.deleteFrom(CLOUD_TABLES.appSyncableNamespaces).where("app_id", "=", appId).execute();
 
       // Unlike labels, an app's public shares do not outlive it. A public link
       // reads through the creating app's role and grants, so with the app gone
@@ -752,7 +762,7 @@ export async function runAppDataDeleteDdl(opts: DsqlDdlOptions, appId: string): 
       if (existingRole.rows[0]?.exists) {
         await sql.raw(`DROP ROLE "${pgRole}"`).execute(db);
       }
-      await db.deleteFrom("shared.retained_app_data").where("app_id", "=", appId).execute();
+      await db.deleteFrom(CLOUD_TABLES.retainedAppData).where("app_id", "=", appId).execute();
     } finally {
       await db.destroy().catch(() => {});
     }
@@ -792,7 +802,7 @@ export async function countRetainedAppDataDsql(
     const db = await makeDb(opts);
     try {
       const row = await db
-        .selectFrom("shared.retained_app_data")
+        .selectFrom(CLOUD_TABLES.retainedAppData)
         .select(["app_id", "name", "tables_json", "files_enabled", "retained_at"])
         .where("app_id", "=", appId)
         .executeTakeFirst();

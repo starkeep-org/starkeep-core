@@ -21,6 +21,7 @@ import {
   isKnownType,
   METADATA_DISCRIMINANT_COLUMN,
   METADATA_DELETED_AT_COLUMN,
+  CLOUD_TABLES,
 } from "@starkeep/protocol-primitives";
 import type {
   DatabaseAdapter,
@@ -112,7 +113,7 @@ import { sql, type CompiledQuery } from "kysely";
  * `value` NOT NULL there are no nulls to order. Everything else about label SQL
  * is shared with the SQLite adapter in `@starkeep/storage-adapter`.
  */
-const AVAILABILITY_TABLE = "shared.object_availability";
+const AVAILABILITY_TABLE = CLOUD_TABLES.objectAvailability;
 
 /**
  * Postgres hands back `bigint` as a string through node-postgres, so every
@@ -124,7 +125,7 @@ function numOrNull(value: unknown): number | null {
 }
 
 const LABELS: LabelDialect = {
-  table: "shared.record_labels",
+  table: CLOUD_TABLES.recordLabels,
 };
 
 /** What one write transaction landed, per source table, for its watermark raises. */
@@ -289,7 +290,7 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
     const updateColumns = Object.keys(row).filter((column) => column !== "id");
     const result = await this.run(
       this.qb
-        .insertInto("shared.records")
+        .insertInto(CLOUD_TABLES.records)
         .values({ ...row })
         .onConflict((oc) => {
           const update = oc
@@ -303,7 +304,7 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
             ? update.where(
                 sql.ref("excluded.updated_at"),
                 ">",
-                sql.ref("shared.records.updated_at"),
+                sql.ref(`${CLOUD_TABLES.records}.updated_at`),
               )
             : update;
         })
@@ -319,7 +320,7 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
 
   private async getRaw(id: StarkeepId): Promise<DataRecord | null> {
     const result = await this.run(
-      this.qb.selectFrom("shared.records").selectAll().where("id", "=", id).compile(),
+      this.qb.selectFrom(CLOUD_TABLES.records).selectAll().where("id", "=", id).compile(),
     );
     if (result.rows.length === 0) return null;
     return rowToRecord(result.rows[0] as unknown as PostgresRow);
@@ -338,7 +339,7 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
     const ts = serializeHLC(hlc);
     await this.run(
       this.qb
-        .updateTable("shared.records")
+        .updateTable(CLOUD_TABLES.records)
         // A tombstone frees its stand-in slot, the same rule `standInSlot`
         // applies on a full-row write.
         .set({ deleted_at: ts, updated_at: ts, node_id: hlc.nodeId, stand_in_slot: null })
@@ -374,7 +375,7 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
         limit,
         async (scan, remaining) => {
           const result = await this.run(
-            buildScanSinceForNode(this.qb, "shared.records", scan, remaining),
+            buildScanSinceForNode(this.qb, CLOUD_TABLES.records, scan, remaining),
           );
           return result.rows as unknown as PostgresRow[];
         },
@@ -410,7 +411,7 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
       // Records and labels together: one channel, one coverage watermark, so a
       // digest over half of it would report agreement while a label was lost.
       const out: DigestBucket[] = [];
-      for (const table of ["shared.records", LABELS.table]) {
+      for (const table of [CLOUD_TABLES.records, LABELS.table]) {
         const result = await this.run(buildBucketDigest(this.qb, table, prefixLength));
         out.push(...toDigestBuckets(result.rows as Record<string, unknown>[]));
       }
@@ -858,13 +859,13 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
     const compiled = this.qb
       .selectFrom(AVAILABILITY_TABLE)
       .innerJoin(
-        "shared.records",
-        "shared.records.object_storage_key",
+        CLOUD_TABLES.records,
+        `${CLOUD_TABLES.records}.object_storage_key`,
         `${AVAILABILITY_TABLE}.object_storage_key`,
       )
       .select(({ fn }) => [
         fn.count<number>(`${AVAILABILITY_TABLE}.object_storage_key`).as("object_count"),
-        fn.sum<number>("shared.records.size_bytes").as("bytes"),
+        fn.sum<number>(`${CLOUD_TABLES.records}.size_bytes`).as("bytes"),
       ])
       .where(`${AVAILABILITY_TABLE}.state`, "=", "restoring")
       .compile();

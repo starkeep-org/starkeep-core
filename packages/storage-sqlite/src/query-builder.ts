@@ -5,7 +5,7 @@ import {
   buildRecordTypeCounts,
   type RecordDialect,
 } from "@starkeep/storage-adapter";
-import { sqliteMetadataTableName } from "@starkeep/protocol-primitives";
+import { sqliteMetadataTableName, LOCAL_TABLES } from "@starkeep/protocol-primitives";
 import {
   DummyDriver,
   Kysely,
@@ -36,8 +36,8 @@ export const compiler = new Kysely<DB>({
  * held two copies of one query and drifted in the ways that mattered.
  */
 const DIALECT: RecordDialect = {
-  records: "shared_records",
-  labels: "shared_record_labels",
+  records: LOCAL_TABLES.records,
+  labels: LOCAL_TABLES.recordLabels,
   metadataTable: sqliteMetadataTableName,
 };
 

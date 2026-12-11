@@ -17,6 +17,7 @@ import {
   typeCategory,
   METADATA_DISCRIMINANT_COLUMN,
   METADATA_DELETED_AT_COLUMN,
+  LOCAL_TABLES,
 } from "@starkeep/protocol-primitives";
 import type {
   DatabaseAdapter,
@@ -144,7 +145,7 @@ export interface SqliteDriver {
  * a second one, and stopped being with `value` NOT NULL. Everything else about
  * label SQL lives in `@starkeep/storage-adapter`.
  */
-const AVAILABILITY = "shared_object_availability";
+const AVAILABILITY = LOCAL_TABLES.objectAvailability;
 
 /** The stored row shape, mapped back to the flat domain type at the boundary. */
 interface AvailabilityRow {
@@ -170,10 +171,10 @@ function rowToAvailability(row: AvailabilityRow): StoredAvailability {
 }
 
 const LABELS: LabelDialect = {
-  table: "shared_record_labels",
+  table: LOCAL_TABLES.recordLabels,
 };
 
-const RECORDS = "shared_records";
+const RECORDS = LOCAL_TABLES.records;
 
 export class SqliteDatabaseAdapter implements DatabaseAdapter {
   private database: RawDatabase | null = null;
@@ -287,7 +288,7 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
     const row = recordToRow(record);
     const updateColumns = Object.keys(row).filter((column) => column !== "id");
     const query = qb
-      .insertInto("shared_records")
+      .insertInto(LOCAL_TABLES.records)
       .values({ ...row })
       .onConflict((oc) => {
         const update = oc
@@ -301,7 +302,7 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
           ? update.where(
               kSql.ref("excluded.updated_at"),
               ">",
-              kSql.ref("shared_records.updated_at"),
+              kSql.ref(`${LOCAL_TABLES.records}.updated_at`),
             )
           : update;
       })
@@ -311,7 +312,7 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
   }
 
   async get(id: StarkeepId): Promise<DataRecord | null> {
-    const query = qb.selectFrom("shared_records").selectAll().where("id", "=", id).compile();
+    const query = qb.selectFrom(LOCAL_TABLES.records).selectAll().where("id", "=", id).compile();
     const row = this.getRow<SqliteRow>(query.sql, ...query.parameters);
     return row ? rowToRecord(row) : null;
   }
@@ -319,7 +320,7 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
   async delete(id: StarkeepId, hlc: HLCTimestamp): Promise<void> {
     const ts = serializeHLC(hlc);
     const query = qb
-      .updateTable("shared_records")
+      .updateTable(LOCAL_TABLES.records)
       // A tombstone frees its stand-in slot, the same rule `standInSlot`
       // applies on a full-row write.
       .set({ deleted_at: ts, updated_at: ts, node_id: hlc.nodeId, stand_in_slot: null })
@@ -736,13 +737,13 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
     const compiled = qb
       .selectFrom(AVAILABILITY)
       .innerJoin(
-        "shared_records",
-        "shared_records.object_storage_key",
+        LOCAL_TABLES.records,
+        `${LOCAL_TABLES.records}.object_storage_key`,
         `${AVAILABILITY}.object_storage_key`,
       )
       .select(({ fn }) => [
         fn.count<number>(`${AVAILABILITY}.object_storage_key`).as("object_count"),
-        fn.sum<number>("shared_records.size_bytes").as("bytes"),
+        fn.sum<number>(`${LOCAL_TABLES.records}.size_bytes`).as("bytes"),
       ])
       .where(`${AVAILABILITY}.state`, "=", kSql.lit("restoring"))
       .compile();

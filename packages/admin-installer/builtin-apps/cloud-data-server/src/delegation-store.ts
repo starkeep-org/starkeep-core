@@ -13,6 +13,7 @@
  * all devices", "Disable" and removal from `starkeep-users` reach outside
  * clients through Cognito, with no hook here.
  */
+import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import { randomBytes } from "node:crypto";
 import type { DelegationChannel, DelegationMode } from "@starkeep/protocol-primitives";
 import { postgresCompiler, type DatabaseClient } from "@starkeep/storage-aurora-dsql";
@@ -230,7 +231,7 @@ export async function loadConnectableApps(client: DatabaseClient): Promise<Conne
   const rows = await run(
     client,
     compiler
-      .selectFrom("shared.app_registry")
+      .selectFrom(CLOUD_TABLES.appRegistry)
       .select(["app_id", "name", "manifest"])
       .where("web_app", "=", true)
       .orderBy("app_id")

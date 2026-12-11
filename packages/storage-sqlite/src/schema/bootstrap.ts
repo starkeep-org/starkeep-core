@@ -430,10 +430,11 @@ export function applyBaselineDdl(db: RawDatabase): void {
   // core-types.ts. `other` has no metadata columns and gets no table.
   for (const c of CATEGORIES) {
     if (!hasMetadataTable(c.id)) continue;
-    db.exec(sqliteMetadataDdl(c));
+    const table = `shared_record_${c.id}_metadata`;
+    db.exec(sqliteMetadataDdl(c, table));
     // Same index as the DSQL side, so a predicate that seeks in the cloud
     // seeks locally too.
-    for (const index of metadataIndexDdls(c, "sqlite")) db.exec(index.sql);
+    for (const index of metadataIndexDdls(c, "sqlite", table)) db.exec(index.sql);
   }
 }
 

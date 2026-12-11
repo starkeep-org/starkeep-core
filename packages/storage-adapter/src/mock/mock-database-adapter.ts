@@ -13,6 +13,7 @@ import {
   typeCategory,
   METADATA_DISCRIMINANT_COLUMN,
   METADATA_DELETED_AT_COLUMN,
+  LOCAL_TABLES,
 } from "@starkeep/protocol-primitives";
 import type { DatabaseAdapter } from "../database/adapter.js";
 import {
@@ -98,7 +99,7 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
           standInSlot(other) === slot
         ) {
           throw new Error(
-            "UNIQUE constraint failed: shared_records.parent_id, shared_records.stand_in_slot",
+            `UNIQUE constraint failed: ${LOCAL_TABLES.records}.parent_id, ${LOCAL_TABLES.records}.stand_in_slot`,
           );
         }
       }

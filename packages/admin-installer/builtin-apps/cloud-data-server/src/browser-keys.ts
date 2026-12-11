@@ -23,7 +23,11 @@
  * compares its user and app with the request's.
  */
 import { createHash, createPublicKey, verify, type KeyObject } from "node:crypto";
-import { BROWSER_KEY_IDLE_LIFETIME_MS, mobileSignedMessage } from "@starkeep/protocol-primitives";
+import {
+  BROWSER_KEY_IDLE_LIFETIME_MS,
+  mobileSignedMessage,
+  CLOUD_TABLES,
+} from "@starkeep/protocol-primitives";
 import { postgresCompiler, type DatabaseClient } from "@starkeep/storage-aurora-dsql";
 
 const TABLE = "platform.browser_keys";
@@ -113,7 +117,7 @@ export function parseBrowserPublicKey(
  */
 export async function keepsOfflineCopy(client: DatabaseClient, appId: string): Promise<boolean> {
   const compiled = compiler
-    .selectFrom("shared.app_registry")
+    .selectFrom(CLOUD_TABLES.appRegistry)
     .select("manifest")
     .where("app_id", "=", appId)
     .compile();

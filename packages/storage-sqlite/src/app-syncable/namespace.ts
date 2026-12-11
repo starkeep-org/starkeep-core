@@ -1,3 +1,4 @@
+import { LOCAL_TABLES } from "@starkeep/protocol-primitives";
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import { compiler as qb } from "../query-builder.js";
 import type {
@@ -41,7 +42,7 @@ export function upsertAppSyncableNamespace(
   filesEnabled: boolean,
 ): void {
   const query = qb
-    .insertInto("app_syncable_namespaces")
+    .insertInto(LOCAL_TABLES.appSyncableNamespaces)
     .values({
       app_id: appId,
       tables_json: JSON.stringify(tables),
@@ -58,7 +59,10 @@ export function upsertAppSyncableNamespace(
 }
 
 export function deleteAppSyncableNamespace(db: RawDatabase, appId: string): void {
-  const query = qb.deleteFrom("app_syncable_namespaces").where("app_id", "=", appId).compile();
+  const query = qb
+    .deleteFrom(LOCAL_TABLES.appSyncableNamespaces)
+    .where("app_id", "=", appId)
+    .compile();
   db.prepare(query.sql).run(...(query.parameters as string[]));
 }
 
@@ -67,7 +71,7 @@ export function getAppSyncableNamespace(
   appId: string,
 ): AppSyncableNamespace | null {
   const query = qb
-    .selectFrom("app_syncable_namespaces")
+    .selectFrom(LOCAL_TABLES.appSyncableNamespaces)
     .select(["app_id", "tables_json", "files_enabled"])
     .where("app_id", "=", appId)
     .compile();
@@ -80,7 +84,7 @@ export function getAppSyncableNamespace(
 
 export function listAppSyncableNamespaces(db: RawDatabase): AppSyncableNamespace[] {
   const query = qb
-    .selectFrom("app_syncable_namespaces")
+    .selectFrom(LOCAL_TABLES.appSyncableNamespaces)
     .select(["app_id", "tables_json", "files_enabled"])
     .compile();
   const rows = db.prepare(query.sql).all() as Array<{

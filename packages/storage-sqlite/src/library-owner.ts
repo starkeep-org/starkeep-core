@@ -32,7 +32,12 @@
 
 import { sql } from "kysely";
 import type { RawDatabase } from "@starkeep/storage-adapter";
-import { LOCAL_USER_SEGMENT, USER_SEGMENT_PATTERN } from "@starkeep/protocol-primitives";
+import {
+  LOCAL_USER_SEGMENT,
+  USER_SEGMENT_PATTERN,
+  LOCAL_TABLES,
+  COMMON_DATA_KEY_PREFIX,
+} from "@starkeep/protocol-primitives";
 import { compiler as qb } from "./query-builder.js";
 
 const OWNER_TABLE = "library_owner";
@@ -83,8 +88,8 @@ export function libraryKeyColumns(db: RawDatabase): LibraryKeyColumn[] {
 
 function coreKeyColumns(db: RawDatabase): LibraryKeyColumn[] {
   const columns: LibraryKeyColumn[] = [
-    { table: "shared_records", column: "object_storage_key", primaryKey: false },
-    { table: "shared_object_availability", column: "object_storage_key", primaryKey: true },
+    { table: LOCAL_TABLES.records, column: "object_storage_key", primaryKey: false },
+    { table: LOCAL_TABLES.objectAvailability, column: "object_storage_key", primaryKey: true },
     { table: "resident_keys", column: "object_storage_key", primaryKey: true },
     { table: "resident_keys", column: "record_id", primaryKey: false },
   ];
@@ -127,9 +132,9 @@ function tableExists(db: RawDatabase, table: string): boolean {
 function namespaces(column: string, userId: string) {
   return [
     {
-      local: sql.lit(`shared/${LOCAL_USER_SEGMENT}/%`),
+      local: sql.lit(`${COMMON_DATA_KEY_PREFIX}${LOCAL_USER_SEGMENT}/%`),
       // Keeps the slash after `local`, so `shared/local/x` becomes `shared/<userId>/x`.
-      rebound: sql<string>`'shared/' || ${sql.lit(userId)} || substr(${sql.ref(column)}, ${sql.lit(`shared/${LOCAL_USER_SEGMENT}`.length + 1)})`,
+      rebound: sql<string>`${sql.lit(COMMON_DATA_KEY_PREFIX)} || ${sql.lit(userId)} || substr(${sql.ref(column)}, ${sql.lit(`${COMMON_DATA_KEY_PREFIX}${LOCAL_USER_SEGMENT}`.length + 1)})`,
     },
     // apps/<appId>/local/syncable/... — the app id is the segment before `local`.
     {

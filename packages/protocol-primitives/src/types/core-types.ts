@@ -1,3 +1,5 @@
+import { COMMON_DATA_SCHEMA, LOCAL_COMMON_DATA_PREFIX } from "../storage/stored-names.js";
+
 /**
  * Single source of truth for Starkeep's shared core type system.
  *
@@ -874,8 +876,9 @@ export const OWNER_COLUMN = "user_id";
 export const METADATA_DELETED_AT_COLUMN = "deleted_at";
 
 /**
- * Emits a `CREATE TABLE IF NOT EXISTS shared.record_<category>_metadata`
- * statement for DSQL. Single non-PL/pgSQL statement, no FK constraints — see
+ * Emits a `CREATE TABLE IF NOT EXISTS` statement for a category's metadata
+ * table on DSQL, under the name the caller's migration gives it. Single
+ * non-PL/pgSQL statement, no FK constraints — see
  * `dsql-schema-init.ts` for the DSQL surface caveats. Callers must skip the
  * `other` category (no metadata table).
  *
@@ -902,7 +905,7 @@ export const METADATA_DELETED_AT_COLUMN = "deleted_at";
  * column fails with `42703` and takes the whole install with it. That is the
  * symptom a stale install shows, and dropping the table is the fix.
  */
-export function pgMetadataDdl(c: CategoryDef): string {
+export function pgMetadataDdl(c: CategoryDef, table: string): string {
   const cols = [
     `         ${OWNER_COLUMN} text NOT NULL`,
     `         record_id   text NOT NULL`,
@@ -915,15 +918,15 @@ export function pgMetadataDdl(c: CategoryDef): string {
     // Each user's rows apart: the cloud holds many libraries in one table.
     `         PRIMARY KEY (${OWNER_COLUMN}, record_id)`,
   ];
-  return `CREATE TABLE IF NOT EXISTS ${pgMetadataTableName(c.id)} (\n${cols.join(",\n")}\n       )`;
+  return `CREATE TABLE IF NOT EXISTS ${table} (\n${cols.join(",\n")}\n       )`;
 }
 
 /**
- * Emits a `CREATE TABLE IF NOT EXISTS shared_record_<category>_metadata`
- * statement for the local SQLite bootstrap. Callers must skip the `other`
- * category (no metadata table).
+ * Emits a `CREATE TABLE IF NOT EXISTS` statement for a category's metadata
+ * table on SQLite, under the name the caller's migration gives it. Callers
+ * must skip the `other` category (no metadata table).
  */
-export function sqliteMetadataDdl(c: CategoryDef): string {
+export function sqliteMetadataDdl(c: CategoryDef, table: string): string {
   const cols = [
     `      record_id TEXT PRIMARY KEY`,
     `      ${METADATA_DISCRIMINANT_COLUMN} TEXT NOT NULL`,
@@ -933,11 +936,12 @@ export function sqliteMetadataDdl(c: CategoryDef): string {
       return `      ${col.name} ${sqliteColumnType(col.type)}${nullSuffix}`;
     }),
   ];
-  return `CREATE TABLE IF NOT EXISTS ${sqliteMetadataTableName(c.id)} (\n${cols.join(",\n")}\n    )`;
+  return `CREATE TABLE IF NOT EXISTS ${table} (\n${cols.join(",\n")}\n    )`;
 }
 
 /**
- * The indexes a per-category metadata table needs, as DDL for one dialect.
+ * The indexes the per-category metadata table `table` needs, as DDL for one
+ * dialect.
  *
  * The metadata tables carried no index at all beyond the `record_id` primary
  * key, so every predicate over them was a full scan — which is why the stranded
@@ -954,6 +958,7 @@ export function sqliteMetadataDdl(c: CategoryDef): string {
 export function metadataIndexDdls(
   c: CategoryDef,
   dialect: "pg" | "sqlite",
+  table: string,
 ): Array<{ name: string; sql: string }> {
   if (!c.metadataColumns.some((col) => col.name === CAPTURED_AT_METADATA_COLUMN)) return [];
   const columns = `("${METADATA_DISCRIMINANT_COLUMN}", "${CAPTURED_AT_METADATA_COLUMN}")`;
@@ -968,15 +973,15 @@ export function metadataIndexDdls(
     return [
       {
         name,
-        sql: `CREATE INDEX ASYNC IF NOT EXISTS "${name}" ON ${pgMetadataTableName(c.id)}${pgColumns}`,
+        sql: `CREATE INDEX ASYNC IF NOT EXISTS "${name}" ON ${table}${pgColumns}`,
       },
     ];
   }
-  const name = `idx_${sqliteMetadataTableName(c.id)}_type_captured_at`;
+  const name = `idx_${table}_type_captured_at`;
   return [
     {
       name,
-      sql: `CREATE INDEX IF NOT EXISTS "${name}" ON ${sqliteMetadataTableName(c.id)}${columns}`,
+      sql: `CREATE INDEX IF NOT EXISTS "${name}" ON ${table}${columns}`,
     },
   ];
 }
@@ -994,11 +999,11 @@ export const CAPTURED_AT_METADATA_COLUMN = "captured_at";
  */
 export function sqliteMetadataTableName(typeOrCategory: string): string {
   const category = isCategoryId(typeOrCategory) ? typeOrCategory : typeCategory(typeOrCategory);
-  return `shared_record_${category}_metadata`;
+  return `${LOCAL_COMMON_DATA_PREFIX}record_${category}_metadata`;
 }
 
 /** DSQL/Postgres counterpart of {@link sqliteMetadataTableName}. */
 export function pgMetadataTableName(typeOrCategory: string): string {
   const category = isCategoryId(typeOrCategory) ? typeOrCategory : typeCategory(typeOrCategory);
-  return `shared.record_${category}_metadata`;
+  return `${COMMON_DATA_SCHEMA}.record_${category}_metadata`;
 }

@@ -1,3 +1,4 @@
+import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import type { AppSyncableNamespace, AppSyncableNamespaceStore } from "@starkeep/sync-engine";
 import { parseAppSyncableTables } from "@starkeep/sync-engine";
 import type { DatabaseClient } from "../types.js";
@@ -34,7 +35,7 @@ export class DsqlAppSyncableNamespaceStore implements AppSyncableNamespaceStore 
 
   async load(): Promise<void> {
     const query = qb
-      .selectFrom("shared.app_syncable_namespaces")
+      .selectFrom(CLOUD_TABLES.appSyncableNamespaces)
       .select(["app_id", "tables_json", "files_enabled"])
       .compile();
     const result = await this.client.query(query.sql, [...query.parameters]);
