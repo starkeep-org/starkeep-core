@@ -172,18 +172,25 @@ describe("the sync version gate (F9)", () => {
     expect(await Promise.all(callers)).toEqual([false, false]);
   });
 
-  it("asks again at the next round while the cloud has never answered", async () => {
+  it("holds rounds with an error while the cloud has never answered, and asks again at each", async () => {
     let up = false;
     const t = gateAgainst(() => (up ? json({ status: "ok" }) : json({ error: "busy" }, 503)), 2);
-    await t.gate.allows();
+    await expect(t.gate.allows()).rejects.toThrow(
+      "The cloud did not answer its health check: HTTP 503.",
+    );
+    await expect(t.gate.refresh()).rejects.toThrow("HTTP 503");
+    // No answer is no mismatch, so nobody reads "Update required".
+    expect(t.gate.state()).toEqual({ open: true });
     up = true;
     expect(await t.gate.allows()).toBe(false);
-    expect(t.asked()).toBe(2);
+    expect(t.asked()).toBe(3);
   });
 
-  it("stops waiting for a cloud that does not answer", async () => {
+  it("fails every caller of a check that the cloud does not answer in time", async () => {
     const t = gateWithSlowHealth(1, 10);
-    expect(await Promise.all([t.gate.allows(), t.gate.allows()])).toEqual([true, true]);
+    const callers = await Promise.allSettled([t.gate.allows(), t.gate.allows()]);
+    expect(callers.map((c) => c.status)).toEqual(["rejected", "rejected"]);
+    expect(t.answers).toHaveLength(1);
   });
 
   it("asks the cloud once a minute while closed, and opens without a restart once the versions match (SYNC-076)", async () => {
@@ -218,14 +225,19 @@ describe("the sync version gate (F9)", () => {
   });
 
   it("stays as it was while the cloud answers 503 or cannot be reached (SYNC-086)", async () => {
-    let answer = () => new Response(JSON.stringify({ error: "upgrading" }), { status: 503 });
+    let answer = () => json({ syncProtocolVersion: 1 });
     const t = gateAgainst(() => answer());
     expect(await t.gate.allows()).toBe(true);
-    answer = () => {
-      throw new TypeError("fetch failed");
-    };
-    t.advance(60_000);
-    expect(await t.gate.allows()).toBe(true);
+    for (const failing of [
+      () => json({ error: "upgrading" }, 503),
+      () => {
+        throw new TypeError("fetch failed");
+      },
+    ]) {
+      answer = failing;
+      t.advance(60_000);
+      expect(await t.gate.allows()).toBe(true);
+    }
     expect(t.changes).toEqual([]);
   });
 });

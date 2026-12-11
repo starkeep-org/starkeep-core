@@ -449,14 +449,9 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     };
     engines.set(appId, entry);
     scheduleTick(entry);
-    // Uploads run beside the rounds, continuously, with the engine's defaults:
-    // small stand-ins first, the same order and lanes as a phone. They wait for
-    // the cloud's sync version, as the rounds do.
-    void versionGate.allows().then((open) => {
-      if (open && !paused && !entry.stopped) engine.uploader.start();
-    });
     // Drain any pending local writes that accumulated before this engine
-    // existed (server restart, install race).
+    // existed (server restart, install race). The first round that the version
+    // gate lets run also starts the uploader.
     scheduleNudge(appId);
     console.log(`[sync] started loop for app=${appId} at ${baseUrl}`);
   }
@@ -641,11 +636,25 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     };
   }
 
-  async function driveDrain(entry: EngineEntry): Promise<void> {
-    // A closed gate skips the round without an error: the cloud is reachable,
-    // and the wait is the operator's update, not a fault (SYNC-075).
-    if (!(await versionGate.allows())) return;
+  /** The gate's answer for every channel at once, with a failed check as their sync error. */
+  async function gateOpen(ask: () => Promise<boolean>): Promise<boolean> {
     try {
+      return await ask();
+    } catch (err) {
+      for (const entry of engines.values()) entry.lastError = (err as Error).message;
+      return false;
+    }
+  }
+
+  async function driveDrain(entry: EngineEntry): Promise<void> {
+    try {
+      // A closed gate skips the round without an error: the cloud is reachable,
+      // and the wait is the operator's update, not a fault (SYNC-075). A cloud
+      // that has never answered is a fault, which the gate throws.
+      if (!(await versionGate.allows())) return;
+      // Uploads run beside the rounds, continuously, with the engine's
+      // defaults: small stand-ins first, the same order and lanes as a phone.
+      if (!paused && !entry.stopped) entry.engine.uploader.start();
       // sync(), not one exchange(): a round is bounded by the byte budget, so a
       // backlog needs many of them and running one per timer tick would make a
       // large first sync take hours of wall clock doing nothing in between.
@@ -909,7 +918,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
 
     async resume() {
       paused = false;
-      const open = await versionGate.allows();
+      const open = await gateOpen(() => versionGate.allows());
       if (open) for (const entry of engines.values()) entry.engine.uploader.start();
       await Promise.all(
         Array.from(engines.values()).map(async (entry) => {
@@ -943,7 +952,8 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       let complete = true;
       // "Sync now" asks the cloud's version at once rather than waiting out
       // the gate's poll.
-      if (!(await versionGate.refresh())) return { applied, shipped, complete: false };
+      if (!(await gateOpen(() => versionGate.refresh())))
+        return { applied, shipped, complete: false };
       for (const entry of engines.values()) {
         try {
           // Bounded, and cancellable by /sync/pause. A round is deliberately

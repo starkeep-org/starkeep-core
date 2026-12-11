@@ -1,5 +1,5 @@
 import type { SyncTransport, SyncExchangeRequest, SyncExchangeResponse } from "../types.js";
-import { SYNC_PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
+import { COMMON_DATA_KEY_PREFIX, SYNC_PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
 import { SyncError, syncVersionErrorFrom, syncVersionHeader } from "../errors.js";
 import { sanitizeWatermarkMap } from "../exchange-request.js";
 
@@ -164,6 +164,16 @@ function sanitizeExchangeResponse(body: unknown): SyncExchangeResponse {
     const bad = value.findIndex((item) => typeof item !== "object" || item === null);
     if (bad !== -1) {
       throw fail(`field "${field}[${bad}]" is not an object`);
+    }
+  }
+
+  // A key of another layout would stay in this device's store for good: the
+  // migration that rewrote the stored keys has run, and the cloud's own rewrite
+  // sends no row again (STA-295). A record without a file has an empty key.
+  for (const record of (raw["records"] as { objectStorageKey?: unknown }[] | undefined) ?? []) {
+    const key = record.objectStorageKey;
+    if (typeof key === "string" && key !== "" && !key.startsWith(COMMON_DATA_KEY_PREFIX)) {
+      throw fail(`names a file key outside "${COMMON_DATA_KEY_PREFIX}"`);
     }
   }
 

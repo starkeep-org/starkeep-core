@@ -13,9 +13,13 @@
  * a cloud that is upgrading answers 503 and must not read as a mismatch
  * (SYNC-086). A health answer without `syncProtocolVersion` comes from a
  * cloud from before sync versions, which counts as version 1 (F44).
+ *
+ * Until the first answer, the gate holds every round and reports the failed
+ * check as the error. A cloud from before sync versions refuses no request,
+ * and a round against it would store file keys of another layout for good.
  */
 import { SYNC_PROTOCOL_VERSION, readSyncVersion } from "@starkeep/protocol-primitives";
-import { SyncVersionMismatchError, type SyncVersionUpdate } from "./errors.js";
+import { SyncError, SyncVersionMismatchError, type SyncVersionUpdate } from "./errors.js";
 
 export type SyncVersionGateState =
   | { readonly open: true }
@@ -32,7 +36,9 @@ export interface SyncVersionGate {
    * Whether a round may run now. Asks `/health` when the last answer is older
    * than the poll interval, or while the cloud has never answered, and
    * otherwise answers from the last state. Callers during a check share it and
-   * wait for its answer.
+   * wait for its answer. Rejects with a {@link SyncError} when the check fails
+   * and the cloud has never answered: the node shows it as the sync error and
+   * runs no round.
    */
   allows(): Promise<boolean>;
   /**
@@ -56,7 +62,7 @@ export interface SyncVersionGateOptions {
   readonly pollMs?: number;
   /**
    * How long one check waits for `/health`. Defaults to 10 seconds. A cloud
-   * that does not answer by then leaves the gate as it was.
+   * that does not answer by then counts as a failed check.
    */
   readonly timeoutMs?: number;
   readonly now?: () => number;
@@ -73,7 +79,7 @@ export function createSyncVersionGate(options: SyncVersionGateOptions): SyncVers
   const timeoutMs = options.timeoutMs ?? 10_000;
   const now = options.now ?? Date.now;
   let current: SyncVersionGateState = OPEN;
-  /** When the last check or refusal ended, or null while the cloud never answered. */
+  /** When the last check or refusal ended, or null while the cloud has never answered. */
   let checkedAt: number | null = null;
   let checking: Promise<boolean> | null = null;
 
@@ -95,28 +101,31 @@ export function createSyncVersionGate(options: SyncVersionGateOptions): SyncVers
     };
   }
 
-  async function cloudVersion(): Promise<number | null> {
+  async function cloudVersion(): Promise<number> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetchImpl(options.healthUrl, { signal: controller.signal });
-      if (response.status !== 200) return null;
+      if (response.status !== 200) throw new Error(`HTTP ${response.status}`);
       const body = (await response.json()) as { syncProtocolVersion?: unknown };
       const raw = body?.syncProtocolVersion;
       return readSyncVersion(typeof raw === "number" || typeof raw === "string" ? raw : undefined);
-    } catch {
-      return null;
     } finally {
       clearTimeout(timer);
     }
   }
 
   async function ask(): Promise<boolean> {
-    const cloud = await cloudVersion();
-    if (cloud !== null) {
+    try {
+      const cloud = await cloudVersion();
       set(cloud === version ? OPEN : closedFor(new SyncVersionMismatchError(version, cloud)));
+    } catch (err) {
+      if (checkedAt === null) {
+        const reason = err instanceof Error ? err.message : String(err);
+        throw new SyncError(`The cloud did not answer its health check: ${reason}.`, err);
+      }
     }
-    if (cloud !== null || checkedAt !== null) checkedAt = now();
+    checkedAt = now();
     return current.open;
   }
 

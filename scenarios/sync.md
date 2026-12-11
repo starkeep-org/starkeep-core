@@ -678,6 +678,7 @@ Scenario: [SYNC-075] A local operator whose computer runs a newer sync version t
   # Test: packages/sync-engine/__tests__/sync-version.test.ts › "the sync version gate (F9) > holds rounds while the cloud runs an older version, and names the cloud (SYNC-075)"
   # Test: apps/admin-web/__tests__/data-server-card.test.ts › "the Data Server card > names the cloud when the computer runs the newer sync version (SYNC-075)"
   # Test: packages/sync-engine/__tests__/sync-version.test.ts › "the sync version gate (F9) > holds every caller until the first answer, with one question to the cloud (SYNC-075)"
+  # Test: apps/local-data-server/__tests__/integration/supervisor-lifecycle.test.ts › "a cloud that has never answered its health check > gets no round, and the failed check shows as the sync error until the cloud answers"
   # Result: not run yet
   # Coverage: partial. The tests run the gate against a cloud on an older version and derive the card's sentence; a computer on a newer build than the cloud waits for the first version above 1.
   Given the cloud runs sync version 1

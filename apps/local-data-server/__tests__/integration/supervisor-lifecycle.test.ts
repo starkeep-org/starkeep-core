@@ -271,6 +271,46 @@ describe("stop() during a drain", () => {
   }, 20_000);
 });
 
+describe("a cloud that has never answered its health check", () => {
+  it("gets no round, and the failed check shows as the sync error until the cloud answers", async () => {
+    let up = false;
+    const requests: string[] = [];
+    const server = createServer((req, res) => {
+      req.resume();
+      if (up && answersHealth(req, res)) return;
+      if (req.url !== "/health") requests.push(req.url ?? "");
+      res.writeHead(up ? 500 : 503).end("{}");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    const failed = "The cloud did not answer its health check: HTTP 503.";
+    try {
+      supervisor = await build({
+        apps: [{ appId: "aaa-app" }],
+        exchangeIntervalMs: 5,
+        cloudUrl: `http://127.0.0.1:${port}`,
+      });
+      supervisor.start();
+      await vi.waitFor(() => expect(supervisor!.status().lastError).toBe(failed), {
+        timeout: 10_000,
+        interval: 2,
+      });
+      expect(await supervisor.exchangeAll()).toMatchObject({ complete: false });
+      await supervisor.resume();
+      expect(supervisor.status()).toMatchObject({ lastError: failed, updateRequired: null });
+      expect(requests).toEqual([]);
+
+      up = true;
+      supervisor.kick();
+      await vi.waitFor(() => expect(requests).not.toEqual([]), { timeout: 10_000, interval: 2 });
+    } finally {
+      await supervisor?.stop();
+      supervisor = null;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }, 30_000);
+});
+
 describe("rescan() dropping an app during its drain", () => {
   it("stops that app's channel and leaves the others running", async () => {
     // N8.3. `stop()` had this covered through `paused`; `rescan()` did not.
@@ -432,6 +472,7 @@ describe("the credential on outbound sync", () => {
           headers: { ...req.headers },
           body: Buffer.concat(chunks),
         });
+        if (answersHealth(req, res)) return;
         res.writeHead(500, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: "nope" }));
       });
@@ -455,20 +496,22 @@ describe("the credential on outbound sync", () => {
         tokens,
       });
       supervisor.start();
-      await new Promise((r) => setTimeout(r, 120));
+      const channels = () => new Set(cap.seen.map((r) => r.url.split("/")[2]));
+      await vi.waitFor(
+        () => {
+          expect(channels()).toContain(DRIVE_APP_ID);
+          expect(channels()).toContain("aaa-app");
+        },
+        { timeout: 10_000, interval: 2 },
+      );
 
-      expect(cap.seen.length, "no request reached the cloud").toBeGreaterThan(0);
       // The sync version gate reads the cloud's root health, which is no
       // channel and asks for no credential (STA-295).
       const onChannels = cap.seen.filter((r) => r.url !== "/health");
-      expect(onChannels.length, "no channel request reached the cloud").toBeGreaterThan(0);
       for (const { method, url, headers } of onChannels) {
         expect(headers["x-starkeep-user-token"], `${method} ${url}`).toBe("id-token-1");
         expect(headers["x-starkeep-app-sig"]).toBeUndefined();
       }
-      const paths = new Set(cap.seen.map((r) => r.url.split("/")[2]));
-      expect(paths).toContain(DRIVE_APP_ID);
-      expect(paths).toContain("aaa-app");
     } finally {
       await supervisor?.stop();
       supervisor = null;
