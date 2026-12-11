@@ -478,6 +478,19 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
     expect(result.url).toBe("https://d123.cloudfront.net/apps/example-app");
   });
 
+  // STA-95: without a custom domain the install refuses an own address.
+  it.fails(
+    "gives the app a cloudfront.net name of its own when the operator asks, without a custom domain (APP-LIFE-290, APP-LIFE-291)",
+    async () => {
+      const { appDir, installs, t } = setup({ config: { ownAddressStoreArn: STORE } });
+      const result = await install(t, appDir, "own");
+      expect(installs).toHaveLength(1);
+      expect(result.ownAddress).toMatch(/\.cloudfront\.net$/);
+      expect(result.ownAddress).not.toBe("d123.cloudfront.net");
+      expect(result.url).toBe(`https://${result.ownAddress}/apps/example-app`);
+    },
+  );
+
   it("keeps the recorded choice on a reinstall without a setting", async () => {
     const { appDir, installs, t } = setup({
       config: ready,
