@@ -1751,7 +1751,9 @@ The update that moves a deployment to the common data layout (CLOUD-SETUP-220 to
 @cloud
 Scenario: [SHARED-215] An app developer's app gets file URLs under the common data path after the cloud's move
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/cloudfront-signing.test.ts › "signCommonDataCloudFrontUrl — happy path > signs the shard-less URL of a well-formed common-data key the caller can read"
+  # Result: not run yet
+  # Coverage: partial. The test checks the signed URL; a page that loads the bytes waits for tier 3.
   Given the cloud moved to the common data layout
   And a member's library holds a photo that an app can read
   When the app asks the cloud for the photo's file URL
@@ -1775,7 +1777,9 @@ Scenario: [SHARED-218] An app in the cloud saves a member's new photo right afte
 @cloud
 Scenario: [SHARED-216] A member who opens a file link saved before the cloud's move gets no file
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "common-data/* — Part B signed common-data bytes > is the ONLY path that routes to the S3 files origin"
+  # Result: not run yet
+  # Coverage: partial. The test shows that no old path reaches the files; the error page waits for tier 3.
   # Note: The owner chose no redirect from the old path. An app that asks again gets a working link (SHARED-215).
   Given a member saved a signed link to a photo on "https://cloud.example.com/shared/<link>" before the cloud moved to the common data layout
   When the member opens the saved link after the move
@@ -3148,7 +3152,7 @@ Scenario: [SHARED-183] An app receives an error, not a complete-looking file, wh
 Scenario: [SHARED-184] An app finds two records for one file added under two names, and the two share one stored copy
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/records.test.ts › "dedup > same bytes under a different filename is a new record"
-  # Test: packages/protocol-primitives/__tests__/object-keys.test.ts › "dataRecordObjectKey > places data record blobs under shared/<userId>/<category>/<shard>/<hash>"
+  # Test: packages/protocol-primitives/__tests__/object-keys.test.ts › "dataRecordObjectKey > places data record blobs under common-data/<userId>/<category>/<shard>/<hash>"
   # Test: packages/sync-engine/__tests__/reaper.test.ts › "the refcount over the object key > leaves bytes a live record still holds"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "record registration > asks for the filename too, so two copies under different names stay apart"
   # Result: passing since 2026-12-03 (integration, f754629c)

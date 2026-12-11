@@ -92,16 +92,8 @@ export function generateBootstrapTemplate(input: GenerateBootstrapTemplateInput)
 
   const adminAppPolicyYaml = renderStatementsYaml(adminAppPolicyStatements(stackPrefix), 14);
   const managerPolicyYaml = renderStatementsYaml(managerPolicyStatements(stackPrefix), 14);
-  const boundaryPolicyYaml = renderStatementsYaml(
-    appPermissionsBoundaryStatements(stackPrefix),
-    10,
-  );
   const foundationalBoundaryPolicyYaml = renderStatementsYaml(
     foundationalPermissionsBoundaryStatements(stackPrefix),
-    10,
-  );
-  const userDataOwnerBoundaryPolicyYaml = renderStatementsYaml(
-    userDataOwnerPermissionsBoundaryStatements(stackPrefix),
     10,
   );
   const installDdlBoundaryPolicyYaml = renderStatementsYaml(
@@ -113,6 +105,12 @@ export function generateBootstrapTemplate(input: GenerateBootstrapTemplateInput)
     10,
   );
   // One line of JSON each: the template is near CloudFormation's inline cap.
+  const boundaryPolicyJson = renderPolicyDocumentJson(
+    appPermissionsBoundaryStatements(stackPrefix),
+  );
+  const userDataOwnerBoundaryPolicyJson = renderPolicyDocumentJson(
+    userDataOwnerPermissionsBoundaryStatements(stackPrefix),
+  );
   const backupRolePolicyJson = renderPolicyDocumentJson(backupRolePolicyStatements(stackPrefix));
   const adminBackupsPolicyJson = renderPolicyDocumentJson(
     adminBackupsPolicyStatements(stackPrefix),
@@ -301,10 +299,7 @@ ${oauthYaml}
       Description: >-
         Maximum permissions any Manager-minted per-app role may hold.
         Scopes S3 to the app's own prefix via PrincipalTag, denies all IAM.
-      PolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-${boundaryPolicyYaml}
+      PolicyDocument: ${boundaryPolicyJson}
 
   # Foundational Permissions Boundary — only for the cloud-data-server role,
   # which provisions the DSQL cluster, files bucket and API Gateway. Wider than
@@ -324,7 +319,7 @@ ${boundaryPolicyYaml}
 ${foundationalBoundaryPolicyYaml}
 
   # User-Data-Owner Permissions Boundary — only for the Starkeep Drive role,
-  # minted at Drive install. It adds read/write across shared/*, the layer-2
+  # minted at Drive install. It adds read/write across common-data/*, the layer-2
   # hard floor for common-record custody, and nothing else: no Lambda, API
   # Gateway, per-app schema, DSQL cluster admin or IAM mutation. The installer
   # routes only the \`starkeep-drive\` app id here.
@@ -336,10 +331,7 @@ ${foundationalBoundaryPolicyYaml}
         Maximum permissions for the User-Data-Owner (Starkeep Drive) role.
         Permits dsql:DbConnect and S3 read/write/list on ${stackPrefix}-files-*
         under the shared/* prefix only. No Lambda, API Gateway, or IAM mutation.
-      PolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-${userDataOwnerBoundaryPolicyYaml}
+      PolicyDocument: ${userDataOwnerBoundaryPolicyJson}
 
   # Admin App Role — federated entry point + admin-app runtime identity
   # NOT under the permissions boundary (it's bootstrap-created).

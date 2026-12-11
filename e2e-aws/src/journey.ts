@@ -2222,7 +2222,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           // ceiling and the round leaves the bytes in the cloud. The file-url
           // read fetches them through the Drive channel and serves a local token
           // — the exact bytes the browser uploaded. A presigned S3 URL would
-          // answer 403, because the person's own identity cannot read `shared/`.
+          // answer 403, because the person's own identity cannot read `common-data/`.
           const urlRes = await appUnderTest.fetch(`/data/records/${localRecord!.id}/file-url`);
           expect(urlRes.status).toBe(200);
           const { url, source } = (await urlRes.json()) as { url: string; source: string };
@@ -2484,8 +2484,10 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         const signed = new URL(url);
         expect(signed.host).toBe(new URL(base).host); // distribution domain, not S3
         // STA-118: the URL leaves out the key's shard, so an ad blocker never
-        // sees a segment like `/ad/`. The shared-file-path function inserts it.
-        const shardless = signed.pathname.match(/^\/shared\/([^/]+)\/([a-z0-9]+)\/([0-9a-f]{64})$/);
+        // sees a segment like `/ad/`. The common-data-file-path function inserts it.
+        const shardless = signed.pathname.match(
+          /^\/common-data\/([^/]+)\/([a-z0-9]+)\/([0-9a-f]{64})$/,
+        );
         expect(shardless, `not a shard-less common-data path: ${signed.pathname}`).toBeTruthy();
         const signature = signed.searchParams.get("Signature");
         expect(signature).toBeTruthy();
@@ -2501,7 +2503,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         // still loads: the function passes the five-segment form through.
         // Signed here with the deployment's own key, as the data server does.
         const [, userSegment, category, hash] = shardless!;
-        const fullKeyPath = `/shared/${userSegment}/${category}/${hash!.slice(0, 2)}/${hash}`;
+        const fullKeyPath = `/common-data/${userSegment}/${category}/${hash!.slice(0, 2)}/${hash}`;
         const signing = JSON.parse(
           (
             await new SSMClient({ region: REGION }).send(
@@ -2531,7 +2533,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
 
         // Edge hit — specifically on a FRESHLY SIGNED url, not a re-fetch of the
         // same one. This is the property that makes Part B deliver anything: the
-        // shared/* cache policy excludes the signed-URL params
+        // common-data/* cache policy excludes the signed-URL params
         // (Expires/Signature/Key-Pair-Id) from the cache key, so a *new* signature
         // for an already-cached path still hits. Re-fetching the identical url
         // would pass even with `queryStringBehavior: "all"` — i.e. it would prove
@@ -2552,7 +2554,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         const xCache = await pollForEdgeHit(freshUrl);
         expect(
           xCache,
-          `freshly-signed url missed the edge (last x-cache: ${xCache}) — the shared/* ` +
+          `freshly-signed url missed the edge (last x-cache: ${xCache}) — the common-data/* ` +
             "cache policy must exclude query strings from the cache key",
         ).toMatch(/Hit from cloudfront/i);
 
@@ -2562,14 +2564,14 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         const bad = await fetch(tampered.toString());
         expect(bad.status).toBe(403);
 
-        // No signature on the shared/* behavior → 403 (Missing Key): the S3 origin
+        // No signature on the common-data/* behavior → 403 (Missing Key): the S3 origin
         // is signature-gated, never openly readable through the distribution.
         const unsigned = await fetch(`${base}${signed.pathname}`);
         expect(unsigned.status).toBe(403);
 
         // apps/* is unreachable through the S3 files origin: the distribution has
-        // NO apps/*→S3 behavior (only shared/* routes to the bucket, and the
-        // bucket policy's OAC Allow is scoped to shared/*). So an apps/* path
+        // NO apps/*→S3 behavior (only common-data/* routes to the bucket, and the
+        // bucket policy's OAC Allow is scoped to common-data/*). So an apps/* path
         // routes to the GATEWAY origin (default shell behavior) and can never
         // serve app-private S3 bytes. Prove it lands on the gateway, not S3.
         const appsProbe = await fetch(

@@ -30,14 +30,14 @@ function statements(categories: string[], fileAccessAll: boolean): Map<string, S
 describe("the runtime policy's user scope", () => {
   it("scopes each granted category to the session's user", () => {
     expect(statements(["image", "video"], false).get("AppS3SharedData")!.Resource).toEqual([
-      `arn:aws:s3:::starkeep-files-*/shared/${USER}/image/*`,
-      `arn:aws:s3:::starkeep-files-*/shared/${USER}/video/*`,
+      `arn:aws:s3:::starkeep-files-*/common-data/${USER}/image/*`,
+      `arn:aws:s3:::starkeep-files-*/common-data/${USER}/video/*`,
     ]);
   });
 
   it("scopes Drive's all-category grant to the session's user", () => {
     expect(statements([], true).get("AppS3SharedData")!.Resource).toEqual([
-      `arn:aws:s3:::starkeep-files-*/shared/${USER}/*`,
+      `arn:aws:s3:::starkeep-files-*/common-data/${USER}/*`,
     ]);
   });
 

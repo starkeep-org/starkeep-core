@@ -333,8 +333,8 @@ async function markAvailability(key: string, state: "archived" | "restoring") {
 }
 
 const PDF_HASH = "f".repeat(64);
-const PDF_KEY = `shared/${A}/document/ff/${PDF_HASH}`;
-const ORIGINAL_KEY = `shared/${A}/image/aa/${ORIGINAL_HASH}`;
+const PDF_KEY = `common-data/${A}/document/ff/${PDF_HASH}`;
+const ORIGINAL_KEY = `common-data/${A}/image/aa/${ORIGINAL_HASH}`;
 
 /** A PDF, written as Drive, which reads and writes every type. */
 async function pdf(userId: string = A, contentHash: string = PDF_HASH) {
@@ -401,7 +401,7 @@ describe("a visitor of a share holding a video with no playable stand-in", () =>
     const item = await onlyItem((await share()).linkToken);
     expect(item.playback!.type).toBe("video/mp4");
     const url = new URL(item.playback!.url);
-    expect(url.pathname).toBe(`/shared/${A}/video/${"a1".repeat(32)}`);
+    expect(url.pathname).toBe(`/common-data/${A}/video/${"a1".repeat(32)}`);
     expect(url.searchParams.get("response-content-type")).toBe("video/mp4");
     expect(url.searchParams.get("response-content-disposition")).toContain('"Summer.mp4"');
     // The member's own file name stays private.
@@ -444,7 +444,7 @@ describe("a visitor of a share holding a video with no playable stand-in", () =>
       const hash = `${h}1`.repeat(32);
       const video = await videoWithPoster({ video: hash, poster: `${h}2`.repeat(32) });
       const created = made(await shareRecord(PHOTOS, video));
-      await markAvailability(`shared/${A}/video/${hash.slice(0, 2)}/${hash}`, state);
+      await markAvailability(`common-data/${A}/video/${hash.slice(0, 2)}/${hash}`, state);
       const item = await onlyItem(created.linkToken);
       expect(item.playback).toBeNull();
       expect(item.sizes).toHaveLength(1);
@@ -492,7 +492,7 @@ describe("a visitor of a public share", () => {
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ category: "image", width: 2560, height: 1920 });
     expect(items[0]!.sizes.map((s) => s.longEdge)).toEqual([2560]);
-    expect(items[0]!.sizes[0]!.url).toContain(`shared/${A}/image/${STAND_IN_HASH}?`);
+    expect(items[0]!.sizes[0]!.url).toContain(`common-data/${A}/image/${STAND_IN_HASH}?`);
 
     // No original key, hash or record id anywhere in the answer.
     for (const secret of [ORIGINAL_HASH, original, standIn, "beach"]) {
@@ -788,7 +788,7 @@ describe("a record share", () => {
     const file = await visitFile(created.linkToken);
     expect(file.status, file.raw).toBe(302);
     const location = new URL(file.headers["Location"]!);
-    expect(location.pathname).toBe(`/shared/${A}/image/${ORIGINAL_HASH}`);
+    expect(location.pathname).toBe(`/common-data/${A}/image/${ORIGINAL_HASH}`);
     expect(location.searchParams.get("response-content-type")).toBe("image/jpeg");
     expect(location.searchParams.get("response-content-disposition")).toMatch(
       /^inline; filename="Beach\.jpg"/,
@@ -849,7 +849,7 @@ describe("a record share", () => {
     const file = await visitFile(created.linkToken);
     expect(file.status, file.raw).toBe(302);
     const location = new URL(file.headers["Location"]!);
-    expect(location.pathname).toBe(`/shared/${A}/document/${PDF_HASH}`);
+    expect(location.pathname).toBe(`/common-data/${A}/document/${PDF_HASH}`);
     expect(location.searchParams.get("response-content-type")).toBe("application/pdf");
     expect(location.searchParams.get("response-content-disposition")).toMatch(
       /^inline; filename="Trip notes\.pdf"/,

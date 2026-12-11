@@ -53,7 +53,7 @@ describe("the sync version header (F8)", () => {
       fetch: two.impl,
       syncVersion: 2,
     });
-    await files.has("shared/u1/h");
+    await files.has("common-data/u1/h");
     await files.healthCheck();
     expect(two.seen.map((s) => s.headers["Starkeep-Sync-Version"])).toEqual(["2", "2", "2"]);
 
@@ -78,7 +78,7 @@ describe("the sync version header (F8)", () => {
       fetch: newer.impl,
       syncVersion: 2,
     });
-    await expect(files.has("shared/u1/h")).rejects.toMatchObject({
+    await expect(files.has("common-data/u1/h")).rejects.toMatchObject({
       name: "SyncVersionMismatchError",
       update: "cloud",
       message: "This device uses sync version 2, and the cloud uses 1. Update the cloud.",

@@ -32,7 +32,7 @@ import {
   edgeRouterFunctionCode,
   keyValueStoreIdOf,
   mainAddressOnlyFunctionCode,
-  sharedFilePathFunctionCode,
+  commonDataFilePathFunctionCode,
   sitePathsFunctionCode,
 } from "./edge-functions";
 import { SITE_HEADERS_FUNCTION_CODE } from "./site-headers-function";
@@ -266,7 +266,7 @@ const DEFAULT_ARCHIVE_HOLD_DAYS = 7;
 /**
  * Where inventory reports land.
  *
- * A reserved prefix inside the files bucket, deliberately outside `shared/` so
+ * A reserved prefix inside the files bucket, deliberately outside `common-data/` so
  * the reports are not themselves inventoried, are not served by CloudFront, and
  * cannot be mistaken for record blobs by anything walking the shared namespace.
  */
@@ -547,7 +547,7 @@ export function buildCloudDataServerProgram(
 
     // NOTE: the files bucket policy is defined AFTER the CloudFront distribution
     // below, because it must also admit the distribution (via OAC) to read
-    // shared/* objects — and S3 permits only one policy document per bucket, so
+    // common-data/* objects — and S3 permits only one policy document per bucket, so
     // both the cross-app Deny and the CloudFront Allow live in that single
     // resource. See `${ctx.stackPrefix}-files-policy` further down.
 
@@ -1436,14 +1436,14 @@ export function buildCloudDataServerProgram(
     });
 
     // Viewer-request shard insertion for common-data file URLs (STA-118), which
-    // also refuses every own address. The `shared/*` behavior is the only one
+    // also refuses every own address. The `common-data/*` behavior is the only one
     // that runs this function.
-    const sharedFilePath = new aws.cloudfront.Function("shared-file-path", {
-      name: `${ctx.stackPrefix}-shared-file-path`,
+    const commonDataFilePath = new aws.cloudfront.Function("common-data-file-path", {
+      name: `${ctx.stackPrefix}-common-data-file-path`,
       runtime: "cloudfront-js-2.0",
-      comment: "Inserts the key's shard into a shard-less shared file URL.",
+      comment: "Inserts the key's shard into a common data file URL.",
       publish: true,
-      code: sharedFilePathFunctionCode(edgeOpts),
+      code: commonDataFilePathFunctionCode(edgeOpts),
     });
 
     // Public sites: maps /sites/<appId>/<path> to the site's object in the
@@ -1473,14 +1473,14 @@ export function buildCloudDataServerProgram(
     // -----------------------------------------------------------------------
     // Part B — common-data file bytes via CloudFront signed URLs
     //
-    // A second origin (the files bucket, locked with OAC) plus a `shared/*`
+    // A second origin (the files bucket, locked with OAC) plus a `common-data/*`
     // behavior that requires CloudFront-signed requests from a key group. The
     // cloud-data-server Lambda signs URLs with the private key (read from SSM);
     // the read path stops minting S3 presigned URLs for common-data bytes.
     //
     // Trust note (see docs/data-roles-and-permissions.md + the plan): this removes
     // the per-app IAM ceiling from the common-data *read* path. Blast radius is
-    // capped structurally at `shared/*` — the distribution has no behavior for
+    // capped structurally at `common-data/*` — the distribution has no behavior for
     // apps/* or any other prefix, and OAC opens the bucket only to this
     // distribution. Writes and app-data files are untouched.
     // -----------------------------------------------------------------------
@@ -1524,11 +1524,11 @@ export function buildCloudDataServerProgram(
     // and then EXCLUDED from the cache key — otherwise every freshly-signed URL
     // is a distinct key and the edge cache never hits. Objects are
     // content-addressed and immutable, so long TTLs are safe.
-    const sharedFilesCachePolicy = new aws.cloudfront.CachePolicy(
-      `${ctx.stackPrefix}-shared-files-cache`,
+    const commonDataFilesCachePolicy = new aws.cloudfront.CachePolicy(
+      `${ctx.stackPrefix}-common-data-files-cache`,
       {
-        name: `${ctx.stackPrefix}-shared-files-cache`,
-        comment: "Path-keyed caching for content-addressed shared file bytes",
+        name: `${ctx.stackPrefix}-common-data-files-cache`,
+        comment: "Path-keyed caching for content-addressed common data files",
         minTtl: 0,
         defaultTtl: 86400, // 1 day
         maxTtl: 31536000, // 1 year — immutable content-addressed objects
@@ -1593,7 +1593,7 @@ export function buildCloudDataServerProgram(
       },
     );
 
-    const filesOriginId = "shared-files-s3";
+    const filesOriginId = "common-data-files-s3";
     // Each web app's /_immutable/ and /_static/ build output. The bootstrap
     // stack owns this bucket and its policy, which admits CloudFront on those
     // two prefixes only, so this program creates neither and the role that
@@ -1770,19 +1770,21 @@ export function buildCloudDataServerProgram(
         {
           // Part B: content-addressed common-data file bytes. Served from S3,
           // require CloudFront-signed requests from the key group, path-keyed
-          // caching. Viewers ask for shared/<userId>/<category>/<hash>, and
-          // the shared-file-path function inserts the shard of the key
-          // shared/<userId>/<category>/<shard>/<hash>. `shared/*` never
+          // caching. Viewers ask for common-data/<userId>/<category>/<hash>, and
+          // the common-data-file-path function inserts the shard of the key
+          // common-data/<userId>/<category>/<shard>/<hash>. `common-data/*` never
           // collides with the gateway routes (which live under /apps/*).
           pathPattern: `${COMMON_DATA_KEY_PREFIX}*`,
           targetOriginId: filesOriginId,
           viewerProtocolPolicy: "redirect-to-https",
           allowedMethods: ["GET", "HEAD"],
           cachedMethods: ["GET", "HEAD"],
-          cachePolicyId: sharedFilesCachePolicy.id,
+          cachePolicyId: commonDataFilesCachePolicy.id,
           trustedKeyGroups: [keyGroup.id],
           compress: true,
-          functionAssociations: [{ eventType: "viewer-request", functionArn: sharedFilePath.arn }],
+          functionAssociations: [
+            { eventType: "viewer-request", functionArn: commonDataFilePath.arn },
+          ],
         },
         {
           // Public-share items pages. Anonymous by design: no trusted key
@@ -1894,7 +1896,7 @@ export function buildCloudDataServerProgram(
     // Files bucket policy — the single policy document for the files bucket,
     // combining the redundant cross-app Deny (resource-side gate mirroring the
     // per-app IAM prefix isolation) with the CloudFront OAC Allow that admits
-    // the distribution to read shared/* objects. S3 permits only one policy per
+    // the distribution to read common-data/* objects. S3 permits only one policy per
     // bucket, so both statements live here. Created after the distribution
     // because the Allow's SourceArn condition references the distribution ARN.
     const filesBucketPolicy = new aws.s3.BucketPolicy(`${ctx.stackPrefix}-files-policy`, {
@@ -1919,7 +1921,7 @@ export function buildCloudDataServerProgram(
             // tag), so brokering naturally satisfies the condition.
             // Untagged principals get an empty expansion and are denied —
             // which is intentional for the apps/* keyspace. CloudFront's OAC
-            // principal only ever reads shared/* (below), never apps/*, so
+            // principal only ever reads common-data/* (below), never apps/*, so
             // this Deny does not interfere with it.
             Sid: "DenyCrossAppPrefixAccess",
             Effect: "Deny",
@@ -1934,8 +1936,8 @@ export function buildCloudDataServerProgram(
           },
           {
             // Part B: admit this distribution (and only this one, via the
-            // SourceArn condition) to read shared/* object bytes through OAC.
-            // Scoped to shared/* so the distribution can never read apps/*
+            // SourceArn condition) to read common-data/* object bytes through OAC.
+            // Scoped to common-data/* so the distribution can never read apps/*
             // (private app data) even if a behavior were mis-added.
             Sid: "AllowCloudFrontSharedRead",
             Effect: "Allow",

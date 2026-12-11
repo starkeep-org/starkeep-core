@@ -146,8 +146,8 @@ describe("canonicalSignedPath", () => {
     expect(canonicalSignedPath("/data/records?type=jpg&limit=5")).toBe("/data/records");
   });
   it("percent-decodes so encoded and decoded forms agree", () => {
-    expect(canonicalSignedPath("/files/shared%2Fimage%2Fab%2Fcd")).toBe(
-      "/files/shared/image/ab/cd",
+    expect(canonicalSignedPath("/files/common-data%2Fimage%2Fab%2Fcd")).toBe(
+      "/files/common-data/image/ab/cd",
     );
   });
 });

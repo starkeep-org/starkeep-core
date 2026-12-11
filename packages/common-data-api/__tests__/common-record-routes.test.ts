@@ -60,7 +60,7 @@ async function put(type = "image/jpeg"): Promise<DataRecord> {
       type,
       originAppId: "photos",
       contentHash: hash,
-      objectStorageKey: `shared/${type.split("/")[0]}/aa/${hash}`,
+      objectStorageKey: `common-data/${type.split("/")[0]}/aa/${hash}`,
       sizeBytes: 1024,
       originalFilename: `f-${n}`,
     },

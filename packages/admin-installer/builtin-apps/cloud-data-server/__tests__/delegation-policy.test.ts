@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { delegatedMayCall, isDelegatedWrite, jobMayCall } from "../src/delegation-policy.js";
 
 const ID = "01J00000000000000000000000";
-const KEY = "shared/image/ab/abcdef";
+const KEY = "common-data/image/ab/abcdef";
 
 type Row = [label: string, method: string, path: string, read: boolean, readwrite: boolean];
 

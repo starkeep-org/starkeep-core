@@ -55,7 +55,7 @@ async function twoSides() {
 /** A common record carrying a blob, so the residency hooks are reached. */
 async function seedRecordWithBlob(side: Side, sizeBytes = 16): Promise<StarkeepId> {
   const id = generateId() as StarkeepId;
-  const key = `shared/test/photo/${id}`;
+  const key = `common-data/test/photo/${id}`;
   await side.storage.put(key, new Uint8Array(sizeBytes).fill(7));
   await side.db.put({
     ...createDataRecord(
@@ -242,12 +242,12 @@ describe("a residency hook that throws", () => {
 
     await engine.exchange();
     expect(await local.db.get(id)).not.toBeNull();
-    expect(await local.storage.has(`shared/test/photo/${id}`)).toBe(false);
+    expect(await local.storage.has(`common-data/test/photo/${id}`)).toBe(false);
 
     // Second round: the watermark never advanced past it, so it is offered
     // again and this time it lands.
     await engine.exchange();
-    expect(await local.storage.has(`shared/test/photo/${id}`)).toBe(true);
+    expect(await local.storage.has(`common-data/test/photo/${id}`)).toBe(true);
   });
 });
 

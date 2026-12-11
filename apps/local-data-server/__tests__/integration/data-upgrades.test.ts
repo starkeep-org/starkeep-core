@@ -11,6 +11,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startLocalDataServer } from "@starkeep/testkit";
+import { builtinAppCreds } from "../helpers.js";
+import { serializeHLC } from "@starkeep/protocol-primitives";
 import { LOCAL_MIGRATIONS, migrateLocalStore } from "@starkeep/storage-sqlite";
 import { PRE_LEDGER_SCHEMA } from "../../../../packages/storage-sqlite/__tests__/fixtures/pre-ledger-schema.js";
 import { readDataServerState } from "../../../../packages/operator/src/data-server-state.js";
@@ -177,18 +179,24 @@ describe("the move to the common data layout", () => {
   it("moves the stored files to objects/common-data and keeps the copy until the next start (MIGRATE-024)", async () => {
     const bytes = "a photo";
     const hash = createHash("sha256").update(bytes).digest("hex");
-    const shard = `u1/image/${hash.slice(0, 2)}`;
+    const shard = `local/image/${hash.slice(0, 2)}`;
+    const stamp = serializeHLC({ wallTime: 1_700_000_000_000, counter: 0, nodeId: "n1" });
     const dir = await dirWithStore((db) => {
       migrateLocalStore(db as never, { migrations: LOCAL_MIGRATIONS.slice(0, 1) });
       db.exec(`INSERT INTO shared_records (id, type, created_at, updated_at, node_id, content_hash,
                  object_storage_key, size_bytes, original_filename, origin_app_id)
-               VALUES ('r1', 'image/jpeg', '2026-11-01', '2026-11-01', 'n1', '${hash}',
+               VALUES ('r1', 'image/jpeg', '${stamp}', '${stamp}', 'n1', '${hash}',
                  'shared/${shard}/${hash}', ${bytes.length}, 'a.jpg', 'photos')`);
     });
     mkdirSync(join(dir, "objects", "shared", shard), { recursive: true });
     writeFileSync(join(dir, "objects", "shared", shard, hash), bytes);
 
     const server = await startLocalDataServer({ starkeepDir: dir, signIn: false });
+    const drive = await builtinAppCreds(server, "starkeep-drive");
+    const link = await drive.fetch("/data/records/r1/file-url");
+    expect(link.status).toBe(200);
+    const { url } = (await link.json()) as { url: string };
+    expect(await (await fetch(url)).text()).toBe(bytes);
     await server.stopKeepData();
     expect(server.logs()).toContain("data.db: upgraded 0001_baseline → 0002_common_data.");
     expect(readdirSync(join(dir, "objects"))).toEqual(["common-data"]);

@@ -200,7 +200,7 @@ describe("the channel fetch", () => {
       impl,
       CHANNEL,
       env.tokens,
-    )("https://bucket.s3.amazonaws.com/shared/x?X-Amz-Signature=abc");
+    )("https://bucket.s3.amazonaws.com/common-data/x?X-Amz-Signature=abc");
 
     expect(seen[0]!.headers.get(USER_TOKEN_HEADER)).toBeNull();
     expect(env.refresh).not.toHaveBeenCalled();

@@ -141,7 +141,9 @@ describe("one machine's sign-in, from first sign-in to a session the pool ends",
         async () => {
           const synced = (await cloud.commonRecords()).find((r) => r.id === record.id);
           expect(synced, "the early record has not reached the cloud").toBeDefined();
-          expect(synced!.objectStorageKey).toMatch(new RegExp(`^shared/${FAKE_CLOUD_USER_ID}/`));
+          expect(synced!.objectStorageKey).toMatch(
+            new RegExp(`^common-data/${FAKE_CLOUD_USER_ID}/`),
+          );
         },
         { timeoutMs: 20_000 },
       );

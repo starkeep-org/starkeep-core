@@ -2,12 +2,12 @@
 // the cloud Lambda handler so they stay aligned.
 //
 // Two namespaces, each with the owning user's segment:
-//   shared/<userId>/<category>/<2-char>/<hash>
+//   common-data/<userId>/<category>/<2-char>/<hash>
 //                                        data record blobs, bucketed by the
 //                                        derived category (image, document, …,
 //                                        other). Governed by the per-app
 //                                        access path + the per-category IAM
-//                                        ceiling (shared/<userId>/<category>/*
+//                                        ceiling (common-data/<userId>/<category>/*
 //                                        per granted category, the user from
 //                                        the session's `starkeep:userId` tag).
 //   apps/<appId>/<userId>/syncable/<...> app-specific syncable files, owned by
@@ -22,7 +22,7 @@
 // `LOCAL_USER_SEGMENT`, and binding renames that segment once.
 //
 // The prefix is determined by what is being stored, NOT by who is writing it.
-// A `kind:"data"` record blob always lives under `shared/<userId>/<category>/...`,
+// A `kind:"data"` record blob always lives under `common-data/<userId>/<category>/...`,
 // even when an app with `readwrite` access produced it — that's how a
 // different app with read access to the same category can resolve the key
 // under its own IAM grants, and it keeps the prefix set bounded (~11 per user)
@@ -35,7 +35,7 @@
 import { isCategoryId, typeCategory } from "../types/core-types.js";
 
 /** The prefix of every common-data object's key, on every device and in S3. */
-export const COMMON_DATA_KEY_PREFIX = "shared/";
+export const COMMON_DATA_KEY_PREFIX = "common-data/";
 
 /** The path prefix of a common-data file's URL on the cloud's address. */
 export const COMMON_DATA_URL_PREFIX = `/${COMMON_DATA_KEY_PREFIX}`;
@@ -63,14 +63,14 @@ function checkUserSegment(fn: string, userId: string): void {
 
 // `type` is the record's canonical Starkeep type (`<category>/<format>`). The
 // category is its prefix, so the key stays category-bucketed and
-// `other/*`/unmapped records land under `shared/<userId>/other/...`.
+// `other/*`/unmapped records land under `common-data/<userId>/other/...`.
 export function dataRecordObjectKey(userId: string, type: string, contentHash: string): string {
   checkUserSegment("dataRecordObjectKey", userId);
   const shard = contentHash.slice(0, 2);
   return `${COMMON_DATA_KEY_PREFIX}${userId}/${typeCategory(type)}/${shard}/${contentHash}`;
 }
 
-// Recover the content hash a `shared/<userId>/<category>/<shard>/<hash>` key
+// Recover the content hash a `common-data/<userId>/<category>/<shard>/<hash>` key
 // names, or null if the key isn't one of ours in that exact shape.
 //
 // This is what makes upload verification free: the key already *is* the
@@ -94,12 +94,12 @@ export function contentHashFromDataRecordObjectKey(key: string): string | null {
 
 /**
  * The URL path that names a data record blob without its shard:
- * `shared/<userId>/<category>/<hash>`, or null for any key that
+ * `common-data/<userId>/<category>/<hash>`, or null for any key that
  * {@link contentHashFromDataRecordObjectKey} rejects or whose category is not
  * one of ours.
  *
  * Browsers fetch common-data bytes from CloudFront at this path, and a CloudFront
- * Function on the `shared/*` behavior inserts `<hash[0:2]>/` back before the
+ * Function on the `common-data/*` behavior inserts `<hash[0:2]>/` back before the
  * request reaches S3. The URL then never carries a two-character segment.
  * Ad blockers block the segment `/ad/`, so a URL with the shard failed for one
  * hash in 256 (STA-118). The shard derives from the hash, so the mapping needs
@@ -131,7 +131,7 @@ export function userIdFromObjectKey(key: string): string | null {
 }
 
 /**
- * The category of a `shared/<userId>/<category>/...` key, or null for any
+ * The category of a `common-data/<userId>/<category>/...` key, or null for any
  * other key.
  */
 export function categoryFromCommonDataObjectKey(key: string): string | null {

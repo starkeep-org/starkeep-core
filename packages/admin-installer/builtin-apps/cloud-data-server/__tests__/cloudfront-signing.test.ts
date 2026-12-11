@@ -88,14 +88,16 @@ describe("signCommonDataCloudFrontUrl — happy path", () => {
   it("signs the shard-less URL of a well-formed common-data key the caller can read", async () => {
     const res = await signCommonDataCloudFrontUrl(
       as("photos"),
-      `shared/u1/image/ab/${AB_HASH}`,
+      `common-data/u1/image/ab/${AB_HASH}`,
       grants({ readableCategories: ["image"] }),
       3600,
     );
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     const url = new URL(res.url);
-    expect(`${url.origin}${url.pathname}`).toBe(`https://${CF_DOMAIN}/shared/u1/image/${AB_HASH}`);
+    expect(`${url.origin}${url.pathname}`).toBe(
+      `https://${CF_DOMAIN}/common-data/u1/image/${AB_HASH}`,
+    );
     expect(res.url).toContain("Signature=");
     expect(res.url).toContain(`Key-Pair-Id=${CF_KEY_PAIR_ID}`);
     expect(res.url).toContain("Expires=");
@@ -104,7 +106,7 @@ describe("signCommonDataCloudFrontUrl — happy path", () => {
   it("lets an allAccess (Drive) caller sign any category", async () => {
     const res = await signCommonDataCloudFrontUrl(
       as("starkeep-drive"),
-      `shared/u1/audio/cd/${hashFrom("cd")}`,
+      `common-data/u1/audio/cd/${hashFrom("cd")}`,
       grants({ allAccess: true }),
       3600,
     );
@@ -121,12 +123,12 @@ describe("signCommonDataCloudFrontUrl — no shard in the URL", () => {
       const shard = i.toString(16).padStart(2, "0");
       const res = await signCommonDataCloudFrontUrl(
         as("photos"),
-        `shared/u1/image/${shard}/${hashFrom(shard)}`,
+        `common-data/u1/image/${shard}/${hashFrom(shard)}`,
         grants({ readableCategories: ["image"] }),
         3600,
       );
       if (!res.ok) throw new Error(`shard ${shard}: ${res.message}`);
-      // ["", "shared", user, category, hash]. The fixture's user segment is
+      // ["", "common-data", user, category, hash]. The fixture's user segment is
       // short, and a real one is a Cognito UUID, so only the rest is checked.
       const segments = new URL(res.url).pathname.split("/");
       expect(segments).toHaveLength(5);
@@ -135,8 +137,8 @@ describe("signCommonDataCloudFrontUrl — no shard in the URL", () => {
   });
 
   it.each([
-    ["a hash that is not 64 hex characters", "shared/u1/image/ab/abc123"],
-    ["a shard that disagrees with the hash", `shared/u1/image/zz/${AB_HASH}`],
+    ["a hash that is not 64 hex characters", "common-data/u1/image/ab/abc123"],
+    ["a shard that disagrees with the hash", `common-data/u1/image/zz/${AB_HASH}`],
   ])("400s %s without reading the signing config", async (_label, key) => {
     const res = await signCommonDataCloudFrontUrl(
       as("photos"),
@@ -153,7 +155,7 @@ describe("signCommonDataCloudFrontUrl — grant enforcement", () => {
   it("403s a category the caller cannot read", async () => {
     const res = await signCommonDataCloudFrontUrl(
       as("photos"),
-      "shared/u1/audio/ab/abc123",
+      "common-data/u1/audio/ab/abc123",
       grants({ readableCategories: ["image"] }),
       3600,
     );
@@ -163,7 +165,7 @@ describe("signCommonDataCloudFrontUrl — grant enforcement", () => {
   it("does not reach the signer when the grant check fails (SSM never read)", async () => {
     await signCommonDataCloudFrontUrl(
       as("photos"),
-      "shared/u1/audio/ab/abc123",
+      "common-data/u1/audio/ab/abc123",
       grants({ readableCategories: ["image"] }),
       3600,
     );
@@ -175,7 +177,7 @@ describe("signCommonDataCloudFrontUrl — user confinement", () => {
   it("403s another user's key, even for an allAccess caller, without reaching the signer", async () => {
     const res = await signCommonDataCloudFrontUrl(
       as("starkeep-drive"),
-      "shared/u2/image/ab/abc123",
+      "common-data/u2/image/ab/abc123",
       grants({ allAccess: true }),
       3600,
     );
@@ -186,7 +188,7 @@ describe("signCommonDataCloudFrontUrl — user confinement", () => {
   it("400s a key in the old layout, which names no user", async () => {
     const res = await signCommonDataCloudFrontUrl(
       as("starkeep-drive"),
-      "shared/image/ab/abc123",
+      "common-data/image/ab/abc123",
       grants({ allAccess: true }),
       3600,
     );
@@ -206,39 +208,44 @@ describe("signCommonDataCloudFrontUrl — namespace confinement", () => {
     expect(ssmMock.calls()).toHaveLength(0);
   });
 
-  it.each(["private/photos/x", "", "sharedish/image/ab/hash", "shared", "shared/u1/"])(
-    "400s the unknown/short namespace %j",
-    async (key) => {
-      const res = await signCommonDataCloudFrontUrl(
-        as("photos"),
-        key,
-        grants({ allAccess: true }),
-        3600,
-      );
-      expect(res).toMatchObject({ ok: false });
-      if (res.ok) throw new Error("expected rejection");
-      expect(res.status).toBe(400);
-    },
-  );
+  it.each([
+    "private/photos/x",
+    "",
+    "common-dataish/u1/image/ab/hash",
+    "common-data",
+    "common-data/u1/",
+    // The prefix before the common data layout.
+    `shared/u1/image/ab/${AB_HASH}`,
+  ])("400s the unknown/short namespace %j", async (key) => {
+    const res = await signCommonDataCloudFrontUrl(
+      as("photos"),
+      key,
+      grants({ allAccess: true }),
+      3600,
+    );
+    expect(res).toMatchObject({ ok: false });
+    if (res.ok) throw new Error("expected rejection");
+    expect(res.status).toBe(400);
+  });
 });
 
 describe("signCommonDataCloudFrontUrl — path traversal & encoding", () => {
   it.each([
     // ".." segments that a client/edge would normalize into a different key
-    "shared/u1/image/../audio/abc123",
-    "shared/u1/../apps/photos/syncable/x",
-    "shared/u1/image/ab/../../audio/ab/hash",
-    "shared/u1/..",
+    "common-data/u1/image/../audio/abc123",
+    "common-data/u1/../apps/photos/syncable/x",
+    "common-data/u1/image/ab/../../audio/ab/hash",
+    "common-data/u1/..",
     // encoded slash / percent-escapes (key arrives already decoded, so a
     // residual %2f is a literal % that must be rejected)
-    "shared/u1/image/ab/ha%2fsh",
-    "shared/u1/image/%2e%2e/hash",
+    "common-data/u1/image/ab/ha%2fsh",
+    "common-data/u1/image/%2e%2e/hash",
     // embedded extra slash → wrong segment count
-    "shared/u1/image/ab/cd/hash",
+    "common-data/u1/image/ab/cd/hash",
     // whitespace / control chars
-    "shared/u1/image/ab/ab cd",
-    "shared/u1/image/ab/ab\thash",
-    "shared/u1/image/ab/ab\nhash",
+    "common-data/u1/image/ab/ab cd",
+    "common-data/u1/image/ab/ab\thash",
+    "common-data/u1/image/ab/ab\nhash",
   ])("rejects the adversarial key %j (allAccess grant — pure key defense)", async (key) => {
     const res = await signCommonDataCloudFrontUrl(
       as("photos"),
@@ -256,7 +263,7 @@ describe("signCommonDataCloudFrontUrl — path traversal & encoding", () => {
   it("rejects an uppercase category even if the lowercase form is granted (no case-bypass)", async () => {
     const res = await signCommonDataCloudFrontUrl(
       as("photos"),
-      "shared/u1/IMAGE/ab/abc123",
+      "common-data/u1/IMAGE/ab/abc123",
       grants({ readableCategories: ["image"] }),
       3600,
     );
@@ -264,10 +271,10 @@ describe("signCommonDataCloudFrontUrl — path traversal & encoding", () => {
   });
 
   it.each([
-    "shared/u1/image//abc123", // empty shard
-    "shared/u1/image/ab/", // empty hash
-    "shared/u1//ab/abc123", // empty category
-    "shared/u1/image/hash", // three segments
+    "common-data/u1/image//abc123", // empty shard
+    "common-data/u1/image/ab/", // empty hash
+    "common-data/u1//ab/abc123", // empty category
+    "common-data/u1/image/hash", // three segments
   ])("400s malformed/empty-segment key %j", async (key) => {
     const res = await signCommonDataCloudFrontUrl(
       as("photos"),

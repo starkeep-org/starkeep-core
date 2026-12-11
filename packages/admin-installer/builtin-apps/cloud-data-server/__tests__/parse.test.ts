@@ -56,25 +56,29 @@ describe("parseAppPath", () => {
   });
 });
 
-describe("parseObjectKey — shared/ namespace", () => {
+describe("parseObjectKey — common-data/ namespace", () => {
   it("allows a common-data key whose category the caller can read/write", () => {
     const g = grants({ readableCategories: ["image"], writableCategories: ["image"] });
-    expect(parseObjectKey(as("photos"), "shared/u1/image/ab/abc123", g, "read")).toEqual({
+    expect(parseObjectKey(as("photos"), "common-data/u1/image/ab/abc123", g, "read")).toEqual({
       ok: true,
     });
-    expect(parseObjectKey(as("photos"), "shared/u1/image/ab/abc123", g, "write")).toEqual({
+    expect(parseObjectKey(as("photos"), "common-data/u1/image/ab/abc123", g, "write")).toEqual({
       ok: true,
     });
   });
 
   it("403s a common-data key outside the caller's grants, per mode", () => {
     const g = grants({ readableCategories: ["image"] });
-    expect(parseObjectKey(as("photos"), "shared/u1/video/ab/abc123", g, "read")).toMatchObject({
-      ok: false,
-      status: 403,
-    });
+    expect(parseObjectKey(as("photos"), "common-data/u1/video/ab/abc123", g, "read")).toMatchObject(
+      {
+        ok: false,
+        status: 403,
+      },
+    );
     // read-only image grant: write mode must still be forbidden
-    expect(parseObjectKey(as("photos"), "shared/u1/image/ab/abc123", g, "write")).toMatchObject({
+    expect(
+      parseObjectKey(as("photos"), "common-data/u1/image/ab/abc123", g, "write"),
+    ).toMatchObject({
       ok: false,
       status: 403,
     });
@@ -82,11 +86,11 @@ describe("parseObjectKey — shared/ namespace", () => {
 
   it("400s malformed common-data keys before authorization", () => {
     const g = grants({ readableCategories: ["image"] });
-    expect(parseObjectKey(as("photos"), "shared/u1/image/onlyhash", g, "read")).toMatchObject({
+    expect(parseObjectKey(as("photos"), "common-data/u1/image/onlyhash", g, "read")).toMatchObject({
       ok: false,
       status: 400,
     });
-    expect(parseObjectKey(as("photos"), "shared/u1//ab/abc123", g, "read")).toMatchObject({
+    expect(parseObjectKey(as("photos"), "common-data/u1//ab/abc123", g, "read")).toMatchObject({
       ok: false,
       status: 400,
     });
@@ -94,10 +98,14 @@ describe("parseObjectKey — shared/ namespace", () => {
 
   it("all-access (Drive) passes any common-data category, including other", () => {
     const g = grants({ allAccess: true });
-    expect(parseObjectKey(as("starkeep-drive"), "shared/u1/other/ab/abc123", g, "write")).toEqual({
+    expect(
+      parseObjectKey(as("starkeep-drive"), "common-data/u1/other/ab/abc123", g, "write"),
+    ).toEqual({
       ok: true,
     });
-    expect(parseObjectKey(as("starkeep-drive"), "shared/u1/video/ab/abc123", g, "read")).toEqual({
+    expect(
+      parseObjectKey(as("starkeep-drive"), "common-data/u1/video/ab/abc123", g, "read"),
+    ).toEqual({
       ok: true,
     });
   });
@@ -144,13 +152,13 @@ describe("parseObjectKey — the user segment", () => {
   it("403s another user's common-data key, even for all-access", () => {
     const g = grants({ allAccess: true });
     expect(
-      parseObjectKey(as("starkeep-drive"), "shared/u2/image/ab/abc123", g, "read"),
+      parseObjectKey(as("starkeep-drive"), "common-data/u2/image/ab/abc123", g, "read"),
     ).toMatchObject({
       ok: false,
       status: 403,
     });
     expect(
-      parseObjectKey(as("starkeep-drive", "u2"), "shared/u2/image/ab/abc123", g, "read"),
+      parseObjectKey(as("starkeep-drive", "u2"), "common-data/u2/image/ab/abc123", g, "read"),
     ).toEqual({
       ok: true,
     });
@@ -164,12 +172,12 @@ describe("parseObjectKey — the user segment", () => {
 
   it("400s the old layout, which names no user", () => {
     const g = grants({ allAccess: true });
-    expect(parseObjectKey(as("starkeep-drive"), "shared/image/ab/abc123", g, "read")).toMatchObject(
-      {
-        ok: false,
-        status: 400,
-      },
-    );
+    expect(
+      parseObjectKey(as("starkeep-drive"), "common-data/image/ab/abc123", g, "read"),
+    ).toMatchObject({
+      ok: false,
+      status: 400,
+    });
     expect(
       parseObjectKey(as("photos"), "apps/photos/syncable/files/x", grants(), "read"),
     ).toMatchObject({ ok: false, status: 400 });
@@ -183,7 +191,7 @@ describe("parseObjectKey — the user segment", () => {
 });
 
 describe("parseObjectKey — unknown namespaces", () => {
-  it("400s keys outside shared/ and apps/", () => {
+  it("400s keys outside common-data/ and apps/", () => {
     expect(
       parseObjectKey(as("photos"), "private/photos/x", grants({ allAccess: true }), "read"),
     ).toMatchObject({

@@ -446,7 +446,7 @@ describe("the cloud's bytes-watermark table", () => {
     expect(s).toContain(
       'GRANT SELECT, INSERT, UPDATE ON app_photos."_starkeep_byte_coverage" TO starkeep_app_photos',
     );
-    // Never to PUBLIC, and never in `shared`.
+    // Never to PUBLIC, and never in `common_data`.
     expect(s.some((t) => t.includes("_starkeep_byte_coverage") && t.includes("PUBLIC"))).toBe(
       false,
     );

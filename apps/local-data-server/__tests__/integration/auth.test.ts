@@ -155,7 +155,9 @@ describe("token-in-URL exemptions", () => {
     const garbage = await fetch(`${server.url}/data/files/not-a-token`);
     expect(garbage.status).toBe(403);
     // Token signed with a key we invented (not the server's per-boot secret).
-    const payload = Buffer.from("r|shared/image/aa/bb|image/jpeg|9999999999").toString("base64url");
+    const payload = Buffer.from("r|common-data/image/aa/bb|image/jpeg|9999999999").toString(
+      "base64url",
+    );
     const sig = createHmac("sha256", "attacker-key").update("anything").digest("base64url");
     const forged = await fetch(`${server.url}/data/files/${payload}.${sig}`);
     expect(forged.status).toBe(403);
@@ -168,7 +170,7 @@ describe("token-in-URL exemptions", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        key: `shared/local/image/aa/${"a".repeat(64)}`,
+        key: `common-data/local/image/aa/${"a".repeat(64)}`,
         contentType: "image/jpeg",
       }),
     });
@@ -191,7 +193,7 @@ describe("token-in-URL exemptions", () => {
     expect(presign.status).toBe(200);
     const { url, key } = (await presign.json()) as { url: string; key: string };
     // An unbound library writes under the placeholder segment.
-    expect(key).toBe(`shared/local/image/${contentHash.slice(0, 2)}/${contentHash}`);
+    expect(key).toBe(`common-data/local/image/${contentHash.slice(0, 2)}/${contentHash}`);
     const put = await fetch(url, { method: "PUT", body: bytes });
     expect(put.status).toBe(204);
   });
@@ -200,7 +202,7 @@ describe("token-in-URL exemptions", () => {
     const presign = await app.fetch("/files/presign", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key: `shared/someone-else/image/aa/${"a".repeat(64)}` }),
+      body: JSON.stringify({ key: `common-data/someone-else/image/aa/${"a".repeat(64)}` }),
     });
     expect(presign.status).toBe(403);
   });

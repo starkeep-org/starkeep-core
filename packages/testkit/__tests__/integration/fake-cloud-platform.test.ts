@@ -48,7 +48,7 @@ describe("the fake cloud's platform", () => {
       baseUrl: `${cloud.url}/apps/starkeep-drive/files`,
       syncVersion: 3,
     });
-    await expect(files.has("shared/u/h")).rejects.toBeInstanceOf(SyncVersionMismatchError);
+    await expect(files.has("common-data/u/h")).rejects.toBeInstanceOf(SyncVersionMismatchError);
     expect((await exchange(2)).hasMore).toBe(false);
   });
 

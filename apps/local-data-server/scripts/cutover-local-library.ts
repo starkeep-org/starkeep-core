@@ -2,8 +2,8 @@
  * One-time cutover of this machine's library to the per-user key layout.
  *
  * Libraries written before per-user keys hold `common-data/<category>/...` and
- * `apps/<appId>/syncable/...` keys. (The common keys start with `shared/` until
- * the server's `0002_common_data` upgrade, so start the server once first.) The
+ * `apps/<appId>/syncable/...` keys. (A store that still says `shared/` needs the
+ * server's `0002_common_data` upgrade, so start the server once first.) The
  * new layout carries the owner's segment in every key, and an unbound library
  * writes under `local`. This script renames the old layout to the `local`
  * segment, on disk and in every stored key, so the library looks like any

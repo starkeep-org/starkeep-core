@@ -383,7 +383,7 @@ describe("availability maintenance (media plan item 19b)", () => {
       filterPrefix?: string;
     }>;
     expect(fns).toHaveLength(2);
-    const shared = fns.find((f) => f.filterPrefix === "shared/")!;
+    const shared = fns.find((f) => f.filterPrefix === "common-data/")!;
     expect(shared.events.sort()).toEqual([
       "s3:LifecycleTransition",
       "s3:ObjectRestore:Completed",
@@ -400,7 +400,7 @@ describe("availability maintenance (media plan item 19b)", () => {
       events: string[];
       filterPrefix?: string;
     }>;
-    expect(fns.find((f) => f.filterPrefix === "shared/")!.events).toContain(
+    expect(fns.find((f) => f.filterPrefix === "common-data/")!.events).toContain(
       "s3:ObjectRestore:Delete",
     );
   });
@@ -416,7 +416,7 @@ describe("availability maintenance (media plan item 19b)", () => {
     }>;
     // The inventory subscription does use ObjectCreated, but only under its own
     // reserved prefix — the common-data blob subscription must not.
-    expect(fns.find((f) => f.filterPrefix === "shared/")!.events.join(",")).not.toContain(
+    expect(fns.find((f) => f.filterPrefix === "common-data/")!.events.join(",")).not.toContain(
       "ObjectCreated",
     );
   });
@@ -447,7 +447,7 @@ describe("availability maintenance (media plan item 19b)", () => {
   it("inventories only common-data blobs", async () => {
     await run(false);
     const filter = byTypeSuffix("s3/inventory:Inventory")[0]!.inputs.filter as { prefix: string };
-    expect(filter.prefix).toBe("shared/");
+    expect(filter.prefix).toBe("common-data/");
   });
 
   // The report has to trigger its own ingestion, or it accumulates unread and

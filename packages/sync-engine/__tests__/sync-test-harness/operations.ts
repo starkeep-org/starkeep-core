@@ -44,7 +44,7 @@ async function driveSrOperation(
   const side = op.side === "local" ? local : cloud;
   switch (op.verb) {
     case "insert": {
-      const objectKey = `shared/test/photo/insert-${side.role}-${Date.now()}-${Math.random()}`;
+      const objectKey = `common-data/test/photo/insert-${side.role}-${Date.now()}-${Math.random()}`;
       const record = createDataRecord(
         {
           type: "@test/photo",

@@ -36,7 +36,7 @@ function original(over: Partial<StandInFacts> = {}): StandInFacts & { objectStor
     standInRole: null,
     fidelity: 6000,
     sizeBytes: BIG,
-    objectStorageKey: "shared/image/aa/orig",
+    objectStorageKey: "common-data/image/aa/orig",
     // Stamped with the platform's default unless the case says otherwise, which
     // is what a node that knows the library's value writes beside the fidelity.
     // An unstamped original is `awaiting-stamp` and takes no stand-in at all,
@@ -60,7 +60,7 @@ function standIn(
     standInRole: role,
     fidelity,
     sizeBytes: 1000,
-    objectStorageKey: `shared/image/bb/${role}-${fidelity}`,
+    objectStorageKey: `common-data/image/bb/${role}-${fidelity}`,
     ...over,
   };
 }

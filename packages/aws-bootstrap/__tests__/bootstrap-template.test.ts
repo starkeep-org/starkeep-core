@@ -162,7 +162,7 @@ describe("bootstrap template structure", () => {
       deploymentName: "Test Library",
     });
     expect(raw).toContain(
-      "arn:aws:s3:::teststk-files-*/shared/${aws:PrincipalTag/starkeep:userId}/*",
+      "arn:aws:s3:::teststk-files-*/common-data/${aws:PrincipalTag/starkeep:userId}/*",
     );
     expect(raw).not.toContain("arn:aws:s3:::starkeep-files-*");
   });
@@ -575,8 +575,14 @@ describe("console URL helpers", () => {
     // `Null:` unquoted is a YAML null key, and CloudFormation rejects the
     // statement. The per-user boundaries split sessions on a Null condition.
     const raw = generateBootstrapTemplate({ deploymentName: "Test Library" });
-    expect(raw).toContain("'Null':");
     expect(raw).not.toMatch(/^\s+Null:/m);
+    for (const name of ["AppPermissionsBoundary", "UserDataOwnerPermissionsBoundary"]) {
+      const { Statement } = resources[name].Properties!.PolicyDocument as {
+        Statement: Array<{ Condition?: object }>;
+      };
+      const split = Statement.filter((s) => Object.keys(s.Condition ?? {}).includes("Null"));
+      expect(split, name).toHaveLength(2);
+    }
   });
 });
 

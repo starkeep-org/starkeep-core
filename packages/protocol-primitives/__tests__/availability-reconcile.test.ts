@@ -6,8 +6,8 @@ import {
   type StoredAvailabilityLike,
 } from "../src/storage/availability-reconcile.js";
 
-const KEY = "shared/image/aa/" + "a".repeat(64);
-const OTHER = "shared/image/bb/" + "b".repeat(64);
+const KEY = "common-data/image/aa/" + "a".repeat(64);
+const OTHER = "common-data/image/bb/" + "b".repeat(64);
 
 const row = (over: Partial<InventoryRow> = {}): InventoryRow => ({
   objectStorageKey: KEY,

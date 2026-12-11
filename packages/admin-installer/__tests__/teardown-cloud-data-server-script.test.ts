@@ -183,7 +183,7 @@ describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () =
       "function lookup (sktest-signed-out-redirect): An error occurred (AccessDenied)",
     );
     expect(output).toContain(
-      "function lookup (sktest-shared-file-path): An error occurred (AccessDenied)",
+      "function lookup (sktest-common-data-file-path): An error occurred (AccessDenied)",
     );
   });
 
@@ -192,6 +192,8 @@ describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () =
     expect(status, output).toBe(0);
     for (const fn of [
       "sktest-signed-out-redirect",
+      "sktest-common-data-file-path",
+      // The name that a cloud on the old layout still holds.
       "sktest-shared-file-path",
       "sktest-app-asset-host",
       "sktest-main-address-only",

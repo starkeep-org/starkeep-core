@@ -53,7 +53,7 @@ async function verdict(action: string, resource: string) {
 
 describe("foundational boundary, S3", () => {
   test("allows s3:GetObject on a files object, through S3Objects", async () => {
-    expect(await verdict("s3:GetObject", `${FILES}/shared/u1/a.jpg`)).toBe("Allowed");
+    expect(await verdict("s3:GetObject", `${FILES}/common-data/u1/a.jpg`)).toBe("Allowed");
   });
 
   test.each(["s3:GetObject", "s3:PutObject"])("refuses %s on a billing object", async (action) => {
@@ -73,14 +73,14 @@ describe("foundational boundary, S3", () => {
 
   test.each([
     ["s3:ListBucketVersions", FILES],
-    ["s3:DeleteObjectVersion", `${FILES}/shared/u1/a.jpg`],
+    ["s3:DeleteObjectVersion", `${FILES}/common-data/u1/a.jpg`],
   ])("refuses %s on %s", async (action, resource) => {
     expect(await verdict(action, resource)).toBe("ImplicitlyDenied");
   });
 
   test.each(
     ["s3:GetObjectVersion", "s3:GetObjectAcl", "s3:GetObjectTagging"].flatMap((action) => [
-      [action, `${FILES}/shared/u1/a.jpg`],
+      [action, `${FILES}/common-data/u1/a.jpg`],
       [action, `${BILLING}/cur/report.csv.gz`],
     ]),
   )("refuses %s on %s", async (action, resource) => {

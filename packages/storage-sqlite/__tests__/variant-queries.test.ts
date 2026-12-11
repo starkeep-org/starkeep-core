@@ -38,7 +38,7 @@ describe("loadVariantCandidatesForPage", () => {
         type: "image/jpeg",
         originAppId: "photos",
         contentHash: `sha256:${Math.random().toString(36).slice(2)}`,
-        objectStorageKey: `shared/image/ab/${Math.random().toString(36).slice(2)}`,
+        objectStorageKey: `common-data/image/ab/${Math.random().toString(36).slice(2)}`,
         mimeType: "image/jpeg",
         sizeBytes: 1024,
         ...over,

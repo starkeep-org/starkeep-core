@@ -29,7 +29,7 @@ function record(over: Partial<CreateDataRecordInput> & { hash: string }): DataRe
       type: "image/avif",
       originAppId: "test",
       contentHash: hash,
-      objectStorageKey: `shared/image/ab/${hash}`,
+      objectStorageKey: `common-data/image/ab/${hash}`,
       sizeBytes: 100,
       ...rest,
     },

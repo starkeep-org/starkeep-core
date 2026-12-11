@@ -42,27 +42,27 @@ async function verdict(name: string, user: string | null, action: string, resour
 describe.each(["runtime-app", "runtime-user-data-owner"])("%s", (name) => {
   test("reaches the session user's common-data objects", async () => {
     expect(
-      await verdict(name, "user-a", "s3:GetObject", `${BUCKET}/shared/user-a/image/ab/abc`),
+      await verdict(name, "user-a", "s3:GetObject", `${BUCKET}/common-data/user-a/image/ab/abc`),
     ).toBe("Allowed");
   });
 
   test("is refused another user's common-data objects", async () => {
     for (const action of ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]) {
       expect(
-        await verdict(name, "user-a", action, `${BUCKET}/shared/user-b/image/ab/abc`),
+        await verdict(name, "user-a", action, `${BUCKET}/common-data/user-b/image/ab/abc`),
       ).not.toBe("Allowed");
     }
   });
 
   test("is refused the old layout, which names no user", async () => {
-    expect(await verdict(name, "user-a", "s3:GetObject", `${BUCKET}/shared/image/ab/abc`)).not.toBe(
-      "Allowed",
-    );
+    expect(
+      await verdict(name, "user-a", "s3:GetObject", `${BUCKET}/common-data/image/ab/abc`),
+    ).not.toBe("Allowed");
   });
 
   test("reaches no common-data object without a user", async () => {
     expect(
-      await verdict(name, null, "s3:GetObject", `${BUCKET}/shared/user-a/image/ab/abc`),
+      await verdict(name, null, "s3:GetObject", `${BUCKET}/common-data/user-a/image/ab/abc`),
     ).not.toBe("Allowed");
   });
 });

@@ -33,7 +33,7 @@ const adapter = new S3ObjectStorageAdapter({
 const PINNED = ["x-amz-checksum-sha256", "x-amz-storage-class", "x-amz-tagging"];
 
 async function presign(): Promise<URL> {
-  const url = await adapter.getSignedPutUrl!("shared/image/aa/deadbeef", {
+  const url = await adapter.getSignedPutUrl!("common-data/image/aa/deadbeef", {
     expiresIn: 3600,
     checksumSha256: "3q2+7w==",
     storageClass: "INTELLIGENT_TIERING",
@@ -62,7 +62,7 @@ describe("getSignedPutUrl pins its options into the signature", () => {
   it("signs only host when no options are pinned", async () => {
     // The complement: nothing extra is demanded of an uploader that was given
     // nothing to send, so a plain presigned PUT keeps working.
-    const url = new URL(await adapter.getSignedPutUrl!("shared/image/aa/deadbeef", {}));
+    const url = new URL(await adapter.getSignedPutUrl!("common-data/image/aa/deadbeef", {}));
     expect(url.searchParams.get("X-Amz-SignedHeaders")).toBe("host");
   });
 });

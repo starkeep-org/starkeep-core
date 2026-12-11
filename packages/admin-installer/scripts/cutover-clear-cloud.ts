@@ -7,7 +7,7 @@
  * (plan-multi-user-roles-2026-10-16.md, decision 1 and step 4.10). This script
  * does the clearing:
  *
- *   - S3: deletes every object under `shared/`, and every object under `apps/`
+ *   - S3: deletes every object under `common-data/` and `shared/`, and every object under `apps/`
  *     except each app's `.keep` marker. `_starkeep/` (inventory) stays.
  *   - DSQL: drops the common-data owned tables — records, labels, availability and
  *     every metadata table — so the cloud data server's reinstall recreates
@@ -81,7 +81,8 @@ async function main(): Promise<void> {
   const s3 = new S3Client({ region });
   const ssm = new SSMClient({ region });
 
-  const shared = await s3Keys(s3, "shared/");
+  // An upgraded cloud keeps the originals under `shared/` until the cleanup.
+  const commonData = [...(await s3Keys(s3, "common-data/")), ...(await s3Keys(s3, "shared/"))];
   const apps = (await s3Keys(s3, "apps/")).filter((k) => !k.endsWith("/.keep"));
   const devices: string[] = [];
   let token: string | undefined;
@@ -97,7 +98,7 @@ async function main(): Promise<void> {
   } while (token);
 
   console.log(
-    `S3 ${config.s3Bucket}: ${shared.length} objects under shared/, ${apps.length} under apps/ (not .keep)`,
+    `S3 ${config.s3Bucket}: ${commonData.length} objects under common-data/ and shared/, ${apps.length} under apps/ (not .keep)`,
   );
   console.log(`SSM: ${devices.length} old device records: ${devices.join(" ")}`);
 
@@ -148,7 +149,7 @@ async function main(): Promise<void> {
     await client.end();
   }
 
-  const objects = [...shared, ...apps];
+  const objects = [...commonData, ...apps];
   for (let i = 0; i < objects.length; i += 1000) {
     await s3.send(
       new DeleteObjectsCommand({

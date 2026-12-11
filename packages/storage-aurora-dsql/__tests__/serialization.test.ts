@@ -15,7 +15,7 @@ function sampleRecord(over: Partial<DataRecord> = {}): DataRecord {
       type: "jpg",
       originAppId: "photos",
       contentHash: "sha256:abc123",
-      objectStorageKey: "shared/jpg/ab/abc123",
+      objectStorageKey: "common-data/jpg/ab/abc123",
       mimeType: "image/jpeg",
       sizeBytes: 1234,
       originalFilename: "cat.jpg",

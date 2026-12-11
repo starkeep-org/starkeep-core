@@ -59,7 +59,7 @@ async function setup(verdictFor: (c: BlobCandidate) => ResidencyVerdict): Promis
       type: "image/jpeg",
       originAppId: "test",
       contentHash: blobHash,
-      objectStorageKey: `shared/image/${blobHash.slice(0, 2)}/${blobHash}`,
+      objectStorageKey: `common-data/image/${blobHash.slice(0, 2)}/${blobHash}`,
       mimeType: "image/jpeg",
       sizeBytes: blob.length,
     },
@@ -318,7 +318,7 @@ describe("residencyOf names the ways a blob can be missing", () => {
   // helpers below would only accept the nulls this fixture happens to use.
   const row: FileRecordRow = {
     id: "r1",
-    object_storage_key: "shared/image/aa/" + "a".repeat(64),
+    object_storage_key: "common-data/image/aa/" + "a".repeat(64),
     content_hash: "a".repeat(64),
     mime_type: "image/jpeg",
     size_bytes: 3,

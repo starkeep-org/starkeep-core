@@ -63,7 +63,7 @@ describe("label sync", () => {
           type: "image/jpeg",
           originAppId: "photos",
           contentHash: "sha256:missing",
-          objectStorageKey: `shared/image/jpeg/missing/${id}`,
+          objectStorageKey: `common-data/image/jpeg/missing/${id}`,
           mimeType: "image/jpeg",
           sizeBytes: 10,
         },

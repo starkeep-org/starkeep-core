@@ -63,9 +63,9 @@ beforeEach(() => {
 });
 
 const OWNER = "owner-1";
-const ORIGINAL = `shared/${OWNER}/image/aa/${"a".repeat(64)}`;
-const STAND_IN = `shared/${OWNER}/image/cc/${"c".repeat(64)}`;
-const ELSEWHERE = `shared/${OWNER}/image/ee/${"e".repeat(64)}`;
+const ORIGINAL = `common-data/${OWNER}/image/aa/${"a".repeat(64)}`;
+const STAND_IN = `common-data/${OWNER}/image/cc/${"c".repeat(64)}`;
+const ELSEWHERE = `common-data/${OWNER}/image/ee/${"e".repeat(64)}`;
 
 function page(): PublicDisplaySet {
   const display = new PublicDisplaySet(OWNER);
@@ -81,7 +81,7 @@ describe("signPublicShareCloudFrontUrl", () => {
     if (result.ok) {
       expect(
         result.url.startsWith(
-          `https://dtestcdn.cloudfront.net/shared/${OWNER}/image/${"c".repeat(64)}?`,
+          `https://dtestcdn.cloudfront.net/common-data/${OWNER}/image/${"c".repeat(64)}?`,
         ),
       ).toBe(true);
       expect(result.url).toContain("Signature=");
@@ -109,19 +109,19 @@ describe("signPublicShareCloudFrontUrl", () => {
   });
 
   it("refuses another user's key, even one admitted by mistake", async () => {
-    const other = `shared/owner-2/image/cc/${"c".repeat(64)}`;
+    const other = `common-data/owner-2/image/cc/${"c".repeat(64)}`;
     const display = page();
     display.admit({ objectStorageKey: other, parentId: "rec-x" });
     expect(await sign(display, other, 3600)).toMatchObject({ ok: false, status: 403 });
   });
 
   it.each([
-    `shared/${OWNER}/image/../video/${"c".repeat(64)}`,
-    `shared/${OWNER}/image/cd/../../../apps/photos/x`,
+    `common-data/${OWNER}/image/../video/${"c".repeat(64)}`,
+    `common-data/${OWNER}/image/cd/../../../apps/photos/x`,
     `apps/photos/${OWNER}/syncable/albums.json`,
     `${STAND_IN}/`,
     `/${STAND_IN}`,
-    `shared/${OWNER}/image/cd/${"c".repeat(64)}%2F..`,
+    `common-data/${OWNER}/image/cd/${"c".repeat(64)}%2F..`,
     "",
   ])("refuses a malformed or foreign key: %s", async (key) => {
     const display = page();
@@ -137,7 +137,7 @@ describe("signPublicShareCloudFrontUrl", () => {
 });
 
 describe("signPublicFileCloudFrontUrl", () => {
-  const PDF = `shared/${OWNER}/document/ff/${"f".repeat(64)}`;
+  const PDF = `common-data/${OWNER}/document/ff/${"f".repeat(64)}`;
   const RESPONSE = {
     contentType: "application/pdf",
     disposition: 'inline; filename="Notes.pdf"',
@@ -158,7 +158,7 @@ describe("signPublicFileCloudFrontUrl", () => {
     if (result.ok) {
       expect(
         result.url.startsWith(
-          `https://dtestcdn.cloudfront.net/shared/${OWNER}/document/${"f".repeat(64)}?`,
+          `https://dtestcdn.cloudfront.net/common-data/${OWNER}/document/${"f".repeat(64)}?`,
         ),
       ).toBe(true);
       const params = new URL(result.url).searchParams;
@@ -192,7 +192,7 @@ describe("signPublicFileCloudFrontUrl", () => {
     const album = { owner_user_id: OWNER, app_id: "photos" };
     const video = {
       type: "video/mp4",
-      objectStorageKey: `shared/${OWNER}/video/aa/${"a".repeat(64)}`,
+      objectStorageKey: `common-data/${OWNER}/video/aa/${"a".repeat(64)}`,
       parentId: null,
     };
     expect(PublicFileGrant.forPlayback(album, video, false)).not.toBeNull();
@@ -215,7 +215,7 @@ describe("signPublicFileCloudFrontUrl", () => {
   });
 
   it("refuses another user's key", async () => {
-    const other = `shared/owner-2/document/ff/${"f".repeat(64)}`;
+    const other = `common-data/owner-2/document/ff/${"f".repeat(64)}`;
     const grant = PublicFileGrant.forRecord(recordShare("original"), {
       ...pdf,
       objectStorageKey: other,
@@ -227,7 +227,7 @@ describe("signPublicFileCloudFrontUrl", () => {
   });
 
   it.each([
-    `shared/${OWNER}/document/../image/${"f".repeat(64)}`,
+    `common-data/${OWNER}/document/../image/${"f".repeat(64)}`,
     `apps/photos/${OWNER}/syncable/albums.json`,
     `/${PDF}`,
   ])("refuses a malformed or foreign key even as the record's own: %s", async (key) => {

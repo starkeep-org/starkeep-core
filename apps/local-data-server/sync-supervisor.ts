@@ -247,7 +247,7 @@ export interface SyncSupervisor {
    * space".
    *
    * The Drive channel rather than a presigned S3 URL, because only Drive's
-   * role may read `shared/` keys — the person's own identity reaches
+   * role may read `common-data/` keys — the person's own identity reaches
    * `apps/admin/*` and nothing else. The phone takes the same route.
    *
    * Resolves false when the Drive engine is not running, when the record has

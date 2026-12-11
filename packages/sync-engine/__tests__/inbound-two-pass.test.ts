@@ -36,7 +36,7 @@ async function twoSides() {
 
 async function seedRecordWithBlob(side: Side, sizeBytes: number): Promise<StarkeepId> {
   const id = generateId() as StarkeepId;
-  const key = `shared/test/photo/${id}`;
+  const key = `common-data/test/photo/${id}`;
   await side.storage.put(key, new Uint8Array(sizeBytes).fill(7));
   await side.db.put({
     ...createDataRecord(
@@ -129,7 +129,7 @@ describe("inbound applies rows before blobs", () => {
     const announcedAfter = events.slice(1).flatMap((e) => e.recordIds);
     expect(new Set(announcedAfter)).toEqual(new Set(ids));
     for (const id of ids) {
-      expect(await local.storage.has(`shared/test/photo/${id}`)).toBe(true);
+      expect(await local.storage.has(`common-data/test/photo/${id}`)).toBe(true);
     }
   });
 
@@ -153,7 +153,7 @@ describe("inbound applies rows before blobs", () => {
 
     expect(result.landed).toBe(3);
     for (const id of [large, small, medium]) {
-      expect(await local.storage.has(`shared/test/photo/${id}`)).toBe(true);
+      expect(await local.storage.has(`common-data/test/photo/${id}`)).toBe(true);
     }
   });
 
@@ -185,7 +185,7 @@ describe("inbound applies rows before blobs", () => {
     // The third file landed, and it still does not move the bytes watermark:
     // the second is owed below it.
     expect((await syncState.getByteWatermarks())?.["C"]).toEqual(firstRecord!.updatedAt);
-    expect(await local.storage.has(`shared/test/photo/${third}`)).toBe(true);
+    expect(await local.storage.has(`common-data/test/photo/${third}`)).toBe(true);
   });
 
   it("fetches a file owed from an earlier round without the cloud sending its row again", async () => {
@@ -211,7 +211,7 @@ describe("inbound applies rows before blobs", () => {
     expect(second.applied).toBe(0);
     // The file still arrives, because the bytes watermark kept it owed.
     expect(second.landed).toBe(1);
-    expect(await local.storage.has(`shared/test/photo/${id}`)).toBe(true);
+    expect(await local.storage.has(`common-data/test/photo/${id}`)).toBe(true);
     expect((await syncState.getByteWatermarks())?.["C"]).toEqual(
       (await cloud.db.get(id))!.updatedAt,
     );

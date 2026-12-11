@@ -200,7 +200,7 @@ describe("on an app's own address (CLOUD-RUN-078)", () => {
       "/apps/photos/",
       "/apps/photos/data/records",
       "/",
-      "/shared/u/image/abc",
+      "/common-data/u/image/abc",
       "/public-shares/x/items",
       "/health",
       "/.well-known/oauth-protected-resource/apps/dice/mcp",

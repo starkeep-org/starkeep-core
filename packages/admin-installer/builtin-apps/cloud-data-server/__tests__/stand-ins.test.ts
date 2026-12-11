@@ -363,7 +363,7 @@ function smallRow() {
     parent_id: PARENT_ID,
     stand_in_role: "smaller",
     fidelity: 640,
-    object_storage_key: `shared/test-user/image/dd/${"d".repeat(64)}`,
+    object_storage_key: `common-data/test-user/image/dd/${"d".repeat(64)}`,
   });
 }
 function canonicalRow() {
@@ -373,7 +373,7 @@ function canonicalRow() {
     parent_id: PARENT_ID,
     stand_in_role: "canonical",
     fidelity: 4272,
-    object_storage_key: `shared/test-user/image/ee/${"e".repeat(64)}`,
+    object_storage_key: `common-data/test-user/image/ee/${"e".repeat(64)}`,
   });
 }
 
@@ -437,7 +437,7 @@ describe("GET /data/records", () => {
     // Existing sizes are signed against the platform distribution; missing
     // sizes have nothing to sign.
     expect(sizes.find((s) => s.fidelity === 640)!.url).toMatch(
-      /^https:\/\/d1234testcdn\.cloudfront\.net\/shared\/test-user\/image\//,
+      /^https:\/\/d1234testcdn\.cloudfront\.net\/common-data\/test-user\/image\//,
     );
     expect(sizes.find((s) => s.fidelity === 320)!.url).toBeUndefined();
   });
@@ -652,7 +652,7 @@ describe("the platform's archiving decision", () => {
       nodeId: "test",
     });
     const SECOND_PARENT_ID = "01PARENT000000000000000002";
-    const SECOND_PARENT_KEY = `shared/test-user/image/dd/${"d".repeat(64)}`;
+    const SECOND_PARENT_KEY = `common-data/test-user/image/dd/${"d".repeat(64)}`;
     const secondParent = parentRow({ id: SECOND_PARENT_ID, object_storage_key: SECOND_PARENT_KEY });
     const secondCanonical = recordRow({
       id: "01CANONICAL000000000000002",
@@ -660,7 +660,7 @@ describe("the platform's archiving decision", () => {
       parent_id: SECOND_PARENT_ID,
       stand_in_role: "canonical",
       fidelity: 4272,
-      object_storage_key: `shared/test-user/image/ff/${"f".repeat(64)}`,
+      object_storage_key: `common-data/test-user/image/ff/${"f".repeat(64)}`,
     });
     const db = fakeDsqlWithGrants(GRANTS)
       .on(GET_BY_ID, (q) => {
@@ -953,7 +953,7 @@ describe("reading the deployment's settings", () => {
       deletedAt: null,
       version: 1,
       contentHash: HASH,
-      objectStorageKey: `shared/test-user/image/cc/${HASH}`,
+      objectStorageKey: `common-data/test-user/image/cc/${HASH}`,
       mimeType: "image/jpeg",
       sizeBytes: 8 * 1024 * 1024,
       originalFilename: null,
@@ -1211,8 +1211,8 @@ describe("reads of a file not uploaded yet", () => {
 
   /** A parent and its 640 stand-in, each under a key no other case uses. */
   function pair(tag: string, over: Record<string, unknown> = {}) {
-    const parentKey = `shared/test-user/image/${tag}/${tag.repeat(32)}`;
-    const smallKey = `shared/test-user/image/${tag}/${tag.repeat(31)}ff`;
+    const parentKey = `common-data/test-user/image/${tag}/${tag.repeat(32)}`;
+    const smallKey = `common-data/test-user/image/${tag}/${tag.repeat(31)}ff`;
     return {
       parentKey,
       smallKey,
@@ -1298,13 +1298,13 @@ describe("reads of a file not uploaded yet", () => {
       id: "01POSTER000000000000000000",
       type: "image/jpeg",
       parent_id: PARENT_ID,
-      object_storage_key: `shared/test-user/image/a0/${"a0".repeat(31)}01`,
+      object_storage_key: `common-data/test-user/image/a0/${"a0".repeat(31)}01`,
     });
     const skim = recordRow({
       id: "01SKIM00000000000000000000",
       type: "image/jpeg",
       parent_id: PARENT_ID,
-      object_storage_key: `shared/test-user/image/a0/${"a0".repeat(31)}02`,
+      object_storage_key: `common-data/test-user/image/a0/${"a0".repeat(31)}02`,
     });
     s3Holds([parentKey, skim["object_storage_key"] as string]);
     const label = (recordId: string, value: string) => ({

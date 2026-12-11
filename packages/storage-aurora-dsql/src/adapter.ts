@@ -106,7 +106,7 @@ import { fromPgRows, pgConvertersFor, withAggregateOutputs } from "./pg-timestam
 import { sql, type CompiledQuery } from "kysely";
 
 /**
- * How labels are spelled on this backend: the table lives in the `shared`
+ * How labels are spelled on this backend: the table lives in the `common_data`
  * schema. That is now the only difference — the reverse query also used to have
  * to spell out `NULLS FIRST`, because Postgres sorts nulls last and SQLite sorts
  * them first, and the pagination cursor is defined against one order. With

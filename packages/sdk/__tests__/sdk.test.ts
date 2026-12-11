@@ -39,17 +39,19 @@ describe("createStarkeepSdk", () => {
       expect(record.mimeType).toBe("image/jpeg");
       expect(record.sizeBytes).toBe(fileData.length);
 
-      // Key must live under shared/<userId>/<category>/... (jpg → image) so
+      // Key must live under common-data/<userId>/<category>/... (jpg → image) so
       // that any app with read access to the category can resolve it under its
       // own IAM grants — the key MUST NOT carry the writing app's identifier.
       // An unbound library writes under the `local` user segment.
-      expect(record.objectStorageKey).toMatch(/^shared\/local\/image\/[0-9a-f]{2}\/[0-9a-f]{64}$/);
+      expect(record.objectStorageKey).toMatch(
+        /^common-data\/local\/image\/[0-9a-f]{2}\/[0-9a-f]{64}$/,
+      );
 
       const stored = await localObjectStorage.get(record.objectStorageKey);
       expect(stored).not.toBeNull();
     });
 
-    it("writes the same shared/<category> key regardless of which client wrote the file", async () => {
+    it("writes the same common-data/<category> key regardless of which client wrote the file", async () => {
       const localDatabase = new MockDatabaseAdapter();
       const localObjectStorage = new MockObjectStorageAdapter();
       const clock = createHLCClock({
@@ -81,7 +83,7 @@ describe("createStarkeepSdk", () => {
       const readBack = await sdkB.data.get(written.id);
       expect(readBack).not.toBeNull();
       expect(readBack!.objectStorageKey).toBe(written.objectStorageKey);
-      expect(written.objectStorageKey).toMatch(/^shared\/local\/image\//);
+      expect(written.objectStorageKey).toMatch(/^common-data\/local\/image\//);
 
       const fileFromB = await localObjectStorage.get(readBack!.objectStorageKey);
       expect(fileFromB).not.toBeNull();

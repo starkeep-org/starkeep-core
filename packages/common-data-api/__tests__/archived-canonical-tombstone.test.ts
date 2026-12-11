@@ -42,7 +42,7 @@ async function record(over: {
       type: over.type ?? "image/jpeg",
       originAppId: "photos",
       contentHash: hash,
-      objectStorageKey: `shared/image/00/${hash}`,
+      objectStorageKey: `common-data/image/00/${hash}`,
       sizeBytes: 8 * 1024 * 1024,
       parentId: (over.parentId ?? null) as never,
       standInRole: over.standInRole ?? null,

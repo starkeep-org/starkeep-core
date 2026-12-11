@@ -9,7 +9,7 @@ import {
 
 const event = (over: Partial<AvailabilityEvent> = {}): AvailabilityEvent => ({
   kind: "transition",
-  objectStorageKey: "shared/image/aa/" + "a".repeat(64),
+  objectStorageKey: "common-data/image/aa/" + "a".repeat(64),
   observedAtMs: 1_000,
   ...over,
 });

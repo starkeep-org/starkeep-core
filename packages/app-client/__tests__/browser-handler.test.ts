@@ -175,7 +175,7 @@ describe("the common-record routes from the replica", () => {
         type: "image/jpeg",
         originAppId: "photos",
         contentHash: "h1",
-        objectStorageKey: "shared/image/aa/h1",
+        objectStorageKey: "common-data/image/aa/h1",
         sizeBytes: 10,
         originalFilename: "a.jpg",
       },

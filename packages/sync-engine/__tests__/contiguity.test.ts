@@ -74,7 +74,7 @@ async function seedRecord(
   authored?: { nodeId: string; wallTime: number },
 ): Promise<StarkeepId> {
   const id = generateId() as StarkeepId;
-  const key = `shared/image/${id}`;
+  const key = `common-data/image/${id}`;
   await side.storage.put(key, new Uint8Array(8));
   const base = createDataRecord(
     {

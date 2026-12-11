@@ -360,7 +360,7 @@ describe("the execution identity", () => {
    * An app's handlers run as an identity that cannot reach user data.
    *
    * Until this split, each handler ran as the app's *data* role — which holds
-   * s3:GetObject on shared/<category>/* and dsql:DbConnect — so app code could
+   * s3:GetObject on common-data/<category>/* and dsql:DbConnect — so app code could
    * read every record row of every type and fetch any blob in a granted
    * category directly. The manifest was not binding on the app that wrote it,
    * and no control in @starkeep/app-client or at the broker could reach that.

@@ -60,7 +60,7 @@ function sampleRecord() {
       type: "image/jpeg",
       originAppId: "photos",
       contentHash: "sha256:abc",
-      objectStorageKey: "shared/image/ab/abc",
+      objectStorageKey: "common-data/image/ab/abc",
       mimeType: "image/jpeg",
       sizeBytes: 10,
     },

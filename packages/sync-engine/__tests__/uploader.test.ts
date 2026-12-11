@@ -120,7 +120,7 @@ async function setup(makeStore: () => UploadQueueStore, store = makeStore()) {
   ): Promise<{ id: StarkeepId; key: string; hlc: HLCTimestamp }> {
     wall = options.at ?? wall + 1;
     const id = generateId() as StarkeepId;
-    const key = `shared/image/${id}`;
+    const key = `common-data/image/${id}`;
     if (options.held !== false) await local.put(key, new Uint8Array(8));
     const hlc = { wallTime: wall, counter: 0, nodeId: AUTHOR };
     const base = createDataRecord(
@@ -470,7 +470,7 @@ describe("SQLite upload queue store", () => {
     const first = createSqliteUploadQueueStore({ db, channel: "drive" });
     const hlc = { wallTime: 10, counter: 0, nodeId: AUTHOR };
     const file = {
-      key: "shared/image/abc",
+      key: "common-data/image/abc",
       hlc,
       recordId: null,
       itemId: "abc",
@@ -480,13 +480,13 @@ describe("SQLite upload queue store", () => {
       tier: "fast" as const,
     };
     first.enqueue(file);
-    first.enqueue({ ...file, key: "shared/image/def" });
-    first.markSent("shared/image/def", 99);
+    first.enqueue({ ...file, key: "common-data/image/def" });
+    first.markSent("common-data/image/def", 99);
     first.setCursor(AUTHOR, hlc);
 
     const again = createSqliteUploadQueueStore({ db, channel: "drive" });
     expect(again.get(file.key)?.hlc).toEqual(hlc);
-    expect(again.sent("shared/image/def")?.sentAt).toBe(99);
+    expect(again.sent("common-data/image/def")?.sentAt).toBe(99);
     expect(again.cursors()).toEqual({ [AUTHOR]: hlc });
     // Another channel in the same database sees none of it.
     const other = createSqliteUploadQueueStore({ db, channel: "photos" });

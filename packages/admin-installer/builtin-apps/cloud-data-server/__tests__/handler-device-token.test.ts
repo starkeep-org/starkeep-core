@@ -236,7 +236,7 @@ describe("a device token", () => {
       event({
         method: "POST",
         path: "/apps/starkeep-drive/files/presign",
-        body: JSON.stringify({ key: "shared/test-user/starkeep/ab/abcdef0123456789" }),
+        body: JSON.stringify({ key: "common-data/test-user/starkeep/ab/abcdef0123456789" }),
         token: await deviceToken(),
       }),
       context,
@@ -337,8 +337,8 @@ describe("deviceMayCall", () => {
     expect(deviceMayCall("POST", "/sync/exchange/extra")).toBe(false);
     expect(deviceMayCall("GET", "/healthz")).toBe(false);
     expect(deviceMayCall("GET", "/files/presign")).toBe(false);
-    expect(deviceMayCall("PUT", "/files/shared/image/ab/cd")).toBe(false);
-    expect(deviceMayCall("GET", "/files/shared/image/ab/cd")).toBe(false);
+    expect(deviceMayCall("PUT", "/files/common-data/image/ab/cd")).toBe(false);
+    expect(deviceMayCall("GET", "/files/common-data/image/ab/cd")).toBe(false);
   });
 
   it("asks about a batch of uploads in one request", () => {
@@ -377,7 +377,9 @@ describe("deviceMayCall", () => {
 describe("deviceWriteRefusal", () => {
   it("reads nothing on routes that carry no write", () => {
     expect(deviceWriteRefusal("GET", "/health", Buffer.from("[]"))).toBeNull();
-    expect(deviceWriteRefusal("HEAD", "/files/shared/starkeep/ab/cd", Buffer.alloc(0))).toBeNull();
+    expect(
+      deviceWriteRefusal("HEAD", "/files/common-data/starkeep/ab/cd", Buffer.alloc(0)),
+    ).toBeNull();
   });
 
   it("refuses by category, not by the one settings type", () => {
@@ -386,7 +388,7 @@ describe("deviceWriteRefusal", () => {
   });
 
   it("refuses a multipart upload of a platform file as it refuses a single PUT", () => {
-    const body = Buffer.from(JSON.stringify({ key: "shared/u/starkeep/ab/cd" }));
+    const body = Buffer.from(JSON.stringify({ key: "common-data/u/starkeep/ab/cd" }));
     for (const route of [
       "/files/presign",
       "/files/multipart/presign",
@@ -399,13 +401,13 @@ describe("deviceWriteRefusal", () => {
   it("refuses a batch that names a platform file in any item, by key or by type", () => {
     const byKey = Buffer.from(
       JSON.stringify({
-        items: [{ key: "shared/u/image/ab/cd" }, { key: "shared/u/starkeep/ab/cd" }],
+        items: [{ key: "common-data/u/image/ab/cd" }, { key: "common-data/u/starkeep/ab/cd" }],
       }),
     );
     expect(deviceWriteRefusal("POST", "/files/presign-batch", byKey)).not.toBeNull();
     const byType = Buffer.from(JSON.stringify({ type: "starkeep/settings", contentHash: "ab" }));
     expect(deviceWriteRefusal("POST", "/files/presign", byType)).not.toBeNull();
-    const ordinary = Buffer.from(JSON.stringify({ items: [{ key: "shared/u/image/ab/cd" }] }));
+    const ordinary = Buffer.from(JSON.stringify({ items: [{ key: "common-data/u/image/ab/cd" }] }));
     expect(deviceWriteRefusal("POST", "/files/presign-batch", ordinary)).toBeNull();
   });
 

@@ -31,7 +31,7 @@ const b64Of = (b: Buffer) =>
 
 const data = bytesFor(64);
 const hash = hashOf(data);
-const key = `shared/image/${hash.slice(0, 2)}/${hash}`;
+const key = `common-data/image/${hash.slice(0, 2)}/${hash}`;
 const query = { objectStorageKey: key, contentHash: hash, sizeBytes: data.length };
 
 async function probe(

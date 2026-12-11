@@ -41,7 +41,7 @@ export interface AccessGrants {
   /**
    * Categories derived from the type grants — a category is readable
    * (resp. writable) when the app can read (resp. write) at least one type that
-   * maps to it. Object-storage keys (`shared/<category>/…`), the per-category
+   * maps to it. Object-storage keys (`common-data/<category>/…`), the per-category
    * metadata tables, and the IAM ceiling are all category-namespaced, so those
    * resources authorize at this granularity while record `type` stays the full
    * `<category>/<format>` id.
@@ -116,7 +116,7 @@ export function canWrite(grants: AccessGrants, type: string): boolean {
 
 /**
  * True if the caller may read the category-namespaced resources of `category`
- * (object-storage blobs under `shared/<category>/…` and the per-category
+ * (object-storage blobs under `common-data/<category>/…` and the per-category
  * metadata table). All-access covers every category, including `other`.
  */
 export function canReadCategory(grants: AccessGrants, category: string): boolean {

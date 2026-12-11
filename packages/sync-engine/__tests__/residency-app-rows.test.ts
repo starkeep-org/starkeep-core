@@ -61,7 +61,7 @@ async function seedAppFile(
   const hash = createHash("sha256")
     .update(blob as unknown as Uint8Array)
     .digest("hex");
-  const key = `shared/image/${hash.slice(0, 2)}/${hash}`;
+  const key = `common-data/image/${hash.slice(0, 2)}/${hash}`;
   await side.storage.put(key, blob);
 
   const ts = side.clock.now();

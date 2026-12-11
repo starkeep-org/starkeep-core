@@ -116,7 +116,7 @@ function photo(userId: string, name = "cat.jpg"): DataRecord {
       type: "image/jpeg",
       originAppId: "photos",
       contentHash: hash,
-      objectStorageKey: `shared/${userId}/image/aa/${hash}`,
+      objectStorageKey: `common-data/${userId}/image/aa/${hash}`,
       mimeType: "image/jpeg",
       sizeBytes: 10,
       originalFilename: name,
