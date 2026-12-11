@@ -1,6 +1,6 @@
 # STA-356 review 1 (Reviewer A, revA-356)
 
-- Reviewed head: starkeep-core 990598b1 (PR #285, against base `feat/sta-295-common-data-rename` at 21a00a10)
+Reviewed head: 990598b1 (starkeep-core, PR #285, against base `feat/sta-295-common-data-rename` at 21a00a10)
 - Reviewed head: starkeep-apps e0eda6a (PR #91, against base `feat/sta-295-common-data-rename` at 63f10da)
 - Standard: amkoller/skills branch `chore/evidence-tests-and-constraints` at a6ca66d (PR #52), section "Migrate a scenario folder" of `write-scenarios`
 - Mode: `write-self-code-review`, autonomous. Neither repository has a `skill-profiles/write-self-code-review.md`, so no project checks apply.
