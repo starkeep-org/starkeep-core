@@ -665,3 +665,11 @@ PR C and PR D release together in release 2, both change the DSQL schema layout,
 ### STA-295 · coordinator (release 2) · 2026-12-11 14:35 — PR C and PR D ship as two stacked PRs
 
 The plan's section "One PR or two" recommends two stacked PRs: PR C on this branch, PR D on a branch stacked on it, merged back to back and released together, with tier 3 once on PR D's head. Alternative: one PR of about 300 files, which saves one rebase and one review cycle but splits a reviewer's attention between two security arguments (IAM and edge vs database confinement). The owner's preference for fewer PRs applies to slices that cannot merge alone, and PR C can. Chosen: two PRs. Cost to reverse: low until PR D's branch exists.
+
+### STA-295 · step 4 · 2026-12-11 15:48 — the release 2 branch sits on core #285's head
+
+- Question: What does step 4 build on while core #285 (scenario standard version 3) is open?
+- Alternatives: wait for the merge; write the scenarios in the old format and convert them later; rebase onto #285's head.
+- Choice: Rebase onto #285's head 56fac5ba, because step C-0 then writes version 3 once. The four branch commits kept their patches, and the branch had changed no scenario file. Every scenario ID of every file is present after the rebase, so the marks merge driver (STA-360) dropped nothing. After #285 merges, `git rebase --onto origin/main 56fac5ba` drops its commits from this branch, and the ID check runs again.
+- Cost to reverse: low.
+- Tags: process, scenarios
