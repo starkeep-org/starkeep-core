@@ -420,7 +420,9 @@ Scenario: [DRIVE-030] A member whose cloud cannot be reached sees that each file
 @local @cloud
 Scenario: [DRIVE-031] A member opens a file of a type no app recognizes on the member's other computer
   # Intent: confirmed
-  # Review: Suspected defect STA-179, not yet observed. A file of a type no app recognizes does not reach the cloud, so the member's other computer never gets it.
+  # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "common records across the wire > a watched file of a type no app recognizes reaches the other computer as other/other, with its own bytes (DRIVE-031)"
+  # Result: not run yet
+  # Coverage: partial. The test reads the second computer's library and the file's bytes through the data server, not Drive's "Synced" row or the name the download carries.
   Given the member signed two computers in to the member's cloud
   And the member added "notes.xyz" to a watched folder on the first computer
   And both computers have synced since

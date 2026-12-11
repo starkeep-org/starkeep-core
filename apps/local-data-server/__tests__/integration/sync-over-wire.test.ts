@@ -15,7 +15,7 @@
  * records). The engine's S5 concurrent suite owns LWW semantics.
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtemp, rm, writeFile, unlink, readFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, unlink, readFile, truncate } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -338,6 +338,74 @@ describe("common records across the wire", () => {
     expect(shippedIn).toBeGreaterThanOrEqual(count);
     expect(count).toBeGreaterThan(PAGE_LIMIT);
   });
+
+  it(
+    "a watched file of a type no app recognizes reaches the other computer as other/other, with its own bytes (DRIVE-031)",
+    { timeout: 60_000 },
+    async () => {
+      const watchDir = await mkdtemp(join(tmpdir(), "starkeep-wire-unknown-type-"));
+      try {
+        await writeFile(join(watchDir, "notes.xyz"), "bytes-of-an-unknown-type");
+        const watchRes = await fetch(`${serverA.url}/watches`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ directoryPath: watchDir }),
+        });
+        expect(watchRes.status).toBe(200);
+
+        const onB = await eventually(
+          async () => {
+            await converge();
+            const found = (await listRecords(driveB)).find(
+              (r) => r.original_filename === "notes.xyz",
+            );
+            expect(found, "notes.xyz on the second computer").toBeDefined();
+            return found!;
+          },
+          { timeoutMs: 20_000 },
+        );
+        expect(onB.type).toBe("other/other");
+        expect(await fetchBytes(driveB, onB.id)).toBe("bytes-of-an-unknown-type");
+      } finally {
+        await rm(watchDir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  // STA-192: the watcher skips any file over 100 MB, so the video never joins the
+  // library; the single-PUT upload the ticket suspects sits behind that.
+  it.fails(
+    "a 6 GB video added to a watched folder reaches the cloud (BYTES-017)",
+    { timeout: 60_000 },
+    async () => {
+      const watchDir = await mkdtemp(join(tmpdir(), "starkeep-wire-6gb-"));
+      try {
+        // Sparse: 6 GB on paper, nothing on disk until written.
+        const video = join(watchDir, "holiday.mp4");
+        await writeFile(video, "");
+        await truncate(video, 6 * 1024 ** 3);
+        const watchRes = await fetch(`${serverA.url}/watches`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ directoryPath: watchDir }),
+        });
+        expect(watchRes.status).toBe(200);
+
+        await eventually(
+          async () => {
+            await converge();
+            const names = (await listRecords(driveB)).map((r) => r.original_filename);
+            expect(names, "the video's record on the other computer, through the cloud").toContain(
+              "holiday.mp4",
+            );
+          },
+          { timeoutMs: 20_000 },
+        );
+      } finally {
+        await rm(watchDir, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("two nodes producing the same file", () => {
