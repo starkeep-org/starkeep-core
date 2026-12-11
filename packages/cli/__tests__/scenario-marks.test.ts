@@ -2278,6 +2278,74 @@ test.describe("flow", () => {
     expect(area()).toContain(`# Result: passing since ${today()} (unit, abc1234)`);
   });
 
+  it("refuses a saved report whose test moved in the file since the run, rather than marking the expected failure passing", () => {
+    writeScenarios(
+      scenarioWithDefect("001", ['pkg/a.test.ts › "shows the outcome"'], "not run yet", "STA-7"),
+    );
+    // The run saw `it.fails` on line 1; a comment now stands there.
+    source("pkg/a.test.ts", '// STA-7\nit.fails("shows the outcome", () => {});\n');
+    const report = vitestReport("unit", [
+      {
+        file: "pkg/a.test.ts",
+        titles: ["shows the outcome"],
+        status: "passed",
+        location: { line: 1, column: 4 },
+      },
+    ]);
+    const before = area();
+    const result = tool([
+      "unit",
+      "--commit",
+      "abc1234",
+      "--command",
+      "vitest run",
+      "--reports",
+      report,
+    ]);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("pkg/a.test.ts changed since the run");
+    expect(area()).toBe(before);
+  });
+
+  // A Playwright report of one test of e2e/a.spec.ts, with its status in one project.
+  const playwrightReport = (name: string, expectedStatus: string, status: string) => {
+    const path = join(root, `${name}.json`);
+    const file = "e2e/a.spec.ts";
+    const specs = [{ title: "shows the outcome", file, tests: [{ expectedStatus, status }] }];
+    writeFileSync(
+      path,
+      JSON.stringify({ config: { rootDir: root }, suites: [{ title: file, file, specs }] }),
+    );
+    return path;
+  };
+
+  it.each(["first", "last"])(
+    "keeps an expected failure that another report of the same test passes, with the expected failure %s",
+    (place) => {
+      writeScenarios(
+        scenarioWithDefect("001", ['e2e/a.spec.ts › "shows the outcome"'], "not run yet", "STA-7"),
+      );
+      const reports = [
+        playwrightReport("marked", "failed", "expected"),
+        playwrightReport("plain", "passed", "expected"),
+      ];
+      marks("e2e", place === "first" ? reports : reports.reverse(), "abc1234");
+      expect(area()).toContain(
+        `# Result: failing since ${today()} (e2e, abc1234): fails as expected, STA-7`,
+      );
+    },
+  );
+
+  it("marks a Playwright expected failure that passed on one attempt as failing, not passing", () => {
+    writeScenarios(
+      scenarioWithDefect("001", ['e2e/a.spec.ts › "shows the outcome"'], "not run yet", "STA-7"),
+    );
+    marks("e2e", [playwrightReport("e2e", "failed", "flaky")], "abc1234");
+    expect(area()).toContain(
+      `# Result: failing since ${today()} (e2e, abc1234): fails as expected, STA-7`,
+    );
+  });
+
   it("names a failure that no marker expects over an expected failure", () => {
     writeScenarios(
       scenarioWithDefect(
