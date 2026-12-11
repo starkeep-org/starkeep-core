@@ -90,6 +90,10 @@ const TIERS = {
     env: { STARKEEP_E2E_CLIENTS_PREBUILT: "1" },
   },
   // The example app keeps its own workspace, outside turbo's.
+  "example-app-unit": {
+    command: ["pnpm", "--dir", "example-app", "run", "test"],
+    runner: "vitest",
+  },
   "example-app-e2e": {
     command: ["pnpm", "--dir", "example-app", "run", "test:e2e"],
     runner: "playwright",

@@ -802,6 +802,35 @@ const run = spawnSync(
 process.exit(run.status ?? 2);
 `;
 
+describe("scenario-marks example app's unit tier", () => {
+  it("runs the example app's own test script with a report, and marks from it", () => {
+    initRepo();
+    writeScenarios(
+      scenario("001", ['example-app/web/__tests__/jobs.test.ts › "jobs > flags a file"']),
+    );
+    const report = canned("example", [
+      {
+        file: "example-app/web/__tests__/jobs.test.ts",
+        titles: ["jobs", "flags a file"],
+        status: "passed",
+      },
+    ]);
+    const result = tool(
+      ["example-app-unit", "--workers", "2"],
+      fakeEnv({ FAKE_VITEST_REPORT: report }),
+    );
+    expect(result.status, result.stderr).toBe(0);
+    const [call] = calls();
+    expect(call.args.slice(0, 4)).toEqual(["--dir", "example-app", "run", "test"]);
+    expect(call.args).toContain("--outputFile.json=.scenario-reports/example-app-unit.json");
+    const head = git("rev-parse", "--short", "HEAD");
+    expect(area()).toContain(`# Result: passing since ${today()} (example-app-unit, ${head})`);
+    expect(lastRow()).toContain(
+      "| example-app-unit | `pnpm --dir example-app run test --maxWorkers=2` | yes | 1/0/0 |",
+    );
+  });
+});
+
 describe("scenario-marks Playwright tiers", () => {
   beforeEach(() => {
     // Playwright reports paths under the resolved temporary folder, such as /private/var

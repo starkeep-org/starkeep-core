@@ -69,6 +69,7 @@ Rules for Starkeep's actors:
 | `unit`                  | `pnpm test`                                                                      |
 | `integration`           | `pnpm test:integration`                                                          |
 | `e2e`                   | `pnpm test:e2e`, the tier-2 end-to-end suites                                    |
+| `example-app-unit`      | `pnpm --dir example-app test`, the example app's unit suites                     |
 | `example-app-e2e`       | `pnpm --dir example-app test:e2e`, the example app's end-to-end suite            |
 | `example-app-e2e-cloud` | `pnpm --dir example-app test:e2e:cloud`, the same suite against a deployed cloud |
 | `aws`                   | `pnpm test:aws`, the tier-3 journey on a real AWS account                        |
