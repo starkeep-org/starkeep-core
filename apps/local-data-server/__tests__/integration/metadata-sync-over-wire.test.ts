@@ -67,7 +67,7 @@ async function converge(maxRounds = 30): Promise<void> {
 /** The cloud's own metadata row, read straight out of its database. */
 function cloudMetadata(recordId: string): Record<string, unknown> | null {
   const rows = cloud.db
-    .prepare(`SELECT * FROM shared_record_image_metadata WHERE record_id = ?`)
+    .prepare(`SELECT * FROM common_data_record_image_metadata WHERE record_id = ?`)
     .all(recordId) as Record<string, unknown>[];
   return rows[0] ?? null;
 }
@@ -186,7 +186,7 @@ describe("metadata across the wire", () => {
       // cloud holds the record at the same `updated_at` as A and no metadata
       // row, so no ordinary round will ever select it again.
       cloud.db
-        .prepare(`DELETE FROM shared_record_image_metadata WHERE record_id = ?`)
+        .prepare(`DELETE FROM common_data_record_image_metadata WHERE record_id = ?`)
         .run(record.id);
       expect(cloudMetadata(record.id)).toBeNull();
       await converge();

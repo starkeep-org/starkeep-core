@@ -11,10 +11,9 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { MigrationError, defineMigration, type RawDatabase } from "@starkeep/storage-adapter";
 import { SqliteDatabaseAdapter } from "../src/adapter.js";
-import { LOCAL_MIGRATIONS } from "../src/migrations/local.js";
 import { migrateLocalStore } from "../src/migrations/runner.js";
 import { nodeSqliteDriver } from "../src/node-driver.js";
-import { ADDITIVE, BREAKING, PLATFORM, keys } from "./helpers/test-migrations.js";
+import { ADDITIVE, BREAKING, PLATFORM, RELEASE_1, keys } from "./helpers/test-migrations.js";
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -30,7 +29,7 @@ describe("the copy before an upgrade that changes stored data", () => {
   it("is taken beside the store and opens as the library from before (MIGRATE-008)", () => {
     const dir = tempDir();
     const store = nodeSqliteDriver.open(join(dir, "data.db")) as unknown as DatabaseSync;
-    migrateLocalStore(store as never, { migrations: [...LOCAL_MIGRATIONS, ADDITIVE] });
+    migrateLocalStore(store as never, { migrations: [...RELEASE_1, ADDITIVE] });
     store.exec(
       "INSERT INTO shared_records (id, type, created_at, updated_at, node_id, content_hash, object_storage_key, size_bytes, origin_app_id) VALUES ('r1', 'image', 'c', 'u', 'n', 'h', 'shared/u1/h', 1, 'photos')",
     );
@@ -50,7 +49,7 @@ describe("the copy before an upgrade that changes stored data", () => {
     const dir = tempDir();
     const store = nodeSqliteDriver.open(join(dir, "data.db")) as unknown as DatabaseSync;
     migrateLocalStore(store as never, {
-      migrations: [...LOCAL_MIGRATIONS, ADDITIVE],
+      migrations: [...RELEASE_1, ADDITIVE],
       backupPath: (id) => join(dir, `data.db.before-${id}`),
     });
     expect(existsSync(join(dir, "data.db.before-0002_record_note"))).toBe(false);
@@ -60,7 +59,7 @@ describe("the copy before an upgrade that changes stored data", () => {
   it("keeps the copy an earlier, stopped run took", () => {
     const dir = tempDir();
     const store = nodeSqliteDriver.open(join(dir, "data.db")) as unknown as DatabaseSync;
-    migrateLocalStore(store as never, { migrations: [...LOCAL_MIGRATIONS, ADDITIVE] });
+    migrateLocalStore(store as never, { migrations: [...RELEASE_1, ADDITIVE] });
     const backupPath = (id: string) => join(dir, `data.db.before-${id}`);
     const stopped = defineMigration({
       ...BREAKING,
@@ -68,7 +67,7 @@ describe("the copy before an upgrade that changes stored data", () => {
     });
     expect(() =>
       migrateLocalStore(store as never, {
-        migrations: [...LOCAL_MIGRATIONS, ADDITIVE, stopped],
+        migrations: [...RELEASE_1, ADDITIVE, stopped],
         backupPath,
       }),
     ).toThrow(MigrationError);
@@ -101,7 +100,7 @@ describe("an op-sqlite-shaped driver", () => {
     const dir = tempDir();
     const inner = new DatabaseSync(join(dir, "phone.db"));
     const db = emulatedPrepare(inner);
-    migrateLocalStore(db, { migrations: [...LOCAL_MIGRATIONS, ADDITIVE] });
+    migrateLocalStore(db, { migrations: [...RELEASE_1, ADDITIVE] });
     inner.exec(
       "INSERT INTO shared_records (id, type, created_at, updated_at, node_id, content_hash, object_storage_key, size_bytes, origin_app_id) VALUES ('r1', 'image', 'c', 'u', 'n', 'h', 'shared/u1/h', 1, 'photos')",
     );

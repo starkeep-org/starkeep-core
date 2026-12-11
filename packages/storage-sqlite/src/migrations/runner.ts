@@ -273,11 +273,13 @@ function runMigration(
   migration: Migration,
   options: LocalMigrateOptions,
   adopt: boolean,
+  created: boolean,
   backups: string[],
 ): void {
   options.onEvent?.({ type: "upgrading", migration: migration.id });
   const breaking = isBreaking(migration);
-  if (breaking && options.backupPath) {
+  // A store this run creates holds nothing to copy.
+  if (breaking && !created && options.backupPath) {
     const path = options.backupPath(migration.id);
     if (path) {
       try {
@@ -412,11 +414,11 @@ export function migrateLocalStore(
   const ran: string[] = [];
   const backups: string[] = [];
   for (const migration of pending) {
-    runMigration(db, migration, options, adopt && migration.id === BASELINE_ID, backups);
+    runMigration(db, migration, options, adopt && migration.id === BASELINE_ID, created, backups);
     ran.push(migration.id);
   }
   for (const migration of pendingOfApps) {
-    runMigration(db, migration, options, false, backups);
+    runMigration(db, migration, options, false, created, backups);
     ran.push(migration.id);
   }
 

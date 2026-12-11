@@ -3,7 +3,7 @@
  *
  * ## Why these exist
  *
- * `shared_records` enforces a natural-key uniqueness constraint over live rows,
+ * `common_data_records` enforces a natural-key uniqueness constraint over live rows,
  * and it is replicated multi-master. Those two facts cannot both hold while
  * rows are keyed on a surrogate each node mints independently: two nodes that
  * produce the same file — two devices importing one SD card, or two nodes

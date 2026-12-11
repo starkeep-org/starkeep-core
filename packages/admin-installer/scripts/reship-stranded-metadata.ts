@@ -223,7 +223,7 @@ async function main(): Promise<void> {
     readOnly: true,
   } as ConstructorParameters<typeof DatabaseSync>[1]);
   const secret = (
-    db.prepare(`SELECT hmac_secret FROM shared_app_registry WHERE app_id = ?`).get(appId) as
+    db.prepare(`SELECT hmac_secret FROM platform_app_registry WHERE app_id = ?`).get(appId) as
       | { hmac_secret: string }
       | undefined
   )?.hmac_secret;
@@ -237,7 +237,7 @@ async function main(): Promise<void> {
       .prepare(
         `SELECT m.*, r.type AS starkeep_record_type
            FROM ${sqliteMetadataTableName(category)} m
-           JOIN shared_records r ON r.id = m.record_id
+           JOIN common_data_records r ON r.id = m.record_id
           WHERE r.deleted_at IS NULL`,
       )
       .all() as Array<Record<string, unknown>>;

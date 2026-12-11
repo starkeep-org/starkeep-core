@@ -201,7 +201,7 @@ describe("reapplying an install upgrades it", () => {
   }
 
   function rowOf(db: DatabaseSync, appId = "memo") {
-    return db.prepare(`SELECT * FROM shared_app_registry WHERE app_id = ?`).get(appId) as Record<
+    return db.prepare(`SELECT * FROM platform_app_registry WHERE app_id = ?`).get(appId) as Record<
       string,
       string
     >;
@@ -321,7 +321,7 @@ describe("reapplying an install upgrades it", () => {
 describe("the folder an app was installed from", () => {
   function sourceDirOf(db: DatabaseSync): string | null {
     return (
-      db.prepare(`SELECT source_dir FROM shared_app_registry WHERE app_id = 'memo'`).get() as {
+      db.prepare(`SELECT source_dir FROM platform_app_registry WHERE app_id = 'memo'`).get() as {
         source_dir: string | null;
       }
     ).source_dir;

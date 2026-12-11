@@ -64,13 +64,14 @@ export function upgradeCopyPath(dir: string, migrationId: string): string {
 }
 
 /**
- * Delete the copies earlier upgrades left, after a start that listens: the
- * upgrade they guarded has finished and served (MIGRATE-009).
+ * Delete the copies earlier starts left, after a start that listens: the
+ * upgrade they guarded has finished and served (MIGRATE-009). `keep` names the
+ * copies this start made, which stay until the next one (MIGRATE-008).
  */
-export function removeUpgradeCopies(dir: string): string[] {
+export function removeUpgradeCopies(dir: string, keep: readonly string[]): string[] {
   const removed: string[] = [];
   for (const name of readdirSync(dir)) {
-    if (!name.startsWith("data.db.before-")) continue;
+    if (!name.startsWith("data.db.before-") || keep.includes(join(dir, name))) continue;
     rmSync(join(dir, name), { force: true });
     removed.push(name);
   }

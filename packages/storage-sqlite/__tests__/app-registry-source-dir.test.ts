@@ -1,5 +1,5 @@
 /**
- * The legacy guard that adds `shared_app_registry.source_dir` to a registry
+ * The legacy guard that adds the app registry's `source_dir` to a registry
  * created before the column existed. A store from before the migration ledger
  * gains the column when the runner adopts it at `0001_baseline` (STA-295).
  */
@@ -10,7 +10,7 @@ import { initializeLocalSchema } from "../src/schema/bootstrap.js";
 
 function columns(db: DatabaseSync): string[] {
   return (
-    db.prepare("SELECT name FROM pragma_table_info('shared_app_registry')").all() as Array<{
+    db.prepare("SELECT name FROM pragma_table_info('platform_app_registry')").all() as Array<{
       name: string;
     }>
   ).map((c) => c.name);
@@ -48,18 +48,18 @@ function oldRegistry(): DatabaseSync {
   return db;
 }
 
-describe("shared_app_registry.source_dir", () => {
+describe("platform_app_registry.source_dir", () => {
   it("is created with a fresh registry", () => {
     const db = new DatabaseSync(":memory:");
-    initializeLocalSchema(db);
+    initializeLocalSchema(db, { objects: "none" });
     expect(columns(db)).toContain("source_dir");
   });
 
   it("is added to a registry created without it, leaving its rows intact", () => {
     const db = oldRegistry();
-    initializeLocalSchema(db);
+    initializeLocalSchema(db, { objects: "none" });
     expect(columns(db)).toContain("source_dir");
-    expect(db.prepare("SELECT * FROM shared_app_registry").all()).toEqual([
+    expect(db.prepare("SELECT * FROM platform_app_registry").all()).toEqual([
       expect.objectContaining({
         app_id: "photos",
         status: "active",
@@ -71,8 +71,8 @@ describe("shared_app_registry.source_dir", () => {
 
   it("runs twice as a no-op", () => {
     const db = oldRegistry();
-    initializeLocalSchema(db);
-    initializeLocalSchema(db);
+    initializeLocalSchema(db, { objects: "none" });
+    initializeLocalSchema(db, { objects: "none" });
     expect(columns(db).filter((c) => c === "source_dir")).toHaveLength(1);
   });
 });

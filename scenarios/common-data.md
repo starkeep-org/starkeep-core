@@ -310,7 +310,7 @@ Scenario: [SHARED-019] An app receives a watched file's own created and modified
 Scenario: [SHARED-190] An app filters and orders by the source file's own dates
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/watcher.test.ts › "live filesystem events > records the file's own dates, on the list and on the single record"
-  # Test: packages/storage-sqlite/__tests__/common-records-original-dates.test.ts › "shared_records original dates > round-trip through a record's serialization"
+  # Test: packages/storage-sqlite/__tests__/common-records-original-dates.test.ts › "common_data_records original dates > round-trip through a record's serialization"
   # Result: passing since 2026-12-10 (unit, ff102ca6)
   # Coverage: partial. Local: `apps/local-data-server/__tests__/integration/watcher.test.ts` › "live filesystem events records the file's own dates, on the list and on the single record" (integration) filters on `original_updated_at` and orders by both dates, nulls last. Cloud: no test filters or orders on the dates.
   Given a member's library holds watched files with different modified dates

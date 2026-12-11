@@ -2,12 +2,101 @@
  * The platform's migrations of every SQLite store, in order (STA-295).
  *
  * A released migration never changes. A change to the local layout adds the
- * next numbered migration here, such as `0002_<name>`, made of typed steps
+ * next numbered migration here, such as `0003_<name>`, made of typed steps
  * from `@starkeep/storage-adapter`. A migration with a breaking step must
- * declare `pendingChanges` (R58).
+ * declare `pendingChanges` (R58). A migration spells every stored name as a
+ * literal, so a later rename of a constant never changes it.
  */
-import { BASELINE_ID, defineMigration, type Migration } from "@starkeep/storage-adapter";
+import {
+  BASELINE_ID,
+  defineMigration,
+  type Migration,
+  type MigrationStep,
+} from "@starkeep/storage-adapter";
+
+const renameTables = (names: Record<string, string>): MigrationStep[] =>
+  Object.entries(names).map(([from, to]) => ({ kind: "renameTable", from, to }));
+
+const renameIndexes = (names: Record<string, string>): MigrationStep[] =>
+  Object.entries(names).map(([from, to]) => ({ kind: "renameIndex", from, to }));
+
+/** Every column that can hold the key of a common file, as `[table, column]`. */
+const moveKeys = (columns: [table: string, column: string][]): MigrationStep[] =>
+  columns.map(([table, column]) => ({
+    kind: "rewriteKeyPrefix",
+    table,
+    column,
+    key: column,
+    from: "shared/",
+    to: "common-data/",
+  }));
+
+/**
+ * The move to the common data layout: common data under `common_data_`, the
+ * platform's own tables under `platform_`, and files under `common-data/`.
+ *
+ * The sync engine's tables (`resident_keys`, `upload_queue`, `upload_sent`)
+ * exist only where it ran, and a step on a missing table does nothing. Each
+ * app's `_starkeep_sync_records` holds keys under `apps/`, which stay.
+ */
+const COMMON_DATA: Migration = defineMigration({
+  id: "0002_common_data",
+  pendingChanges: "carried",
+  steps: [
+    { kind: "moveObjects", from: "shared/", to: "common-data/" },
+    ...renameTables({
+      shared_records: "common_data_records",
+      shared_record_labels: "common_data_record_labels",
+      shared_object_availability: "common_data_object_availability",
+      shared_record_archive_metadata: "common_data_record_archive_metadata",
+      shared_record_audio_metadata: "common_data_record_audio_metadata",
+      shared_record_code_metadata: "common_data_record_code_metadata",
+      shared_record_data_metadata: "common_data_record_data_metadata",
+      shared_record_document_metadata: "common_data_record_document_metadata",
+      shared_record_example_metadata: "common_data_record_example_metadata",
+      shared_record_font_metadata: "common_data_record_font_metadata",
+      shared_record_image_metadata: "common_data_record_image_metadata",
+      shared_record_model3d_metadata: "common_data_record_model3d_metadata",
+      shared_record_text_metadata: "common_data_record_text_metadata",
+      shared_record_video_metadata: "common_data_record_video_metadata",
+      shared_access_grants: "platform_access_grants",
+      shared_app_install_steps: "platform_app_install_steps",
+      shared_app_label_keys: "platform_app_label_keys",
+      shared_app_registry: "platform_app_registry",
+      app_syncable_namespaces: "platform_app_syncable_namespaces",
+      retained_app_data: "platform_retained_app_data",
+    }),
+    ...renameIndexes({
+      idx_shared_records_type: "idx_common_data_records_type",
+      idx_shared_records_node_watermark: "idx_common_data_records_node_watermark",
+      idx_shared_records_origin_app: "idx_common_data_records_origin_app",
+      idx_shared_records_parent_id: "idx_common_data_records_parent_id",
+      idx_shared_records_content_hash: "idx_common_data_records_content_hash",
+      uq_shared_records_stand_in_slot: "uq_common_data_records_stand_in_slot",
+      uq_shared_records_parent_filename_hash: "uq_common_data_records_parent_filename_hash",
+      idx_shared_access_grants_app: "idx_common_data_access_grants_app",
+      idx_shared_record_labels_reverse: "idx_common_data_record_labels_reverse",
+      idx_shared_record_labels_node_watermark: "idx_common_data_record_labels_node_watermark",
+      idx_shared_record_image_metadata_type_captured_at:
+        "idx_common_data_record_image_metadata_type_captured_at",
+      idx_shared_record_video_metadata_type_captured_at:
+        "idx_common_data_record_video_metadata_type_captured_at",
+    }),
+    ...moveKeys([
+      ["common_data_records", "object_storage_key"],
+      ["common_data_object_availability", "object_storage_key"],
+      ["resident_keys", "object_storage_key"],
+      // An entry adopted from a manifest names its record by the key.
+      ["resident_keys", "record_id"],
+      ["upload_queue", "key"],
+      ["upload_queue", "file_hash"],
+      ["upload_sent", "key"],
+      ["upload_sent", "file_hash"],
+    ]),
+  ],
+});
 
 export const LOCAL_MIGRATIONS: readonly Migration[] = [
   defineMigration({ id: BASELINE_ID, steps: [{ kind: "baseline" }] }),
+  COMMON_DATA,
 ];

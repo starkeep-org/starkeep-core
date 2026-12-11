@@ -61,8 +61,18 @@ describe("the copies before an upgrade", () => {
     const d = dir();
     writeFileSync(upgradeCopyPath(d, "0002_keys"), "copy");
     writeFileSync(join(d, "data.db"), "store");
-    expect(removeUpgradeCopies(d)).toEqual(["data.db.before-0002_keys"]);
+    expect(removeUpgradeCopies(d, [])).toEqual(["data.db.before-0002_keys"]);
     expect(existsSync(join(d, "data.db"))).toBe(true);
     expect(existsSync(upgradeCopyPath(d, "0002_keys"))).toBe(false);
+  });
+
+  it("stay when this start made them", () => {
+    const d = dir();
+    writeFileSync(upgradeCopyPath(d, "0002_keys"), "earlier");
+    writeFileSync(upgradeCopyPath(d, "0003_more"), "this start");
+    expect(removeUpgradeCopies(d, [upgradeCopyPath(d, "0003_more")])).toEqual([
+      "data.db.before-0002_keys",
+    ]);
+    expect(existsSync(upgradeCopyPath(d, "0003_more"))).toBe(true);
   });
 });

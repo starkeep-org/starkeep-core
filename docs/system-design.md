@@ -88,7 +88,7 @@ Both categories belong to one user. Every object key carries the owning user's s
 
 ### Common data
 
-Common data is the user's content, typed against a registry that the platform owns. Its stored names still say `shared`, such as the `shared` schema, the `shared_records` table and the `shared/` prefix, until the release-2 migration renames them. Defining properties:
+Common data is the user's content, typed against a registry that the platform owns. The cloud's stored names still say `shared`, such as the `shared` schema and the `shared/` prefix, until the release-2 migration renames them. Defining properties:
 
 - **One item per file.** Each common-data item is stored as a single file under the `shared/<userId>/<category>/...` prefix in object storage. This makes items portable (they map cleanly onto a filesystem) and makes large items cheap (the database does not carry their bytes).
 - **Indexed by `shared.records`.** A single records table holds one row per item — id, type (the canonical `<category>/<format>` id), timestamps, a `version` counter, the content-addressed object-storage key, and common bookkeeping. The `version` is bumped on each write but is **not** an OCC/concurrency token — nothing reads it to gate a write, and conflict resolution is last-writer-wins on the HLC `updated_at` (see "Sync semantics" below). The records table is the index; the file is the content.

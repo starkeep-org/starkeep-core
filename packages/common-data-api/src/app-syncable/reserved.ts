@@ -4,7 +4,7 @@ import { appSyncableTableInfo, type DeclaredColumn } from "./columns.js";
 /**
  * Name of the framework-owned bookkeeping table created in every
  * `filesEnabled: true` app's namespace. Rows here mirror the shape of
- * `shared_records` (minus `type`, `version`, and `parent_id`) and ride the
+ * `common_data_records` (minus `type`, `version`, and `parent_id`) and ride the
  * normal app-syncable LWW pipeline. The sync engine — not the app — writes
  * this table; apps treat it as read-only metadata for filtering UIs.
  */

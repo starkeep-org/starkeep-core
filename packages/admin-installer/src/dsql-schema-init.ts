@@ -544,7 +544,7 @@ export async function applyBaselineDdl(
   // PK is (app_id, operation, step): the same step name appears under
   // both `install` and `uninstall` (e.g. `attach_temp_install_ddl_policy`
   // is reused symmetrically by uninstall), so the operation must be part
-  // of the key. Mirrors local/registry.ts's shared_app_install_steps in
+  // of the key. Mirrors local/registry.ts's platform_app_install_steps in
   // sqlite.
   await db.schema
     .createTable("shared.app_install_steps")

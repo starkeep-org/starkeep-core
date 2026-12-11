@@ -429,7 +429,7 @@ describe("two nodes producing the same file", () => {
   /**
    * The regression test for the sync wedge of 2026-08-29.
    *
-   * `shared_records` enforces `UNIQUE(original_filename, content_hash)` over
+   * `common_data_records` enforces `UNIQUE(original_filename, content_hash)` over
    * live rows. Before record ids were content-addressed, two nodes that
    * produced the same file each minted their own ULID, and applying the second
    * one raised that constraint out of the exchange loop — which stopped **all**
@@ -806,7 +806,7 @@ describe("verification and repair across the wire", () => {
     // for its lock rather than failing with "database is locked".
     const db = new DatabaseSync(join(server.starkeepDir, "data.db"), { timeout: 5_000 });
     try {
-      db.prepare("DELETE FROM shared_records WHERE id = ?").run(id);
+      db.prepare("DELETE FROM common_data_records WHERE id = ?").run(id);
     } finally {
       db.close();
     }

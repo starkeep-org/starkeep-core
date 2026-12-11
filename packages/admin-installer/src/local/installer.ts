@@ -63,9 +63,9 @@ export class ProtocolVersionError extends LocalInstallError {
 }
 
 /**
- * Install an app locally: registers it in shared_app_registry, mints an HMAC
- * secret, and writes per-type rows into shared_access_grants. Idempotent and
- * resumable via the shared_app_install_steps ledger.
+ * Install an app locally: registers it in platform_app_registry, mints an HMAC
+ * secret, and writes per-type rows into platform_access_grants. Idempotent and
+ * resumable via the platform_app_install_steps ledger.
  *
  * Returns the new (or existing) HMAC secret so the caller can hand it to the
  * app process for request signing.
@@ -224,7 +224,7 @@ export function installLocal(
  *
  * It removes the registry row, the access grants, the label-key declarations
  * and the syncable namespace row. It keeps the app's syncable tables and its
- * `apps/<appId>/` files, and records them in `retained_app_data` so they stay
+ * `apps/<appId>/` files, and records them in `platform_retained_app_data` so they stay
  * visible and a reinstall adopts them. Common records and label rows the app
  * wrote also stay; they belong to the data, not the app.
  *

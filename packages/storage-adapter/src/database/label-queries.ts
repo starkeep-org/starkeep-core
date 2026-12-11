@@ -6,7 +6,7 @@
  * itself, and the copies drifted only in the ways that are genuinely
  * dialect-specific:
  *
- *   1. **Table name** — `shared_record_labels` vs `shared.record_labels`.
+ *   1. **Table name** — `common_data_record_labels` vs `shared.record_labels`.
  *   2. **Transaction wrapping** — DSQL wraps everything in `withOccRetry`,
  *      which is the adapter's business, not the query's.
  *
@@ -38,7 +38,7 @@ export type LabelDb = Record<string, Record<string, unknown>>;
 
 /** What actually differs between the two backends. */
 export interface LabelDialect {
-  /** `"shared_record_labels"` (SQLite) or `"shared.record_labels"` (DSQL). */
+  /** `"common_data_record_labels"` (SQLite) or `"shared.record_labels"` (DSQL). */
   table: string;
 }
 

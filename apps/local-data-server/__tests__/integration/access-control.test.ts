@@ -270,7 +270,7 @@ describe("metadata writes", () => {
   // record. The two could disagree, and both consequences are covered here.
   describe("the record's type decides the table, not the body's typeId", () => {
     // An honest mismatch. Photos' viewer posted image metadata at a clip and
-    // got `table shared_record_video_metadata has no column named exif_present`
+    // got `table common_data_record_video_metadata has no column named exif_present`
     // as a 500 out of the database. It is a 400 about the caller's own request.
     it("rejects an image-only column on a video record with a 400", async () => {
       const bothCategories = await installApp(server, {

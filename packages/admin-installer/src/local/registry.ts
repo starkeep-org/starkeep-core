@@ -237,7 +237,7 @@ export function deleteAppRegistry(db: RawDatabase, appId: string): void {
 }
 
 /**
- * Writes one `shared_access_grants` row per declared Starkeep type (type_id =
+ * Writes one `platform_access_grants` row per declared Starkeep type (type_id =
  * `<category>/<format>`). Apps with `fileAccessAll` (only Starkeep Drive) write
  * no rows — the local data-server grants Drive all-access by app id (it cannot
  * enumerate `other/*` types). Mirrors the cloud `runAppInstallDdl` rule.
@@ -272,7 +272,7 @@ export function deleteAccessGrants(db: RawDatabase, appId: string): void {
 }
 
 /**
- * Writes one `shared_app_label_keys` row per manifest-declared label key. The
+ * Writes one `platform_app_label_keys` row per manifest-declared label key. The
  * label write path rejects any key not in this table, so this is where an app's
  * publishable schema is fixed.
  *

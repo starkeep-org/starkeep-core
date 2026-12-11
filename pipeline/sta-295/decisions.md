@@ -729,3 +729,35 @@ The plan's section "One PR or two" recommends two stacked PRs: PR C on this bran
 - Choice: C-3 leaves four groups. The runners' checks of a store from before the ledger keep `shared` for good. The permission boundaries and `packages/iam-permission-tests` wait for C-7, whose two phases name both prefixes. The digest scope waits for C-11, and the maintenance scripts wait for C-13.
 - Cost to reverse: low.
 - Tags: scope
+
+### STA-295 · step 4 · 2026-12-11 16:44 — the copy before an upgrade stays until the next start
+
+- Question: The data server deleted every `data.db.before-<upgrade>` as soon as it listened, the copy of the same start included, so MIGRATE-008 and MIGRATE-024 could not hold. Release 1 ships no breaking local migration, so no run showed the defect before C-4's integration test. What may the start delete?
+- Alternatives: delete nothing and let the operator do it; delete only copies that an earlier start left.
+- Choice: Only earlier starts' copies, as MIGRATE-009 states. `removeUpgradeCopies` takes the copies of the current start as a list to keep.
+- Cost to reverse: low.
+- Tags: data, defect
+
+### STA-295 · step 4 · 2026-12-11 16:44 — a new SQLite store takes no copy before a breaking migration
+
+- Question: A new store now runs a breaking migration at its first start. Does the runner copy it first?
+- Alternatives: copy, as for every store; skip the copy.
+- Choice: Skip, because the store holds no row yet and the copy would greet a new operator with a `data.db.before-0002_common_data` of an empty library.
+- Cost to reverse: low.
+- Tags: data
+
+### STA-295 · step 4 · 2026-12-11 16:44 — what `0002_common_data` renames on SQLite
+
+- Question: Which names and columns does the local migration cover beyond the plan's lists?
+- Alternatives: the plan's lists alone; every name and column that a release-1 store holds.
+- Choice: Every one. A release-1 store holds 12 indexes, not 11, because the image and video metadata tables each have one. `resident_keys.record_id` can hold a key, and so can the upload queue's `file_hash`, so both follow. The index on the access grants takes the plan's prefix, `idx_common_data_access_grants_app`, although its table is now `platform_access_grants`. The names of primary-key constraints (`pk_shared_…`) stay, because SQLite keeps them only inside a table's `CREATE TABLE` text, and a change needs a rebuild of the table.
+- Cost to reverse: low before release 2, and a migration afterwards.
+- Tags: data, naming
+
+### STA-295 · step 4 · 2026-12-11 16:44 — the per-user cutover script works on the new layout
+
+- Question: `apps/local-data-server/scripts/cutover-local-library.ts` reads the tables through `libraryKeyColumns`, which now names the new tables. How does it treat a store that has not upgraded?
+- Alternatives: support both layouts; refuse a store that has not upgraded; delete the script.
+- Choice: Refuse, with the instruction to start the server once first. The migration keeps the category layout that the script moves, so nothing is lost by upgrading first, and one layout keeps the script small.
+- Cost to reverse: low.
+- Tags: scope

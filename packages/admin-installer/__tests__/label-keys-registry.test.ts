@@ -13,7 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { initializeLocalSchema, sqliteCompiler as k } from "@starkeep/storage-sqlite";
 import { insertAppLabelKeys, deleteAppLabelKeys } from "../src/local/registry.js";
 
-describe("shared_app_label_keys registry", () => {
+describe("platform_app_label_keys registry", () => {
   let db: DatabaseSync;
 
   beforeEach(() => {
@@ -27,7 +27,7 @@ describe("shared_app_label_keys registry", () => {
 
   function declaredKeys(appId: string): Array<{ key: string; description: string | null }> {
     const q = k
-      .selectFrom("shared_app_label_keys")
+      .selectFrom("platform_app_label_keys")
       .select(["key", "description"])
       .where("app_id", "=", appId)
       .orderBy("key", "asc")
@@ -56,7 +56,7 @@ describe("shared_app_label_keys registry", () => {
     insertAppLabelKeys(db, "gamma", [{ key: "quality", description: "Quality rating" }]);
 
     const all = db
-      .prepare(k.selectFrom("shared_app_label_keys").select(["app_id", "key"]).compile().sql)
+      .prepare(k.selectFrom("platform_app_label_keys").select(["app_id", "key"]).compile().sql)
       .all() as Array<{ app_id: string; key: string }>;
     expect(all).toHaveLength(2);
     expect(new Set(all.map((r) => `${r.app_id}/${r.key}`))).toEqual(
@@ -101,7 +101,7 @@ describe("shared_app_label_keys registry", () => {
   it("uninstall drops declarations but leaves the app's label rows alone", () => {
     insertAppLabelKeys(db, "alpha", [{ key: "ocr-available", description: "OCR" }]);
     db.prepare(
-      `INSERT INTO shared_record_labels
+      `INSERT INTO common_data_record_labels
          (record_id, app_id, key, value, record_type, created_at, updated_at, node_id, deleted_at)
        VALUES ('rec1', 'alpha', 'ocr-available', '', 'image/jpeg', 't0', 't0', 'nodeA', NULL)`,
     ).run();
@@ -114,7 +114,7 @@ describe("shared_app_label_keys registry", () => {
     // because the producer was temporarily removed, and reinstalling
     // re-exposes them.
     const rows = db
-      .prepare(`SELECT key, deleted_at FROM shared_record_labels WHERE app_id = 'alpha'`)
+      .prepare(`SELECT key, deleted_at FROM common_data_record_labels WHERE app_id = 'alpha'`)
       .all() as Array<{ key: string; deleted_at: string | null }>;
     expect(rows).toEqual([{ key: "ocr-available", deleted_at: null }]);
   });

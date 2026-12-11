@@ -6,11 +6,12 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startLocalDataServer } from "@starkeep/testkit";
+import { LOCAL_MIGRATIONS, migrateLocalStore } from "@starkeep/storage-sqlite";
 import { PRE_LEDGER_SCHEMA } from "../../../../packages/storage-sqlite/__tests__/fixtures/pre-ledger-schema.js";
 import { readDataServerState } from "../../../../packages/operator/src/data-server-state.js";
 
@@ -53,7 +54,7 @@ describe("a first start", () => {
   it("creates the store at the newest upgrade and reports the sync version (MIGRATE-002, SYNC-081)", async () => {
     const server = await startLocalDataServer({ starkeepDir: await freshDir(), signIn: false });
     try {
-      expect(server.logs()).toContain("data.db: created at 0001_baseline.");
+      expect(server.logs()).toContain("data.db: created at 0002_common_data.");
       const health = (await (await fetch(`${server.url}/health`)).json()) as Record<
         string,
         unknown
@@ -66,7 +67,7 @@ describe("a first start", () => {
       // The data's lines wait for the terminal that started the server (MIGRATE-029).
       expect(readDataServerState(server.starkeepDir)).toEqual({
         state: "ready",
-        lines: ["data.db: created at 0001_baseline."],
+        lines: ["data.db: created at 0002_common_data."],
       });
     } finally {
       await server.stopKeepData();
@@ -87,11 +88,12 @@ describe("a store from before the ledger", () => {
     await server.stopKeepData();
     expect(server.logs()).toContain("data.db: recorded at 0001_baseline.");
     const db = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
-    expect(db.prepare("SELECT id, object_storage_key FROM shared_records").all()).toEqual([
-      { id: "r1", object_storage_key: "shared/u1/h1" },
+    expect(db.prepare("SELECT id, object_storage_key FROM common_data_records").all()).toEqual([
+      { id: "r1", object_storage_key: "common-data/u1/h1" },
     ]);
-    expect(db.prepare("SELECT id FROM platform_schema_migrations").all()).toEqual([
+    expect(db.prepare("SELECT id FROM platform_schema_migrations ORDER BY id").all()).toEqual([
       { id: "0001_baseline" },
+      { id: "0002_common_data" },
     ]);
     db.close();
   });
@@ -112,7 +114,7 @@ describe("a store the server refuses", () => {
   });
 
   it("refuses a store ahead by an upgrade that changed stored data (MIGRATE-012)", async () => {
-    const dir = await storeWithLedgerRow("0002_keys", "breaking");
+    const dir = await storeWithLedgerRow("0003_keys", "breaking");
     const before = fileHash(join(dir, "data.db"));
     await expect(
       startLocalDataServer({ starkeepDir: dir, signIn: false, startTimeoutMs: 30_000 }),
@@ -120,41 +122,41 @@ describe("a store the server refuses", () => {
     expect(readDataServerState(dir)).toEqual({
       state: "failed",
       message:
-        "data.db holds upgrade 0002_keys, which this build does not know. Run `starkeep update --platform`.",
+        "data.db holds upgrade 0003_keys, which this build does not know. Run `starkeep update --platform`.",
     });
     expect(fileHash(join(dir, "data.db"))).toBe(before);
   });
 
   it("tries again at the next start once the cause is gone, and clears the failure the card shows (MIGRATE-014)", async () => {
-    const dir = await storeWithLedgerRow("0002_keys", "breaking");
+    const dir = await storeWithLedgerRow("0003_keys", "breaking");
     await expect(
       startLocalDataServer({ starkeepDir: dir, signIn: false, startTimeoutMs: 30_000 }),
     ).rejects.toThrow(/before becoming healthy/);
     expect(readDataServerState(dir)?.state).toBe("failed");
     // The operator removes the cause, as freeing disk space does.
     const db = new DatabaseSync(join(dir, "data.db"));
-    db.prepare("DELETE FROM platform_schema_migrations WHERE id = ?").run("0002_keys");
+    db.prepare("DELETE FROM platform_schema_migrations WHERE id = ?").run("0003_keys");
     db.close();
     const server = await startLocalDataServer({ starkeepDir: dir, signIn: false });
     try {
       expect((await fetch(`${server.url}/health`)).status).toBe(200);
       expect(readDataServerState(dir)).toEqual({
         state: "ready",
-        lines: ["data.db: current, 0001_baseline."],
+        lines: ["data.db: current, 0002_common_data."],
       });
-      expect(server.logs()).toContain("data.db: current, 0001_baseline.");
+      expect(server.logs()).toContain("data.db: current, 0002_common_data.");
     } finally {
       await server.stopKeepData();
     }
   });
 
   it("starts on a store ahead by an upgrade that only added (MIGRATE-013)", async () => {
-    const dir = await storeWithLedgerRow("0002_note", "additive");
+    const dir = await storeWithLedgerRow("0003_note", "additive");
     const before = new DatabaseSync(join(dir, "data.db"));
-    before.exec(`INSERT INTO shared_records (id, type, created_at, updated_at, node_id, content_hash,
+    before.exec(`INSERT INTO common_data_records (id, type, created_at, updated_at, node_id, content_hash,
                    object_storage_key, size_bytes, original_filename, origin_app_id)
                  VALUES ('r1', 'image', '2026-11-01', '2026-11-01', 'n1', 'h1',
-                   'shared/u1/h1', 10, 'a.jpg', 'photos')`);
+                   'common-data/u1/h1', 10, 'a.jpg', 'photos')`);
     before.close();
     const server = await startLocalDataServer({ starkeepDir: dir, signIn: false });
     try {
@@ -164,10 +166,48 @@ describe("a store the server refuses", () => {
       await server.stopKeepData();
     }
     const after = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
-    expect(after.prepare("SELECT id, object_storage_key FROM shared_records").all()).toEqual([
-      { id: "r1", object_storage_key: "shared/u1/h1" },
+    expect(after.prepare("SELECT id, object_storage_key FROM common_data_records").all()).toEqual([
+      { id: "r1", object_storage_key: "common-data/u1/h1" },
     ]);
     after.close();
+  });
+});
+
+describe("the move to the common data layout", () => {
+  it("moves the stored files to objects/common-data and keeps the copy until the next start (MIGRATE-024)", async () => {
+    const bytes = "a photo";
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    const shard = `u1/image/${hash.slice(0, 2)}`;
+    const dir = await dirWithStore((db) => {
+      migrateLocalStore(db as never, { migrations: LOCAL_MIGRATIONS.slice(0, 1) });
+      db.exec(`INSERT INTO shared_records (id, type, created_at, updated_at, node_id, content_hash,
+                 object_storage_key, size_bytes, original_filename, origin_app_id)
+               VALUES ('r1', 'image/jpeg', '2026-11-01', '2026-11-01', 'n1', '${hash}',
+                 'shared/${shard}/${hash}', ${bytes.length}, 'a.jpg', 'photos')`);
+    });
+    mkdirSync(join(dir, "objects", "shared", shard), { recursive: true });
+    writeFileSync(join(dir, "objects", "shared", shard, hash), bytes);
+
+    const server = await startLocalDataServer({ starkeepDir: dir, signIn: false });
+    await server.stopKeepData();
+    expect(server.logs()).toContain("data.db: upgraded 0001_baseline → 0002_common_data.");
+    expect(readdirSync(join(dir, "objects"))).toEqual(["common-data"]);
+    const db = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
+    const { key } = db
+      .prepare("SELECT object_storage_key AS key FROM common_data_records WHERE id = 'r1'")
+      .get() as { key: string };
+    db.close();
+    expect(readFileSync(join(dir, "objects", key), "utf8")).toBe(bytes);
+
+    const copy = new DatabaseSync(join(dir, "data.db.before-0002_common_data"), { readOnly: true });
+    expect(copy.prepare("SELECT id, object_storage_key AS key FROM shared_records").all()).toEqual([
+      { id: "r1", key: `shared/${shard}/${hash}` },
+    ]);
+    copy.close();
+
+    const second = await startLocalDataServer({ starkeepDir: dir, signIn: false });
+    await second.stopKeepData();
+    expect(existsSync(join(dir, "data.db.before-0002_common_data"))).toBe(false);
   });
 });
 
@@ -176,11 +216,11 @@ describe("the copy before an upgrade", () => {
     const dir = await freshDir();
     const first = await startLocalDataServer({ starkeepDir: dir, signIn: false });
     await first.stopKeepData();
-    writeFileSync(join(dir, "data.db.before-0002_keys"), "copy");
+    writeFileSync(join(dir, "data.db.before-0003_keys"), "copy");
     const second = await startLocalDataServer({ starkeepDir: dir, signIn: false });
     try {
-      expect(existsSync(join(dir, "data.db.before-0002_keys"))).toBe(false);
-      expect(second.logs()).toContain("Removed data.db.before-0002_keys.");
+      expect(existsSync(join(dir, "data.db.before-0003_keys"))).toBe(false);
+      expect(second.logs()).toContain("Removed data.db.before-0003_keys.");
     } finally {
       await second.stopKeepData();
     }

@@ -605,7 +605,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       step,
       errors,
       probes: {
-        localVersion: perFile(async (file) => localVersionOf("shared_records", file.id)),
+        localVersion: perFile(async (file) => localVersionOf("common_data_records", file.id)),
         bytesOnDisk: perFile(async (file) => (file.path ? existsSync(file.path) : "no path")),
         inS3: perFile(async (file) => inS3(file.key)),
         cloudRecord: perFile(async (file) => {
@@ -743,7 +743,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
     }
     const [original, standIn] = written.map((file) => ({
       ...file,
-      version: localVersionOf("shared_records", file.id),
+      version: localVersionOf("common_data_records", file.id),
     })) as [OwedFile, OwedFile];
 
     await eventually(
@@ -1181,7 +1181,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         const local = new DatabaseSync(join(paths.dataDir, "data.db"), { readOnly: true });
         try {
           const query = sqliteCompiler
-            .selectFrom("shared_app_registry")
+            .selectFrom("platform_app_registry")
             .select("app_id")
             .where("app_id", "=", app.appId)
             .compile();

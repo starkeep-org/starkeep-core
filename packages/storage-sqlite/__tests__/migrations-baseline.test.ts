@@ -9,6 +9,7 @@ import { BASELINE_SHAPE } from "../src/migrations/baseline-shape.js";
 import { LEDGER_TABLE, migrateLocalStore, readLocalLedger } from "../src/migrations/runner.js";
 import { applyBaselineDdl, applyLocalPragmas } from "../src/schema/bootstrap.js";
 import { PRE_LEDGER_SCHEMA, preLedgerStore } from "./helpers/pre-ledger.js";
+import { RELEASE_1 } from "./helpers/test-migrations.js";
 
 /** Every table, index and trigger with its DDL, apart from the ledger. */
 function schemaOf(db: DatabaseSync): unknown[] {
@@ -62,7 +63,7 @@ describe("the baseline of a new store", () => {
 
   it("matches the schema of the build before the ledger, index for index (F3)", () => {
     const fresh = new DatabaseSync(":memory:");
-    migrateLocalStore(fresh as never);
+    migrateLocalStore(fresh as never, { migrations: RELEASE_1 });
     const old = new DatabaseSync(":memory:");
     old.exec(PRE_LEDGER_SCHEMA);
     expect(schemaOf(fresh)).toEqual(schemaOf(old));
@@ -71,9 +72,10 @@ describe("the baseline of a new store", () => {
   it("starts a new computer at the newest upgrade and says so (MIGRATE-002)", () => {
     const db = new DatabaseSync(":memory:");
     const said = lines((onEvent) => migrateLocalStore(db as never, { onEvent, build: "abc" }));
-    expect(said).toEqual(["data.db: created at 0001_baseline."]);
+    expect(said).toEqual(["data.db: created at 0002_common_data."]);
     expect(readLocalLedger(db as never)).toEqual([
       expect.objectContaining({ id: "0001_baseline", kind: "additive", build: "abc" }),
+      expect.objectContaining({ id: "0002_common_data", kind: "breaking", build: "abc" }),
     ]);
   });
 });
@@ -82,7 +84,9 @@ describe("a store from before the ledger", () => {
   it("is stamped at the baseline with every row intact (MIGRATE-001)", () => {
     const db = preLedgerStore();
     const before = contentOf(db);
-    const said = lines((onEvent) => migrateLocalStore(db as never, { onEvent }));
+    const said = lines((onEvent) =>
+      migrateLocalStore(db as never, { migrations: RELEASE_1, onEvent }),
+    );
     expect(said).toEqual(["data.db: recorded at 0001_baseline."]);
     const after = contentOf(db);
     delete after[LEDGER_TABLE];
@@ -105,7 +109,7 @@ describe("a store from before the ledger", () => {
     expect(cols("shared_app_registry")).not.toContain("source_dir");
     db.exec(`INSERT INTO shared_app_registry (app_id, name, version, manifest, status, hmac_secret)
              VALUES ('photos', 'Photos', '1.0.0', '{}', 'active', 'secret')`);
-    migrateLocalStore(db as never);
+    migrateLocalStore(db as never, { migrations: RELEASE_1 });
     expect(cols("shared_records")).toEqual(
       expect.arrayContaining(["original_created_at", "original_updated_at"]),
     );
@@ -128,7 +132,9 @@ describe("a store from before the ledger", () => {
     expect(() => migrateLocalStore(db as never, { migrations: [stopping] })).toThrow(
       MigrationError,
     );
-    const said = lines((onEvent) => migrateLocalStore(db as never, { onEvent }));
+    const said = lines((onEvent) =>
+      migrateLocalStore(db as never, { migrations: RELEASE_1, onEvent }),
+    );
     expect(said).toEqual(["data.db: recorded at 0001_baseline."]);
     expect(
       (
@@ -142,14 +148,16 @@ describe("a store from before the ledger", () => {
   it("gains a baseline table it lacks, empty (F4)", () => {
     const db = preLedgerStore();
     db.exec("DROP TABLE retained_app_data");
-    migrateLocalStore(db as never);
+    migrateLocalStore(db as never, { migrations: RELEASE_1 });
     expect(db.prepare("SELECT count(*) AS n FROM retained_app_data").get()).toEqual({ n: 0 });
   });
 
   it("is not adopted again once it has a ledger (F4)", () => {
     const db = preLedgerStore();
-    migrateLocalStore(db as never);
-    const said = lines((onEvent) => migrateLocalStore(db as never, { onEvent }));
+    migrateLocalStore(db as never, { migrations: RELEASE_1 });
+    const said = lines((onEvent) =>
+      migrateLocalStore(db as never, { migrations: RELEASE_1, onEvent }),
+    );
     expect(said).toEqual(["data.db: current, 0001_baseline."]);
   });
 });

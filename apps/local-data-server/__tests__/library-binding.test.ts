@@ -6,8 +6,8 @@
  * See `~/projects/starkeep/plan-multi-user-roles-2026-10-16.md`, step 4.9.
  */
 import { describe, it, expect, beforeEach } from "vitest";
-import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { mkdtemp, mkdir, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHLCClock, LOCAL_USER_SEGMENT } from "@starkeep/protocol-primitives";
@@ -19,6 +19,7 @@ import { nodeSqliteDriver } from "../../../packages/storage-sqlite/src/node-driv
 import {
   bindLibrary,
   boundUserId,
+  fileMover,
   libraryUserSegment,
   LibraryBoundElsewhereError,
 } from "../library-binding.js";
@@ -143,6 +144,18 @@ describe("bindLibrary", () => {
     expect(indexKeys()).toEqual([`apps/memo/${USER}/syncable/media/dup.mp3`]);
   });
 
+  it("rewrites the uploader's entries of files under local", () => {
+    lib.db.exec(`CREATE TABLE upload_queue (channel TEXT, key TEXT, file_hash TEXT,
+                   PRIMARY KEY (channel, key))`);
+    const key = `apps/memo/${LOCAL_USER_SEGMENT}/syncable/media/one.mp3`;
+    lib.db.prepare("INSERT INTO upload_queue VALUES ('app:memo', ?, ?)").run(key, key);
+    bindLibrary(lib.db, lib.objectsDir, USER);
+    const bound = `apps/memo/${USER}/syncable/media/one.mp3`;
+    expect(lib.db.prepare("SELECT key, file_hash FROM upload_queue").all()).toEqual([
+      { key: bound, file_hash: bound },
+    ]);
+  });
+
   it("refuses a second user and changes nothing", async () => {
     bindLibrary(lib.db, lib.objectsDir, USER);
     segment = LOCAL_USER_SEGMENT;
@@ -159,5 +172,37 @@ describe("bindLibrary", () => {
     expect(() => bindLibrary(lib.db, lib.objectsDir, LOCAL_USER_SEGMENT)).toThrow();
     expect(() => bindLibrary(lib.db, lib.objectsDir, "../x")).toThrow();
     expect(boundUserId(lib.db)).toBeNull();
+  });
+});
+
+describe("fileMover", () => {
+  it("moves every file and link, and finishes a move that stopped partway", async () => {
+    const objects = await mkdtemp(join(tmpdir(), "move-"));
+    const folder = (prefix: string) => join(objects, prefix, USER, "image", "ab");
+    await mkdir(folder("shared"), { recursive: true });
+    await mkdir(folder("common-data"), { recursive: true });
+    await writeFile(join(folder("shared"), "one"), "1");
+    await symlink(join(objects, "watched.jpg"), join(folder("shared"), "link"));
+    await writeFile(join(folder("common-data"), "moved-before-the-stop"), "0");
+
+    fileMover(objects).movePrefix("shared/", "common-data/");
+
+    expect(existsSync(join(objects, "shared"))).toBe(false);
+    expect(readdirSync(folder("common-data")).sort()).toEqual([
+      "link",
+      "moved-before-the-stop",
+      "one",
+    ]);
+    expect(readFileSync(join(folder("common-data"), "one"), "utf8")).toBe("1");
+    expect(lstatSync(join(folder("common-data"), "link")).isSymbolicLink()).toBe(true);
+    // A repeat, as the next start runs it, finds nothing to move.
+    expect(() => fileMover(objects).movePrefix("shared/", "common-data/")).not.toThrow();
+  });
+
+  it("renames the folder whole when nothing has moved yet", async () => {
+    const objects = await mkdtemp(join(tmpdir(), "move-"));
+    await mkdir(join(objects, "shared", USER), { recursive: true });
+    fileMover(objects).movePrefix("shared/", "common-data/");
+    expect(readdirSync(objects)).toEqual(["common-data"]);
   });
 });

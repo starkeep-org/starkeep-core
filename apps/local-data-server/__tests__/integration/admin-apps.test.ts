@@ -283,7 +283,7 @@ describe("uninstall", () => {
     const db = new DatabaseSync(join(server.starkeepDir, "data.db"), { readOnly: true });
     try {
       const row = db
-        .prepare("SELECT id, deleted_at FROM shared_records WHERE id = ?")
+        .prepare("SELECT id, deleted_at FROM common_data_records WHERE id = ?")
         .get(commonRecordId) as { id: string; deleted_at: string | null } | undefined;
       expect(row).toBeDefined();
       expect(row!.deleted_at).toBeNull();

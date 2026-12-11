@@ -363,7 +363,8 @@ Scenario: [MIGRATE-023] A member finds every photo and document on every device 
 @local
 Scenario: [MIGRATE-024] A local operator finds the computer's stored files in the common data folder after the update
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "the move to the common data layout > moves the stored files to objects/common-data and keeps the copy until the next start (MIGRATE-024)"
+  # Result: not run yet
   Given the local operator updated the computer to the build that moves to the common data layout
   When the local operator starts the data server
   Then the local operator finds the member's stored files under "objects/common-data/" in the data folder, and no "objects/shared/" folder

@@ -35,7 +35,7 @@ afterAll(async () => {
 /** The record's object key, as the cloud stored the row. */
 async function keyOf(id: string): Promise<string> {
   const row = cloud.db
-    .prepare(`SELECT object_storage_key AS k FROM shared_records WHERE id = ?`)
+    .prepare(`SELECT object_storage_key AS k FROM common_data_records WHERE id = ?`)
     .get(id) as { k: string } | undefined;
   return row!.k;
 }
