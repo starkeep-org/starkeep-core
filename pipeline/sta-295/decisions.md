@@ -1054,3 +1054,12 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.
 - Choice: Only a full disk. Another cause, such as a missing table, has another remedy. The confirmed scenario MIGRATE-014 describes a full disk, so its text names the sentence.
 - Cost to reverse: low.
 - Tags: copy, upgrade
+
+### STA-295 · step 4 · 2026-12-11 18:58 — each copy first deletes the unfinished copies of stopped processes
+
+- Question: The unfinished copy's name must be unique per run, use no Node global in shared code, and leave no file that nobody removes (ruling 5, and the coordinator's message about the lint failure). Who names it, and who removes a stopped run's file?
+- Alternatives: a random name, with removal only after the next start that serves; a name from the caller that holds the process ID, with removal before the next copy.
+- Choice: The second. `StoreCopies.begin(path)` comes from the caller, so the runner stays free of Node. `nodeStoreCopies`, which only `@starkeep/storage-sqlite/node` exports, deletes each unfinished copy whose process no longer runs, then names one after its own process. A random name could not tell a stopped run's file from a running one's, and each stopped start would leave another file the size of the store on a disk that may be full already.
+- A platform where one process at a time opens the store, such as a phone, may answer one fixed name after deleting it.
+- Cost to reverse: low, because no release holds `StoreCopies` yet.
+- Tags: copy, upgrade

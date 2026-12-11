@@ -114,6 +114,7 @@ Scenario: [MIGRATE-008] A local operator finds a copy of the data from before an
   # Test: packages/storage-sqlite/__tests__/migrations-files.node.test.ts › "the copy before an upgrade that changes stored data > is taken again when a stopped run left a damaged one"
   # Test: packages/storage-sqlite/__tests__/migrations-files.node.test.ts › "the copy before an upgrade that changes stored data > is taken again after an upgrade that failed and rolled back"
   # Test: packages/storage-sqlite/__tests__/migrations-files.node.test.ts › "the copy before an upgrade that changes stored data > keeps the other process's copy when that one finishes the upgrade while this one copies"
+  # Test: packages/storage-sqlite/__tests__/migrations-files.node.test.ts › "the copy before an upgrade that changes stored data > first deletes what stopped processes left unfinished, and leaves a running one's alone"
   # Result: not run yet
   # Coverage: partial. The test names the copy's path as the data server does, without starting the data server.
   # Note: An upgrade that only adds tables or columns makes no copy, because it cannot lose data.
