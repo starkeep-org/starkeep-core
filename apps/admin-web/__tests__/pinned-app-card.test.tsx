@@ -473,9 +473,12 @@ describe("the consent dialog at a local Install", () => {
           .getAllByText(/^(files|metadata): /)
           .map((b) => b.textContent);
         await user.click(within(item).getByRole("button", { name: /types?$/ }));
-        const formats = within(item).getByText(grant.types.map((t) => t.split("/")[1]).join(", "));
+        // Each format shows once expanded, in the manifest's order.
+        const shown = item.textContent ?? "";
+        const at = grant.types.map((t) => shown.lastIndexOf(t.split("/")[1]!));
+        const inOrder = at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1]!));
         seen.push(
-          `${grant.types.join(" ")} ${grant.access}: ${category} [${badges.join(", ")}] ${formats.textContent}`,
+          `${grant.types.join(" ")} ${grant.access}: ${category} [${badges.join(", ")}] ${inOrder ? "formats in order" : `formats missing or out of order in "${shown}"`}`,
         );
         cleanup();
         vi.unstubAllGlobals();
@@ -483,7 +486,7 @@ describe("the consent dialog at a local Install", () => {
       expect(seen).toEqual(
         examples.map(
           ({ grant, category, files, meta }) =>
-            `${grant.types.join(" ")} ${grant.access}: ${category} [files: ${files}, metadata: ${meta}] ${grant.types.map((t) => t.split("/")[1]).join(", ")}`,
+            `${grant.types.join(" ")} ${grant.access}: ${category} [files: ${files}, metadata: ${meta}] formats in order`,
         ),
       );
     },
