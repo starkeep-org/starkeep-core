@@ -1,4 +1,5 @@
 import type { IamStatement } from "../iam-utils.js";
+import { commonDataPrefixes, type BootstrapVersion } from "./bootstrap-version.js";
 
 /**
  * Policy statements for the ${StackPrefix}-user-data-owner-permissions-boundary
@@ -25,7 +26,10 @@ import type { IamStatement } from "../iam-utils.js";
  * `starkeep-drive` app id to this boundary, so a third-party app cannot opt into
  * the cross-category common-data ceiling.
  */
-export function userDataOwnerPermissionsBoundaryStatements(stackPrefix: string): IamStatement[] {
+export function userDataOwnerPermissionsBoundaryStatements(
+  stackPrefix: string,
+  version: BootstrapVersion,
+): IamStatement[] {
   return [
     {
       // dsql:DbConnect (not admin): Drive maps to a PG role with the wildcard
@@ -76,10 +80,10 @@ export function userDataOwnerPermissionsBoundaryStatements(stackPrefix: string):
         "s3:PutObjectTagging",
         "s3:RestoreObject",
       ],
-      Resource: [
-        `arn:aws:s3:::${stackPrefix}-files-*/common-data/\${aws:PrincipalTag/starkeep:userId}/*`,
-        `arn:aws:s3:::${stackPrefix}-files-*/shared/\${aws:PrincipalTag/starkeep:userId}/*`,
-      ],
+      Resource: commonDataPrefixes(version).map(
+        (prefix) =>
+          `arn:aws:s3:::${stackPrefix}-files-*/${prefix}/\${aws:PrincipalTag/starkeep:userId}/*`,
+      ),
     },
     {
       // The daily inventory report. Drive is the identity the CDS Lambda wears
@@ -104,8 +108,9 @@ export function userDataOwnerPermissionsBoundaryStatements(stackPrefix: string):
         StringLike: {
           "s3:prefix": [
             `apps/\${aws:PrincipalTag/starkeep:appId}/\${aws:PrincipalTag/starkeep:userId}/*`,
-            `common-data/\${aws:PrincipalTag/starkeep:userId}/*`,
-            `shared/\${aws:PrincipalTag/starkeep:userId}/*`,
+            ...commonDataPrefixes(version).map(
+              (prefix) => `${prefix}/\${aws:PrincipalTag/starkeep:userId}/*`,
+            ),
           ],
         },
       },

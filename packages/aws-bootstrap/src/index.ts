@@ -16,6 +16,10 @@ export {
   MAX_INLINE_TEMPLATE_BYTES,
   inlineTemplateBody,
   LOCAL_CALLBACK_URLS,
+  BOOTSTRAP_VERSION,
+  bootstrapVersionForUpdate,
+  bootstrapVersionParameterName,
+  type BootstrapVersion,
   type GenerateBootstrapTemplateInput,
 } from "./bootstrap/index.js";
 

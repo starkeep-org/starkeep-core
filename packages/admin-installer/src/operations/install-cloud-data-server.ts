@@ -30,6 +30,7 @@ import {
   writePlatformDeployRecord,
   type PlatformDeployRecord,
 } from "../deployed-source";
+import { bootstrapVersionRefusal, readBootstrapVersion } from "../bootstrap-version";
 import { roleChain } from "../session";
 import type { InstallerAwsCredentials } from "../aws-env";
 import { assertNotBackward, comparisonNote, compareWithDeployed } from "./deploy-guard";
@@ -241,6 +242,20 @@ export const installCloudDataServerOp: Operation<
       accountId,
     }),
   });
+
+  // The install's grants and the cloud's code need this version's boundaries.
+  const bootstrapRefusal = bootstrapVersionRefusal(
+    await (ctx.overrides?.bootstrapVersion?.() ??
+      readBootstrapVersion({
+        stackPrefix: config.stackPrefix,
+        region,
+        awsCreds: await roleChain([arns.managerRoleArn], {
+          region,
+          sessionPrefix: "starkeep-bootstrap-version",
+        }),
+      })),
+  );
+  if (bootstrapRefusal) throw new OperationError("REFUSED", bootstrapRefusal);
 
   // Before anything changes: does the cloud run patches this checkout lacks?
   const checkout = ctx.overrides?.platformCheckout ?? workspaceRoot();

@@ -8,7 +8,7 @@ import {
   installInfraBoundaryStatements,
 } from "../src/bootstrap/index.js";
 import { userDataOwnerPermissionsBoundaryStatements } from "../src/bootstrap/user-data-owner-permissions-boundary.js";
-import { MAX_STACK_PREFIX_LENGTH } from "../src/bootstrap/index.js";
+import { BOOTSTRAP_VERSION, MAX_STACK_PREFIX_LENGTH } from "../src/bootstrap/index.js";
 import {
   adminBackupsPolicyStatements,
   REFUSED_BACKUP_ACTIONS,
@@ -141,7 +141,7 @@ describe("manager policy (the install/uninstall allow-list)", () => {
 });
 
 describe("per-app permissions boundary (the per-app runtime ceiling)", () => {
-  const statements = appPermissionsBoundaryStatements(PREFIX);
+  const statements = appPermissionsBoundaryStatements(PREFIX, BOOTSTRAP_VERSION.bothPrefixes);
 
   it("confines a user's session to that user's part of the app's own prefix", () => {
     const own = byId(statements, "AppS3OwnUserPrefix");
@@ -164,6 +164,18 @@ describe("per-app permissions boundary (the per-app runtime ceiling)", () => {
       `arn:aws:s3:::${PREFIX}-files-*/common-data/\${aws:PrincipalTag/starkeep:userId}/*`,
       `arn:aws:s3:::${PREFIX}-files-*/shared/\${aws:PrincipalTag/starkeep:userId}/*`,
     ]);
+  });
+
+  it("caps common data at the new prefix alone from version 2 on", () => {
+    const after = appPermissionsBoundaryStatements(PREFIX, BOOTSTRAP_VERSION.commonDataOnly);
+    expect(byId(after, "AppS3SharedData").Resource).toEqual([
+      `arn:aws:s3:::${PREFIX}-files-*/common-data/\${aws:PrincipalTag/starkeep:userId}/*`,
+    ]);
+    expect(byId(after, "AppS3ListOwnAndShared").Condition!.StringLike["s3:prefix"]).toEqual([
+      `apps/\${aws:PrincipalTag/starkeep:appId}/\${aws:PrincipalTag/starkeep:userId}/*`,
+      `common-data/\${aws:PrincipalTag/starkeep:userId}/*`,
+    ]);
+    expect(JSON.stringify(after)).not.toContain("shared/");
   });
 
   it("scopes ListBucket by s3:prefix to the user's own and shared prefixes (no cross-app or cross-user listing)", () => {
@@ -193,7 +205,21 @@ describe("per-app permissions boundary (the per-app runtime ceiling)", () => {
 });
 
 describe("user-data-owner boundary (Drive's layer-2 hard floor)", () => {
-  const statements = userDataOwnerPermissionsBoundaryStatements(PREFIX);
+  const statements = userDataOwnerPermissionsBoundaryStatements(
+    PREFIX,
+    BOOTSTRAP_VERSION.bothPrefixes,
+  );
+
+  it("names the new prefix alone from version 2 on", () => {
+    const after = userDataOwnerPermissionsBoundaryStatements(
+      PREFIX,
+      BOOTSTRAP_VERSION.commonDataOnly,
+    );
+    expect(JSON.stringify(after)).not.toContain("shared/");
+    expect(byId(after, "UserDataOwnerS3SharedData").Resource).toEqual([
+      `arn:aws:s3:::${PREFIX}-files-*/common-data/\${aws:PrincipalTag/starkeep:userId}/*`,
+    ]);
+  });
 
   it("caps common-data custody at the session's own user's shared prefix", () => {
     const shared = byId(statements, "UserDataOwnerS3SharedData");
@@ -310,6 +336,19 @@ describe("foundational boundary (cloud-data-server only)", () => {
     ]);
   });
 
+  it("admits the move's tag, upload-list and abort verbs on the files bucket alone", () => {
+    const holding = (action: string) =>
+      statements.filter((s) => [s.Action].flat().includes(action)).map((s) => s.Resource);
+    for (const action of [
+      "s3:GetObjectTagging",
+      "s3:PutObjectTagging",
+      "s3:AbortMultipartUpload",
+    ]) {
+      expect(holding(action), action).toEqual([[`arn:aws:s3:::${PREFIX}-files-*/*`]]);
+    }
+    expect(holding("s3:ListBucketMultipartUploads")).toEqual([`arn:aws:s3:::${PREFIX}-files-*`]);
+  });
+
   it("denies mutating IAM (service-linked-role creation aside)", () => {
     const deny = byId(statements, "DenyOtherIam");
     expect(deny.Effect).toBe("Deny");
@@ -403,9 +442,9 @@ describe("managed-policy size (AWS 6144-char ceiling)", () => {
 
   // Every managed policy in the bootstrap template = the five boundaries.
   const managedPolicies: Record<string, (p: string) => IamStatement[]> = {
-    "app-permissions-boundary": appPermissionsBoundaryStatements,
+    "app-permissions-boundary": (p) => appPermissionsBoundaryStatements(p, 1),
     "foundational-permissions-boundary": foundationalPermissionsBoundaryStatements,
-    "user-data-owner-permissions-boundary": userDataOwnerPermissionsBoundaryStatements,
+    "user-data-owner-permissions-boundary": (p) => userDataOwnerPermissionsBoundaryStatements(p, 1),
     "install-ddl-permissions-boundary": installDdlBoundaryStatements,
     "install-infra-permissions-boundary": installInfraBoundaryStatements,
     "admin-backups": adminBackupsPolicyStatements,
@@ -432,9 +471,9 @@ describe("backup grants (STA-309, CLOUD-SETUP-253)", () => {
     "admin-backups": admin,
     "backup-role": role,
     manager: managerPolicyStatements(PREFIX),
-    "app-permissions-boundary": appPermissionsBoundaryStatements(PREFIX),
+    "app-permissions-boundary": appPermissionsBoundaryStatements(PREFIX, 1),
     "foundational-permissions-boundary": foundationalPermissionsBoundaryStatements(PREFIX),
-    "user-data-owner-permissions-boundary": userDataOwnerPermissionsBoundaryStatements(PREFIX),
+    "user-data-owner-permissions-boundary": userDataOwnerPermissionsBoundaryStatements(PREFIX, 1),
     "install-ddl-permissions-boundary": installDdlBoundaryStatements(PREFIX),
     "install-infra-permissions-boundary": installInfraBoundaryStatements(PREFIX),
   };

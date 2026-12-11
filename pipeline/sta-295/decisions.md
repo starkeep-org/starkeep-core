@@ -825,3 +825,76 @@ The plan's section "One PR or two" recommends two stacked PRs: PR C on this bran
 - Choice: Delete, decided by the coordinator. Both served one past change, and a cloud with a ledger would lose the tables for good. C-13 also corrects the places that mention them, such as `clear-user-cloud-data.ts` and `rerun-app-install-ddl.ts`.
 - Cost to reverse: low, git keeps both.
 - Tags: scripts, data
+
+### STA-295 · step 4 · 2026-12-11 17:39 — how C-7's IAM changes fit the roles document
+
+Written before the edit, from `docs/data-roles-and-permissions.md` (sections "Stance", "Identities", "Permissions boundaries" and "Phase 2 — Cloud-data-server deployment").
+
+| Role                            | Gains                                                                                                                                                                                                                    | On                                                                            | For how long                               |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------ |
+| Cloud-data-server role, survey  | `s3:ListBucket` (prefix `shared/`), `s3:GetObject`, `s3:GetIntelligentTieringConfiguration`                                                                                                                              | `shared/*` in the files bucket, and the bucket's settings                     | `survey-old-layout` only                   |
+| Cloud-data-server role, move    | the list and the read above without the settings read; `s3:ListBucket` (prefix `common-data/`), `s3:GetObjectTagging`, `s3:ListBucketMultipartUploads`, `s3:AbortMultipartUpload`; `s3:PutObject`, `s3:PutObjectTagging` | reads, the abort and the upload list on `shared/*`; writes on `common-data/*` | `move-objects` only                        |
+| Cloud-data-server role, cleanup | the move's verbs and `s3:DeleteObject`                                                                                                                                                                                   | the delete on `shared/*`                                                      | `clean-up-old-layout` only                 |
+| Foundational boundary           | the ceiling for the four verbs it lacks: `s3:GetObjectTagging`, `s3:PutObjectTagging`, `s3:AbortMultipartUpload`, `s3:ListBucketMultipartUploads`                                                                        | the files bucket and its objects, not the billing bucket                      | standing, and no standing policy uses them |
+| Per-app and Drive boundaries    | nothing; phase two takes `shared/` away                                                                                                                                                                                  | the session's own user                                                        | standing                                   |
+| Manager                         | nothing                                                                                                                                                                                                                  |                                                                               |                                            |
+
+- Question: Does each grant fit the roles that the document states, and does a smaller grant work?
+- Alternatives: Drive's role with one session per user; the install policy; a policy with one verb set for all three operations; a policy per operation that only the operation's own sessions can use.
+- Choice: The last one. Principle 2 of the stance asks for dangerous power on a dedicated identity, for one purpose and a short time. The cloud data server's role is the only role whose boundary reaches the files bucket across users, and Manager already attaches and detaches its temporary policies.
+  - Drive's role cannot do the work. Its boundary admits one user per session, lacks the tag read, the upload list and the abort, and needs a list of every user, so the files of a removed user would stay behind.
+  - The install policy would hold the verbs through every later install.
+  - Each operation takes its own verbs, so the survey writes nothing and only the cleanup deletes.
+  - The deployed cloud data server runs as the same role, and the survey and the cleanup run while it serves members. Each statement therefore carries a condition on the session name that Manager's caller sets (`aws:userid` ends with `:starkeep-move-objects-…`). A Lambda's session carries the function's name, so the running broker never holds the verbs.
+- The admin gains no reach. `temp-install-cloud-data-server` already grants `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on every object of the files bucket during each install (statement `TempInstallS3FilesObjects`). The document says that the policy "reads no object in either bucket", and the plan repeats it as problem C. The statement is wrong today, and C-7 corrects it.
+- The stack's parameter `platform/bootstrap-version` needs no grant: Manager already reads `platform/*`, and the document calls those parameters non-secret.
+- Cost to reverse: low.
+- Tags: iam, security
+
+### STA-295 · step 4 · 2026-12-11 17:39 — the template takes its version as a required input
+
+- Question: How does each caller of `generateBootstrapTemplate` choose phase one or phase two?
+- Alternatives: a default of phase two; a default of phase one; a required input.
+- Choice: A required input, `version`. A forgotten default of phase two would drop `shared/` from a live cloud before its cleanup, and a default of phase one would leave a new stack on the old prefix. A new stack takes version 2. An update takes the version that the stack reports, at least 1, and C-10 raises it after the cleanup. Admin-web's download for an existing deployment takes version 1 unless `config.json` records 2, because the page cannot read the ledger and a needless `shared/` in a boundary reaches nothing.
+- Cost to reverse: low.
+- Tags: bootstrap, iam
+
+### STA-295 · step 4 · 2026-12-11 17:39 — the install refuses an old bootstrap stack too
+
+- Question: R26 stops `starkeep update --platform` on an old bootstrap stack. What stops `starkeep setup --cloud` and admin-web, which install the cloud data server through the same operation? On a release-1 stack without a cloud data server, the install would succeed, and no app could read a file, because the boundaries allow `shared/` alone.
+- Alternatives: the check in the update alone; the check in the install operation as well.
+- Choice: Both. R25 says that the installer declares the minimum version its code needs, and the operation already reads its deploy record through Manager from the same parameter path. The operation refuses before its first change.
+- Cost to reverse: low.
+- Tags: bootstrap, installer
+
+### STA-295 · step 4 · 2026-12-11 17:49 — an absent version parameter means version 0
+
+- Question: What does an update do when the stack has no version parameter?
+- Alternatives: fall back to the version that `config.json` records, as the plan's section C10 says; count the stack as version 0.
+- Choice: Version 0, because every stack that records a version also holds the parameter, so the fallback could only hide a stack that lost it. A read that fails for another reason stops the update with the error. `config.json` still records the version, and only admin-web's template download uses the record.
+- Cost to reverse: low.
+- Tags: bootstrap
+
+### STA-295 · step 4 · 2026-12-11 17:49 — admin-web's template download keeps the recorded version
+
+- Question: Which version does admin-web's cloud setup render when the operator downloads the template again for an existing stack?
+- Alternatives: always version 2, which would refuse a release-1 cloud its files; the version that `config.json` records, and version 1 without a record; a new route that reads the parameter.
+- Choice: The recorded version, else version 1. A stack that admin-web created records none, so a later download allows `shared/` again. The boundary still holds each session to the session user's own files, and a new cloud keeps nothing under `shared/`. A new deployment's download renders version 2.
+- Cost to reverse: low.
+- Tags: bootstrap, admin-web
+
+### STA-295 · step 4 · 2026-12-11 17:49 — CLOUD-SETUP-217 names release 2's numbers
+
+- Question: The confirmed scenario named versions 2 and 1 as examples, while release 2 needs version 1. Does the scenario keep its numbers?
+- Alternatives: keep them and raise the needed version in the test; name versions 1 and 0.
+- Choice: Versions 1 and 0, so the test runs the checkout's own requirement. The behaviour stays the same.
+- Cost to reverse: low.
+- Tags: scenarios
+
+### STA-295 · step 4 · 2026-12-11 17:49 — the temporary move policy grants named sessions only
+
+- Question: The cloud data server runs as the role that takes the move's temporary policy, and the survey and the cleanup run while it serves. How does the policy keep the running server from gaining the grants?
+- Alternatives: attach the policy and accept the wider server for that time; a separate role in the bootstrap stack, which needs template space; a condition on `aws:userid`, which ends with the session's name.
+- Choice: The condition. Manager opens the sessions as `starkeep-move-objects-<time>`, while Lambda names its sessions after the function. `packages/iam-permission-tests/test/move-objects.test.ts` checks both.
+- Cost to reverse: low.
+- Tags: iam, security

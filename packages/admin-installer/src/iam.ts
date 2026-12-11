@@ -22,6 +22,8 @@ import {
   buildTempUninstallInfraPolicy,
   buildTempInstallCloudDataServerPolicy,
   buildTempInstallDdlPolicy,
+  buildTempMoveObjectsPolicy,
+  type MoveObjectsWork,
   USER_DATA_OWNER_APP_ID,
   buildAppExecPolicy,
   appExecRoleName,
@@ -727,6 +729,40 @@ export async function detachTempInstallCloudDataServerPolicy(
     new DeleteRolePolicyCommand({
       RoleName: `${stackPrefix}-app-cloud-data-server-role`,
       PolicyName: "temp-install-cloud-data-server",
+    }),
+  );
+}
+
+const TEMP_MOVE_OBJECTS_POLICY = "temp-move-objects-cloud-data-server";
+
+/**
+ * Give the cloud-data-server role one operation's grants on the old layout's
+ * objects ({@link buildTempMoveObjectsPolicy}). The caller detaches them on
+ * every path, and opens its sessions with `MOVE_OBJECTS_SESSION`.
+ */
+export async function attachTempMoveObjectsPolicy(
+  stackPrefix: string,
+  filesBucket: string,
+  work: MoveObjectsWork,
+  managerCreds: AwsCredentials,
+): Promise<void> {
+  await makeIamClient(managerCreds).send(
+    new PutRolePolicyCommand({
+      RoleName: `${stackPrefix}-app-cloud-data-server-role`,
+      PolicyName: TEMP_MOVE_OBJECTS_POLICY,
+      PolicyDocument: buildTempMoveObjectsPolicy(filesBucket, work),
+    }),
+  );
+}
+
+export async function detachTempMoveObjectsPolicy(
+  stackPrefix: string,
+  managerCreds: AwsCredentials,
+): Promise<void> {
+  await makeIamClient(managerCreds).send(
+    new DeleteRolePolicyCommand({
+      RoleName: `${stackPrefix}-app-cloud-data-server-role`,
+      PolicyName: TEMP_MOVE_OBJECTS_POLICY,
     }),
   );
 }

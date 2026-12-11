@@ -19,6 +19,8 @@ import { useCloudDataServerHealth, healthToOnline } from "./CloudDataServerStatu
 import { StatusBadge } from "./StatusBadge";
 import { cn } from "@/lib/utils";
 import {
+  BOOTSTRAP_VERSION,
+  bootstrapVersionForUpdate,
   generateBootstrapTemplate,
   getCloudFormationCreateStackUrl,
   getBootstrapStackOutputsUrl,
@@ -159,6 +161,7 @@ function Step1Bootstrap({
   initialDeploymentName,
   initialRegion,
   hasDeployment,
+  bootstrapVersion,
   onContinue,
 }: {
   initialStackPrefix: string;
@@ -170,6 +173,8 @@ function Step1Bootstrap({
    * update would replace the first admin.
    */
   hasDeployment: boolean;
+  /** The version the config records for the stack, which a new download keeps. */
+  bootstrapVersion?: string;
   onContinue: (
     stackPrefix: string,
     deploymentName: string,
@@ -209,6 +214,9 @@ function Step1Bootstrap({
       stackPrefix,
       deploymentName: name,
       adminEmail: hasDeployment ? undefined : adminEmail,
+      version: hasDeployment
+        ? bootstrapVersionForUpdate(bootstrapVersion)
+        : BOOTSTRAP_VERSION.commonDataOnly,
     });
     const blob = new Blob([yaml], { type: "text/yaml" });
     const url = URL.createObjectURL(blob);
@@ -1312,6 +1320,7 @@ export function CloudSetupWizard({ onComplete }: Props) {
               cloudConfig?.userPoolId ? regionFromUserPoolId(cloudConfig.userPoolId) : ""
             }
             hasDeployment={!!cloudConfig?.userPoolId}
+            bootstrapVersion={cloudConfig?.bootstrapVersion}
             onContinue={async (prefix, deploymentName, region, adminEmail) => {
               setBootstrapRegion(region);
               setBootstrapAdminEmail(adminEmail);
@@ -1340,6 +1349,7 @@ export function CloudSetupWizard({ onComplete }: Props) {
                   managerRoleArn: null,
                   installDdlRoleArn: null,
                   pulumiStateBucket: null,
+                  bootstrapVersion: null,
                   s3Bucket: null,
                   auroraEndpoint: null,
                   apiGatewayUrl: null,

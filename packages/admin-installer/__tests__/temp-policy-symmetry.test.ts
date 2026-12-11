@@ -19,6 +19,7 @@ import {
   buildTempInstallInfraPolicy,
   buildTempUninstallInfraPolicy,
   buildTempInstallCloudDataServerPolicy,
+  buildTempMoveObjectsPolicy,
   buildRuntimePolicy,
 } from "../src/temp-policies";
 import { uncoveredActions } from "../src/policy-subsumption";
@@ -108,8 +109,21 @@ describe("temp/runtime policies are subsumed by their boundaries", () => {
     expect(
       uncovered(
         buildRuntimePolicy(STACK_PREFIX, APP_ID, ["image", "video"], true, true),
-        appPermissionsBoundaryStatements(STACK_PREFIX),
+        appPermissionsBoundaryStatements(STACK_PREFIX, 2),
       ),
     ).toEqual([]);
   });
+
+  it.each(["survey", "move", "cleanup"] as const)(
+    "temp-move-objects (%s) ⊆ foundational boundary",
+    (work) => {
+      const bucket = `${STACK_PREFIX}-files-${ACCOUNT_ID}-${REGION}`;
+      expect(
+        uncovered(
+          buildTempMoveObjectsPolicy(bucket, work),
+          foundationalPermissionsBoundaryStatements(STACK_PREFIX),
+        ),
+      ).toEqual([]);
+    },
+  );
 });

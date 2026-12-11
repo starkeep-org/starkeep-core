@@ -19,7 +19,12 @@ import {
   waitUntilStackUpdateComplete,
   type Stack,
 } from "@aws-sdk/client-cloudformation";
-import { generateBootstrapTemplate, inlineTemplateBody } from "@starkeep/aws-bootstrap";
+import {
+  BOOTSTRAP_VERSION,
+  bootstrapVersionForUpdate,
+  generateBootstrapTemplate,
+  inlineTemplateBody,
+} from "@starkeep/aws-bootstrap";
 import type { TestStackConfig } from "./run-state.js";
 
 export interface BootstrapOutputs {
@@ -85,15 +90,20 @@ export async function ensureBootstrapStack(options: {
   const stackName = `${stackPrefix}-bootstrap`;
   const client = new CloudFormationClient({ region });
 
+  const existing = await describeStack(client, stackName);
   // Sent inline, so without its comments: they count toward the 51,200-byte cap.
   const template = inlineTemplateBody(
     generateBootstrapTemplate({
       stackPrefix,
       deploymentName: E2E_DEPLOYMENT_NAME,
+      version: existing
+        ? bootstrapVersionForUpdate(
+            existing.Outputs?.find((o) => o.OutputKey === "BootstrapVersion")?.OutputValue,
+          )
+        : BOOTSTRAP_VERSION.commonDataOnly,
     }),
   );
 
-  const existing = await describeStack(client, stackName);
   if (existing) {
     if (existing.StackStatus !== "CREATE_COMPLETE" && existing.StackStatus !== "UPDATE_COMPLETE") {
       throw new Error(

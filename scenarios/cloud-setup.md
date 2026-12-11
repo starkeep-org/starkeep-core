@@ -1718,12 +1718,12 @@ Scenario: [CLOUD-SETUP-216] A cloud operator whose update stopped during an upgr
 Scenario: [CLOUD-SETUP-217] A cloud operator whose bootstrap stack is older than the checkout needs is stopped before the cloud's database and the cloud data server
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > stops before the cloud when the bootstrap stack is older than the checkout needs (CLOUD-SETUP-217)"
+  # Test: packages/admin-installer/__tests__/bootstrap-version.test.ts › "the version this checkout needs > is the first one whose boundaries allow common-data/"
   # Result: passing since 2026-12-10 (unit, 88f30e0b)
-  # Coverage: partial. Release 1 needs bootstrap version 0, so the test raises the checkout's need; reading the stack's version without AWS credentials waits for PR C's template output.
-  # Note: Each bootstrap template carries a version number. The update reads the stack's number whether or not the terminal holds AWS credentials. A stack from before version numbers counts as version 0, and the first build with version numbers needs none.
-  Given the checkout's code needs bootstrap version 2, and the bootstrap stack reports version 1
+  # Note: Each bootstrap template carries a version number. The update reads the stack's number whether or not the terminal holds AWS credentials. A stack from before version numbers counts as version 0.
+  Given the checkout's code needs bootstrap version 1, and the bootstrap stack is from before version numbers
   When the cloud operator runs "starkeep update --platform"
-  Then the output says "The bootstrap stack is at version 1, and this checkout needs version 2. Run `starkeep update --platform --bootstrap`."
+  Then the output says "The bootstrap stack is at version 0, and this checkout needs version 1. Run `starkeep update --platform --bootstrap`."
   And the cloud operator finds the cloud's database and the cloud data server as they were
   And the command exits with status 1
 ```
@@ -1732,7 +1732,10 @@ Scenario: [CLOUD-SETUP-217] A cloud operator whose bootstrap stack is older than
 @cloud
 Scenario: [CLOUD-SETUP-232] A cloud operator whose bootstrap stack another admin updated is not asked to update it again
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > goes on when another admin updated the stack, whatever this computer recorded (CLOUD-SETUP-232)"
+  # Test: packages/admin-installer/__tests__/bootstrap-version.test.ts › "the stack's version > comes from the parameter the stack owns"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud's parameter store.
   Given another admin updated the bootstrap stack from another computer to the version this checkout needs
   When the cloud operator runs "starkeep update --platform" on this computer
   Then the output does not ask for "starkeep update --platform --bootstrap"

@@ -12,6 +12,13 @@ export {
   type GenerateBootstrapTemplateInput,
 } from "./bootstrap-template.js";
 
+export {
+  BOOTSTRAP_VERSION,
+  bootstrapVersionForUpdate,
+  bootstrapVersionParameterName,
+  type BootstrapVersion,
+} from "./bootstrap-version.js";
+
 export { managerPolicyStatements } from "./manager-policy.js";
 export { adminAppPolicyStatements } from "./admin-app-policy.js";
 export { appPermissionsBoundaryStatements } from "./permissions-boundary.js";

@@ -39,6 +39,49 @@ async function verdict(name: string, user: string | null, action: string, resour
   return r.verdict;
 }
 
+// The bootstrap stack keeps `shared/` allowed until the cleanup (STA-295, R44).
+describe.each([
+  ["runtime-app", 1],
+  ["runtime-app", 2],
+  ["runtime-user-data-owner", 1],
+  ["runtime-user-data-owner", 2],
+] as const)("%s under bootstrap version %i", (name, bootstrapVersion) => {
+  const reads = async (resource: string, everything = false) => {
+    const ctx = buildContext(name, { ...INPUT, bootstrapVersion });
+    const vars = { ...ctx.contextVariables, "aws:PrincipalTag/starkeep:userId": "user-a" };
+    const identityPolicies = everything
+      ? [
+          {
+            name: "everything",
+            policy: {
+              Version: "2012-10-17",
+              Statement: [{ Effect: "Allow", Action: "*", Resource: "*" }],
+            },
+          },
+        ]
+      : ctx.identityPolicies;
+    const r = await simulateOne(
+      { ...ctx, contextVariables: vars, identityPolicies },
+      INPUT.accountId,
+      "s3:GetObject",
+      resource,
+    );
+    return r.verdict === "Allowed";
+  };
+
+  test("reaches the session user's files under common-data/", async () => {
+    expect(await reads(`${BUCKET}/common-data/user-a/image/ab/abc`)).toBe(true);
+  });
+
+  test("caps shared/ at the session's user in version 1, and allows none in version 2", async () => {
+    // The role's own policy names common-data/ alone, so the boundary is
+    // tested with a policy that allows everything.
+    expect(await reads(`${BUCKET}/shared/user-a/image/ab/abc`, true)).toBe(bootstrapVersion === 1);
+    expect(await reads(`${BUCKET}/shared/user-b/image/ab/abc`, true)).toBe(false);
+    expect(await reads(`${BUCKET}/shared/user-a/image/ab/abc`)).toBe(false);
+  });
+});
+
 describe.each(["runtime-app", "runtime-user-data-owner"])("%s", (name) => {
   test("reaches the session user's common-data objects", async () => {
     expect(

@@ -48,6 +48,8 @@ export interface StarkeepConfig {
   installDdlRoleArn?: string;
   installInfraRoleArn?: string;
   pulumiStateBucket?: string;
+  /** The bootstrap stack's version, once an update from this computer recorded it. */
+  bootstrapVersion?: string;
   // Populated by the cloud-data-server install:
   apiGatewayUrl?: string;
   /**

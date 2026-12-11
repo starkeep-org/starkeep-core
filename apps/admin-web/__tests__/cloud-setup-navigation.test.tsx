@@ -17,6 +17,7 @@
  * two-pass deploy: the cloud-data-server pass, the Drive pass, and the single
  * daemon restart afterwards.
  */
+import type { BootstrapVersion } from "@starkeep/aws-bootstrap";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -50,7 +51,12 @@ function adminSessionAnswer(): Response {
 }
 
 // The template generator is real; the spy records what step 1 asked it for.
-type TemplateInput = { stackPrefix?: string; deploymentName: string; adminEmail?: string };
+type TemplateInput = {
+  stackPrefix?: string;
+  deploymentName: string;
+  adminEmail?: string;
+  version: BootstrapVersion;
+};
 const generatedFor: TemplateInput[] = [];
 vi.mock("@starkeep/aws-bootstrap", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@starkeep/aws-bootstrap")>();
@@ -699,6 +705,7 @@ describe("the admin email on step 1", () => {
       stackPrefix: "starkeep",
       deploymentName: "Test Library",
       adminEmail: "operator@example.com",
+      version: 2,
     });
 
     await user.click(screen.getByRole("button", { name: "Stack is deployed — Continue" }));
@@ -723,7 +730,18 @@ describe("the admin email on step 1", () => {
       stackPrefix: "sktest",
       deploymentName: "Test Library",
       adminEmail: undefined,
+      // The stack may still serve files under `shared/` (STA-295, R44).
+      version: 1,
     });
+  });
+
+  it("keeps the version that the config records for an existing stack", async () => {
+    statefulConfig({ ...DEPLOYED_CONFIG, bootstrapVersion: "2" });
+    const user = userEvent.setup();
+    await renderAtDeployStep();
+    await user.click(screen.getByRole("button", { name: "Bootstrap stack" }));
+    await user.click(screen.getByRole("button", { name: "Download bootstrap template" }));
+    expect(generatedFor.at(-1)).toMatchObject({ version: 2 });
   });
 });
 

@@ -27,6 +27,8 @@ const state = vi.hoisted(() => ({
   bootstrapRerunHint: undefined as boolean | undefined,
   bootstrapRecordOutputs: undefined as boolean | undefined,
   cloud: null as unknown,
+  /** Each read of the cloud's registry and records. */
+  cloudReads: 0,
   /** Whether the first of two installs fails after its migrations, before its deploy. */
   failFirstInstall: false,
   /** Whether the cloud was held upgrading when each cloud run started. */
@@ -47,16 +49,15 @@ vi.mock("@starkeep/admin-installer/dsql-migrations/catalog", async (original) =>
   },
 }));
 
-/** The bootstrap version the checkout needs; release 1 needs none. */
-const bootstrapNeeds = vi.hoisted(() => ({ version: 0 }));
-vi.mock("@starkeep/operator/bootstrap", async (original) => {
-  const real = await original<typeof import("@starkeep/operator/bootstrap")>();
-  return {
-    ...real,
-    bootstrapVersionRefusal: (config: { bootstrapVersion?: unknown } | null) =>
-      real.bootstrapVersionRefusal(config, bootstrapNeeds.version),
-  };
-});
+/** The version the bootstrap stack reports through Manager, and each read of it. */
+const bootstrapStack = vi.hoisted(() => ({ version: 2, reads: 0 }));
+vi.mock("@starkeep/operator/deployment-state", async (original) => ({
+  ...(await original<typeof import("@starkeep/operator/deployment-state")>()),
+  readCloudBootstrapVersion: async () => {
+    bootstrapStack.reads += 1;
+    return bootstrapStack.version;
+  },
+}));
 
 vi.mock("@starkeep/operator/repo-root", async (original) => {
   const real = await original<typeof import("@starkeep/operator/repo-root")>();
@@ -66,6 +67,7 @@ vi.mock("@starkeep/operator/repo-root", async (original) => {
 vi.mock("../src/cloud", async (original) => ({
   ...(await original<typeof import("../src/cloud")>()),
   cloudInstalled: () => true,
+  adminCredentialsOrSignIn: async () => ({ stsCredentials: {}, region: "us-east-2" }) as never,
   runCloud: async (
     io: { event(e: unknown): void },
     run: { name: string; input: Record<string, unknown>; lock: string },
@@ -99,7 +101,10 @@ vi.mock("../src/commands/cloud", async (original) => ({
     if (state.bootstrap instanceof Error) throw state.bootstrap;
     return state.bootstrap;
   },
-  readCloudState: async () => state.cloud,
+  readCloudState: async () => {
+    state.cloudReads += 1;
+    return state.cloud;
+  },
 }));
 vi.mock("@starkeep/operator/service-control", async (original) => ({
   ...(await original<typeof import("@starkeep/operator/service-control")>()),
@@ -160,7 +165,9 @@ const deploys = () => state.runs.filter((r) => r.name !== "ensure-backups");
 beforeEach(() => {
   catalog.list = [catalog.baseline];
   fakeCloudDatabase.ledger = currentLedger(catalog.list);
-  bootstrapNeeds.version = 0;
+  bootstrapStack.version = 2;
+  bootstrapStack.reads = 0;
+  state.cloudReads = 0;
   state.runs = [];
   state.heldAtRun = [];
   state.failFirstInstall = false;
@@ -893,22 +900,26 @@ describe("the cloud database's upgrade (STA-295)", () => {
   it("stops before the cloud when the bootstrap stack is older than the checkout needs (CLOUD-SETUP-217)", async () => {
     state.cloud = current;
     fakeCloudDatabase.ledger = null;
-    bootstrapNeeds.version = 2;
-    writeFileSync(
-      join(dir, "config.json"),
-      JSON.stringify({
-        stackPrefix: "sk",
-        userPoolId: "us-east-2_abc",
-        deploymentName: "Home",
-        bootstrapVersion: 1,
-      }),
-    );
+    bootstrapStack.version = 0;
     await expect(applyPlatform(io().handle, upgrade)).rejects.toMatchObject({
       message:
-        "The bootstrap stack is at version 1, and this checkout needs version 2. Run `starkeep update --platform --bootstrap`.",
+        "The bootstrap stack is at version 0, and this checkout needs version 1. Run `starkeep update --platform --bootstrap`.",
       exitCode: 1,
     });
     expect(deploys()).toEqual([]);
     expect(fakeCloudDatabase.flagWrites).toEqual([]);
+    expect(state.cloudReads).toBe(0);
+  });
+
+  it("goes on when another admin updated the stack, whatever this computer recorded (CLOUD-SETUP-232)", async () => {
+    state.cloud = current;
+    fakeCloudDatabase.ledger = [];
+    bootstrapStack.version = 1;
+    // config.json holds no version: this computer ran no bootstrap update.
+    const t = io();
+    await applyPlatform(t.handle, upgrade);
+    expect(bootstrapStack.reads).toBe(1);
+    expect(t.out() + t.err()).not.toContain("--bootstrap");
+    expect(deploys()).toHaveLength(1);
   });
 });

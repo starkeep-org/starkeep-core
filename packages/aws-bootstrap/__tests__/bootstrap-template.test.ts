@@ -11,6 +11,10 @@ import {
   MAX_STACK_PREFIX_LENGTH,
   inlineTemplateBody,
   LOCAL_CALLBACK_URLS,
+  BOOTSTRAP_VERSION,
+  bootstrapVersionForUpdate,
+  bootstrapVersionParameterName,
+  type BootstrapVersion,
 } from "../src/bootstrap/index.js";
 import { localCallbackUrls } from "@starkeep/protocol-primitives";
 
@@ -42,8 +46,12 @@ interface CfnTemplate {
   Outputs: Record<string, unknown>;
 }
 
-function parseTemplate(stackPrefix?: string): CfnTemplate {
+function parseTemplate(
+  stackPrefix?: string,
+  version: BootstrapVersion = BOOTSTRAP_VERSION.commonDataOnly,
+): CfnTemplate {
   const raw = generateBootstrapTemplate({
+    version,
     ...(stackPrefix ? { stackPrefix } : {}),
     deploymentName: "Test Library",
   });
@@ -158,6 +166,7 @@ describe("bootstrap template structure", () => {
 
   it("interpolates a custom stack prefix into generation-time strings", () => {
     const raw = generateBootstrapTemplate({
+      version: BOOTSTRAP_VERSION.commonDataOnly,
       stackPrefix: "teststk",
       deploymentName: "Test Library",
     });
@@ -175,6 +184,8 @@ describe("template size", () => {
     // worst case: every `${stackPrefix}` at the longest prefix allowed, the
     // longest name, and the longest address an email can have, as escaped.
     const raw = generateBootstrapTemplate({
+      // The version with both prefixes renders the larger template.
+      version: BOOTSTRAP_VERSION.bothPrefixes,
       stackPrefix: "s".repeat(MAX_STACK_PREFIX_LENGTH),
       deploymentName: "x".repeat(MAX_DEPLOYMENT_NAME_LENGTH),
       // The address goes into a single-quoted scalar, which doubles each
@@ -191,7 +202,11 @@ describe("template size", () => {
   });
 
   it("loses nothing but comments when stripped for sending", () => {
-    const raw = generateBootstrapTemplate({ deploymentName: "Test Library", adminEmail: "a@b.co" });
+    const raw = generateBootstrapTemplate({
+      version: 2,
+      deploymentName: "Test Library",
+      adminEmail: "a@b.co",
+    });
     const stripped = inlineTemplateBody(raw);
     expect(stripped).not.toMatch(/^\s*#/m);
     expect(parse(stripped, { customTags: cfnTags })).toEqual(parse(raw, { customTags: cfnTags }));
@@ -342,6 +357,7 @@ describe("the first admin", () => {
       (
         parse(
           generateBootstrapTemplate({
+            version: BOOTSTRAP_VERSION.commonDataOnly,
             stackPrefix: "teststk",
             deploymentName: "Test Library",
             adminEmail,
@@ -437,8 +453,10 @@ describe("the invitation email", () => {
   });
 
   it("refuses a name with markup or a Cognito placeholder", () => {
-    expect(() => generateBootstrapTemplate({ deploymentName: "Tom & Jerry" })).toThrow();
-    expect(() => generateBootstrapTemplate({ deploymentName: "Lab {####}" })).toThrow();
+    expect(() =>
+      generateBootstrapTemplate({ version: 2, deploymentName: "Tom & Jerry" }),
+    ).toThrow();
+    expect(() => generateBootstrapTemplate({ version: 2, deploymentName: "Lab {####}" })).toThrow();
   });
 });
 
@@ -468,7 +486,9 @@ describe("the deployment name", () => {
   });
 
   it("is required to generate the template", () => {
-    expect(() => generateBootstrapTemplate({ deploymentName: "" })).toThrow(/deployment name/);
+    expect(() => generateBootstrapTemplate({ version: 2, deploymentName: "" })).toThrow(
+      /deployment name/,
+    );
   });
 });
 
@@ -550,6 +570,7 @@ describe("stack outputs", () => {
         "ArtifactsBucketName",
         "Region",
         "StackPrefix",
+        "BootstrapVersion",
       ].sort(),
     );
   });
@@ -574,7 +595,7 @@ describe("console URL helpers", () => {
   it("quotes a condition operator YAML would read as null", () => {
     // `Null:` unquoted is a YAML null key, and CloudFormation rejects the
     // statement. The per-user boundaries split sessions on a Null condition.
-    const raw = generateBootstrapTemplate({ deploymentName: "Test Library" });
+    const raw = generateBootstrapTemplate({ version: 2, deploymentName: "Test Library" });
     expect(raw).not.toMatch(/^\s+Null:/m);
     for (const name of ["AppPermissionsBoundary", "UserDataOwnerPermissionsBoundary"]) {
       const { Statement } = resources[name].Properties!.PolicyDocument as {
@@ -626,5 +647,62 @@ describe("database backups (STA-309)", () => {
       "Fn::Sub": "${StackPrefix}-admin-backups",
     });
     expect(props("AdminBackupsPolicy").Roles).toEqual([{ Ref: "AdminAppRole" }]);
+  });
+});
+
+describe("the bootstrap version (STA-295, R25, R44, R63)", () => {
+  it("keeps an existing stack's version, and gives a stack from before versions both prefixes", () => {
+    expect(bootstrapVersionForUpdate(undefined)).toBe(1);
+    expect(bootstrapVersionForUpdate("1")).toBe(1);
+    expect(bootstrapVersionForUpdate("2")).toBe(2);
+    // A later checkout's stack: this checkout's newest template.
+    expect(bootstrapVersionForUpdate("3")).toBe(2);
+  });
+
+  it.each([BOOTSTRAP_VERSION.bothPrefixes, BOOTSTRAP_VERSION.commonDataOnly])(
+    "version %i says so in an output and in a parameter that Manager reads",
+    (version) => {
+      const t = parseTemplate("teststk", version);
+      expect(t.Outputs.BootstrapVersion).toMatchObject({ Value: String(version) });
+      expect(t.Resources.BootstrapVersionParameter).toMatchObject({
+        Type: "AWS::SSM::Parameter",
+        Properties: {
+          Name: { "Fn::Sub": "/${StackPrefix}/platform/bootstrap-version" },
+          Type: "String",
+          Value: String(version),
+        },
+      });
+      expect(bootstrapVersionParameterName("teststk")).toBe("/teststk/platform/bootstrap-version");
+    },
+  );
+
+  it("names shared/ in the per-user boundaries of version 1 alone", () => {
+    const boundaries = (version: BootstrapVersion) => {
+      const { Resources } = parseTemplate("teststk", version);
+      return ["AppPermissionsBoundary", "UserDataOwnerPermissionsBoundary"].map((name) =>
+        JSON.stringify(Resources[name]!.Properties.PolicyDocument),
+      );
+    };
+    for (const doc of boundaries(1)) {
+      expect(doc).toContain("teststk-files-*/shared/");
+      expect(doc).toContain("teststk-files-*/common-data/");
+    }
+    for (const doc of boundaries(2)) {
+      expect(doc).not.toContain("shared/");
+      expect(doc).toContain("teststk-files-*/common-data/");
+    }
+  });
+
+  it("changes nothing between the versions but the two boundaries, the output and the parameter", () => {
+    const [one, two] = [parseTemplate("teststk", 1), parseTemplate("teststk", 2)];
+    const changed = Object.keys(one.Resources).filter(
+      (name) => JSON.stringify(one.Resources[name]) !== JSON.stringify(two.Resources[name]),
+    );
+    expect(changed.sort()).toEqual([
+      "AppPermissionsBoundary",
+      "BootstrapVersionParameter",
+      "UserDataOwnerPermissionsBoundary",
+    ]);
+    expect(Object.keys(two.Resources)).toEqual(Object.keys(one.Resources));
   });
 });

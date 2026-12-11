@@ -253,6 +253,21 @@ describe("the install command without a sign-in (CLOUD-SETUP-055)", () => {
   );
 });
 
+describe("installCloudDataServerOp on a bootstrap stack older than the code needs (STA-295)", () => {
+  it("refuses before the build, the passphrase and the install, with the command to run", async () => {
+    const calls: string[] = [];
+    const dir = starkeepDirWith(INSTALLED_CONFIG);
+    const t = testContext(dir, { ...stubs(calls), bootstrapVersion: async () => 0 } as never);
+    await expect(installCloudDataServerOp(t.ctx, {}, t.emit)).rejects.toMatchObject({
+      code: "REFUSED",
+      message:
+        "The bootstrap stack is at version 0, and this checkout needs version 1. Run `starkeep update --platform --bootstrap`.",
+    });
+    expect(calls).toEqual([]);
+    expect(readConfigIn(dir)).toEqual(INSTALLED_CONFIG);
+  });
+});
+
 describe("installCloudDataServerOp's deployed record and backward-deploy guard", () => {
   function recordStore(initial: PlatformDeployRecord | null = null) {
     const store = { record: initial, writes: [] as PlatformDeployRecord[] };

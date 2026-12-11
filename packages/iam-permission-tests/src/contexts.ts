@@ -22,10 +22,17 @@ import {
   buildTempInstallCloudDataServerPolicy,
   buildTempInstallDdlPolicy,
   buildTempInstallInfraPolicy,
+  buildTempMoveObjectsPolicy,
+  MOVE_OBJECTS_SESSION,
   buildRuntimePolicy,
   USER_DATA_OWNER_APP_ID,
 } from "../../admin-installer/src/temp-policies";
 import { buildBrokerPowerPolicy } from "../../admin-installer/src/iam";
+import type { MoveObjectsWork } from "../../admin-installer/src/temp-policies";
+import {
+  BOOTSTRAP_VERSION,
+  type BootstrapVersion,
+} from "../../aws-bootstrap/src/bootstrap/bootstrap-version";
 import { adminAppPolicyStatements } from "../../aws-bootstrap/src/bootstrap/admin-app-policy";
 import { adminBackupsPolicyStatements } from "../../aws-bootstrap/src/bootstrap/admin-backups-policy";
 import { backupRolePolicyStatements } from "../../aws-bootstrap/src/bootstrap/backup-role-policy";
@@ -45,6 +52,8 @@ export interface ContextInput {
   region: string;
   /** Per-app contexts (install-ddl, install-infra, runtime-app) need an appId. */
   appId?: string;
+  /** The bootstrap template's version, for the per-user boundaries. Defaults to the newest. */
+  bootstrapVersion?: BootstrapVersion;
 }
 
 export interface PolicyDoc {
@@ -252,12 +261,15 @@ function foundationalBoundary(stackPrefix: string): PolicyDoc {
   };
 }
 
-function userDataOwnerBoundary(stackPrefix: string): PolicyDoc {
+function userDataOwnerBoundary(
+  stackPrefix: string,
+  version: BootstrapVersion = BOOTSTRAP_VERSION.commonDataOnly,
+): PolicyDoc {
   return {
     name: "user-data-owner-boundary",
     policy: {
       Version: "2012-10-17",
-      Statement: userDataOwnerPermissionsBoundaryStatements(stackPrefix),
+      Statement: userDataOwnerPermissionsBoundaryStatements(stackPrefix, version),
     },
   };
 }
@@ -360,12 +372,15 @@ function managerPolicy(stackPrefix: string): PolicyDoc {
   };
 }
 
-function appPermissionsBoundary(stackPrefix: string): PolicyDoc {
+function appPermissionsBoundary(
+  stackPrefix: string,
+  version: BootstrapVersion = BOOTSTRAP_VERSION.commonDataOnly,
+): PolicyDoc {
   return {
     name: "app-permissions-boundary",
     policy: {
       Version: "2012-10-17",
-      Statement: appPermissionsBoundaryStatements(stackPrefix),
+      Statement: appPermissionsBoundaryStatements(stackPrefix, version),
     },
   };
 }
@@ -376,6 +391,100 @@ function installDdlBoundary(stackPrefix: string): PolicyDoc {
     policy: {
       Version: "2012-10-17",
       Statement: installDdlBoundaryStatements(stackPrefix),
+    },
+  };
+}
+
+/**
+ * The cloud data server's role in a session that Manager opened for the move
+ * to the common data layout, with that operation's temporary policy.
+ */
+function moveObjectsContext(work: MoveObjectsWork): ContextBuilder {
+  return {
+    description: `cloud-data-server app role during the object ${work} (STA-295) — broker-power + temp-move-objects-cloud-data-server, foundational boundary.`,
+    build({ stackPrefix, accountId, region }) {
+      const roleName = `${stackPrefix}-app-cloud-data-server-role`;
+      const session = `${MOVE_OBJECTS_SESSION}-1797014052000`;
+      return {
+        principalArn: assumedRoleArn(accountId, roleName, session),
+        principalRoleName: roleName,
+        identityPolicies: [
+          brokerPowerPolicy(stackPrefix, accountId),
+          {
+            name: "temp-move-objects-cloud-data-server",
+            policy: JSON.parse(
+              buildTempMoveObjectsPolicy(`${stackPrefix}-files-${accountId}-${region}`, work),
+            ),
+          },
+        ],
+        permissionBoundaryPolicies: [foundationalBoundary(stackPrefix)],
+        contextVariables: {
+          "aws:PrincipalTag/starkeep:appId": "cloud-data-server",
+          "aws:userid": `AROAEXAMPLE:${session}`,
+        },
+      };
+    },
+    expectedCalls({ stackPrefix, accountId, region }): ExpectedCall[] {
+      const bucket = `arn:aws:s3:::${stackPrefix}-files-${accountId}-${region}`;
+      const old = `${bucket}/shared/user-a/image/ab/abc`;
+      const moved = `${bucket}/common-data/user-a/image/ab/abc`;
+      const list = (prefix: string, why: string): ExpectedCall => ({
+        action: "s3:ListBucket",
+        resource: bucket,
+        contextVariables: { "s3:prefix": prefix },
+        why,
+      });
+      const survey: ExpectedCall[] = [
+        list("shared/", "Lists the old files with their sizes and storage classes."),
+        {
+          action: "s3:GetObject",
+          resource: old,
+          why: "HeadObject reads a file's archive status; CopyObject reads the file.",
+        },
+      ];
+      if (work === "survey") {
+        return [
+          ...survey,
+          {
+            action: "s3:GetIntelligentTieringConfiguration",
+            resource: bucket,
+            why: "Only a bucket with an archive configuration can hold archived tiers.",
+          },
+        ];
+      }
+      return [
+        ...survey,
+        list("common-data/", "Finds the files that already have their copy."),
+        {
+          action: "s3:ListBucketMultipartUploads",
+          resource: bucket,
+          why: "Finds the uploads in progress under the old prefix.",
+        },
+        {
+          action: "s3:AbortMultipartUpload",
+          resource: old,
+          why: "Ends an upload in progress, which the device starts again.",
+        },
+        {
+          action: "s3:GetObjectTagging",
+          resource: old,
+          why: "CopyObject carries the tags that the archive rule reads.",
+        },
+        ...["s3:PutObject", "s3:PutObjectTagging"].map((action) => ({
+          action,
+          resource: moved,
+          why: "CopyObject writes the copy with its tags.",
+        })),
+        ...(work === "cleanup"
+          ? [
+              {
+                action: "s3:DeleteObject",
+                resource: old,
+                why: "Deletes the original once its copy exists.",
+              },
+            ]
+          : []),
+      ];
     },
   };
 }
@@ -392,6 +501,10 @@ function requireAppId(name: string, appId: string | undefined): string {
 // ---------------------------------------------------------------------------
 
 const CONTEXTS: Record<string, ContextBuilder> = {
+  "move-objects-survey": moveObjectsContext("survey"),
+  "move-objects-move": moveObjectsContext("move"),
+  "move-objects-cleanup": moveObjectsContext("cleanup"),
+
   "admin-app": {
     description:
       "Admin-app role (federated Cognito user) at cli-install-cloud-data-server " +
@@ -1226,7 +1339,7 @@ const CONTEXTS: Record<string, ContextBuilder> = {
     description:
       "Per-app runtime — the assumed app role the CDS broker acts under for a " +
       "request, modeled with write access to one category. Set APP_ID to scope.",
-    build({ stackPrefix, appId, accountId }) {
+    build({ stackPrefix, appId, accountId, bootstrapVersion }) {
       const id = requireAppId("runtime-app", appId);
       const runtime: PolicyDoc = {
         name: "runtime",
@@ -1239,7 +1352,7 @@ const CONTEXTS: Record<string, ContextBuilder> = {
         principalArn: assumedRoleArn(accountId, `${stackPrefix}-app-${id}-role`, "runtime"),
         principalRoleName: `${stackPrefix}-app-${id}-role`,
         identityPolicies: [runtime],
-        permissionBoundaryPolicies: [appPermissionsBoundary(stackPrefix)],
+        permissionBoundaryPolicies: [appPermissionsBoundary(stackPrefix, bootstrapVersion)],
         contextVariables: {
           "aws:PrincipalTag/starkeep:appId": id,
           // The broker tags every runtime session with the user it acts for.
@@ -1486,7 +1599,7 @@ const CONTEXTS: Record<string, ContextBuilder> = {
       "Starkeep Drive's role at runtime — the identity the CDS Lambda wears " +
       "for common-record custody and for the availability paths (S3-event " +
       "ingest, inventory reconcile), capped by the user-data-owner boundary.",
-    build({ stackPrefix, accountId }) {
+    build({ stackPrefix, accountId, bootstrapVersion }) {
       const roleName = `${stackPrefix}-app-${USER_DATA_OWNER_APP_ID}-role`;
       const runtime: PolicyDoc = {
         name: "runtime",
@@ -1498,7 +1611,7 @@ const CONTEXTS: Record<string, ContextBuilder> = {
         principalArn: assumedRoleArn(accountId, roleName, "runtime"),
         principalRoleName: roleName,
         identityPolicies: [runtime],
-        permissionBoundaryPolicies: [userDataOwnerBoundary(stackPrefix)],
+        permissionBoundaryPolicies: [userDataOwnerBoundary(stackPrefix, bootstrapVersion)],
         contextVariables: {
           "aws:PrincipalTag/starkeep:appId": USER_DATA_OWNER_APP_ID,
           "aws:PrincipalTag/starkeep:userId": SESSION_USER,

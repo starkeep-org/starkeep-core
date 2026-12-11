@@ -37,7 +37,7 @@ import { join } from "node:path";
 import { starkeepDir } from "@starkeep/app-client";
 import { assertNotBackward, withoutHeld } from "@starkeep/admin-installer/operations/deploy-guard";
 import { readConfig } from "@starkeep/operator/config";
-import { bootstrapVersionRefusal } from "@starkeep/operator/bootstrap";
+import { bootstrapVersionRefusal } from "@starkeep/admin-installer/bootstrap-version";
 import { sourceCommitOf } from "@starkeep/admin-installer/deployed-source";
 import { CLOUD_MIGRATION_CATALOG } from "@starkeep/admin-installer/dsql-migrations/catalog";
 import { aheadMessage, CLOUD_STORE, compareLedger, currentLine } from "@starkeep/storage-adapter";
@@ -46,12 +46,13 @@ import { PLATFORM_RUN_OWNERS } from "@starkeep/operator/operation-runs";
 import {
   platformLine,
   platformNeedsDeploy,
+  readCloudBootstrapVersion,
   type PlatformComparison,
 } from "@starkeep/operator/deployment-state";
 import { repoRoot } from "@starkeep/operator/repo-root";
 import { serviceStatus } from "@starkeep/operator/service-control";
 import { stopById } from "@starkeep/operator/daemons";
-import { cloudInstalled, runCloud } from "../cloud";
+import { adminCredentialsOrSignIn, cloudInstalled, runCloud } from "../cloud";
 import { CliError } from "../errors";
 import type { Io } from "../io";
 import { displayName, PLATFORM_SERVICES } from "../names";
@@ -236,8 +237,11 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
 
   if (!cloudInstalled()) return outcome;
   // A checkout that needs a newer bootstrap stack stops before the cloud's
-  // database and the cloud data server (CLOUD-SETUP-217).
-  const bootstrapRefusal = bootstrapVersionRefusal(readConfig());
+  // database and the cloud data server (CLOUD-SETUP-217). The stack reports
+  // its version, because another admin may have updated it (CLOUD-SETUP-232).
+  const bootstrapRefusal = bootstrapVersionRefusal(
+    await readCloudBootstrapVersion(readConfig() ?? {}, await adminCredentialsOrSignIn(io)),
+  );
   if (bootstrapRefusal) throw new CliError(bootstrapRefusal);
   const state = await readCloudState(io, { signIn: true });
   if (!state) throw new CliError("Could not read the cloud. Run `starkeep login --admin`.");
