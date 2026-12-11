@@ -55,3 +55,27 @@
 - Choice: one ticket per suite, because section "Migrate a scenario folder" of the `write-scenarios` skill at `a6ca66d` asks for it: each caller can give the suite a literal title, so the fix changes no scenario. This entry replaces D3. The tickets are STA-357 (the tier-3 journey, 67 lines in 64 scenarios) and STA-358 (the label contract, 10 lines in 9 scenarios). The checker's `--fixed-names` option found all 191 lines (77 in the shared suites, 114 in case tables), so no patched checker copy was needed.
 - Cost to reverse: low; 73 scenarios would gain one `# Review:` line each.
 - Tags: scenarios, tests, tickets
+
+### D8. STA-356 · step 7 · 2026-12-11 13:26 — Rebase core #285 onto main
+
+- Question: Does the rebase of core #285 onto main (core #283 merged as abc29f21) need a new review?
+- Alternatives: no new review, because no patch changed; a new review of the rebased branch.
+- Choice: no new review, because the rebase changed no patch. The branch sat on core #283's head 21a00a10, and main's tree at abc29f21 equals that commit's tree. `git rebase --onto origin/main 21a00a10` replayed the 10 STA-356 commits with no conflict, and the rebased head's tree equals the pre-rebase head's tree.
+- Pre-rebase head: cb28d9d3. Rebased head: d9dbc551.
+- Range-diff: `git range-diff origin/main cb28d9d3 HEAD` drops the 29 STA-295 commits that main now holds and marks all 10 STA-356 commits `=`, from 139716b8 → 21e9ade3 to cb28d9d3 → d9dbc551. No patch and no file changed.
+- Scenario check (STA-360): every scenario file on main keeps each of its scenario IDs on the branch, with equal ID counts per file across all 19 files of `scenarios/`; no file lost a scenario. Total: 1974 scenarios in 16 area files.
+- Checks on d9dbc551: `pnpm check:scenarios` and `node scripts/check-scenarios.mjs scenarios --questions` report 1974 scenarios, 0 errors; `pnpm format:check` passes; `pnpm changeset status --since=origin/main` exits 0; `git diff --check origin/main` finds no conflict marker.
+- Cost to reverse: low; the patches equal the pre-rebase ones.
+- Tags: process, rebase
+
+### D9. STA-356 · step 7 · 2026-12-11 13:26 — Rebase apps #91 onto main
+
+- Question: Does the rebase of apps #91 onto main (apps #90 merged as 816fe89) need a new review?
+- Alternatives: no new review, because no patch changed; a new review of the rebased branch.
+- Choice: no new review, because the rebase changed no patch. The branch sat on apps #90's head 63f10da, and main's tree at 816fe89 equals that commit's tree. `git rebase --onto origin/main 63f10da` replayed the 2 STA-356 commits with no conflict, and the rebased head's tree equals the pre-rebase head's tree.
+- Pre-rebase head: e0eda6a. Rebased head: 18b64a7.
+- Range-diff: `git range-diff origin/main e0eda6a HEAD` drops 63f10da, which main holds as 816fe89, and marks both STA-356 commits `=`: 699fa40 → ce8beba ("Upgrade the scenario folder to standard version 3") and e0eda6a → 18b64a7 ("Name skills PRs #52, #53 and #54 as the skills version"). No patch and no file changed.
+- Scenario check (STA-360): every scenario file on main keeps each of its scenario IDs on the branch, with equal ID counts per file across all 8 files of `scenarios/`; no file lost a scenario. Total: 422 scenarios in 6 area files.
+- Checks on 18b64a7: `pnpm check:scenarios` and `node scripts/check-scenarios.mjs scenarios --questions` report 422 scenarios, 0 errors; `pnpm check:links` passes; `git diff --check origin/main` finds no conflict marker.
+- Cost to reverse: low; the patches equal the pre-rebase ones.
+- Tags: process, rebase

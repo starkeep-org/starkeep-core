@@ -3,16 +3,16 @@
 - ID: STA-356
 - Short name: Scenario standard v3
 - Ticket: STA-356
-- Size: normal, in two slices: core (this branch) and apps (starkeep-apps branch `chore/sta-356-scenario-standard-v3`, stacked on apps #90)
+- Size: normal, in two slices: core (this branch) and apps (starkeep-apps branch `chore/sta-356-scenario-standard-v3`)
 - Order: 4
 - Operator: amkoller
-- Step: 5 review 1 done (revA-356): `pipeline/sta-356/review-1.md`, reviewed core 990598b1 and apps e0eda6a. Fixes: core b713cf5c (plan aligned with D6 and D7) and both PR first lines; no scenario, checker or profile change.
-- Next: wait for core #283 and apps #90 to merge, then retarget both PRs to main, rebase, CI and gate. D5 needs no change: skills #52 merged with a merge commit, so `main` holds a6ca66d, the commit both checker copies name. F70 answered: STA-359 tests the suspected defects; no ticket changes in STA-356.
-- Blocked by: core #283 and apps #90 merge first (stack bases); skills #52 merged 2026-12-11
-- PR: core https://github.com/starkeep-org/starkeep-core/pull/285 (draft), apps https://github.com/starkeep-org/starkeep-apps/pull/91 (draft)
-- Branch base: origin/feat/sta-295-common-data-rename (core #283); retarget to main after #283 merges
+- Step: 7 rebase done (ship-356): core rebased onto main at abc29f21 (pre-rebase cb28d9d3), apps onto main at 816fe89 (pre-rebase e0eda6a); no patch changed (decisions D8, D9). Scenario ID check per file against main: no scenario lost. Checker 0 errors on both. Both PR bodies current, out of draft.
+- Next: coordinator's merge gate for core #285 (judge D8 and D9, hosted CI), then apps #91 after core #285 merges. STA-359 branches still need a rebase onto these heads.
+- Blocked by: none; core #283, apps #90 and skills #52 merged 2026-12-11
+- PR: core https://github.com/starkeep-org/starkeep-core/pull/285, apps https://github.com/starkeep-org/starkeep-apps/pull/91
+- Branch base: origin/main (both repositories)
 - IDs: F70…79; repository questions core Q60…64, apps Q96…100; no new scenario IDs (format migration only)
-- Updated: 2026-12-11 08:33
+- Updated: 2026-12-11 13:26
 
 ## Request
 
