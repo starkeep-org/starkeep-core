@@ -137,6 +137,29 @@ describe("listJobs and runJobNow", () => {
     });
   });
 
+  // STA-109: a throttled first attempt fails the call; listJobs throws on the 503.
+  it.fails(
+    "list the user's jobs after a short wait when the cloud throttles the first attempt (CLOUD-RUN-022)",
+    async () => {
+      const jobs = [{ name: "tick", consentUrl: `${BASE}/connect/job?app=probe&job=tick` }];
+      const statuses = [503, 200];
+      answer = () => {
+        const status = statuses.shift() ?? 200;
+        return status === 503
+          ? Response.json({ message: "Service Unavailable" }, { status })
+          : Response.json({ jobs });
+      };
+      await expect(listJobs("probe", { userToken: "id-token", creds: CREDS })).resolves.toEqual({
+        cloudRequired: false,
+        jobs,
+      });
+      expect(
+        fetchMock.mock.calls.filter(([url]) => url === `${BASE}/apps/probe/jobs`),
+      ).toHaveLength(2);
+    },
+    30_000,
+  );
+
   it("report cloudRequired on the local surface", async () => {
     answer = () => Response.json({ error: "x", code: "cloud-required" }, { status: 501 });
     const local = { ...CREDS, dataServerUrl: "http://127.0.0.1:9820" };

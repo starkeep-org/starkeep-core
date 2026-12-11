@@ -1994,6 +1994,27 @@ describe("/app-data routes", () => {
     expect(bodyOf(res)["error"]).toMatch(/is not a query parameter/);
   });
 
+  // STA-166: the row route answers every thrown error with a 400 that carries the raw message.
+  it.fails(
+    "answers a server error, not a 400, when the database fails the query (CLOUD-RUN-027)",
+    async () => {
+      setDbFactory(
+        fakeDsqlWithGrants()
+          .on(NS_SELECT, [notesNamespace])
+          .on(/from "app_appdata1"\."notes"/, () => {
+            throw new Error("Connection terminated unexpectedly");
+          }),
+      );
+      const res = await handler(
+        signedEvent({ appId: "appdata1", method: "GET", subPath: "/app-data/db/notes" }),
+        context,
+      );
+      expect(res.statusCode).not.toBe(400);
+      expect(res.statusCode).toBeGreaterThanOrEqual(500);
+      expect(res.statusCode).toBeLessThan(600);
+    },
+  );
+
   it("aggregates without materializing the rows", async () => {
     const db = fakeDsqlWithGrants()
       .on(NS_SELECT, [notesNamespace])
