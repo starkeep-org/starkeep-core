@@ -151,6 +151,22 @@ describe("the move to the common data layout", () => {
     expect(schema(upgraded)).toEqual(schema(created));
   });
 
+  it("names every index after its table", () => {
+    const db = releaseOneStore();
+    migrateLocalStore(db as never, { objects });
+    const indexes = db
+      .prepare(
+        "SELECT name, tbl_name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL AND (tbl_name LIKE 'common_data_%' OR tbl_name LIKE 'platform_%')",
+      )
+      .all() as Array<{ name: string; tbl_name: string }>;
+    expect(indexes).toHaveLength(12);
+    expect(
+      indexes.filter(
+        (i) => !["idx_", "uq_"].some((kind) => i.name.startsWith(`${kind}${i.tbl_name}_`)),
+      ),
+    ).toEqual([]);
+  });
+
   it("finishes at the next open after a stop between the files and the database", () => {
     const db = releaseOneStore();
     const migration = LOCAL_MIGRATIONS[1]!;

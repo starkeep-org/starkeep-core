@@ -74,7 +74,7 @@ const COMMON_DATA: Migration = defineMigration({
       idx_shared_records_content_hash: "idx_common_data_records_content_hash",
       uq_shared_records_stand_in_slot: "uq_common_data_records_stand_in_slot",
       uq_shared_records_parent_filename_hash: "uq_common_data_records_parent_filename_hash",
-      idx_shared_access_grants_app: "idx_common_data_access_grants_app",
+      idx_shared_access_grants_app: "idx_platform_access_grants_app",
       idx_shared_record_labels_reverse: "idx_common_data_record_labels_reverse",
       idx_shared_record_labels_node_watermark: "idx_common_data_record_labels_node_watermark",
       idx_shared_record_image_metadata_type_captured_at:
