@@ -308,7 +308,7 @@ Scenario: [MIGRATE-019] A cloud operator whose checkout needs a newer cloud data
 Scenario: [MIGRATE-031] A cloud operator who installs an app from a checkout that needs a newer cloud database is told the command, not a database error
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/registry-pglite.test.ts › "a cloud database on release 1 > answers every registry call with the command, not a database error (MIGRATE-031)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (integration, 182ec6f2)
   # Coverage: partial. The test calls the app registry that an install and an uninstall read first, not the CLI.
   Given this computer's checkout holds an upgrade that the cloud's database lacks
   When the cloud operator installs or uninstalls a cloud app from this computer
@@ -376,7 +376,7 @@ Scenario: [MIGRATE-023] A member finds every photo and document on every device 
 Scenario: [MIGRATE-024] A local operator finds the computer's stored files in the common data folder after the update
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "the move to the common data layout > moves the stored files to objects/common-data and keeps the copy until the next start (MIGRATE-024)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (integration, 182ec6f2)
   Given the local operator updated the computer to the build that moves to the common data layout
   When the local operator starts the data server
   Then the local operator finds the member's stored files under "objects/common-data/" in the data folder, and no "objects/shared/" folder

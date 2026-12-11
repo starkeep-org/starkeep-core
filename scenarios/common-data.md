@@ -1752,7 +1752,7 @@ The update that moves a deployment to the common data layout (CLOUD-SETUP-220 to
 Scenario: [SHARED-215] An app developer's app gets file URLs under the common data path after the cloud's move
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/cloudfront-signing.test.ts › "signCommonDataCloudFrontUrl — happy path > signs the shard-less URL of a well-formed common-data key the caller can read"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, 182ec6f2)
   # Coverage: partial. The test checks the signed URL; a page that loads the bytes waits for tier 3.
   Given the cloud moved to the common data layout
   And a member's library holds a photo that an app can read
@@ -1778,7 +1778,7 @@ Scenario: [SHARED-218] An app in the cloud saves a member's new photo right afte
 Scenario: [SHARED-216] A member who opens a file link saved before the cloud's move gets no file
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "common-data/* — Part B signed common-data bytes > is the ONLY path that routes to the S3 files origin"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, 182ec6f2)
   # Coverage: partial. The test shows that no old path reaches the files; the error page waits for tier 3.
   # Note: The owner chose no redirect from the old path. An app that asks again gets a working link (SHARED-215).
   Given a member saved a signed link to a photo on "https://cloud.example.com/shared/<link>" before the cloud moved to the common data layout

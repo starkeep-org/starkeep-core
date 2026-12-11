@@ -1522,6 +1522,12 @@
     "commit": "a95ee2dd",
     "date": "2026-12-10"
   },
+  "apps/local-data-server/__tests__/integration/data-upgrades.test.ts › the move to the common data layout > moves the stored files to objects/common-data and keeps the copy until the next start (MIGRATE-024)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "182ec6f2",
+    "date": "2026-12-11"
+  },
   "apps/local-data-server/__tests__/integration/device-sign-in.test.ts › signing this machine in > takes no password": {
     "status": "passing",
     "tier": "integration",
@@ -3191,6 +3197,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/cloudfront-distribution.test.ts › common-data/* — Part B signed common-data bytes > is the ONLY path that routes to the S3 files origin": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "182ec6f2",
+    "date": "2026-12-11"
+  },
   "packages/admin-installer/__tests__/cloudfront-distribution.test.ts › the frame header (ACCESS-247) > sets it on every behavior that can answer a page, and not on the signed file bytes": {
     "status": "passing",
     "tier": "unit",
@@ -3743,6 +3755,18 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
+  "packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › the cloud's move to the common data layout > finishes at the next run wherever the first one stopped (CLOUD-SETUP-216)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "182ec6f2",
+    "date": "2026-12-11"
+  },
+  "packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › the cloud's move to the common data layout > runs on a new cloud with no question and no files to move (MIGRATE-030)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "182ec6f2",
+    "date": "2026-12-11"
+  },
   "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a cluster from before the ledger > is refused before any change when it matches no layout (MIGRATE-006)": {
     "status": "passing",
     "tier": "integration",
@@ -3784,6 +3808,12 @@
     "tier": "integration",
     "commit": "4003f7fc",
     "date": "2026-12-10"
+  },
+  "packages/admin-installer/__tests__/integration/registry-pglite.test.ts › a cloud database on release 1 > answers every registry call with the command, not a database error (MIGRATE-031)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "182ec6f2",
+    "date": "2026-12-11"
   },
   "packages/admin-installer/__tests__/integration/registry-pglite.test.ts › the recorded source commit > records each install's commit and whether it had changes, and reads it back": {
     "status": "passing",
@@ -4815,6 +4845,12 @@
     "commit": "74fc234b",
     "date": "2026-12-08"
   },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/cloudfront-signing.test.ts › signCommonDataCloudFrontUrl — happy path > signs the shard-less URL of a well-formed common-data key the caller can read": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "182ec6f2",
+    "date": "2026-12-11"
+  },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/cloudfront-signing.test.ts › signCommonDataCloudFrontUrl — no shard in the URL > signs a path with no shard segment for all 256 shards": {
     "status": "passing",
     "tier": "unit",
@@ -5362,11 +5398,11 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › POST /data/labels > never touches shared.records — a label write must not re-ship the record": {
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › POST /data/labels > never touches common_data.records — a label write must not re-ship the record": {
     "status": "passing",
     "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "182ec6f2",
+    "date": "2026-12-11"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › POST /data/labels > writes a flag and a valued label with only a read grant": {
     "status": "passing",
@@ -9145,11 +9181,11 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "packages/protocol-primitives/__tests__/object-keys.test.ts › dataRecordObjectKey > places data record blobs under shared/<userId>/<category>/<shard>/<hash>": {
+  "packages/protocol-primitives/__tests__/object-keys.test.ts › dataRecordObjectKey > places data record blobs under common-data/<userId>/<category>/<shard>/<hash>": {
     "status": "passing",
     "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "182ec6f2",
+    "date": "2026-12-11"
   },
   "packages/storage-adapter/__tests__/label-find.test.ts › planFindByLabel > orders on the index's residual key, identically on both backends": {
     "status": "passing",
@@ -9217,11 +9253,11 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "packages/storage-aurora-dsql/__tests__/labels.test.ts › upsertLabels > never touches shared.records": {
+  "packages/storage-aurora-dsql/__tests__/labels.test.ts › upsertLabels > never touches common_data.records": {
     "status": "passing",
     "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "182ec6f2",
+    "date": "2026-12-11"
   },
   "packages/storage-aurora-dsql/__tests__/query-builder.test.ts › buildPostgresQuery (compile-only, no database) > excludeLabel > does not join, so a record with many labels cannot be duplicated": {
     "status": "passing",
@@ -9241,11 +9277,11 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "packages/storage-sqlite/__tests__/common-records-original-dates.test.ts › shared_records original dates > round-trip through a record's serialization": {
+  "packages/storage-sqlite/__tests__/common-records-original-dates.test.ts › common_data_records original dates > round-trip through a record's serialization": {
     "status": "passing",
     "tier": "unit",
-    "commit": "aa081ddf",
-    "date": "2026-12-10"
+    "commit": "182ec6f2",
+    "date": "2026-12-11"
   },
   "packages/storage-sqlite/__tests__/delta-scan.test.ts › querySince — delta scan > includes tombstones — a deletion has to reach the peer too": {
     "status": "passing",
