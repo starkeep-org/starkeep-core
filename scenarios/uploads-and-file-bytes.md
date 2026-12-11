@@ -150,8 +150,12 @@ Scenario: [BYTES-012] A member's queued uploads finish after the computer restar
 @local @cloud
 Scenario: [BYTES-013] A member whose cloud lost a file's bytes gets them put back from the device that holds them
   # Intent: unclear Q44
-  # Review: Suspected defect STA-191, not yet observed. Nothing on the computer notices the loss, so the bytes stay missing until an app asks for them (BYTES-044).
   # Review: The step "the cloud's storage later lost the original's bytes" names no cause for the loss. Name the cause, or remove the scenario.
+  # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "verification and repair across the wire > puts a photo's original back in the cloud from the computer that holds it, after the cloud lost its bytes (BYTES-013)"
+  # Result: not run yet
+  # Fails with: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "verification and repair across the wire > puts a photo's original back in the cloud from the computer that holds it, after the cloud lost its bytes (BYTES-013)": the original's bytes in the cloud: expected false to be true // Object.is equality
+  # Defect: STA-191. The computer goes on syncing for 20 seconds and never puts the original back, so the cloud's storage stays without the bytes.
+  # Coverage: partial. The test checks the bytes in the fake cloud's storage, not the photo opening in Photos in the cloud.
   Given a member's photo had uploaded from the computer, and the computer still holds the photo's original
   And the cloud's storage later lost the original's bytes
   When the member leaves the computer running
