@@ -259,6 +259,57 @@ describe("the stand-in section", () => {
     expect(free.disabled).toBe(true);
   });
 
+  // STA-189: the report puts every kept file under "the cloud could not yet be
+  // shown to hold", whatever the data server said kept it.
+  it.fails(
+    "counts an original with no canonical stand-in among the files kept, without saying the cloud could not be shown to hold it (RESIDENCY-036)",
+    async () => {
+      // The report the data server gives for this original: the refusal that
+      // packages/sync-engine's "keeps a 6000-pixel original with no canonical
+      // stand-in although the cloud holds a verified copy" shows.
+      vi.stubGlobal(
+        "fetch",
+        stubFetch({
+          "GET /api/residency/stand-ins": () => ({ body: STAND_INS }),
+          "POST /api/residency/free-up-space": (call) => ({
+            body: {
+              requestedBytes: 10 * 1024 ** 3,
+              freedBytes: 0,
+              removed: [],
+              refused: [
+                {
+                  recordId: "original-6000",
+                  objectStorageKey: "shared/image/ab/abcdef",
+                  sizeBytes: 8 * 1024 ** 2,
+                  kind: "original",
+                  reason: "no-canonical",
+                  detail:
+                    "the original has no canonical stand-in, so it would leave nothing to show here",
+                },
+              ],
+              eligibleBytes: 8 * 1024 ** 2,
+              dryRun: (call.body as { dryRun: boolean }).dryRun,
+              cloudReachable: true,
+            },
+          }),
+        }),
+      );
+      const user = userEvent.setup();
+      render(<StandInsSection />);
+      const panel = await freeUpSpacePanel();
+      await user.click(panel.getByRole("button", { name: "Estimate" }));
+      await panel.findByRole("status");
+      await user.click(panel.getByRole("button", { name: "Free up space" }));
+      await waitFor(() => expect(calls.at(-1)!.body).toMatchObject({ dryRun: false }));
+
+      await waitFor(() => {
+        const text = panel.getByRole("status").textContent ?? "";
+        expect(text).toMatch(/Kept 1\b/);
+        expect(text).not.toMatch(/cloud could not/i);
+      });
+    },
+  );
+
   it("asks for a fresh estimate when the scope changes", async () => {
     const user = userEvent.setup();
     render(<StandInsSection />);
