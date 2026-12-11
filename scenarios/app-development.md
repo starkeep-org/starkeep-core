@@ -684,7 +684,7 @@ Scenario: [APP-DEV-128] A member whose session refresh fails sees the failure in
   # Intent: unclear Q1
   # Test: example-app/web/__tests__/page-session.test.ts › "Refresh session in the cloud > reports a refused refresh in the status line, and shows the member signed out (APP-DEV-128)"
   # Result: not run yet
-  # Fails with: page-session.test.ts › "Refresh session in the cloud > reports a refused refresh in the status line, and shows the member signed out (APP-DEV-128)": expected 'Refresh session: done.' to be 'Refresh session failed: Session expir…' // Object.is equality
+  # Fails with: page-session.test.ts › "Refresh session in the cloud > reports a refused refresh in the status line, and shows the member signed out (APP-DEV-128)": expected 'Refresh session: done.' to match /^Refresh session failed: \S/
   # Defect: STA-156. The status line reads "Refresh session: done." after the refresh is refused.
   Given a member has the example app open in the cloud
   And the member's session has ended, so a refresh is refused
