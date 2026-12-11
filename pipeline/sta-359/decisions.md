@@ -159,3 +159,11 @@
 - Choice: run the suite's own command by hand, `scripts/teardown-bootstrap.sh --yes --delete-backups --prefix sktest --region us-west-2` with the run's `STARKEEP_DIR`, because the brief ends the `sktest` session with a full teardown and grants one run. A `--dry-run` before the run and another before the teardown listed only `sktest` resources. Both kept the live user pool and identity pool, skipped the DSQL cluster of `sktest95`, and shared no ID with `~/.starkeep/config.json`.
 - Cost to reverse: low; the next run installs the stack again.
 - Tags: environments, process
+
+### D21. STA-359 · step 5 · 2026-12-11 16:53 — Eight unclear scenarios keep an outcome that their question does not recommend
+
+- Question: D1 says that each unclear scenario states the recommended behaviour. Eight rows state another option of their question: DRIVE-035 (Q25) and DRIVE-044 (Q28) in core, and PHOTOS-IMPORT-017 (Q6), PHOTOS-IMPORT-043 (Q11), PHOTOS-LIB-014 (Q16), PHOTOS-LIB-061 (Q22), PHOTOS-MOB-082 (Q56) and PHOTOS-SHARE-061 (Q91) in apps. What do their tests assert?
+- Alternatives: rewrite the eight scenarios and tests to the recommendations now; keep the scenarios and tests, with a `# Note:` line that names the recommendation.
+- Choice: keep both, with the note that review rev-359-b2b3 gave the two core rows. The owner's question lists quote these scenarios as one of the options, and each row stays a defect under both outcomes, because today's behaviour matches neither. The commit that records an answer rewrites the scenario, the test and the `# Defect:` text where the answer picks the recommendation.
+- Cost to reverse: low; eight scenarios and their tests.
+- Tags: scenarios, tests
