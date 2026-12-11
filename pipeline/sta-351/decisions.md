@@ -1,1 +1,97 @@
 # STA-351 decisions
+
+### STA-351 · step 1 · 2026-12-11 13:31 — paths beyond the ticket's list
+
+- Question: Which paths beyond the ticket's list (sign-in start, HMAC, delegated, job, mobile, device, consent pages) get the account check?
+- Alternatives: the ticket's list only; every path that reaches an app for a person, which adds the session authorizer (P2), the browser offline-copy branch (P12), mobile key registration (P11), the dispatcher (P9) and public links (P18, under F92).
+- Choice: Every path, because the ticket's goal is "every way a person reaches an app", and the session authorizer and the browser branch admit a member today without any group check of their own. Requirements, section "Every way a person reaches an app", lists all eighteen.
+- Cost to reverse: low, dropping a check removes code and one scenario each.
+- Tags: security, scope
+
+### STA-351 · step 1 · 2026-12-11 13:31 — paths that need no new check
+
+- Question: Do the delegated authorizer, the OAuth metadata routes and the computer's sign-in need the account check?
+- Alternatives: check each of them; leave them as they are.
+- Choice: Leave them. The delegated authorizer checks only the token's signature, and the broker refuses at the delegated branch, as it refuses a revoked token today (residual risk "App code runs on a revoked token"). The metadata routes name no person. The computer's sign-in binds a library, and Drive's channel follows the library (F90).
+- Cost to reverse: low, each check is one more call to the same lookup.
+- Tags: security
+
+### STA-351 · step 1 · 2026-12-11 13:31 — where the sign-in refuses
+
+- Question: Where does a browser sign-in refuse an app the account may not use, given that `GET /auth/start` runs before the person is known?
+- Alternatives: at `/auth/start`, which would need the person first and so a second sign-in; at the callback, before any cookie or handoff row exists.
+- Choice: At the callback on the main host and at the own-address handoff, with the refresh token revoked, because the person is known only there and no session exists yet.
+- Cost to reverse: low.
+- Tags: auth, ui
+
+### STA-351 · step 1 · 2026-12-11 13:31 — the consent page signs in first
+
+- Question: How does the consent page (`GET /connect`) list only the apps the account may use, when it shows its app list before sign-in today?
+- Alternatives: sign in first, then show the form with the account's apps; keep the form first and refuse an unlisted app after sign-in.
+- Choice: Sign in first, because the ticket asks for a list of the account's apps only, and the OAuth flow already signs in before its consent page. The plan decides how the sign-in's refresh token waits for the form, for example in a `delegation.authorizations`-style row.
+- Cost to reverse: medium, the form and the callback change order.
+- Tags: auth, ui
+
+### STA-351 · step 1 · 2026-12-11 13:31 — refusal copy and code
+
+- Question: What does a person see, and what does an app receive, for an app the account may not use?
+- Alternatives: "This account cannot use <app> on this cloud." with error code `APP_NOT_ALLOWED`; reuse "This account has no data library on this cloud" and its code.
+- Choice: The new sentence and code, because the two refusals need different fixes from the cloud operator, and the sentence follows the existing sign-in copy ("No app called notes is installed on this cloud."). The OAuth consent page shows the sentence rather than redirecting the error to the client, because the member, not the client, needs to learn why.
+- Cost to reverse: low before release; the code becomes part of the app contract once released.
+- Tags: ui, protocol
+
+### STA-351 · step 1 · 2026-12-11 13:31 — admin-web and CLI copy
+
+- Question: How does the Cloud Users section show and change an account's apps, and what are the CLI's names?
+- Alternatives: a summary on the row ("All apps", "<n> apps", "No apps") with an "Edit apps" dialog of checkboxes; a checkbox per app inline on every row; for the CLI, `starkeep user apps <email> [--all | --only <ids>]` with `--apps` on `add` and an APPS column, or a separate `starkeep entitlements` command.
+- Choice: The row summary with the dialog, because rows already hold five controls and a deployment may hold many apps. The CLI gets `starkeep user apps`, because `starkeep user` mirrors the Cloud Users section (users-and-access.md, "Managing accounts from the terminal"). The dialog lists apps by registry name, sorted by name. Requirements, section "Setting an account's apps", holds the full copy.
+- Cost to reverse: low.
+- Tags: ui, cli
+
+### STA-351 · step 1 · 2026-12-11 13:31 — which apps the choice lists
+
+- Question: Which apps appear in an account's choice?
+- Alternatives: every app installed in the cloud, web apps and mobile-only registrations, without Drive and the cloud data server; web apps only.
+- Choice: Every installed cloud app except Drive and the cloud data server, because a phone reaches a mobile-only app through the mobile branch, so the limit must cover it; Drive follows the library (F90), and the cloud data server serves no person.
+- Cost to reverse: low.
+- Tags: ui, scope
+
+### STA-351 · step 1 · 2026-12-11 13:31 — account changes and saves
+
+- Question: What happens to an account's choice when the account leaves the data group, when it is deleted, when a save names an uninstalled app, and when a cloud operator limits the operator's own account?
+- Alternatives: keep or delete on leaving the group; refuse or drop an uninstalled app on save; exempt cloud operators or not.
+- Choice: Leaving the data group keeps the choice, so a return restores it; deleting the cloud library deletes it. A save that names an uninstalled app changes nothing and the dialog reloads, because a silent drop would save a choice the cloud operator never saw. Cloud operators get no exemption, because admin-web and the CLI are no apps, so no lockout follows. Two saves at once: the last wins.
+- Cost to reverse: low.
+- Tags: data, ui
+
+### STA-351 · step 1 · 2026-12-11 13:31 — columns for later features
+
+- Question: Does the table carry the `role` and `source` columns that the ticket's agent notes sketch for Features 3 and 5?
+- Alternatives: add them now, unused; leave them to the features that read them, through additive ledger migrations.
+- Choice: Leave the column list to the planner, with the recommendation to add no column this feature does not read, because the project's CLAUDE.md forbids building for expected future needs, and an additive `addColumn` migration costs little later. The requirements fix only the key (the `sub`) and the "all apps" meaning.
+- Cost to reverse: low, an additive migration.
+- Tags: data
+
+### STA-351 · step 1 · 2026-12-11 13:31 — no system constraints document
+
+- Question: Which corner conditions does the feature sweep, when the profile names no `<system constraints>` document and the repository holds none?
+- Alternatives: sweep conditions drawn from the feature; stop and ask for a seeding investigation.
+- Choice: Sweep the feature's own conditions and apply the profile's two design rules as invariants, by section "System constraints and invariants" of the `development-process` skill (rules of `<design rules>` count as invariants until migrated). Requirements, section "Corner conditions", lists them.
+- Cost to reverse: low.
+- Tags: process
+
+### STA-351 · step 2 · 2026-12-11 13:31 — scenario homes
+
+- Question: Which files own the feature's scenarios, given the reserved ranges ACCESS, APP-LIFE, CLOUD-SETUP and CLI?
+- Alternatives: put each scenario in its owning file, which would need APP-DATA IDs for jobs and SHARED IDs for public links; put the job and public-link scenarios in users-and-access.md with a note.
+- Choice: users-and-access.md for the job and public-link scenarios (ACCESS-273 to ACCESS-275), each with a note naming the owning file, because STA-351 reserved no APP-DATA or SHARED IDs and the behaviour is an access rule. The CLI scenarios go to users-and-access.md too, which owns `starkeep user`, so CLI-070 to CLI-079 stay unused. The coordinator may reserve APP-DATA and SHARED IDs and move the three before the scenarios leave staging.
+- Cost to reverse: low while the scenarios sit in staging.
+- Tags: process, scenarios
+
+### STA-351 · step 2 · 2026-12-11 13:31 — checker on the staging file
+
+- Question: How is the staging file checked, when the repository's checker reads a folder at standard version 1?
+- Alternatives: skip the check; build a temporary version-3 folder from the staging file and run the skill's checker on it.
+- Choice: The temporary folder, under the agent's scratch folder, with the skill's checker (amkoller/skills 37f053b) and `--questions --feature-questions pipeline`. It printed "29 scenarios in 3 files; 0 errors." Without `--feature-questions` it reports the eight unclear scenarios, which shows that F90 to F95 resolve from this folder.
+- Cost to reverse: none.
+- Tags: process, scenarios
