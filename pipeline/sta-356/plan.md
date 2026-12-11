@@ -23,7 +23,7 @@ Sources read:
 
 STA-356's criteria, widened from version 2 to version 3:
 
-1. Each repository's `scenarios/README.md` declares `Standard version: 3`. Its section "The standard" matches the version 3 template, apart from Prettier's table padding in core. The project part is unchanged.
+1. Each repository's `scenarios/README.md` declares `Standard version: 3`. Its section "The standard" matches the version 3 template. In core, the section matches the template after `prettier --write`: Prettier pads the tables, and it trims the inner spaces of the two code spans that show the name separators of Jest and Vitest, spaces that CommonMark drops when it renders the spans anyway. The project part is unchanged.
 2. Each `scripts/check-scenarios.mjs` matches the skills file byte for byte, except for line 2, the "Copied from" line. Before merge, line 2 names the skills commit on amkoller/skills `main` that holds the file.
 3. No area file holds a `# Defect:` line without an observed failure. Every converted line survives as a `# Review:` line with its ticket ID and its text.
 4. Every scenario in section "Fault inventory" carries a `# Review:` line that asks for the fault's cause or for the scenario's removal.
@@ -267,7 +267,7 @@ A keyword sweep of every `Given` phase in both repositories found 27 candidate s
 | BYTES-044     | `uploads-and-file-bytes.md`, 490  | Given a member's computer holds a photo's original, and the cloud's storage lost the original's bytes               | The step "the cloud's storage lost the original's bytes" names no cause for the loss. Name the cause, or remove the scenario.                                                                                |
 | ACCESS-118    | `users-and-access.md`, 2372       | Given the installed credential file of an app developer's app was damaged on a member's computer                    | The step "the installed credential file … was damaged" names no cause for the damage. Name the cause, or remove the scenario.                                                                                |
 
-BYTES-013 also has a converted defect, so its single `# Review:` line holds both items (rule D2). Rule D2 joins items on 12 core scenarios in all: APP-LIFE-291, BYTES-013, CLOUD-SETUP-081, CLOUD-SETUP-105, CLOUD-SETUP-202, CLOUD-SETUP-204, SHARED-072, SHARED-079, SHARED-186, SITES-003, SITES-021 and SITES-022.
+BYTES-013 also has a converted defect, so it holds two `# Review:` lines: the suspected defect first, then the fault item (decision D6, which replaces D2).
 
 Candidates left out, with the reason (decision D4):
 
@@ -283,18 +283,16 @@ The unmodified version 3 checker reports no `test-name` error in either reposito
 
 ### Shared suites: 77 lines
 
-Two suites take a group title from a parameter. A suite cannot loop over its cases the way a table can, so each one gets its own `# Review:` text (decision D3):
+Two suites take a group title from a parameter. Each caller can give its suite a literal title equal to the cited name, so the fix changes no scenario. Each suite therefore gets one ticket, and its scenarios get no `# Review:` line (decision D7, which replaces D3):
 
-- Journey. `e2e-aws/src/journey.test.ts` runs the harness in `e2e-aws/src/journey.ts`, whose group title is `` `tier-3 cloud journey: ${app.appId}, on a real AWS account` ``. Text: `The tier-3 journey in e2e-aws/src/journey.test.ts takes its group title "tier-3 cloud journey: probe, on a real AWS account" from the app's id; give the suite a fixed title, so the test lines cite fixed names.`
+- Journey, ticket STA-357. `e2e-aws/src/journey.test.ts` runs the harness in `e2e-aws/src/journey.ts`, whose group title is `` `tier-3 cloud journey: ${app.appId}, on a real AWS account` ``.
   - 64 scenarios, 67 lines: BACKUP-005, BACKUP-012, BACKUP-013, BACKUP-018, CLOUD-SETUP-023, CLOUD-SETUP-040, CLOUD-SETUP-048, CLOUD-SETUP-058, CLOUD-SETUP-063, CLOUD-SETUP-069, CLOUD-SETUP-081, CLOUD-SETUP-105, CLOUD-SETUP-200, CLOUD-SETUP-201, CLOUD-SETUP-202, CLOUD-SETUP-204, CLOUD-SETUP-206, CLOUD-SETUP-240, CLOUD-SETUP-253, SHARED-007, SHARED-032, SHARED-033, SHARED-038, SHARED-039, SHARED-040, SHARED-046, SHARED-050, SHARED-051, SHARED-058, SHARED-060, SHARED-067, SHARED-070, SHARED-071, SHARED-072, SHARED-079, SHARED-081, SHARED-088, SHARED-099, SHARED-100, SHARED-111, SHARED-112, SHARED-114, SHARED-148, SHARED-186, SHARED-188, SHARED-211, SITES-001, SITES-002, SITES-003, SITES-004, SITES-005, SITES-008, SITES-010, SITES-011, SITES-012, SITES-013, SITES-014, SITES-019, SITES-020, SITES-021, SITES-022, SITES-028, SITES-029, ACCESS-241.
-- Label contract. `packages/storage-sqlite/__tests__/label-conformance.test.ts` runs `describe.each(backends)("label contract — $name", …)`. Text: `packages/storage-sqlite/__tests__/label-conformance.test.ts takes its group title "label contract — <adapter>" from the adapter's name; give each adapter's suite a fixed title, so the test lines cite fixed names.`
+- Label contract, ticket STA-358. `packages/storage-sqlite/__tests__/label-conformance.test.ts` runs `describe.each(backends)("label contract — $name", …)`.
   - 9 scenarios, 10 lines: SHARED-061, SHARED-062, SHARED-072, SHARED-074, SHARED-076, SHARED-079, SHARED-082, SHARED-107, SHARED-186.
 
-CLOUD-SETUP-081 and SITES-021 already hold a `# Review:` line from the first migration. The journey item joins that line after `Also:`.
+### Case tables: 114 lines in 40 scenarios
 
-### Case tables: 114 lines in 43 scenarios
-
-Each row gets the `# Review:` text `<test file> › "<group>"[, "<group>"…] takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.` The last column lists the groups to name. A row without a group names the test itself. APP-LIFE-291's line joins its converted STA-95 defect (rule D2). A scenario that also cites a shared suite gets one line that holds both items.
+Each row gets one `# Review:` line with the text `<test file> › "<group>"[, "<group>"…] takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.` The last column lists the groups to name. A row without a group names the test itself. The 43 rows give 43 lines, because CLOUD-RUN-092, CLOUD-SETUP-209 and SHARED-168 each have two test files to rewrite (decision D6). APP-LIFE-291's line follows its converted STA-95 lines.
 
 | Scenario        | File               | Test file                                                                                                    | Lines | Groups or tests to name                                                                          |
 | --------------- | ------------------ | ------------------------------------------------------------------------------------------------------------ | ----- | ------------------------------------------------------------------------------------------------ |
@@ -344,10 +342,10 @@ Each row gets the `# Review:` text `<test file> › "<group>"[, "<group>"…] ta
 
 Counts after the conversion, for the checks below:
 
-| Repository    | Scenarios with a new `# Review:` line | Scenarios with an extended `# Review:` line | `# Defect:` lines left in area files |
-| ------------- | ------------------------------------- | ------------------------------------------- | ------------------------------------ |
-| starkeep-core | 167                                   | 2 (CLOUD-SETUP-081, SITES-021)              | 0                                    |
-| starkeep-apps | 91                                    | 0                                           | 0                                    |
+| Repository    | Scenarios with a new `# Review:` line | New `# Review:` lines | `# Defect:` lines left in area files |
+| ------------- | ------------------------------------- | --------------------- | ------------------------------------ |
+| starkeep-core | 104                                   | 109 (55 + 11 + 43)    | 0                                    |
+| starkeep-apps | 91                                    | 91                    | 0                                    |
 
 ## Owner questions
 
@@ -357,13 +355,15 @@ Counts after the conversion, for the checks below:
 
 ## Decisions
 
-`pipeline/sta-356/decisions.md` holds D1 to D5:
+`pipeline/sta-356/decisions.md` holds D1 to D7:
 
 - D1 sets the wording of a converted defect line.
-- D2 puts one `# Review:` line on each scenario.
-- D3 covers shared-suite titles.
+- D2 put one `# Review:` line on each scenario. D6 replaces D2.
+- D3 gave shared suites a `# Review:` line on each scenario. D7 replaces D3.
 - D4 limits the fault inventory to clear cases.
 - D5 updates the "Copied from" commit after skills #52 merges.
+- D6 writes one `# Review:` line per item.
+- D7 files one ticket per shared suite (STA-357, STA-358) instead of `# Review:` lines.
 
 ## Test plan
 
@@ -375,7 +375,7 @@ Each check runs in each repository on the upgrade commit. The core commands run 
 4. `git diff -- scenarios/README.md` changes no line above `## The standard` other than the version line.
 5. `git diff -U0 -- scenarios | grep -E '^[-+] *(Scenario|Given|When|Then|And|But|# (Test|Result|Intent|Reviewed)):'` prints nothing. The conversion touches only `Defect` and `Review` lines.
 6. `git grep -c '# Defect:' -- scenarios ':!scenarios/README.md'` prints nothing. `git grep -c '# Review: Suspected defect'` gives 55 in core and 91 in apps.
-7. The counts of new and extended `# Review:` lines match the table above.
+7. The counts of scenarios with new `# Review:` lines, and of the lines, match the table above.
 8. Core runs `pnpm format:check`.
 9. The PR's CI passes. Core's Tier 1 job runs `pnpm format:check`, `pnpm check:scenarios` and, on main, `pnpm check:scenarios:strict`. Apps' CI runs both checker scripts.
 
