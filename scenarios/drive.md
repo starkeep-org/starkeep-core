@@ -422,7 +422,7 @@ Scenario: [DRIVE-031] A member opens a file of a type no app recognizes on the m
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "common records across the wire > a watched file of a type no app recognizes reaches the other computer as other/other, with its own bytes (DRIVE-031)"
   # Result: not run yet
-  # Coverage: partial. The test reads the second computer's library and the file's bytes through the data server, not Drive's "Synced" row or the name the download carries.
+  # Coverage: partial. The test reads, through the second computer's data server, the library, the file's bytes and the cloud listing from which Drive marks the row "Synced"; no test renders Drive's row or checks the name the download carries, and the cloud is the fake one of tier 1.
   Given the member signed two computers in to the member's cloud
   And the member added "notes.xyz" to a watched folder on the first computer
   And both computers have synced since
