@@ -6,13 +6,13 @@
 - Size: normal, in two slices: core (this branch) and apps (starkeep-apps branch `chore/sta-356-scenario-standard-v3`, stacked on apps #90)
 - Order: 4
 - Operator: amkoller
-- Step: intake done
-- Next: step 1 requirements and step 3 plan (format migration; combined document), after amkoller/skills combination C1 settles the version 3 text
-- Blocked by: amkoller/skills combination C1 (chore/evidence-tests-and-constraints) for the final standard and checker; core #283 and apps #90 merge first (this branch stacks on #283)
+- Step: 3 plan done (combined steps 1 to 3, fast track): `pipeline/sta-356/plan.md`
+- Next: step 4 implementation by the shipper-implementer: one upgrade commit in core on this branch and one in apps on a new `chore/sta-356-scenario-standard-v3` branch on apps #90, by plan sections "Steps per repository" and "Test plan". F70 (Merge-safe) waits for the owner.
+- Blocked by: amkoller/skills PR #52 (combination C1, read at 4f2f4bba) must merge before either PR is marked ready; core #283 and apps #90 merge first (stack bases)
 - PR: none yet
 - Branch base: origin/feat/sta-295-common-data-rename (core #283); retarget to main after #283 merges
 - IDs: F70…79; repository questions core Q60…64, apps Q96…100; no new scenario IDs (format migration only)
-- Updated: 2026-12-10 23:00
+- Updated: 2026-12-10 23:10
 
 ## Request
 
