@@ -232,7 +232,10 @@ Scenario: [DRIVE-016] A member with no files reads "No files yet."
 @local
 Scenario: [DRIVE-017] A member with more than 500 files can reach every file in Drive
   # Intent: confirmed
-  # Review: Suspected defect STA-174, not yet observed. Drive shows at most 500 files, picked by record id rather than date, so recent files can be missing while the type buttons still count every file. A file beyond the cut can show the wrong sync state.
+  # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > lets the member reach every one of 800 files, the most recently changed first (DRIVE-017)"
+  # Result: not run yet
+  # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > lets the member reach every one of 800 files, the most recently changed first (DRIVE-017)": expected [ …(500) ] to have a length of 800 but got 500; the first row is file-499.png
+  # Defect: STA-174. Drive shows 500 of the 800 files, the first 500 by record id, so the 300 most recently changed files are missing.
   Given the member's library holds 800 files
   When the member opens Drive
   Then the member can reach every one of the 800 files in the Library view
@@ -264,7 +267,11 @@ Scenario: [DRIVE-019] A member sees a file deleted in another app leave the libr
 @local
 Scenario: [DRIVE-020] A member sees an open Drive keep updating after the data server restarts
   # Intent: confirmed
-  # Review: Suspected defect STA-175, not yet observed. When the data server is still down at the browser's reconnect, Drive stops updating, and new files appear only after the member reloads the page.
+  # Test: apps/drive/__tests__/page.test.tsx › "live updates > keeps updating after the data server restarts, even when the browser's reconnect found it down (DRIVE-020)"
+  # Result: not run yet
+  # Fails with: apps/drive/__tests__/page.test.tsx › "live updates > keeps updating after the data server restarts, even when the browser's reconnect found it down (DRIVE-020)": expected 'Syncedimageimage/pngholiday.png…Share link…' to contain 'just-added.png'
+  # Defect: STA-175. After the browser's reconnect finds the data server down, Drive stops updating, and the new photo appears only after a reload.
+  # Coverage: partial. The test stands in for the browser's EventSource, which closes the stream for good on Drive's 502 as the EventSource standard says; no test drives a real browser across a data server restart.
   Given the member has Drive open on the Library view
   And the local operator restarted the data server from admin-web
   When the member imports a photo with Photos after the data server is running again
@@ -279,7 +286,10 @@ Drive reads the library through the computer's data server, so Drive shows nothi
 @local
 Scenario Outline: [DRIVE-021] A member whose data server is stopped or has never run learns from Drive that the data server must be started
   # Intent: unclear Q22
-  # Review: Suspected defect STA-176, not yet observed. Drive shows "Couldn't load records: fetch failed" for a stopped data server, and a raw "no hmac_secret in the local-data-server registry" message when the data server has never run.
+  # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > says the data server is not running and names its card in admin-web, with no table (DRIVE-021)"
+  # Result: not run yet
+  # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > says the data server is not running and names its card in admin-web, with no table (DRIVE-021)": is stopped: expected 'LibraryTrashLinksAllCouldn\'t load records: fetch failed' to match /data server (is not|isn't) running/i; has never run on this computer: expected '…Couldn\'t load records: Starkeep Drive is not installed locally (no hmac_secret in the local-data-server registry). Is the local-data-server running?' to match /data server (is not|isn't) running/i
+  # Defect: STA-176. Drive shows "Couldn't load records: fetch failed" for a stopped data server, and "Couldn't load records: Starkeep Drive is not installed locally (no hmac_secret in the local-data-server registry). Is the local-data-server running?" when the data server has never run.
   Given Drive is running on the member's computer
   And the computer's data server <state>
   When the member opens Drive
@@ -369,7 +379,10 @@ Scenario: [DRIVE-028] A member whose computer is not signed in reads why Drive s
 @local
 Scenario: [DRIVE-029] A member with no cloud sees no warning about the cloud
   # Intent: unclear Q23
-  # Review: Suspected defect STA-177, not yet observed. Drive shows "Showing local data only — cloud view unavailable: Cloud is not configured (no apiGatewayUrl / STARKEEP_CLOUD_URL)" on every visit.
+  # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > shows the library with no warning about a cloud on a computer without one (DRIVE-029)"
+  # Result: not run yet
+  # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > shows the library with no warning about a cloud on a computer without one (DRIVE-029)": expected 'Showing local data only — cloud view unavailable: Cloud is not configured (no apiGatewayUrl / STARKEEP_CLOUD_URL)…' not to match /cloud/i
+  # Defect: STA-177. Drive shows "Showing local data only — cloud view unavailable: Cloud is not configured (no apiGatewayUrl / STARKEEP_CLOUD_URL)" on every visit.
   Given the member uses Starkeep on this computer without any cloud
   When the member opens Drive
   Then Drive shows the library with no warning about a cloud
@@ -379,7 +392,10 @@ Scenario: [DRIVE-029] A member with no cloud sees no warning about the cloud
 @local @cloud
 Scenario: [DRIVE-030] A member whose cloud cannot be reached sees that each file's cloud state is unknown
   # Intent: unclear Q24
-  # Review: Suspected defect STA-178, not yet observed. Every row shows "Local only" while the cloud cannot be reached, including files the cloud holds.
+  # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > says each file's cloud state is unknown while the cloud cannot be reached (DRIVE-030)"
+  # Result: not run yet
+  # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > says each file's cloud state is unknown while the cloud cannot be reached (DRIVE-030)": expected 'Local onlydocumentdocument/pdfreport.pdf…' not to contain 'Local only'
+  # Defect: STA-178. The row for "report.pdf" shows "Local only" while the cloud cannot be reached.
   Given the member's computer is signed in to the member's cloud
   And "report.pdf" reached the cloud last week
   And the cloud cannot be reached right now
@@ -455,7 +471,10 @@ Scenario: [DRIVE-034] A member opens a synced file whose bytes are only in the c
 @local @cloud
 Scenario: [DRIVE-035] A member learns why a "Cloud only" file cannot be opened from Drive yet
   # Intent: unclear Q25
-  # Review: Suspected defect STA-180, not yet observed. The name is plain text with no explanation.
+  # Test: apps/drive/__tests__/page.test.tsx › "the records table > says on the name of a cloud-only row that the file has not reached this computer yet (DRIVE-035)"
+  # Result: not run yet
+  # Fails with: apps/drive/__tests__/page.test.tsx › "the records table > says on the name of a cloud-only row that the file has not reached this computer yet (DRIVE-035)": expected 'plan.md plan.md' to match /(not|n't) (yet )?(reached|on) this computer/i
+  # Defect: STA-180. The name is plain text, and hovering over it shows only the name.
   Given the member's computer is signed in to the member's cloud
   And "plan.md" shows "Cloud only" in Drive
   When the member hovers over "plan.md" in Drive's Name column
@@ -467,7 +486,10 @@ Scenario: [DRIVE-035] A member learns why a "Cloud only" file cannot be opened f
 @local
 Scenario: [DRIVE-036] A member who opens an HTML or SVG file from Drive gets a download, so the file's script never runs inside Drive
   # Intent: unclear Q26
-  # Review: Suspected defect STA-181, not yet observed. Drive serves an HTML file as a web page and an SVG file as an image on Drive's own address, so a script inside such a file can read the library and create public links through Drive.
+  # Test: apps/drive/__tests__/file-route.test.ts › "GET file route — what the member's browser does with the answer > makes the browser save an HTML or SVG file under its own name instead of opening it (DRIVE-036)"
+  # Result: not run yet
+  # Fails with: apps/drive/__tests__/file-route.test.ts › "GET file route — what the member's browser does with the answer > makes the browser save an HTML or SVG file under its own name instead of opening it (DRIVE-036)": page.html: expected 'inline; filename="page.html"; filename*=UTF-8\'\'page.html' to match /^attachment;.*filename="page\.html"/; drawing.svg: the same with 'inline; filename="drawing.svg"…'
+  # Defect: STA-181. Drive serves both files with "Content-Disposition: inline" under their own types, so the browser opens them on Drive's address.
   Given the member's library holds "page.html" and "drawing.svg" on this computer
   When the member presses either name in Drive's Name column
   Then the browser saves the file under its own name instead of opening it
@@ -477,7 +499,10 @@ Scenario: [DRIVE-036] A member who opens an HTML or SVG file from Drive gets a d
 @local
 Scenario: [DRIVE-037] A member whose file's bytes cannot be fetched reads why in plain words
   # Intent: unclear Q27
-  # Review: Suspected defect STA-182, not yet observed. The new tab shows raw text such as `local-data-server /data/records/<id>/file-url → 502 Bad Gateway {…}`.
+  # Test: apps/drive/__tests__/file-route.test.ts › "GET file route — what the member's browser does with the answer > says in plain words that the bytes are not on this computer and could not be fetched from the cloud (DRIVE-037)"
+  # Result: not run yet
+  # Fails with: apps/drive/__tests__/file-route.test.ts › "GET file route — what the member's browser does with the answer > says in plain words that the bytes are not on this computer and could not be fetched from the cloud (DRIVE-037)": expected 'local-data-server /data/records/rec-1/file-url → 502 Bad Gateway {"error":"File not on this node, and the fetch from the cloud failed"}' to match /not on this computer/i
+  # Defect: STA-182. The new tab shows `local-data-server /data/records/<id>/file-url → 502 Bad Gateway {"error":"File not on this node, and the fetch from the cloud failed"}`.
   Given the member removed a file from a watched folder before the file finished uploading to the cloud
   And the file's row still shows in Drive's library
   When the member presses the file's name
@@ -563,7 +588,10 @@ Scenario: [DRIVE-043] A member restores a deleted file and finds it in the libra
 @local
 Scenario: [DRIVE-044] A member whose restore is refused reads why, and the Trash stays on screen
   # Intent: unclear Q28
-  # Review: Suspected defect STA-183, not yet observed. Drive shows "Couldn't load records:" followed by the refusal, and hides the Trash table until the member switches views.
+  # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > says why a refused restore failed, and keeps the Trash on screen (DRIVE-044)"
+  # Result: not run yet
+  # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > says why a refused restore failed, and keeps the Trash on screen (DRIVE-044)": expected '…LibraryTrashLinksCouldn\'t load records: this record is not deleted, so there is nothing to restore' to match /notes\.txt.{0,40}(could not|couldn't) be restored/i
+  # Defect: STA-183. Drive shows "Couldn't load records: this record is not deleted, so there is nothing to restore" and hides the Trash table.
   Given the member has Drive's Trash view open, listing "notes.txt"
   And the member restored "notes.txt" in another app a moment before Drive's Trash could refresh
   When the member presses "Restore" on the row for "notes.txt"
@@ -575,7 +603,10 @@ Scenario: [DRIVE-044] A member whose restore is refused reads why, and the Trash
 @local
 Scenario: [DRIVE-045] A member with more than 500 deleted files can reach every one in the Trash
   # Intent: confirmed
-  # Review: Suspected defect STA-174, not yet observed. The Trash shows at most 500 deleted files, picked by record id.
+  # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > lets the member reach every one of 800 deleted files, the most recent deletions first (DRIVE-045)"
+  # Result: not run yet
+  # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > lets the member reach every one of 800 deleted files, the most recent deletions first (DRIVE-045)": expected [ …(500) ] to have a length of 800 but got 500; the first row is file-499.png
+  # Defect: STA-174. The Trash shows 500 of the 800 deleted files, the first 500 by record id, so the 300 most recent deletions are missing.
   Given the member deleted 800 files within the trash window
   When the member opens Drive's Trash view
   Then the member can reach every one of the 800 files in the Trash
@@ -857,7 +888,10 @@ Scenario: [DRIVE-069] A member whose computer cannot reach the cloud's links rea
 @local
 Scenario: [DRIVE-075] A member with no cloud reads in the Links view that public links need a cloud
   # Intent: unclear Q29
-  # Review: Suspected defect STA-177, not yet observed. Drive shows "Public links are unavailable: Cloud is not configured (no apiGatewayUrl / STARKEEP_CLOUD_URL)", and every "Share link…" button shows the same reason on hover.
+  # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > public links > says in the Links view that public links need a cloud, on a computer without one (DRIVE-075)"
+  # Result: not run yet
+  # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > public links > says in the Links view that public links need a cloud, on a computer without one (DRIVE-075)": expected '…Public links are unavailable: Cloud is not configured (no apiGatewayUrl / STARKEEP_CLOUD_URL)' to match /need(s)? a cloud/i
+  # Defect: STA-177. The Links view shows "Public links are unavailable: Cloud is not configured (no apiGatewayUrl / STARKEEP_CLOUD_URL)".
   Given the member uses Starkeep on this computer without any cloud
   When the member presses "Links" in Drive
   Then Drive says that public links need a cloud and that this computer has none
@@ -867,7 +901,10 @@ Scenario: [DRIVE-075] A member with no cloud reads in the Links view that public
 @local @cloud
 Scenario: [DRIVE-074] A member whose link change is refused because sharing was turned off reads what to do
   # Intent: unclear Q30
-  # Review: Suspected defect STA-184, not yet observed. Drive shows the cloud's refusal "starkeep-drive was not approved to publish public links" in red, and keeps offering "Replace link" and the expiry choice until the member reopens the Links view.
+  # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > public links > points to Enable sharing and drops the link controls when a change is refused because sharing was turned off (DRIVE-074)"
+  # Result: not run yet
+  # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > public links > points to Enable sharing and drops the link controls when a change is refused because sharing was turned off (DRIVE-074)": expected 'LibraryTrashLinksstarkeep-drive was not approved to publish public linksTitleFileSharesExpiresLink A…Replace link…' to contain 'Drive cannot create public links. Turn on “Enable sharing” on the Drive card in admin-web.'
+  # Defect: STA-184. Drive shows "starkeep-drive was not approved to publish public links" and keeps offering "Replace link" and the expiry choice.
   Given the member opened the Links view while Drive's sharing switch was on
   And the cloud operator has since turned the switch off
   When the member presses "Replace link" on a row and accepts the question
@@ -879,7 +916,10 @@ Scenario: [DRIVE-074] A member whose link change is refused because sharing was 
 @local @cloud
 Scenario: [DRIVE-070] A member who filtered the library by type still sees each link's file name
   # Intent: confirmed
-  # Review: Suspected defect STA-185, not yet observed. A link to a file of another type, or to a file past the library's first 500, shows "—" in the File column.
+  # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > public links > shows each link's file name after the library was filtered by type (DRIVE-070)"
+  # Result: not run yet
+  # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > public links > shows each link's file name after the library was filtered by type (DRIVE-070)": expected 'Link A—OriginalNever expires…' to contain 'report.pdf'
+  # Defect: STA-185. The link to "report.pdf" shows "—" in the File column.
   Given the member made a link to "report.pdf" and a link to "beach.jpg"
   And the member pressed the "image/jpeg (1)" button in the library
   When the member presses "Links" in Drive
