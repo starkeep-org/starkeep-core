@@ -27,7 +27,7 @@ import {
   DeleteReportDefinitionCommand,
 } from "@aws-sdk/client-cost-and-usage-report-service";
 import { LambdaClient, DeleteFunctionCommand } from "@aws-sdk/client-lambda";
-import { roleChain, type AwsCredentials } from "./session";
+import { renewing, roleChain, type AwsCredentials } from "./session";
 import {
   appRoleExists,
   attachTempInstallCloudDataServerPolicy,
@@ -131,6 +131,8 @@ export interface CloudDataServerInstallConfig {
   foundationalPermissionsBoundaryArn: string;
   userDataOwnerPermissionsBoundaryArn: string;
   managerRoleArn: string;
+  /** Puts new admin credentials into this process, for an install that outlasts the first. */
+  renewAdmin?: () => Promise<unknown>;
   pulumiStateBucket: string;
   /** Cognito user-pool resources from the bootstrap CFN stack. */
   userPoolId: string;
@@ -464,7 +466,14 @@ export async function installCloudDataServer(
   const customDomains = customDomainsInPlay(config);
   assertCustomDomainPolicyFits(config, customDomains);
 
-  const managerCreds = await roleChain([config.managerRoleArn]);
+  // The migrations and `pulumi up` can outlast Manager's one-hour session, so
+  // each use asks for a live one.
+  let opened = false;
+  const manager = renewing(async () => {
+    if (opened) await config.renewAdmin?.();
+    opened = true;
+    return roleChain([config.managerRoleArn]);
+  });
 
   // The cloud database's migrations, on a cluster an earlier install
   // created: before the sign-in clients, the role and `pulumi up`, so a
@@ -484,7 +493,7 @@ export async function installCloudDataServer(
         stackPrefix: config.stackPrefix,
         accountId: config.accountId,
         managerRoleArn: config.managerRoleArn,
-        managerCreds,
+        manager,
         ...(config.migrate ? { migrate: config.migrate } : {}),
       });
       migratedEarly = true;
@@ -526,7 +535,7 @@ export async function installCloudDataServer(
     fileAccess: [],
     fileAccessAll: false,
     brokerPower: manifest.infraRequirements.brokerPower,
-    managerCreds,
+    managerCreds: await manager(),
   });
 
   // Step 2: Attach the wider temp-install-cloud-data-server policy.
@@ -538,7 +547,7 @@ export async function installCloudDataServer(
     config.stackPrefix,
     config.accountId,
     config.region,
-    managerCreds,
+    await manager(),
     customDomains,
   );
 
@@ -560,7 +569,7 @@ export async function installCloudDataServer(
     // policies. Pure instrumentation; failures are swallowed.
     const roleName = `${config.stackPrefix}-app-${appId}-role`;
     try {
-      await logAppRoleSnapshot(roleName, managerCreds);
+      await logAppRoleSnapshot(roleName, await manager());
     } catch (err) {
       console.warn(`[diag] snapshot failed: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -786,7 +795,7 @@ export async function installCloudDataServer(
       hosts,
       privateKey: String(outputs.cloudfrontSigningPrivateKey),
       region: config.region,
-      awsCreds: managerCreds,
+      awsCreds: await manager(),
     });
     console.log("CloudFront signing config persisted.");
 
@@ -798,7 +807,7 @@ export async function installCloudDataServer(
       stackPrefix: config.stackPrefix,
       privateKeyPem: String(outputs.delegationSigningPrivateKey),
       region: config.region,
-      awsCreds: managerCreds,
+      awsCreds: await manager(),
     });
 
     // Step 4.6: Seed the deployment's settings from this machine's local
@@ -813,7 +822,7 @@ export async function installCloudDataServer(
           stackPrefix: config.stackPrefix,
           document: serializeDeploymentSettings(checked.settings),
           region: config.region,
-          awsCreds: managerCreds,
+          awsCreds: await manager(),
           onlyIfAbsent: true,
         });
         console.log(
@@ -875,7 +884,7 @@ export async function installCloudDataServer(
     // in place — and the detach here unconditionally removes by name).
     console.log("Detaching temp-install-cloud-data-server policy…");
     try {
-      await detachTempInstallCloudDataServerPolicy(config.stackPrefix, managerCreds);
+      await detachTempInstallCloudDataServerPolicy(config.stackPrefix, await manager());
     } catch (err) {
       console.warn(
         `Could not detach temp-install-cloud-data-server policy: ${

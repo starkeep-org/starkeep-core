@@ -1850,7 +1850,9 @@ Scenario: [CLOUD-SETUP-222] A cloud operator finds every file copied to the comm
 @cloud
 Scenario: [CLOUD-SETUP-223] A cloud operator sees the move cancel uploads in progress, which devices send again
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "move-objects > cancels the uploads in progress, copies the files, and says both (CLOUD-SETUP-223)"
+  # Result: not run yet
+  # Coverage: partial. The test runs over an in-memory bucket; tier 3 covers a real upload in progress.
   # Note: [SYNC-087](sync.md) states what the member sees.
   Given a member's phone was uploading a long video when the cloud operator answered yes to the move
   When the update sets the cloud to upgrading
@@ -1874,7 +1876,10 @@ Scenario: [CLOUD-SETUP-224] A cloud operator deletes the originals of the old la
 @cloud
 Scenario: [CLOUD-SETUP-225] A cloud operator cannot run the cleanup before the move to the common data layout finished
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "clean-up-old-layout > refuses while the upgrade has not run, and deletes nothing (CLOUD-SETUP-225)"
+  # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "clean-up-old-layout > refuses while the update has not finished, and deletes nothing (CLOUD-SETUP-225)"
+  # Result: not run yet
+  # Coverage: partial. The tests run the cleanup operation; the command is not built yet.
   Given the cloud has not finished the move to the common data layout
   When the cloud operator runs "starkeep update --cleanup"
   Then the output says "Nothing to clean up yet: the cloud has not finished the move to the common data layout."

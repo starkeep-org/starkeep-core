@@ -1765,7 +1765,11 @@ Scenario: [SHARED-215] An app developer's app gets file URLs under the common da
 @cloud
 Scenario: [SHARED-218] An app in the cloud saves a member's new photo right after the cloud's move
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "refresh-app-roles > puts each app's policy again from the registry in shared, Drive's included (SHARED-218)"
+  # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "refresh-app-roles > puts each app's policy again from the registry in platform, Drive's included (SHARED-218)"
+  # Test: packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › "the cloud's move to the common data layout > leaves the apps' recorded manifests readable to the installer on both sides (SHARED-218)"
+  # Result: not run yet
+  # Coverage: partial. The tests show the roles' new policies; tier 3 covers an app that saves a photo after the move.
   # Note: The update gives every installed app access to the new layout before the cloud serves again.
   Given the cloud moved to the common data layout a minute ago
   And an app in the cloud may add photos to the member's library

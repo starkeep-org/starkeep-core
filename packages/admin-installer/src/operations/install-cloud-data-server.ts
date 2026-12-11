@@ -339,6 +339,7 @@ export const installCloudDataServerOp: Operation<
       foundationalPermissionsBoundaryArn: arns.foundationalPermissionsBoundaryArn,
       userDataOwnerPermissionsBoundaryArn: arns.userDataOwnerPermissionsBoundaryArn,
       managerRoleArn: arns.managerRoleArn,
+      renewAdmin: () => ctx.adminLane(region, { renew: true }),
       pulumiStateBucket: arns.pulumiStateBucket,
       userPoolId: config.userPoolId,
       adminUserPoolClientId: config.userPoolClientId,

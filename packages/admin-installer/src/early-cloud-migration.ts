@@ -1,6 +1,7 @@
 /**
  * The cloud database's migrations on a cluster an earlier install created,
- * before the cloud data server's install changes anything (STA-295, plan D8).
+ * before the cloud data server's install changes anything (STA-295, plan D8),
+ * and the admin connection they share with the cleanup of the old layout.
  *
  * They connect as the DSQL `admin` through the install-ddl role, the one
  * identity meant to connect as admin (`docs/data-roles-and-permissions.md`,
@@ -24,13 +25,17 @@ import { roleChain, type AwsCredentials } from "./session";
 /** The temporary policy's name ends in this, on `<prefix>-install-ddl-role`. */
 export const EARLY_MIGRATION_DDL_POLICY_SUFFIX = "cloud-data-server";
 
-export interface EarlyCloudMigrationInput {
+export interface CloudDatabaseAdminInput {
   hostname: string;
   region: string;
   stackPrefix: string;
   accountId: string;
   managerRoleArn: string;
-  managerCreds: AwsCredentials;
+  /** Manager's credentials, opened again before they expire (`renewing`). */
+  manager: () => Promise<AwsCredentials>;
+}
+
+export interface EarlyCloudMigrationInput extends CloudDatabaseAdminInput {
   migrate?: CloudMigrateOptions;
 }
 
@@ -41,14 +46,45 @@ export function installDdlRoleArnFor(accountId: string, stackPrefix: string): st
 export async function migrateExistingCloudDatabase(
   input: EarlyCloudMigrationInput,
 ): Promise<CloudMigrateResult> {
-  const { stackPrefix, managerCreds } = input;
+  const { hostname, region, stackPrefix, accountId } = input;
+  return asCloudDatabaseAdmin(
+    input,
+    (credentials) =>
+      initializeCloudSchema({
+        hostname,
+        region,
+        stackPrefix,
+        accountId,
+        credentials,
+        ...(input.migrate ? { migrate: input.migrate } : {}),
+      }),
+    "The install changed nothing.",
+  );
+}
+
+/**
+ * Run `use` with credentials that connect to the cloud database as `admin`,
+ * under the temporary policy described at the top of this file. `use` may run
+ * again after a refused connection. `unchanged` ends the message of a refusal
+ * that lasts.
+ */
+export async function asCloudDatabaseAdmin<T>(
+  input: CloudDatabaseAdminInput,
+  use: (credentials: Omit<AwsCredentials, "expiration">) => Promise<T>,
+  unchanged: string,
+): Promise<T> {
+  const { stackPrefix } = input;
   const roleArn = installDdlRoleArnFor(input.accountId, stackPrefix);
   const started = Date.now();
-  let result: CloudMigrateResult;
+  let result: T;
   let attached = false;
   try {
     // Inside the try: an attach that threw may still have reached IAM.
-    await attachTempInstallDdlPolicy(stackPrefix, EARLY_MIGRATION_DDL_POLICY_SUFFIX, managerCreds);
+    await attachTempInstallDdlPolicy(
+      stackPrefix,
+      EARLY_MIGRATION_DDL_POLICY_SUFFIX,
+      await input.manager(),
+    );
     attached = true;
     // DSQL learns of the attached policy within seconds to minutes. Each
     // attempt assumes a new session, because a session that met a denial
@@ -57,30 +93,25 @@ export async function migrateExistingCloudDatabase(
     result = await retryOnAccessDenied(
       `dsql:DbConnectAdmin ${input.hostname} (install-ddl)`,
       async () => {
-        const credentials = await roleChain([input.managerRoleArn, roleArn], {
-          assumeAttempts: 1,
-        });
-        return initializeCloudSchema({
-          hostname: input.hostname,
-          region: input.region,
-          stackPrefix,
-          accountId: input.accountId,
-          credentials: {
-            accessKeyId: credentials.accessKeyId,
-            secretAccessKey: credentials.secretAccessKey,
-            sessionToken: credentials.sessionToken,
-          },
-          ...(input.migrate ? { migrate: input.migrate } : {}),
-        });
+        const { accessKeyId, secretAccessKey, sessionToken } = await roleChain(
+          [input.managerRoleArn, roleArn],
+          { assumeAttempts: 1 },
+        );
+        return use({ accessKeyId, secretAccessKey, sessionToken });
       },
     );
   } catch (err) {
     await detachAfterFailure(input);
-    throw attached ? lastingRefusal(err, input, started) : err;
+    throw attached ? lastingRefusal(err, input, started, unchanged) : err;
   }
   // A detach that fails here stops the install: the role keeps admin access
-  // to the cloud database until someone removes the policy.
-  await detachTempInstallDdlPolicy(stackPrefix, EARLY_MIGRATION_DDL_POLICY_SUFFIX, managerCreds);
+  // to the cloud database until someone removes the policy. The migrations may
+  // outlast Manager's session, so the detach asks for a live one.
+  await detachTempInstallDdlPolicy(
+    stackPrefix,
+    EARLY_MIGRATION_DDL_POLICY_SUFFIX,
+    await input.manager(),
+  );
   return result;
 }
 
@@ -89,12 +120,12 @@ export async function migrateExistingCloudDatabase(
  * so a failed detach becomes a warning that names the policy left behind, and
  * a policy the attach never created is no failure at all.
  */
-async function detachAfterFailure(input: EarlyCloudMigrationInput): Promise<void> {
+async function detachAfterFailure(input: CloudDatabaseAdminInput): Promise<void> {
   try {
     await detachTempInstallDdlPolicy(
       input.stackPrefix,
       EARLY_MIGRATION_DDL_POLICY_SUFFIX,
-      input.managerCreds,
+      await input.manager(),
     );
   } catch (err) {
     if ((err as { name?: string })?.name === "NoSuchEntityException") return;
@@ -112,15 +143,20 @@ async function detachAfterFailure(input: EarlyCloudMigrationInput): Promise<void
  * sign-in to the CLI (STA-346), and here it cannot be one: every attempt
  * assumed a new session from the admin's sign-in.
  */
-function lastingRefusal(err: unknown, input: EarlyCloudMigrationInput, started: number): unknown {
+function lastingRefusal(
+  err: unknown,
+  input: CloudDatabaseAdminInput,
+  started: number,
+  unchanged: string,
+): unknown {
   if (err instanceof MigrationError || !isAccessDeniedError(err)) return err;
   const seconds = Math.round((Date.now() - started) / 1000);
   const role = `${input.stackPrefix}-install-ddl-role`;
   const refusal =
     (err as { name?: string })?.name === "AccessDenied"
-      ? `AWS refused Manager's assume of ${role} for ${seconds}s, so the cloud database at ${input.hostname} was not upgraded.`
+      ? `AWS refused Manager's assume of ${role} for ${seconds}s to reach the cloud database at ${input.hostname}.`
       : `The cloud database at ${input.hostname} refused the admin connection as ${role} for ${seconds}s.`;
-  return new Error(`${refusal} The install changed nothing.`, { cause: err });
+  return new Error(`${refusal} ${unchanged}`, { cause: err });
 }
 
 /**

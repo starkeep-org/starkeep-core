@@ -306,6 +306,45 @@ export function buildBrokerPowerPolicy(stackPrefix: string, accountId: string): 
   });
 }
 
+type RuntimePolicyInput = Pick<
+  CreateAppRoleInput,
+  "stackPrefix" | "appId" | "fileAccess" | "fileAccessAll"
+>;
+
+/** Write the role's `runtime` policy from the file access its manifest declares. */
+async function putRuntimePolicy(iam: IAMClient, input: RuntimePolicyInput): Promise<void> {
+  const { stackPrefix, appId, fileAccess, fileAccessAll } = input;
+  await iam.send(
+    new PutRolePolicyCommand({
+      RoleName: `${stackPrefix}-app-${appId}-role`,
+      PolicyName: "runtime",
+      PolicyDocument: buildRuntimePolicy(
+        stackPrefix,
+        appId,
+        fileAccessAll ? [...APP_GRANTABLE_CATEGORIES] : categoriesOf(fileAccess),
+        fileAccessAll || fileAccess.some((e) => e.access === "readwrite"),
+        fileAccessAll,
+      ),
+    }),
+  );
+}
+
+/**
+ * Write an installed app's `runtime` policy again, so its role grants what this
+ * checkout's policies name. False when the app's role no longer exists.
+ */
+export async function refreshRuntimePolicy(
+  input: RuntimePolicyInput & { managerCreds: AwsCredentials },
+): Promise<boolean> {
+  try {
+    await putRuntimePolicy(makeIamClient(input.managerCreds), input);
+    return true;
+  } catch (err) {
+    if (isMissing(err)) return false;
+    throw err;
+  }
+}
+
 export async function createAppRole(input: CreateAppRoleInput): Promise<string> {
   const {
     stackPrefix,
@@ -328,9 +367,6 @@ export async function createAppRole(input: CreateAppRoleInput): Promise<string> 
       : appId === USER_DATA_OWNER_APP_ID
         ? userDataOwnerPermissionsBoundaryArn
         : permissionsBoundaryArn;
-
-  const categories = fileAccessAll ? [...APP_GRANTABLE_CATEGORIES] : categoriesOf(fileAccess);
-  const hasWriteAccess = fileAccessAll || fileAccess.some((e) => e.access === "readwrite");
 
   const assumeRolePolicy = buildAppRoleTrustPolicy(
     stackPrefix,
@@ -359,20 +395,7 @@ export async function createAppRole(input: CreateAppRoleInput): Promise<string> 
     );
   }
 
-  const runtimePolicy = buildRuntimePolicy(
-    stackPrefix,
-    appId,
-    categories,
-    hasWriteAccess,
-    fileAccessAll,
-  );
-  await iam.send(
-    new PutRolePolicyCommand({
-      RoleName: roleName,
-      PolicyName: "runtime",
-      PolicyDocument: runtimePolicy,
-    }),
-  );
+  await putRuntimePolicy(iam, { stackPrefix, appId, fileAccess, fileAccessAll });
 
   if (brokerPower) {
     await iam.send(
@@ -678,7 +701,7 @@ export async function attachTempInstallCloudDataServerPolicy(
 ): Promise<boolean> {
   const iam = makeIamClient(managerCreds);
   const roleName = `${stackPrefix}-app-cloud-data-server-role`;
-  const policyName = "temp-install-cloud-data-server";
+  const policyName = TEMP_INSTALL_CLOUD_DATA_SERVER_POLICY;
   const desiredDocument = buildTempInstallCloudDataServerPolicy(
     stackPrefix,
     accountId,
@@ -686,6 +709,10 @@ export async function attachTempInstallCloudDataServerPolicy(
     customDomains,
     opts,
   );
+
+  // A move of the stored files that was killed leaves its policy on the role,
+  // and the role's quota holds only one of the two.
+  await removeRolePolicy(iam, stackPrefix, TEMP_MOVE_OBJECTS_POLICY);
 
   // Skip PutRolePolicy if the live policy content is identical to what we'd
   // set. Calling PutRolePolicy — even with the same document — resets IAM's
@@ -733,6 +760,7 @@ export async function detachTempInstallCloudDataServerPolicy(
   );
 }
 
+const TEMP_INSTALL_CLOUD_DATA_SERVER_POLICY = "temp-install-cloud-data-server";
 const TEMP_MOVE_OBJECTS_POLICY = "temp-move-objects-cloud-data-server";
 
 /**
@@ -746,7 +774,11 @@ export async function attachTempMoveObjectsPolicy(
   work: MoveObjectsWork,
   managerCreds: AwsCredentials,
 ): Promise<void> {
-  await makeIamClient(managerCreds).send(
+  const iam = makeIamClient(managerCreds);
+  // A failed install keeps its policy on the role, and the role's quota holds
+  // only one of the two. The next install attaches its policy again.
+  await removeRolePolicy(iam, stackPrefix, TEMP_INSTALL_CLOUD_DATA_SERVER_POLICY);
+  await iam.send(
     new PutRolePolicyCommand({
       RoleName: `${stackPrefix}-app-cloud-data-server-role`,
       PolicyName: TEMP_MOVE_OBJECTS_POLICY,
@@ -759,12 +791,27 @@ export async function detachTempMoveObjectsPolicy(
   stackPrefix: string,
   managerCreds: AwsCredentials,
 ): Promise<void> {
-  await makeIamClient(managerCreds).send(
-    new DeleteRolePolicyCommand({
-      RoleName: `${stackPrefix}-app-cloud-data-server-role`,
-      PolicyName: TEMP_MOVE_OBJECTS_POLICY,
-    }),
-  );
+  await removeRolePolicy(makeIamClient(managerCreds), stackPrefix, TEMP_MOVE_OBJECTS_POLICY);
+}
+
+const isMissing = (err: unknown) => (err as { name?: string })?.name === "NoSuchEntityException";
+
+/** Remove an inline policy from the cloud data server's role, if the role has it. */
+async function removeRolePolicy(
+  iam: IAMClient,
+  stackPrefix: string,
+  policyName: string,
+): Promise<void> {
+  try {
+    await iam.send(
+      new DeleteRolePolicyCommand({
+        RoleName: `${stackPrefix}-app-cloud-data-server-role`,
+        PolicyName: policyName,
+      }),
+    );
+  } catch (err) {
+    if (!isMissing(err)) throw err;
+  }
 }
 
 /**

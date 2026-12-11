@@ -12,6 +12,8 @@ import { installCloudDataServerOp } from "./install-cloud-data-server";
 import { installDriveOp } from "./install-drive";
 import { installLocalAppOp } from "./install-local-app";
 import { setCloudAppAddressOp } from "./set-cloud-app-address";
+import { cleanUpOldLayoutOp, moveObjectsOp, surveyOldLayoutOp } from "./old-layout";
+import { refreshAppRolesOp } from "./refresh-app-roles";
 import { uninstallCloudAppOp } from "./uninstall-cloud-app";
 import { uninstallCloudDataServerOp } from "./uninstall-cloud-data-server";
 
@@ -27,6 +29,10 @@ export const OPERATIONS = {
   "back-up-database": backUpDatabaseOp,
   "back-up-before-upgrade": backUpBeforeUpgradeOp,
   "ensure-backups": ensureBackupsOp,
+  "survey-old-layout": surveyOldLayoutOp,
+  "move-objects": moveObjectsOp,
+  "clean-up-old-layout": cleanUpOldLayoutOp,
+  "refresh-app-roles": refreshAppRolesOp,
 } as const satisfies Record<string, Operation<never, unknown>>;
 
 export type OperationName = keyof typeof OPERATIONS;
@@ -53,3 +59,11 @@ export type { DeleteAppDataInput, DeleteAppDataResult } from "./delete-app-data"
 export type { InstallLocalAppInput } from "./install-local-app";
 export type { BackUpInput, BackUpResult } from "./back-up-database";
 export type { EnsureBackupsOpResult } from "./ensure-backups";
+export type {
+  CleanUpInput,
+  CleanUpResult,
+  MoveObjectsInput,
+  MoveObjectsResult,
+  OldLayoutSurvey,
+} from "./old-layout";
+export type { RefreshAppRolesResult } from "./refresh-app-roles";

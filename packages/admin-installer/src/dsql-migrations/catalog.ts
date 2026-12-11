@@ -10,9 +10,12 @@ export interface CloudCatalogEntry {
   kind: "additive" | "breaking";
 }
 
+/** The upgrade that moves the stored files to `common-data/`. */
+export const COMMON_DATA_MIGRATION_ID = "0002_common_data";
+
 export const CLOUD_MIGRATION_CATALOG: readonly CloudCatalogEntry[] = [
   { id: "0001_baseline", kind: "additive" },
-  { id: "0002_common_data", kind: "breaking" },
+  { id: COMMON_DATA_MIGRATION_ID, kind: "breaking" },
 ];
 
 /** The ledger table of the cloud database. */

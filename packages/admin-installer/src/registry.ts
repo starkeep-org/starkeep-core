@@ -17,6 +17,7 @@
  */
 
 import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
+import type pg from "pg";
 import { Kysely, PostgresDialect, sql } from "kysely";
 
 // Row types are validated by the live DSQL schema at runtime; the dynamic
@@ -198,8 +199,29 @@ function siteOnlyOf(row: {
   return manifest.infraRequirements?.compute?.enabled === false ? { siteOnly: true } : {};
 }
 
+/** A one-connection pool on the cloud database as the installer. The caller ends it. */
+export async function openInstallerPool(opts: RegistryOptions): Promise<pg.Pool> {
+  const signer = new DsqlSigner({
+    hostname: opts.hostname,
+    region: opts.region,
+    credentials: opts.credentials,
+  });
+  const token = await signer.getDbConnectAuthToken();
+  return createDsqlPool(
+    {
+      host: opts.hostname,
+      port: 5432,
+      database: "postgres",
+      user: installerPgUser(opts.stackPrefix),
+      password: token,
+      ssl: { rejectUnauthorized: true },
+      max: 1,
+    },
+    { label: opts.hostname },
+  );
+}
+
 export function createDsqlRegistry(opts: RegistryOptions): Registry {
-  const pgUser = installerPgUser(opts.stackPrefix);
   let dbPromise: Promise<Kysely<RegistryDb>> | null = null;
 
   // DSQL DbConnect tokens are valid for 15 minutes. An install run can easily
@@ -209,25 +231,9 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
   // reopen. Since the orchestrator writes infrequently per step, the simpler
   // path is to make every call self-healing.
   async function open(): Promise<Kysely<RegistryDb>> {
-    const signer = new DsqlSigner({
-      hostname: opts.hostname,
-      region: opts.region,
-      credentials: opts.credentials,
+    return new Kysely({
+      dialect: new PostgresDialect({ pool: await openInstallerPool(opts) }),
     });
-    const token = await signer.getDbConnectAuthToken();
-    const pool = createDsqlPool(
-      {
-        host: opts.hostname,
-        port: 5432,
-        database: "postgres",
-        user: pgUser,
-        password: token,
-        ssl: { rejectUnauthorized: true },
-        max: 1,
-      },
-      { label: opts.hostname },
-    );
-    return new Kysely({ dialect: new PostgresDialect({ pool }) });
   }
 
   async function db(): Promise<Kysely<RegistryDb>> {

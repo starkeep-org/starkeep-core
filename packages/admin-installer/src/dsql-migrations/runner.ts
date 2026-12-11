@@ -161,13 +161,16 @@ async function schemaExists(run: SqlRunner, schema: string): Promise<boolean> {
   return Number(rows[0]?.n ?? 0) > 0;
 }
 
-/** Record that a new cluster holds nothing from before its breaking migrations. */
-async function recordNothingToCleanUp(
+/**
+ * Record that the cluster holds nothing from before these migrations: a new
+ * cluster never did, and a cleanup deleted it.
+ */
+export async function recordNothingToCleanUp(
   run: SqlRunner,
-  migrations: readonly Migration[],
+  migrationIds: readonly string[],
   build: string,
 ): Promise<void> {
-  const ids = migrations.filter(isBreaking).map((m) => cleanupId(m.id));
+  const ids = migrationIds.map(cleanupId);
   if (ids.length === 0) return;
   // One statement, so a stop leaves every row or none. Additive, because the
   // row itself changes no stored data, and a `--to` guard refuses only
@@ -406,7 +409,10 @@ export async function migrateCloudDatabase(
     }
   }
   if (pending.length > 0) await ensurePlatformTables(run, input.installer);
-  if (created) await recordNothingToCleanUp(run, migrations, input.build ?? "unknown");
+  if (created) {
+    const breaking = migrations.filter(isBreaking).map((m) => m.id);
+    await recordNothingToCleanUp(run, breaking, input.build ?? "unknown");
+  }
   for (const migration of pending) await runMigration(db, run, migration, input);
 
   const newest = stopped

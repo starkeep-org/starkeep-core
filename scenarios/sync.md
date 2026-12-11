@@ -877,7 +877,10 @@ Scenario: [SYNC-088] A member's photos taken on a phone that updates long after 
 @mobile @local @cloud
 Scenario: [SYNC-089] A member's photo whose upload finished while the cloud moved to the common data layout reaches the member's computer
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "clean-up-old-layout > copies what arrived late, deletes the originals, then records the cleanup"
+  # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "move-objects > as the catch-up copy, speaks only when it copied something"
+  # Result: not run yet
+  # Coverage: partial. The tests show the copies; no test syncs the photo to a computer after them.
   # Note: A device may finish an upload it started before the move. The update copies such files once more before the cloud serves again, and the cleanup copies any later one before it deletes the originals.
   Given a member's phone finished uploading a photo's file after the cloud operator's update had copied the stored files
   When the member updates Photos after the move, and the cloud operator later runs the cleanup

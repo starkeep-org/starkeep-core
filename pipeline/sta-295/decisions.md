@@ -898,3 +898,51 @@ Written before the edit, from `docs/data-roles-and-permissions.md` (sections "St
 - Choice: The condition. Manager opens the sessions as `starkeep-move-objects-<time>`, while Lambda names its sessions after the function. `packages/iam-permission-tests/test/move-objects.test.ts` checks both.
 - Cost to reverse: low.
 - Tags: iam, security
+
+### STA-295 · step 4 · 2026-12-11 18:09 — the object move's S3 code lives in the installer
+
+- Question: The plan puts a `copyObject` and `abortUploads` pair into `packages/storage-s3`. Does the released package gain them?
+- Alternatives: extend `storage-s3`, whose public API then carries a one-time move; keep the code in `packages/admin-installer/src/old-layout-objects.ts`, which already talks to S3 directly.
+- Choice: The installer, because no other package copies inside a bucket, and the installer does not depend on `storage-s3`.
+- Cost to reverse: low.
+- Tags: packages
+
+### STA-295 · step 4 · 2026-12-11 18:09 — the cleanup's catch-up copy skips files that members deleted
+
+- Question: The plan's cleanup copies every original that lacks its copy, and then deletes the originals. After the move, a member who deletes a photo deletes the copy under `common-data/`, while the original stays. A plain catch-up would bring the deleted file back. What does the cleanup copy?
+- Alternatives: copy everything without a copy; copy nothing, which loses a file whose upload ended after the update (SYNC-089); copy only the files that arrived since the move's end.
+- Choice: Only the files that arrived since the end of `0002_common_data` in the ledger, less one hour for clock differences. Each pass deletes only the files its own listing saw, so a file that arrives during the cleanup gets its copy in the next pass.
+- Cost to reverse: low.
+- Tags: data, cleanup, privacy
+
+### STA-295 · step 4 · 2026-12-11 18:09 — the move and the install remove each other's leftover policy
+
+- Question: A failed cloud data server install keeps `temp-install-cloud-data-server` on the role by design, and the role's inline quota holds only one of the two temporary policies. The next `starkeep update --platform` then starts with the move. What happens to the leftover policy?
+- Alternatives: let the attach fail on the quota, which blocks the resumed update for good; detach on every failed install, which makes each retry wait for IAM again; remove the other policy before each attach.
+- Choice: Remove the other policy before each attach. The resumed install attaches its own again and waits for IAM.
+- Cost to reverse: low.
+- Tags: iam
+
+### STA-295 · step 4 · 2026-12-11 18:09 — the role refresh reports an app that it cannot refresh
+
+- Question: What does `refresh-app-roles` do for an app whose registry row predates the stored manifest, or whose role is gone?
+- Alternatives: fail the update inside the maintenance window; go on and name the app.
+- Choice: Go on and print "<app> cannot open files until you install it again.", because one old app must not keep the whole cloud down.
+- Cost to reverse: low.
+- Tags: iam, apps
+
+### STA-295 · step 4 · 2026-12-11 18:09 — the role refresh finds the registry on either side of the migration
+
+- Question: The refresh runs before the migration that moves the app registry, and again after a migration that stopped between its steps. Where does it read the registry?
+- Alternatives: run the refresh after the install, which changes the order of the maintenance window; read the registry wherever the database holds it.
+- Choice: Read it from `platform`, `shared` or `common_data`, whichever holds it, so the window keeps the plan's order. A test stops the migration at each step and reads the registry as the installer role.
+- Cost to reverse: low.
+- Tags: data, upgrade
+
+### STA-295 · step 4 · 2026-12-11 18:09 — a long run renews the admin's credentials too
+
+- Question: The plan assumes Manager again before its session ends. The admin's own credentials reach the operation through the environment and last one hour as well. What opens Manager's second session?
+- Alternatives: rely on the environment's credentials, which end at about the same time; take new ones from the admin's signed-in session.
+- Choice: New ones from the signed-in session. Without one, the run keeps the current credentials, and a rerun resumes the move.
+- Cost to reverse: low.
+- Tags: iam
