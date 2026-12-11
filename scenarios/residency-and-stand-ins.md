@@ -440,7 +440,7 @@ Scenario: [RESIDENCY-036] A local operator keeps an original that has no canonic
   And the cloud holds a verified copy of the original
   When the local operator frees space from originals
   Then the original still opens on the computer with no network connection
-  And the report counts it among the files kept
+  And the report counts it among the files kept, without saying that the cloud could not be shown to hold it
 ```
 
 ```gherkin
