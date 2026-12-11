@@ -475,6 +475,7 @@ Scenario: [DRIVE-035] A member learns why a "Cloud only" file cannot be opened f
   # Result: not run yet
   # Fails with: apps/drive/__tests__/page.test.tsx › "the records table > says on the name of a cloud-only row that the file has not reached this computer yet (DRIVE-035)": expected 'plan.md plan.md' to match /(not|n't) (yet )?(reached|on) this computer/i
   # Defect: STA-180. The name is plain text, and hovering over it shows only the name.
+  # Note: The test asserts this scenario as written. Q25 recommends instead that the name opens the file from the cloud; an answer that picks it rewrites this scenario, its test and the `# Defect:` text in one commit.
   Given the member's computer is signed in to the member's cloud
   And "plan.md" shows "Cloud only" in Drive
   When the member hovers over "plan.md" in Drive's Name column
@@ -592,6 +593,8 @@ Scenario: [DRIVE-044] A member whose restore is refused reads why, and the Trash
   # Result: not run yet
   # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > says why a refused restore failed, and keeps the Trash on screen (DRIVE-044)": expected '…LibraryTrashLinksCouldn\'t load records: this record is not deleted, so there is nothing to restore' to match /notes\.txt.{0,40}(could not|couldn't) be restored/i
   # Defect: STA-183. Drive shows "Couldn't load records: this record is not deleted, so there is nothing to restore" and hides the Trash table.
+  # Coverage: partial. The test checks that Drive names "notes.txt" as not restored and keeps the Trash table, not that Drive says why.
+  # Note: The test asserts this scenario as written. Q28 recommends instead that Drive treats the file as restored and refreshes the Trash; an answer that picks it rewrites this scenario, its test and the `# Defect:` text in one commit.
   Given the member has Drive's Trash view open, listing "notes.txt"
   And the member restored "notes.txt" in another app a moment before Drive's Trash could refresh
   When the member presses "Restore" on the row for "notes.txt"
