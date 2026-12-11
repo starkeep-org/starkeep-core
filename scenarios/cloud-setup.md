@@ -1858,8 +1858,10 @@ Scenario: [CLOUD-SETUP-222] A cloud operator finds every file copied to the comm
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > copies the files and refreshes the roles in the window, copies once more after the deploy, and keeps the originals (CLOUD-SETUP-222)"
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "move-objects > cancels the uploads in progress, copies the files, and says both (CLOUD-SETUP-223)"
+  # Test: packages/admin-installer/__tests__/old-layout-objects.test.ts › "copyToCommonData > gives a restored archive file a copy that stays readable"
   # Result: not run yet
   # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
+  # Note: A file that the cloud operator restored from an archive class gets its copy in the class of a new upload, so the copy opens without another restore.
   Given the cloud operator answered yes to the move to the common data layout
   When the update ends
   Then the cloud operator finds each file under "common-data/" with its storage class, beside its original under "shared/"
