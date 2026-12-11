@@ -6,13 +6,13 @@
 - Size: normal, in two slices: core (this branch) and apps (starkeep-apps branch `chore/sta-356-scenario-standard-v3`, stacked on apps #90)
 - Order: 4
 - Operator: amkoller
-- Step: 4 implementation done: core 9a3f64b2 (upgrade) and 7be3d02b (profile); apps 699fa40 (upgrade) and e0eda6a (profile). Checker copies from skills a6ca66d.
-- Next: step 5 review of core #285 and apps #91. After skills #52 merges, set line 2 of both checker copies to the `main` commit (decision D5). F70 (Merge-safe) waits for the owner; no ticket changed.
+- Step: 5 review 1 done (revA-356): `pipeline/sta-356/review-1.md`, reviewed core 990598b1 and apps e0eda6a. Fixes: core b713cf5c (plan aligned with D6 and D7) and both PR first lines; no scenario, checker or profile change.
+- Next: rest of step 5, if the coordinator runs another reviewer. After skills #52 merges, set line 2 of both checker copies to the `main` commit (decision D5). F70 (Merge-safe) waits for the owner; no ticket changed.
 - Blocked by: amkoller/skills PR #52 (combination C1, copied at a6ca66d) must merge before either PR is marked ready; core #283 and apps #90 merge first (stack bases)
 - PR: core https://github.com/starkeep-org/starkeep-core/pull/285 (draft), apps https://github.com/starkeep-org/starkeep-apps/pull/91 (draft)
 - Branch base: origin/feat/sta-295-common-data-rename (core #283); retarget to main after #283 merges
 - IDs: F70…79; repository questions core Q60…64, apps Q96…100; no new scenario IDs (format migration only)
-- Updated: 2026-12-10 23:45
+- Updated: 2026-12-11 00:30
 
 ## Request
 
