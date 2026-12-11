@@ -1360,7 +1360,10 @@ Scenario: [LDS-141] A local operator who runs a folder command while the data se
 @local
 Scenario: [LDS-074] A local operator who runs `data-server-ctl watch add` sees the new watch's id, and the folder's files join the library
   # Intent: confirmed
-  # Review: Suspected defect STA-187, not yet observed. The command prints "?" for the id and repeats the path as typed.
+  # Test: apps/local-data-server/__tests__/integration/data-server-ctl.test.ts › "data-server-ctl watch > add prints the new watch's id, its full path and recursive: true, and the folder's files join the library (LDS-074)"
+  # Result: not run yet
+  # Fails with: apps/local-data-server/__tests__/integration/data-server-ctl.test.ts › "data-server-ctl watch > add prints the new watch's id, its full path and recursive: true, and the folder's files join the library (LDS-074)": expected 'Watch added:\n  id:        ?\n  path:      /private/var/folders/…/ctl-photos-rvO8kM\n  recursive: true\n' to contain 'ba5500718a4d482b04fb20c0ba64d1ad'
+  # Defect: STA-187. The command adds the watch but prints "?" for its id.
   Given the data server runs
   When the local operator runs `data-server-ctl watch add ~/Photos`
   Then the output says "Watch added:" with the new watch's id, its full path, and "recursive: true"
@@ -1371,7 +1374,10 @@ Scenario: [LDS-074] A local operator who runs `data-server-ctl watch add` sees t
 @local
 Scenario: [LDS-075] A local operator who runs `data-server-ctl watch list` sees the watched folders with their counts
   # Intent: confirmed
-  # Review: Suspected defect STA-187, not yet observed. The command prints "Watches (undefined):" and then fails.
+  # Test: apps/local-data-server/__tests__/integration/data-server-ctl.test.ts › "data-server-ctl watch > list prints "Watches (2):" with each id, path, state and "<synced>/<total> files", and "No watches configured." with none (LDS-075)"
+  # Result: not run yet
+  # Fails with: apps/local-data-server/__tests__/integration/data-server-ctl.test.ts › "data-server-ctl watch > list prints "Watches (2):" with each id, path, state and "<synced>/<total> files", and "No watches configured." with none (LDS-075)": expected 'Watches (undefined):\n' to contain 'Watches (2):'; stderr 'TypeError: watches is not iterable', exit code 1; with no watch, expected 'Watches (undefined):\n' to contain 'No watches configured.'
+  # Defect: STA-187. The command prints "Watches (undefined):" and then fails with "TypeError: watches is not iterable", with folders watched or none.
   Given the local operator watches two folders
   When the local operator runs `data-server-ctl watch list`
   Then the output says "Watches (2):" and lists each watch's id, path, state, and "<synced>/<total> files"
