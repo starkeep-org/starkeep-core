@@ -549,3 +549,115 @@
 ### STA-295 · coordinator (release 2) · 2026-12-11 13:32 — one branch for planning PR C and PR D
 
 PR C and PR D release together in release 2, both change the DSQL schema layout, and the owner asked the coordinator to decide on combining once work starts. Alternatives: two branches planned separately (each plan would assume the other's result, and every merge forces a rebase of the other); one branch with one plan (chosen for planning). The PR split is decided after the plan, from its risk and size. Cost to reverse: low, a branch can still split into stacked PRs.
+
+### STA-295 · step 3 (release 2) · 2026-12-11 13:46 — two step kinds more: `renameSchema` and `renameIndex` (R4)
+
+- Question: How do the cloud's `shared` schema and SQLite's `idx_shared_…` indexes take their new names, when R4's list has no kind for either?
+- Alternatives: per-table moves into a new `common_data` schema plus keeping index names; two new kinds, `renameSchema` (cloud) and `renameIndex` (SQLite).
+- Choice: The new kinds. Per-table moves need an eleventh schema on a database at the limit, and decision 8 asks every stored identifier to spell the new term. R4 is amended.
+- Cost to reverse: low; both kinds are idempotent steps in one file each.
+- Tags: data, migration
+
+### STA-295 · step 3 (release 2) · 2026-12-11 13:46 — the cleanup records itself in a ledger namespace of its own
+
+- Question: How does the ledger record `starkeep update --cleanup`, so phase two of the bootstrap can read it?
+- Alternatives: a catalog migration that `--platform` skips; a column on the ledger; a row `cleanup/0002_common_data`.
+- Choice: The namespaced row, because `compareLedger` already counts only the consumer's namespace, so neither release's code reads a pending cleanup as "behind". The `--to` guard filters to the platform namespace. A database created after release 2 writes the row at creation.
+- Cost to reverse: low.
+- Tags: data, cli
+
+### STA-295 · step 3 (release 2) · 2026-12-11 13:46 — the local platform tables without a prefix take `platform_`
+
+- Question: Do the SQLite tables `app_syncable_namespaces` and `retained_app_data`, which R39 does not name, keep their names?
+- Alternatives: keep them; rename them to `platform_…`.
+- Choice: Rename, so the local rule mirrors the cloud in one line (common data under `common_data_`, platform tables under `platform_`, like `platform_schema_migrations`). They have 12 references.
+- Cost to reverse: low before release 2; after it, another migration.
+- Tags: data, naming
+
+### STA-295 · step 3 (release 2) · 2026-12-11 13:46 — SQLite index names change too
+
+- Question: Do the 11 SQLite indexes named `idx_shared_…` and `uq_shared_…` keep their names?
+- Alternatives: keep them, since no person sees them; rebuild them under `common_data` names in the migration.
+- Choice: Rebuild, because decision 8 covers every stored identifier, and 11 index builds cost seconds at one start. No DSQL index name holds `shared`.
+- Cost to reverse: low.
+- Tags: data, naming
+
+### STA-295 · step 3 (release 2) · 2026-12-11 13:46 — MIGRATE-028 waits for the first upgrade that drops changes
+
+- Question: Which release-2 test decides MIGRATE-028, the member's message about offline changes an upgrade dropped?
+- Alternatives: a test with a test-only migration in PR C; keep the scenario for the first real migration that drops changes.
+- Choice: Keep it, because release 2's migrations carry every change not yet synced (the upload queue's keys are rewritten), so no member meets the message in release 2. R58's third promise stays, and PR A's tests cover the declaration.
+- Cost to reverse: low.
+- Tags: scenarios
+
+### STA-295 · step 3 (release 2) · 2026-12-11 13:46 — the cloud's object work runs as the cloud data server's role under its own temporary policy
+
+- Question: Which identity lists, copies, aborts and deletes objects in the files bucket during the upgrade and the cleanup? No identity of `starkeep update` may today.
+- Alternatives: the operator's AWS account credentials; more verbs in `temp-install-cloud-data-server`; a separate `temp-move-objects-cloud-data-server` on the cloud data server's role, attached only around the new operations.
+- Choice: The separate policy. Account credentials break R26's promise; widening the install policy lets every install read members' files. The foundational boundary already caps the role at the files bucket and gains only the tagging and multipart verbs in phase one. Contingency K1 covers the inline quota.
+- Cost to reverse: medium; IAM and the operations.
+- Tags: iam, cloud
+
+### STA-295 · step 3 (release 2) · 2026-12-11 13:46 — each app's role policy is put again inside the window
+
+- Question: How do apps installed before release 2, whose data roles name `shared/<userId>/…`, reach `common-data/` after the move?
+- Alternatives: tell the operator to run `starkeep update --apps --redeploy-apps` after; grant both prefixes in new policies; put every registered app's policy again as Manager inside the window.
+- Choice: Put them again inside the window (R61), because the other two leave every cloud app failing until a second command or cannot reach roles minted by release 1.
+- Cost to reverse: low.
+- Tags: iam, cloud
+
+### STA-295 · step 3 (release 2) · 2026-12-11 13:46 — the check after the upgrade reads the new layout, not a member's records (finding H)
+
+- Question: What sample read replaces `cloudServes`' read of `shared.app_registry`?
+- Alternatives: read records through a cloud route, which needs a member's credential the update lacks; give the installer `SELECT` on records; check `/health`'s sync version, `platform.app_registry` and the ledger's head.
+- Choice: The layout check, because the other two need a credential or widen the installer's reach. MIGRATE-023's tier-3 test covers the member-facing read.
+- Cost to reverse: low.
+- Tags: cli, cloud
+
+### STA-295 · step 3 (release 2) · 2026-12-11 13:46 — what the window holds beyond HTTP routes (finding G)
+
+- Question: Do S3 events and the jobs dispatcher stop while the flag is set?
+- Alternatives: both read the flag; neither; the dispatcher skips its tick and the S3 branch stays, with R27 worded for HTTP routes.
+- Choice: The third. Release 1's code runs during release 2's window, so a change helps only later windows. A job against a half-migrated database could write rows a later migration misses, so the dispatcher skips its tick (R66). An S3 event that fails during the window is dropped either way; the catch-up copy (R62) and the reconcile cover it.
+- Cost to reverse: low.
+- Tags: cloud
+
+### STA-295 · step 3 (release 2) · 2026-12-11 13:46 — the cleanup deletes no table, and CLOUD-SETUP-224 says so
+
+- Question: CLOUD-SETUP-224's first line names "the old database tables". Which tables?
+- Alternatives: keep the words; drop them.
+- Choice: Drop them, because the rename in place leaves no old schema or table. The behaviour the owner confirmed, a separate confirmed deletion of the originals, stays.
+- Cost to reverse: low.
+- Tags: scenarios, cli
+
+### STA-295 · step 3 (release 2) · 2026-12-11 13:46 — the bootstrap version lives in a parameter Manager reads
+
+- Question: How does an admin's computer learn the stack's version, when `config.json` goes stale after another admin's bootstrap update?
+- Alternatives: `config.json` only; an admin-app grant on `cloudformation:DescribeStacks`; a String parameter `/${stackPrefix}/platform/bootstrap-version` owned by the stack, read through Manager.
+- Choice: The parameter, because Manager already reads that path, so no grant changes, and the stack deletes it with itself. A new stack starts at phase two; an update never lowers the phase (R63).
+- Cost to reverse: low.
+- Tags: bootstrap, iam
+
+### STA-295 · step 3 (release 2) · 2026-12-11 13:46 — the digest scope's wire value changes with sync version 2
+
+- Question: Does `COMMON_DATA_DIGEST_SCOPE` keep the wire value `"shared"`?
+- Alternatives: keep it; change it to `"common-data"` in release 2.
+- Choice: Change it, because sync version 2 already refuses every peer of the other version, so both sides change together, and PR B's decision deferred the value to this bump. The exchange-round model runs on the change.
+- Cost to reverse: low until release 2; after it, a sync version bump.
+- Tags: sync, naming
+
+### STA-295 · step 3 (release 2) · 2026-12-11 13:46 — stored names in one module, guarded by a test
+
+- Question: Do the stored names stay as literals at each site, as PR B left them?
+- Alternatives: edit each literal; a module of names (`stored-names.ts`, the key-prefix constants) and a test that fails on old names outside migration files and old-layout fixtures.
+- Choice: The module and the guard, because PR D, STA-351 and STA-359 merge around PR C, and an old name they bring back would otherwise pass review unseen. Migration files keep literals, because a released migration never changes.
+- Cost to reverse: low.
+- Tags: code, data
+
+### STA-295 · step 3 (release 2) · 2026-12-11 13:46 — a new database runs breaking migrations without a question
+
+- Question: The cloud runner refuses any pending breaking migration without `allowBreaking`, which every cold install after release 2 would meet. What should a new database do?
+- Alternatives: pass `allowBreaking` from every install; let the runner run every migration on a database it created in the same run.
+- Choice: The runner's rule (R65), because a database created in the same run holds nothing a breaking step could harm, and every install path then works alike.
+- Cost to reverse: low.
+- Tags: data, install
