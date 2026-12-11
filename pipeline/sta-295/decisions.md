@@ -545,3 +545,7 @@
 - Choice: Two reviews, because PR B changes no behaviour, both reviews ran the stored-name guards and found no stored or wire change, and tier 3 runs the deployed paths.
 - Cost to reverse: low, a review can run before the merge.
 - Tags: process
+
+## D-cd-1. One branch for planning PR C and PR D (coordinator, 2026-12-11)
+
+PR C and PR D release together in release 2, both change the DSQL schema layout, and the owner asked the coordinator to decide on combining once work starts. Alternatives: two branches planned separately (each plan would assume the other's result, and every merge forces a rebase of the other); one branch with one plan (chosen for planning). The PR split is decided after the plan, from its risk and size. Cost to reverse: low, a branch can still split into stacked PRs.
