@@ -53,15 +53,22 @@ export async function withOldLayoutAccess<T>(
     await attachTempMoveObjectsPolicy(stackPrefix, filesBucket, input.work, await input.manager());
     result = await body({ bucket: filesBucket, call });
   } catch (err) {
-    // The failure stays the error the operator sees. The next operation
-    // overwrites the policy by name and detaches it.
-    await detachTempMoveObjectsPolicy(stackPrefix, await input.manager()).catch((e: unknown) =>
-      console.warn(
-        `Could not detach temp-move-objects-cloud-data-server: ${e instanceof Error ? e.message : String(e)}`,
-      ),
-    );
+    await detachAfterFailure(input);
     throw err;
   }
   await detachTempMoveObjectsPolicy(stackPrefix, await input.manager());
   return result;
+}
+
+/** The failure stays the error the operator sees, so a failed detach is a warning. */
+async function detachAfterFailure({ stackPrefix, manager }: OldLayoutAccessInput): Promise<void> {
+  try {
+    await detachTempMoveObjectsPolicy(stackPrefix, await manager());
+  } catch (err) {
+    console.warn(
+      `Could not detach temp-move-objects-cloud-data-server on ${stackPrefix}-app-cloud-data-server-role: ` +
+        `${err instanceof Error ? err.message : String(err)} ` +
+        "The next move, cleanup or install of the cloud data server removes it.",
+    );
+  }
 }
