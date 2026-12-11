@@ -2483,6 +2483,7 @@ Scenario: [APP-LIFE-114] A cloud operator sees every manifest error and warning,
   # Result: not run yet
   # Fails with: cloud-commands.test.ts › "a cloud install of an app whose manifest is not valid > lists every error and the warning, and deploys nothing (APP-LIFE-114)": broken: expected '\nNo app "broken" in the discovery fo…' to contain 'type "other/other" is in the Drive-on…'
   # Defect: STA-163. "starkeep install dice --cloud" says only "No app "dice" in the discovery folders. Add its folder with `starkeep source add <dir>`, or install it by path." An install by the folder's path stops at the first error, as "The manifest in <folder> failed validation: <first error>", without the other errors or the warning.
+  # Coverage: partial. The test checks each error, the warning, the exit code and that nothing deploys, not the words that say the manifest is not valid.
   # Note: Coverage before the migration: No test checks the list of errors and warnings, which the command does not print yet (see Notes).
   Given the app's manifest holds several errors and one warning
   When the cloud operator runs "starkeep install dice --cloud"
@@ -2965,6 +2966,7 @@ Scenario: [APP-LIFE-289] A cloud operator on a deployment with only a cloudfront
   # Result: not run yet
   # Fails with: cloud-apps-section.test.tsx › "an app's own address (STA-95) > shows the own address turned off on a cloud without a custom domain, and installs on the shared address (APP-LIFE-289)": expected null not to be null
   # Defect: STA-95. The install dialog shows no "Own address" setting on a cloud without a custom domain.
+  # Coverage: partial. The dialog test matches only the first sentence of the setting's line.
   Given the cloud answers only on its cloudfront.net address
   When the cloud operator approves the cloud install of "dice" without changing the dialog's "Own address" setting
   Then the dialog showed "Own address" turned off, with the line "An own address keeps this app's browser data apart from other apps. It adds about three minutes to install and uninstall, and the address is a cloudfront.net name."
