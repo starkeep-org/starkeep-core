@@ -99,7 +99,47 @@
 ### D13. STA-359 coordinator · 2026-12-11
 
 - Question: Do the decisions that batch implementers recorded in their results files' "Notes" stand?
-- Choice: yes, as written, for B3 (assertions on unclear scenarios match only the stable part of the wanted wording), B7 (the tool's tests sit in `photos/__tests__/`; the JUnit helper names its test with a printed line) and B9 (page-level tests for PHOTOS-LIB-017, 018, 019 and 066; a new caption test file). Each batch's reviewer may overturn one in its review. The `# Fails with:` line joins names the way the repository's `# Test:` lines do: ` > ` in core, ` › ` in apps.
+- Choice: yes, as written, for B3 (assertions on unclear scenarios match only the stable part of the wanted wording), B7 (the tool's tests sit in `photos/__tests__/`; the JUnit helper names its test with a printed line) and B9 (page-level tests for PHOTOS-LIB-017, 018, 019 and 066; a new caption test file). Each batch's reviewer may overturn one in its review. The `# Fails with:` line joins names the way the repository's `# Test:` lines do: `>` in core, `›` in apps.
 - Alternatives: copy each into its own entry here.
 - Cost to reverse: low.
 - Tags: process
+
+### D14. STA-359 · step 4 · 2026-12-11 15:47 — RESIDENCY-036's Then rules out the false reason
+
+- Question: Does the extension of RESIDENCY-036's `Then` by reviewer rev-359-b5b6 ("without saying that the cloud could not be shown to hold it", `review-b5-b6.md`, section "Fixed") stand, although the scenario carries `# Intent: confirmed`?
+- Alternatives: revert the `Then` and record STA-189 as disconfirmed, because today's report already counts the original among the files kept; raise an owner question.
+- Choice: the extension stands, without an owner question. The scenario's `Given` says that the cloud holds a verified copy, and its title says that the original stays although the cloud copy is safe, so a report that says the cloud could not be shown to hold the file states something false. The edit adds no capability and changes no rule about which files stay. Error presentation is a small question under section "Functional questions" of `development-process`.
+- Cost to reverse: low; one clause and one test assertion.
+- Tags: scenarios
+
+### D15. STA-359 B11 · step 4 · 2026-12-11 15:47 — New test files for the face settings (moved from results/B11.md)
+
+- Question: Where do the B11 tests sit?
+- Alternatives: the plan's two files with stubbed status answers, which cannot show a fix in the routes.
+- Choice: new files. The plan's `photos/__tests__/settings-menu.test.tsx` tests the gear menu, which does not hold the face settings. PHOTOS-PEOPLE-052 and 064 sit in `photos/__tests__/vision-panel-settings.test.tsx`, which runs the panel over the real routes. PHOTOS-PEOPLE-061 sits in `photos/__tests__/vision-scan-publish.test.ts`, because its in-thread worker mock would change every test in another file. PHOTOS-PEOPLE-063 joins B10's `photos/__tests__/vision-people-view.test.tsx`.
+- Cost to reverse: low.
+- Tags: tests
+
+### D16. STA-359 B13 · step 4 · 2026-12-11 15:47 — The album page tests get their own file (moved from results/B13.md)
+
+- Question: Where do the B13 tests sit?
+- Alternatives: helper-level tests in the plan's `photos/__tests__/public-share-client.test.ts`, with `# Coverage: partial.` on every row.
+- Choice: a new file, `photos/__tests__/public-album-page.test.tsx`, because the planned file is a Node test of the request helpers, and the rows' outcomes are on the rendered page.
+- Cost to reverse: low.
+- Tags: tests
+
+### D17. STA-359 · step 4 · 2026-12-11 15:47 — Restack onto core #285 and apps #91 after their rebase
+
+- Question: From which commits does each branch restack onto the new STA-356 heads?
+- Alternatives: the old base `fc48a6a5` that `handoff/4.md` names for core; the old STA-356 head.
+- Choice: the old STA-356 heads. `fc48a6a5` is a core `main` commit, and a rebase from it would replay STA-295's and STA-356's old commits. Core: `git rebase --onto 56fac5ba 9465584f`, pre-rebase head `c23925ee`, 72 commits. Apps: `git rebase --onto 18b64a7 e0eda6a`, pre-rebase head `32a3bf1`, 61 commits. `git range-diff` marks all 72 and all 61 commits `=`, and the sorted added and removed lines of each whole branch diff are identical before and after. `idcheck.sh` finds no missing scenario ID in any file of either repository, against the new base and against the pre-rebase head, so the STA-360 fault did not occur.
+- Cost to reverse: none.
+- Tags: process
+
+### D18. STA-359 · step 4 · 2026-12-11 15:47 — A core scenario holds the PHOTOS-IMPORT-045 test
+
+- Question: Which scenario cites the core test of STA-206, given that a `# Test:` line takes a path inside its own repository?
+- Alternatives: no scenario in core, with a note on PHOTOS-IMPORT-045 alone; a new core scenario.
+- Choice: a new core scenario, RESIDENCY-145, marked `# Intent: unclear F81`, because the platform owns the behaviour and the marks tool then tracks the test. PHOTOS-IMPORT-045 names the defect and points to it. The intake expected no new scenario ID; 145 is one above the highest RESIDENCY number in any branch's history.
+- Cost to reverse: low.
+- Tags: scenarios, tests

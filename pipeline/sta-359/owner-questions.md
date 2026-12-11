@@ -18,4 +18,29 @@ The code's recorded reason for a new port is "the reinstalled app's local data i
 
 Answer:
 
+### F81. Does an original stay on the computer after an app read it only to make a smaller copy? — STA-359 B20 (PHOTOS-IMPORT-045, RESIDENCY-145), Merge-safe
+
+Problem: A phone's video uploads to the cloud, and Photos on the computer fetches the original to make the playable copy. The original then stays on the computer, although the computer's settings keep no video originals, and the disk fills with files that the member never opened there. Only "Free up space" removes them (STA-206, confirmed by a core test).
+
+Two statements of the intended behaviour conflict. Apps question Q13 recommends that the original leaves once the playable copy is made (PHOTOS-IMPORT-045). Core says that an original a member opens once opens offline from then on (RESIDENCY-014) and counts among the originals here (RESIDENCY-144). The core test "brings an original here when something reads it, and keeps it" applies the core rule to every read, whoever asks. An answer to F81 also answers Q13.
+
+- Option A: A read that only makes a smaller copy does not keep the original. A member's opening still keeps it. The platform needs a way to tell the two reads apart, so the read request or the residency rule changes.
+- Option B: Every read keeps the original, as today. PHOTOS-IMPORT-045 and RESIDENCY-145 go, and STA-206 closes. Each phone video then costs the computer its full size until the local operator frees the space.
+- Recommendation: A, because the member never asked for the original on this computer, and the playable copy already plays offline. Option B needs no platform change, but fills the disk with files nobody opened.
+- Scope: Merge-safe. STA-359 only adds tests. RESIDENCY-145 and its expected-failure test follow option A; option B deletes both scenarios and the test. The fix itself is STA-206's.
+
+```gherkin
+@local
+Scenario: [RESIDENCY-145] A local operator finds a video's original left out of the originals here once an app made its canonical stand-in from it
+  # Intent: unclear F81
+  Given the computer listed a video whose original sat only in the cloud
+  And nobody changed the computer's ceilings, and "Keep originals here" is off
+  And an app on the computer read the original to make the video's canonical stand-in
+  And no member opened the original
+  When the local operator opens the Storage page
+  Then the Storage page does not count the video's original among the originals here
+```
+
+Answer:
+
 ## Answered
