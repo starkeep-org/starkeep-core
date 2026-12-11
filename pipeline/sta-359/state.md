@@ -6,13 +6,13 @@
 - Size: large, in two slices: core (this branch) and apps (starkeep-apps branch `chore/sta-359-confirm-suspected-defects`); both stack on the STA-356 branches
 - Order: 5
 - Operator: amkoller
-- Step: 0 intake done
-- Next: 3 plan (planner): group the suspected defects into test batches by tier and environment
+- Step: 3 plan done
+- Next: 4 implementation, batch B1 (core: the marks tool records expected failures), then B7 (apps: a copy of the marks tool, which needs B1) beside B2; then the batches in plan section "Ordering and PR shape"
 - Blocked by: none for the work; the PRs stack on core #285 and apps #91 and retarget after those merge
 - PR: none yet
 - Branch base: origin/chore/sta-356-scenario-standard-v3 in both repositories
 - IDs: F80…89; repository questions core Q65…69, apps Q101…105; no new scenario IDs expected
-- Updated: 2026-12-11 08:32
+- Updated: 2026-12-11 08:41
 
 ## Request
 
@@ -23,3 +23,8 @@ STA-356 owner question F70 asked what to do with the tickets of the 146 code-rea
 - Inventory: core `pipeline/sta-356/plan.md`, section "Defect inventory", lists every ticket and line.
 - Outcome rule (coordinator, from the answer): a failing test turns the line back into a `# Defect:` line with its observation, the test asserts the correct behaviour and is marked expected to fail, and the ticket stays open with the evidence. A passing test that exercises the claimed path removes the `# Review:` line, the scenario gains the test's `# Test:` line, and the ticket closes with a comment that names the test. A suspected defect that no available tier can exercise keeps its `# Review:` line and gets a reason.
 - STA-357 and STA-358 (shared suites from STA-356) are in scope where their lines are suspected defects.
+
+## Plan notes
+
+- Plan: `pipeline/sta-359/plan.md`, 146 rows in 19 batches (core B1 to B6 and B18, apps B7 to B17 and B19). B18 and B19 need one tier-3 stack session; no batch needs a device.
+- Decisions D1 to D7 in `pipeline/sta-359/decisions.md`. No owner question yet; B4 may raise one about APP-LIFE-063.
