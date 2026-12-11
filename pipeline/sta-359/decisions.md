@@ -87,3 +87,19 @@
 - Alternatives: leave all three as not exercisable.
 - Cost to reverse: low.
 - Tags: process
+
+### D12. STA-359 coordinator · 2026-12-11
+
+- Question: How does step 7 mark the five rows whose tests live in `example-app/web` (APP-DEV-010, 034, 110, 128, 129), which no marks-tool tier runs?
+- Alternatives: add an `example-app-unit` tier to `scripts/scenario-marks.mjs` and the README's tier table; mark them from a saved report with `--reports`.
+- Choice: add the tier, because a saved report is a one-off and the next change to those tests would face the same gap. The shipper adds it before the step 7 marks run, with a test in `packages/cli/__tests__/scenario-marks.test.ts`.
+- Cost to reverse: low.
+- Tags: scenarios, tooling
+
+### D13. STA-359 coordinator · 2026-12-11
+
+- Question: Do the decisions that batch implementers recorded in their results files' "Notes" stand?
+- Choice: yes, as written, for B3 (assertions on unclear scenarios match only the stable part of the wanted wording), B7 (the tool's tests sit in `photos/__tests__/`; the JUnit helper names its test with a printed line) and B9 (page-level tests for PHOTOS-LIB-017, 018, 019 and 066; a new caption test file). Each batch's reviewer may overturn one in its review. The `# Fails with:` line joins names the way the repository's `# Test:` lines do: ` > ` in core, ` › ` in apps.
+- Alternatives: copy each into its own entry here.
+- Cost to reverse: low.
+- Tags: process

@@ -6,13 +6,13 @@
 - Size: large, in two slices: core (this branch) and apps (starkeep-apps branch `chore/sta-359-confirm-suspected-defects`); both stack on the STA-356 branches
 - Order: 5
 - Operator: amkoller
-- Step: 4 implementation running. Landed: B1 (core), B8 (apps, 10 confirmed, 3 moved). Running: B7, B9, B10.
+- Step: 4 implementation running. Landed: B1, B2 (8/8 confirmed), B3 (13/13) in core; B7, B8 (10 confirmed, 3 moved), B9 (11/11), B10 (12/12) in apps. Reviewed: B8+B9. Running: B4, B11+B13, B12, review of B2+B3.
 - Next: remaining batches B2-B6, B11-B16, then B17, B18+B19 (tier 3, sktest), B20 (seams and cross-repository rows); reviews per few batches; shipper marks at step 7.
 - Blocked by: none for the work; the PRs stack on core #285 and apps #91 and retarget after those merge
 - PR: none yet
 - Branch base: origin/chore/sta-356-scenario-standard-v3 in both repositories
 - IDs: F80…89; repository questions core Q65…69, apps Q101…105; no new scenario IDs expected
-- Updated: 2026-12-11 08:55
+- Updated: 2026-12-11 09:15
 
 ## Request
 
