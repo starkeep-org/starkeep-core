@@ -21,7 +21,14 @@ import {
   type LocalDataServer,
   type FakeCloud,
 } from "@starkeep/testkit";
-import { builtinAppCreds, registerWithBytes, type InstalledApp } from "../helpers.js";
+import {
+  builtinAppCreds,
+  eventually,
+  installApp,
+  registerWithBytes,
+  standInAppManifest,
+  type InstalledApp,
+} from "../helpers.js";
 
 const BIG = 2 * 1024 * 1024;
 
@@ -256,6 +263,88 @@ describe("what a desktop receives against its ceiling", () => {
       [4272, "cloud"],
     ]);
   });
+});
+
+describe("a desktop at its default ceilings", () => {
+  let ownCloud: FakeCloud;
+  let phone: LocalDataServer;
+  let desktop: LocalDataServer;
+  let drivePhone: InstalledApp;
+  let driveDesktop: InstalledApp;
+  let maker: InstalledApp;
+
+  // A cloud of its own, because the byte counts here and in the tests above
+  // and below cover every video in the library.
+  beforeAll(async () => {
+    ownCloud = await startFakeCloud();
+    const ownConfig = { ...config, apiGatewayUrl: ownCloud.url };
+    phone = await startLocalDataServer({ config: ownConfig });
+    desktop = await startLocalDataServer({ config: ownConfig });
+    drivePhone = await builtinAppCreds(phone, "starkeep-drive");
+    driveDesktop = await builtinAppCreds(desktop, "starkeep-drive");
+    maker = await installApp(desktop, standInAppManifest());
+  }, 60_000);
+
+  afterAll(async () => {
+    await phone?.stop();
+    await desktop?.stop();
+    await ownCloud?.close();
+  });
+
+  async function videoOriginalsHere(): Promise<number> {
+    const res = await fetch(`${desktop.url}/residency/stand-ins`);
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { heldBytes: { video: { originals: number } } }).heldBytes.video
+      .originals;
+  }
+
+  // Fails as expected: STA-206. The read keeps the original on the desktop until
+  // someone runs "Free up space". A fix that removes the original only after the
+  // cloud proves its copy needs a fake cloud that reports checksums first (see
+  // the header of this file); a fix that never keeps the bytes passes as is.
+  it.fails(
+    "leaves a video's original out of the originals here once an app made its canonical stand-in from it (RESIDENCY-145)",
+    async () => {
+      // Another device uploaded the video, as a phone does, so the desktop has
+      // only its row.
+      const original = await create(drivePhone, {
+        type: "video/mp4",
+        contentType: "video/mp4",
+        sizeBytes: BIG,
+        fileName: `clip-${Math.random()}.mp4`,
+        fidelity: 12000,
+      });
+      await converge([drivePhone, driveDesktop]);
+      expect(await holds(desktop, driveDesktop, original)).toBe(false);
+      expect(await videoOriginalsHere()).toBe(0);
+
+      // The app reads the original to make the stand-in, and publishes it.
+      const res = await maker.fetch(`/data/records/${original}/file-url`);
+      expect(res.status).toBe(200);
+      const bytes = await fetch(((await res.json()) as { url: string }).url);
+      expect(bytes.status).toBe(200);
+      expect((await bytes.arrayBuffer()).byteLength).toBe(BIG);
+      const canonical = await create(maker, {
+        type: "video/webm",
+        contentType: "video/webm",
+        parentId: original,
+        fileName: "canonical-4800",
+        sizeBytes: 200_000,
+        standIn: { role: "canonical", fidelity: 4800 },
+      });
+      await converge([driveDesktop]);
+      expect(await holds(desktop, driveDesktop, canonical)).toBe(true);
+
+      // The Storage page's "Originals here" for videos reads this number.
+      await eventually(
+        async () => {
+          expect(await videoOriginalsHere(), "bytes of video originals here").toBe(0);
+        },
+        { timeoutMs: 5_000 },
+      );
+    },
+    60_000,
+  );
 });
 
 describe("a node at the phone's ceiling", () => {

@@ -201,6 +201,23 @@ Scenario: [RESIDENCY-144] A local operator finds an original that a member opene
 
 ```gherkin
 @local
+Scenario: [RESIDENCY-145] A local operator finds a video's original left out of the originals here once an app made its canonical stand-in from it
+  # Intent: unclear F81
+  # Test: apps/local-data-server/__tests__/integration/stand-ins-residency.test.ts › "a desktop at its default ceilings > leaves a video's original out of the originals here once an app made its canonical stand-in from it (RESIDENCY-145)"
+  # Result: not run yet
+  # Fails with: apps/local-data-server/__tests__/integration/stand-ins-residency.test.ts › "a desktop at its default ceilings > leaves a video's original out of the originals here once an app made its canonical stand-in from it (RESIDENCY-145)": bytes of video originals here: expected 2097152 to be +0 // Object.is equality
+  # Defect: STA-206. The app's read keeps the original on the computer, so the Storage page counts it among the originals here until the local operator frees the space.
+  # Coverage: partial. The test reads the number behind the Storage page, not the page.
+  Given the computer listed a video whose original sat only in the cloud
+  And nobody changed the computer's ceilings, and "Keep originals here" is off
+  And an app on the computer read the original to make the video's canonical stand-in
+  And no member opened the original
+  When the local operator opens the Storage page
+  Then the Storage page does not count the video's original among the originals here
+```
+
+```gherkin
+@local
 Scenario: [RESIDENCY-015] An app that asks for a photo at the canonical size can load it offline afterwards
   # Intent: confirmed
   Given an app runs on a member's computer that lacks a photo's canonical stand-in
