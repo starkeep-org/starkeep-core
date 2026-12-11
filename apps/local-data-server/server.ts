@@ -36,6 +36,7 @@ import { LOCAL_WATCHER_APP_ID } from "../../packages/admin-installer/src/iam.js"
 import { canonicalSignedPath, APP_SIG_MAX_SKEW_MS } from "../../packages/app-client/src/sign.js";
 import { SqliteDatabaseAdapter } from "../../packages/storage-sqlite/src/adapter.js";
 import { nodeSqliteDriver } from "../../packages/storage-sqlite/src/node-driver.js";
+import { nodeStoreCopies } from "../../packages/storage-sqlite/src/node-copies.js";
 import {
   SqliteAppSyncableNamespaceStore,
   SqliteAppSyncableApplier,
@@ -726,7 +727,7 @@ async function main() {
     driver: nodeSqliteDriver,
     migrate: {
       build: buildId(),
-      backupPath: (migrationId) => upgradeCopyPath(STARKEEP_DIR, migrationId),
+      copies: nodeStoreCopies((migrationId) => upgradeCopyPath(STARKEEP_DIR, migrationId)),
       objects: fileMover(objectsBasePath),
       onEvent: (event) => {
         if (event.type === "upgrading") {

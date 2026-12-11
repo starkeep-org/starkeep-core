@@ -17,7 +17,8 @@
  *   No step deletes rows, so a migration discards none of a device's changes
  *   not yet synced unless it says so (R58).
  * - Before a breaking migration, the runner copies the store with
- *   `VACUUM INTO` when the caller names a path.
+ *   `VACUUM INTO` when the caller names where copies go. A copy that fails
+ *   stops the run before any change.
  * - A migration that moves stored files moves them before its transaction,
  *   through the caller's mover. A stop between the two leaves the old keys
  *   beside moved files until the next open, which finishes both.
@@ -70,6 +71,19 @@ export type LocalMigrationEvent =
   /** A line for the log, such as "data.db: recorded at 0001_baseline." */
   | { type: "line"; message: string };
 
+/**
+ * The copies of a store before its breaking migrations. The runner names no
+ * file API, because each platform brings its own.
+ */
+export interface StoreCopies {
+  /** Where the copy before a migration goes, or null for no copy. */
+  path(migrationId: string): string | null;
+  /** Delete a file, or do nothing when it does not exist. */
+  remove(path: string): void;
+  /** Rename a file in its folder, replacing one that holds the new name. */
+  rename(from: string, to: string): void;
+}
+
 export interface LocalMigrateOptions {
   /** The build that runs the migrations, recorded in the ledger. */
   build?: string;
@@ -78,11 +92,10 @@ export interface LocalMigrateOptions {
   /** An app's own migrations, namespaced `<app>/NNNN`, run after the platform's. */
   appMigrations?: readonly Migration[];
   /**
-   * Where to copy the store before a breaking migration, or null for no
-   * copy. The copy keeps an earlier copy of the same migration, which a
-   * stopped run left.
+   * Where and how to copy the store before a breaking migration. Left out,
+   * the runner makes no copy. On Node, `nodeStoreCopies` gives one.
    */
-  backupPath?: (migrationId: string) => string | null;
+  copies?: StoreCopies;
   /**
    * How to move the store's files for a migration that moves them, or
    * `"none"` for a store that holds no files, such as a browser's offline
@@ -257,13 +270,28 @@ function applyStep(db: RawDatabase, step: MigrationStep, adopt: boolean): void {
   }
 }
 
-function backUp(db: RawDatabase, path: string): void {
+/**
+ * Copy the store to `path` before `migrationId` changes it.
+ *
+ * A kill or a full disk during the copy leaves part of a file, so the copy
+ * gets its name only once it is whole, and an earlier run's copy is replaced,
+ * never trusted. Replacing it loses nothing while the ledger lacks the
+ * migration, because the store still holds all that the earlier copy held.
+ * Once the ledger holds it, only the earlier copy shows the old data.
+ */
+function backUp(db: RawDatabase, copies: StoreCopies, path: string, migrationId: string): void {
+  if (readLocalLedger(db)?.some((row) => row.id === migrationId && row.finishedAt !== null)) return;
+  const partial = `${path}.partial`;
+  copies.remove(partial);
   try {
-    db.exec(`VACUUM INTO '${path.replace(/'/g, "''")}'`);
+    db.exec(`VACUUM INTO '${partial.replace(/'/g, "''")}'`);
+    copies.rename(partial, path);
   } catch (err) {
-    // A run that stopped during this migration left its copy, taken before
-    // the migration started; the rollback left the store as it was then.
-    if (/already exists/i.test(err instanceof Error ? err.message : String(err))) return;
+    try {
+      copies.remove(partial);
+    } catch {
+      // The next run removes it, and nothing reads a file of that name.
+    }
     throw err;
   }
 }
@@ -279,11 +307,11 @@ function runMigration(
   options.onEvent?.({ type: "upgrading", migration: migration.id });
   const breaking = isBreaking(migration);
   // A store this run creates holds nothing to copy.
-  if (breaking && !created && options.backupPath) {
-    const path = options.backupPath(migration.id);
+  if (breaking && !created && options.copies) {
+    const path = options.copies.path(migration.id);
     if (path) {
       try {
-        backUp(db, path);
+        backUp(db, options.copies, path, migration.id);
       } catch (err) {
         throw new MigrationError(
           "FAILED",
