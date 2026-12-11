@@ -39,3 +39,19 @@
 - Choice: copy from the PR head and update line 2 after the merge, found with `git cherry`, because the upgrade can then be reviewed while #52 is reviewed. The line must name a commit that `main` holds.
 - Cost to reverse: low, one line per repository.
 - Tags: process, release
+
+### D6. STA-356 step 4 · 2026-12-10
+
+- Question: How does a scenario hold several review items, now that skills PR #52 at `a6ca66d` makes `# Review:` repeatable?
+- Alternatives: one `# Review:` line per item; keep plan decision D2, one line whose items are joined with `Also:`.
+- Choice: one line per item, because the standard now says "Repeatable, one item per line", and a joined line hides its second item. This entry replaces D2. The lines keep D2's order: the existing review, the suspected defects in their old order, the fault item, then the test-name items. A scenario with two test files to rewrite gets one line per file.
+- Cost to reverse: low.
+- Tags: scenarios, checker
+
+### D7. STA-356 step 4 · 2026-12-10
+
+- Question: How does the upgrade report the two shared suites whose group title takes a parameter, the tier-3 journey and the label contract?
+- Alternatives: one ticket per shared suite, with no `# Review:` line on its scenarios; keep plan decision D3, a `# Review:` line on each of the 73 scenarios.
+- Choice: one ticket per suite, because section "Migrate a scenario folder" of the `write-scenarios` skill at `a6ca66d` asks for it: each caller can give the suite a literal title, so the fix changes no scenario. This entry replaces D3. The tickets are STA-357 (the tier-3 journey, 67 lines in 64 scenarios) and STA-358 (the label contract, 10 lines in 9 scenarios). The checker's `--fixed-names` option found all 191 lines (77 in the shared suites, 114 in case tables), so no patched checker copy was needed.
+- Cost to reverse: low; 73 scenarios would gain one `# Review:` line each.
+- Tags: scenarios, tests, tickets

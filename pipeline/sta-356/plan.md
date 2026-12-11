@@ -27,9 +27,9 @@ STA-356's criteria, widened from version 2 to version 3:
 2. Each `scripts/check-scenarios.mjs` matches the skills file byte for byte, except for line 2, the "Copied from" line. Before merge, line 2 names the skills commit on amkoller/skills `main` that holds the file.
 3. No area file holds a `# Defect:` line without an observed failure. Every converted line survives as a `# Review:` line with its ticket ID and its text.
 4. Every scenario in section "Fault inventory" carries a `# Review:` line that asks for the fault's cause or for the scenario's removal.
-5. Every scenario in section "Test-name inventory" carries a `# Review:` line that names the test to rewrite.
+5. Every scenario in subsection "Case tables" of section "Test-name inventory" carries a `# Review:` line for each test file to rewrite. Each shared suite of that section has one ticket, and its scenarios get no `# Review:` line (decision D7: STA-357 and STA-358).
 6. `pnpm check:scenarios` and `pnpm check:scenarios:strict` report 0 errors in both repositories on the PR heads, and on `main` after merge.
-7. Both `skill-profiles/development-process.md` files name `amkoller/skills PR #52` as `<skills version>`.
+7. Both `skill-profiles/development-process.md` files name `amkoller/skills PRs #52, #53 and #54` as `<skills version>`.
 8. The ticket list of section "Defect inventory" serves as the upgrade report for the ticket tracker. Owner question F70 settles the tickets.
 
 Out of scope: the private app's repository, which STA-356 also names, gets its own branch and plan. STA-333 asks for the version 2 upgrade of the same folders. STA-356 covers STA-333's core and apps part.
@@ -44,9 +44,9 @@ Section "Migrate a scenario folder" of the `write-scenarios` skill sets these ru
 
 Three more rules come from the checker and the decisions in `pipeline/sta-356/decisions.md`:
 
-- `# Review:` is not repeatable, and it sits after `Intent`, `Reviewed` and `Suboptimal` and before `Out of scope`, `Test`, `Result`, `Fails with`, `Defect`, `Coverage` and `Note`. Each scenario gets at most one `# Review:` line. The line joins its items with `Also:`, in this order: the existing review text, the suspected defects in their old order, the fault item, and the test-name items (decision D2).
+- `# Review:` is repeatable, one item per line, since skills `a6ca66d`. The lines sit after `Intent`, `Reviewed` and `Suboptimal` and before `Out of scope`, `Test`, `Result`, `Fails with`, `Defect`, `Coverage` and `Note`, in this order: the existing review lines, the suspected defects in their old order, the fault item, and the test-name items (decision D6, which replaces D2).
 - A converted defect line reads `# Review: Suspected defect <ID>, not yet observed. <the old line's text>` (decision D1).
-- The new or extended `# Review:` line goes where the old one stood. Without an old one, the line goes right after the last `Intent`, `Reviewed` or `Suboptimal` line. The line keeps the indentation of the scenario's other metadata lines.
+- The new `# Review:` lines go right after the old ones. Without an old one, the line goes right after the last `Intent`, `Reviewed` or `Suboptimal` line. The line keeps the indentation of the scenario's other metadata lines.
 
 ## Steps per repository
 
@@ -56,10 +56,10 @@ Each repository gets one upgrade commit, in this order of work. In core, the com
 
 1. In `scenarios/README.md`, replace everything from `## The standard` to the end with the same part of the version 3 template, and change line 3 to `Standard version: 3`. Keep the project part and its sections "Development rule" and "Links and notes". Run `pnpm prettier --write scenarios/README.md`, because CI runs `pnpm format:check` and core pads its tables.
 2. Replace `scripts/check-scenarios.mjs` whole with the skills file. Insert line 2: `// Copied from amkoller/skills commit <short sha>, skills/write-scenarios/scripts/check-scenarios.mjs. Replace the copy whole; never edit it here.` `.prettierignore` already excludes the copy.
-3. Version 1 to 2: add the `# Review:` lines of section "Test-name inventory".
+3. Version 1 to 2: run the checker with `--fixed-names`, add the `# Review:` lines of subsection "Case tables", and file one ticket per shared suite (decision D7).
 4. Version 2 to 3, defects: convert every `# Defect:` line of the area files (section "Defect inventory": all 55 convert). Core uses the ticket tracker, so it has no `defects.md` and needs no `Observed:` lines.
 5. Version 2 to 3, faults: add the `# Review:` lines of section "Fault inventory".
-6. In `skill-profiles/development-process.md`, change `<skills version>` to `amkoller/skills PR #52.`
+6. In `skill-profiles/development-process.md`, change `<skills version>` to `amkoller/skills PRs #52, #53 and #54.`
 7. Run the checks of section "Test plan", then commit `STA-356: Upgrade the scenario folder to standard version 3` with `pipeline/sta-356/state.md`.
 
 Steps 3 to 5 run as one throwaway script under the scratch folder, never committed. The script reads each area file, finds each scenario's metadata block (the comment lines between the `Scenario:` line and the first step), and applies the rules above.
@@ -332,8 +332,8 @@ Each row gets the `# Review:` text `<test file> › "<group>"[, "<group>"…] ta
 | SHARED-168      | `common-data.md`   | `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts`             | 2     | "publicFileResponse"                                                                             |
 | SHARED-173      | `common-data.md`   | `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts` | 2     | "a record share"                                                                                 |
 | SITES-003       | `public-sites.md`  | `e2e/tests/public-sites.spec.ts`                                                                             | 1     | "a visitor who types /sites/blog lands on /sites/blog/"                                          |
-| SITES-006       | `public-sites.md`  | `packages/admin-installer/__tests__/cloudfront-distribution.test.ts`                                         | 2     | "/sites/* — public sites"                                                                        |
-| SITES-022       | `public-sites.md`  | `packages/admin-installer/__tests__/cloudfront-distribution.test.ts`                                         | 2     | "/sites/* — public sites"                                                                        |
+| SITES-006       | `public-sites.md`  | `packages/admin-installer/__tests__/cloudfront-distribution.test.ts`                                         | 2     | "/sites/\* — public sites"                                                                       |
+| SITES-022       | `public-sites.md`  | `packages/admin-installer/__tests__/cloudfront-distribution.test.ts`                                         | 2     | "/sites/\* — public sites"                                                                       |
 | SITES-007       | `public-sites.md`  | `apps/admin-web/__tests__/consent-cli-parity.test.tsx`                                                       | 1     | "the consent dialog and the terminal install say the same words"                                 |
 | SITES-030       | `public-sites.md`  | `apps/admin-web/__tests__/consent-cli-parity.test.tsx`                                                       | 1     | "the consent dialog and the terminal install say the same words"                                 |
 | SITES-036       | `public-sites.md`  | `packages/admin-installer/__tests__/static-assets.test.ts`                                                   | 2     | "uploadStaticAssets"                                                                             |
