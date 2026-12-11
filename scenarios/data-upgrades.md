@@ -113,6 +113,7 @@ Scenario: [MIGRATE-008] A local operator finds a copy of the data from before an
   # Test: packages/storage-sqlite/__tests__/migrations-files.node.test.ts › "the copy before an upgrade that changes stored data > is taken beside the store and opens as the library from before (MIGRATE-008)"
   # Test: packages/storage-sqlite/__tests__/migrations-files.node.test.ts › "the copy before an upgrade that changes stored data > is taken again when a stopped run left a damaged one"
   # Test: packages/storage-sqlite/__tests__/migrations-files.node.test.ts › "the copy before an upgrade that changes stored data > is taken again after an upgrade that failed and rolled back"
+  # Test: packages/storage-sqlite/__tests__/migrations-files.node.test.ts › "the copy before an upgrade that changes stored data > keeps the other process's copy when that one finishes the upgrade while this one copies"
   # Result: not run yet
   # Coverage: partial. The test names the copy's path as the data server does, without starting the data server.
   # Note: An upgrade that only adds tables or columns makes no copy, because it cannot lose data.
@@ -216,7 +217,7 @@ Scenario: [MIGRATE-014] A local operator whose upgrade fails reads the reason on
   # Coverage: partial. The tests fail the upgrade with a missing table, a stand-in for a full disk and a refused start, and derive the card from the state file rather than rendering the page.
   Given the computer's disk fills up while the data server upgrades its data
   When the local operator presses "Start Data Server"
-  Then the Data Server card says "Upgrade <upgrade> failed: <reason>."
+  Then the Data Server card says "Upgrade <upgrade> failed: database or disk is full. Free some space, then start Starkeep again."
   And after the local operator frees disk space and presses "Start Data Server" again, the card shows "Running"
 ```
 

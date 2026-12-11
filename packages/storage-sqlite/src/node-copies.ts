@@ -6,6 +6,7 @@ import type { StoreCopies } from "./migrations/runner.js";
 export function nodeStoreCopies(path: StoreCopies["path"]): StoreCopies {
   return {
     path,
+    partial: (file) => `${file}.${process.pid}.partial`,
     remove: (file) => rmSync(file, { force: true }),
     rename: (from, to) => {
       // SQLite does not flush the file that `VACUUM INTO` writes.

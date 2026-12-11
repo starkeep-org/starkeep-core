@@ -86,14 +86,14 @@ describe("the copy before an upgrade that changes stored data", () => {
     const path = join(dir, "data.db.before-0003_keys");
     // A kill during the copy leaves part of a file.
     writeFileSync(path, "SQLite format 3\0 and then nothing");
-    writeFileSync(`${path}.partial`, "SQLite format 3\0 and then nothing");
+    writeFileSync(`${path}.${process.pid}.partial`, "SQLite format 3\0 and then nothing");
     const result = migrateLocalStore(store as never, {
       migrations: PLATFORM,
       copies: copiesIn(dir),
     });
     expect(result.backups).toEqual([path]);
     expect(keysInCopy(path)).toEqual(["r1=shared/u1/h"]);
-    expect(existsSync(`${path}.partial`)).toBe(false);
+    expect(readdirSync(dir).filter((n) => n.endsWith(".partial"))).toEqual([]);
     store.close();
   });
 
@@ -140,7 +140,9 @@ describe("the copy before an upgrade that changes stored data", () => {
         copies,
         objects: { movePrefix: () => void (moved += 1) },
       });
-    expect(() => run(full)).toThrow(/database or disk is full/);
+    expect(() => run(full)).toThrow(
+      "Upgrade 0003_keys failed: database or disk is full. Free some space, then start Starkeep again.",
+    );
     expect(keys(store)).toEqual(["r1=shared/u1/h"]);
     expect(moved).toBe(0);
     expect(keysInCopy(path)).toEqual(["r1=shared/u1/h"]);
@@ -170,6 +172,64 @@ describe("the copy before an upgrade that changes stored data", () => {
     expect(run.head).toBe("0003_keys");
     expect(keysInCopy(copies.path("0003_keys")!)).toEqual(["r1=shared/u1/h"]);
     other.close();
+    store.close();
+  });
+
+  it("keeps the other process's copy when that one finishes the upgrade while this one copies", () => {
+    const dir = tempDir();
+    const store = storeBefore(dir);
+    const other = nodeSqliteDriver.open(join(dir, "data.db")) as unknown as DatabaseSync;
+    const copies = copiesIn(dir);
+    const written: string[] = [];
+    const racing: RawDatabase = {
+      prepare: (sql) => store.prepare(sql) as never,
+      exec: (sql) => {
+        const into = /^VACUUM INTO '(.*)'$/.exec(sql);
+        if (into) {
+          written.push(into[1]!);
+          migrateLocalStore(other as never, { migrations: PLATFORM, copies });
+        }
+        store.exec(sql);
+      },
+    };
+    migrateLocalStore(racing, { migrations: PLATFORM, copies });
+    const path = copies.path("0003_keys")!;
+    expect(keysInCopy(path)).toEqual(["r1=shared/u1/h"]);
+    // Each process writes a file of its own before it takes the copy's name.
+    expect(written).toEqual([`${path}.${process.pid}.partial`]);
+    expect(existsSync(written[0]!)).toBe(false);
+    other.close();
+    store.close();
+  });
+
+  it("holds every other writer from the file move to the end of the upgrade", () => {
+    const dir = tempDir();
+    const store = storeBefore(dir);
+    const oldServer = new DatabaseSync(join(dir, "data.db"), { timeout: 0 });
+    const save = () =>
+      oldServer.exec("UPDATE shared_records SET object_storage_key = 'shared/u1/late'");
+    let duringMove: unknown;
+    const moving = defineMigration({
+      ...BREAKING,
+      steps: [{ kind: "moveObjects", from: "shared/", to: "moved/" }, ...BREAKING.steps],
+    });
+    migrateLocalStore(store as never, {
+      migrations: [...RELEASE_1, ADDITIVE, moving],
+      copies: copiesIn(dir),
+      objects: {
+        movePrefix: () => {
+          try {
+            save();
+          } catch (err) {
+            duringMove = err;
+          }
+        },
+      },
+    });
+    // The old server's save fails in front of the member, and strands no file.
+    expect(String(duringMove)).toContain("database is locked");
+    expect(keys(store)).toEqual(["r1=moved/u1/h"]);
+    oldServer.close();
     store.close();
   });
 });

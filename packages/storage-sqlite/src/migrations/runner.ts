@@ -19,9 +19,10 @@
  * - Before a breaking migration, the runner copies the store with
  *   `VACUUM INTO` when the caller names where copies go. A copy that fails
  *   stops the run before any change.
- * - A migration that moves stored files moves them before its transaction,
- *   through the caller's mover. A stop between the two leaves the old keys
- *   beside moved files until the next open, which finishes both.
+ * - A migration that moves stored files moves them first in its transaction,
+ *   through the caller's mover, while the lock holds every other writer. A stop
+ *   after the move leaves the old keys beside moved files until the next open,
+ *   which finishes both.
  * - An app's own migrations, namespaced `<app>/NNNN`, run after the
  *   platform's, once each (R9).
  */
@@ -78,6 +79,8 @@ export type LocalMigrationEvent =
 export interface StoreCopies {
   /** Where the copy before a migration goes, or null for no copy. */
   path(migrationId: string): string | null;
+  /** Where the copy for `path` grows until it is whole: a name no other process writes. */
+  partial(path: string): string;
   /** Delete a file, or do nothing when it does not exist. */
   remove(path: string): void;
   /** Rename a file in its folder, replacing one that holds the new name. */
@@ -277,15 +280,21 @@ function applyStep(db: RawDatabase, step: MigrationStep, adopt: boolean): void {
  * gets its name only once it is whole, and an earlier run's copy is replaced,
  * never trusted. Replacing it loses nothing while the ledger lacks the
  * migration, because the store still holds all that the earlier copy held.
- * Once the ledger holds it, only the earlier copy shows the old data.
+ * Once the ledger holds it, only the earlier copy shows the old data. Another
+ * process can finish the migration during the copy, so the ledger is read
+ * again before the rename: while it lacks the migration, the copy made before
+ * that read holds the old data.
  */
 function backUp(db: RawDatabase, copies: StoreCopies, path: string, migrationId: string): void {
-  if (readLocalLedger(db)?.some((row) => row.id === migrationId && row.finishedAt !== null)) return;
-  const partial = `${path}.partial`;
+  const finished = () =>
+    readLocalLedger(db)?.some((row) => row.id === migrationId && row.finishedAt !== null) ?? false;
+  if (finished()) return;
+  const partial = copies.partial(path);
   copies.remove(partial);
   try {
     db.exec(`VACUUM INTO '${partial.replace(/'/g, "''")}'`);
-    copies.rename(partial, path);
+    if (finished()) copies.remove(partial);
+    else copies.rename(partial, path);
   } catch (err) {
     try {
       copies.remove(partial);
@@ -294,6 +303,19 @@ function backUp(db: RawDatabase, copies: StoreCopies, path: string, migrationId:
     }
     throw err;
   }
+}
+
+/** The failure as the operator reads it (MIGRATE-014). Only a full disk names its own remedy. */
+function failed(migrationId: string, err: unknown): MigrationError {
+  const reason = err instanceof Error ? err.message : String(err);
+  const full = /\bdisk is full\b|\bENOSPC\b/.test(reason);
+  return new MigrationError(
+    "FAILED",
+    failedMessage(migrationId, reason) +
+      (full ? " Free some space, then start Starkeep again." : ""),
+    migrationId,
+    { cause: err },
+  );
 }
 
 function runMigration(
@@ -313,34 +335,24 @@ function runMigration(
       try {
         backUp(db, options.copies, path, migration.id);
       } catch (err) {
-        throw new MigrationError(
-          "FAILED",
-          failedMessage(migration.id, err instanceof Error ? err.message : String(err)),
-          migration.id,
-          { cause: err },
-        );
+        throw failed(migration.id, err);
       }
       backups.push(path);
     }
   }
   const startedAt = new Date().toISOString();
   const { objects } = options;
-  if (objects && objects !== "none") {
-    try {
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    // Inside the transaction, whose lock holds every other writer: an older
+    // server that saved a file after the move would leave it in the old folder
+    // while the rewrite below changes its key. A rollback leaves the files
+    // moved, and the next start finishes the upgrade.
+    if (objects && objects !== "none") {
       for (const step of migration.steps) {
         if (step.kind === "moveObjects") objects.movePrefix(step.from, step.to);
       }
-    } catch (err) {
-      throw new MigrationError(
-        "FAILED",
-        failedMessage(migration.id, err instanceof Error ? err.message : String(err)),
-        migration.id,
-        { cause: err },
-      );
     }
-  }
-  db.exec("BEGIN IMMEDIATE");
-  try {
     // Inside the transaction: a stamp that rolls back leaves no empty ledger,
     // so the next open still adopts the store (R5).
     ensureLedger(db);
@@ -361,12 +373,7 @@ function runMigration(
     } catch {
       // The failure already ended the transaction.
     }
-    throw new MigrationError(
-      "FAILED",
-      failedMessage(migration.id, err instanceof Error ? err.message : String(err)),
-      migration.id,
-      { cause: err },
-    );
+    throw failed(migration.id, err);
   }
 }
 

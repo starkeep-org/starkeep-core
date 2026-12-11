@@ -1037,3 +1037,20 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.
 - The inbound check is small, so it is in: `createHttpSyncTransport` refuses an exchange answer with a record whose file key lies outside `common-data/`. The refusal stops the round before anything is stored, and no watermark moves, so nothing is skipped later. A record without a file keeps its empty key.
 - Cost to reverse: low.
 - Tags: sync
+
+### STA-295 · step 4 · 2026-12-11 18:47 — the local upgrade holds the write lock while it moves files
+
+- Question: How long does `BEGIN IMMEDIATE` before the file move hold other writers on a large library (ruling 6)?
+- Alternatives: the lock around the move; a second move after the transaction.
+- Choice: The lock. The move is one rename of the folder when `common-data/` does not exist yet, which is the normal case. A timing on 100,000 made-up files in a temporary folder took less than 1 ms. Only when the new folders exist already does the mover rename each file, which took 10.8 s for the same files. Readers go on meanwhile, because the store uses a write-ahead log.
+- A store that another process is writing to fails to start its upgrade with the reason, and the next start tries again.
+- Cost to reverse: low.
+- Tags: upgrade
+
+### STA-295 · step 4 · 2026-12-11 18:47 — a full disk names its remedy, and other failures do not
+
+- Question: Which failures say "Free some space, then start Starkeep again." (ruling 7)?
+- Alternatives: every failed upgrade; only a failure that SQLite or the system reports as a full disk.
+- Choice: Only a full disk. Another cause, such as a missing table, has another remedy. The confirmed scenario MIGRATE-014 describes a full disk, so its text names the sentence.
+- Cost to reverse: low.
+- Tags: copy, upgrade
