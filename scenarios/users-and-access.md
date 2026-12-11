@@ -2059,7 +2059,7 @@ Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no 
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers a follower's sign-out at the leader's deadline, and keeps the copy (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers two followers' sign-outs at once with one deletion (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > signs out of the remembered member's copy with no tab leading it, from a signed-out page (ACCESS-243)"
-  # Result: passing since 2026-12-09 (browser, c9fbb607)
+  # Result: not run yet
   # Coverage: partial. No test shows the app's confirmation prompt, which the app owns; the tests drive the client's answer.
   Given a member uses an offline-ready app in a browser
   When the member signs out of the app
@@ -2073,7 +2073,7 @@ Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no 
 Scenario: [ACCESS-257] A second member who signs in to an offline-ready app in the same browser sees none of the first member's data, and the first member's waiting changes stay for the first member
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps one copy per member, so a second member in the same browser sees none of the first member's waiting changes (ACCESS-257)"
-  # Result: passing since 2026-12-09 (browser, c9fbb607)
+  # Result: not run yet
   # Coverage: partial. The fake cloud keeps one data set for every member, so the test checks only rows that never reached the cloud; no test checks that the cloud sends the second member none of the first member's rows.
   # Note: The browser keeps one copy per app and member (option 6A). Another member's copy never opens beside this one, and a sign-out deletes the signed-out member's copy alone.
   Given a member signed out of an offline-ready app in a browser with no network, and kept the changes the cloud had not received
@@ -2101,7 +2101,7 @@ Scenario: [ACCESS-244] A member's offline copy stops syncing when a cloud operat
 Scenario: [ACCESS-245] A member back in an offline-ready app after two months syncs again after signing in, with no other step
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > registers its key again when the cloud no longer knows it, and syncs with no other step (ACCESS-245)"
-  # Result: passing since 2026-12-09 (browser, c9fbb607)
+  # Result: not run yet
   # Coverage: partial. The fake cloud stands in for the 30-day idle expiry.
   # Note: A browser key unused for 30 days stops working, and the app's client registers a new one.
   Given a member last opened an offline-ready app in a browser two months ago
@@ -2133,7 +2133,7 @@ Scenario: [ACCESS-251] An app developer's offline-ready app refuses a common-rec
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > checks a write against the install's access, not the manifest the app bundles (ACCESS-251)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › "GET /data/access > answers the calling app's installed grants and declared label keys (STA-95)"
   # Test: packages/app-client/__tests__/browser-keys.test.ts › "GET /api/session?include=access > adds the app's installed grants and label keys, read under the member's token"
-  # Result: passing since 2026-12-10 (browser, 82e874d4)
+  # Result: not run yet
   # Coverage: partial. No test runs the path against a deployed cloud.
   Given an app developer's update to an offline-ready app declares a label key that the app's install has not granted yet
   And a member uses the updated app in a browser
@@ -2150,7 +2150,7 @@ Scenario: [ACCESS-252] A member's offline-ready app answers common records from 
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > sends common-record calls to the data proxy until it knows the install's access (ACCESS-252)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > keeps the access it learned for an open whose probe answers none (ACCESS-252)"
   # Test: packages/app-client/__tests__/browser-handler.test.ts › "the common-record routes from the replica > keeps the last access it learned in the replica, for an open that learns none"
-  # Result: passing since 2026-12-10 (browser, 82e874d4)
+  # Result: not run yet
   # Coverage: partial. A new client in the same page stands in for a reload, and the tests run against the testkit's fake cloud.
   Given a member opens an offline-ready app in a browser
   And the cloud has not yet told the browser's copy which records and label keys the app may use
@@ -2168,7 +2168,7 @@ Scenario: [ACCESS-253] A member's offline-ready app refuses further changes that
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > refuses later writes the narrowed access forbids, and keeps the queued ones (ACCESS-253)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)"
   # Test: packages/app-client/__tests__/browser-handler.test.ts › "the common-record routes from the replica > checks writes against the access it was last given, not an earlier one"
-  # Result: passing since 2026-12-10 (browser, 82e874d4)
+  # Result: not run yet
   # Coverage: partial. The test refreshes the access at once, not within fifteen minutes.
   Given a member labelled a photo in an offline-ready app's browser copy, and the label has not reached the cloud yet
   And a cloud operator then narrowed the app's access, so that the app may no longer write that label

@@ -895,6 +895,8 @@ console.log(JSON.stringify(config.reporter));
 `;
   const childEnv: NodeJS.ProcessEnv = { ...process.env, ...env };
   if (!("PLAYWRIGHT_JSON_OUTPUT_FILE" in env)) delete childEnv.PLAYWRIGHT_JSON_OUTPUT_FILE;
+  // The shell config adds the github reporter on CI.
+  delete childEnv.CI;
   const run = spawnSync(
     process.execPath,
     ["--import", "tsx", "--input-type=module", "--eval", load],
@@ -908,6 +910,7 @@ describe("the Playwright configs that the marks tool's tiers run", () => {
   // A new Playwright tier adds its config here.
   it.each([
     ["e2e/playwright.config.ts", [["list"]]],
+    ["packages/app-client/playwright.shell.config.ts", [["list"]]],
     ["example-app/e2e/playwright.config.ts", [["list"]]],
     ["example-app/e2e/playwright.cloud.config.ts", [["list"], ["./cloud-finish-reporter.ts"]]],
   ])(
@@ -1142,7 +1145,7 @@ describe("scenario-marks browser tier", () => {
     );
   });
 
-  it("logs a run as inconclusive when a part wrote no report", () => {
+  it("logs a run as inconclusive, and changes no mark, when a part wrote no report", () => {
     writeScenarios(
       scenario("001", ['packages/client/__tests__/shell/offline.spec.ts › "opens offline"']),
     );
@@ -1175,9 +1178,12 @@ describe("scenario-marks browser tier", () => {
     expect(lastRow()).toContain(
       "| no: pnpm --filter @starkeep/client exec vitest run --config vitest.browser.config.ts wrote no report | 1/0/0 |",
     );
+    // Not even the part that reported gets a mark or a state.
+    expect(area()).toContain("# Result: not run yet");
+    expect(existsSync(join(root, "scenarios", "test-states.json"))).toBe(false);
   });
 
-  it("logs a run as inconclusive when an earlier part broke and a later part passed", () => {
+  it("logs a run as inconclusive, and changes no mark, when an earlier part broke and a later part passed", () => {
     writeScenarios(
       scenario("001", ['packages/client/__tests__/shell/offline.spec.ts › "opens offline"']),
     );
@@ -1211,6 +1217,9 @@ describe("scenario-marks browser tier", () => {
     );
     expect(result.status, result.stderr).toBe(0);
     expect(lastRow()).toContain("| no: the command exited 2 |");
+    // Not even the part that reported gets a mark or a state.
+    expect(area()).toContain("# Result: not run yet");
+    expect(existsSync(join(root, "scenarios", "test-states.json"))).toBe(false);
   });
 });
 

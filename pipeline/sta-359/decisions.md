@@ -184,3 +184,11 @@
 - Choice: the reporter, because Vitest knows the marker of every test, however the test is defined. Reading the source stays only for Jest and for the report of a hand run.
 - Cost to reverse: low; one small file and one line in each copy of the tool.
 - Tags: scenarios, tooling
+
+### D24. STA-359 · step 7 · 2026-12-11 17:44 — An inconclusive run changes no mark
+
+- Question: What happens to the marks when the tool itself judges a run inconclusive, because a part wrote no report or the command exited above 1? The browser runs on c9fbb607 and 82e874d4 were such runs, and 20 marks on main cite them.
+- Alternatives: keep writing marks for the parts that reported; write nothing.
+- Choice: write nothing, because the standard says that an inconclusive run changes no mark. Both copies of the tool only logged the verdict and wrote the marks anyway. The Playwright shell part never wrote a report, because `packages/app-client/playwright.shell.config.ts` lacked the JSON reporter that the tool relies on; the config now adds it. The commit discards the 20 marks and 31 test states that those two runs wrote, as the README asks after an inconclusive run, and the next full browser run writes them again.
+- Cost to reverse: low; one condition in each copy of the tool.
+- Tags: scenarios, tooling
