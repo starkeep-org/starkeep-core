@@ -198,6 +198,7 @@ describe("the move to the common data layout", () => {
         path: () => {
           throw new Error("no copy is due");
         },
+        begin: (path) => path,
         remove: () => {},
         rename: () => {},
       },

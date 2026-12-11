@@ -4,6 +4,7 @@
  * a phone's, and the adapter. Node only, because the browser suite has no
  * file system; `vitest.browser.config.ts` leaves out `*.node.test.ts`.
  */
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -94,6 +95,31 @@ describe("the copy before an upgrade that changes stored data", () => {
     expect(result.backups).toEqual([path]);
     expect(keysInCopy(path)).toEqual(["r1=shared/u1/h"]);
     expect(readdirSync(dir).filter((n) => n.endsWith(".partial"))).toEqual([]);
+    store.close();
+  });
+
+  it("first deletes what stopped processes left unfinished, and leaves a running one's alone", () => {
+    const dir = tempDir();
+    const store = storeBefore(dir);
+    const copies = copiesIn(dir);
+    const path = copies.path("0003_keys")!;
+    const stopped = spawnSync(process.execPath, ["-e", ""]).pid;
+    const running = process.ppid;
+    for (const pid of [stopped, running]) writeFileSync(`${path}.${pid}.partial`, "half");
+    let left: string[] = [];
+    const watched: RawDatabase = {
+      prepare: (sql) => store.prepare(sql) as never,
+      exec: (sql) => {
+        // Before the copy needs the space, not after it.
+        if (sql.startsWith("VACUUM INTO")) {
+          left = readdirSync(dir).filter((n) => n.endsWith(".partial"));
+        }
+        store.exec(sql);
+      },
+    };
+    migrateLocalStore(watched, { migrations: PLATFORM, copies });
+    expect(left).toEqual([`data.db.before-0003_keys.${running}.partial`]);
+    expect(keysInCopy(path)).toEqual(["r1=shared/u1/h"]);
     store.close();
   });
 

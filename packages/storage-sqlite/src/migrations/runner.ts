@@ -79,8 +79,12 @@ export type LocalMigrationEvent =
 export interface StoreCopies {
   /** Where the copy before a migration goes, or null for no copy. */
   path(migrationId: string): string | null;
-  /** Where the copy for `path` grows until it is whole: a name no other process writes. */
-  partial(path: string): string;
+  /**
+   * Delete the unfinished copies for `path` that stopped runs left, and answer
+   * the file where this run's copy grows until it is whole. No other process
+   * that can open the store at the same time may get the same name.
+   */
+  begin(path: string): string;
   /** Delete a file, or do nothing when it does not exist. */
   remove(path: string): void;
   /** Rename a file in its folder, replacing one that holds the new name. */
@@ -289,8 +293,7 @@ function backUp(db: RawDatabase, copies: StoreCopies, path: string, migrationId:
   const finished = () =>
     readLocalLedger(db)?.some((row) => row.id === migrationId && row.finishedAt !== null) ?? false;
   if (finished()) return;
-  const partial = copies.partial(path);
-  copies.remove(partial);
+  const partial = copies.begin(path);
   try {
     db.exec(`VACUUM INTO '${partial.replace(/'/g, "''")}'`);
     if (finished()) copies.remove(partial);
