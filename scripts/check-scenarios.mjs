@@ -1,19 +1,140 @@
 #!/usr/bin/env node
-// Copied from amkoller/skills commit d8ddc67, skills/write-scenarios/scripts/check-scenarios.mjs. Replace the copy whole; never edit it here.
+// Copied from amkoller/skills commit a6ca66d, skills/write-scenarios/scripts/check-scenarios.mjs. Replace the copy whole; never edit it here.
 // Checks a scenario folder against the write-scenarios standard.
-// Usage: node check-scenarios.mjs [folder] [--root <dir>] [--questions] [--feature-questions <dir>] [--defects] [--no-test-paths]
+// Usage: node check-scenarios.mjs [folder] [--root <dir>] [--questions] [--feature-questions <dir>] [--defects] [--fixed-names] [--no-test-paths] [--no-test-names]
 // Needs Node 18 or later and no packages. Exits 1 when it finds an error.
 
 import { readFileSync, readdirSync, existsSync, realpathSync } from 'node:fs';
-import { join, relative, resolve, basename } from 'node:path';
+import { join, relative, resolve, basename, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const STANDARD_VERSION = '1';
+export const STANDARD_VERSION = '3';
 
 const DEFECT_ID = '([A-Z][A-Z0-9]*-?\\d+)';
 const SPECIAL_FILES = new Set(['README.md', 'questions.md', 'defects.md', 'run-log.md']);
 const ORDER = ['Intent', 'Reviewed', 'Suboptimal', 'Review', 'Out of scope', 'Test', 'Result', 'Fails with', 'Defect', 'Coverage', 'Note'];
-const REPEATABLE = new Set(['Reviewed', 'Test', 'Fails with', 'Defect', 'Note']);
+const REPEATABLE = new Set(['Reviewed', 'Review', 'Test', 'Fails with', 'Defect', 'Note']);
+
+// A cited test name is checked only in a JavaScript or TypeScript file. Each part of the name,
+// split at " › " or, as Vitest joins them, at " > ", must appear in the file as a whole string literal, such as 'part', "part" or
+// `part`, after adjacent literals joined with + are merged, or as a describe title taken from a
+// name (describe(Sync.name) or describe(Sync)). A literal that opens a call, such as
+// test('…') or each(…)('…'), and holds a placeholder (${…}, %s, $name.path or $#) matches any
+// text in each placeholder's place, as test.each and loops build their titles. The search never
+// pairs quotes across the file, so an apostrophe in a comment or in JSX text changes nothing.
+const SCRIPT_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+const titleCache = new Map();
+
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Returns a regular expression for a title with placeholders, or null for a plain title.
+function placeholderTitle(text) {
+  const pieces = [];
+  let literal = '';
+  let found = false;
+  for (let i = 0; i < text.length; ) {
+    if (text.startsWith('${', i)) {
+      let depth = 0;
+      let j = i + 1;
+      for (; j < text.length; j++) {
+        if (text[j] === '{') depth++;
+        else if (text[j] === '}' && --depth === 0) break;
+      }
+      pieces.push(escapeRegex(literal), '.+');
+      literal = '';
+      found = true;
+      i = j + 1;
+      continue;
+    }
+    const jest = /^(?:%[sdifjoOpP#]|\$#|\$[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)/.exec(text.slice(i));
+    if (jest) {
+      pieces.push(escapeRegex(literal), '.+');
+      literal = '';
+      found = true;
+      i += jest[0].length;
+      continue;
+    }
+    if (text.startsWith('%%', i)) {
+      literal += '%';
+      i += 2;
+      continue;
+    }
+    literal += text[i];
+    i += 1;
+  }
+  pieces.push(escapeRegex(literal));
+  return found ? new RegExp(`^${pieces.join('')}$`, 's') : null;
+}
+
+// A part may hold several titles joined with " > ", as Vitest reports them, and a title may itself
+// contain " > ". The part passes when its pieces group into consecutive titles that all match.
+function matchesJoined(part, matches) {
+  const pieces = part.split(' > ');
+  const from = new Map();
+  const groups = (start) => {
+    if (start === pieces.length) return true;
+    if (!from.has(start)) {
+      let found = false;
+      for (let end = start + 1; end <= pieces.length && !found; end++) {
+        found = matches(pieces.slice(start, end).join(' > ')) && groups(end);
+      }
+      from.set(start, found);
+    }
+    return from.get(start);
+  };
+  return groups(0);
+}
+
+function testTitles(file) {
+  if (titleCache.has(file)) return titleCache.get(file);
+  // A test file that runs shared behaviour, such as one suite for every storage adapter, takes its
+  // titles from the files it imports, so the search covers the file's relative imports as well.
+  const read = (path) => {
+    try {
+      return readFileSync(path, 'utf8');
+    } catch {
+      return '';
+    }
+  };
+  let source = read(file);
+  for (const imported of source.matchAll(/\bfrom\s+['"](\.{1,2}\/[^'"]+)['"]/g)) {
+    const base = join(dirname(file), imported[1]).replace(/\.[cm]?js$/, '');
+    const candidates = ['', '.ts', '.tsx', '.js', '.mjs', '/index.ts', '/index.js'].map((ext) => base + ext);
+    const found = candidates.find((path) => SCRIPT_FILE.test(path) && existsSync(path));
+    if (found) source += `\n${read(found)}`;
+  }
+  // 'a rename ' + 'reaches the other device' reads as one literal.
+  const joined = source.replace(/(['"`])\s*\+\s*\1/g, '');
+  const patterns = [];
+  const callLiterals = [/\(\s*'((?:\\.|[^'\\\n])*)'/g, /\(\s*"((?:\\.|[^"\\\n])*)"/g, /\(\s*`((?:\\.|[^`\\])*)`/g];
+  for (const regex of callLiterals) {
+    for (const literal of joined.matchAll(regex)) {
+      const pattern = placeholderTitle(literal[1].replace(/\\(.)/g, '$1'));
+      if (pattern) patterns.push(pattern);
+    }
+  }
+  const literal = (part) => {
+    for (const quote of ["'", '"', '`']) {
+      const escaped = part.replace(/\\/g, '\\\\').split(quote).join(`\\${quote}`);
+      // The unjoined source counts too, because a title can hold a quoted "+" that looks like a join.
+      for (const text of [joined, source]) {
+        if (text.includes(`${quote}${part}${quote}`) || text.includes(`${quote}${escaped}${quote}`)) return true;
+      }
+    }
+    if (/^[A-Za-z_$][\w$]*$/.test(part)) {
+      const name = escapeRegex(part);
+      if (new RegExp(`\\b${name}\\.name\\b|\\bdescribe(?:\\.\\w+)*\\(\\s*${name}\\s*[,)]`).test(source)) return true;
+    }
+    return false;
+  };
+  const matches = (part) => literal(part) || patterns.some((pattern) => pattern.test(part));
+  // A fixed name matches without a placeholder title (section "Metadata lines" of the standard).
+  matches.fixed = literal;
+  titleCache.set(file, matches);
+  return matches;
+}
 
 const DATE = '(\\d{4}-\\d{2}-\\d{2})';
 const COMMIT = '([0-9a-f]{7,40})';
@@ -166,19 +287,37 @@ export function readFeatureQuestions(dir) {
   return questions;
 }
 
-export function readDefects(folder, errors) {
+// With requireObserved, each defect entry also needs an "Observed:" line with text, between
+// its heading and the next heading.
+export function readDefects(folder, errors, requireObserved = false) {
   const full = join(folder, 'defects.md');
   const path = rel(full);
   const defects = new Set();
   if (!existsSync(full)) return null;
+  let entry = null;
+  const closeEntry = () => {
+    if (requireObserved && entry && !entry.observed) {
+      errors.push({
+        file: path, line: entry.line, code: 'defect-observed',
+        message: `Defect ${entry.id} has no "Observed:" line that names the failing test or the recorded run.`,
+      });
+    }
+    entry = null;
+  };
   readFileSync(full, 'utf8').split('\n').forEach((line, i) => {
+    if (/^#{1,3}\s/.test(line)) closeEntry();
     const h3 = line.match(/^###\s+([A-Z][A-Z0-9]*-?\d+)\.\s/);
-    if (!h3) return;
+    if (!h3) {
+      if (entry && /^Observed:\s*\S/.test(line)) entry.observed = true;
+      return;
+    }
     if (defects.has(h3[1])) {
       errors.push({ file: path, line: i + 1, code: 'defect-duplicate', message: `Defect ${h3[1]} appears twice.` });
     }
     defects.add(h3[1]);
+    entry = { id: h3[1], line: i + 1, observed: false };
   });
+  closeEntry();
   return defects;
 }
 
@@ -260,8 +399,22 @@ function checkScenario(s, ctx) {
     }
     if (testKeys.has(m.value)) err(m.line, 'test-duplicate', 'The scenario cites this test twice.');
     testKeys.add(m.value);
-    if (options.testPaths && !existsSync(join(options.root, match[1]))) {
+    const testFile = join(options.root, match[1]);
+    if (options.testPaths && !existsSync(testFile)) {
       err(m.line, 'test-path', `${match[1]} does not exist under ${rel(options.root)}.`);
+    } else if (options.testPaths && options.testNames && SCRIPT_FILE.test(testFile)) {
+      // The test line escapes a quote inside the name as \", as the standard's examples do.
+      const name = match[2].replace(/\\(["\\])/g, '$1');
+      const matches = testTitles(testFile);
+      const missing = name.split(' › ').filter((part) => !matchesJoined(part, matches));
+      if (missing.length > 0) {
+        err(m.line, 'test-name', `${match[1]} has no test or group named ${missing.map((part) => `"${part}"`).join(', ')}.`);
+      } else if (options.fixedNames) {
+        const filled = name.split(' › ').filter((part) => !matchesJoined(part, matches.fixed));
+        if (filled.length > 0) {
+          err(m.line, 'test-name-fixed', `${match[1]} names ${filled.map((part) => `"${part}"`).join(', ')} only through a title that parameters fill in.`);
+        }
+      }
     }
   }
   const result = first('Result');
@@ -411,7 +564,8 @@ export function checkFile(path, ctx) {
 }
 
 export function checkFolder(folder, options = {}) {
-  const opts = { root: process.cwd(), questions: false, defects: false, testPaths: true, ...options };
+  const opts = { root: process.cwd(), questions: false, defects: false, fixedNames: false, testPaths: true, testNames: true, ...options };
+  titleCache.clear();
   const errors = [];
   const project = readProject(folder, errors);
   let questions = readQuestions(folder, errors);
@@ -421,7 +575,7 @@ export function checkFolder(folder, options = {}) {
     for (const [id, state] of questions ?? []) merged.set(id, state);
     if (questions || merged.size > 0) questions = merged;
   }
-  const defects = readDefects(folder, errors);
+  const defects = readDefects(folder, errors, opts.defects);
   const ids = new Map();
   const files = listMarkdown(folder);
   let scenarios = 0;
@@ -433,7 +587,7 @@ export function checkFolder(folder, options = {}) {
 
 function main(argv) {
   const args = argv.slice(2);
-  const options = { root: process.cwd(), questions: false, featureQuestions: null, defects: false, testPaths: true };
+  const options = { root: process.cwd(), questions: false, featureQuestions: null, defects: false, fixedNames: false, testPaths: true, testNames: true };
   let folder = 'scenarios';
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -442,10 +596,16 @@ function main(argv) {
     else if (a === '--feature-questions') options.featureQuestions = resolve(args[++i]);
     else if (a === '--defects') options.defects = true;
     else if (a === '--no-test-paths') options.testPaths = false;
+    else if (a === '--fixed-names') options.fixedNames = true;
+    else if (a === '--no-test-names') options.testNames = false;
     else if (a === '--help' || a === '-h') {
-      console.log('Usage: node check-scenarios.mjs [folder] [--root <dir>] [--questions] [--feature-questions <dir>] [--defects] [--no-test-paths]');
+      console.log('Usage: node check-scenarios.mjs [folder] [--root <dir>] [--questions] [--feature-questions <dir>] [--defects] [--fixed-names] [--no-test-paths] [--no-test-names]');
       return 0;
     } else folder = a;
+  }
+  if (options.fixedNames && !(options.testPaths && options.testNames)) {
+    console.error('--fixed-names needs the test-name check, so it runs without --no-test-names and --no-test-paths.');
+    return 2;
   }
   if (!existsSync(folder)) {
     console.error(`No folder ${folder}.`);

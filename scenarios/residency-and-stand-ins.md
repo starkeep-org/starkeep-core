@@ -337,6 +337,7 @@ Scenario: [RESIDENCY-027] A member finds a freed original off the device until o
 @local
 Scenario: [RESIDENCY-028] A member gets back previews that went missing from a computer without the member asking
   # Intent: confirmed
+  # Review: The step "some of those stand-ins' bytes disappeared" names no cause for the loss. Name the cause, such as a member who removed the files by hand (as APP-DEV-061 does), or remove the scenario.
   Given a member's computer held 2560-pixel stand-ins within its ceiling
   And some of those stand-ins' bytes disappeared from the computer's data folder
   And the computer's data server then started again
@@ -429,7 +430,7 @@ Scenario: [RESIDENCY-035] A local operator keeps a file whose original or canoni
 @local
 Scenario: [RESIDENCY-036] A local operator keeps an original that has no canonical stand-in yet, however safe its own cloud copy is
   # Intent: confirmed
-  # Defect: STA-189. The report counts the file under "Kept 1 that the cloud could not yet be shown to hold.", although the cloud holds the original.
+  # Review: Suspected defect STA-189, not yet observed. The report counts the file under "Kept 1 that the cloud could not yet be shown to hold.", although the cloud holds the original.
   Given the computer holds a 6000-pixel original that no app has made a canonical stand-in for
   And the cloud holds a verified copy of the original
   When the local operator frees space from originals

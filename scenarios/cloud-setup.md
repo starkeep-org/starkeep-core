@@ -194,8 +194,8 @@ Scenario: [CLOUD-SETUP-011] A cloud operator who cancels a stack prefix change k
 @local
 Scenario: [CLOUD-SETUP-140] A cloud operator who enters a stack prefix the stack would refuse sees it marked invalid and cannot go on
   # Intent: confirmed
+  # Review: Suspected defect STA-167, not yet observed. The wizard checks only that the prefix is not blank.
   # Result: no test yet
-  # Defect: STA-167. The wizard checks only that the prefix is not blank.
   Given the cloud operator opened step 1 of the cloud setup wizard for a new deployment
   When the cloud operator enters a stack prefix that holds a character other than a lowercase letter, a digit, or a hyphen, or that starts with a digit or a hyphen
   Then the Stack prefix field marks the value as invalid
@@ -303,7 +303,7 @@ Scenario: [CLOUD-SETUP-018] A cloud operator who picks up an existing deployment
 @local
 Scenario: [CLOUD-SETUP-141] A cloud operator sees that picking up an existing deployment is for the computer that deployed it
   # Intent: confirmed
-  # Defect: STA-168. The button reads "Sign in to existing admin account" and carries no note.
+  # Review: Suspected defect STA-168, not yet observed. The button reads "Sign in to existing admin account" and carries no note.
   Given this computer's configuration holds no cloud
   When the cloud operator opens step 1 of the cloud setup wizard
   Then the button that picks up an existing deployment says it serves the computer that deployed the cloud and lost its configuration
@@ -737,8 +737,8 @@ Scenario: [CLOUD-SETUP-048] A cloud operator who redeploys updates the existing 
 @cloud
 Scenario: [CLOUD-SETUP-050] A cloud operator who deploys from a second computer keeps the deployment's name
   # Intent: confirmed
+  # Review: Suspected defect STA-169, not yet observed. The deploy writes the name typed on the second computer to the sign-in page.
   # Result: no test yet
-  # Defect: STA-169. The deploy writes the name typed on the second computer to the sign-in page.
   Given the cloud was deployed from a first computer
   And a second computer reached the deploy step by picking up the existing deployment
   And the second computer holds the version of Starkeep the cloud runs, or a newer one
@@ -752,7 +752,7 @@ Scenario: [CLOUD-SETUP-050] A cloud operator who deploys from a second computer 
 @cloud
 Scenario: [CLOUD-SETUP-142] A cloud operator who deploys an older version than the cloud runs confirms the rollback first
   # Intent: confirmed
-  # Defect: STA-170. No version check runs before a deploy.
+  # Review: Suspected defect STA-170, not yet observed. No version check runs before a deploy.
   Given the cloud runs a newer version of Starkeep than this computer holds
   When the cloud operator clicks "Deploy Starkeep cloud"
   Then the wizard says that the deploy would roll the cloud back to an older version, and asks the cloud operator to confirm
@@ -956,6 +956,7 @@ Scenario: [CLOUD-SETUP-152] A cloud operator whose bootstrap stack is in a faile
 @local @cloud
 Scenario: [CLOUD-SETUP-153] A cloud operator who runs setup again after a failure resumes after the steps that finished
   # Intent: confirmed
+  # Review: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > resumes at login-admin after it failed"
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > resumes at install-cloud-data-server after it failed"
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > resumes at install-drive after it failed"
@@ -1018,8 +1019,8 @@ Scenario: [CLOUD-SETUP-156] A cloud operator installs apps in the new cloud as p
 @cloud
 Scenario: [CLOUD-SETUP-055] A cloud operator who runs the install command without a sign-in is told to sign in first, and the command asks for no password
   # Intent: confirmed
+  # Review: Suspected defect STA-171, not yet observed. The message repeats its instruction as "… or sign in in admin-web. Run `starkeep login --admin` first."
   # Result: no test yet
-  # Defect: STA-171. The message repeats its instruction as "… or sign in in admin-web. Run `starkeep login --admin` first."
   # Note: Coverage before the migration: No test runs an installer script without a session.
   Given this computer's cloud setup is done through the stack outputs step
   And no admin session is open on this computer, from admin-web or from "starkeep login --admin"
@@ -1935,6 +1936,7 @@ The deployment's cost report is the AWS cost and usage report that the dashboard
 @cloud
 Scenario Outline: [CLOUD-SETUP-202] A cloud operator turns the cost report on, and the Costs section reads the report from its first delivery
   # Intent: confirmed
+  # Review: apps/admin-web/__tests__/install-stream.test.ts › "the cloud-data-server pass" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > turns the report on when the operator asks, whatever the state holds (CLOUD-SETUP-202)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the cost report switch (STA-148) > checks the account before the deploy guard and the build, then installs with the request"
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > turns the report on with an update that names the request (CLOUD-SETUP-202)"
@@ -1986,6 +1988,7 @@ Scenario Outline: [CLOUD-SETUP-203] A cloud operator cannot turn the cost report
 @cloud
 Scenario Outline: [CLOUD-SETUP-204] A cloud operator turns the cost report off, and keeps the report files already written
   # Intent: confirmed
+  # Review: apps/admin-web/__tests__/install-stream.test.ts › "the cloud-data-server pass" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > turns the report off and keeps a bucket that holds report files (CLOUD-SETUP-204)"
   # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the cost report switch (STA-148) > keeps the billing bucket and its policy, and drops the report, when the report is off and the bucket is kept"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the cost report switch (STA-148) > turns the report off in an account that does not allow one"
@@ -2082,6 +2085,7 @@ Scenario Outline: [CLOUD-SETUP-207] A cloud operator whose bootstrap stack preda
 @cloud
 Scenario Outline: [CLOUD-SETUP-208] A cloud operator whose cost report check fails is told so, and the switch changes nothing
   # Intent: confirmed
+  # Review: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says it could not check the report when the check fails, and returns the switch"
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > says it could not check the report when the check fails, runs no update and exits 1 (report on, CLOUD-SETUP-208)"
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > says it could not check the report when the check fails, runs no update and exits 1 (report off, CLOUD-SETUP-208)"
@@ -2103,6 +2107,8 @@ Scenario Outline: [CLOUD-SETUP-208] A cloud operator whose cost report check fai
 @cloud
 Scenario Outline: [CLOUD-SETUP-209] A cloud operator cannot change the cost report while another cloud update runs, and the cost report keeps its state
   # Intent: confirmed
+  # Review: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
+  # Review: apps/admin-web/__tests__/install-stream.test.ts › "the cloud-data-server pass" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > refuses to turn the report on while another cloud data server update runs, runs no update and exits 1 (CLOUD-SETUP-209)"
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > refuses to turn the report off while another cloud data server update runs, runs no update and exits 1 (CLOUD-SETUP-209)"
   # Test: apps/admin-web/__tests__/install-stream.test.ts › "the cloud-data-server pass > refuses a cost report change to on with 409 while another cloud data server update runs, and starts nothing (CLOUD-SETUP-209)"
@@ -2195,6 +2201,7 @@ Scenario: [CLOUD-SETUP-081] A cloud operator with a current bootstrap stack neve
 @cloud
 Scenario: [CLOUD-SETUP-082] A cloud operator who installs a custom domain finds that the install may change only that domain's records and validation records
   # Intent: confirmed
+  # Review: packages/iam-permission-tests/test/custom-domain-records.test.ts › "install-cloud-data-server-custom-domain" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/iam-permission-tests/test/custom-domain-records.test.ts › "install-cloud-data-server-custom-domain > refuses the parent zone's apex"
   # Test: packages/iam-permission-tests/test/custom-domain-records.test.ts › "install-cloud-data-server-custom-domain > refuses a sibling"
   # Test: packages/iam-permission-tests/test/custom-domain-records.test.ts › "install-cloud-data-server-custom-domain > refuses a deeper name that is not a validation record"
@@ -2229,6 +2236,7 @@ Scenario: [CLOUD-SETUP-083] A cloud operator's installs and uninstalls delete on
 @cloud
 Scenario: [CLOUD-SETUP-084] A cloud operator can read certificates with the sign-in's AWS credentials only in us-east-1
   # Intent: confirmed
+  # Review: packages/iam-permission-tests/test/admin-app-certificates.test.ts › "admin-app: ACM reads" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/iam-permission-tests/test/admin-app-certificates.test.ts › "admin-app: ACM reads > allows acm:DescribeCertificate in us-east-1"
   # Test: packages/iam-permission-tests/test/admin-app-certificates.test.ts › "admin-app: ACM reads > allows acm:ListCertificates in us-east-1"
   # Test: packages/iam-permission-tests/test/admin-app-certificates.test.ts › "admin-app: ACM reads > refuses acm:DescribeCertificate outside us-east-1"
@@ -2298,6 +2306,7 @@ Scenario: [CLOUD-SETUP-086] A cloud operator sees the Custom Domain section only
 @local
 Scenario Outline: [CLOUD-SETUP-087] A cloud operator cannot set up a domain name that the cloud could not answer on
   # Intent: confirmed
+  # Review: packages/admin-installer/__tests__/custom-domain.test.ts › "validateCustomDomain" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "validateCustomDomain > refuses a wildcard"
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "validateCustomDomain > refuses a single label"
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "validateCustomDomain > refuses a CloudFront name"
@@ -2450,6 +2459,7 @@ Scenario: [CLOUD-SETUP-095] A cloud operator sees a domain in the account's Rout
 @cloud
 Scenario: [CLOUD-SETUP-096] A cloud operator cannot set up a domain that already holds a record the stack did not create, and gets no certificate for it
   # Intent: confirmed
+  # Review: packages/admin-installer/__tests__/custom-domain.test.ts › "assertNoForeignRecords" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "assertNoForeignRecords > refuses an A record at the name, and names it"
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "assertNoForeignRecords > refuses an AAAA record at the name, and names it"
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "assertNoForeignRecords > refuses a CNAME at the name, and names it"
@@ -2504,6 +2514,7 @@ Scenario: [CLOUD-SETUP-098] A cloud operator checks whether the certificate is i
 @cloud
 Scenario: [CLOUD-SETUP-099] A cloud operator can finish a domain hosted elsewhere only after both checks pass, and Finish attaches it in a second update
   # Intent: confirmed
+  # Review: apps/admin-web/__tests__/custom-domain-section.test.tsx › "external mode, certificate pending" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "external mode, certificate pending > keeps Finish off while neither check passes"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "external mode, certificate pending > keeps Finish off while only the certificate is issued"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "external mode, certificate pending > keeps Finish off while only the CNAME resolves"
@@ -2590,6 +2601,7 @@ Scenario: [CLOUD-SETUP-103] A cloud operator sees an active external domain's CN
 @cloud
 Scenario: [CLOUD-SETUP-104] A member signs in, stays signed in, and signs out of an app on the shared address on both the custom domain and the cloudfront.net address
   # Intent: confirmed
+  # Review: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > sessions on both hosts, in a real browser" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/__tests__/signed-out-redirect.test.ts › "the viewer's host > reaches the sign-in routes, which return before any app-surface check"
   # Test: packages/admin-installer/__tests__/signed-out-redirect.test.ts › "the viewer's host > reaches an app page and the reserved data plane"
   # Test: packages/admin-installer/__tests__/signed-out-redirect.test.ts › "the viewer's host > overwrites a value the viewer sent"
@@ -2621,6 +2633,7 @@ Scenario: [CLOUD-SETUP-144] A cloud operator finds that a page on another site c
 @cloud
 Scenario: [CLOUD-SETUP-105] An app developer sees OAuth discovery on each host name that host
   # Intent: confirmed
+  # Review: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/oauth-metadata.test.ts › "protected resource metadata > names the resource on the viewer's host and the issuer"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > serves discovery: a bare 401, then both metadata documents"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > serves OAuth discovery on the custom domain, naming that host"
@@ -2654,6 +2667,7 @@ Scenario: [CLOUD-SETUP-106] An app developer gets signed file links on the custo
 @cloud
 Scenario: [CLOUD-SETUP-107] A cloud operator sets up, changes, or removes a custom domain without breaking the cloudfront.net address of an app on the shared address
   # Intent: confirmed
+  # Review: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > sessions on both hosts, in a real browser" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › "Route53 mode > makes the custom domain canonical and keeps exporting the cloudfront.net name"
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "signingHosts > lists the cloudfront.net name once when no domain is attached"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > sessions on both hosts, in a real browser > signs in, refreshes and signs out on the cloudfront.net name"
@@ -2836,6 +2850,7 @@ Scenario: [CLOUD-SETUP-113] A cloud operator who sets up a removed domain again 
 @local
 Scenario: [CLOUD-SETUP-114] A cloud operator whose domain removal has not run yet sees the domain's state and Update cloud
   # Intent: confirmed
+  # Review: apps/admin-web/__tests__/custom-domain-section.test.tsx › "a cleared domain whose removal has not run yet" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "a cleared domain whose removal has not run yet > describes a pending-validation domain truthfully"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "a cleared domain whose removal has not run yet > describes a awaiting-dns domain truthfully"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "a cleared domain whose removal has not run yet > describes a active domain truthfully"
@@ -3547,6 +3562,7 @@ Scenario: [CLOUD-SETUP-137] A cloud operator who points a test suite at a live d
 @cloud
 Scenario: [CLOUD-SETUP-138] A cloud operator can run the custom-domain suite only in a dedicated, delegated test zone, and a run writes no name outside its own
   # Intent: unclear Q18
+  # Review: e2e-aws-custom-domain/src/zone.unit.test.ts › "TestZoneWriter" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: e2e-aws-custom-domain/src/zone.unit.test.ts › "TestZoneWriter > refuses the test zone's apex before any request"
   # Test: e2e-aws-custom-domain/src/zone.unit.test.ts › "TestZoneWriter > refuses another name in the test zone before any request"
   # Test: e2e-aws-custom-domain/src/zone.unit.test.ts › "TestZoneWriter > refuses another run's name before any request"

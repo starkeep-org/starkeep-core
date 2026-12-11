@@ -55,7 +55,7 @@ Scenario: [DRIVE-003] A local operator stops Drive from its card
 @local
 Scenario: [DRIVE-004] A local operator whose Drive exits during startup sees why on the card
   # Intent: confirmed
-  # Defect: STA-172. The local operator sees "Starting Drive…" for 20 seconds and then "Stopped" with no message.
+  # Review: Suspected defect STA-172, not yet observed. The local operator sees "Starting Drive…" for 20 seconds and then "Stopped" with no message.
   Given Drive exits during startup on the local operator's computer
   When the local operator presses "Start Drive"
   Then Drive's card says "'drive' exited during startup."
@@ -67,7 +67,7 @@ Scenario: [DRIVE-004] A local operator whose Drive exits during startup sees why
 @local
 Scenario: [DRIVE-072] A local operator whose Drive port is taken by another program learns which program holds it
   # Intent: confirmed
-  # Defect: STA-172. The local operator sees "Starting Drive…" for 20 seconds and then "Stopped" with no message.
+  # Review: Suspected defect STA-172, not yet observed. The local operator sees "Starting Drive…" for 20 seconds and then "Stopped" with no message.
   Given another program on the local operator's computer listens on Drive's port, 9830 by default
   When the local operator presses "Start Drive"
   Then Drive's card says "Port 9830 is already in use by pid <pid> (<command>), which does not look like a Starkeep daemon. Stop that process, then start 'drive' again."
@@ -161,7 +161,7 @@ Scenario: [DRIVE-010] A cloud operator sees why the switch could not be read or 
 @local
 Scenario: [DRIVE-011] A local operator on a joined computer learns where Drive's sharing switch can be changed
   # Intent: unclear Q21
-  # Defect: STA-173. The card shows the greyed-out checkbox with no explanation.
+  # Review: Suspected defect STA-173, not yet observed. The card shows the greyed-out checkbox with no explanation.
   Given the local operator's computer joined a cloud that another computer deployed
   When the local operator opens admin-web's Dashboard
   Then Drive's card shows the "Enable sharing" checkbox greyed out
@@ -232,7 +232,7 @@ Scenario: [DRIVE-016] A member with no files reads "No files yet."
 @local
 Scenario: [DRIVE-017] A member with more than 500 files can reach every file in Drive
   # Intent: confirmed
-  # Defect: STA-174. Drive shows at most 500 files, picked by record id rather than date, so recent files can be missing while the type buttons still count every file. A file beyond the cut can show the wrong sync state.
+  # Review: Suspected defect STA-174, not yet observed. Drive shows at most 500 files, picked by record id rather than date, so recent files can be missing while the type buttons still count every file. A file beyond the cut can show the wrong sync state.
   Given the member's library holds 800 files
   When the member opens Drive
   Then the member can reach every one of the 800 files in the Library view
@@ -264,7 +264,7 @@ Scenario: [DRIVE-019] A member sees a file deleted in another app leave the libr
 @local
 Scenario: [DRIVE-020] A member sees an open Drive keep updating after the data server restarts
   # Intent: confirmed
-  # Defect: STA-175. When the data server is still down at the browser's reconnect, Drive stops updating, and new files appear only after the member reloads the page.
+  # Review: Suspected defect STA-175, not yet observed. When the data server is still down at the browser's reconnect, Drive stops updating, and new files appear only after the member reloads the page.
   Given the member has Drive open on the Library view
   And the local operator restarted the data server from admin-web
   When the member imports a photo with Photos after the data server is running again
@@ -279,7 +279,7 @@ Drive reads the library through the computer's data server, so Drive shows nothi
 @local
 Scenario Outline: [DRIVE-021] A member whose data server is stopped or has never run learns from Drive that the data server must be started
   # Intent: unclear Q22
-  # Defect: STA-176. Drive shows "Couldn't load records: fetch failed" for a stopped data server, and a raw "no hmac_secret in the local-data-server registry" message when the data server has never run.
+  # Review: Suspected defect STA-176, not yet observed. Drive shows "Couldn't load records: fetch failed" for a stopped data server, and a raw "no hmac_secret in the local-data-server registry" message when the data server has never run.
   Given Drive is running on the member's computer
   And the computer's data server <state>
   When the member opens Drive
@@ -369,7 +369,7 @@ Scenario: [DRIVE-028] A member whose computer is not signed in reads why Drive s
 @local
 Scenario: [DRIVE-029] A member with no cloud sees no warning about the cloud
   # Intent: unclear Q23
-  # Defect: STA-177. Drive shows "Showing local data only — cloud view unavailable: Cloud is not configured (no apiGatewayUrl / STARKEEP_CLOUD_URL)" on every visit.
+  # Review: Suspected defect STA-177, not yet observed. Drive shows "Showing local data only — cloud view unavailable: Cloud is not configured (no apiGatewayUrl / STARKEEP_CLOUD_URL)" on every visit.
   Given the member uses Starkeep on this computer without any cloud
   When the member opens Drive
   Then Drive shows the library with no warning about a cloud
@@ -379,7 +379,7 @@ Scenario: [DRIVE-029] A member with no cloud sees no warning about the cloud
 @local @cloud
 Scenario: [DRIVE-030] A member whose cloud cannot be reached sees that each file's cloud state is unknown
   # Intent: unclear Q24
-  # Defect: STA-178. Every row shows "Local only" while the cloud cannot be reached, including files the cloud holds.
+  # Review: Suspected defect STA-178, not yet observed. Every row shows "Local only" while the cloud cannot be reached, including files the cloud holds.
   Given the member's computer is signed in to the member's cloud
   And "report.pdf" reached the cloud last week
   And the cloud cannot be reached right now
@@ -392,7 +392,7 @@ Scenario: [DRIVE-030] A member whose cloud cannot be reached sees that each file
 @local @cloud
 Scenario: [DRIVE-031] A member opens a file of a type no app recognizes on the member's other computer
   # Intent: confirmed
-  # Defect: STA-179. A file of a type no app recognizes does not reach the cloud, so the member's other computer never gets it.
+  # Review: Suspected defect STA-179, not yet observed. A file of a type no app recognizes does not reach the cloud, so the member's other computer never gets it.
   Given the member signed two computers in to the member's cloud
   And the member added "notes.xyz" to a watched folder on the first computer
   And both computers have synced since
@@ -455,7 +455,7 @@ Scenario: [DRIVE-034] A member opens a synced file whose bytes are only in the c
 @local @cloud
 Scenario: [DRIVE-035] A member learns why a "Cloud only" file cannot be opened from Drive yet
   # Intent: unclear Q25
-  # Defect: STA-180. The name is plain text with no explanation.
+  # Review: Suspected defect STA-180, not yet observed. The name is plain text with no explanation.
   Given the member's computer is signed in to the member's cloud
   And "plan.md" shows "Cloud only" in Drive
   When the member hovers over "plan.md" in Drive's Name column
@@ -467,7 +467,7 @@ Scenario: [DRIVE-035] A member learns why a "Cloud only" file cannot be opened f
 @local
 Scenario: [DRIVE-036] A member who opens an HTML or SVG file from Drive gets a download, so the file's script never runs inside Drive
   # Intent: unclear Q26
-  # Defect: STA-181. Drive serves an HTML file as a web page and an SVG file as an image on Drive's own address, so a script inside such a file can read the library and create public links through Drive.
+  # Review: Suspected defect STA-181, not yet observed. Drive serves an HTML file as a web page and an SVG file as an image on Drive's own address, so a script inside such a file can read the library and create public links through Drive.
   Given the member's library holds "page.html" and "drawing.svg" on this computer
   When the member presses either name in Drive's Name column
   Then the browser saves the file under its own name instead of opening it
@@ -477,7 +477,7 @@ Scenario: [DRIVE-036] A member who opens an HTML or SVG file from Drive gets a d
 @local
 Scenario: [DRIVE-037] A member whose file's bytes cannot be fetched reads why in plain words
   # Intent: unclear Q27
-  # Defect: STA-182. The new tab shows raw text such as `local-data-server /data/records/<id>/file-url → 502 Bad Gateway {…}`.
+  # Review: Suspected defect STA-182, not yet observed. The new tab shows raw text such as `local-data-server /data/records/<id>/file-url → 502 Bad Gateway {…}`.
   Given the member removed a file from a watched folder before the file finished uploading to the cloud
   And the file's row still shows in Drive's library
   When the member presses the file's name
@@ -563,7 +563,7 @@ Scenario: [DRIVE-043] A member restores a deleted file and finds it in the libra
 @local
 Scenario: [DRIVE-044] A member whose restore is refused reads why, and the Trash stays on screen
   # Intent: unclear Q28
-  # Defect: STA-183. Drive shows "Couldn't load records:" followed by the refusal, and hides the Trash table until the member switches views.
+  # Review: Suspected defect STA-183, not yet observed. Drive shows "Couldn't load records:" followed by the refusal, and hides the Trash table until the member switches views.
   Given the member has Drive's Trash view open, listing "notes.txt"
   And the member restored "notes.txt" in another app a moment before Drive's Trash could refresh
   When the member presses "Restore" on the row for "notes.txt"
@@ -575,7 +575,7 @@ Scenario: [DRIVE-044] A member whose restore is refused reads why, and the Trash
 @local
 Scenario: [DRIVE-045] A member with more than 500 deleted files can reach every one in the Trash
   # Intent: confirmed
-  # Defect: STA-174. The Trash shows at most 500 deleted files, picked by record id.
+  # Review: Suspected defect STA-174, not yet observed. The Trash shows at most 500 deleted files, picked by record id.
   Given the member deleted 800 files within the trash window
   When the member opens Drive's Trash view
   Then the member can reach every one of the 800 files in the Trash
@@ -857,7 +857,7 @@ Scenario: [DRIVE-069] A member whose computer cannot reach the cloud's links rea
 @local
 Scenario: [DRIVE-075] A member with no cloud reads in the Links view that public links need a cloud
   # Intent: unclear Q29
-  # Defect: STA-177. Drive shows "Public links are unavailable: Cloud is not configured (no apiGatewayUrl / STARKEEP_CLOUD_URL)", and every "Share link…" button shows the same reason on hover.
+  # Review: Suspected defect STA-177, not yet observed. Drive shows "Public links are unavailable: Cloud is not configured (no apiGatewayUrl / STARKEEP_CLOUD_URL)", and every "Share link…" button shows the same reason on hover.
   Given the member uses Starkeep on this computer without any cloud
   When the member presses "Links" in Drive
   Then Drive says that public links need a cloud and that this computer has none
@@ -867,7 +867,7 @@ Scenario: [DRIVE-075] A member with no cloud reads in the Links view that public
 @local @cloud
 Scenario: [DRIVE-074] A member whose link change is refused because sharing was turned off reads what to do
   # Intent: unclear Q30
-  # Defect: STA-184. Drive shows the cloud's refusal "starkeep-drive was not approved to publish public links" in red, and keeps offering "Replace link" and the expiry choice until the member reopens the Links view.
+  # Review: Suspected defect STA-184, not yet observed. Drive shows the cloud's refusal "starkeep-drive was not approved to publish public links" in red, and keeps offering "Replace link" and the expiry choice until the member reopens the Links view.
   Given the member opened the Links view while Drive's sharing switch was on
   And the cloud operator has since turned the switch off
   When the member presses "Replace link" on a row and accepts the question
@@ -879,7 +879,7 @@ Scenario: [DRIVE-074] A member whose link change is refused because sharing was 
 @local @cloud
 Scenario: [DRIVE-070] A member who filtered the library by type still sees each link's file name
   # Intent: confirmed
-  # Defect: STA-185. A link to a file of another type, or to a file past the library's first 500, shows "—" in the File column.
+  # Review: Suspected defect STA-185, not yet observed. A link to a file of another type, or to a file past the library's first 500, shows "—" in the File column.
   Given the member made a link to "report.pdf" and a link to "beach.jpg"
   And the member pressed the "image/jpeg (1)" button in the library
   When the member presses "Links" in Drive

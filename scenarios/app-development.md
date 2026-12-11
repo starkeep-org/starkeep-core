@@ -132,7 +132,7 @@ Scenario: [APP-DEV-009] An app developer finds the local server reachable only f
 @local
 Scenario: [APP-DEV-010] An app developer who copies the example app gets the platform's local server, with every local check
   # Intent: confirmed
-  # Defect: STA-154. The example's local server lets a cross-site write through, because its own guard checks only the Host and Sec-Fetch-Site headers.
+  # Review: Suspected defect STA-154, not yet observed. The example's local server lets a cross-site write through, because its own guard checks only the Host and Sec-Fetch-Site headers.
   Given an app developer copies the example app and starts the copy from admin-web
   When the app developer sends the copy's local server a write that carries `Origin: null` and no `Sec-Fetch-Site` header, as a browser without fetch metadata does for an opaque origin
   Then the write fails with a 403 and "This app refuses requests from other sites."
@@ -571,7 +571,7 @@ Scenario: [APP-DEV-033] An app developer whose bundle is broken sees the smoke c
 @local @cloud
 Scenario: [APP-DEV-034] An app developer finds a working call for every app-facing route in the example app, on both surfaces
   # Intent: confirmed
-  # Defect: STA-155. The example has no call for the content-url route, the re-upload route, the local events stream, or the cloud's thaw route for an archived file.
+  # Review: Suspected defect STA-155, not yet observed. The example has no call for the content-url route, the re-upload route, the local events stream, or the cloud's thaw route for an archived file.
   Given an app developer reads the example app to learn how an app calls the platform
   When the app developer looks for the example's call to an app-facing data route that a plaintext file can reach
   Then the app developer finds that call in `web/src/browser/` or `web/src/server/`, through the signing proxy
@@ -675,7 +675,7 @@ Scenario: [APP-DEV-041] A member refreshes the example's session and stays signe
 @cloud
 Scenario: [APP-DEV-128] A member whose session refresh fails sees the failure in the status line
   # Intent: unclear Q1
-  # Defect: STA-156. A refused refresh still reports "Refresh session: done."
+  # Review: Suspected defect STA-156, not yet observed. A refused refresh still reports "Refresh session: done."
   Given a member has the example app open in the cloud
   And the member's session has ended, so a refresh is refused
   When the member clicks "Refresh session"
@@ -1167,7 +1167,7 @@ Scenario: [APP-DEV-079] A member sees notes per day in the member's own time zon
 @local @cloud
 Scenario: [APP-DEV-129] A member sees a note from before a daylight-saving change counted on the day the member saw
   # Intent: unclear Q3
-  # Defect: STA-157. A note from before a daylight-saving change shifts by an hour and can land on the next day.
+  # Review: Suspected defect STA-157, not yet observed. A note from before a daylight-saving change shifts by an hour and can land on the next day.
   Given a member's browser runs in a zone that moved its clocks forward one hour last week
   And the member saved a note at 23:30 local time on a day before the change
   When the member clicks "Refresh analysis"
@@ -1561,7 +1561,7 @@ Scenario: [APP-DEV-109] A member whose file the cloud fails to fetch sees the fi
 @cloud
 Scenario: [APP-DEV-110] A member whose file's bytes will never reach the cloud sees the file skipped without keywords, and newer files still read
   # Intent: unclear Q6
-  # Defect: STA-158. Each run counts the file under "could not be read" and leaves it unflagged.
+  # Review: Suspected defect STA-158, not yet observed. Each run counts the file under "could not be read" and leaves it unflagged.
   Given a member turned the keywords job on
   And one example file's bytes never reached the cloud and no device is uploading them, as after the only computer that held them was lost
   When the member runs the keywords job

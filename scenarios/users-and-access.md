@@ -2371,6 +2371,7 @@ Scenario: [ACCESS-117] An app developer gets a not-authenticated answer for an a
 @local
 Scenario: [ACCESS-118] An app developer sees 401s and a visible error state when the app's credential is damaged
   # Intent: confirmed
+  # Review: The step "the installed credential file … was damaged" names no cause for the damage. Name the cause, or remove the scenario.
   Given the installed credential file of an app developer's app was damaged on a member's computer
   When the app developer opens the app on that computer
   Then the app's data requests fail with 401 answers
