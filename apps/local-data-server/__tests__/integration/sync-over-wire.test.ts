@@ -19,6 +19,7 @@ import { mkdtemp, rm, writeFile, unlink, readFile, truncate } from "node:fs/prom
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { FsObjectStorageAdapter } from "@starkeep/storage-fs";
 import {
   startLocalDataServer,
   startFakeCloud,
@@ -823,6 +824,51 @@ describe("verification and repair across the wire", () => {
       expect(after.missingLocally).toBe(0);
       expect(after.divergentBuckets).toBe(0);
       expect(after.localRows).toBe(after.peerRows);
+    },
+  );
+
+  // STA-191: nothing on the computer notices that the cloud lost the bytes.
+  it.fails(
+    "puts a photo's original back in the cloud from the computer that holds it, after the cloud lost its bytes (BYTES-013)",
+    { timeout: 60_000 },
+    async () => {
+      const { record } = await createRecordWithBytes(driveA, {
+        bytes: "photo-original-bytes-the-cloud-loses",
+        fileName: "lost-in-the-cloud.jpg",
+      });
+      await converge();
+      const res = await driveA.fetch(`/data/records/${record.id}`);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Record<string, unknown>;
+      const row = (body.record ?? body) as {
+        objectStorageKey?: string;
+        object_storage_key?: string;
+      };
+      const key = (row.objectStorageKey ?? row.object_storage_key)!;
+      expect(key).toBeTruthy();
+      const cloudObjects = new FsObjectStorageAdapter({ basePath: join(cloud.dir, "objects") });
+      await cloudObjects.init();
+      await eventually(async () => {
+        await converge();
+        expect(await cloudObjects.has(key)).toBe(true);
+      });
+      // The computer still holds the original.
+      expect(await fetchBytes(driveA, record.id)).toBe("photo-original-bytes-the-cloud-loses");
+
+      // The cloud's storage loses the bytes, behind every node's back.
+      await cloudObjects.delete(key);
+      expect(await cloudObjects.has(key)).toBe(false);
+
+      // The computer keeps running, and syncs.
+      await eventually(
+        async () => {
+          await syncNow(driveA);
+          expect(await cloudObjects.has(key), "the original's bytes in the cloud").toBe(true);
+        },
+        { timeoutMs: 20_000 },
+      );
+      const back = await cloudObjects.get(key);
+      expect(Buffer.from(back!.data).toString()).toBe("photo-original-bytes-the-cloud-loses");
     },
   );
 
