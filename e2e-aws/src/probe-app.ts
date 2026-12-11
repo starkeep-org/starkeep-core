@@ -61,6 +61,10 @@ export const probeApp: JourneyApp = {
 function probeSteps(ctx: JourneyContext): void {
   // Fails as expected: STA-193. A body above the hosting platform's request
   // limit fails with the platform's own error before the route's 20 MB check.
+  // The cloud's gateway is an HTTP API, which cannot reword its own refusals, so
+  // no change to the route alone turns this test green. A fix has to answer
+  // before the bytes leave, such as in app-client's `signedFetch`, which this
+  // test sends through.
   it.fails(
     "refuses a 10 MB one-request upload as too large, with an error that names the cloud's limit (BYTES-038)",
     async () => {
