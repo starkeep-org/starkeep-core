@@ -1209,10 +1209,10 @@ Scenario: [CLOUD-RUN-080] A member who opens a signed file link on an app's own 
   # Intent: confirmed
   # Suboptimal: Every other unknown path on an own address shows "not found" (CLOUD-RUN-078). CloudFront checks a signed link's signature before the edge's own rules run, so this path answers "access denied" instead. Revisit if the different wording confuses members.
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > refuses a signed file link on the own address with access denied (CLOUD-RUN-080)"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
+  # Result: not run yet
   Given the cloud answers on "cloud.example.com", and "dice" has its own address
-  And a member holds a signed link to a photo on "https://cloud.example.com/shared/<link>"
-  When the member opens the same link on "https://dice.cloud.example.com/shared/<link>"
+  And a member holds a signed link to a photo on "https://cloud.example.com/common-data/<link>"
+  When the member opens the same link on "https://dice.cloud.example.com/common-data/<link>"
   Then the browser shows an "access denied" page
   And the browser receives none of the photo's bytes
 ```

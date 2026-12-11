@@ -1594,6 +1594,34 @@ Scenario: [CLOUD-SETUP-252] A cloud operator whose scheduled backups are off is 
   Then the upgrade runs without a backup
 ```
 
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-229] A cloud operator whose pre-upgrade backup cannot start while another backup runs finds the cloud back in service, and is told to run the update again
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: STA-309 review 3 item C1. The update tells this refusal apart from a failed backup (CLOUD-SETUP-251), because the same update succeeds once the other backup ends.
+  Given a backup on demand of the cloud database is running
+  And the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
+  When the cloud operator runs "starkeep update --platform" and answers yes
+  Then the output says "Another backup is running. The upgrade did not start. Run the update again once it ends."
+  And the output says "The cloud is back in service."
+  And the cloud's database still lacks the upgrade
+  And the command exits with status 1
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-231] A cloud operator whose cloud never set up backups gets them before the upgrade's backup
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A cloud that last updated with an older bootstrap stack has no backup vault yet.
+  Given the cloud's backups were never set up
+  And the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
+  When the cloud operator runs "starkeep update --platform --bootstrap" and answers yes
+  Then "starkeep cloud backup list" shows the backup with the kind "before upgrade <upgrade>"
+  And the output says "The cloud is back in service."
+```
+
 ### Upgrades of the cloud's database
 
 The update upgrades the cloud's database before it redeploys the cloud data server, because the new code reads the new layout. An upgrade that only adds tables or columns runs while the cloud keeps answering. An upgrade that renames or moves stored data asks first, and the cloud answers every request except its health check with "upgrading" until the update ends. [data-upgrades.md](data-upgrades.md) owns what each upgrade leaves in the cloud's database, and [sync.md](sync.md) owns what members' devices do meanwhile (SYNC-086).
@@ -1701,6 +1729,17 @@ Scenario: [CLOUD-SETUP-217] A cloud operator whose bootstrap stack is older than
 
 ```gherkin
 @cloud
+Scenario: [CLOUD-SETUP-232] A cloud operator whose bootstrap stack another admin updated is not asked to update it again
+  # Intent: confirmed
+  # Result: no test yet
+  Given another admin updated the bootstrap stack from another computer to the version this checkout needs
+  When the cloud operator runs "starkeep update --platform" on this computer
+  Then the output does not ask for "starkeep update --platform --bootstrap"
+  And the update goes on to the cloud's database
+```
+
+```gherkin
+@cloud
 Scenario: [CLOUD-SETUP-218] A cloud operator who redeploys from admin-web with an upgrade that changes stored data pending is sent to the command
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp: the cloud database's migrations (STA-295) > refuses a pending breaking migration with the update command, and records no outputs (CLOUD-SETUP-218)"
@@ -1761,6 +1800,104 @@ Scenario: [CLOUD-SETUP-230] A cloud operator whose first update stopped before t
   When the cloud operator runs "starkeep update --platform" again and answers yes
   Then members' cloud apps answer no requests while the upgrade runs
   And the output then says "The cloud is back in service." before the update redeploys Drive
+```
+
+### Moving to the common data layout
+
+The update that moves a deployment to the common data layout copies every stored file in the cloud from `shared/` to `common-data/`, upgrades the cloud's database, and keeps the originals until the cloud operator runs `starkeep update --cleanup`. The bootstrap stack allows both prefixes until the cleanup, and drops `shared/` at the next bootstrap update after it.
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-220] A cloud operator sees what the move to the common data layout copies before it starts
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud holds members' files under "shared/", none of them archived
+  And the bootstrap stack allows both "shared/" and "common-data/"
+  When the cloud operator runs "starkeep update --platform"
+  Then the output says "The upgrade copies <count> files (<size>) from shared/ to common-data/ and keeps the originals. Devices stop syncing until they update."
+  And the command asks "Continue? [y/N]" before it changes anything
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-221] A cloud operator whose cloud holds archived files is refused the move until they are restored
+  # Intent: confirmed
+  # Result: no test yet
+  Given some files under "shared/" sit in an archive storage class that needs a restore before a copy
+  When the cloud operator runs "starkeep update --platform"
+  Then the output says "<count> files under shared/ are archived. Restore them, then run the update again." and lists their keys
+  And the cloud operator finds the cloud's files, the cloud's database and the cloud data server as they were, and the cloud answering members
+  And the command exits with status 1
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-222] A cloud operator finds every file copied to the common data layout, with the originals kept for the cleanup
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud operator answered yes to the move to the common data layout
+  When the update ends
+  Then the cloud operator finds each file under "common-data/" with its storage class, beside its original under "shared/"
+  And the cloud's health reports "syncProtocolVersion" 2
+  And the output says "Kept the originals under shared/. Once members' devices work, run `starkeep update --cleanup`."
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-223] A cloud operator sees the move cancel uploads in progress, which devices send again
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: [SYNC-087](sync.md) states what the member sees.
+  Given a member's phone was uploading a long video when the cloud operator answered yes to the move
+  When the update sets the cloud to upgrading
+  Then the output says "Cancelled <count> uploads in progress. Devices send them again after the upgrade."
+  And the cloud operator finds no unfinished upload under "shared/" once the update ends
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-224] A cloud operator deletes the originals of the old layout with a separate, confirmed cleanup
+  # Intent: confirmed
+  # Result: no test yet
+  Given the update moved the cloud to the common data layout, and members' devices work
+  When the cloud operator runs "starkeep update --cleanup" and answers yes to "Delete them? This cannot be undone. [y/N]"
+  Then the output first says "The cleanup deletes <count> files (<size>) under shared/."
+  And the cloud operator finds nothing under "shared/" in the cloud's bucket
+  And the output ends with "Next: run `starkeep update --bootstrap` to remove shared/ from the permission boundaries."
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-225] A cloud operator cannot run the cleanup before the move to the common data layout finished
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud has not finished the move to the common data layout
+  When the cloud operator runs "starkeep update --cleanup"
+  Then the output says "Nothing to clean up yet: the cloud has not finished the move to the common data layout."
+  And the cloud operator finds every file under "shared/" as it was
+  And the command exits with status 1
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-226] A cloud operator's bootstrap update keeps the old prefix allowed until the cleanup ran
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud moved to the common data layout, and the cloud operator has not run the cleanup
+  When the cloud operator runs "starkeep update --bootstrap"
+  Then the output says "The permission boundaries keep shared/ until `starkeep update --cleanup` runs."
+  And the change set leaves "shared/" in the permission boundaries
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-227] A cloud operator's bootstrap update after the cleanup removes the old prefix from the permission boundaries
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud operator ran "starkeep update --cleanup"
+  When the cloud operator runs "starkeep update --bootstrap" and answers yes to "Apply this change set to <prefix>-bootstrap?"
+  Then the change set removes "shared/" from the permission boundaries
+  And members' apps in the cloud still open their files
 ```
 
 ## Updating the bootstrap stack
