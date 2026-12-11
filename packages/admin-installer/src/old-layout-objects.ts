@@ -229,7 +229,13 @@ async function copyOne(files: FilesBucket, object: _Object): Promise<void> {
   const from = object.Key!;
   const to = newKeyFor(from);
   const size = object.Size ?? 0;
-  const storageClass = (object.StorageClass ?? "STANDARD") as StorageClass;
+  const listed = object.StorageClass ?? "STANDARD";
+  // A restored archive file keeps its class, and a copy in that class would
+  // need a restore of its own. The cleanup deletes the readable original, so
+  // the copy takes the class the cloud data server writes.
+  const storageClass: StorageClass = ARCHIVE_CLASSES.includes(listed)
+    ? "INTELLIGENT_TIERING"
+    : (listed as StorageClass);
   const source = `${bucket}/${from.split("/").map(encodeURIComponent).join("/")}`;
   if (size <= MAX_COPY_OBJECT_BYTES) {
     await call(`s3:CopyObject ${from}`, (s3) =>

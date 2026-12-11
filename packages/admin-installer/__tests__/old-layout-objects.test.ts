@@ -64,6 +64,18 @@ describe("copyToCommonData", () => {
     expect(bucket.keys("shared/")).toHaveLength(2);
   });
 
+  it("gives a restored archive file a copy that stays readable", async () => {
+    const bucket = new FakeFilesBucket();
+    bucket.put("shared/u1/video/a", { storageClass: "GLACIER", restored: true });
+    bucket.put("shared/u1/video/b", { storageClass: "DEEP_ARCHIVE", restored: true });
+    await copyToCommonData(bucket.access);
+    for (const name of ["a", "b"]) {
+      expect(bucket.objects.get(`common-data/u1/video/${name}`)?.storageClass).toBe(
+        "INTELLIGENT_TIERING",
+      );
+    }
+  });
+
   it("copies only what lacks its copy, so a second run finishes a stopped one", async () => {
     const bucket = new FakeFilesBucket();
     for (const k of ["a", "b", "c"]) bucket.put(`shared/u1/image/${k}`);
