@@ -3767,6 +3767,12 @@
     "commit": "4003f7fc",
     "date": "2026-12-10"
   },
+  "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a new cluster whose build holds upgrades that change stored data > runs every upgrade without a question and records that no old layout needs a cleanup (MIGRATE-030)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "b6f08db1",
+    "date": "2026-12-11"
+  },
   "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a pending upgrade that changes stored data > finishes at the next run after a run that stopped partway, with every row once (CLOUD-SETUP-216)": {
     "status": "passing",
     "tier": "integration",

@@ -375,7 +375,7 @@ Scenario: [MIGRATE-024] A local operator finds the computer's stored files in th
 Scenario: [MIGRATE-030] A cloud operator's new deployment starts on the common data layout without an upgrade question
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a new cluster whose build holds upgrades that change stored data > runs every upgrade without a question and records that no old layout needs a cleanup (MIGRATE-030)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (integration, b6f08db1)
   # Coverage: partial. The test reads the cleanup's record in the ledger; the cleanup's own line waits for the command.
   # Note: A new database never held the old layout, so it has nothing to clean up either.
   Given the cloud operator has no cloud database yet

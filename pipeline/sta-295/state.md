@@ -12,10 +12,12 @@
 - PR: PR C is draft #286, https://github.com/starkeep-org/starkeep-core/pull/286; PR A was #282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59. Release 2 uses MIGRATE-030, SYNC-089, CLOUD-SETUP-231, CLOUD-SETUP-232 and SHARED-218 so far.
-- Updated: 2026-12-11 16:11
+- Updated: 2026-12-11 16:16
 
 ## Release 2 notes
 
+- 2026-12-11 step 4, first part (`impl-295c`): C-0 to C-3 are pushed on core #285's head 56fac5ba, and draft PR #286 is open. Decisions: 8 entries. Owner questions: none. The next agent starts with `handoff/4.md`.
+- Tests of step 4 so far, with 2 workers: integration, `pnpm scenario-marks integration --workers 2` on b6f08db1: 1090/0/0. Unit, on C-3's working tree before its commit: 6428/4/0; all four failures were in admin-installer's `dsql-ddl.test.ts`, from a table name bound as a parameter. After the fix, admin-installer's unit suite gave 1228/0/0 on the tree that became b6f08db1. The other packages did not run again locally. Browser, tier 2, the exchange-round model and tier 3 did not run locally.
 - 2026-12-11 step 3 (`plan-295cd`): plan `pipeline/sta-295/plan-release-2.md`, test and scenario inventory `pipeline/sta-295/release-2-inventory.md`. Requirements: problem 8 added; R4, R27, R38, R39, R40, R43, R44, R47 and R58 amended; R61 to R66 added. Scenarios in `scenarios-later.md`: five new (MIGRATE-030, SYNC-089, CLOUD-SETUP-231, CLOUD-SETUP-232, SHARED-218), CLOUD-SETUP-224 reworded, MIGRATE-028 waits for the first upgrade that drops changes. Decisions: 14 entries. Owner questions: none.
 - Probes: an S3 copy probe on a throwaway bucket (deleted) confirmed checksum, tag and class behaviour and the multipart abort. Step C-1 ran the DSQL probe of default privileges on a second throwaway cluster (deleted) and confirmed assumptions A1 and A2.
 - Dependency found: PR A-apps (Photos mobile's release-1 ledger, gate and banner) has no branch on starkeep-apps origin; PR C-apps stacks on it, and release 2 should go live after it reaches phones.
