@@ -138,3 +138,27 @@ export async function roleChain(
 
   return credentials!;
 }
+
+/** How long before a session's end a long run opens the next one. */
+const RENEW_BEFORE_MS = 5 * 60 * 1000;
+
+/**
+ * Credentials for a run that may outlast one session: the same ones until five
+ * minutes before they expire, and then new ones from `open`. Every use asks
+ * again, so a call after a long step never signs with an expired session.
+ */
+export function renewing(
+  open: () => Promise<AwsCredentials>,
+  now: () => number = Date.now,
+): () => Promise<AwsCredentials> {
+  let current: Promise<AwsCredentials> | undefined;
+  return async () => {
+    const held = await (current ??= open()).catch((err: unknown) => {
+      current = undefined;
+      throw err;
+    });
+    if (held.expiration.getTime() - now() > RENEW_BEFORE_MS) return held;
+    current = undefined;
+    return (current = open());
+  };
+}

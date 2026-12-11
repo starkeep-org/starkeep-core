@@ -4,6 +4,7 @@ export {
   CLOUD_LEDGER_TABLE,
   CLOUD_MAINTENANCE_TABLE,
   cleanupId,
+  COMMON_DATA_MIGRATION_ID,
   type CloudCatalogEntry,
 } from "./catalog";
 export {
@@ -19,6 +20,7 @@ export {
 export {
   migrateCloudDatabase,
   kyselyRunner,
+  recordNothingToCleanUp,
   type CloudMigrateOptions,
   type CloudMigrateResult,
   type CloudMigrationEvent,

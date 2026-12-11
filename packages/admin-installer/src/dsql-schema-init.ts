@@ -88,7 +88,9 @@ import { backfillNodeWatermarks, createNodeWatermarkTable } from "./node-waterma
 import { createDsqlPool } from "./dsql-pool";
 import { retryOnTransientDbError } from "./retry-on-access-denied";
 import {
+  kyselyRunner,
   migrateCloudDatabase,
+  recordNothingToCleanUp,
   type CloudMigrateOptions,
   type CloudMigrateResult,
 } from "./dsql-migrations";
@@ -210,6 +212,28 @@ async function applyCloudSchema(opts: SchemaInitOptions): Promise<CloudMigrateRe
   } finally {
     await db.destroy();
   }
+}
+
+/**
+ * Record that nothing of the layout before `migrationId` remains. Only `admin`
+ * writes the ledger. A second run keeps the first record.
+ */
+export async function recordCleanUp(
+  opts: Omit<SchemaInitOptions, "migrate">,
+  cleaned: { migrationId: string; build: string },
+): Promise<void> {
+  await retryOnTransientDbError("cleanup record", async () => {
+    const db = await makeDb(opts);
+    try {
+      await recordNothingToCleanUp(
+        kyselyRunner(db as unknown as Kysely<never>),
+        [cleaned.migrationId],
+        cleaned.build,
+      );
+    } finally {
+      await db.destroy();
+    }
+  });
 }
 
 /**

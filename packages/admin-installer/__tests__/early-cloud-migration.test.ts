@@ -99,12 +99,12 @@ const input = {
   stackPrefix: PREFIX,
   accountId: ACCOUNT,
   managerRoleArn: `arn:aws:iam::${ACCOUNT}:role/${PREFIX}-manager-role`,
-  managerCreds: {
+  manager: async () => ({
     accessKeyId: "manager",
     secretAccessKey: "SK",
     sessionToken: "ST",
     expiration: new Date(0),
-  },
+  }),
 };
 
 beforeEach(() => {
@@ -188,6 +188,17 @@ describe("the cloud database's migrations before the deploy", () => {
       expect.stringContaining(`temp-install-ddl-cloud-data-server on ${INSTALL_DDL_ROLE}`),
     );
     warn.mockRestore();
+  });
+
+  it("detach with a live Manager session, however long the migrations took", async () => {
+    const { detachTempInstallDdlPolicy } = await import("../src/iam");
+    let session = 0;
+    const manager = async () => ({
+      ...(await input.manager()),
+      accessKeyId: `manager-${++session}`,
+    });
+    await migrateExistingCloudDatabase({ ...input, manager });
+    expect(vi.mocked(detachTempInstallDdlPolicy).mock.lastCall?.[2].accessKeyId).toBe("manager-2");
   });
 
   it("stop when the detach fails after the migrations", async () => {

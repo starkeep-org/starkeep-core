@@ -51,6 +51,12 @@ export const RUN_SLOTS = {
   // A backup before an upgrade never follows a backup on demand.
   "back-up-before-upgrade": "backup-before-upgrade",
   "ensure-backups": "backup-setup",
+  // The move to the common data layout runs inside a platform update or a
+  // cleanup, under the platform lock (STA-295).
+  "survey-old-layout": "old-layout",
+  "move-objects": "old-layout",
+  "clean-up-old-layout": "old-layout",
+  "refresh-app-roles": "app-roles",
 } as const;
 
 export type SlotOperation = keyof typeof RUN_SLOTS;
@@ -66,6 +72,10 @@ export const PLATFORM_RUN_OWNERS = {
   backUpDatabase: "database backup",
   backUpBeforeUpgrade: "database backup before an upgrade",
   ensureBackups: "backup setup",
+  surveyOldLayout: "survey of the stored files",
+  moveObjects: "copy of the stored files",
+  cleanUpOldLayout: "cleanup of the old layout",
+  refreshAppRoles: "app role refresh",
 } as const;
 
 export type ResultEvent = Extract<OperationEvent, { type: "result" }>;

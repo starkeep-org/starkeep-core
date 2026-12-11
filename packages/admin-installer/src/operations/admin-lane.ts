@@ -55,12 +55,20 @@ export async function adminLaneCredentials(
  */
 export function processAdminLane(
   options: { environmentOnly?: boolean } = {},
-): (region: string) => Promise<InstallerAwsCredentials> {
+): (region: string, use?: { renew?: boolean }) => Promise<InstallerAwsCredentials> {
   let resolved: InstallerAwsCredentials | null = null;
-  return async (region) => {
+  return async (region, use = {}) => {
     if (!resolved) {
       resolved = await adminLaneCredentials(options);
       useOnlyAwsCredentials(resolved, process.env.AWS_REGION ?? region);
+    } else if (use.renew && !options.environmentOnly) {
+      // The environment's credentials have no successor, but the session they
+      // came from does. Without one, the current ones serve until they expire.
+      const renewed = await adminCredentials().catch(() => null);
+      if (renewed) {
+        resolved = renewed.stsCredentials;
+        useOnlyAwsCredentials(resolved, process.env.AWS_REGION ?? region);
+      }
     }
     return resolved;
   };

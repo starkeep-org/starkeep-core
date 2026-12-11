@@ -16,10 +16,13 @@ import { dropAllUserSchemas } from "../../../storage-aurora-dsql/__tests__/pglit
 import { openDsqlOnPglite, type DsqlOnPglite } from "../helpers/dsql-on-pglite";
 import {
   CLOUD_MIGRATIONS,
+  kyselyRunner,
   migrateCloudDatabase,
+  recordNothingToCleanUp,
   type CloudMigrateOptions,
 } from "../../src/dsql-migrations";
 import { applyBaselineDdl } from "../../src/dsql-schema-init";
+import { readRecordedApps } from "../../src/recorded-apps";
 
 const INSTALLER = "sktest_installer";
 const MOVED = { allowBreaking: true, objectsMoved: ["0002_common_data"] };
@@ -87,6 +90,16 @@ const keys = async (table: string) =>
     }[]
   ).map((r) => r.k);
 
+/** What the role refresh reads, as the installer role with its own grants. */
+async function recordedApps() {
+  await pg.exec(`SET ROLE ${INSTALLER}`);
+  try {
+    return await readRecordedApps((text, values) => pg.query(text, values) as never);
+  } finally {
+    await pg.exec(`RESET ROLE`);
+  }
+}
+
 describe("the cloud's move to the common data layout", () => {
   it("leaves every table under the name the code reads, with its rows, and no shared schema", async () => {
     await releaseOneCloud();
@@ -150,12 +163,35 @@ describe("the cloud's move to the common data layout", () => {
       await expect(
         run({ ...MOVED, migrations: [CLOUD_MIGRATIONS[0]!, stopped] }),
       ).rejects.toMatchObject({ code: "FAILED" });
+      // The rerun refreshes the apps' roles before it finishes the migration.
+      expect(await recordedApps()).toEqual([{ appId: "photos", manifest: null }]);
       await run(MOVED);
       expect(await keys(CLOUD_TABLES.records)).toEqual(["common-data/u1/image/h1"]);
       expect((await pg.query(`SELECT app_id FROM ${CLOUD_TABLES.accessGrants}`)).rows).toEqual([
         { app_id: "photos" },
       ]);
     }
+  });
+
+  it("leaves the apps' recorded manifests readable to the installer on both sides (SHARED-218)", async () => {
+    await releaseOneCloud();
+    const manifest = { infraRequirements: { fileAccessAll: true } };
+    await pg.query(`UPDATE shared.app_registry SET manifest = $1`, [JSON.stringify(manifest)]);
+    expect(await recordedApps()).toEqual([{ appId: "photos", manifest }]);
+    await run(MOVED);
+    expect(await recordedApps()).toEqual([{ appId: "photos", manifest }]);
+  });
+
+  it("records the cleanup once, whoever ran it", async () => {
+    await releaseOneCloud();
+    await run(MOVED);
+    const sql = kyselyRunner(cluster.db);
+    await recordNothingToCleanUp(sql, ["0002_common_data"], "first");
+    await recordNothingToCleanUp(sql, ["0002_common_data"], "second");
+    const { rows } = await pg.query(
+      `SELECT id, build FROM platform.schema_migrations WHERE id LIKE 'cleanup/%'`,
+    );
+    expect(rows).toEqual([{ id: "cleanup/0002_common_data", build: "first" }]);
   });
 
   it("runs on a new cloud with no question and no files to move (MIGRATE-030)", async () => {

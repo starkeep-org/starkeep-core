@@ -27,6 +27,8 @@ import type { probeAnonymousSurface } from "../post-install-probe";
 import type { probePublicSite } from "../public-site-probe";
 import type { installLocalApp } from "../local-app-install";
 import type { AppDataCountsDsql } from "../dsql-ddl";
+import type { SqlRunner } from "../dsql-migrations/state";
+import type { AdminSql } from "./cloud-access";
 import type { RunCommand } from "./steps";
 import type { findForeignRecords } from "../custom-domain";
 import type { checkCostReport } from "../cost-report";
@@ -72,6 +74,10 @@ export interface OperationOverrides {
   };
   /** The bootstrap stack's version, read through Manager (`bootstrap-version.ts`). */
   bootstrapVersion?: () => Promise<number>;
+  /** SQL on the cloud database as the installer (`cloud-access.ts`). */
+  installerSql?: SqlRunner;
+  /** The cloud database's admin writes (`cloud-access.ts`). */
+  adminSql?: AdminSql;
   /** The commit an app's last cloud install recorded, from the registry. */
   deployedAppSource?: (appId: string) => Promise<SourceCommit | null>;
   /** An app's recorded address, from the registry. */
@@ -93,9 +99,11 @@ export interface OperationContext {
   starkeepDir: string;
   /**
    * The admin's credentials, applied to this process for `region`. Throws an
-   * `OperationError` with `NOT_SIGNED_IN` when none can be had.
+   * `OperationError` with `NOT_SIGNED_IN` when none can be had. `renew` asks for
+   * new ones during a long run, and keeps the current ones when the admin's
+   * session cannot give any.
    */
-  adminLane(region: string): Promise<InstallerAwsCredentials>;
+  adminLane(region: string, options?: { renew?: boolean }): Promise<InstallerAwsCredentials>;
   overrides?: OperationOverrides;
 }
 

@@ -6,16 +6,18 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: 4 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`, section "Steps"); C-0 to C-7 done
-- Next: C-8 (the four operations), see `handoff/4.md`
+- Step: 4 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`, section "Steps"); C-0 to C-8 done
+- Next: the two fixes the coordinator added on 2026-12-11 (the store copy, the sync version gate), then C-9 (the update's flow)
 - Blocked by: core #285 (STA-356) merges before PR C. The branch sits on its head 56fac5ba until then.
 - PR: PR C is draft #286, https://github.com/starkeep-org/starkeep-core/pull/286; PR A was #282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59. Release 2 uses MIGRATE-030, MIGRATE-031, SYNC-089, CLOUD-SETUP-231, CLOUD-SETUP-232 and SHARED-218 so far.
-- Updated: 2026-12-11 18:01
+- Updated: 2026-12-11 18:15
 
 ## Release 2 notes
 
+- 2026-12-11 step 4, C-8 (`impl-295c3`): the operations `survey-old-layout`, `move-objects`, `clean-up-old-layout` and `refresh-app-roles`. Tests on C-8's tree with 2 workers, unit: admin-installer 1269/0/0, operator 160/0/0, iam-permission-tests 149/0/0. Integration: admin-installer 59/0/0.
+- Hosted run 48894838200 on d1b3b04f: the unit job failed with all 682 admin-web tests passed, because `pinned-app-card.test.tsx` ended before its app's status poll. The test now waits for the app to run.
 - 2026-12-11 step 4, third part (`impl-295c3`): C-7, with the index rename before it. The worst-case bootstrap template is 49,098 of 51,200 bytes. Tests on C-7's tree with 2 workers, unit: aws-bootstrap 100/0/0, admin-installer 1238/0/0, operator 160/0/0, cli 412/0/0, iam-permission-tests 149/0/0, e2e-aws 78/0/0; admin-web 681/1/0, and its failing file passed 38/0/0 after a fix to the new test. Integration: admin-installer 57/0/0, cli 150/0/0, admin-web 89/0/0.
 - Owner question F52 is open (Provisional): C-10 builds its recommendation. The next free number is F53.
 - 2026-12-11 step 4, second part (`impl-295c2`): C-4 (ff547892), C-5 (f840d3a5) and C-6 (182ec6f2) are pushed. The next agent starts C-7 with `handoff/4.md`.
