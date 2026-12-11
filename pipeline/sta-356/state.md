@@ -12,7 +12,7 @@
 - PR: core https://github.com/starkeep-org/starkeep-core/pull/285 (draft), apps https://github.com/starkeep-org/starkeep-apps/pull/91 (draft)
 - Branch base: origin/feat/sta-295-common-data-rename (core #283); retarget to main after #283 merges
 - IDs: F70…79; repository questions core Q60…64, apps Q96…100; no new scenario IDs (format migration only)
-- Updated: 2026-12-11 00:30
+- Updated: 2026-12-10 23:46
 
 ## Request
 
