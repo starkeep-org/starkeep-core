@@ -29,6 +29,14 @@ vi.mock("../src/lib/drive-client", () => ({
 }));
 
 import { GET } from "../src/routes/record-file";
+import {
+  FakeLds,
+  fakeRecord,
+  installDriveRegistry,
+  removeCloudConfig,
+  removeDriveRegistry,
+  writeCloudConfig,
+} from "./fake-lds";
 
 /**
  * Call the route the way the Hono mount does: a plain `Request`, and the
@@ -139,6 +147,62 @@ describe("GET file route — failure mapping", () => {
     expect(res.status).toBe(502);
     expect(await res.text()).toBe("token expired");
   });
+});
+
+describe("GET file route — what the member's browser does with the answer", () => {
+  it.fails(
+    "makes the browser save an HTML or SVG file under its own name instead of opening it (DRIVE-036)",
+    async () => {
+      // STA-181: Drive serves an HTML file as a web page and an SVG file as an
+      // image, inline on Drive's own address, so a script inside runs there.
+      for (const [type, name] of [
+        ["document/html", "page.html"],
+        ["image/svg", "drawing.svg"],
+      ] as const) {
+        getFileUrl.mockResolvedValue({ url: "http://lds/token", mimeType: null });
+        mockUpstream(new Response("<svg onload=alert(1)>", { status: 200 }));
+
+        const res = await call("rec-1", `?${new URLSearchParams({ type, name }).toString()}`);
+
+        expect
+          .soft(res.headers.get("Content-Disposition"), name)
+          .toMatch(new RegExp(`^attachment;.*filename="${name.replace(".", "\\.")}"`));
+      }
+    },
+  );
+
+  it.fails(
+    "says in plain words that the bytes are not on this computer and could not be fetched from the cloud (DRIVE-037)",
+    async () => {
+      // STA-182: the new tab shows the client's raw error, such as
+      // `local-data-server /data/records/<id>/file-url → 502 Bad Gateway {…}`.
+      // The real client asks a fake data server, which answers as the real one
+      // does for a file that left this computer before it reached the cloud.
+      const actual =
+        await vi.importActual<typeof import("../src/lib/drive-client")>("../src/lib/drive-client");
+      const lds = new FakeLds();
+      lds.cloud = "signed-in";
+      lds.local = [
+        fakeRecord({ id: "rec-1", type: "document/pdf", original_filename: "gone.pdf" }),
+      ];
+      installDriveRegistry();
+      writeCloudConfig();
+      getFileUrl.mockImplementation(actual.getFileUrl);
+      (globalThis.fetch as unknown as Mock).mockImplementation(
+        (input: string, init?: RequestInit) => lds.handle(input, init),
+      );
+      try {
+        const res = await call("rec-1", "?type=document%2Fpdf&name=gone.pdf");
+        const text = await res.text();
+
+        expect(text).toMatch(/not on this computer/i);
+        expect(text).toMatch(/(could not|couldn't) be fetched from the cloud/i);
+      } finally {
+        removeDriveRegistry();
+        removeCloudConfig();
+      }
+    },
+  );
 });
 
 // Restore the real fetch so this suite doesn't leak its mock into others.
