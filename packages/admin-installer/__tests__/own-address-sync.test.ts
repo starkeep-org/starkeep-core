@@ -346,6 +346,7 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
       expect(recorded.dice).toBeNull();
       // "chess" chose the shared address and stays there.
       expect(map.get("app:chess")).toBe("shared");
+      expect(recorded).not.toHaveProperty("chess");
       // "notes" chose an own address and keeps one.
       expect(map.get("app:notes")).not.toBe("shared");
       expect(recorded.notes).toEqual(map.get("app:notes"));
