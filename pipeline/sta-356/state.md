@@ -7,12 +7,12 @@
 - Order: 4
 - Operator: amkoller
 - Step: 5 review 1 done (revA-356): `pipeline/sta-356/review-1.md`, reviewed core 990598b1 and apps e0eda6a. Fixes: core b713cf5c (plan aligned with D6 and D7) and both PR first lines; no scenario, checker or profile change.
-- Next: rest of step 5, if the coordinator runs another reviewer. After skills #52 merges, set line 2 of both checker copies to the `main` commit (decision D5). F70 (Merge-safe) waits for the owner; no ticket changed.
-- Blocked by: amkoller/skills PR #52 (combination C1, copied at a6ca66d) must merge before either PR is marked ready; core #283 and apps #90 merge first (stack bases)
+- Next: wait for core #283 and apps #90 to merge, then retarget both PRs to main, rebase, CI and gate. D5 needs no change: skills #52 merged with a merge commit, so `main` holds a6ca66d, the commit both checker copies name. F70 answered: STA-359 tests the suspected defects; no ticket changes in STA-356.
+- Blocked by: core #283 and apps #90 merge first (stack bases); skills #52 merged 2026-12-11
 - PR: core https://github.com/starkeep-org/starkeep-core/pull/285 (draft), apps https://github.com/starkeep-org/starkeep-apps/pull/91 (draft)
 - Branch base: origin/feat/sta-295-common-data-rename (core #283); retarget to main after #283 merges
 - IDs: F70…79; repository questions core Q60…64, apps Q96…100; no new scenario IDs (format migration only)
-- Updated: 2026-12-10 23:46
+- Updated: 2026-12-11 08:33
 
 ## Request
 
