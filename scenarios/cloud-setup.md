@@ -195,7 +195,7 @@ Scenario: [CLOUD-SETUP-011] A cloud operator who cancels a stack prefix change k
 Scenario: [CLOUD-SETUP-140] A cloud operator who enters a stack prefix the stack would refuse sees it marked invalid and cannot go on
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the stack prefix's check on step 1 > marks a prefix the stack would refuse as invalid, and holds every way forward (CLOUD-SETUP-140)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-167
   # Fails with: cloud-setup-navigation.test.tsx › "the stack prefix's check on step 1 > marks a prefix the stack would refuse as invalid, and holds every way forward (CLOUD-SETUP-140)": my_cloud: expected null to be 'true' // Object.is equality
   # Defect: STA-167. The Stack prefix field shows no invalid mark for "my_cloud", "my.cloud", "1cloud" or "-cloud", and the three ways forward stay enabled.
   Given the cloud operator opened step 1 of the cloud setup wizard for a new deployment
@@ -306,7 +306,7 @@ Scenario: [CLOUD-SETUP-018] A cloud operator who picks up an existing deployment
 Scenario: [CLOUD-SETUP-141] A cloud operator sees that picking up an existing deployment is for the computer that deployed it
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "an operator with an existing deployment and no local config > says the pick-up button serves the computer that deployed the cloud, and points another computer to join (CLOUD-SETUP-141)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-168
   # Fails with: cloud-setup-navigation.test.tsx › "an operator with an existing deployment and no local config > says the pick-up button serves the computer that deployed the cloud, and points another computer to join (CLOUD-SETUP-141)": expected 'Sign in to existing admin account ' to match /\bdeployed\b/i
   # Defect: STA-168. The button reads "Sign in to existing admin account" and carries no note.
   Given this computer's configuration holds no cloud
@@ -743,7 +743,7 @@ Scenario: [CLOUD-SETUP-048] A cloud operator who redeploys updates the existing 
 Scenario: [CLOUD-SETUP-050] A cloud operator who deploys from a second computer keeps the deployment's name
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "a deploy from a second computer (CLOUD-SETUP-050) > keeps the deployment's name on the sign-in page, whatever name the second computer holds (CLOUD-SETUP-050)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-169
   # Fails with: install-cloud-data-server.test.ts › "a deploy from a second computer (CLOUD-SETUP-050) > keeps the deployment's name on the sign-in page, whatever name the second computer holds (CLOUD-SETUP-050)": expected 'Other Name' to be 'Koller Family' // Object.is equality
   # Defect: STA-169. The deploy writes the name typed on the second computer to the sign-in page.
   # Coverage: partial. The test stands in for the deploy and checks only the name it writes to the sign-in page. No test checks the cloud's address, the single cloud in the AWS account, or the version the cloud runs after the deploy.
@@ -761,7 +761,7 @@ Scenario: [CLOUD-SETUP-050] A cloud operator who deploys from a second computer 
 Scenario: [CLOUD-SETUP-142] A cloud operator who deploys an older version than the cloud runs confirms the rollback first
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "a deploy that would roll the cloud back > says the deploy would roll the cloud back to an older version, and asks before deploying (CLOUD-SETUP-142)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-170
   # Fails with: cloud-setup-navigation.test.tsx › "a deploy that would roll the cloud back > says the deploy would roll the cloud back to an older version, and asks before deploying (CLOUD-SETUP-142)": expected 'Starkeep AdminWebDiscover apps← Dashb…' to match /\b(?:older version|roll(?:s|ing)? (?…/i
   # Defect: STA-170. The deploy starts at once. The installer's backward-deploy guard refuses it, and the wizard shows "Error: The cloud data server runs <n> commit(s) that this checkout lacks: … or deploy anyway with `starkeep update --platform --force`." with "Retry install" and no way to confirm.
   # Coverage: partial. The test stands in for the deploy route with the refusal the installer's guard gives today. No test checks that the deploy runs once the cloud operator confirms.
@@ -1032,7 +1032,7 @@ Scenario: [CLOUD-SETUP-156] A cloud operator installs apps in the new cloud as p
 Scenario: [CLOUD-SETUP-055] A cloud operator who runs the install command without a sign-in is told to sign in first, and the command asks for no password
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "the install command without a sign-in (CLOUD-SETUP-055) > tells the operator to sign in first, once, and asks for nothing (CLOUD-SETUP-055)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-171
   # Fails with: install-cloud-data-server.test.ts › "the install command without a sign-in (CLOUD-SETUP-055) > tells the operator to sign in first, once, and asks for nothing (CLOUD-SETUP-055)": expected [ Array(1) ] to deeply equal [ Array(1) ]: the line reads "Error: Sign in as the Starkeep admin first: run `starkeep login --admin`, or sign in in admin-web. Run `starkeep login --admin` first."
   # Defect: STA-171. The message reads "Error: Sign in as the Starkeep admin first: run `starkeep login --admin`, or sign in in admin-web. Run `starkeep login --admin` first."
   # Coverage: partial. No test runs the command again after "starkeep login --admin".

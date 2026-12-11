@@ -639,7 +639,7 @@ Scenario: [CLOUD-RUN-021] A member's app code still loads while the cloud's func
 Scenario: [CLOUD-RUN-022] An app gets the answer to a server-side platform call even when the cloud throttles the first attempt
   # Intent: confirmed
   # Test: packages/app-client/__tests__/jobs.test.ts › "listJobs and runJobNow > list the user's jobs after a short wait when the cloud throttles the first attempt (CLOUD-RUN-022)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-109
   # Fails with: jobs.test.ts › "listJobs and runJobNow > list the user's jobs after a short wait when the cloud throttles the first attempt (CLOUD-RUN-022)": promise rejected "Error: Listing probe's jobs answered 503" instead of resolving
   # Defect: STA-109. `listJobs` throws "Listing <app>'s jobs answered 503" on the throttled first attempt and sends no second one.
   # Note: The same holds for every server-side call through the app client, such as a data call during a job run.
@@ -722,7 +722,7 @@ Scenario: [CLOUD-RUN-026] An app receives a generic server error that reveals no
 Scenario: [CLOUD-RUN-027] An app's row request that fails inside the cloud gets a server error, not a bad-request answer
   # Intent: unclear Q13
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "/app-data routes > answers a server error, not a 400, when the database fails the query (CLOUD-RUN-027)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-166
   # Fails with: routes-db.test.ts › "/app-data routes > answers a server error, not a 400, when the database fails the query (CLOUD-RUN-027)": expected 400 not to be 400 // Object.is equality
   # Defect: STA-166. The app receives a 400 whose body carries the database's raw message, such as {"error":"Connection terminated unexpectedly"}.
   # Note: A row request that is itself wrong, such as one naming a table the app never declared, still gets a 400 with the reason.

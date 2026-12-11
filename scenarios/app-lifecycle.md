@@ -254,7 +254,7 @@ Scenario Outline: [APP-LIFE-015] A local operator sees each file category an app
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/pinned-app-card.test.tsx › "the consent dialog at a local Install > lists each category with its files and metadata access, and its formats in the manifest's order (APP-LIFE-015)"
   # Test: apps/local-data-server/__tests__/integration/access-control.test.ts › "metadata writes > a readwrite grant writes metadata in its category without asking for metadataWrite (APP-LIFE-015)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-159
   # Fails with: apps/admin-web/__tests__/pinned-app-card.test.tsx › "the consent dialog at a local Install > lists each category with its files and metadata access, and its formats in the manifest's order (APP-LIFE-015)": expected [ 'image/png image/jpeg image/avif readwrite: Images [files: read + write, metadata: read] formats in order', …, 'example/note readwrite: Example files [files: read + write, metadata: read] formats in order' ] to deeply equal [ '… [files: read + write, metadata: read + write] …', …, '… [files: read + write, metadata: read + write] …' ]
   # Fails with: apps/local-data-server/__tests__/integration/access-control.test.ts › "metadata writes > a readwrite grant writes metadata in its category without asking for metadataWrite (APP-LIFE-015)": expected '{"error":"AccessDenied","detail":"app \"readwrite-no-metadata-flag\" has no metadataWrite grant on category \"image\""}' not to contain 'AccessDenied'
   # Defect: STA-159. For a readwrite category whose manifest leaves out metadataWrite, the consent dialog shows "metadata: read", and the local data server refuses the app's metadata writes with "AccessDenied: app … has no metadataWrite grant on category".
@@ -1232,7 +1232,7 @@ Scenario: [APP-LIFE-059] A local operator cannot start a second copy of an app t
 Scenario: [APP-LIFE-060] A local operator cannot start an app whose folder is gone, and learns how to recover
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/integration/daemon-pinned.test.ts › "Start for an installed app > refuses an app whose pinned folder is gone, naming the folder, and says uninstalling keeps its data (APP-LIFE-060)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-160
   # Fails with: apps/admin-web/__tests__/integration/daemon-pinned.test.ts › "Start for an installed app > refuses an app whose pinned folder is gone, naming the folder, and says uninstalling keeps its data (APP-LIFE-060)": expected '\'gone-app\' cannot start: its source folder <folder>/gone no longer holds a starkeep.manifest.json. Restore the folder to start it. Uninstalling and installing from a new folder deletes the app\'s data on this machine.' not to match /deletes the app's data/
   # Defect: STA-160. The refusal names the folder and says to restore it, then says "Uninstalling and installing from a new folder deletes the app's data on this machine."
   # Coverage: partial. The test reads the start route's answer; no test drives Start from a stale tab on the dashboard.
@@ -1303,7 +1303,7 @@ Scenario: [APP-LIFE-063] A local operator who reinstalls an app finds it on its 
   # Intent: unclear Q65
   # Test: apps/admin-web/__tests__/integration/daemon.test.ts › "a reinstall that the registry reports > gives a reinstalled app pinned to its folder the port it had before (APP-LIFE-063)"
   # Test: apps/admin-web/__tests__/integration/daemon.test.ts › "a reinstall that the registry reports > gives a reinstalled app found through the scan the port it had before (APP-LIFE-063)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-161
   # Fails with: apps/admin-web/__tests__/integration/daemon.test.ts › "a reinstall that the registry reports > gives a reinstalled app pinned to its folder the port it had before (APP-LIFE-063)": expected 20594 to be 20947 // Object.is equality
   # Fails with: apps/admin-web/__tests__/integration/daemon.test.ts › "a reinstall that the registry reports > gives a reinstalled app found through the scan the port it had before (APP-LIFE-063)": expected 20595 to be 20594 // Object.is equality
   # Defect: STA-161. A reinstall retires the app's old port for good and starts the app on a new port, so the app's browser storage stays behind at the old origin.
@@ -2409,7 +2409,7 @@ Scenario: [APP-LIFE-108] A cloud operator keeps the tiles of a cloud-installed a
 Scenario: [APP-LIFE-109] A cloud operator sees a cloud app's status as unknown, with a way to sign in, while the cloud registry is unread
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a cloud registry that cannot be read > says the web tile's cloud status is unknown, and offers a sign-in that shows it (APP-LIFE-109)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-162
   # Fails with: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a cloud registry that cannot be read > says the web tile's cloud status is unknown, and offers a sign-in that shows it (APP-LIFE-109)": expected [ 'not unknown, Not installed, no sign-in', 'not unknown, Not installed, no sign-in' ] to deeply equal [ 'unknown, no Not installed, sign-in', 'unknown, no Not installed, sign-in' ]
   # Defect: STA-162. While the registry cannot be read, signed out or without cloud operator rights, the web tile reads "Not installed" and offers no sign-in.
   Given "dice" is installed in the cloud
@@ -2480,7 +2480,7 @@ Scenario: [APP-LIFE-113] A cloud operator sees the deployment and folder before 
 Scenario: [APP-LIFE-114] A cloud operator sees every manifest error and warning, and the terminal cloud install refuses
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a cloud install of an app whose manifest is not valid > lists every error and the warning, and deploys nothing (APP-LIFE-114)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-163
   # Fails with: cloud-commands.test.ts › "a cloud install of an app whose manifest is not valid > lists every error and the warning, and deploys nothing (APP-LIFE-114)": broken: expected '\nNo app "broken" in the discovery fo…' to contain 'type "other/other" is in the Drive-on…'
   # Defect: STA-163. "starkeep install dice --cloud" says only "No app "dice" in the discovery folders. Add its folder with `starkeep source add <dir>`, or install it by path." An install by the folder's path stops at the first error, as "The manifest in <folder> failed validation: <first error>", without the other errors or the warning.
   # Coverage: partial. The test checks each error, the warning, the exit code and that nothing deploys, not the words that say the manifest is not valid.
@@ -2963,7 +2963,7 @@ Scenario: [APP-LIFE-289] A cloud operator on a deployment with only a cloudfront
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > puts a first install on the shared address by default without a custom domain (APP-LIFE-289)"
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > shows the own address turned off on a cloud without a custom domain, and installs on the shared address (APP-LIFE-289)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-95
   # Fails with: cloud-apps-section.test.tsx › "an app's own address (STA-95) > shows the own address turned off on a cloud without a custom domain, and installs on the shared address (APP-LIFE-289)": expected null not to be null
   # Defect: STA-95. The install dialog shows no "Own address" setting on a cloud without a custom domain.
   # Coverage: partial. The dialog test matches only the first sentence of the setting's line.
@@ -2979,7 +2979,7 @@ Scenario: [APP-LIFE-290] A cloud operator on a deployment with only a cloudfront
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > installs on an own address when the operator turns it on, on a cloud without a custom domain (APP-LIFE-290)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > gives the app a cloudfront.net name of its own when the operator asks, without a custom domain (APP-LIFE-290, APP-LIFE-291)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-95
   # Fails with: cloud-apps-section.test.tsx › "an app's own address (STA-95) > installs on an own address when the operator turns it on, on a cloud without a custom domain (APP-LIFE-290)": expected null not to be null
   # Fails with: install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > gives the app a cloudfront.net name of its own when the operator asks, without a custom domain (APP-LIFE-290, APP-LIFE-291)": OperationError: Own addresses need a custom domain whose certificate covers its wildcard name. Set up a custom domain, or update the cloud once its new certificate is issued.
   # Defect: STA-95. The install dialog has no "Own address" setting, and an install that asks for an own address stops with "Own addresses need a custom domain whose certificate covers its wildcard name. Set up a custom domain, or update the cloud once its new certificate is issued."
@@ -2998,7 +2998,7 @@ Scenario Outline: [APP-LIFE-291] A cloud operator who installs from the terminal
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > keeps the app on the shared address when the operator asks (APP-LIFE-291)"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a cloud app's address (APP-LIFE-291, APP-LIFE-292) > passes the address flag, or none, to the cloud install (APP-LIFE-291)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > gives the app a cloudfront.net name of its own when the operator asks, without a custom domain (APP-LIFE-290, APP-LIFE-291)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-95
   # Fails with: install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > gives the app a cloudfront.net name of its own when the operator asks, without a custom domain (APP-LIFE-290, APP-LIFE-291)": OperationError: Own addresses need a custom domain whose certificate covers its wildcard name. Set up a custom domain, or update the cloud once its new certificate is issued.
   # Defect: STA-95. In the fourth row the install stops with "Own addresses need a custom domain whose certificate covers its wildcard name. Set up a custom domain, or update the cloud once its new certificate is issued."
   # Coverage: partial. The command's test checks only the flag that `starkeep install` passes to the cloud install. The operation's tests check the address each row ends on, and no test reads the closing address in the command's output.
@@ -3132,7 +3132,7 @@ Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address
   # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > serves the moving page on a navigation once the edge answers (APP-LIFE-293)"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > keeps the cookies of the drain's two requests on a main address inside the window"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > passes the drain on an old own address inside the window, with the own address's cookies"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The browser test moves the fixture between two local origins whose server answers the address route itself; the edge's rules have unit tests of their own. A run on a real custom domain waits for PR 10's tier-3 test.
   # Note: After 30 days the changes still waiting there are lost (APP-LIFE-317).
   Given a member made changes in an offline-ready app's copy that had not reached the cloud
@@ -3148,7 +3148,7 @@ Scenario: [APP-LIFE-313] A member who opens a moved app's old address with no ne
   # Intent: confirmed
   # Test: packages/app-client/__tests__/shell/shell.spec.ts › "keeps the old address's pages and copy working with no network after the move (APP-LIFE-313)"
   # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > serves the cached shell on a navigation with no network, so the old copy keeps working (APP-LIFE-313)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Note: The changes move at the member's next visit to the old address with the network up, within 30 days of the move (APP-LIFE-293).
   Given a member used an offline-ready app on its old address before the cloud operator moved the app
   When the member opens the old address with no network
@@ -3162,7 +3162,7 @@ Scenario: [APP-LIFE-314] A member whose changes cannot leave a moved app's old a
   # Intent: confirmed
   # Test: packages/app-client/__tests__/shell/shell.spec.ts › "keeps the waiting changes on the old address when the cloud refuses them, and moves them on Try again (APP-LIFE-314)"
   # Test: packages/app-client/__tests__/shell-moving.test.ts › "drainForMove > offers Try again and keeps the changes after a failed round inside the window (APP-LIFE-314)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The browser test has the cloud refuse the changes; a cloud that does not answer ends at the sign-out's 30-second deadline, which ACCESS-243's tests cover.
   Given a member made changes in an offline-ready app's copy on its old address that had not reached the cloud
   And the cloud operator moved the app within the last 30 days
@@ -3180,7 +3180,7 @@ Scenario: [APP-LIFE-315] A member whose session on a moved app's old address end
   # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > answers the sign-in page with the moving page once the check the last navigation started has recorded the move (APP-LIFE-315)"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > lets a drain's sign-in stay on a main address inside the window, and forwards any other"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > passes the sign-in routes on an old own address inside the window, with host mode own"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The browser test signs in through the fixture's stand-in for the broker's sign-in and checks that the changes reach the cloud and the browser lands on the new address; it does not check the heading during the move, and APP-LIFE-293's test checks that the app shows the changes there. The test also accepts a landing on the app's sign-in page at the new address, which is what the member gets when the app's signed-out path left for its sign-in page before the worker recorded the move.
   Given a member made changes in an offline-ready app's copy that had not reached the cloud
   And the member's session for the app on the old address ended
@@ -3202,7 +3202,7 @@ Scenario: [APP-LIFE-316] A member whose browser kept a moved app's pages for off
   # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > tells the app's other tabs of the move too, once the navigation's new page exists (STA-294)"
   # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > tells the open pages after ten seconds when the navigation's new page never runs, as after the member stopped it (STA-294)"
   # Test: packages/app-client/__tests__/browser-shell-register.test.ts › "registerShellWorker > reloads once when the worker's answer to the page and its message to every page both arrive (STA-294)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The browser test checks that origin A keeps no worker and no cache of the app; it does not inspect the origin's file system for the copy.
   # Note: Without this, the browser would keep showing the old address's stored pages after the move.
   Given a member opened an offline-ready app online before the cloud operator moved the app, and every change reached the cloud
@@ -3217,7 +3217,7 @@ Scenario: [APP-LIFE-317] A member who opens a moved app's old address more than 
   # Intent: confirmed
   # Test: packages/app-client/__tests__/shell/shell.spec.ts › "deletes the changes still waiting on the old address more than 30 days after the move, and lands on the new one (APP-LIFE-317)"
   # Test: packages/app-client/__tests__/shell-moving.test.ts › "drainForMove > discards only after a drain that keeps the changes fails past the window (APP-LIFE-317)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The browser test has the stand-in cloud refuse the changes, as the edge refuses the drain after the window; the edge's rule has unit tests of its own.
   # Note: The owner's answer to F4 (option 1, 2026-12-05) keeps waiting changes for 30 days after a move (APP-LIFE-293); after that they are lost.
   # Note: The browser deletes the changes only after one more try to move them fails, so a browser whose clock runs ahead of the cloud's loses nothing the cloud still takes (APP-LIFE-293).
@@ -3257,7 +3257,7 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > moves the probe app, which follows the default, to its own address under the second name (APP-LIFE-295)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > removes the domain and returns to the cloudfront.net name"
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default to the shared address after a domain removal, and keeps chosen ones (APP-LIFE-295)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-95
   # Fails with: own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default to the shared address after a domain removal, and keeps chosen ones (APP-LIFE-295)": expected 'shared' not to be 'shared' // Object.is equality
   # Defect: STA-95. After a removal, "notes" moves to the shared address with "dice".
   Given "dice" uses the deployment's default address, and the cloud operator chose an own address for "notes" and the shared address for "chess"
