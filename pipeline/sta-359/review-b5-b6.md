@@ -79,10 +79,10 @@ No concerns.
 
 ## Fixed
 
-- `2c0f9f21`: the APP-LIFE-295 test asserts again that the sync records nothing for "chess". Alternative: leave the dropped half to the fixer. Chosen because the old test asserted it correctly, and a rewrite keeps every correct assertion.
-- `42e9fdb3`: the DRIVE-031 test reads the cloud listing through the second computer's proxy; the scenario's `# Coverage: partial.` line names what stays open. Alternative: keep the verdict on bytes alone. Chosen because "Synced" is half of the scenario's first `Then`, and a tier-1 test reaches it.
-- `10985864`: `# Coverage: partial.` lines for APP-LIFE-114 (the words that say the manifest is not valid) and APP-LIFE-289 (the dialog test matches only the first sentence of the setting's line).
-- `39da9533`: RESIDENCY-036's `Then` now reads "And the report counts it among the files kept, without saying that the cloud could not be shown to hold it". Alternatives: flip the verdict to disconfirmed, or raise an owner question. Chosen because the scenario's own `Given` states that the cloud holds a verified copy, so a report that says the opposite cannot be the intended behaviour, and the suspected-defect line came from the scenario's author.
+- `d90a4a3c`: the APP-LIFE-295 test asserts again that the sync records nothing for "chess". Alternative: leave the dropped half to the fixer. Chosen because the old test asserted it correctly, and a rewrite keeps every correct assertion.
+- `4b126d55`: the DRIVE-031 test reads the cloud listing through the second computer's proxy; the scenario's `# Coverage: partial.` line names what stays open. Alternative: keep the verdict on bytes alone. Chosen because "Synced" is half of the scenario's first `Then`, and a tier-1 test reaches it.
+- `39476823`: `# Coverage: partial.` lines for APP-LIFE-114 (the words that say the manifest is not valid) and APP-LIFE-289 (the dialog test matches only the first sentence of the setting's line).
+- `f587d654`: RESIDENCY-036's `Then` now reads "And the report counts it among the files kept, without saying that the cloud could not be shown to hold it". Alternatives: flip the verdict to disconfirmed, or raise an owner question. Chosen because the scenario's own `Given` states that the cloud holds a verified copy, so a report that says the opposite cannot be the intended behaviour, and the suspected-defect line came from the scenario's author.
 
 ## Declined
 
