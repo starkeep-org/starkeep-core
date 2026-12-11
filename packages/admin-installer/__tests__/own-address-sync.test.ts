@@ -318,37 +318,41 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
     expect(moves).toEqual([{ appId: "notes", from: "notes.cloud.example.com", to: null }]);
   });
 
-  it("moves every app back to the shared address after a domain removal, keeping the choices", async () => {
-    const onOwn = apps.map((a) =>
-      a.webApp && a.addressChoice !== "shared"
-        ? { ...a, ownAddress: `${a.appId}.cloud.example.com` }
-        : a,
-    );
-    const { store, map } = memoryStore({
-      "app:dice": "dice.cloud.example.com",
-      "app:notes": "notes.cloud.example.com",
-      "app:chess": "shared",
-    });
-    const recorded: Record<string, string | null> = {};
-    const { moves } = await syncAllAddresses({
-      ...fromRows(onOwn),
-      store,
-      deployment: cloudfrontOnly,
-      record: async (appId, ownAddress) => {
-        recorded[appId] = ownAddress;
-      },
-    });
-    expect(appEntries(map)).toEqual({
-      "app:dice": "shared",
-      "app:notes": "shared",
-      "app:chess": "shared",
-    });
-    expect(recorded).toEqual({ dice: null, notes: null });
-    expect(moves).toEqual([
-      { appId: "dice", from: "dice.cloud.example.com", to: null },
-      { appId: "notes", from: "notes.cloud.example.com", to: null },
-    ]);
-  });
+  // STA-95: after a domain removal, an app with a chosen own address lands on the shared address.
+  it.fails(
+    "moves apps that follow the default to the shared address after a domain removal, and keeps chosen ones (APP-LIFE-295)",
+    async () => {
+      const onOwn = apps.map((a) =>
+        a.webApp && a.addressChoice !== "shared"
+          ? { ...a, ownAddress: `${a.appId}.cloud.example.com` }
+          : a,
+      );
+      const { store, map } = memoryStore({
+        "app:dice": "dice.cloud.example.com",
+        "app:notes": "notes.cloud.example.com",
+        "app:chess": "shared",
+      });
+      const recorded: Record<string, string | null> = {};
+      const { moves } = await syncAllAddresses({
+        ...fromRows(onOwn),
+        store,
+        deployment: cloudfrontOnly,
+        record: async (appId, ownAddress) => {
+          recorded[appId] = ownAddress;
+        },
+      });
+      // "dice" follows the default, which is now the shared address.
+      expect(map.get("app:dice")).toBe("shared");
+      expect(recorded.dice).toBeNull();
+      // "chess" chose the shared address and stays there.
+      expect(map.get("app:chess")).toBe("shared");
+      // "notes" chose an own address and keeps one.
+      expect(map.get("app:notes")).not.toBe("shared");
+      expect(recorded.notes).toEqual(map.get("app:notes"));
+      expect(moves.map((m) => m.appId)).toEqual(["dice", "notes"]);
+      expect(moves[0]).toEqual({ appId: "dice", from: "dice.cloud.example.com", to: null });
+    },
+  );
 
   it("keeps every app's entry when DNS cannot answer, and names the apps", async () => {
     dns.resolveCname.mockRejectedValue(dnsError("ESERVFAIL"));

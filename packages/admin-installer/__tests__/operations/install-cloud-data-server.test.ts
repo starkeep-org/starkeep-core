@@ -2,6 +2,10 @@
  * `installCloudDataServerOp`: the config it needs, the build it runs first,
  * and the outputs it writes back to `config.json`.
  */
+import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { MigrationError, NEEDS_UPDATE_COMMAND_MESSAGE } from "@starkeep/storage-adapter";
 import type { CloudDataServerInstallConfig } from "../../src/builtin-installs.js";
@@ -18,6 +22,8 @@ import {
   testContext,
   withCode,
 } from "./helpers.js";
+
+const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 const BOOTSTRAPPED = {
   stackPrefix: "sktest",
@@ -165,6 +171,86 @@ describe("installCloudDataServerOp", () => {
     await expect(installCloudDataServerOp(t.ctx, {}, t.emit)).rejects.toThrow("pulumi up failed");
     expect(readConfigIn(dir).customDomainAttempted).toBe("a.example.com");
   });
+});
+
+/**
+ * Two configuration folders stand for two computers that deploy one cloud.
+ * The stand-in deploy writes the deployment's name to the sign-in page, as
+ * the real one does through `configureAppSignInClients`.
+ */
+describe("a deploy from a second computer (CLOUD-SETUP-050)", () => {
+  // STA-169: the deploy writes the name typed on the second computer to the sign-in page.
+  it.fails(
+    "keeps the deployment's name on the sign-in page, whatever name the second computer holds (CLOUD-SETUP-050)",
+    async () => {
+      const cloud = { signInName: null as string | null, deploys: 0 };
+      const deployTo = {
+        ...stubs([]),
+        installCloudDataServer: async (config: { deploymentName: string }) => {
+          cloud.deploys += 1;
+          cloud.signInName = config.deploymentName;
+          return OUTPUTS;
+        },
+      };
+      const first = testContext(
+        starkeepDirWith({ ...BOOTSTRAPPED, deploymentName: "Koller Family" }),
+        deployTo as never,
+      );
+      await installCloudDataServerOp(first.ctx, {}, first.emit);
+      expect(cloud.signInName).toBe("Koller Family");
+
+      // The second computer picked up the deployment, and its operator typed another name.
+      const second = testContext(
+        starkeepDirWith({ ...BOOTSTRAPPED, deploymentName: "Other Name" }),
+        deployTo as never,
+      );
+      await installCloudDataServerOp(second.ctx, {}, second.emit);
+      expect(cloud.deploys).toBe(2);
+      expect(cloud.signInName).toBe("Koller Family");
+    },
+  );
+});
+
+/**
+ * The terminal command, run as a person runs it, on a computer whose cloud
+ * setup is done through the stack outputs and that holds no admin session.
+ * The child gets a fresh folder for its configuration and home, and no AWS
+ * credentials, so it cannot reach an AWS account.
+ */
+describe("the install command without a sign-in (CLOUD-SETUP-055)", () => {
+  // STA-171: the message repeats its instruction.
+  it.fails(
+    "tells the operator to sign in first, once, and asks for nothing (CLOUD-SETUP-055)",
+    async () => {
+      const dir = starkeepDirWith(BOOTSTRAPPED);
+      const env: Record<string, string> = {};
+      for (const [k, v] of Object.entries(process.env)) {
+        if (v === undefined || k.startsWith("AWS_") || k === "NODE_OPTIONS") continue;
+        env[k] = v;
+      }
+      Object.assign(env, { STARKEEP_DIR: dir, STARKEEP_ENV_DIR: dir, HOME: dir });
+      const tsx = createRequire(import.meta.url).resolve("tsx/cli");
+      const child = spawn(process.execPath, [tsx, "scripts/cli-install-cloud-data-server.ts"], {
+        cwd: PACKAGE_DIR,
+        env,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      child.stdin.end();
+      let out = "";
+      let err = "";
+      child.stdout.on("data", (c) => (out += c));
+      child.stderr.on("data", (c) => (err += c));
+      const code = await new Promise<number | null>((done) => child.on("close", done));
+
+      expect(code).not.toBe(0);
+      const errorLines = err.split("\n").filter((l) => l.startsWith("Error:"));
+      expect(errorLines).toEqual([
+        "Error: Sign in as the Starkeep admin first: run `starkeep login --admin`, or sign in in admin-web.",
+      ]);
+      expect(`${out}${err}`).not.toMatch(/password|email:/i);
+    },
+    60_000,
+  );
 });
 
 describe("installCloudDataServerOp's deployed record and backward-deploy guard", () => {
