@@ -49,7 +49,7 @@ vi.mock("../src/cloud", async (original) => ({
 }));
 vi.mock("../src/commands/cloud", async (original) => ({
   ...(await original<typeof import("../src/commands/cloud")>()),
-  readCloudState: async () => ({ platform: state.platform, drive: true, apps: [] }),
+  readCloudPlatform: async () => state.platform,
 }));
 vi.mock("@starkeep/operator/costs", async (original) => ({
   ...(await original<typeof import("@starkeep/operator/costs")>()),

@@ -28,6 +28,7 @@ import type { AppManifest } from "@starkeep/admin-manifest";
 import type { SourceCommit } from "./deployed-source";
 import type { AddressChoice } from "./own-address-sync";
 import { createDsqlPool } from "./dsql-pool";
+import { CloudDatabaseBehindError } from "./dsql-migrations/state";
 import { installerPgUser } from "./dsql-schema-init";
 import { isRetryableDsqlConflict, isTransientConnectionError } from "./retry-on-access-denied";
 
@@ -157,21 +158,7 @@ export interface Registry {
   close(): Promise<void>;
 }
 
-/**
- * The cloud database lacks a registry table, because the database is on an
- * older upgrade than this checkout. Only `starkeep update --platform` runs
- * the upgrade.
- */
-export class CloudDatabaseBehindError extends Error {
-  constructor(options?: ErrorOptions) {
-    super(
-      "The cloud database needs an upgrade before this checkout can use it. " +
-        "Run `starkeep update --platform`.",
-      options,
-    );
-    this.name = "CloudDatabaseBehindError";
-  }
-}
+export { CloudDatabaseBehindError };
 
 /** One app's data that a cloud uninstall kept. */
 export interface RetainedAppDataEntry {

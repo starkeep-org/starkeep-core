@@ -433,6 +433,7 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     /** The registry's rows when the sync reads them; `apps` by default. */
     rows: ReturnType<typeof app>[] = apps,
     overrides: Record<string, unknown> = {},
+    input: Parameters<typeof installCloudDataServerOp>[1] = {},
   ) {
     const entries = new Map<string, string>();
     const recorded: Record<string, string | null> = {};
@@ -466,8 +467,24 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
       }),
       ...overrides,
     } as never);
-    return { t, entries, recorded, done: installCloudDataServerOp(t.ctx, {}, t.emit) };
+    return { t, entries, recorded, done: installCloudDataServerOp(t.ctx, input, t.emit) };
   }
+
+  it("leaves the addresses to the install after the upgrade, which finds the registry under its new name (CLOUD-SETUP-228)", async () => {
+    const behind = () => {
+      throw new Error("The cloud database needs an upgrade");
+    };
+    const { entries, done } = run(
+      [app("dice")],
+      DOMAIN,
+      undefined,
+      undefined,
+      { createDsqlRegistry: behind },
+      { stopBeforeBreaking: true },
+    );
+    await done;
+    expect(entries.size).toBe(0);
+  });
 
   it("moves apps that follow the default onto own addresses once the domain is active, and names them", async () => {
     const { t, entries, recorded, done } = run(
@@ -807,9 +824,15 @@ describe("installCloudDataServerOp: the cloud database's migrations (STA-295)", 
 
     const first: CloudDataServerInstallConfig[] = [];
     const fresh = testContext(starkeepDirWith(BOOTSTRAPPED), migrating(first) as never);
-    await installCloudDataServerOp(fresh.ctx, { allowBreaking: true }, fresh.emit);
+    await installCloudDataServerOp(
+      fresh.ctx,
+      { allowBreaking: true, objectsMoved: ["0002_common_data"] },
+      fresh.emit,
+    );
     expect(first[0]?.existingAuroraHostname).toBeUndefined();
     expect(first[0]?.migrate?.allowBreaking).toBe(true);
+    expect(first[0]?.migrate?.objectsMoved).toEqual(["0002_common_data"]);
+    expect(seen[0]?.migrate?.objectsMoved).toBeUndefined();
   });
 
   it("shows the migrations' lines as progress (CLOUD-SETUP-211)", async () => {

@@ -88,6 +88,11 @@ export interface InstallCloudDataServerInput {
    */
   stopBeforeBreaking?: boolean;
   /**
+   * The migrations whose stored files the caller already copied, with the
+   * `move-objects` operation (STA-295).
+   */
+  objectsMoved?: string[];
+  /**
    * A line to print once the cloud database's migrations are through,
    * before the deploy itself: `starkeep update --platform` announces the
    * redeploy here, after the database's line (CLOUD-SETUP-211).
@@ -362,6 +367,7 @@ export const installCloudDataServerOp: Operation<
         build: deploying.commit ?? "unknown",
         allowBreaking: input.allowBreaking === true,
         ...(input.stopBeforeBreaking ? { stopBeforeBreaking: true } : {}),
+        ...(input.objectsMoved ? { objectsMoved: input.objectsMoved } : {}),
         onEvent: (event) => {
           if (event.type === "line") emit({ type: "progress", message: event.message });
         },
@@ -422,16 +428,20 @@ export const installCloudDataServerOp: Operation<
   // Every app follows its choice and the new deployment: a domain setup or
   // removal, or a certificate that now covers the wildcard name, moves the
   // apps that follow the default (APP-LIFE-294, APP-LIFE-295).
-  let moves: AddressMove[];
-  let unchecked: UncheckedApp[];
-  let hidden: HiddenOwnAddress[];
+  // An install that stops before an upgrade leaves the app registry under the
+  // name the older code reads, and the install after the upgrade follows.
+  let moves: AddressMove[] = [];
+  let unchecked: UncheckedApp[] = [];
+  let hidden: HiddenOwnAddress[] = [];
   try {
-    ({ moves, unchecked, hidden } = await syncAppAddresses(ctx, updated, {
-      credentials,
-      region,
-      managerRoleArn: arns.managerRoleArn,
-      installInfraRoleArn: arns.installInfraRoleArn,
-    }));
+    if (!input.stopBeforeBreaking) {
+      ({ moves, unchecked, hidden } = await syncAppAddresses(ctx, updated, {
+        credentials,
+        region,
+        managerRoleArn: arns.managerRoleArn,
+        installInfraRoleArn: arns.installInfraRoleArn,
+      }));
+    }
   } catch (err) {
     throw new OperationError(
       "INSTALL_FAILED",

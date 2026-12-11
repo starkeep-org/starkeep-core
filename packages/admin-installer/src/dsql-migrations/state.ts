@@ -100,3 +100,19 @@ export async function setMaintenance(
 export async function clearMaintenance(run: SqlRunner): Promise<void> {
   await run(`DELETE FROM ${CLOUD_MAINTENANCE_TABLE} WHERE id = 'upgrade'`);
 }
+
+/**
+ * The cloud database lacks a registry table, because the database is on an
+ * older upgrade than this checkout. Only `starkeep update --platform` runs
+ * the upgrade.
+ */
+export class CloudDatabaseBehindError extends Error {
+  constructor(options?: ErrorOptions) {
+    super(
+      "The cloud database needs an upgrade before this checkout can use it. " +
+        "Run `starkeep update --platform`.",
+      options,
+    );
+    this.name = "CloudDatabaseBehindError";
+  }
+}

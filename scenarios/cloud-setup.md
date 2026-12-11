@@ -1550,8 +1550,10 @@ Scenario: [CLOUD-SETUP-242] A cloud operator finds the backup settings as saved 
 @cloud
 Scenario: [CLOUD-SETUP-250] A cloud operator's update backs up the cloud database before an upgrade that changes stored data
   # Intent: confirmed
-  # Result: no test yet
-  # Note: STA-295's PR C builds the update's upgrade and calls this feature's backup on demand; its tests decide this scenario. The backup runs while the cloud answers no requests, so the backup holds the exact state before the upgrade.
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > runs while the cloud is held, before the upgrade, and says when it was taken (CLOUD-SETUP-250)"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
+  # Note: The backup runs while the cloud answers no requests, so the backup holds the exact state before the upgrade.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
   When the cloud operator runs "starkeep update --platform" and answers yes
   Then the output says "The cloud is upgrading." and then "Backing up the cloud database."
@@ -1563,8 +1565,9 @@ Scenario: [CLOUD-SETUP-250] A cloud operator's update backs up the cloud databas
 @cloud
 Scenario: [CLOUD-SETUP-251] A cloud operator whose pre-upgrade backup fails finds the cloud back in service with its data unchanged
   # Intent: confirmed
-  # Result: no test yet
-  # Note: STA-295's PR C builds the update's upgrade; its tests decide this scenario.
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > returns the cloud to service after a failed backup (CLOUD-SETUP-251), and exits 1"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
   And AWS refuses or fails the backup
   When the cloud operator runs "starkeep update --platform" and answers yes
@@ -1578,8 +1581,12 @@ Scenario: [CLOUD-SETUP-251] A cloud operator whose pre-upgrade backup fails find
 @cloud
 Scenario: [CLOUD-SETUP-252] A cloud operator whose scheduled backups are off is asked whether to back up before an upgrade that changes stored data
   # Intent: confirmed
-  # Result: no test yet
-  # Note: STA-295's PR C builds the update's upgrade; its tests decide this scenario.
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > asks when scheduled backups are off, and Enter decides (CLOUD-SETUP-252)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > asks when scheduled backups are off, and y decides (CLOUD-SETUP-252)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > asks when scheduled backups are off, and n decides (CLOUD-SETUP-252)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > takes the backup without asking under --yes when scheduled backups are off (CLOUD-SETUP-252)"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
   # Note: The owner's answer to F63 (2026-12-08): the update asks, with Yes as the default, because turning backups off and then declining are two deliberate choices that the update should not override.
   Given the cloud operator turned scheduled backups off
   And the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
@@ -1598,7 +1605,9 @@ Scenario: [CLOUD-SETUP-252] A cloud operator whose scheduled backups are off is 
 @cloud
 Scenario: [CLOUD-SETUP-229] A cloud operator whose pre-upgrade backup cannot start while another backup runs finds the cloud back in service, and is told to run the update again
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > returns the cloud to service after another backup that runs (CLOUD-SETUP-229), and exits 1"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
   # Note: STA-309 review 3 item C1. The update tells this refusal apart from a failed backup (CLOUD-SETUP-251), because the same update succeeds once the other backup ends.
   Given a backup on demand of the cloud database is running
   And the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
@@ -1613,7 +1622,9 @@ Scenario: [CLOUD-SETUP-229] A cloud operator whose pre-upgrade backup cannot sta
 @cloud
 Scenario: [CLOUD-SETUP-231] A cloud operator whose cloud never set up backups gets them before the upgrade's backup
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > sets backups up first on a cloud that never had them (CLOUD-SETUP-231)"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
   # Note: A cloud that last updated with an older bootstrap stack has no backup vault yet.
   Given the cloud's backups were never set up
   And the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
@@ -1703,7 +1714,8 @@ Scenario: [CLOUD-SETUP-216] A cloud operator whose update stopped during an upgr
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a pending upgrade that changes stored data > finishes at the next run after a run that stopped partway, with every row once (CLOUD-SETUP-216)"
   # Test: packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › "the cloud's move to the common data layout > finishes at the next run wherever the first one stopped (CLOUD-SETUP-216)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > finishes an upgrade an earlier update left, without asking (CLOUD-SETUP-216)"
-  # Result: passing since 2026-12-10 (integration, 0680f1f1)
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > keeps the cloud held when the copy stops, and the next update goes on (CLOUD-SETUP-216)"
+  # Result: not run yet
   # Coverage: partial. The tests rerun the runner after a stopped migration and the command against a stand-in flag; Drive listing every file once waits for PR B's upgrade and tier 3.
   # Note: Every upgrade step can run again safely, so the next update finishes from where the last one stopped.
   Given the cloud operator's terminal closed while "starkeep update --platform" ran an upgrade that changes stored data
@@ -1779,7 +1791,8 @@ Scenario: [CLOUD-SETUP-228] A cloud operator whose cloud skipped the release tha
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > redeploys a cloud whose database lacks an upgrade, though its code matches the checkout (CLOUD-SETUP-228)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > deploys a cloud from before the ledger first, then holds it through the upgrade that changes stored data (CLOUD-SETUP-228)"
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a cluster from before the ledger > is stamped, and stops before the upgrade that changes stored data, when told to, then finishes in a second run (CLOUD-SETUP-228)"
-  # Result: passing since 2026-12-10 (integration, 0680f1f1)
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > leaves the addresses to the install after the upgrade, which finds the registry under its new name (CLOUD-SETUP-228)"
+  # Result: not run yet
   # Coverage: partial. The tests run the runner with a test upgrade that changes stored data and the command against a stand-in ledger with the same upgrade; one live run of both installs waits for tier 3.
   # Note: The owner's question on F49 (2026-12-08): an operator who skipped releases updates once, not once per release missed. A release whose code needs a newer bootstrap stack takes "--bootstrap" in the same command (CLOUD-SETUP-217).
   Given a deployment installed before the cloud's database recorded upgrades
@@ -1814,7 +1827,9 @@ The update that moves a deployment to the common data layout copies every stored
 @cloud
 Scenario: [CLOUD-SETUP-220] A cloud operator sees what the move to the common data layout copies before it starts
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > says what it copies before its question, and a no changes nothing (CLOUD-SETUP-220)"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
   Given the cloud holds members' files under "shared/", none of them archived
   And the bootstrap stack allows both "shared/" and "common-data/"
   When the cloud operator runs "starkeep update --platform"
@@ -1826,7 +1841,10 @@ Scenario: [CLOUD-SETUP-220] A cloud operator sees what the move to the common da
 @cloud
 Scenario: [CLOUD-SETUP-221] A cloud operator whose cloud holds archived files is refused the move until they are restored
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > refuses archived files with their keys, before its question and any change (CLOUD-SETUP-221)"
+  # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "survey-old-layout > answers what shared/ holds, as the cloud data server's role, and leaves no grant"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
   Given some files under "shared/" sit in an archive storage class that needs a restore before a copy
   When the cloud operator runs "starkeep update --platform"
   Then the output says "<count> files under shared/ are archived. Restore them, then run the update again." and lists their keys
@@ -1838,7 +1856,10 @@ Scenario: [CLOUD-SETUP-221] A cloud operator whose cloud holds archived files is
 @cloud
 Scenario: [CLOUD-SETUP-222] A cloud operator finds every file copied to the common data layout, with the originals kept for the cleanup
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > copies the files and refreshes the roles in the window, copies once more after the deploy, and keeps the originals (CLOUD-SETUP-222)"
+  # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "move-objects > cancels the uploads in progress, copies the files, and says both (CLOUD-SETUP-223)"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
   Given the cloud operator answered yes to the move to the common data layout
   When the update ends
   Then the cloud operator finds each file under "common-data/" with its storage class, beside its original under "shared/"

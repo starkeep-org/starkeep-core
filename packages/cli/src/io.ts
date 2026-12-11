@@ -30,9 +30,13 @@ export interface Io {
   interactive(): boolean;
   /**
    * Ask a yes-or-no question. `--yes` answers yes. Without a terminal and
-   * without `--yes`, the command stops with exit code 3.
+   * without `--yes`, the command stops with exit code 3. Enter alone answers
+   * no, or yes with `defaultYes`.
    */
-  confirm(question: string, options: { yes: boolean; flagHint?: string }): Promise<boolean>;
+  confirm(
+    question: string,
+    options: { yes: boolean; flagHint?: string; defaultYes?: boolean },
+  ): Promise<boolean>;
   /** Ask for text, such as an app id typed back. Without a terminal, exit code 3. */
   ask(question: string, options: { flagHint: string }): Promise<string>;
 }
@@ -122,7 +126,7 @@ export function createIo(options: IoOptions): Io {
       stderr(`${line}\n`);
     },
     interactive: hasTerminal,
-    async confirm(text, { yes, flagHint = "--yes" }) {
+    async confirm(text, { yes, flagHint = "--yes", defaultYes = false }) {
       if (yes) return true;
       if (!hasTerminal()) {
         throw new CliError(
@@ -131,8 +135,8 @@ export function createIo(options: IoOptions): Io {
           "NEEDS_INPUT",
         );
       }
-      const answer = await question(`${text.trim()} [y/N] `);
-      return /^y(es)?$/i.test(answer.trim());
+      const answer = await question(`${text.trim()} ${defaultYes ? "[Y/n]" : "[y/N]"} `);
+      return defaultYes ? !/^no?$/i.test(answer.trim()) : /^y(es)?$/i.test(answer.trim());
     },
     async ask(text, { flagHint }) {
       if (!hasTerminal()) {

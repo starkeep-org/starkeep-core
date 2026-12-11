@@ -39,6 +39,7 @@ import type { CloudApp } from "@starkeep/operator/cloud-registry";
 import {
   adminCredentialsOrSignIn,
   cloudInstalled,
+  readCloudApps,
   readCloudAppsAs,
   type CloudReadOptions,
 } from "../cloud";
@@ -399,6 +400,21 @@ export interface CloudState {
   platform: PlatformComparison;
   drive: boolean | null;
   apps: CloudApp[];
+}
+
+/**
+ * The cloud data server against this checkout. It reads no app registry,
+ * because a cloud database that awaits its upgrade may lack the table this
+ * checkout reads.
+ */
+export async function readCloudPlatform(io: Io): Promise<PlatformComparison> {
+  const admin = await adminCredentialsOrSignIn(io);
+  return comparePlatform(repoRoot(), await readPlatformRecord(readConfig() ?? {}, admin));
+}
+
+/** Whether the cloud's Drive runs this checkout's manifest, or null without Drive. */
+export async function readCloudDrive(io: Io): Promise<boolean | null> {
+  return driveCurrent((await readCloudApps(io, { signIn: true })) ?? []);
 }
 
 /** The cloud data server, Drive and the cloud apps, compared with this computer. */

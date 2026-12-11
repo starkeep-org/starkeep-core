@@ -290,6 +290,12 @@ export async function backUpBeforeUpgrade(io: Io, upgradeId: string): Promise<Ba
   })) as BackUpResult;
 }
 
+/** Whether the cloud keeps a backup that an update took before `upgradeId`. */
+export async function backupBeforeUpgradeExists(io: Io, upgradeId: string): Promise<boolean> {
+  const kept = await listKeptBackups(await backupAws(io), { kinds: true });
+  return kept.some((k) => k.kind.kind === "before-upgrade" && k.kind.upgradeId === upgradeId);
+}
+
 export const cloudBackupSetCommand: Command = {
   name: "cloud backup set",
   summary: "Change how often the cloud backs up, how long it keeps each backup, or both",

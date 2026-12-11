@@ -10,7 +10,7 @@ import { CliError } from "../errors";
 import type { Io } from "../io";
 import { CLOUD_MIGRATION_CATALOG } from "@starkeep/admin-installer/dsql-migrations/catalog";
 import { compareLedger, NEEDS_UPDATE_COMMAND_MESSAGE } from "@starkeep/storage-adapter";
-import { readCloudState } from "./cloud";
+import { readCloudPlatform } from "./cloud";
 import { readCloudDatabase } from "./cloud-database";
 import { refuseBackward } from "./platform";
 
@@ -22,18 +22,17 @@ import { refuseBackward } from "./platform";
  * `starkeep update --platform`, which asks first (STA-295, CLOUD-SETUP-218).
  */
 export async function cloudUpdateNote(io: Io): Promise<string | null> {
-  const state = await readCloudState(io, { signIn: true });
-  if (!state) throw new CliError("Could not read the cloud. Run `starkeep login --admin`.");
-  refuseBackward(state.platform, []);
+  const platform = await readCloudPlatform(io);
+  refuseBackward(platform, []);
   const database = await readCloudDatabase(io);
   const migrations = compareLedger([...CLOUD_MIGRATION_CATALOG], database.ledger ?? []);
   if (database.maintenance || migrations.pendingBreaking) {
     throw new CliError(NEEDS_UPDATE_COMMAND_MESSAGE);
   }
-  if (!platformNeedsDeploy(state.platform)) return null;
+  if (!platformNeedsDeploy(platform)) return null;
   return (
     "The update also deploys this checkout's cloud data server, which differs from the one " +
-    `the cloud runs: ${platformLine(state.platform)}.`
+    `the cloud runs: ${platformLine(platform)}.`
   );
 }
 

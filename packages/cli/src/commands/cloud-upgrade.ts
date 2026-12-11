@@ -1,0 +1,152 @@
+/**
+ * The parts of `starkeep update --platform` around a cloud database upgrade
+ * that changes stored data (STA-295, plan for release 2, C7): the survey and
+ * the question before it, the backup, and the copy of the stored files.
+ */
+import type {
+  EnsureBackupsOpResult,
+  MoveObjectsInput,
+  OldLayoutSurvey,
+} from "@starkeep/admin-installer/operations";
+import { takenLine } from "@starkeep/admin-installer/backups-text";
+import { PLATFORM_RUN_OWNERS } from "@starkeep/operator/operation-runs";
+import { BUSY, runCloud } from "../cloud";
+import { CliError } from "../errors";
+import type { Io } from "../io";
+import { backUpBeforeUpgrade } from "./backup";
+import { clearCloudUpgrading } from "./cloud-database";
+
+const COMMAND = "starkeep update --platform";
+
+/** "1 file", "12,345 files". */
+export function fileCount(n: number): string {
+  return `${n.toLocaleString("en-US")} ${n === 1 ? "file" : "files"}`;
+}
+
+/** A size in decimal units, as S3's console and the macOS Finder show it. */
+export function fileSize(bytes: number): string {
+  const units = ["bytes", "kB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 999.5 && unit < units.length - 1) {
+    value /= 1000;
+    unit += 1;
+  }
+  return `${unit === 0 || value >= 99.95 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
+}
+
+/** What the old layout holds. Changes nothing in the cloud's data. */
+export async function surveyOldLayout(io: Io, command = COMMAND): Promise<OldLayoutSurvey> {
+  return (await runCloud(io, {
+    name: "survey-old-layout",
+    input: {},
+    owner: PLATFORM_RUN_OWNERS.surveyOldLayout,
+    lock: "platform",
+    command,
+  })) as OldLayoutSurvey;
+}
+
+/**
+ * Say what the move to the common data layout copies (CLOUD-SETUP-220), or
+ * refuse it while S3 cannot copy an archived file (CLOUD-SETUP-221).
+ */
+export async function announceMove(io: Io): Promise<void> {
+  const { files, bytes, archivedKeys } = await surveyOldLayout(io);
+  const archived = archivedKeys.length;
+  if (archived > 0) {
+    throw new CliError(
+      (archived === 1
+        ? "1 file under shared/ is archived. Restore it, then run the update again."
+        : `${fileCount(archived)} under shared/ are archived. Restore them, then run the update again.`) +
+        `\n${archivedKeys.map((key) => `  ${key}`).join("\n")}`,
+    );
+  }
+  io.event({
+    type: "progress",
+    message:
+      `The upgrade copies ${fileCount(files)} (${fileSize(bytes)}) from shared/ to common-data/ ` +
+      "and keeps the originals. Devices stop syncing until they update.",
+  });
+}
+
+/**
+ * Decide on the backup before the cloud is held, when a refusal still costs
+ * nothing. `ensured` is the result of setting backups up, which every cloud
+ * needs first (CLOUD-SETUP-231). A cloud whose operator turned scheduled
+ * backups off asks, with yes as the default (CLOUD-SETUP-252).
+ */
+export async function wantsBackup(
+  io: Io,
+  ensured: Partial<EnsureBackupsOpResult>,
+  yes: boolean,
+): Promise<boolean> {
+  if (ensured.state === "not-set-up") {
+    throw new CliError(`${ensured.line ?? "Backups are not set up."} The upgrade did not start.`);
+  }
+  if (ensured.state !== "off") return true;
+  return io.confirm("Backups are off. Back up first?", { yes, defaultYes: true });
+}
+
+/**
+ * Back up the held cloud before `upgradeId` (CLOUD-SETUP-250). A failure
+ * returns the cloud to service, since no stored data changed yet
+ * (CLOUD-SETUP-229, CLOUD-SETUP-251).
+ *
+ * `mayRelease` is false when an earlier update may already have gone further
+ * than this backup: that update may have pointed the apps at the new layout,
+ * so the cloud stays held until the upgrade finishes.
+ */
+export async function backUpHeldCloud(
+  io: Io,
+  upgradeId: string,
+  mayRelease: boolean,
+): Promise<void> {
+  try {
+    const taken = await backUpBeforeUpgrade(io, upgradeId);
+    io.event({
+      type: "progress",
+      message: takenLine(new Date(taken.finishedAt), new Date(taken.expiresAt)),
+    });
+  } catch (err) {
+    const busy = err instanceof CliError && err.code === BUSY;
+    const reason = busy
+      ? "Another backup is running. The upgrade did not start. Run the update again once it ends."
+      : `${err instanceof Error ? err.message : String(err)} The upgrade did not start.`;
+    const held = `The cloud stays upgrading. Run \`${COMMAND}\` again.`;
+    const released =
+      mayRelease &&
+      (await clearCloudUpgrading(io).then(
+        () => true,
+        () => false,
+      ));
+    if (!released) throw new CliError(`${reason}\n${held}`);
+    io.event({ type: "progress", message: "The cloud is back in service." });
+    throw new CliError(reason);
+  }
+}
+
+/** Copy the stored files to the common data layout (CLOUD-SETUP-223). */
+export async function moveObjects(io: Io, input: MoveObjectsInput): Promise<void> {
+  await runCloud(io, {
+    name: "move-objects",
+    input: { ...input },
+    owner: PLATFORM_RUN_OWNERS.moveObjects,
+    lock: "platform",
+    command: COMMAND,
+  });
+}
+
+/** Point every installed app's role at the new layout (SHARED-218). */
+export async function refreshAppRoles(io: Io): Promise<void> {
+  await runCloud(io, {
+    name: "refresh-app-roles",
+    input: {},
+    owner: PLATFORM_RUN_OWNERS.refreshAppRoles,
+    lock: "platform",
+    command: COMMAND,
+  });
+}
+
+/** The move's last line (CLOUD-SETUP-222). */
+export const ORIGINALS_KEPT =
+  "Kept the originals under shared/. Once members' devices work, run `starkeep update --cleanup`.";
