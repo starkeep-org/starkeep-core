@@ -13,6 +13,17 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { App as DrivePage } from "../src/App";
+import { api } from "../src/api";
+import { LDS_URL } from "../src/lib/drive-client";
+import { SWITCH_OFF_TEXT } from "../src/PublicLinks";
+import {
+  FakeLds,
+  fakeRecord,
+  installDriveRegistry,
+  removeCloudConfig,
+  removeDriveRegistry,
+  writeCloudConfig,
+} from "./fake-lds";
 
 interface Row {
   id: string;
@@ -31,18 +42,39 @@ interface Row {
 /** The last stub EventSource the page opened, so a test can kick it. */
 let opened: StubEventSource[] = [];
 
-class StubEventSource {
+class StubEventSource extends EventTarget {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSED = 2;
   onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  readyState = 1;
   closed = false;
   constructor(public url: string) {
+    super();
     opened.push(this);
   }
   close(): void {
     this.closed = true;
+    this.readyState = StubEventSource.CLOSED;
   }
   /** What an LDS kick looks like from the browser's side. */
   kick(): void {
-    this.onmessage?.(new MessageEvent("message", { data: "" }));
+    if (this.closed) return;
+    const event = new MessageEvent("message", { data: "" });
+    this.onmessage?.(event);
+    this.dispatchEvent(event);
+  }
+  /**
+   * What the browser does when its reconnect gets a non-200 answer, as Drive's
+   * proxy gives while the data server is down: it fails the connection, sets
+   * `readyState` to CLOSED and never tries again.
+   */
+  fail(): void {
+    this.readyState = StubEventSource.CLOSED;
+    const event = new Event("error");
+    this.onerror?.(event);
+    this.dispatchEvent(event);
   }
 }
 
@@ -150,6 +182,33 @@ describe("the records table", () => {
     expect(screen.queryByRole("link", { name: "remote.png" })).toBeNull();
   });
 
+  it.fails(
+    "says on the name of a cloud-only row that the file has not reached this computer yet (DRIVE-035)",
+    async () => {
+      // STA-180: the name is plain text with no explanation.
+      recordsBody = {
+        records: [row({ sync_status: "cloud-only", original_filename: "plan.md" })],
+        cloud: { available: true },
+      };
+      render(<DrivePage />);
+
+      await screen.findByRole("row", { name: /plan\.md/ });
+      expect(screen.queryByRole("link", { name: "plan.md" })).toBeNull();
+      const name = screen.getByText("plan.md");
+      fireEvent.mouseOver(name);
+      fireEvent.mouseEnter(name);
+      const cell = name.closest("td")!;
+      const said = [
+        cell.textContent,
+        ...[cell, ...cell.querySelectorAll("*")].map((el) => el.getAttribute("title")),
+        screen.queryByRole("tooltip")?.textContent,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      expect(said).toMatch(/(not|n't) (yet )?(reached|on) this computer/i);
+    },
+  );
+
   it("says so when there are no files yet", async () => {
     recordsBody = { records: [], cloud: { available: true } };
     render(<DrivePage />);
@@ -233,6 +292,33 @@ describe("live updates", () => {
     expect(await screen.findByRole("row", { name: /just-added\.png/ })).toBeDefined();
     expect(recordsCalls.length).toBeGreaterThan(before);
   });
+
+  it.fails(
+    "keeps updating after the data server restarts, even when the browser's reconnect found it down (DRIVE-020)",
+    async () => {
+      // STA-175: when the data server is still down at the browser's reconnect,
+      // Drive's /api/events proxy answers 502, the browser closes the stream for
+      // good, and Drive stops updating until the member reloads the page.
+      render(<DrivePage />);
+      await screen.findByRole("row", { name: /holiday\.png/ });
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        opened[0]!.fail();
+
+        // The data server runs again, and the member imports a photo with Photos.
+        recordsBody = {
+          records: [row(), row({ id: "rec-2", original_filename: "just-added.png" })],
+          cloud: { available: true },
+        };
+        await vi.advanceTimersByTimeAsync(60_000);
+        for (const stream of opened.slice(1)) stream.kick();
+
+        await waitFor(() => expect(tableRows().join(" | ")).toContain("just-added.png"));
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("does not replace the table with a loading state on a live refresh", async () => {
     // A silent refresh is the point: flashing "Loading…" on every remote write
@@ -451,6 +537,288 @@ describe("the Links view", () => {
       expect(linkWrites).toEqual([
         expect.objectContaining({ method: "DELETE", url: "/api/public-links/s-1" }),
       ]),
+    );
+  });
+});
+
+/** Each body row's text, in the order on screen. */
+function tableRows(): string[] {
+  return [...document.querySelectorAll("tbody tr")].map((tr) => tr.textContent ?? "");
+}
+
+/** What the page says below its heading and introduction. */
+function pageText(): string {
+  const main = document.querySelector("main")!.cloneNode(true) as HTMLElement;
+  main.querySelectorAll("h1, .subtitle").forEach((el) => el.remove());
+  return main.textContent ?? "";
+}
+
+/**
+ * Drive's real routes and client, with the client's requests answered by a
+ * fake data server rather than fixtures. These scenarios turn on what the
+ * client and the routes make of the data server's answers.
+ */
+describe("against Drive's own routes and a fake data server", () => {
+  let lds: FakeLds;
+
+  beforeEach(() => {
+    lds = new FakeLds();
+    installDriveRegistry();
+    removeCloudConfig();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.startsWith("/api/"))
+          return api.fetch(new Request(`http://drive.local${input}`, init));
+        if (input.startsWith(LDS_URL)) return lds.handle(input, init);
+        throw new Error(`unexpected fetch ${input}`);
+      }),
+    );
+  });
+
+  afterEach(() => {
+    removeDriveRegistry();
+    removeCloudConfig();
+  });
+
+  /** Wait until the page has finished loading what it shows. */
+  async function loaded(): Promise<void> {
+    await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
+  }
+
+  it.fails(
+    "lets the member reach every one of 800 files, the most recently changed first (DRIVE-017)",
+    async () => {
+      // STA-174: Drive shows at most 500 files, the data server's first page in id order.
+      // The most recently changed files carry the highest ids, as files made last do.
+      lds.local = Array.from({ length: 800 }, (_, i) =>
+        fakeRecord({
+          id: `rec-${String(i).padStart(4, "0")}`,
+          original_filename: `file-${i}.png`,
+          updated_at: new Date(Date.UTC(2026, 0, 1) + i * 60_000).toISOString(),
+        }),
+      );
+      render(<DrivePage />);
+      await screen.findByRole("table");
+
+      const rows = tableRows();
+      expect(rows).toHaveLength(800);
+      expect(rows.slice(0, 3).map((r) => r.match(/file-\d+\.png/)?.[0])).toEqual([
+        "file-799.png",
+        "file-798.png",
+        "file-797.png",
+      ]);
+    },
+  );
+
+  it.fails(
+    "says the data server is not running and names its card in admin-web, with no table (DRIVE-021)",
+    async () => {
+      // STA-176: Drive shows "Couldn't load records: fetch failed" for a stopped
+      // data server, and the client's raw registry message for one that never ran.
+      lds.running = false;
+      for (const state of ["is stopped", "has never run on this computer"]) {
+        if (state === "is stopped") installDriveRegistry();
+        else removeDriveRegistry();
+        render(<DrivePage />);
+        await loaded();
+
+        const text = pageText();
+        expect.soft(text, state).toMatch(/data server (is not|isn't) running/i);
+        expect.soft(text, state).toMatch(/Data Server card/i);
+        expect.soft(text, state).toMatch(/admin-web/);
+        expect.soft(screen.queryByRole("table"), state).toBeNull();
+        cleanup();
+      }
+    },
+  );
+
+  it.fails(
+    "shows the library with no warning about a cloud on a computer without one (DRIVE-029)",
+    async () => {
+      // STA-177: Drive warns "Showing local data only — cloud view unavailable:
+      // Cloud is not configured (…)" on every visit.
+      lds.local = [fakeRecord({ id: "rec-1", original_filename: "notes.txt" })];
+      render(<DrivePage />);
+      await screen.findByRole("row", { name: /notes\.txt/ });
+      await loaded();
+
+      expect(pageText()).not.toMatch(/cloud/i);
+    },
+  );
+
+  it.fails(
+    "says each file's cloud state is unknown while the cloud cannot be reached (DRIVE-030)",
+    async () => {
+      // STA-178: every row shows "Local only", including files the cloud holds.
+      writeCloudConfig();
+      lds.cloud = "unreachable";
+      lds.local = [
+        fakeRecord({
+          id: "rec-1",
+          type: "document/pdf",
+          category: "document",
+          original_filename: "report.pdf",
+        }),
+      ];
+      lds.cloudRecords = [...lds.local];
+      render(<DrivePage />);
+      const tr = await screen.findByRole("row", { name: /report\.pdf/ });
+
+      expect(pageText()).toMatch(/Showing local data only — cloud view unavailable: \S/);
+      expect(tr.textContent).not.toContain("Local only");
+      expect(tr.textContent).toMatch(/unknown/i);
+    },
+  );
+
+  it.fails(
+    "says why a refused restore failed, and keeps the Trash on screen (DRIVE-044)",
+    async () => {
+      // STA-183: Drive shows "Couldn't load records:" and the refusal, and hides
+      // the Trash table until the member switches views.
+      vi.stubGlobal("confirm", () => true);
+      lds.local = [
+        fakeRecord({
+          id: "rec-1",
+          type: "text/plain",
+          category: "text",
+          original_filename: "notes.txt",
+          deleted_at: "2026-12-01T00:00:00.000Z",
+        }),
+      ];
+      render(<DrivePage />);
+      await loaded();
+      screen.getByRole("button", { name: "Trash" }).click();
+      const tr = await screen.findByRole("row", { name: /notes\.txt/ });
+
+      // Another app restored it a moment before the Trash could refresh.
+      lds.local[0]!.deleted_at = null;
+      within(tr).getByRole("button", { name: "Restore" }).click();
+
+      await waitFor(() => expect(screen.queryByText("Restoring…")).toBeNull());
+      await waitFor(() =>
+        expect(pageText()).toMatch(/notes\.txt.{0,40}(could not|couldn't) be restored/i),
+      );
+      expect(screen.queryByRole("table")).not.toBeNull();
+    },
+  );
+
+  it.fails(
+    "lets the member reach every one of 800 deleted files, the most recent deletions first (DRIVE-045)",
+    async () => {
+      // STA-174: the Trash shows at most 500 deleted files, picked by record id.
+      lds.local = Array.from({ length: 800 }, (_, i) =>
+        fakeRecord({
+          id: `rec-${String(i).padStart(4, "0")}`,
+          original_filename: `file-${i}.png`,
+          deleted_at: new Date(Date.UTC(2026, 11, 1) + i * 60_000).toISOString(),
+        }),
+      );
+      render(<DrivePage />);
+      await loaded();
+      screen.getByRole("button", { name: "Trash" }).click();
+      await screen.findByRole("table");
+
+      const rows = tableRows();
+      expect(rows).toHaveLength(800);
+      expect(rows.slice(0, 3).map((r) => r.match(/file-\d+\.png/)?.[0])).toEqual([
+        "file-799.png",
+        "file-798.png",
+        "file-797.png",
+      ]);
+    },
+  );
+
+  describe("public links", () => {
+    const SHARE_A = "0b9c7c58-6a43-4b37-9f6e-0f5f1a7c2a11";
+    const SHARE_B = "1c8d6b47-5b32-4a26-8e5d-1e4e2b6d3b22";
+
+    function share(id: string, recordId: string, title: string) {
+      return {
+        id,
+        linkToken: "T".repeat(22),
+        source: { kind: "record" as const, recordId },
+        serves: "original" as const,
+        title,
+        createdAtMs: 1,
+        expiresAtMs: null,
+      };
+    }
+
+    function signedInWithTwoFiles(): void {
+      writeCloudConfig();
+      lds.cloud = "signed-in";
+      lds.local = [
+        fakeRecord({
+          id: "rec-pdf",
+          type: "document/pdf",
+          category: "document",
+          original_filename: "report.pdf",
+        }),
+        fakeRecord({
+          id: "rec-jpg",
+          type: "image/jpeg",
+          category: "image",
+          original_filename: "beach.jpg",
+        }),
+      ];
+      lds.cloudRecords = [...lds.local];
+      lds.shares = [share(SHARE_A, "rec-pdf", "Link A"), share(SHARE_B, "rec-jpg", "Link B")];
+    }
+
+    it.fails(
+      "says in the Links view that public links need a cloud, on a computer without one (DRIVE-075)",
+      async () => {
+        // STA-177: Drive shows "Public links are unavailable: Cloud is not
+        // configured (no apiGatewayUrl / STARKEEP_CLOUD_URL)".
+        render(<DrivePage />);
+        await loaded();
+        screen.getByRole("button", { name: "Links" }).click();
+        await loaded();
+        const text = pageText();
+        expect(text).toMatch(/need(s)? a cloud/i);
+        expect(text).toMatch(/this computer (has none|has no cloud)/i);
+      },
+    );
+
+    it.fails(
+      "points to Enable sharing and drops the link controls when a change is refused because sharing was turned off (DRIVE-074)",
+      async () => {
+        // STA-184: Drive shows the cloud's refusal in red and keeps offering
+        // "Replace link" and the expiry choice until the member reopens the view.
+        vi.stubGlobal("confirm", () => true);
+        signedInWithTwoFiles();
+        render(<DrivePage />);
+        await screen.findByRole("row", { name: /report\.pdf/ });
+        screen.getByRole("button", { name: "Links" }).click();
+        const tr = await screen.findByRole("row", { name: /Link A/ });
+
+        // The cloud operator turns the switch off.
+        lds.mayPublish = false;
+        within(tr).getByRole("button", { name: "Replace link" }).click();
+
+        await waitFor(() => expect(pageText()).toContain(SWITCH_OFF_TEXT));
+        expect(screen.queryAllByRole("button", { name: "Replace link" })).toEqual([]);
+        expect(screen.queryAllByRole("combobox", { name: /Lifetime of/ })).toEqual([]);
+      },
+    );
+
+    it.fails(
+      "shows each link's file name after the library was filtered by type (DRIVE-070)",
+      async () => {
+        // STA-185: a link to a file outside the filtered library shows "—".
+        signedInWithTwoFiles();
+        render(<DrivePage />);
+        await screen.findByRole("row", { name: /report\.pdf/ });
+        (await screen.findByRole("button", { name: "image/jpeg (1)" })).click();
+        await waitFor(() => expect(tableRows().join(" | ")).not.toContain("report.pdf"));
+        screen.getByRole("button", { name: "Links" }).click();
+
+        const a = await screen.findByRole("row", { name: /Link A/ });
+        const b = screen.getByRole("row", { name: /Link B/ });
+        expect(a.textContent).toContain("report.pdf");
+        expect(b.textContent).toContain("beach.jpg");
+      },
     );
   });
 });
