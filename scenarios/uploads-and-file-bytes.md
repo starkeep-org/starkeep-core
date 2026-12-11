@@ -375,7 +375,7 @@ Scenario Outline: [BYTES-032] An app's local presign request that names no file,
     | request                                        | error                                                                         |
     | neither a key nor a type and a content hash    | key, or type and contentHash, is required                                     |
     | the type and an uppercase content hash         | contentHash must be a 64-char lowercase hex sha256                            |
-    | the key of one of the app's private files      | presign currently only supports shared/<userId>/<category>/<shard>/<hash> keys |
+    | the key of one of the app's private files      | presign currently only supports common-data/<userId>/<category>/<shard>/<hash> keys |
 ```
 
 ```gherkin

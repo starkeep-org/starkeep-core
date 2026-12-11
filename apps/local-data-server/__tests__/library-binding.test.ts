@@ -85,7 +85,7 @@ describe("bindLibrary", () => {
       Buffer.from("a"),
       "image/jpeg",
     );
-    expect(record.objectStorageKey).toMatch(/^shared\/local\/image\//);
+    expect(record.objectStorageKey).toMatch(/^common-data\/local\/image\//);
   });
 
   it("moves common-data and app files to the user's segment and rewrites every stored key", async () => {
@@ -103,10 +103,10 @@ describe("bindLibrary", () => {
     expect(boundUserId(lib.db)).toBe(USER);
     const rebound = await lib.sdk.data.get(record.id);
     expect(rebound!.objectStorageKey).toBe(
-      record.objectStorageKey!.replace("shared/local/", `shared/${USER}/`),
+      record.objectStorageKey!.replace("common-data/local/", `common-data/${USER}/`),
     );
     expect(existsSync(join(lib.objectsDir, rebound!.objectStorageKey!))).toBe(true);
-    expect(existsSync(join(lib.objectsDir, "shared", LOCAL_USER_SEGMENT))).toBe(false);
+    expect(existsSync(join(lib.objectsDir, "common-data", LOCAL_USER_SEGMENT))).toBe(false);
     expect(indexKeys()).toEqual([appKey.replace("/local/", `/${USER}/`)]);
     expect(
       existsSync(join(lib.objectsDir, "apps", "memo", USER, "syncable", "media", "one.mp3")),

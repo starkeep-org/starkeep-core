@@ -16,7 +16,7 @@ const payload = Buffer.from("the bytes this key names");
 const hex = createHash("sha256")
   .update(payload as unknown as Uint8Array)
   .digest("hex");
-const key = `shared/image/${hex.slice(0, 2)}/${hex}`;
+const key = `common-data/image/${hex.slice(0, 2)}/${hex}`;
 
 const manifest: FileSyncManifest = {
   fileHash: hex,

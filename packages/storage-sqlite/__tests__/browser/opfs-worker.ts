@@ -46,7 +46,7 @@ async function writeRecords(adapter: SqliteDatabaseAdapter, rows: number): Promi
           type: "@test/note",
           originAppId: "test",
           contentHash: `sha256:${batch}-${i}`,
-          objectStorageKey: `shared/@test/note/${batch}/${i}`,
+          objectStorageKey: `common-data/@test/note/${batch}/${i}`,
           mimeType: "text/plain",
           sizeBytes: i,
         },

@@ -29,11 +29,11 @@ describe("mobileSignedMessage", () => {
     const message = mobileSignedMessage(
       "starkeep-drive",
       "post",
-      "/files/shared%2Fa?x=1",
+      "/files/common-data%2Fa?x=1",
       1700,
       new TextEncoder().encode('{"a":1}'),
     );
-    expect(decode(message)).toBe('starkeep-drive:POST:/files/shared/a:1700:{"a":1}');
+    expect(decode(message)).toBe('starkeep-drive:POST:/files/common-data/a:1700:{"a":1}');
   });
 
   it("signs an empty body for GET and HEAD", () => {
@@ -85,8 +85,8 @@ describe("withMobileKeySignature", () => {
   it("never signs a presigned S3 or CloudFront URL, nor a lookalike channel", async () => {
     const { calls, fetchImpl } = recordingFetch();
     const wrapped = withMobileKeySignature(fetchImpl, CHANNEL, signer);
-    await wrapped("https://bucket.s3.amazonaws.com/shared/a?X-Amz-Signature=x");
-    await wrapped("https://d1.cloudfront.net/shared/a?Signature=x");
+    await wrapped("https://bucket.s3.amazonaws.com/common-data/a?X-Amz-Signature=x");
+    await wrapped("https://d1.cloudfront.net/common-data/a?Signature=x");
     await wrapped(`${CHANNEL}-evil/sync/exchange`);
     for (const call of calls) expect(call.headers.get(MOBILE_KEY_SIG_HEADER)).toBeNull();
   });

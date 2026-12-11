@@ -1249,7 +1249,7 @@ const CONTEXTS: Record<string, ContextBuilder> = {
     },
     expectedCalls({ stackPrefix, appId }) {
       const id = requireAppId("runtime-app", appId);
-      const commonDataObject = `arn:aws:s3:::${stackPrefix}-files-*/shared/${SESSION_USER}/image/photo.jpg`;
+      const commonDataObject = `arn:aws:s3:::${stackPrefix}-files-*/common-data/${SESSION_USER}/image/photo.jpg`;
       return [
         {
           action: "s3:GetObject",
@@ -1490,7 +1490,7 @@ const CONTEXTS: Record<string, ContextBuilder> = {
       const roleName = `${stackPrefix}-app-${USER_DATA_OWNER_APP_ID}-role`;
       const runtime: PolicyDoc = {
         name: "runtime",
-        // Drive installs with fileAccess=all — the cross-cutting shared/*
+        // Drive installs with fileAccess=all — the cross-cutting common-data/*
         // write ceiling that powers every app's common-record sync.
         policy: JSON.parse(buildRuntimePolicy(stackPrefix, USER_DATA_OWNER_APP_ID, [], true, true)),
       };
@@ -1506,7 +1506,7 @@ const CONTEXTS: Record<string, ContextBuilder> = {
       };
     },
     expectedCalls({ stackPrefix }) {
-      const commonDataObject = `arn:aws:s3:::${stackPrefix}-files-*/shared/${SESSION_USER}/image/photo.jpg`;
+      const commonDataObject = `arn:aws:s3:::${stackPrefix}-files-*/common-data/${SESSION_USER}/image/photo.jpg`;
       return [
         {
           action: "s3:GetObject",
@@ -1514,7 +1514,7 @@ const CONTEXTS: Record<string, ContextBuilder> = {
           why:
             "The daily reconcile reads the inventory manifest and its data files as Drive " +
             "(api-handler.ts handles S3 events under DRIVE_APP_ID). The report lands under a " +
-            "reserved prefix that neither the shared/* nor own-prefix grant reaches.",
+            "reserved prefix that neither the common-data/* nor own-prefix grant reaches.",
         },
         {
           action: "s3:PutObjectTagging",

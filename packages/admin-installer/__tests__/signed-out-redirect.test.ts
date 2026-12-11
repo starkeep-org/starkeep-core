@@ -149,7 +149,7 @@ describe("passes through", () => {
     for (const uri of [
       "/",
       "/health",
-      "/shared/image/ab/hash",
+      "/common-data/image/ab/hash",
       "/apps",
       "/public-shares/x/items",
       "/public-shares/x/file/notes.md",
@@ -219,7 +219,7 @@ describe("wiring", () => {
       resolve(PKG_DIR, "src", "builtin-programs", "cloud-data-server-program.ts"),
       "utf-8",
     );
-    // `shared/*` and `/sites/*` run their own functions, so count this
+    // `common-data/*` and `/sites/*` run their own functions, so count this
     // function's ARN rather than every association.
     const associations = program.match(/signedOutRedirect\.arn/g) ?? [];
     expect(

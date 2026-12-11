@@ -433,11 +433,11 @@ function handler(event) {
 }
 
 /**
- * The `shared/*` behavior's function (STA-118, then STA-95).
+ * The `common-data/*` behavior's function (STA-118, then STA-95).
  *
- * Shared file URLs leave out the key's two-character shard:
- *   URL path: /shared/<userId>/<category>/<hash>
- *   S3 key:   /shared/<userId>/<category>/<hash[0:2]>/<hash>
+ * Common data file URLs leave out the key's two-character shard:
+ *   URL path: /common-data/<userId>/<category>/<hash>
+ *   S3 key:   /common-data/<userId>/<category>/<hash[0:2]>/<hash>
  * Ad blockers block the path segment `/ad/`, and one hash in 256 starts with
  * `ad`, so the function puts the shard back before the request reaches S3.
  *
@@ -459,7 +459,7 @@ function handler(event) {
  * in protocol-primitives returns. The user segment mirrors USER_SEGMENT_PATTERN
  * and the category accepts every category id; the tests check both.
  */
-export function sharedFilePathFunctionCode(opts: EdgeFunctionOptions): string {
+export function commonDataFilePathFunctionCode(opts: EdgeFunctionOptions): string {
   return `${refuseOwnAddresses(opts)}
 function handler(event) {
   var request = event.request;

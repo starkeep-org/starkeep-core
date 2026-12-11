@@ -12,9 +12,9 @@ import { MockObjectStorageAdapter } from "@starkeep/storage-adapter";
 import { HttpObjectStorageAdapter } from "../src/transports/http-object-storage.js";
 import { createUploadTarget, type UploadItem } from "../src/uploader.js";
 
-const KEY_A = "shared/image/ab/" + "ab".repeat(32);
-const KEY_B = "shared/image/cd/" + "cd".repeat(32);
-const KEY_C = "shared/video/ef/" + "ef".repeat(32);
+const KEY_A = "common-data/image/ab/" + "ab".repeat(32);
+const KEY_B = "common-data/image/cd/" + "cd".repeat(32);
+const KEY_C = "common-data/video/ef/" + "ef".repeat(32);
 
 function fakeCloud(answers: unknown[]) {
   const calls: Array<{

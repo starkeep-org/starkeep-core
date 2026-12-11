@@ -37,7 +37,7 @@ describe("fake cloud responder", () => {
   });
 
   it("round-trips a blob through presign PUT → confirm → presign GET", async () => {
-    const key = "shared/jpg/test-blob";
+    const key = "common-data/jpg/test-blob";
     const presignPut = await fetch(`${cloud.url}/apps/starkeep-drive/files/presign`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -137,7 +137,7 @@ describe("fake cloud responder", () => {
     const hash = createHash("sha256")
       .update(bytes as unknown as Uint8Array)
       .digest("hex");
-    const key = `shared/test-user/image/${hash.slice(0, 2)}/${hash}`;
+    const key = `common-data/test-user/image/${hash.slice(0, 2)}/${hash}`;
     const digest = createHash("sha256")
       .update(bytes as unknown as Uint8Array)
       .digest("base64");

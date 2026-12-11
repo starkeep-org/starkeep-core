@@ -28,13 +28,13 @@ describe("contentHashFromDataRecordObjectKey", () => {
   // case where trusting the key would let something other than a Starkeep
   // content-addressed blob dictate that pin.
   it.each([
-    ["a shard that disagrees with the hash", `shared/${USER}/image/zz/${hash}`],
+    ["a shard that disagrees with the hash", `common-data/${USER}/image/zz/${hash}`],
     ["a namespace outside common data", `apps/photos/${USER}/syncable/${hash}`],
-    ["a hash that isn't 64 hex chars", `shared/${USER}/image/ab/not-a-hash`],
-    ["uppercase hex", `shared/${USER}/image/AB/${hash.toUpperCase()}`],
-    ["the old layout with no user segment", `shared/image/ab/${hash}`],
-    ["too many segments", `shared/${USER}/image/ab/extra/${hash}`],
-    ["a user segment that walks a path", `shared/../image/ab/${hash}`],
+    ["a hash that isn't 64 hex chars", `common-data/${USER}/image/ab/not-a-hash`],
+    ["uppercase hex", `common-data/${USER}/image/AB/${hash.toUpperCase()}`],
+    ["the old layout with no user segment", `common-data/image/ab/${hash}`],
+    ["too many segments", `common-data/${USER}/image/ab/extra/${hash}`],
+    ["a user segment that walks a path", `common-data/../image/ab/${hash}`],
     ["empty", ""],
   ])("returns null for %s", (_label, key) => {
     expect(contentHashFromDataRecordObjectKey(key)).toBeNull();
@@ -52,7 +52,7 @@ describe("shardlessUrlPathFromDataRecordObjectKey", () => {
     for (const category of CATEGORY_IDS) {
       const key = dataRecordObjectKey(USER, `${category}/x`, hash);
       expect(shardlessUrlPathFromDataRecordObjectKey(key)).toBe(
-        `shared/${USER}/${category}/${hash}`,
+        `common-data/${USER}/${category}/${hash}`,
       );
     }
   });
@@ -61,13 +61,13 @@ describe("shardlessUrlPathFromDataRecordObjectKey", () => {
   // accepted wrongly would be signed as a URL the edge rewrites to some other
   // object, so it accepts only the shape dataRecordObjectKey builds.
   it.each([
-    ["a shard that disagrees with the hash", `shared/${USER}/image/zz/${hash}`],
-    ["a category that isn't one of ours", `shared/${USER}/IMAGE/ab/${hash}`],
-    ["an unknown category", `shared/${USER}/secrets/ab/${hash}`],
+    ["a shard that disagrees with the hash", `common-data/${USER}/image/zz/${hash}`],
+    ["a category that isn't one of ours", `common-data/${USER}/IMAGE/ab/${hash}`],
+    ["an unknown category", `common-data/${USER}/secrets/ab/${hash}`],
     ["an app-syncable key", appSyncableObjectKey("photos", USER, `ab/${hash}`)],
-    ["a key that is already shard-less", `shared/${USER}/image/${hash}`],
-    ["a hash that isn't 64 hex chars", `shared/${USER}/image/ab/abc123`],
-    ["a traversal segment", `shared/${USER}/../ab/${hash}`],
+    ["a key that is already shard-less", `common-data/${USER}/image/${hash}`],
+    ["a hash that isn't 64 hex chars", `common-data/${USER}/image/ab/abc123`],
+    ["a traversal segment", `common-data/${USER}/../ab/${hash}`],
     ["empty", ""],
   ])("returns null for %s", (_label, key) => {
     expect(shardlessUrlPathFromDataRecordObjectKey(key)).toBeNull();
@@ -75,21 +75,25 @@ describe("shardlessUrlPathFromDataRecordObjectKey", () => {
 });
 
 describe("dataRecordObjectKey", () => {
-  it("places data record blobs under shared/<userId>/<category>/<shard>/<hash>", () => {
-    expect(dataRecordObjectKey(USER, "image/jpeg", hash)).toBe(`shared/${USER}/image/ab/${hash}`);
+  it("places data record blobs under common-data/<userId>/<category>/<shard>/<hash>", () => {
+    expect(dataRecordObjectKey(USER, "image/jpeg", hash)).toBe(
+      `common-data/${USER}/image/ab/${hash}`,
+    );
     expect(dataRecordObjectKey(USER, "document/markdown", hash)).toBe(
-      `shared/${USER}/document/ab/${hash}`,
+      `common-data/${USER}/document/ab/${hash}`,
     );
   });
 
   it("buckets other-typed or malformed types under the user's other prefix", () => {
-    expect(dataRecordObjectKey(USER, "other/other", hash)).toBe(`shared/${USER}/other/ab/${hash}`);
-    expect(dataRecordObjectKey(USER, "", hash)).toBe(`shared/${USER}/other/ab/${hash}`);
+    expect(dataRecordObjectKey(USER, "other/other", hash)).toBe(
+      `common-data/${USER}/other/ab/${hash}`,
+    );
+    expect(dataRecordObjectKey(USER, "", hash)).toBe(`common-data/${USER}/other/ab/${hash}`);
   });
 
   it("writes an unbound library's keys under the local segment", () => {
     expect(dataRecordObjectKey(LOCAL_USER_SEGMENT, "image/jpeg", hash)).toBe(
-      `shared/local/image/ab/${hash}`,
+      `common-data/local/image/ab/${hash}`,
     );
   });
 
@@ -130,7 +134,7 @@ describe("the user segment", () => {
     expect(userIdFromObjectKey(appSyncableObjectKey("memo", USER, "media/a.mp3"))).toBe(USER);
     expect(userIdFromObjectKey(`apps/memo/.keep`)).toBeNull();
     expect(userIdFromObjectKey(`_starkeep/inventory/x`)).toBeNull();
-    expect(userIdFromObjectKey(`shared/`)).toBeNull();
+    expect(userIdFromObjectKey(`common-data/`)).toBeNull();
   });
 
   it("names the category of a common-data key", () => {
@@ -148,6 +152,6 @@ describe("the user segment", () => {
     const app = appSyncableObjectKey("memo", LOCAL_USER_SEGMENT, "media/a.mp3");
     expect(rebindObjectKey(app, USER)).toBe(appSyncableObjectKey("memo", USER, "media/a.mp3"));
     expect(rebindObjectKey("apps/memo/.keep", USER)).toBe("apps/memo/.keep");
-    expect(commonDataObjectPrefix(USER)).toBe(`shared/${USER}/`);
+    expect(commonDataObjectPrefix(USER)).toBe(`common-data/${USER}/`);
   });
 });

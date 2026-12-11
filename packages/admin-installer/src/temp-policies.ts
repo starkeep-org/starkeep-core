@@ -9,7 +9,7 @@ import { COMMON_DATA_KEY_PREFIX } from "@starkeep/protocol-primitives";
 
 /**
  * The single app id permitted to use the user-data-owner permissions boundary.
- * Starkeep Drive owns the cross-cutting `shared/*` write ceiling that powers all
+ * Starkeep Drive owns the cross-cutting `common-data/*` write ceiling that powers all
  * common-record sync. Centralizing the choice here (rather than letting callers
  * pass the boundary they want) guarantees a third-party app cannot escape the
  * regular per-app boundary even if a future code path forgets to enforce it.
@@ -764,7 +764,7 @@ export function buildTempInstallCloudDataServerPolicy(
         // (Part A/B of the CloudFront plan). The CDS Pulumi program creates a
         // distribution, an S3-origin Origin Access Control, a shared-files
         // cache policy, an RSA public key + key group, and the
-        // signed-out-redirect and shared-file-path viewer-request functions;
+        // signed-out-redirect and common-data-file-path viewer-request functions;
         // it also *reads* the
         // AWS-managed cache/origin-request policies by name (CachingOptimized,
         // CachingDisabled, AllViewerExceptHostHeader) via getCachePolicy /
@@ -796,7 +796,7 @@ export function buildTempInstallCloudDataServerPolicy(
           //
           // Origin Access Control (S3 origin lockdown).
           "cloudfront:*OriginAccessControl",
-          // The distribution's own policies: the cache policies for shared/*
+          // The distribution's own policies: the cache policies for common-data/*
           // and /public-shares/*, and the frame header on page behaviors
           // (ACCESS-247). One pattern for both types keeps the role inside
           // its inline-policy quota.
@@ -805,7 +805,7 @@ export function buildTempInstallCloudDataServerPolicy(
           "cloudfront:*PublicKey",
           "cloudfront:*KeyGroup",
           // The viewer-request functions (signed-out-redirect on the default
-          // behavior, shared-file-path on shared/*): Create, Describe (the ETag that update and delete both
+          // behavior, common-data-file-path on common-data/*): Create, Describe (the ETag that update and delete both
           // require), Update, Publish (the resource sets publish: true),
           // Delete, and Test, which runs a function and changes nothing.
           "cloudfront:*Function",
@@ -917,8 +917,8 @@ function customDomainStatements(
 /**
  * Runtime policy attached permanently to a per-app role (not temp).
  *
- * Common-data S3 access is keyed by **category** (D3): one `shared/<category>/*`
- * resource per granted category, or `shared/*` for Drive (`fileAccessAll`),
+ * Common-data S3 access is keyed by **category** (D3): one `common-data/<category>/*`
+ * resource per granted category, or `common-data/*` for Drive (`fileAccessAll`),
  * which covers the `other` catch-all. The per-extension app-layer check
  * (access_grants) is the exact confinement; this IAM ceiling is intentionally
  * category-granular.
@@ -992,7 +992,7 @@ export function appExecStatements(stackPrefix: string, appId: string): object[] 
  *
  * The point of the separation is what is *absent*: no `s3:*`, no `dsql:*`, no
  * `sts:AssumeRole`. Until this existed, each handler ran as the app's data
- * role, which holds `s3:GetObject` on `shared/<category>/*` and
+ * role, which holds `s3:GetObject` on `common-data/<category>/*` and
  * `dsql:DbConnect` — so app code could read every record row of every type and
  * fetch any blob in a granted category directly, bypassing the broker, the
  * HMAC scheme and every grant check the broker performs. The manifest was not
@@ -1054,7 +1054,7 @@ export function buildRuntimePolicy(
     {
       // ListBucket is a bucket-level action. The s3:prefix condition restricts
       // enumeration to the user's part of the app's own prefix; cross-prefix
-      // listing (other apps' keys, other users', shared/* prefixes) is denied.
+      // listing (other apps' keys, other users', common-data/* prefixes) is denied.
       Sid: "AppS3ListOwnPrefix",
       Effect: "Allow",
       Action: "s3:ListBucket",
@@ -1087,7 +1087,7 @@ export function buildRuntimePolicy(
   // The inventory report is read by the availability reconcile, which runs as
   // Starkeep Drive (the S3-event path in the CDS Lambda writes availability as
   // Drive, since availability is a fact about common-data blobs). The report lives
-  // under a reserved infrastructure prefix, not under shared/*, so no other
+  // under a reserved infrastructure prefix, not under common-data/*, so no other
   // grant reaches it — and without this the daily backstop fails on every
   // manifest read, quietly, in a code path nothing else exercises.
   if (appId === USER_DATA_OWNER_APP_ID) {

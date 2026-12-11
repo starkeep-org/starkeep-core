@@ -46,7 +46,7 @@ async function put(
       type: over.type ?? "image/jpeg",
       originAppId: "photos",
       contentHash: hash,
-      objectStorageKey: `shared/image/aa/${hash}`,
+      objectStorageKey: `common-data/image/aa/${hash}`,
       sizeBytes: 8 * 1024 * 1024,
       originalFilename: `f-${n}.jpg`,
       ...(over.parentId ? { parentId: over.parentId as StarkeepId } : {}),

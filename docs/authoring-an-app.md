@@ -406,7 +406,7 @@ different granularities are in play, and it's easy to confuse them:
   those same full ids. A bare category like `"image"` is **not** a valid record
   type or grant key and won't match anything.
 - **Category-namespaced resources** — object-storage keys
-  (`shared/<category>/…`) — authorize at the _category_ level. This is why
+  (`common-data/<category>/…`) — authorize at the _category_ level. This is why
   `data-server-client.ts` passes the bare `"image"` as the object-key prefix
   while still creating the record with the full `image/jpeg` type. The bare
   value there is the **category**, not a record type.

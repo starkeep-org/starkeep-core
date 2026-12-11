@@ -19,7 +19,7 @@ const payload = Buffer.from("bytes that must never enter the JS heap");
 const hex = createHash("sha256")
   .update(payload as unknown as Uint8Array)
   .digest("hex");
-const key = `shared/video/${hex.slice(0, 2)}/${hex}`;
+const key = `common-data/video/${hex.slice(0, 2)}/${hex}`;
 
 const manifest: FileSyncManifest = {
   fileHash: hex,

@@ -9,7 +9,7 @@ const recordInput = {
   type: "@test/photo",
   originAppId: "test",
   contentHash: "sha256:abc",
-  objectStorageKey: "shared/@test/photo/ab/sha256:abc",
+  objectStorageKey: "common-data/@test/photo/ab/sha256:abc",
   mimeType: "image/jpeg",
   sizeBytes: 256,
 };

@@ -1196,7 +1196,7 @@ describe("per-record routes honor read/write grants", () => {
         recordRow({
           id: "mm1",
           type: "image/jpeg",
-          object_storage_key: `shared/test-user/audio/ab/${"a".repeat(64)}`,
+          object_storage_key: `common-data/test-user/audio/ab/${"a".repeat(64)}`,
         }),
       ],
     );
@@ -1216,7 +1216,7 @@ describe("per-record routes honor read/write grants", () => {
       recordRow({
         id: "bad1",
         type: "image/jpeg",
-        object_storage_key: `shared/test-user/audio/ab/${"a".repeat(64)}`,
+        object_storage_key: `common-data/test-user/audio/ab/${"a".repeat(64)}`,
       }),
     ]);
     setDbFactory(db);
@@ -1630,7 +1630,7 @@ describe("exchangeKeyRefusal", () => {
   it("refuses a key in the old layout, which names no user", () => {
     expect(
       exchangeKeyRefusal(
-        { records: [{ objectStorageKey: `shared/image/aa/${"a".repeat(64)}` }] },
+        { records: [{ objectStorageKey: `common-data/image/aa/${"a".repeat(64)}` }] },
         TEST_USER_ID,
       ),
     ).not.toBeNull();
@@ -1657,7 +1657,7 @@ describe("the cloud's bytes watermark on /sync/exchange", () => {
     );
   }
 
-  /** One record from author `test` whose file is at `shared/test-user/image/aa/aaa…`. */
+  /** One record from author `test` whose file is at `common-data/test-user/image/aa/aaa…`. */
   function storeWithOneRecord() {
     return fakeDsqlWithGrants()
       .on(RECORDS_SELECT, [recordRow({ id: "rec-1", type: "image/jpeg" })])
@@ -2681,7 +2681,7 @@ describe("POST /data/records/:id/archive-gate", () => {
 // or "the caller is refused rather than silently committed".
 describe("availability and restore", () => {
   const grants = [{ type_id: "image/jpeg", access: "readwrite" }];
-  const archivedKey = `shared/test-user/image/aa/${"a".repeat(64)}`;
+  const archivedKey = `common-data/test-user/image/aa/${"a".repeat(64)}`;
 
   function archivedRow(over: Record<string, unknown> = {}) {
     return {
@@ -2951,7 +2951,7 @@ describe("availability and restore", () => {
 // handed back an S3 presigned URL the sync path would quietly keep paying
 // origin egress with no edge caching, and nothing would look wrong.
 describe("GET /files/{key}/presign — the sync download path", () => {
-  const commonDataImageKey = `shared/test-user/image/aa/${"a".repeat(64)}`;
+  const commonDataImageKey = `common-data/test-user/image/aa/${"a".repeat(64)}`;
 
   it("signs common-data bytes through CloudFront, not S3", async () => {
     setDbFactory(fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "read" }]));
@@ -2972,7 +2972,7 @@ describe("GET /files/{key}/presign — the sync download path", () => {
     expect(url).not.toContain("X-Amz-Signature");
   });
 
-  // SHARED-214: an own address answers no `shared/*` path, so a page there
+  // SHARED-214: an own address answers no `common-data/*` path, so a page there
   // must get a URL on the main address, whatever host the request came from.
   it("signs on the main address for a request from an app's own address", async () => {
     setDbFactory(fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "read" }]));
@@ -3155,7 +3155,7 @@ describe("GET /data/records derived children", () => {
 // here follows from that.
 describe("POST /files/presign pins the expected checksum", () => {
   const hash = "b".repeat(64);
-  const commonDataKey = `shared/test-user/image/bb/${hash}`;
+  const commonDataKey = `common-data/test-user/image/bb/${hash}`;
   const expectedChecksum = Buffer.from(hash, "hex").toString("base64");
 
   // Every presign first asks which records are marked no-cloud.
@@ -3204,7 +3204,7 @@ describe("POST /files/presign pins the expected checksum", () => {
         appId: "app1",
         method: "POST",
         subPath: "/files/presign",
-        body: { key: `shared/someone-else/image/bb/${hash}` },
+        body: { key: `common-data/someone-else/image/bb/${hash}` },
       }),
       context,
     );
@@ -3408,13 +3408,13 @@ describe("POST /files/presign pins the expected checksum", () => {
 // may write; it only removes the HEAD and the per-file round trip.
 describe("POST /files/presign-batch", () => {
   const hashOf = (c: string) => c.repeat(64);
-  const keyOf = (c: string) => `shared/test-user/image/${c}${c}/${hashOf(c)}`;
+  const keyOf = (c: string) => `common-data/test-user/image/${c}${c}/${hashOf(c)}`;
 
   it("answers present, signed, refused, error and absent in the request's order", async () => {
     const present = keyOf("1");
     const missing = keyOf("2");
     const excluded = keyOf("3");
-    const foreign = `shared/someone-else/image/44/${hashOf("4")}`;
+    const foreign = `common-data/someone-else/image/44/${hashOf("4")}`;
     const parts = keyOf("5");
     const db = fakeDsqlWithGrants([{ type_id: "image", access: "readwrite" }])
       .on(NO_CLOUD_LABELS, [noCloudLabelRow("rec-nc")])
@@ -3877,7 +3877,7 @@ describe("the no-cloud refusal on the other blob-write routes", () => {
   });
 
   it("refuses to start a multipart upload for a marked key", async () => {
-    const key = `shared/test-user/video/dd/${"d".repeat(64)}`;
+    const key = `common-data/test-user/video/dd/${"d".repeat(64)}`;
     setDbFactory(markedAt(key, "video/mp4"));
     const res = await handler(
       signedEvent({
@@ -3894,7 +3894,7 @@ describe("the no-cloud refusal on the other blob-write routes", () => {
   });
 
   it("refuses to complete a multipart upload for a marked key", async () => {
-    const key = `shared/test-user/video/dd/${"d".repeat(64)}`;
+    const key = `common-data/test-user/video/dd/${"d".repeat(64)}`;
     setDbFactory(markedAt(key, "video/mp4"));
     const res = await handler(
       signedEvent({
@@ -3917,7 +3917,7 @@ describe("the no-cloud refusal on the other blob-write routes", () => {
 
 describe("multipart upload routes", () => {
   const hash = "d".repeat(64);
-  const commonDataKey = `shared/test-user/video/dd/${hash}`;
+  const commonDataKey = `common-data/test-user/video/dd/${hash}`;
   const partChecksum = (c: string) => Buffer.from(c.repeat(64), "hex").toString("base64");
   const grantVideo = () =>
     setDbFactory(fakeDsqlWithGrants([{ type_id: "video", access: "readwrite" }]));
@@ -3991,7 +3991,7 @@ describe("multipart upload routes", () => {
         method: "POST",
         subPath: "/files/multipart/presign",
         body: {
-          key: `shared/someone-else/video/dd/${hash}`,
+          key: `common-data/someone-else/video/dd/${hash}`,
           parts: [{ partNumber: 1, checksumSha256: partChecksum("1") }],
         },
       }),

@@ -106,7 +106,7 @@ describe("starkeep/no-cloud, evaluated against this node's identity", () => {
   }
   const doc: BlobCandidate = {
     recordId: "r1",
-    objectStorageKey: "shared/document/aa/" + "a".repeat(64),
+    objectStorageKey: "common-data/document/aa/" + "a".repeat(64),
     sizeBytes: 1000,
     type: "document/pdf",
     parentId: null,
@@ -187,7 +187,7 @@ describe("a residency manager", () => {
     data.write(`unique-${n}`);
     const hash = hashOf(data);
     const type = over.type ?? "image/jpeg";
-    const key = `shared/${type.split("/")[0]}/${hash.slice(0, 2)}/${hash}`;
+    const key = `common-data/${type.split("/")[0]}/${hash.slice(0, 2)}/${hash}`;
     const record = createDataRecord(
       {
         type,
@@ -384,7 +384,7 @@ describe("a residency manager", () => {
           type: "document/pdf",
           originAppId: "drive",
           contentHash: hash,
-          objectStorageKey: `shared/document/${hash.slice(0, 2)}/${hash}`,
+          objectStorageKey: `common-data/document/${hash.slice(0, 2)}/${hash}`,
           sizeBytes: data.length,
         },
         clock,
@@ -643,7 +643,7 @@ describe("a residency manager", () => {
           type: "image/jpeg",
           originAppId: "photos",
           contentHash: hash,
-          objectStorageKey: `shared/image/${hash.slice(0, 2)}/${hash}`,
+          objectStorageKey: `common-data/image/${hash.slice(0, 2)}/${hash}`,
           sizeBytes: data.length,
           fidelity: 6000,
         },
@@ -722,7 +722,7 @@ describe("a round and the acquisition pass, against a ceiling", () => {
           type,
           originAppId: "photos",
           contentHash: hash,
-          objectStorageKey: `shared/${type.split("/")[0]}/${hash.slice(0, 2)}/${hash}`,
+          objectStorageKey: `common-data/${type.split("/")[0]}/${hash.slice(0, 2)}/${hash}`,
           sizeBytes: blob.length,
           originalFilename: `c-${fill}`,
           ...over,

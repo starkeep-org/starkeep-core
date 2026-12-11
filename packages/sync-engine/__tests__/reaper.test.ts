@@ -36,7 +36,7 @@ async function put(
   over: { key?: string; size?: number; filename?: string; type?: string } = {},
 ): Promise<DataRecord> {
   const hash = `hash-${n++}`;
-  const key = over.key ?? `shared/image/aa/${hash}`;
+  const key = over.key ?? `common-data/image/aa/${hash}`;
   const record = createDataRecord(
     {
       type: over.type ?? "image/jpeg",
@@ -125,7 +125,7 @@ describe("the refcount over the object key", () => {
     // Object keys name bytes, so two files with identical content under two names
     // are two records sharing one object. Reaping on one record's tombstone would
     // take the other's bytes.
-    const key = "shared/image/bb/shared-bytes";
+    const key = "common-data/image/bb/shared-bytes";
     const deleted = await put({ key, filename: "one.jpg" });
     const live = await put({ key, filename: "two.jpg" });
     expect(live.objectStorageKey).toBe(key);
@@ -144,7 +144,7 @@ describe("the refcount over the object key", () => {
   });
 
   it("reaps once every record on the key is past the window", async () => {
-    const key = "shared/image/cc/shared-bytes";
+    const key = "common-data/image/cc/shared-bytes";
     const first = await put({ key, filename: "one.jpg" });
     const second = await put({ key, filename: "two.jpg" });
     await deleteDaysAgo(first, 60);
@@ -159,7 +159,7 @@ describe("the refcount over the object key", () => {
   it("waits for the newest tombstone on the key, not the oldest", async () => {
     // The promise was made about the most recent delete. Taking the oldest would
     // reap bytes a record deleted yesterday still refers to.
-    const key = "shared/image/dd/shared-bytes";
+    const key = "common-data/image/dd/shared-bytes";
     const first = await put({ key, filename: "one.jpg" });
     const second = await put({ key, filename: "two.jpg" });
     await deleteDaysAgo(first, 60);
@@ -174,7 +174,7 @@ describe("the refcount over the object key", () => {
   it("finds the newest tombstone on a key shared by more records than one page holds", async () => {
     // The same image under hundreds of filenames is the case the key-wide refcount
     // exists for, so the check reads every record on the key rather than a page.
-    const key = "shared/image/ee/widely-duplicated";
+    const key = "common-data/image/ee/widely-duplicated";
     for (let i = 0; i < 600; i++) {
       await deleteDaysAgo(await put({ key, filename: `copy-${i}.jpg` }), 60);
     }

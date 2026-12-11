@@ -25,7 +25,7 @@ export function appPermissionsBoundaryStatements(stackPrefix: string): IamStatem
     // reaches that user's objects only. Manager's install and uninstall
     // sessions carry no user, and reach the app's own prefix as a whole: the
     // `.keep` marker, and every user's files when the app is uninstalled.
-    // Neither reaches another user's objects or the shared prefix untagged.
+    // Neither reaches another user's objects or the common-data prefix untagged.
     {
       // Per-object verbs on one user's part of apps/<appId>/.
       Sid: "AppS3OwnUserPrefix",
@@ -46,7 +46,7 @@ export function appPermissionsBoundaryStatements(stackPrefix: string): IamStatem
       // bucket ARN, not the object key. We add an s3:prefix Condition so a
       // per-app role cannot enumerate other apps' keys (G9g), nor another
       // user's. A user's session lists its own part of the app's prefix and
-      // of the shared root.
+      // of the common-data root.
       Sid: "AppS3ListOwnAndShared",
       Effect: "Allow",
       Action: "s3:ListBucket",
@@ -55,6 +55,7 @@ export function appPermissionsBoundaryStatements(stackPrefix: string): IamStatem
         StringLike: {
           "s3:prefix": [
             `apps/\${aws:PrincipalTag/starkeep:appId}/\${aws:PrincipalTag/starkeep:userId}/*`,
+            `common-data/\${aws:PrincipalTag/starkeep:userId}/*`,
             `shared/\${aws:PrincipalTag/starkeep:userId}/*`,
           ],
         },
@@ -74,8 +75,9 @@ export function appPermissionsBoundaryStatements(stackPrefix: string): IamStatem
     {
       // One user's common data. Per-category narrowing lives in
       // buildRuntimePolicy's AppS3SharedData Sid; the boundary permits the
-      // session's own user's shared root so the runtime grants are reachable
+      // session's own user's common-data root so the runtime grants are reachable
       // through the ceiling (G2). A session that names no user reaches none.
+      // `shared/` is the prefix before the common data layout (STA-295).
       Sid: "AppS3SharedData",
       Effect: "Allow",
       Action: [
@@ -85,12 +87,15 @@ export function appPermissionsBoundaryStatements(stackPrefix: string): IamStatem
         "s3:CopyObject",
         // The archive pair (media plan items 17/19): tagging an original for
         // the Deep Archive lifecycle rule, and thawing one that has already
-        // transitioned. Both act on shared originals, so both belong at the
-        // same shared/* ceiling as the object verbs above.
+        // transitioned. Both act on common-data originals, so both belong at the
+        // same common-data/* ceiling as the object verbs above.
         "s3:PutObjectTagging",
         "s3:RestoreObject",
       ],
-      Resource: `arn:aws:s3:::${stackPrefix}-files-*/shared/\${aws:PrincipalTag/starkeep:userId}/*`,
+      Resource: [
+        `arn:aws:s3:::${stackPrefix}-files-*/common-data/\${aws:PrincipalTag/starkeep:userId}/*`,
+        `arn:aws:s3:::${stackPrefix}-files-*/shared/\${aws:PrincipalTag/starkeep:userId}/*`,
+      ],
     },
     {
       Sid: "AppDsqlConnect",

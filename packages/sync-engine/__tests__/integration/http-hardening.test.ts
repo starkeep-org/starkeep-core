@@ -169,7 +169,7 @@ describe("the Node sync server's request bodies", () => {
     // unbounded buffering would actually cost something went unchecked.
     const serveWithCap = (limit: number) => serve({ maxFileBodyBytes: limit });
 
-    const KEY = "shared/image/ab/deadbeef";
+    const KEY = "common-data/image/ab/deadbeef";
 
     it("answers 413 for a body over the cap", async () => {
       const s = await serveWithCap(1024);
@@ -247,7 +247,7 @@ describe("the Node sync server's request bodies", () => {
     // Exercised only incidentally through the LDS e2e until now.
     const s = await serve();
     try {
-      const key = "shared/image/ab/deadbeef";
+      const key = "common-data/image/ab/deadbeef";
       const put = await fetch(`${s.url}/files/${encodeURIComponent(key)}`, {
         method: "PUT",
         headers: { "Content-Type": "image/jpeg" },
@@ -283,9 +283,9 @@ describe("the Node sync server's request bodies", () => {
   it("404s a file that is not there", async () => {
     const s = await serve();
     try {
-      const res = await fetch(`${s.url}/files/shared%2Fimage%2Fab%2Fmissing`);
+      const res = await fetch(`${s.url}/files/common-data%2Fimage%2Fab%2Fmissing`);
       expect(res.status).toBe(404);
-      const stat = await fetch(`${s.url}/files/shared%2Fimage%2Fab%2Fmissing/stat`);
+      const stat = await fetch(`${s.url}/files/common-data%2Fimage%2Fab%2Fmissing/stat`);
       expect(stat.status).toBe(404);
     } finally {
       await s.close();

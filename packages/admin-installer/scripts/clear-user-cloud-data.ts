@@ -3,7 +3,7 @@
  * object under that user's segment.
  *
  * The per-user layout puts the owner in each owned table's `user_id` column and
- * in every object key (`shared/<userId>/…`, `apps/<appId>/<userId>/…`), so one
+ * in every object key (`common-data/<userId>/…`, `apps/<appId>/<userId>/…`), so one
  * user's data is exactly those rows and those prefixes. Unlike
  * `cutover-clear-cloud.ts`, this drops no table and touches no other user.
  *
@@ -116,13 +116,17 @@ async function main(): Promise<void> {
   console.log(`User ${email} (${userId}), data group: ${inDataGroup ? "yes" : "no"}`);
 
   const s3 = new S3Client({ region });
-  const shared = appsOnly ? [] : await s3Keys(s3, `shared/${userId}/`);
+  // The old prefix too: an upgraded cloud keeps the originals there until
+  // `starkeep update --cleanup`, which copies any file it finds only there.
+  const commonData = appsOnly
+    ? []
+    : [...(await s3Keys(s3, `common-data/${userId}/`)), ...(await s3Keys(s3, `shared/${userId}/`))];
   const apps = new Map<string, string[]>();
   for (const app of appsOnly ? [appsOnly] : await appIds(s3)) {
     const keys = await s3Keys(s3, `apps/${app}/${userId}/`);
     if (keys.length > 0) apps.set(app, keys);
   }
-  console.log(`S3 shared/${userId}/: ${shared.length} objects`);
+  console.log(`S3 common-data/${userId}/ and shared/${userId}/: ${commonData.length} objects`);
   for (const [app, keys] of apps) console.log(`S3 apps/${app}/${userId}/: ${keys.length} objects`);
 
   const tables: { table: string; rows: number }[] = [];
@@ -144,7 +148,7 @@ async function main(): Promise<void> {
       const owned = (
         await client.query(
           `SELECT table_schema || '.' || table_name AS t FROM information_schema.columns
-            WHERE column_name = 'user_id' AND (table_schema = 'shared' OR table_schema LIKE 'app\\_%')
+            WHERE column_name = 'user_id' AND (table_schema = 'common_data' OR table_schema LIKE 'app\\_%')
             ORDER BY 1`,
         )
       ).rows.map((r) => r.t as string);
@@ -181,10 +185,10 @@ async function main(): Promise<void> {
     throw new Error(`Remove ${email} from ${DATA_GROUP} first.`);
   }
 
-  if (shared.length > 0) {
-    const refused = await deleteKeys(s3, shared);
+  if (commonData.length > 0) {
+    const refused = await deleteKeys(s3, commonData);
     console.log(
-      `deleted ${shared.length - refused} of ${shared.length} objects under shared/${userId}/`,
+      `deleted ${commonData.length - refused} of ${commonData.length} objects under common-data/${userId}/ and shared/${userId}/`,
     );
   }
   for (const [app, keys] of apps) {

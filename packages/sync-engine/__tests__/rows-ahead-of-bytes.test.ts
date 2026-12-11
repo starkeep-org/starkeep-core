@@ -70,7 +70,7 @@ async function seedFile(
   options: { withFile?: boolean } = {},
 ): Promise<StarkeepId> {
   const id = generateId() as StarkeepId;
-  const key = `shared/image/${id}`;
+  const key = `common-data/image/${id}`;
   if (options.withFile !== false) await side.storage.put(key, new Uint8Array(8));
   await side.db.put({
     ...createDataRecord(

@@ -259,7 +259,7 @@ async function aWritesAPhoto(): Promise<string> {
   });
   expect(res.status, JSON.stringify(res.body)).toBe(201);
   const record = res.body["record"] as { id: string; object_storage_key: string };
-  expect(record.object_storage_key).toBe(`shared/${A}/image/cc/${HASH}`);
+  expect(record.object_storage_key).toBe(`common-data/${A}/image/cc/${HASH}`);
   return record.id;
 }
 
@@ -317,7 +317,7 @@ describe("two users through the broker", () => {
 
   it("B's signed-in device can neither presign, stat nor HEAD A's file", async () => {
     await aWritesAPhoto();
-    const aKey = `shared/${A}/image/cc/${HASH}`;
+    const aKey = `common-data/${A}/image/cc/${HASH}`;
 
     expect((await callAsDevice(B, "POST", "/files/presign", { key: aKey })).status).toBe(403);
     expect((await callAsDevice(B, "GET", `/files/${aKey}/presign`)).status).toBe(403);
@@ -371,7 +371,7 @@ describe("two users through the broker", () => {
     const record = res.body["record"] as { id: string; object_storage_key: string };
     // Content-addressed: one file, one id, in each library.
     expect(record.id).toBe(id);
-    expect(record.object_storage_key).toBe(`shared/${B}/image/cc/${HASH}`);
+    expect(record.object_storage_key).toBe(`common-data/${B}/image/cc/${HASH}`);
     const { rows } = await pg.query("SELECT user_id FROM common_data.records ORDER BY user_id");
     expect(rows).toEqual([{ user_id: A }, { user_id: B }]);
   });
@@ -537,7 +537,7 @@ describe("a mobile app through the broker", () => {
           deletedAt: null,
           version: 1,
           contentHash: "d".repeat(64),
-          objectStorageKey: `shared/${A}/document/dd/${"d".repeat(64)}`,
+          objectStorageKey: `common-data/${A}/document/dd/${"d".repeat(64)}`,
           sizeBytes: 3,
           originAppId: PHOTOS,
         },
@@ -551,8 +551,8 @@ describe("a mobile app through the broker", () => {
   it("presigns its own categories and refuses every other", async () => {
     await registerPhotosMobile();
     const phone = await phoneOf(A);
-    const imageKey = `shared/${A}/image/cc/${HASH}`;
-    const noteKey = `shared/${A}/document/dd/${"d".repeat(64)}`;
+    const imageKey = `common-data/${A}/image/cc/${HASH}`;
+    const noteKey = `common-data/${A}/document/dd/${"d".repeat(64)}`;
     expect((await phone.call("GET", `/files/${imageKey}/stat`)).status).not.toBe(403);
     expect((await phone.call("GET", `/files/${noteKey}/stat`)).status).toBe(403);
     expect((await phone.call("POST", "/files/presign", { key: noteKey })).status).toBe(403);
@@ -934,8 +934,8 @@ describe("a mobile app through the broker", () => {
     const phone = await phoneOf(A);
     const on = (method: string, subPath: string, body?: unknown) =>
       phone.call(method, subPath, body, PHOTOS);
-    const imageKey = `shared/${A}/image/cc/${HASH}`;
-    const noteKey = `shared/${A}/document/dd/${"d".repeat(64)}`;
+    const imageKey = `common-data/${A}/image/cc/${HASH}`;
+    const noteKey = `common-data/${A}/document/dd/${"d".repeat(64)}`;
 
     expect((await on("GET", `/files/${imageKey}/stat`)).status).not.toBe(403);
     expect((await on("GET", `/files/${imageKey}/presign`)).status).not.toBe(403);
@@ -1024,7 +1024,7 @@ describe("a mobile app through the broker", () => {
  */
 describe("the no-cloud refusal through the broker", () => {
   const hashOf = (c: string) => c.repeat(64);
-  const keyOf = (c: string) => `shared/${A}/image/${c}${c}/${hashOf(c)}`;
+  const keyOf = (c: string) => `common-data/${A}/image/${c}${c}/${hashOf(c)}`;
   const LABEL_HLC = serializeHLC({ wallTime: Date.UTC(2026, 0, 1), counter: 0, nodeId: "n" });
 
   /** A's photo under the hash `c` repeated, registered through the route. */

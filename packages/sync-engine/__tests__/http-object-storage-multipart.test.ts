@@ -27,7 +27,7 @@ import {
 } from "../src/transports/http-object-storage.js";
 
 const HASH = "ab".repeat(32);
-const KEY = `shared/u1/video/ab/${HASH}`;
+const KEY = `common-data/u1/video/ab/${HASH}`;
 const URI = "content://media/external/video/media/42";
 const SIZE = 4 * MULTIPART_PART_BYTES + 5;
 const digit = (n: number) => String(n % 10).repeat(64);

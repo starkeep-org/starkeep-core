@@ -224,7 +224,7 @@ describe("Route53 mode", () => {
     expect(r.outputs.ownAddressDomain).toBe("aaron.starkeep.app");
     const router = r.created.find((c) => c.name === "signed-out-redirect")!;
     expect(String(router.inputs.code)).toContain('var DOMAIN = "aaron.starkeep.app";');
-    const shared = r.created.find((c) => c.name === "shared-file-path")!;
+    const shared = r.created.find((c) => c.name === "common-data-file-path")!;
     expect(String(shared.inputs.code)).toContain('var DOMAIN = "aaron.starkeep.app";');
   });
 

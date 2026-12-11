@@ -24,7 +24,7 @@ function input(over: Partial<CreateDataRecordInput> = {}): CreateDataRecordInput
     type: "image/jpeg",
     originAppId: "test",
     contentHash: `sha256:${Math.random().toString(36).slice(2)}`,
-    objectStorageKey: `shared/image/ab/${Math.random().toString(36).slice(2)}`,
+    objectStorageKey: `common-data/image/ab/${Math.random().toString(36).slice(2)}`,
     mimeType: "image/jpeg",
     sizeBytes: 1024,
     ...over,

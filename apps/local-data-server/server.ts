@@ -304,7 +304,7 @@ function appCanWrite(db: RawDatabase, appId: string, type: string): boolean {
   return canWrite(appGrants(db, appId), type);
 }
 
-// Category-level access. Object-storage keys (`shared/<category>/…`) and the
+// Category-level access. Object-storage keys (`common-data/<category>/…`) and the
 // per-category metadata tables are category-namespaced (so is the IAM ceiling),
 // so they authorize against the categories the app's type grants map to —
 // a category is accessible when at least one granted type maps to it.
@@ -1057,7 +1057,7 @@ async function main() {
    * stays until "Free up space".
    *
    * A local read never hands out a presigned S3 URL. The person's own
-   * identity may read only `apps/admin/*`, so a presign for a `shared/` key
+   * identity may read only `apps/admin/*`, so a presign for a `common-data/` key
    * always answers 403; only Drive's role reads common-data bytes.
    */
   async function ensureLocalBytes(record: AnyRecord): Promise<boolean> {
@@ -1971,7 +1971,7 @@ async function main() {
       // Two body shapes (in preference order):
       //   key-ref:  { type, contentType, contentHash, sizeBytes, fileName?, parentId?, labels? }
       //             Bytes already PUT via the presigned upload URL. Server
-      //             verifies the blob is at shared/<type>/<shard>/<hash>.
+      //             verifies the blob is at common-data/<type>/<shard>/<hash>.
       //             The path that scales to large files.
       //   filePath: { type, contentType, filePath, fileName?, parentId?, labels? }
       //             Bytes live on local disk; SDK ingests by path. Same-machine
@@ -2185,7 +2185,7 @@ async function main() {
         // stood here, collapsing two names for one derived file under one
         // parent, and it is gone rather than kept: it asserted "one object key,
         // at most one live record", which this system does not have and cannot
-        // be given here. Object keys are `shared/<category>/<shard>/<hash>` —
+        // be given here. Object keys are `common-data/<category>/<shard>/<hash>` —
         // no parent, no filename — so two copies of one file under two names
         // already share an object, which is what allowing file copies *means*.
         // A rule enforcing that invariant among children only preserves a
@@ -2476,7 +2476,7 @@ async function main() {
           return;
         }
         // Read the category from the canonical
-        // shared/<userId>/<category>/<shard>/<hash> key and enforce that this
+        // common-data/<userId>/<category>/<shard>/<hash> key and enforce that this
         // app can write that category. Object keys are category-namespaced (see
         // object-keys.ts), so this is a category check. The user segment must
         // be this library's: no other user's keys live here.
@@ -2484,7 +2484,8 @@ async function main() {
         if (category === null || contentHashFromDataRecordObjectKey(body.key) === null) {
           res.writeHead(400);
           json(res, {
-            error: "presign currently only supports shared/<userId>/<category>/<shard>/<hash> keys",
+            error:
+              "presign currently only supports common-data/<userId>/<category>/<shard>/<hash> keys",
           });
           return;
         }
@@ -2541,7 +2542,7 @@ async function main() {
           json(res, { error: "Request body must not be empty" });
           return;
         }
-        // Common-data keys are content-addressed (shared/<typeId>/<shard>/<hash>),
+        // Common-data keys are content-addressed (common-data/<typeId>/<shard>/<hash>),
         // so verify the body actually hashes to the expected key — otherwise the
         // caller is trying to write mismatched bytes under a fixed name. App-data
         // keys (apps/<appId>/syncable/<subKey>) are *not* content-addressed (the
@@ -2573,7 +2574,7 @@ async function main() {
       }
 
       // POST /data/files?type=<typeId> — store raw binary bytes in
-      // content-addressed local storage under shared/<typeId>/<shard>/<hash>.
+      // content-addressed local storage under common-data/<typeId>/<shard>/<hash>.
       // Used by thin-client apps to upload bytes (e.g. downsized thumbnails)
       // before registering a metadata record that references the file. The
       // calling app must have `readwrite` access to the declared type.
@@ -2586,7 +2587,7 @@ async function main() {
           json(res, { error: "type query param is required" });
           return;
         }
-        // Bytes land at shared/<category>/…, so authorize the derived category.
+        // Bytes land at common-data/<category>/…, so authorize the derived category.
         // Accept a full Starkeep type id or a bare category id; reject anything
         // else rather than letting typeCategory's "other" fallback coerce a typo.
         if (!isKnownType(typeId) && !isCategoryId(typeId)) {
@@ -3148,7 +3149,7 @@ async function main() {
           "Content-Type": parsed.mimeType,
           "Accept-Ranges": "bytes",
           // Cached, and `immutable` is a statement of fact rather than
-          // optimism: object keys are content-addressed — a `shared/` key is
+          // optimism: object keys are content-addressed — a `common-data/` key is
           // verified to equal the SHA of its bytes — so what is behind a key
           // genuinely cannot change, and a respecified rendition is a new
           // record with a new key rather than an overwrite.

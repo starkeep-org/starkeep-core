@@ -41,7 +41,7 @@ async function put(
       type: "image/jpeg",
       originAppId: "a",
       contentHash: hash,
-      objectStorageKey: `shared/image/aa/${hash}`,
+      objectStorageKey: `common-data/image/aa/${hash}`,
       sizeBytes: 8 * 1024 * 1024,
       ...rest,
     },

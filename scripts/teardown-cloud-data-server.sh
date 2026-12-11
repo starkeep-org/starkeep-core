@@ -646,9 +646,9 @@ fi
 
 # ── Step 4b: CloudFront (Part B: common-data file signed URLs) ─────────────────────
 # The platform CloudFront distribution and its URL-signing material: the
-# distribution itself, the S3-origin OAC, the shared-files and public-shares
+# distribution itself, the S3-origin OAC, the common-data-files and public-shares
 # cache policies, the RSA public key + key group, the signed-out-redirect,
-# shared-file-path, site-paths and site-headers functions, and a custom domain
+# common-data-file-path, site-paths and site-headers functions, and a custom domain
 # the stack owned. Deleting a distribution requires disable →
 # wait-until-Deployed → delete, which is slow (~5–15 min). A failure here does
 # not abort the wider teardown: it is recorded, the later steps still run, and
@@ -690,10 +690,17 @@ KEYGROUP_COMMENT = f"{prefix} shared-file signers"
 OAC_NAME = f"{prefix}-files-oac"
 # Every custom cache policy the program creates. Names are account-global, so a
 # policy left behind makes the next install of the prefix fail.
-CACHE_NAMES = [f"{prefix}-shared-files-cache", f"{prefix}-public-shares-cache"]
+# The shared-files cache and the shared-file-path function belong to a cloud
+# that has not moved to the common data layout (STA-295).
+CACHE_NAMES = [
+    f"{prefix}-common-data-files-cache",
+    f"{prefix}-shared-files-cache",
+    f"{prefix}-public-shares-cache",
+]
 REDIRECT_FN_NAME = f"{prefix}-signed-out-redirect"
 # MUST match the function name in cloud-data-server-program.ts.
-SHARED_PATH_FN_NAME = f"{prefix}-shared-file-path"
+FILE_PATH_FN_NAME = f"{prefix}-common-data-file-path"
+OLD_FILE_PATH_FN_NAME = f"{prefix}-shared-file-path"
 # The functions on the /sites/* behavior.
 SITE_PATHS_FN_NAME = f"{prefix}-site-paths"
 SITE_HEADERS_FN_NAME = f"{prefix}-site-headers"
@@ -869,7 +876,8 @@ delete_with_etag(
 # once the distribution above no longer references them.
 for fn_name in (
     REDIRECT_FN_NAME,
-    SHARED_PATH_FN_NAME,
+    FILE_PATH_FN_NAME,
+    OLD_FILE_PATH_FN_NAME,
     SITE_PATHS_FN_NAME,
     SITE_HEADERS_FN_NAME,
     ASSET_HOST_FN_NAME,

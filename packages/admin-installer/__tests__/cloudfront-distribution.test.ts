@@ -11,12 +11,12 @@
  *     signature headers survive the edge with caching disabled — and the only
  *     reason the viewer Host header is stripped so the HTTP API accepts the
  *     origin request at all;
- *   - the shared/* cache policy excluding query strings from the cache key,
+ *   - the common-data/* cache policy excluding query strings from the cache key,
  *     without which every freshly-signed URL is a distinct key and Part B's edge
  *     cache never hits (a silent perf regression — everything still *works*);
- *   - the structural confinement Part B's trust analysis rests on: `shared/*` is
+ *   - the structural confinement Part B's trust analysis rests on: `common-data/*` is
  *     the only path that routes to the S3 files origin, and the bucket policy
- *     admits the distribution to `shared/*` only, so apps/* private bytes are
+ *     admits the distribution to `common-data/*` only, so apps/* private bytes are
  *     unreachable through the edge no matter what gets signed.
  */
 import { describe, it, expect, beforeAll } from "vitest";
@@ -31,7 +31,7 @@ import {
   appAssetHostFunctionCode,
   edgeRouterFunctionCode,
   mainAddressOnlyFunctionCode,
-  sharedFilePathFunctionCode,
+  commonDataFilePathFunctionCode,
   sitePathsFunctionCode,
 } from "../src/builtin-programs/edge-functions";
 import { SITE_HEADERS_FUNCTION_CODE } from "../src/builtin-programs/site-headers-function";
@@ -360,7 +360,7 @@ describe("every CloudFront function", () => {
         "signed-out-redirect",
         "app-asset-host",
         "main-address-only",
-        "shared-file-path",
+        "common-data-file-path",
         "site-paths",
         "site-headers",
       ]),
@@ -390,13 +390,13 @@ describe("the frame header (ACCESS-247)", () => {
     for (const pattern of ["/apps/*/_immutable/*", "/apps/*/_static/*", "/public-shares/*"]) {
       expect(withPolicy(behaviorFor(pattern)), pattern).toBe(id);
     }
-    expect(withPolicy(behaviorFor("shared/*"))).toBeUndefined();
+    expect(withPolicy(behaviorFor("common-data/*"))).toBeUndefined();
   });
 });
 
-describe("shared/* — Part B signed common-data bytes", () => {
+describe("common-data/* — Part B signed common-data bytes", () => {
   it("requires CloudFront-signed requests from the key group", () => {
-    const behavior = behaviorFor("shared/*");
+    const behavior = behaviorFor("common-data/*");
     expect(behavior).toBeDefined();
     // No trusted key group ⇒ the S3 origin is openly readable through the edge.
     expect(behavior!.trustedKeyGroups?.length).toBeGreaterThan(0);
@@ -410,13 +410,13 @@ describe("shared/* — Part B signed common-data bytes", () => {
     // re-fetches one signed URL can tell the difference, so assert it here.
     // The two allowed parameters pin a public direct link's type and name its
     // download, and no other shared URL carries them.
-    const behavior = behaviorFor("shared/*")!;
+    const behavior = behaviorFor("common-data/*")!;
     const policy = created.find(
       (r) =>
         r.type.endsWith("cloudfront/cachePolicy:CachePolicy") &&
         `${r.name}-id` === behavior.cachePolicyId,
     );
-    expect(policy, "shared/* must use the custom path-keyed cache policy").toBeDefined();
+    expect(policy, "common-data/* must use the custom path-keyed cache policy").toBeDefined();
 
     const params = policy!.inputs.parametersInCacheKeyAndForwardedToOrigin as {
       queryStringsConfig: { queryStringBehavior: string; queryStrings?: { items: string[] } };
@@ -436,39 +436,39 @@ describe("shared/* — Part B signed common-data bytes", () => {
     // CloudFront checks the signature against the viewer's URI before a
     // viewer-request function runs, so the rewrite cannot widen what a
     // signature reaches. Any other stage would need a new argument (STA-118).
-    const behavior = behaviorFor("shared/*") as CacheBehavior & {
+    const behavior = behaviorFor("common-data/*") as CacheBehavior & {
       functionAssociations?: Array<{ eventType: string; functionArn: string }>;
     };
     const fn = created.find(
-      (r) => r.type.endsWith("cloudfront/function:Function") && r.name === "shared-file-path",
+      (r) => r.type.endsWith("cloudfront/function:Function") && r.name === "common-data-file-path",
     );
-    expect(fn?.inputs.code).toBe(sharedFilePathFunctionCode({ ownAddressDomain: "" }));
+    expect(fn?.inputs.code).toBe(commonDataFilePathFunctionCode({ ownAddressDomain: "" }));
     expect(behavior.functionAssociations).toEqual([
-      { eventType: "viewer-request", functionArn: "arn:fake:shared-file-path" },
+      { eventType: "viewer-request", functionArn: "arn:fake:common-data-file-path" },
     ]);
   });
 
   it("is the only behavior that runs the shard-inserting function", () => {
     const others = [defaultBehavior, ...orderedBehaviors].filter(
-      (b) => b.pathPattern !== "shared/*",
+      (b) => b.pathPattern !== "common-data/*",
     ) as Array<CacheBehavior & { functionAssociations?: Array<{ functionArn: string }> }>;
     for (const b of others) {
       expect(
         (b.functionAssociations ?? []).map((a) => a.functionArn),
         b.pathPattern ?? "default",
-      ).not.toContain("arn:fake:shared-file-path");
+      ).not.toContain("arn:fake:common-data-file-path");
     }
   });
 
   it("is the ONLY path that routes to the S3 files origin", () => {
     // Part B's blast-radius argument is structural: apps/* private bytes are
     // unreachable through the distribution because no behavior routes there.
-    const filesOriginId = "shared-files-s3";
+    const filesOriginId = "common-data-files-s3";
     const toFiles = [defaultBehavior, ...orderedBehaviors].filter(
       (b) => b.targetOriginId === filesOriginId,
     );
     expect(toFiles).toHaveLength(1);
-    expect(toFiles[0].pathPattern).toBe("shared/*");
+    expect(toFiles[0].pathPattern).toBe("common-data/*");
   });
 
   it("locks the S3 origin behind Origin Access Control", () => {
@@ -476,19 +476,19 @@ describe("shared/* — Part B signed common-data bytes", () => {
       originId: string;
       originAccessControlId?: string;
     }>;
-    const filesOrigin = origins.find((o) => o.originId === "shared-files-s3");
+    const filesOrigin = origins.find((o) => o.originId === "common-data-files-s3");
     expect(filesOrigin?.originAccessControlId).toBeTruthy();
   });
 
   it("declares no s3OriginConfig, which every refresh would drop and every install restore", () => {
     const origins = distribution.inputs.origins as Array<Record<string, unknown>>;
-    const filesOrigin = origins.find((o) => o.originId === "shared-files-s3");
+    const filesOrigin = origins.find((o) => o.originId === "common-data-files-s3");
     expect(filesOrigin).not.toHaveProperty("s3OriginConfig");
   });
 });
 
-describe("files bucket policy — the distribution can only ever read shared/*", () => {
-  it("scopes the CloudFront Allow to shared/* under the distribution's SourceArn", () => {
+describe("files bucket policy — the distribution can only ever read common-data/*", () => {
+  it("scopes the CloudFront Allow to common-data/* under the distribution's SourceArn", () => {
     const bucketPolicy = created.find(
       (r) => r.type.endsWith("s3/bucketPolicy:BucketPolicy") && r.name === "starkeep-files-policy",
     );
@@ -507,7 +507,7 @@ describe("files bucket policy — the distribution can only ever read shared/*",
     expect(allow!.Effect).toBe("Allow");
     // The second, independent line of defense behind the behavior's path
     // pattern: even a mis-added apps/* behavior could not read apps/* bytes.
-    expect(allow!.Resource).toMatch(/\/shared\/\*$/);
+    expect(allow!.Resource).toMatch(/\/common-data\/\*$/);
     expect(allow!.Condition?.StringEquals?.["AWS:SourceArn"]).toBeTruthy();
   });
 });

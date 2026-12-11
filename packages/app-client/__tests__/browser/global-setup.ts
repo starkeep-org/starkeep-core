@@ -226,7 +226,7 @@ export default async function setup() {
           type: "image/jpeg",
           originAppId: "photos",
           contentHash: hash,
-          objectStorageKey: `shared/image/aa/${hash}`,
+          objectStorageKey: `common-data/image/aa/${hash}`,
           sizeBytes: 10,
           originalFilename: `${hash}.jpg`,
         },

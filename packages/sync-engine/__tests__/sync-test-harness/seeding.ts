@@ -52,7 +52,7 @@ export async function seedInitialState(
 
 async function seedSrSingle(local: Side, cloud: Side, spec: ResolvedSpec): Promise<SeededState> {
   const id = generateId() as StarkeepId;
-  const objectKey = `shared/test/photo/${id}`;
+  const objectKey = `common-data/test/photo/${id}`;
   const baseInput = {
     type: "@test/photo",
     originAppId: "test",
@@ -202,7 +202,7 @@ async function seedSrMulti(local: Side, cloud: Side, spec: ResolvedSpec): Promis
 
   for (let i = 0; i < spec.batchCount; i++) {
     const id = generateId() as StarkeepId;
-    const objectKey = `shared/test/multi/${id}`;
+    const objectKey = `common-data/test/multi/${id}`;
     const origin = originatingSideFor(i);
     const record = recordWithId(
       createDataRecord(

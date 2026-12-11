@@ -9,7 +9,7 @@ describe("createDataRecord", () => {
     type: "@test/photo",
     originAppId: "test",
     contentHash: "sha256:abc123",
-    objectStorageKey: "shared/@test/photo/ab/sha256:abc123",
+    objectStorageKey: "common-data/@test/photo/ab/sha256:abc123",
     mimeType: "image/jpeg",
     sizeBytes: 1024,
   };
@@ -23,7 +23,7 @@ describe("createDataRecord", () => {
     expect(record.version).toBe(1);
     expect(record.deletedAt).toBeNull();
     expect(record.contentHash).toBe("sha256:abc123");
-    expect(record.objectStorageKey).toBe("shared/@test/photo/ab/sha256:abc123");
+    expect(record.objectStorageKey).toBe("common-data/@test/photo/ab/sha256:abc123");
     expect(record.mimeType).toBe("image/jpeg");
     expect(record.sizeBytes).toBe(1024);
     expect(record.originalFilename).toBe("sunset.jpg");

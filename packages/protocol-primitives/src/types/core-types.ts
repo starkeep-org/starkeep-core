@@ -728,7 +728,7 @@ export const CATEGORY_IDS: readonly Category[] = CATEGORIES.map((c) => c.id);
 /**
  * Categories an installable app may be granted — every category except the
  * Drive-only `starkeep` and `other`. Drive's all-access (`fileAccessAll`)
- * covers both, via its `shared/*` IAM ceiling.
+ * covers both, via its `common-data/*` IAM ceiling.
  */
 export const APP_GRANTABLE_CATEGORIES: readonly Category[] =
   CATEGORY_IDS.filter(isGrantableCategory);

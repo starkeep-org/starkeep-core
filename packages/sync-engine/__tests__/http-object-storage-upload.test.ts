@@ -13,7 +13,7 @@ import {
   type UploadFile,
 } from "../src/transports/http-object-storage.js";
 
-const KEY = "shared/video/ab/" + "ab".repeat(32);
+const KEY = "common-data/video/ab/" + "ab".repeat(32);
 const URI = "content://media/external/video/media/42";
 
 interface Sent {

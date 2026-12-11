@@ -1,5 +1,5 @@
 /**
- * The viewer-request function on the `shared/*` behavior (STA-118).
+ * The viewer-request function on the `common-data/*` behavior (STA-118).
  *
  * The function evaluated here is the exported string the program deploys, so a
  * hand-copied duplicate cannot pass while the deployed one is broken.
@@ -15,7 +15,7 @@ import {
   dataRecordObjectKey,
   shardlessUrlPathFromDataRecordObjectKey,
 } from "@starkeep/protocol-primitives";
-import { sharedFilePathFunctionCode } from "../src/builtin-programs/edge-functions";
+import { commonDataFilePathFunctionCode } from "../src/builtin-programs/edge-functions";
 
 interface CfRequest {
   uri: string;
@@ -26,7 +26,7 @@ interface CfRequest {
 function load(ownAddressDomain: string) {
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
   return new Function(
-    `${sharedFilePathFunctionCode({ ownAddressDomain })}; return handler;`,
+    `${commonDataFilePathFunctionCode({ ownAddressDomain })}; return handler;`,
   )() as (event: { request: CfRequest }) => CfRequest | { statusCode: number };
 }
 
@@ -37,9 +37,11 @@ const rewrite = (uri: string) => handler({ request: { uri, headers: {} } }).uri;
 const USER = "6c1e0a7e-1111-4222-8333-944455556666";
 const HASH = `ad${"0".repeat(62)}`;
 
-describe("shared-file-path function", () => {
+describe("common-data-file-path function", () => {
   it("inserts the shard into a shard-less URL", () => {
-    expect(rewrite(`/shared/${USER}/image/${HASH}`)).toBe(`/shared/${USER}/image/ad/${HASH}`);
+    expect(rewrite(`/common-data/${USER}/image/${HASH}`)).toBe(
+      `/common-data/${USER}/image/ad/${HASH}`,
+    );
   });
 
   it("maps every path the signer can sign back to its key, for every category", () => {
@@ -57,37 +59,37 @@ describe("shared-file-path function", () => {
   it("leaves the query string alone, so a direct link's response parameters reach S3", () => {
     const querystring = { "response-content-type": { value: "application/pdf" } };
     const out = handler({
-      request: { uri: `/shared/${USER}/document/${HASH}`, headers: {}, querystring },
+      request: { uri: `/common-data/${USER}/document/${HASH}`, headers: {}, querystring },
     });
     expect(out.querystring).toBe(querystring);
   });
 
   it("passes the five-segment form through, so URLs signed before the change keep working", () => {
-    const key = `/shared/${USER}/image/ad/${HASH}`;
+    const key = `/common-data/${USER}/image/ad/${HASH}`;
     expect(rewrite(key)).toBe(key);
   });
 
   it.each([
-    ["a short hash", `/shared/${USER}/image/abc123`],
-    ["uppercase hex", `/shared/${USER}/image/${HASH.toUpperCase()}`],
-    ["a trailing slash", `/shared/${USER}/image/${HASH}/`],
-    ["an extra segment", `/shared/${USER}/image/x/y/${HASH}`],
-    ["a traversal user segment", `/shared/../image/${HASH}`],
-    ["a traversal category", `/shared/${USER}/../${HASH}`],
-    ["an encoded slash", `/shared/${USER}/image%2F..%2F/${HASH}`],
-    ["an empty category", `/shared/${USER}//${HASH}`],
+    ["a short hash", `/common-data/${USER}/image/abc123`],
+    ["uppercase hex", `/common-data/${USER}/image/${HASH.toUpperCase()}`],
+    ["a trailing slash", `/common-data/${USER}/image/${HASH}/`],
+    ["an extra segment", `/common-data/${USER}/image/x/y/${HASH}`],
+    ["a traversal user segment", `/common-data/../image/${HASH}`],
+    ["a traversal category", `/common-data/${USER}/../${HASH}`],
+    ["an encoded slash", `/common-data/${USER}/image%2F..%2F/${HASH}`],
+    ["an empty category", `/common-data/${USER}//${HASH}`],
     ["another prefix", `/apps/photos/${USER}/syncable/${HASH}`],
-    ["a user segment over 64 characters", `/shared/${"u".repeat(65)}/image/${HASH}`],
+    ["a user segment over 64 characters", `/common-data/${"u".repeat(65)}/image/${HASH}`],
   ])("passes %s through untouched", (_label, uri) => {
     expect(rewrite(uri)).toBe(uri);
   });
 });
 
-describe("shared-file-path function with own addresses", () => {
+describe("common-data-file-path function with own addresses", () => {
   const withDomain = load("cloud.example.com");
   const at = (host: string) =>
     withDomain({
-      request: { uri: `/shared/${USER}/image/${HASH}`, headers: { host: { value: host } } },
+      request: { uri: `/common-data/${USER}/image/${HASH}`, headers: { host: { value: host } } },
     });
 
   it("answers 404 on every host under the domain, so a file never renders in an app's origin", () => {
@@ -102,7 +104,7 @@ describe("shared-file-path function with own addresses", () => {
 
   it("serves the main address and the cloudfront.net name", () => {
     for (const host of ["cloud.example.com", "d1.cloudfront.net"]) {
-      expect((at(host) as CfRequest).uri, host).toBe(`/shared/${USER}/image/ad/${HASH}`);
+      expect((at(host) as CfRequest).uri, host).toBe(`/common-data/${USER}/image/ad/${HASH}`);
     }
   });
 });

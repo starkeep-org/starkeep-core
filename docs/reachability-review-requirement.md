@@ -17,7 +17,7 @@ looks fine" is not the same artifact and does not compose.
 | Capability                                           | Where it lives                                                         | Least-authenticated reachable caller                     |
 | ---------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------- |
 | Signs data-plane requests with the app's HMAC secret | `photos/app/api/local-data/[...path]/route.ts`                         | anonymous internet                                       |
-| Mints CloudFront signed URLs for `shared/*`          | `cloud-data-server/src/api-handler.ts` (`signCommonDataCloudFrontUrl`) | any app with a valid HMAC signature and a matching grant |
+| Mints CloudFront signed URLs for `common-data/*`     | `cloud-data-server/src/api-handler.ts` (`signCommonDataCloudFrontUrl`) | any app with a valid HMAC signature and a matching grant |
 | Assumes a per-app role                               | `cloud-data-server` broker path                                        | any app with a valid HMAC signature                      |
 
 ## Rules
@@ -67,7 +67,7 @@ wrong from memory:
   connections pages refuse a request with it. The broker's data plane answers
   either way. Any row that ends at "the edge blocks it" is wrong.
 - **One CloudFront distribution serves everything.** The cloud apps' pages
-  and APIs, and every signed `shared/*` file, share one origin, the main
+  and APIs, and every signed `common-data/*` file, share one origin, the main
   address. A file that renders as a page there runs as the signed-in apps, so a
   signed file URL's response type is part of its reach. An app on its own
   address (`<appId>.<domain>`, STA-95) gets its own origin, but sibling hosts

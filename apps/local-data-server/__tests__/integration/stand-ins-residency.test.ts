@@ -161,7 +161,7 @@ describe("what a desktop receives against its ceiling", () => {
   });
 
   // The Drive channel carries the bytes, as it does on the phone. A presigned
-  // S3 URL would answer 403: the person's own identity cannot read `shared/`.
+  // S3 URL would answer 403: the person's own identity cannot read `common-data/`.
   it("brings an original here when something reads it, and keeps it", async () => {
     const f = await family(driveA);
     await converge();

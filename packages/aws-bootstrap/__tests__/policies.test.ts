@@ -159,16 +159,18 @@ describe("per-app permissions boundary (the per-app runtime ceiling)", () => {
     expect(whole.Condition).toEqual({ Null: { "aws:PrincipalTag/starkeep:userId": "true" } });
   });
 
-  it("caps common data at the session's own user", () => {
-    expect(byId(statements, "AppS3SharedData").Resource).toBe(
+  it("caps common data, under the new and the old prefix, at the session's own user", () => {
+    expect(byId(statements, "AppS3SharedData").Resource).toEqual([
+      `arn:aws:s3:::${PREFIX}-files-*/common-data/\${aws:PrincipalTag/starkeep:userId}/*`,
       `arn:aws:s3:::${PREFIX}-files-*/shared/\${aws:PrincipalTag/starkeep:userId}/*`,
-    );
+    ]);
   });
 
   it("scopes ListBucket by s3:prefix to the user's own and shared prefixes (no cross-app or cross-user listing)", () => {
     const list = byId(statements, "AppS3ListOwnAndShared");
     expect(list.Condition!.StringLike["s3:prefix"]).toEqual([
       `apps/\${aws:PrincipalTag/starkeep:appId}/\${aws:PrincipalTag/starkeep:userId}/*`,
+      `common-data/\${aws:PrincipalTag/starkeep:userId}/*`,
       `shared/\${aws:PrincipalTag/starkeep:userId}/*`,
     ]);
   });
@@ -195,9 +197,10 @@ describe("user-data-owner boundary (Drive's layer-2 hard floor)", () => {
 
   it("caps common-data custody at the session's own user's shared prefix", () => {
     const shared = byId(statements, "UserDataOwnerS3SharedData");
-    expect(shared.Resource).toBe(
+    expect(shared.Resource).toEqual([
+      `arn:aws:s3:::${PREFIX}-files-*/common-data/\${aws:PrincipalTag/starkeep:userId}/*`,
       `arn:aws:s3:::${PREFIX}-files-*/shared/\${aws:PrincipalTag/starkeep:userId}/*`,
-    );
+    ]);
     expect(shared.Action).toEqual([
       "s3:GetObject",
       "s3:PutObject",
@@ -208,7 +211,7 @@ describe("user-data-owner boundary (Drive's layer-2 hard floor)", () => {
   });
 
   // The inventory report is infrastructure, not common data: it lands under a
-  // reserved prefix that the shared/* and own-prefix grants deliberately do not
+  // reserved prefix that the common-data/* and own-prefix grants deliberately do not
   // reach, and Drive is the identity the CDS Lambda wears to ingest it.
   it("admits reading the inventory prefix, read-only", () => {
     const inventory = byId(statements, "UserDataOwnerReadInventory");

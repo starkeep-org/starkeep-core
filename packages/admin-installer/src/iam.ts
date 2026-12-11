@@ -53,7 +53,7 @@ function makeIamClient(creds: AwsCredentials): IAMClient {
 /**
  * The distinct categories implied by a manifest's fileAccess, for the
  * category-granular S3 IAM ceiling (D3). Drive (fileAccessAll) gets the
- * `shared/*` ceiling instead (handled in buildRuntimePolicy), but we still
+ * `common-data/*` ceiling instead (handled in buildRuntimePolicy), but we still
  * pass every grantable category for completeness.
  */
 function categoriesOf(fileAccess: FileAccess[]): string[] {
@@ -82,7 +82,7 @@ export interface CreateAppRoleInput {
   /**
    * Boundary ARN for the User-Data-Owner app (Starkeep Drive). Routed via the
    * same magic-string check below so only the `starkeep-drive` app id can claim
-   * the cross-cutting `shared/*` ceiling.
+   * the cross-cutting `common-data/*` ceiling.
    */
   userDataOwnerPermissionsBoundaryArn: string;
   fileAccess: FileAccess[];
@@ -754,7 +754,7 @@ export async function detachTempInstallCloudDataServerPolicy(
  *
  * `lambda.amazonaws.com` used to be a third principal, so an app's own
  * handlers ran as this role. That made the manifest non-binding on the app
- * that wrote it: the role holds `s3:GetObject` on `shared/<category>/*` and
+ * that wrote it: the role holds `s3:GetObject` on `common-data/<category>/*` and
  * `dsql:DbConnect`, so app code could read every record row of every type and
  * fetch any blob in a granted category directly — bypassing the broker, the
  * HMAC scheme, and every grant check the broker performs. App handlers now run

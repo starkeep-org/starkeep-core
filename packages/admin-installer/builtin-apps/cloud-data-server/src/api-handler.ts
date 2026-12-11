@@ -1655,7 +1655,7 @@ export interface BrokerSubject {
 
 // Authorize an object-storage key against the caller's grants. Keys live in
 // two namespaces (see packages/protocol-primitives/src/storage/object-keys.ts):
-//   shared/<userId>/<category>/<shard>/<hash>
+//   common-data/<userId>/<category>/<shard>/<hash>
 //                                    — gated by per-category read/write grants
 //   apps/<appId>/<userId>/syncable/<...>
 //                                    — owned by the named app; only that app
@@ -1670,7 +1670,7 @@ export function parseObjectKey(
 ): { ok: true } | { ok: false; status: number; message: string } {
   // Reject path traversal outright in EITHER namespace. Signed URLs (S3 or
   // CloudFront) are fetched by clients/edges that normalize ".." path segments,
-  // so a key like shared/image/../audio/<hash> could resolve to a DIFFERENT
+  // so a key like common-data/image/../audio/<hash> could resolve to a DIFFERENT
   // category's bytes than the one authorized here. Legit content-addressed and
   // app-syncable keys never contain "..". This is load-bearing now that the
   // common-data read path has no per-app IAM ceiling behind CloudFront signing.
@@ -1678,13 +1678,13 @@ export function parseObjectKey(
     return { ok: false, status: 400, message: "Invalid key" };
   }
   if (decodedKey.startsWith(COMMON_DATA_KEY_PREFIX)) {
-    // Strict shape: shared/<userId>/<category>/<shard>/<hash>, every segment
+    // Strict shape: common-data/<userId>/<category>/<shard>/<hash>, every segment
     // drawn from a safe alphabet (no dots, slashes, %-escapes, whitespace, or
     // control chars). The category is the derived category (see
     // object-keys.ts), so authorize at the category level. Anything that isn't
     // a clean content-addressed blob key is rejected before it can be signed.
     const m = decodedKey.match(
-      /^shared\/([A-Za-z0-9_-]+)\/([a-z0-9_-]+)\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/,
+      /^common-data\/([A-Za-z0-9_-]+)\/([a-z0-9_-]+)\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/,
     );
     if (!m) return { ok: false, status: 400, message: "Invalid common-data key" };
     if (m[1] !== subject.userId)
@@ -1721,7 +1721,7 @@ export function parseObjectKey(
 // CloudFront signed URLs for common-data file bytes (Part B)
 //
 // Common-data blob reads are served through the platform CloudFront distribution's
-// `shared/*` behavior (signed requests, edge-cached) instead of S3 presigned
+// `common-data/*` behavior (signed requests, edge-cached) instead of S3 presigned
 // GETs. The signing config — { keyPairId, domain, hosts, privateKey } — lives in one
 // SSM SecureString (name in CLOUDFRONT_SIGNING_PARAM), read once per warm
 // container. The private key never leaves this Lambda; app code cannot reach
@@ -1994,7 +1994,7 @@ async function loadCloudFrontSigningConfig(): Promise<CloudFrontSigningConfig> {
  * the CloudFront signer around it. With the per-app IAM ceiling gone from the
  * common-data read path (see docs/data-roles-and-permissions.md / the CloudFront plan),
  * this in-process re-check is the last per-request line of defense: it re-parses
- * the key against the caller's grants, REQUIRES the `shared/` namespace (the
+ * the key against the caller's grants, REQUIRES the `common-data/` namespace (the
  * distribution never serves apps/* or any other prefix), and re-asserts the
  * key's category against the caller's granted categories. Adversarial key
  * handling (traversal, foreign categories, encoding tricks) is the whole point,
@@ -2007,11 +2007,11 @@ export async function signCommonDataCloudFrontUrl(
   expiresInSec: number,
 ): Promise<{ ok: true; url: string } | { ok: false; status: number; message: string }> {
   // (1) Re-validate the key against the caller's grants (namespace, segment
-  // shape, the caller's own user segment, and — for shared/ — the category
+  // shape, the caller's own user segment, and — for common-data/ — the category
   // read grant).
   const check = parseObjectKey(subject, key, grants, "read");
   if (!check.ok) return check;
-  // (2) Namespace requirement: CloudFront only ever signs shared/* bytes. Any
+  // (2) Namespace requirement: CloudFront only ever signs common-data/* bytes. Any
   // other namespace (apps/*, unknown) is rejected even though parseObjectKey
   // may have allowed it for an app's own syncable files — those never go
   // through CloudFront.
@@ -2019,7 +2019,7 @@ export async function signCommonDataCloudFrontUrl(
     return { ok: false, status: 400, message: "CloudFront signing is only for common-data keys" };
   }
   // (3) Redundant user and category re-checks. parseObjectKey already did
-  // both for the shared/ branch, but this is the load-bearing defense line, so
+  // both for the common-data/ branch, but this is the load-bearing defense line, so
   // assert them explicitly here rather than trusting the call above.
   if (userIdFromObjectKey(key) !== subject.userId) {
     return { ok: false, status: 403, message: "Forbidden (another user's key)" };
@@ -2033,7 +2033,7 @@ export async function signCommonDataCloudFrontUrl(
 
 /**
  * Signs the shard-less URL of a key every caller above has already approved.
- * The URL leaves out the key's two-character shard, and the `shared-file-path`
+ * The URL leaves out the key's two-character shard, and the `common-data-file-path`
  * CloudFront Function puts it back before the request reaches S3 (STA-118:
  * ad blockers block a `/ad/` segment). CloudFront checks the signature against
  * the URL the viewer sends, so the signature covers exactly this path, and
@@ -2069,7 +2069,7 @@ async function signCommonDataKeyUrl(
  *
  * There is no caller to check grants against, so the check is the page's own
  * {@link PublicDisplaySet}: the key must sit under the share owner's
- * `shared/<ownerId>/` prefix, must be a display child the fixed query
+ * `common-data/<ownerId>/` prefix, must be a display child the fixed query
  * returned, and must not be a member's own key. Nothing here reads a key from
  * the request; every key arrives from the query's results. The direct link
  * passes `response` to pin how the browser treats the stand-in it opens.
@@ -5131,7 +5131,7 @@ async function handleEvent(
         // itself as **one object key, at most one live record**, so that
         // "delete the record, delete the object" needed no refcount. The
         // invariant does not exist and cannot be created here. Object keys are
-        // `shared/<category>/<shard>/<hash>`, naming bytes and nothing else, so
+        // `common-data/<category>/<shard>/<hash>`, naming bytes and nothing else, so
         // two copies of one file under two names share an object — which is
         // what allowing file copies means. A reaper needs a real refcount over
         // `content_hash`, and enforcing a fragment of the invariant here only
@@ -5312,13 +5312,13 @@ async function handleEvent(
     }
 
     // POST /apps/{appId}/data/files?type=<typeId>
-    // Writes raw bytes under shared/<typeId>/<shard>/<hash>. The app's IAM
-    // role gates which shared/<typeId>/ prefixes it can write — the handler
+    // Writes raw bytes under common-data/<typeId>/<shard>/<hash>. The app's IAM
+    // role gates which common-data/<typeId>/ prefixes it can write — the handler
     // does not re-check the manifest here.
     if (method === "POST" && subPath === "/data/files") {
       const typeId = query["type"];
       if (!typeId) return clientErr("type query param is required", 400);
-      // The blob lands at shared/<category>/…, so authorize the derived
+      // The blob lands at common-data/<category>/…, so authorize the derived
       // category. Accept a full Starkeep type id or a bare category id; reject
       // anything else up front rather than letting typeCategory's "other"
       // fallback silently coerce a typo — the caller's "other" grants would then
@@ -5729,7 +5729,7 @@ async function handleEvent(
     // The caller URL-encodes the storage key, but API Gateway HTTP API
     // normalizes %2F back to "/" before forwarding to Lambda, so the captured
     // segment must allow embedded slashes (object keys are multi-segment, e.g.
-    // shared/image/<shard>/<hash>).
+    // common-data/image/<shard>/<hash>).
     const filePresignGetMatch = subPath.match(/^\/files\/(.+)\/presign$/);
     if (filePresignGetMatch && method === "GET") {
       const key = decodeURIComponent(filePresignGetMatch[1]!);
@@ -6898,7 +6898,7 @@ async function handleEvent(
     return clientErr("Not found", 404);
   } catch (e) {
     // S3 AccessDenied surfaces when an app touches a key its per-app IAM role
-    // can't reach — typically a write to shared/<typeId>/* for a type the
+    // can't reach — typically a write to common-data/<typeId>/* for a type the
     // manifest only granted read access to. Map to 403 so callers can
     // distinguish a permission problem from an unexpected server fault.
     if (isAccessDenied(e)) {

@@ -80,7 +80,7 @@ async function syncAndUpload(local: Side, engine: SyncEngine): Promise<void> {
 /** A record with a real blob of `sizeBytes` staged in local storage. */
 async function seedBlobRecord(side: Side, sizeBytes: number): Promise<StarkeepId> {
   const id = generateId() as StarkeepId;
-  const key = `shared/image/${id}`;
+  const key = `common-data/image/${id}`;
   await side.storage.put(key, new Uint8Array(8));
   await side.db.put({
     ...createDataRecord(
@@ -122,7 +122,7 @@ async function seedBlobless(side: Side): Promise<StarkeepId> {
 /** A blob-carrying record attributed to a specific author. */
 async function seedAuthored(side: Side, nodeId: string, wallTime: number): Promise<StarkeepId> {
   const id = generateId() as StarkeepId;
-  const key = `shared/image/${id}`;
+  const key = `common-data/image/${id}`;
   await side.storage.put(key, new Uint8Array(8));
   const base = createDataRecord(
     {

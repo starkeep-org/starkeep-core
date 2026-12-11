@@ -105,7 +105,7 @@ describe("createDataRecord ids", () => {
     type: "image/png",
     originAppId: "photos",
     contentHash: HASH_A,
-    objectStorageKey: `shared/image/aa/${HASH_A}`,
+    objectStorageKey: `common-data/image/aa/${HASH_A}`,
     sizeBytes: 10,
   };
 

@@ -547,7 +547,7 @@ export const infraRequirementsSchema = z.strictObject({
   fileAccess: z.array(fileAccessSchema).default([]),
   // All-access over every type + the `other` catch-all. Only the
   // `starkeep-drive` (User-Data-Owner) app may set this true; the validator
-  // enforces that. Grants Drive the `shared/*` IAM ceiling. Installable apps
+  // enforces that. Grants Drive the `common-data/*` IAM ceiling. Installable apps
   // must enumerate types in `fileAccess` instead.
   fileAccessAll: z.boolean().default(false),
   compute: z

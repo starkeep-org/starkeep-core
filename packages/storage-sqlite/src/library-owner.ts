@@ -2,7 +2,7 @@
  * Which user a node's library belongs to, and the database half of binding it.
  *
  * One node serves one cloud user. Every object key carries its owner's segment
- * (`shared/<userId>/...`, `apps/<appId>/<userId>/syncable/...`), and a library
+ * (`common-data/<userId>/...`, `apps/<appId>/<userId>/syncable/...`), and a library
  * no cloud has bound yet writes under `LOCAL_USER_SEGMENT`. The first time the
  * node signs in, the ID token's `sub` names the user, and binding renames the
  * `local` segment to that user's id before the first sync:
@@ -138,7 +138,7 @@ function namespaces(column: string, userId: string) {
   return [
     {
       local: sql.lit(`${COMMON_DATA_KEY_PREFIX}${LOCAL_USER_SEGMENT}/%`),
-      // Keeps the slash after `local`, so `shared/local/x` becomes `shared/<userId>/x`.
+      // Keeps the slash after `local`, so `common-data/local/x` becomes `common-data/<userId>/x`.
       rebound: sql<string>`${sql.lit(COMMON_DATA_KEY_PREFIX)} || ${sql.lit(userId)} || substr(${sql.ref(column)}, ${sql.lit(`${COMMON_DATA_KEY_PREFIX}${LOCAL_USER_SEGMENT}`.length + 1)})`,
     },
     // apps/<appId>/local/syncable/... — the app id is the segment before `local`.

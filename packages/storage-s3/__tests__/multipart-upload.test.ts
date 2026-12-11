@@ -27,7 +27,7 @@ function adapterWith(send?: (command: unknown) => Promise<unknown>) {
 describe("getSignedUploadPartUrl", () => {
   it("signs the part's checksum as a header and names the upload and part", async () => {
     const url = new URL(
-      await adapterWith().getSignedUploadPartUrl("shared/u/video/aa/k", "UP-1", 3, {
+      await adapterWith().getSignedUploadPartUrl("common-data/u/video/aa/k", "UP-1", 3, {
         checksumSha256: "3q2+7w==",
       }),
     );
@@ -45,7 +45,7 @@ describe("getSignedUploadPartUrl", () => {
 describe("createMultipartUpload", () => {
   it("asks for SHA-256 part checksums and fixes class, type and tags on the upload", async () => {
     const send = vi.fn(async () => ({ UploadId: "UP-9" }));
-    const id = await adapterWith(send).createMultipartUpload("shared/u/video/aa/k", {
+    const id = await adapterWith(send).createMultipartUpload("common-data/u/video/aa/k", {
       contentType: "video/mp4",
       storageClass: "INTELLIGENT_TIERING",
       tagging: { "starkeep:intent": "archive" },
@@ -54,7 +54,7 @@ describe("createMultipartUpload", () => {
     const command = send.mock.calls[0]![0] as CreateMultipartUploadCommand;
     expect(command).toBeInstanceOf(CreateMultipartUploadCommand);
     expect(command.input).toMatchObject({
-      Key: "shared/u/video/aa/k",
+      Key: "common-data/u/video/aa/k",
       ChecksumAlgorithm: "SHA256",
       ContentType: "video/mp4",
       StorageClass: "INTELLIGENT_TIERING",

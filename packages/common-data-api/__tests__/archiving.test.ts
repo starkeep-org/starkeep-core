@@ -42,7 +42,7 @@ async function put(
 ): Promise<DataRecord> {
   const { bytes = true, ...rest } = over;
   const hash = `hash-${n++}`;
-  const key = rest.objectStorageKey ?? `shared/image/aa/${hash}`;
+  const key = rest.objectStorageKey ?? `common-data/image/aa/${hash}`;
   const type = rest.type ?? "image/jpeg";
   const stampable = rest.parentId == null && rest.standInRole == null && rest.fidelity != null;
   const r = createDataRecord(
@@ -188,7 +188,7 @@ describe("evaluateArchiving", () => {
   });
 
   it("needs every record sharing the object to agree", async () => {
-    const key = "shared/image/aa/shared-bytes";
+    const key = "common-data/image/aa/shared-bytes";
     const first = await put({ fidelity: 6000, objectStorageKey: key, originalFilename: "a.jpg" });
     const second = await put({ fidelity: 6000, objectStorageKey: key, originalFilename: "b.jpg" });
     await canonicalFor(first);

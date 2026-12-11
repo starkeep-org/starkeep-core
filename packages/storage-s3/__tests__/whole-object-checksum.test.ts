@@ -56,7 +56,7 @@ describe("put", () => {
   it("sends one request with the caller's checksum", async () => {
     const { adapter, sent } = recording();
     const data = bytes(10);
-    await adapter.put("shared/image/aa/x", data, { checksumSha256: b64(data) });
+    await adapter.put("common-data/image/aa/x", data, { checksumSha256: b64(data) });
     expect(sent).toHaveLength(1);
     expect(sent[0]!.ChecksumSHA256).toBe(b64(data));
   });
@@ -73,7 +73,7 @@ describe("put", () => {
   it("sends a body past the old 5 MB multipart threshold as one request with its checksum", async () => {
     const { adapter, sent } = recording();
     const data = bytes(6 * 1024 * 1024);
-    await adapter.put("shared/image/bb/y", data);
+    await adapter.put("common-data/image/bb/y", data);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.ChecksumSHA256).toBe(b64(data));
   });
@@ -83,7 +83,7 @@ describe("putStream", () => {
   it("streams a known length in one request, checked against the expected hash", async () => {
     const { adapter, sent } = recording();
     const data = bytes(7 * 1024 * 1024);
-    await adapter.putStream("shared/video/cc/z", stream(data), {
+    await adapter.putStream("common-data/video/cc/z", stream(data), {
       sizeBytes: data.length,
       expectedSha256Hex: hex(data),
     });
@@ -112,7 +112,7 @@ describe("putStream", () => {
   it("refuses an unknown-length stream that hashes to something other than expected, sending nothing", async () => {
     const { adapter, sent } = recording();
     await expect(
-      adapter.putStream("shared/image/dd/s", stream(bytes(100)), {
+      adapter.putStream("common-data/image/dd/s", stream(bytes(100)), {
         expectedSha256Hex: "0".repeat(64),
       }),
     ).rejects.toThrow(/hash to/);
@@ -122,7 +122,7 @@ describe("putStream", () => {
   it("refuses more than one request can carry, before sending", async () => {
     const { adapter, sent } = recording();
     await expect(
-      adapter.putStream("shared/video/ee/t", stream(bytes(10)), {
+      adapter.putStream("common-data/video/ee/t", stream(bytes(10)), {
         sizeBytes: MAX_SINGLE_PUT_BYTES + 1,
       }),
     ).rejects.toThrow(/at most/);

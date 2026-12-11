@@ -777,3 +777,27 @@ The plan's section "One PR or two" recommends two stacked PRs: PR C on this bran
 - Choice: C-5, because a doc that names `shared.records` beside code that names `common_data.records` misleads the next reader. C-16 keeps the new policies, the boundaries and the reachability pass.
 - Cost to reverse: low.
 - Tags: docs
+
+### STA-295 · step 4 · 2026-12-11 17:11 — the boundaries allow both prefixes from C-6
+
+- Question: C-6 makes each app's runtime policy name `common-data/`, and the two per-user boundaries allow `shared/` alone until C-7. The IAM tests then deny every common-data read. How does C-6 pass CI alone?
+- Alternatives: leave `temp-policies.ts` on `shared/` until C-7; merge C-6 and C-7; add the new prefix to the two boundaries in C-6.
+- Choice: The third. C-6 adds `common-data/` beside `shared/` in the per-app and the Drive boundary, which is phase one's content (C10). C-7 keeps the version, the output, the parameter, the phases and the verbs.
+- Cost to reverse: low.
+- Tags: iam, scope
+
+### STA-295 · step 4 · 2026-12-11 17:11 — the two per-user boundaries render as JSON in the bootstrap template
+
+- Question: Phase one's second prefix puts the worst-case bootstrap template at 51,558 bytes, over CloudFormation's 51,200-byte inline cap. The plan names no contingency. STA-340, which makes room in the template, has no branch. How does the template fit?
+- Alternatives: wait for STA-340; shorten names and descriptions; render the two boundaries that this step changes with `renderPolicyDocumentJson`, as the two backup policies do.
+- Choice: The third. The statements stay the same, the deployed policy loses only its `Sid`s, and the worst case falls to 48,556 bytes. The 2,644 bytes of headroom cover C-7's output, parameter and verbs.
+- Cost to reverse: low.
+- Tags: iam, bootstrap
+
+### STA-295 · step 4 · 2026-12-11 17:11 — the teardown script deletes both names of the CloudFront function and cache policy
+
+- Question: The teardown script finds the CloudFront function and the cache policy by name, and C-6 renames both. Which names does it look up?
+- Alternatives: the new names alone; both.
+- Choice: Both, because a checkout on release 2 can tear down a cloud on release 1, and a leftover account-wide name makes the next install of the prefix fail.
+- Cost to reverse: low.
+- Tags: teardown

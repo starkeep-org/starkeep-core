@@ -509,11 +509,11 @@ export class PublicDisplaySet {
   }
 }
 
-/** A key under `shared/<ownerUserId>/`, in the common-data key layout, with no traversal. */
+/** A key under `common-data/<ownerUserId>/`, in the common-data key layout, with no traversal. */
 function checkOwnedCommonDataKey(ownerUserId: string, key: string): KeyCheck {
   if (key.split("/").includes("..")) return { ok: false, status: 400, message: "Invalid key" };
   const m = key.match(
-    /^shared\/([A-Za-z0-9_-]+)\/([a-z0-9_-]+)\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/,
+    /^common-data\/([A-Za-z0-9_-]+)\/([a-z0-9_-]+)\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/,
   );
   if (!m) return { ok: false, status: 400, message: "Not a common-data key" };
   if (m[1] !== ownerUserId) {

@@ -46,7 +46,7 @@ describe("verifyingStream", () => {
   // stored the bad object by the time anyone could check.
   it("errors the stream rather than closing it when the digest disagrees", async () => {
     const stream = verifyingStream(chunked(bytes, 7), {
-      key: "shared/image/aa/whatever",
+      key: "common-data/image/aa/whatever",
       expectedSha256Hex: "f".repeat(64),
     });
     await expect(collectStream(stream)).rejects.toBeInstanceOf(ChecksumMismatchError);
@@ -54,11 +54,11 @@ describe("verifyingStream", () => {
 
   it("names the key and both digests, so a corrupt copy can be found", async () => {
     const stream = verifyingStream(chunked(bytes, 7), {
-      key: "shared/image/aa/thekey",
+      key: "common-data/image/aa/thekey",
       expectedSha256Hex: "f".repeat(64),
     });
     await expect(collectStream(stream)).rejects.toThrow(
-      new RegExp(`shared/image/aa/thekey.*${hex}.*aborted`, "s"),
+      new RegExp(`common-data/image/aa/thekey.*${hex}.*aborted`, "s"),
     );
   });
 

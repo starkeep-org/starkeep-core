@@ -302,7 +302,7 @@ export function defineMemberSteps(m: MemberStepsContext): void {
       object_storage_key?: string;
     };
     expect(stored.objectStorageKey ?? stored.object_storage_key).toMatch(
-      new RegExp(`^shared/${memberSub}/`),
+      new RegExp(`^common-data/${memberSub}/`),
     );
 
     // The admin's view of the same cloud holds none of it.
