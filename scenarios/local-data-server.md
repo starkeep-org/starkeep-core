@@ -172,7 +172,7 @@ Scenario: [LDS-014] A local operator who presses Start while another program hol
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › "Start when another program holds the port > names the program that holds the data server's port (LDS-014)"
   # Test: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows which program holds the data server's port, and stops the spinner (LDS-014)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-172
   # Fails with: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows which program holds the data server's port, and stops the spinner (LDS-014)": expected 'Data ServerThe local data server must be running for local features to work.Built-inOfflineStart Data Server' to contain 'Port 9820 is already in use by pid 4242 (python3 -m http.server 9820), which does not look like a Starkeep daemon. Stop that process, then start \'local-data-server\' again.'
   # Defect: STA-172. The start route names the program, but the card ignores the answer: the button spins for 90 seconds, and the card then shows "Offline" with no message.
   Given a program that is not a Starkeep daemon listens on the data server's port
@@ -189,7 +189,7 @@ Scenario: [LDS-015] The local operator sees the data server's last log lines on 
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › "Start when the process exits during startup > says the data server exited, with its last log lines and its log file (LDS-015)"
   # Test: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows the data server's last log lines and names the log file when it exits during startup (LDS-015)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-172
   # Fails with: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows the data server's last log lines and names the log file when it exits during startup (LDS-015)": expected 'Data ServerThe local data server must be running for local features to work.Built-inOfflineStart Data Server' to contain '\'local-data-server\' exited during startup.'
   # Defect: STA-172. The card ignores the start's answer: the button spins for 90 seconds, and the card then shows "Offline" with no log lines.
   # Coverage: partial. A stand-in process exits in place of the data server in the route test, and the card test answers Start with the route's message.
@@ -205,7 +205,7 @@ Scenario: [LDS-015] The local operator sees the data server's last log lines on 
 Scenario: [LDS-016] The local operator learns the missing packages and the install command when the checkout's dependencies are missing
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > names the missing packages and the install command when the checkout's dependencies are missing (LDS-016)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-172
   # Fails with: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > names the missing packages and the install command when the checkout's dependencies are missing (LDS-016)": expected 'Data ServerThe local data server must be running for local features to work.Built-inOfflineStart Data Server' to contain '\'local-data-server\' cannot start: 2 dependencies are not installed (hono, tsx). Run `pnpm install` in /home/op/starkeep-core. Then try again.'
   # Defect: STA-172. The card ignores the start's answer: the button spins for 90 seconds, and the card then shows "Offline" with no message.
   # Coverage: partial. The card test answers Start with the route's message; no test removes the checkout's dependencies to make the route answer it, and no test checks that no data server process runs.
@@ -221,7 +221,7 @@ Scenario: [LDS-017] The local operator learns that the environment is at fault w
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › "Start for the data server, when Node cannot start processes > says the environment is at fault, and names a Snap sandbox (LDS-017)"
   # Test: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > says the environment is at fault, and names the sandbox, when Node cannot start processes (LDS-017)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-172
   # Fails with: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > says the environment is at fault, and names the sandbox, when Node cannot start processes (LDS-017)": expected 'Data ServerThe local data server must be running for local features to work.Built-inOfflineStart Data Server' to contain 'Environment check failed: this Node runtime could not spawn a child process that reads /home/op/starkeep-core and writes under /home/op/.starkeep/pids (spawnSync /usr/bin/node EACCES). No daemon can start until this is fixed.'
   # Defect: STA-172. The start route says the environment is at fault and names a Snap sandbox, but the card ignores the answer: the button spins for 90 seconds, and the card then shows "Offline" with no message.
   # Coverage: partial. The route test fakes a confined Node through a mocked child_process, and covers Snap but not Flatpak.
@@ -1045,7 +1045,7 @@ Scenario: [LDS-056] A local operator who puts a removed file back sees its item 
 Scenario: [LDS-058] A local operator who deletes one of two identical watched files still opens both items
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "identical files under two names > keep both items open on a computer with no cloud, and the departed one is neither possibly lost nor kept in the cloud (LDS-058)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-186
   # Fails with: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "identical files under two names > keep both items open on a computer with no cloud, and the departed one is neither possibly lost nor kept in the cloud (LDS-058)": expected [ '/var/folders/…/wtrack-watch-9MQpLi/a.jpg' ] to not include '/var/folders/…/wtrack-watch-9MQpLi/a.jpg'
   # Defect: STA-186. Both items still open, but the watch lists `a.jpg` as evicted, so the Local folders dialog says it left the folder and is "kept in the cloud" on a computer with no cloud.
   # Coverage: partial. The test reads the watch status that the Local folders dialog shows, not the rendered dialog.
@@ -1365,7 +1365,7 @@ Scenario: [LDS-141] A local operator who runs a folder command while the data se
 Scenario: [LDS-074] A local operator who runs `data-server-ctl watch add` sees the new watch's id, and the folder's files join the library
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/data-server-ctl.test.ts › "data-server-ctl watch > add prints the new watch's id, its full path and recursive: true, and the folder's files join the library (LDS-074)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-187
   # Fails with: apps/local-data-server/__tests__/integration/data-server-ctl.test.ts › "data-server-ctl watch > add prints the new watch's id, its full path and recursive: true, and the folder's files join the library (LDS-074)": expected 'Watch added:\n  id:        ?\n  path:      /private/var/folders/…/ctl-photos-rvO8kM\n  recursive: true\n' to contain 'ba5500718a4d482b04fb20c0ba64d1ad'
   # Defect: STA-187. The command adds the watch but prints "?" for its id.
   Given the data server runs
@@ -1379,7 +1379,7 @@ Scenario: [LDS-074] A local operator who runs `data-server-ctl watch add` sees t
 Scenario: [LDS-075] A local operator who runs `data-server-ctl watch list` sees the watched folders with their counts
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/data-server-ctl.test.ts › "data-server-ctl watch > list prints "Watches (2):" with each id, path, state and "<synced>/<total> files", and "No watches configured." with none (LDS-075)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-187
   # Fails with: apps/local-data-server/__tests__/integration/data-server-ctl.test.ts › "data-server-ctl watch > list prints "Watches (2):" with each id, path, state and "<synced>/<total> files", and "No watches configured." with none (LDS-075)": expected 'Watches (undefined):\n' to contain 'Watches (2):'; stderr 'TypeError: watches is not iterable', exit code 1; with no watch, expected 'Watches (undefined):\n' to contain 'No watches configured.'
   # Defect: STA-187. The command prints "Watches (undefined):" and then fails with "TypeError: watches is not iterable", with folders watched or none.
   Given the local operator watches two folders
@@ -1644,7 +1644,7 @@ Scenario: [LDS-095] A local operator who runs the reset script is asked to confi
 Scenario: [LDS-096] A local operator cannot run the reset script while the data server runs
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/reset-local-data-script.test.ts › "scripts/reset-local-data.sh > refuses while the data server runs, says to stop it first, and leaves the library unchanged (LDS-096)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-188
   # Fails with: apps/local-data-server/__tests__/integration/reset-local-data-script.test.ts › "scripts/reset-local-data.sh > refuses while the data server runs, says to stop it first, and leaves the library unchanged (LDS-096)": exit code 0, expected 'This will permanently delete: … Deleted …/objects … Deleted …/data.db … Deleted …/watches.json Done. Start the data server to reinitialize.' to match /stop the data server/i; data.db, objects and watches.json were gone, and after a restart expected [] to include 'a.jpg'
   # Defect: STA-188. The script does not check, deletes the database, the stored files and the watch list from under the running data server, and the library is empty after the next start.
   Given the data server runs

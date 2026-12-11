@@ -113,6 +113,13 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/admin-web/__tests__/cloud-apps-section.test.tsx › a cloud registry that cannot be read > says the web tile's cloud status is unknown, and offers a sign-in that shows it (APP-LIFE-109)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
   "apps/admin-web/__tests__/cloud-apps-section.test.tsx › a locally approved app that asks for a cloud-only permission > opens the dialog for a background job, with the file grants marked approved, and deploys only after approval": {
     "status": "passing",
     "tier": "unit",
@@ -179,6 +186,13 @@
     "commit": "3a919e44",
     "date": "2026-12-09"
   },
+  "apps/admin-web/__tests__/cloud-apps-section.test.tsx › an app's own address (STA-95) > installs on an own address when the operator turns it on, on a cloud without a custom domain (APP-LIFE-290)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
   "apps/admin-web/__tests__/cloud-apps-section.test.tsx › an app's own address (STA-95) > moves at once when only the folder adds the offline flag (APP-LIFE-312)": {
     "status": "passing",
     "tier": "unit",
@@ -191,11 +205,12 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
-  "apps/admin-web/__tests__/cloud-apps-section.test.tsx › an app's own address (STA-95) > shows no own-address setting on a cloud without a custom domain (APP-LIFE-289)": {
-    "status": "passing",
+  "apps/admin-web/__tests__/cloud-apps-section.test.tsx › an app's own address (STA-95) > shows the own address turned off on a cloud without a custom domain, and installs on the shared address (APP-LIFE-289)": {
+    "status": "failing",
+    "expected": true,
     "tier": "unit",
-    "commit": "c8e5303e",
-    "date": "2026-12-04"
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "apps/admin-web/__tests__/cloud-apps-section.test.tsx › an app's own address (STA-95) > shows the own address turned on in the install dialog, and installs on the default (APP-LIFE-288)": {
     "status": "passing",
@@ -238,6 +253,20 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › a deploy that would roll the cloud back > says the deploy would roll the cloud back to an older version, and asks before deploying (CLOUD-SETUP-142)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › an operator with an existing deployment and no local config > says the pick-up button serves the computer that deployed the cloud, and points another computer to join (CLOUD-SETUP-141)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › an operator with an existing deployment and no local config > signs in to the existing admin account instead of deploying again": {
     "status": "passing",
@@ -376,6 +405,13 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › the stack prefix's check on step 1 > marks a prefix the stack would refuse as invalid, and holds every way forward (CLOUD-SETUP-140)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › what Continue does > sends the operator to the dashboard": {
     "status": "passing",
@@ -965,11 +1001,111 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/admin-web/__tests__/integration/daemon-pinned.test.ts › Start for an installed app > refuses an app whose pinned folder is gone, naming the folder, and says uninstalling keeps its data (APP-LIFE-060)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/admin-web/__tests__/integration/daemon.test.ts › a reinstall that the registry reports > gives a reinstalled app found through the scan the port it had before (APP-LIFE-063)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/admin-web/__tests__/integration/daemon.test.ts › a reinstall that the registry reports > gives a reinstalled app pinned to its folder the port it had before (APP-LIFE-063)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › Start for the data server, when Node cannot start processes > says the environment is at fault, and names a Snap sandbox (LDS-017)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › Start when another program holds the port > names the program that holds Drive's port (DRIVE-072)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › Start when another program holds the port > names the program that holds the data server's port (LDS-014)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › Start when the process exits during startup > says Drive exited, with its last log lines and its log file (DRIVE-004)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › Start when the process exits during startup > says the data server exited, with its last log lines and its log file (LDS-015)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
   "apps/admin-web/__tests__/kept-app-data.test.tsx › the uninstall dialog > says the app's own data stays, the files it added to Drive stay, and how to delete the data": {
     "status": "passing",
     "tier": "unit",
     "commit": "aa081ddf",
     "date": "2026-12-10"
+  },
+  "apps/admin-web/__tests__/pages.test.tsx › Drive's sharing switch on a joined computer > greys out Enable sharing and says only the computer that deployed the cloud can change it (DRIVE-011)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/admin-web/__tests__/pages.test.tsx › a start that fails on the Local cards > names the missing packages and the install command when the checkout's dependencies are missing (LDS-016)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/admin-web/__tests__/pages.test.tsx › a start that fails on the Local cards > says the environment is at fault, and names the sandbox, when Node cannot start processes (LDS-017)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/admin-web/__tests__/pages.test.tsx › a start that fails on the Local cards > shows the data server's last log lines and names the log file when it exits during startup (LDS-015)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/admin-web/__tests__/pages.test.tsx › a start that fails on the Local cards > shows which program holds Drive's port, and stops the spinner (DRIVE-072)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/admin-web/__tests__/pages.test.tsx › a start that fails on the Local cards > shows which program holds the data server's port, and stops the spinner (LDS-014)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/admin-web/__tests__/pages.test.tsx › a start that fails on the Local cards > shows why Drive exited during startup, with its last log lines and log file, and stops the spinner (DRIVE-004)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "apps/admin-web/__tests__/pages.test.tsx › the cloud-setup page > starts at step 1 for a machine with no cloud configured": {
     "status": "passing",
@@ -982,6 +1118,13 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "apps/admin-web/__tests__/pinned-app-card.test.tsx › the consent dialog at a local Install > lists each category with its files and metadata access, and its formats in the manifest's order (APP-LIFE-015)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "apps/admin-web/__tests__/public-shares-route.test.ts › the Drive public-link switch > refuses an enabled value that is not a boolean": {
     "status": "passing",
@@ -1013,6 +1156,13 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/admin-web/__tests__/stand-ins-section.test.tsx › the stand-in section > counts an original with no canonical stand-in among the files kept, without saying the cloud could not be shown to hold it (RESIDENCY-036)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
   "apps/admin-web/__tests__/stand-ins-section.test.tsx › the stand-in section > reclaiming deleted files > names the deep-archive exception, so its standing cost stays visible": {
     "status": "passing",
     "tier": "unit",
@@ -1043,6 +1193,97 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/drive/__tests__/file-route.test.ts › GET file route — what the member's browser does with the answer > makes the browser save an HTML or SVG file under its own name instead of opening it (DRIVE-036)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/drive/__tests__/file-route.test.ts › GET file route — what the member's browser does with the answer > says in plain words that the bytes are not on this computer and could not be fetched from the cloud (DRIVE-037)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/drive/__tests__/page.test.tsx › against Drive's own routes and a fake data server > lets the member reach every one of 800 deleted files, the most recent deletions first (DRIVE-045)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/drive/__tests__/page.test.tsx › against Drive's own routes and a fake data server > lets the member reach every one of 800 files, the most recently changed first (DRIVE-017)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/drive/__tests__/page.test.tsx › against Drive's own routes and a fake data server > public links > points to Enable sharing and drops the link controls when a change is refused because sharing was turned off (DRIVE-074)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/drive/__tests__/page.test.tsx › against Drive's own routes and a fake data server > public links > says in the Links view that public links need a cloud, on a computer without one (DRIVE-075)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/drive/__tests__/page.test.tsx › against Drive's own routes and a fake data server > public links > shows each link's file name after the library was filtered by type (DRIVE-070)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/drive/__tests__/page.test.tsx › against Drive's own routes and a fake data server > says each file's cloud state is unknown while the cloud cannot be reached (DRIVE-030)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/drive/__tests__/page.test.tsx › against Drive's own routes and a fake data server > says the data server is not running and names its card in admin-web, with no table (DRIVE-021)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/drive/__tests__/page.test.tsx › against Drive's own routes and a fake data server > says why a refused restore failed, and keeps the Trash on screen (DRIVE-044)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/drive/__tests__/page.test.tsx › against Drive's own routes and a fake data server > shows the library with no warning about a cloud on a computer without one (DRIVE-029)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/drive/__tests__/page.test.tsx › live updates > keeps updating after the data server restarts, even when the browser's reconnect found it down (DRIVE-020)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/drive/__tests__/page.test.tsx › the records table > says on the name of a cloud-only row that the file has not reached this computer yet (DRIVE-035)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
   "apps/drive/__tests__/page.test.tsx › the records table > says so when there are no files yet": {
     "status": "passing",
     "tier": "unit",
@@ -1067,6 +1308,13 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/local-data-server/__tests__/integration/access-control.test.ts › metadata writes > a readwrite grant writes metadata in its category without asking for metadataWrite (APP-LIFE-015)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
   "apps/local-data-server/__tests__/integration/access-control.test.ts › metadata writes > ordinary apps cannot reach `other` at all (403 before the table guard)": {
     "status": "passing",
     "tier": "integration",
@@ -1078,6 +1326,13 @@
     "tier": "integration",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "apps/local-data-server/__tests__/integration/app-data.test.ts › per-app file namespace > refuses as a bad request bytes that do not match the content hash the upload link was asked with (BYTES-041)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "apps/local-data-server/__tests__/integration/auth.test.ts › token-in-URL exemptions > rejects garbage and forged tokens": {
     "status": "passing",
@@ -1210,6 +1465,20 @@
     "tier": "integration",
     "commit": "425f143f",
     "date": "2026-12-10"
+  },
+  "apps/local-data-server/__tests__/integration/data-server-ctl.test.ts › data-server-ctl watch > add prints the new watch's id, its full path and recursive: true, and the folder's files join the library (LDS-074)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/local-data-server/__tests__/integration/data-server-ctl.test.ts › data-server-ctl watch > list prints \"Watches (2):\" with each id, path, state and \"<synced>/<total> files\", and \"No watches configured.\" with none (LDS-075)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "apps/local-data-server/__tests__/integration/data-upgrades.test.ts › a first start > creates the store at the newest upgrade and reports the sync version (MIGRATE-002, SYNC-081)": {
     "status": "passing",
@@ -1811,6 +2080,13 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/local-data-server/__tests__/integration/reset-local-data-script.test.ts › scripts/reset-local-data.sh > refuses while the data server runs, says to stop it first, and leaves the library unchanged (LDS-096)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
   "apps/local-data-server/__tests__/integration/stand-ins-read.test.ts › DELETE /data/records/:id > answers 404 for a missing record and 403 without a write grant": {
     "status": "passing",
     "tier": "integration",
@@ -1835,6 +2111,13 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/local-data-server/__tests__/integration/stand-ins-residency.test.ts › a desktop at its default ceilings > leaves a video's original out of the originals here once an app made its canonical stand-in from it (RESIDENCY-145)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
   "apps/local-data-server/__tests__/integration/stand-ins-residency.test.ts › a desktop that syncs with no cloud > answers file-url with 404 for bytes that are not here, since nothing could fetch them": {
     "status": "passing",
     "tier": "integration",
@@ -1853,11 +2136,38 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › an original lost on the device that took it, before it uploaded > the other computer says the original is not available anywhere, not that it is in the cloud (BYTES-011)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › common records across the wire > a 6 GB video added to a watched folder reaches the cloud (BYTES-017)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › common records across the wire > a watched file of a type no app recognizes reaches the other computer as other/other, with its own bytes (DRIVE-031)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
   "apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › common records across the wire > a watched file's record deleted on B is excluded on A, and comes back when B restores it": {
     "status": "passing",
     "tier": "integration",
     "commit": "a141aa05",
     "date": "2026-12-10"
+  },
+  "apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › verification and repair across the wire > puts a photo's original back in the cloud from the computer that holds it, after the cloud lost its bytes (BYTES-013)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "apps/local-data-server/__tests__/integration/sync-version.test.ts › a cloud from before sync versions > syncs as before, with no update required (SYNC-084)": {
     "status": "passing",
@@ -1960,6 +2270,13 @@
     "tier": "integration",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › identical files under two names > keep both items open on a computer with no cloud, and the departed one is neither possibly lost nor kept in the cloud (LDS-058)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "apps/local-data-server/__tests__/integration/watcher.test.ts › live filesystem events > records the file's own dates, on the list and on the single record": {
     "status": "passing",
@@ -2536,6 +2853,41 @@
     "tier": "example-app-e2e",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "example-app/web/__tests__/analysis.test.ts › Notes per day on the page > counts a note from before a daylight-saving change on the day the member saved it (APP-DEV-129)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "example-app-unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "example-app/web/__tests__/api-routes.test.ts › the example's calls to the platform's routes > has a call for every app-facing data route a plaintext file can reach (APP-DEV-034)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "example-app-unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "example-app/web/__tests__/jobs.test.ts › a keywords run > flags a file whose bytes never reached the cloud and no device is uploading, with no keywords (APP-DEV-110)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "example-app-unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "example-app/web/__tests__/local-server.test.ts › the local server a copy of the example starts > refuses a write from an opaque origin that carries no Sec-Fetch-Site (APP-DEV-010)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "example-app-unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "example-app/web/__tests__/page-session.test.ts › Refresh session in the cloud > reports a refused refresh in the status line, and shows the member signed out (APP-DEV-128)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "example-app-unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "packages/admin-installer/__tests__/aws-env.test.ts › installerEnv > hands the child only the wizard's credentials and region": {
     "status": "passing",
@@ -3533,6 +3885,13 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > gives the app a cloudfront.net name of its own when the operator asks, without a custom domain (APP-LIFE-290, APP-LIFE-291)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
   "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > installs on an external domain once the wildcard name points at the cloud": {
     "status": "passing",
     "tier": "unit",
@@ -3574,6 +3933,13 @@
     "tier": "unit",
     "commit": "c8e5303e",
     "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › a deploy from a second computer (CLOUD-SETUP-050) > keeps the deployment's name on the sign-in page, whatever name the second computer holds (CLOUD-SETUP-050)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > keeps an app off an own address that a Route53 record hides, moves the others, and fails naming the app (APP-LIFE-301)": {
     "status": "passing",
@@ -3682,6 +4048,13 @@
     "tier": "unit",
     "commit": "13fb75f8",
     "date": "2026-12-10"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › the install command without a sign-in (CLOUD-SETUP-055) > tells the operator to sign in first, once, and asks for nothing (CLOUD-SETUP-055)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "packages/admin-installer/__tests__/operations/install-local-app.test.ts › installLocalAppOp > reports MANIFEST_INVALID naming the id for an id that cannot be an address": {
     "status": "passing",
@@ -3947,11 +4320,12 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
-  "packages/admin-installer/__tests__/own-address-sync.test.ts › the platform's sync (APP-LIFE-294, APP-LIFE-295) > moves every app back to the shared address after a domain removal, keeping the choices": {
-    "status": "passing",
+  "packages/admin-installer/__tests__/own-address-sync.test.ts › the platform's sync (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default to the shared address after a domain removal, and keeps chosen ones (APP-LIFE-295)": {
+    "status": "failing",
+    "expected": true,
     "tier": "unit",
-    "commit": "c8e5303e",
-    "date": "2026-12-04"
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "packages/admin-installer/__tests__/own-address-sync.test.ts › the platform's sync (APP-LIFE-294, APP-LIFE-295) > records nothing and moves nothing when every app already answers where it should": {
     "status": "passing",
@@ -4426,6 +4800,13 @@
     "tier": "unit",
     "commit": "aa081ddf",
     "date": "2026-12-10"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › the connections list > shows a successful run's message beside the run (APP-DATA-157)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser's signed exchange > forbids a channel header that names any app but Drive (ACCESS-242)": {
     "status": "passing",
@@ -5159,6 +5540,13 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › /app-data routes > answers a server error, not a 400, when the database fails the query (CLOUD-RUN-027)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › GET /data/records derived children > accepts a variant label, and answers with candidates": {
     "status": "passing",
     "tier": "unit",
@@ -5717,11 +6105,204 @@
     "commit": "3a919e44",
     "date": "2026-12-09"
   },
+  "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > checks a write against the install's access, not the manifest the app bundles (ACCESS-251)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > keeps the access it learned for an open whose probe answers none (ACCESS-252)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > reads a common record offline, labels it, and ships the label to the cloud": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > refuses later writes the narrowed access forbids, and keeps the queued ones (ACCESS-253)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > sends common-record calls to the data proxy until it knows the install's access (ACCESS-252)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > shows a record another device added within a round, with no call from the app (SYNC-068)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > answers a follower's sign-out at the leader's deadline, and keeps the copy (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > answers a sign-out whose rounds outlast the deadline with the waiting count, and deletes nothing afterwards (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > answers a tab opened with no network from the open copy (SYNC-069)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > answers the row API from the copy, counts the write, and ships it to the cloud": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > answers two followers' sign-outs at once with one deletion (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > deletes the copy at the deadline when told to discard waiting changes (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > deletes the copy on sign-out, so the next open starts empty (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > gets the rows back from the cloud after the browser clears the copy (SYNC-071)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > has a visible follower tell the leader so every round, so a hidden leader keeps syncing (SYNC-068)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > keeps no copy and sends every call to the data proxy when the browser refuses the file system (APP-DEV-134, SYNC-072)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > keeps offline changes across a close, and sends them at the next open with the network back (SYNC-066)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > keeps one copy per member, so a second member in the same browser sees none of the first member's waiting changes (ACCESS-257)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > keeps the copy without a network while the cloud lacks a change, unless told to discard it (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > leaves every tab off the copy after a follower's sign-out, and the next open opens it again (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > opens the last member's copy when the page loads with no network (SYNC-064)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > refuses a manifest that does not ask for an offline copy, before it touches any storage (APP-DEV-138)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > registers its key again when the cloud no longer knows it, and syncs with no other step (ACCESS-245)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > relays a second tab's calls through the leader, and hands the copy over when the leader closes": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > reports signed-out when the session ended and the browser holds the member's copy, sends calls online, and keeps the copy (APP-DEV-140)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > reports whether the browser agreed to keep the copy (APP-DEV-135)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > says an update is required while the cloud runs a newer sync version, keeps the changes, and sends them after the reload (SYNC-085)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > ships a write made during the sign-out's round before it deletes the copy (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > signs out of the remembered member's copy with no tab leading it, from a signed-out page (ACCESS-243)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > stops syncing and says so when the member's session ends, and syncs again after a sign-in (ACCESS-240)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
   "packages/app-client/__tests__/integration/browser-node-sync.test.ts › two browser nodes of one member > write offline, sync, and converge on one merged result": {
     "status": "passing",
     "tier": "unit",
     "commit": "3a919e44",
     "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/jobs.test.ts › listJobs and runJobNow > list the user's jobs after a short wait when the cloud throttles the first attempt (CLOUD-RUN-022)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "packages/app-client/__tests__/shell-moving.test.ts › drainForMove > asks a signed-out member to sign in inside the window (APP-LIFE-315)": {
     "status": "passing",
@@ -5794,6 +6375,84 @@
     "tier": "unit",
     "commit": "3a919e44",
     "date": "2026-12-09"
+  },
+  "packages/app-client/__tests__/shell/shell.spec.ts › asks a member whose session on the old address ended to sign in there, then moves the changes (APP-LIFE-315)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/shell/shell.spec.ts › deletes the changes still waiting on the old address more than 30 days after the move, and lands on the new one (APP-LIFE-317)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/shell/shell.spec.ts › keeps the old address's pages and copy working with no network after the move (APP-LIFE-313)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/shell/shell.spec.ts › keeps the waiting changes on the old address when the cloud refuses them, and moves them on Try again (APP-LIFE-314)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/shell/shell.spec.ts › lands a browser with no waiting changes on the new address, and keeps nothing on the old one (APP-LIFE-316)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/shell/shell.spec.ts › lands on the page the member opened, not the page the member left, when the worker learns of the move during that navigation (APP-LIFE-316, STA-294)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/shell/shell.spec.ts › loads the app's pages with no network after one online visit, with the copy's rows (SYNC-064)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/shell/shell.spec.ts › loads the cached build with no network, and a new build on the second visit after a deploy (APP-DEV-137)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/shell/shell.spec.ts › moves the changes waiting on the old address to the cloud, then lands on the same page at the new one (APP-LIFE-293)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/shell/shell.spec.ts › moves the waiting changes after a round that fails once, though the browser's clock puts the move over 30 days ago (APP-LIFE-293)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/shell/shell.spec.ts › moves the waiting changes while the cloud still takes them, though the browser's clock puts the move over 30 days ago (APP-LIFE-293)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/shell/shell.spec.ts › registers no worker in a window that refuses storage, so the app does not load with no network (SYNC-072)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/app-client/__tests__/shell/shell.spec.ts › takes a signed-out member with a cached page to the sign-in page, and ships the waiting change after sign-in (ACCESS-240)": {
+    "status": "passing",
+    "tier": "browser",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › console URL helpers > builds the create-stack URL with an optional stack name": {
     "status": "passing",
@@ -6509,23 +7168,24 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
-  "packages/cli/__tests__/integration/cloud-commands.test.ts › a cloud app's address (APP-LIFE-291, APP-LIFE-292) > passes --own-address to the cloud install": {
+  "packages/cli/__tests__/integration/cloud-commands.test.ts › a cloud app's address (APP-LIFE-291, APP-LIFE-292) > passes the address flag, or none, to the cloud install (APP-LIFE-291)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "c8e5303e",
-    "date": "2026-12-04"
-  },
-  "packages/cli/__tests__/integration/cloud-commands.test.ts › a cloud app's address (APP-LIFE-291, APP-LIFE-292) > passes --shared-address to the cloud install": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "c8e5303e",
-    "date": "2026-12-04"
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "packages/cli/__tests__/integration/cloud-commands.test.ts › a cloud app's return to the default address (APP-LIFE-302) > returns a named app to the deployment's default after its update": {
     "status": "passing",
     "tier": "integration",
     "commit": "c8e5303e",
     "date": "2026-12-04"
+  },
+  "packages/cli/__tests__/integration/cloud-commands.test.ts › a cloud install of an app whose manifest is not valid > lists every error and the warning, and deploys nothing (APP-LIFE-114)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "integration",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "packages/cli/__tests__/integration/cloud-commands.test.ts › a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > asks nothing when the person declines the update that adds the flag": {
     "status": "passing",
@@ -8830,6 +9490,19 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/sync-engine/__tests__/stand-in-residency.test.ts › a residency manager > freeUpSpace > keeps a 6000-pixel original with no canonical stand-in although the cloud holds a verified copy, and names that reason (RESIDENCY-036)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "packages/sync-engine/__tests__/stand-in-residency.test.ts › a residency manager > freeUpSpace > keeps a video whose cloud copy, uploaded in parts, differs from this computer's, and tells that apart from an unfinished upload (BYTES-022)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "unit",
+    "commit": "0e63bd4a",
+    "date": "2026-12-11"
   },
   "packages/sync-engine/__tests__/sync-version.test.ts › the sync version gate (F9) > asks the cloud once a minute while closed, and opens without a restart once the versions match (SYNC-076)": {
     "status": "passing",

@@ -204,7 +204,7 @@ Scenario: [RESIDENCY-144] A local operator finds an original that a member opene
 Scenario: [RESIDENCY-145] A local operator finds a video's original left out of the originals here once an app made its canonical stand-in from it
   # Intent: unclear Q66
   # Test: apps/local-data-server/__tests__/integration/stand-ins-residency.test.ts › "a desktop at its default ceilings > leaves a video's original out of the originals here once an app made its canonical stand-in from it (RESIDENCY-145)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-206
   # Fails with: apps/local-data-server/__tests__/integration/stand-ins-residency.test.ts › "a desktop at its default ceilings > leaves a video's original out of the originals here once an app made its canonical stand-in from it (RESIDENCY-145)": bytes of video originals here: expected 2097152 to be +0 // Object.is equality
   # Defect: STA-206. The app's read keeps the original on the computer, so the Storage page counts it among the originals here until the local operator frees the space.
   # Coverage: partial. The test reads the number behind the Storage page, not the page.
@@ -449,7 +449,7 @@ Scenario: [RESIDENCY-036] A local operator keeps an original that has no canonic
   # Intent: confirmed
   # Test: packages/sync-engine/__tests__/stand-in-residency.test.ts › "a residency manager > freeUpSpace > keeps a 6000-pixel original with no canonical stand-in although the cloud holds a verified copy, and names that reason (RESIDENCY-036)"
   # Test: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > counts an original with no canonical stand-in among the files kept, without saying the cloud could not be shown to hold it (RESIDENCY-036)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-189
   # Fails with: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > counts an original with no canonical stand-in among the files kept, without saying the cloud could not be shown to hold it (RESIDENCY-036)": expected 'Freed 0 B from 0 file(s) of 8 MiB eligible. Kept 1 that the cloud could not yet be shown to hold.' not to match /cloud could not/i
   # Defect: STA-189. The original stays on the computer, and the data server names the missing canonical stand-in as the reason, but the report says "Kept 1 that the cloud could not yet be shown to hold." although the cloud holds a verified copy.
   # Coverage: partial. The page test answers "Free up space" with the refusal that the residency test shows, not with a running data server.

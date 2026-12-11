@@ -128,7 +128,7 @@ Scenario: [BYTES-010] A member's file that was missing from the computer when it
 Scenario: [BYTES-011] A member whose phone lost a photo's original before uploading it learns that the original is gone
   # Intent: unclear Q43
   # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "an original lost on the device that took it, before it uploaded > the other computer says the original is not available anywhere, not that it is in the cloud (BYTES-011)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-190
   # Fails with: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "an original lost on the device that took it, before it uploaded > the other computer says the original is not available anywhere, not that it is in the cloud (BYTES-011)": expected [ 'here', 'cloud' ] to not include 'cloud'
   # Defect: STA-190. The computer's data server answers that the original sits in the cloud, as it does for every original it does not hold, although no device holds it.
   # Coverage: partial. A second data server plays the phone, and the test reads the data server's answer that Photos on the computer shows, not Photos itself; the phone's upload queue is the starkeep-apps half.
@@ -156,7 +156,7 @@ Scenario: [BYTES-013] A member whose cloud lost a file's bytes gets them put bac
   # Intent: unclear Q44
   # Review: The step "the cloud's storage later lost the original's bytes" names no cause for the loss. Name the cause, or remove the scenario.
   # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "verification and repair across the wire > puts a photo's original back in the cloud from the computer that holds it, after the cloud lost its bytes (BYTES-013)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-191
   # Fails with: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "verification and repair across the wire > puts a photo's original back in the cloud from the computer that holds it, after the cloud lost its bytes (BYTES-013)": the original's bytes in the cloud: expected false to be true // Object.is equality
   # Defect: STA-191. The computer goes on syncing for 20 seconds and never puts the original back, so the cloud's storage stays without the bytes.
   # Coverage: partial. The test checks the bytes in the fake cloud's storage, not the photo opening in Photos in the cloud.
@@ -209,7 +209,7 @@ Scenario: [BYTES-017] A member's video larger than 5 GB uploads from the compute
   # Intent: unclear Q45
   # Review: The computer sends every file as one PUT, so a file over 5 GB that got past the watcher would still meet S3's single-PUT limit, and an interrupted upload over 64 MiB would start over (STA-192). No test reaches that path yet, because the watcher's 100 MB limit stops the file first.
   # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "common records across the wire > a 6 GB video added to a watched folder reaches the cloud (BYTES-017)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-192
   # Fails with: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "common records across the wire > a 6 GB video added to a watched folder reaches the cloud (BYTES-017)": the video's record on the other computer, through the cloud: expected [ 'notes.xyz' ] to include 'holiday.mp4'; the first computer's log reads "Skipping large file (6144MB): …/holiday.mp4"
   # Defect: STA-192. The computer's watcher skips the video as it skips every file over 100 MB, logging "Skipping large file (6144MB)", so the video never joins the library or reaches the cloud.
   # Coverage: partial. The test checks that the video's record reaches the other computer through the cloud, not the video's bytes in the cloud, because the fake cloud holds each upload in memory.
@@ -259,7 +259,7 @@ Scenario: [BYTES-021] A local operator frees space from a video that a phone upl
 Scenario: [BYTES-022] A local operator keeps a video whose cloud copy does not match the computer's copy, and learns that the cloud's copy looks damaged
   # Intent: unclear Q46
   # Test: packages/sync-engine/__tests__/stand-in-residency.test.ts › "a residency manager > freeUpSpace > keeps a video whose cloud copy, uploaded in parts, differs from this computer's, and tells that apart from an unfinished upload (BYTES-022)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-189
   # Fails with: packages/sync-engine/__tests__/stand-in-residency.test.ts › "a residency manager > freeUpSpace > keeps a video whose cloud copy, uploaded in parts, differs from this computer's, and tells that apart from an unfinished upload (BYTES-022)": expected [ { reason: 'not-durable', detail: 'no complete cloud copy of ZCHZ25ZVP6M6VNMVHDVNCC6R23 is confirmed' } ] to not deeply equal [ { reason: 'not-durable', detail: 'no complete cloud copy of ZCHZ25ZVP6M6VNMVHDVNCC6R23 is confirmed' } ]
   # Defect: STA-189. The video stays on the computer, but the data server gives the damaged copy the refusal it gives an unfinished upload, so the Storage page says only "Kept 1 that the cloud could not yet be shown to hold."; only the data server's log names the mismatch.
   # Coverage: partial. The test uses an 8 MB video in one part rather than 400 MB, and no test renders the Storage page's words, because the report carries nothing that tells a damaged copy apart.
@@ -480,7 +480,7 @@ Scenario: [BYTES-040] An app's cloud presign for a private file without a conten
 Scenario: [BYTES-041] An app's local private file whose bytes do not match the content hash is refused
   # Intent: unclear Q50
   # Test: apps/local-data-server/__tests__/integration/app-data.test.ts › "per-app file namespace > refuses as a bad request bytes that do not match the content hash the upload link was asked with (BYTES-041)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-194
   # Fails with: apps/local-data-server/__tests__/integration/app-data.test.ts › "per-app file namespace > refuses as a bad request bytes that do not match the content hash the upload link was asked with (BYTES-041)": expected 204 to be 400 // Object.is equality
   # Defect: STA-194. The upload succeeds with 204, and the computer keeps the mismatched bytes under the file's key.
   Given an app on a member's computer declares private files in its manifest

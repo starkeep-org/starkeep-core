@@ -57,7 +57,7 @@ Scenario: [DRIVE-004] A local operator whose Drive exits during startup sees why
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › "Start when the process exits during startup > says Drive exited, with its last log lines and its log file (DRIVE-004)"
   # Test: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows why Drive exited during startup, with its last log lines and log file, and stops the spinner (DRIVE-004)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-172
   # Fails with: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows why Drive exited during startup, with its last log lines and log file, and stops the spinner (DRIVE-004)": expected 'Starkeep DriveFile browser, installed with the core.Built-inStoppedStarting Drive…' to contain '\'drive\' exited during startup.'
   # Defect: STA-172. The card ignores the start's answer: it shows "Starting Drive…" with a spinner for 20 seconds, then "Stopped" with no message.
   # Coverage: partial. A stand-in process exits in place of Drive in the route test, and the card test answers Start with the route's message.
@@ -74,7 +74,7 @@ Scenario: [DRIVE-072] A local operator whose Drive port is taken by another prog
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › "Start when another program holds the port > names the program that holds Drive's port (DRIVE-072)"
   # Test: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows which program holds Drive's port, and stops the spinner (DRIVE-072)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-172
   # Fails with: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows which program holds Drive's port, and stops the spinner (DRIVE-072)": expected 'Starkeep DriveFile browser, installed with the core.Built-inStoppedStarting Drive…' to contain 'Port 9830 is already in use by pid 4343 (python3 -m http.server 9830), which does not look like a Starkeep daemon. Stop that process, then start \'drive\' again.'
   # Defect: STA-172. The start route names the program, but the card ignores the answer: it shows "Starting Drive…" with a spinner for 20 seconds, then "Stopped" with no message.
   Given another program on the local operator's computer listens on Drive's port, 9830 by default
@@ -171,7 +171,7 @@ Scenario: [DRIVE-010] A cloud operator sees why the switch could not be read or 
 Scenario: [DRIVE-011] A local operator on a joined computer learns where Drive's sharing switch can be changed
   # Intent: unclear Q21
   # Test: apps/admin-web/__tests__/pages.test.tsx › "Drive's sharing switch on a joined computer > greys out Enable sharing and says only the computer that deployed the cloud can change it (DRIVE-011)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-173
   # Fails with: apps/admin-web/__tests__/pages.test.tsx › "Drive's sharing switch on a joined computer > greys out Enable sharing and says only the computer that deployed the cloud can change it (DRIVE-011)": expected 'Starkeep DriveFile browser, installed with the core.Built-inStoppedEnable sharingStart Drive' to match /only the computer that deployed (the|this) cloud/i
   # Defect: STA-173. On a joined computer, Drive's card shows the "Enable sharing" checkbox greyed out with no explanation.
   Given the local operator's computer joined a cloud that another computer deployed
@@ -245,7 +245,7 @@ Scenario: [DRIVE-016] A member with no files reads "No files yet."
 Scenario: [DRIVE-017] A member with more than 500 files can reach every file in Drive
   # Intent: confirmed
   # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > lets the member reach every one of 800 files, the most recently changed first (DRIVE-017)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-174
   # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > lets the member reach every one of 800 files, the most recently changed first (DRIVE-017)": expected [ …(500) ] to have a length of 800 but got 500; the first row is file-499.png
   # Defect: STA-174. Drive shows 500 of the 800 files, the first 500 by record id, so the 300 most recently changed files are missing.
   Given the member's library holds 800 files
@@ -280,7 +280,7 @@ Scenario: [DRIVE-019] A member sees a file deleted in another app leave the libr
 Scenario: [DRIVE-020] A member sees an open Drive keep updating after the data server restarts
   # Intent: confirmed
   # Test: apps/drive/__tests__/page.test.tsx › "live updates > keeps updating after the data server restarts, even when the browser's reconnect found it down (DRIVE-020)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-175
   # Fails with: apps/drive/__tests__/page.test.tsx › "live updates > keeps updating after the data server restarts, even when the browser's reconnect found it down (DRIVE-020)": expected 'Syncedimageimage/pngholiday.png…Share link…' to contain 'just-added.png'
   # Defect: STA-175. After the browser's reconnect finds the data server down, Drive stops updating, and the new photo appears only after a reload.
   # Coverage: partial. The test stands in for the browser's EventSource, which closes the stream for good on Drive's 502 as the EventSource standard says; no test drives a real browser across a data server restart.
@@ -299,7 +299,7 @@ Drive reads the library through the computer's data server, so Drive shows nothi
 Scenario Outline: [DRIVE-021] A member whose data server is stopped or has never run learns from Drive that the data server must be started
   # Intent: unclear Q22
   # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > says the data server is not running and names its card in admin-web, with no table (DRIVE-021)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-176
   # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > says the data server is not running and names its card in admin-web, with no table (DRIVE-021)": is stopped: expected 'LibraryTrashLinksAllCouldn\'t load records: fetch failed' to match /data server (is not|isn't) running/i; has never run on this computer: expected '…Couldn\'t load records: Starkeep Drive is not installed locally (no hmac_secret in the local-data-server registry). Is the local-data-server running?' to match /data server (is not|isn't) running/i
   # Defect: STA-176. Drive shows "Couldn't load records: fetch failed" for a stopped data server, and "Couldn't load records: Starkeep Drive is not installed locally (no hmac_secret in the local-data-server registry). Is the local-data-server running?" when the data server has never run.
   Given Drive is running on the member's computer
@@ -392,7 +392,7 @@ Scenario: [DRIVE-028] A member whose computer is not signed in reads why Drive s
 Scenario: [DRIVE-029] A member with no cloud sees no warning about the cloud
   # Intent: unclear Q23
   # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > shows the library with no warning about a cloud on a computer without one (DRIVE-029)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-177
   # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > shows the library with no warning about a cloud on a computer without one (DRIVE-029)": expected 'Showing local data only — cloud view unavailable: Cloud is not configured (no apiGatewayUrl / STARKEEP_CLOUD_URL)…' not to match /cloud/i
   # Defect: STA-177. Drive shows "Showing local data only — cloud view unavailable: Cloud is not configured (no apiGatewayUrl / STARKEEP_CLOUD_URL)" on every visit.
   Given the member uses Starkeep on this computer without any cloud
@@ -405,7 +405,7 @@ Scenario: [DRIVE-029] A member with no cloud sees no warning about the cloud
 Scenario: [DRIVE-030] A member whose cloud cannot be reached sees that each file's cloud state is unknown
   # Intent: unclear Q24
   # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > says each file's cloud state is unknown while the cloud cannot be reached (DRIVE-030)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-178
   # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > says each file's cloud state is unknown while the cloud cannot be reached (DRIVE-030)": expected 'Local onlydocumentdocument/pdfreport.pdf…' not to contain 'Local only'
   # Defect: STA-178. The row for "report.pdf" shows "Local only" while the cloud cannot be reached.
   Given the member's computer is signed in to the member's cloud
@@ -421,7 +421,7 @@ Scenario: [DRIVE-030] A member whose cloud cannot be reached sees that each file
 Scenario: [DRIVE-031] A member opens a file of a type no app recognizes on the member's other computer
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "common records across the wire > a watched file of a type no app recognizes reaches the other computer as other/other, with its own bytes (DRIVE-031)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (integration, 0e63bd4a)
   # Coverage: partial. The test reads, through the second computer's data server, the library, the file's bytes and the cloud listing from which Drive marks the row "Synced"; no test renders Drive's row or checks the name the download carries, and the cloud is the fake one of tier 1.
   Given the member signed two computers in to the member's cloud
   And the member added "notes.xyz" to a watched folder on the first computer
@@ -486,7 +486,7 @@ Scenario: [DRIVE-034] A member opens a synced file whose bytes are only in the c
 Scenario: [DRIVE-035] A member learns why a "Cloud only" file cannot be opened from Drive yet
   # Intent: unclear Q25
   # Test: apps/drive/__tests__/page.test.tsx › "the records table > says on the name of a cloud-only row that the file has not reached this computer yet (DRIVE-035)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-180
   # Fails with: apps/drive/__tests__/page.test.tsx › "the records table > says on the name of a cloud-only row that the file has not reached this computer yet (DRIVE-035)": expected 'plan.md plan.md' to match /(not|n't) (yet )?(reached|on) this computer/i
   # Defect: STA-180. The name is plain text, and hovering over it shows only the name.
   # Note: The test asserts this scenario as written. Q25 recommends instead that the name opens the file from the cloud; an answer that picks it rewrites this scenario, its test and the `# Defect:` text in one commit.
@@ -502,7 +502,7 @@ Scenario: [DRIVE-035] A member learns why a "Cloud only" file cannot be opened f
 Scenario: [DRIVE-036] A member who opens an HTML or SVG file from Drive gets a download, so the file's script never runs inside Drive
   # Intent: unclear Q26
   # Test: apps/drive/__tests__/file-route.test.ts › "GET file route — what the member's browser does with the answer > makes the browser save an HTML or SVG file under its own name instead of opening it (DRIVE-036)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-181
   # Fails with: apps/drive/__tests__/file-route.test.ts › "GET file route — what the member's browser does with the answer > makes the browser save an HTML or SVG file under its own name instead of opening it (DRIVE-036)": page.html: expected 'inline; filename="page.html"; filename*=UTF-8\'\'page.html' to match /^attachment;.*filename="page\.html"/; drawing.svg: the same with 'inline; filename="drawing.svg"…'
   # Defect: STA-181. Drive serves both files with "Content-Disposition: inline" under their own types, so the browser opens them on Drive's address.
   Given the member's library holds "page.html" and "drawing.svg" on this computer
@@ -515,7 +515,7 @@ Scenario: [DRIVE-036] A member who opens an HTML or SVG file from Drive gets a d
 Scenario: [DRIVE-037] A member whose file's bytes cannot be fetched reads why in plain words
   # Intent: unclear Q27
   # Test: apps/drive/__tests__/file-route.test.ts › "GET file route — what the member's browser does with the answer > says in plain words that the bytes are not on this computer and could not be fetched from the cloud (DRIVE-037)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-182
   # Fails with: apps/drive/__tests__/file-route.test.ts › "GET file route — what the member's browser does with the answer > says in plain words that the bytes are not on this computer and could not be fetched from the cloud (DRIVE-037)": expected 'local-data-server /data/records/rec-1/file-url → 502 Bad Gateway {"error":"File not on this node, and the fetch from the cloud failed"}' to match /not on this computer/i
   # Defect: STA-182. The new tab shows `local-data-server /data/records/<id>/file-url → 502 Bad Gateway {"error":"File not on this node, and the fetch from the cloud failed"}`.
   Given the member removed a file from a watched folder before the file finished uploading to the cloud
@@ -604,7 +604,7 @@ Scenario: [DRIVE-043] A member restores a deleted file and finds it in the libra
 Scenario: [DRIVE-044] A member whose restore is refused reads why, and the Trash stays on screen
   # Intent: unclear Q28
   # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > says why a refused restore failed, and keeps the Trash on screen (DRIVE-044)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-183
   # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > says why a refused restore failed, and keeps the Trash on screen (DRIVE-044)": expected '…LibraryTrashLinksCouldn\'t load records: this record is not deleted, so there is nothing to restore' to match /notes\.txt.{0,40}(could not|couldn't) be restored/i
   # Defect: STA-183. Drive shows "Couldn't load records: this record is not deleted, so there is nothing to restore" and hides the Trash table.
   # Coverage: partial. The test checks that Drive names "notes.txt" as not restored and keeps the Trash table, not that Drive says why.
@@ -621,7 +621,7 @@ Scenario: [DRIVE-044] A member whose restore is refused reads why, and the Trash
 Scenario: [DRIVE-045] A member with more than 500 deleted files can reach every one in the Trash
   # Intent: confirmed
   # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > lets the member reach every one of 800 deleted files, the most recent deletions first (DRIVE-045)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-174
   # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > lets the member reach every one of 800 deleted files, the most recent deletions first (DRIVE-045)": expected [ …(500) ] to have a length of 800 but got 500; the first row is file-499.png
   # Defect: STA-174. The Trash shows 500 of the 800 deleted files, the first 500 by record id, so the 300 most recent deletions are missing.
   Given the member deleted 800 files within the trash window
@@ -906,7 +906,7 @@ Scenario: [DRIVE-069] A member whose computer cannot reach the cloud's links rea
 Scenario: [DRIVE-075] A member with no cloud reads in the Links view that public links need a cloud
   # Intent: unclear Q29
   # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > public links > says in the Links view that public links need a cloud, on a computer without one (DRIVE-075)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-177
   # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > public links > says in the Links view that public links need a cloud, on a computer without one (DRIVE-075)": expected '…Public links are unavailable: Cloud is not configured (no apiGatewayUrl / STARKEEP_CLOUD_URL)' to match /need(s)? a cloud/i
   # Defect: STA-177. The Links view shows "Public links are unavailable: Cloud is not configured (no apiGatewayUrl / STARKEEP_CLOUD_URL)".
   Given the member uses Starkeep on this computer without any cloud
@@ -919,7 +919,7 @@ Scenario: [DRIVE-075] A member with no cloud reads in the Links view that public
 Scenario: [DRIVE-074] A member whose link change is refused because sharing was turned off reads what to do
   # Intent: unclear Q30
   # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > public links > points to Enable sharing and drops the link controls when a change is refused because sharing was turned off (DRIVE-074)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-184
   # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > public links > points to Enable sharing and drops the link controls when a change is refused because sharing was turned off (DRIVE-074)": expected 'LibraryTrashLinksstarkeep-drive was not approved to publish public linksTitleFileSharesExpiresLink A…Replace link…' to contain 'Drive cannot create public links. Turn on “Enable sharing” on the Drive card in admin-web.'
   # Defect: STA-184. Drive shows "starkeep-drive was not approved to publish public links" and keeps offering "Replace link" and the expiry choice.
   Given the member opened the Links view while Drive's sharing switch was on
@@ -934,7 +934,7 @@ Scenario: [DRIVE-074] A member whose link change is refused because sharing was 
 Scenario: [DRIVE-070] A member who filtered the library by type still sees each link's file name
   # Intent: confirmed
   # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > public links > shows each link's file name after the library was filtered by type (DRIVE-070)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-185
   # Fails with: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > public links > shows each link's file name after the library was filtered by type (DRIVE-070)": expected 'Link A—OriginalNever expires…' to contain 'report.pdf'
   # Defect: STA-185. The link to "report.pdf" shows "—" in the File column.
   Given the member made a link to "report.pdf" and a link to "beach.jpg"
