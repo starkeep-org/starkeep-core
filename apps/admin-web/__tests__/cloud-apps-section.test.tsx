@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { LocalAppEntry } from "../src/lib/app-types";
+import { NOT_SIGNED_IN } from "../src/lib/admin-session-client";
 
 const installs = vi.hoisted(() => [] as Array<{ url: string; body: Record<string, unknown> }>);
 /** How the mocked install stream ends, or null for a run that never settles. */
@@ -228,6 +229,56 @@ describe("badges", () => {
     expect(within(await tile("Photos")).getByText("Not installed")).toBeTruthy();
     expect(within(await tile("Photos Mobile")).getByText("Not registered")).toBeTruthy();
   });
+});
+
+describe("a cloud registry that cannot be read", () => {
+  // STA-162: the web tile reads Not installed while the registry is unread.
+  it.fails(
+    "says the web tile's cloud status is unknown, and offers a sign-in that shows it (APP-LIFE-109)",
+    async () => {
+      // A signed-out session, and a signed-in account without cloud operator rights.
+      const answers = [
+        () => Response.json({ code: NOT_SIGNED_IN, error: "Not signed in" }, { status: 401 }),
+        () => Response.json({ error: "AccessDenied: not a cloud operator" }, { status: 403 }),
+      ];
+      const seen: string[] = [];
+      for (const answer of answers) {
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async (url: string) =>
+            url === "/api/apps/cloud/list"
+              ? answer()
+              : Response.json({ error: `unexpected ${url}` }, { status: 404 }),
+          ),
+        );
+        render(section([PHOTOS]));
+        await vi.waitFor(() =>
+          expect(fetch).toHaveBeenCalledWith("/api/apps/cloud/list", expect.anything()),
+        );
+        const web = await tile("Photos");
+        const state = () => {
+          const text = web.textContent ?? "";
+          const signIn = [
+            ...within(web).queryAllByRole("button", { name: /sign in/i }),
+            ...within(web).queryAllByRole("link", { name: /sign in/i }),
+          ];
+          return `${/unknown/i.test(text) ? "unknown" : "not unknown"}, ${
+            text.includes("Not installed") ? "Not installed" : "no Not installed"
+          }, ${signIn.length > 0 ? "sign-in" : "no sign-in"}`;
+        };
+        // The tile changes once the failed read settles.
+        await vi
+          .waitFor(() => expect(state()).toBe("unknown, no Not installed, sign-in"))
+          .catch(() => undefined);
+        seen.push(`${state()}: ${web.textContent}`);
+        cleanup();
+      }
+      expect(seen.map((s) => s.split(":")[0])).toEqual([
+        "unknown, no Not installed, sign-in",
+        "unknown, no Not installed, sign-in",
+      ]);
+    },
+  );
 });
 
 describe("the actions each tile offers", () => {

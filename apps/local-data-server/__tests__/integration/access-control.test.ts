@@ -192,6 +192,34 @@ describe("metadata writes", () => {
     expect(unknownColumn.status).toBe(400);
   });
 
+  // STA-159: the local data server refuses metadata writes from a readwrite
+  // grant that leaves metadataWrite out.
+  it.fails(
+    "a readwrite grant writes metadata in its category without asking for metadataWrite (APP-LIFE-015)",
+    async () => {
+      const writer = await installApp(server, {
+        id: "readwrite-no-metadata-flag",
+        name: "Readwrite Images",
+        version: "1.0.0",
+        tier: "community",
+        infraRequirements: {
+          fileAccess: [{ types: ["image/jpeg"], access: "readwrite", rationale: "t" }],
+        },
+      });
+      const { record } = await createRecordWithBytes(writer, { fileName: "readwrite-meta.jpg" });
+      const res = await writer.fetch(`/data/records/${record.id}/metadata`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ typeId: "image/jpeg", metadata: { width: 640, height: 480 } }),
+      });
+      expect(await res.text()).not.toContain("AccessDenied");
+      expect(res.status).toBe(200);
+      const read = await writer.fetch(`/data/records/${record.id}/metadata/image`);
+      const meta = (await read.json()) as { metadata: Record<string, unknown> };
+      expect(meta.metadata).toMatchObject({ width: 640, height: 480 });
+    },
+  );
+
   it("no metadataWrite grant → 403", async () => {
     const { record } = await createRecordWithBytes(imageApp, { fileName: "meta2.jpg" });
     const res = await pdfReader.fetch(`/data/records/${record.id}/metadata`, {
