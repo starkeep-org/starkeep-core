@@ -378,6 +378,8 @@ describe("a reinstall that the registry reports", () => {
   });
 
   // STA-161: a reinstall retires the old port and moves the app to a new one.
+  // No "Delete data" runs before these reinstalls, so the uninstall kept the
+  // app's data: a fix that keeps the port only for kept data passes too.
   it.fails(
     "gives a reinstalled app pinned to its folder the port it had before (APP-LIFE-063)",
     async () => {
