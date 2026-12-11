@@ -132,7 +132,10 @@ Scenario: [APP-DEV-009] An app developer finds the local server reachable only f
 @local
 Scenario: [APP-DEV-010] An app developer who copies the example app gets the platform's local server, with every local check
   # Intent: confirmed
-  # Review: Suspected defect STA-154, not yet observed. The example's local server lets a cross-site write through, because its own guard checks only the Host and Sec-Fetch-Site headers.
+  # Test: example-app/web/__tests__/local-server.test.ts › "the local server a copy of the example starts > refuses a write from an opaque origin that carries no Sec-Fetch-Site (APP-DEV-010)"
+  # Result: not run yet
+  # Fails with: local-server.test.ts › "the local server a copy of the example starts > refuses a write from an opaque origin that carries no Sec-Fetch-Site (APP-DEV-010)": expected 200 to be 403 // Object.is equality
+  # Defect: STA-154. The copy's local server answers the write with a 200 from the app's route, because its own guard checks only the Host and Sec-Fetch-Site headers.
   Given an app developer copies the example app and starts the copy from admin-web
   When the app developer sends the copy's local server a write that carries `Origin: null` and no `Sec-Fetch-Site` header, as a browser without fetch metadata does for an opaque origin
   Then the write fails with a 403 and "This app refuses requests from other sites."
@@ -679,7 +682,10 @@ Scenario: [APP-DEV-041] A member refreshes the example's session and stays signe
 @cloud
 Scenario: [APP-DEV-128] A member whose session refresh fails sees the failure in the status line
   # Intent: unclear Q1
-  # Review: Suspected defect STA-156, not yet observed. A refused refresh still reports "Refresh session: done."
+  # Test: example-app/web/__tests__/page-session.test.ts › "Refresh session in the cloud > reports a refused refresh in the status line, and shows the member signed out (APP-DEV-128)"
+  # Result: not run yet
+  # Fails with: page-session.test.ts › "Refresh session in the cloud > reports a refused refresh in the status line, and shows the member signed out (APP-DEV-128)": expected 'Refresh session: done.' to be 'Refresh session failed: Session expir…' // Object.is equality
+  # Defect: STA-156. The status line reads "Refresh session: done." after the refresh is refused.
   Given a member has the example app open in the cloud
   And the member's session has ended, so a refresh is refused
   When the member clicks "Refresh session"
