@@ -450,8 +450,11 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     engines.set(appId, entry);
     scheduleTick(entry);
     // Uploads run beside the rounds, continuously, with the engine's defaults:
-    // small stand-ins first, the same order and lanes as a phone.
-    if (!paused && versionGate.state().open) engine.uploader.start();
+    // small stand-ins first, the same order and lanes as a phone. They wait for
+    // the cloud's sync version, as the rounds do.
+    void versionGate.allows().then((open) => {
+      if (open && !paused && !entry.stopped) engine.uploader.start();
+    });
     // Drain any pending local writes that accumulated before this engine
     // existed (server restart, install race).
     scheduleNudge(appId);

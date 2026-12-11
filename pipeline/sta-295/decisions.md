@@ -955,3 +955,14 @@ Written before the edit, from `docs/data-roles-and-permissions.md` (sections "St
 - API: `migrate.copies` replaces `migrate.backupPath`, because the runner needs each platform's delete and rename. An app that passed `backupPath` gets a type error instead of a copy that could be damaged. No published migration is breaking, so no copy of an installed app exists yet.
 - Cost to reverse: low.
 - Tags: data, upgrade, api
+
+### STA-295 · step 4 · 2026-12-11 18:18 — every sync round waits for a version check in flight
+
+- Question: A second caller during the first version check got "open" before the answer arrived. What do callers do while a check is in flight, the first one and each later one?
+- Alternatives: only the first check holds its callers, and a later check answers from the last state; every check holds its callers.
+- Choice: Every check holds its callers and they share one request. A cloud from before sync versions refuses no request, so a round beside the first check would reach it. A cloud that records its version answers 426 to another one, so a later check could answer from the last state safely, but two rules for one gate gain only the length of one health request.
+- A check waits at most 10 seconds, because a hung request now holds every channel. A check without an answer leaves the gate as it was (SYNC-086), and until the cloud's first answer each round asks again instead of waiting for the one-minute poll.
+- What stays open: when the first check fails and the round right after it succeeds, the round runs unchecked. Holding that round would show no sync error for a cloud that is down, which a member sees today. Only a cloud from before release 1 is exposed, because a release-1 cloud answers 426 to version 2 (`syncVersionRefusalFor`).
+- The data server's uploaders started from the gate's initial state, before any check. They now wait for the check too. The integration test needs a computer on version 2 against a cloud without versions, so C-11 adds it.
+- Cost to reverse: low.
+- Tags: sync
