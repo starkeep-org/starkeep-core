@@ -196,7 +196,7 @@ export async function runInstallCli(
  * the resolved resource list before it deletes anything, so the log records it.
  */
 export async function runTeardownScript(
-  script: "teardown-cloud-data-server.sh" | "teardown-bootstrap.sh",
+  script: "teardown-cloud-apps.sh" | "teardown-cloud-data-server.sh" | "teardown-bootstrap.sh",
   paths: RunPaths,
   options: { readonly timeoutMs?: number } = {},
 ): Promise<void> {

@@ -143,3 +143,19 @@
 - Choice: a new core scenario, RESIDENCY-145, marked `# Intent: unclear F81`, because the platform owns the behaviour and the marks tool then tracks the test. PHOTOS-IMPORT-045 names the defect and points to it. The intake expected no new scenario ID; 145 is one above the highest RESIDENCY number in any branch's history.
 - Cost to reverse: low.
 - Tags: scenarios, tests
+
+### D19. STA-359 B18 · step 4 · 2026-12-11 16:39 — One unmarked run collects both verdicts (moved from results/B18.md)
+
+- Question: How do the two B18 tests get their unmarked run?
+- Alternatives: one run per unmarked test.
+- Choice: one run with `--bail=0`, so the run collects both verdicts and the later steps still run. A full run takes about 43 minutes.
+- Cost to reverse: none.
+- Tags: tests, environments
+
+### D20. STA-359 B18 · step 4 · 2026-12-11 16:39 — The teardown of sktest runs by hand
+
+- Question: How does `sktest` come down, when the suite skips its teardown after any failed step, and both unmarked tests fail?
+- Alternatives: a second, marked run with the suite's own teardown; leave the stack up.
+- Choice: run the suite's own command by hand, `scripts/teardown-bootstrap.sh --yes --delete-backups --prefix sktest --region us-west-2` with the run's `STARKEEP_DIR`, because the brief ends the `sktest` session with a full teardown and grants one run. A `--dry-run` before the run and another before the teardown listed only `sktest` resources. Both kept the live user pool and identity pool, skipped the DSQL cluster of `sktest95`, and shared no ID with `~/.starkeep/config.json`.
+- Cost to reverse: low; the next run installs the stack again.
+- Tags: environments, process

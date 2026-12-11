@@ -197,6 +197,9 @@ command holds the lock only while it works. Without `STARKEEP_AWS_TESTS=1`,
     coverage of the sandbox opt-out's upload on S3, of the two settings' ETags,
     and of CloudFront handing the marker to the response function.
 23. Uninstall; assert the app plane is gone but common records survive.
+24. Only when the run tears the stack down: reinstall the app, write a row, run
+    `scripts/teardown-cloud-apps.sh`, and read the cloud registry. The step fails
+    as expected until STA-164 is fixed.
 
 ## Environment contract (`src/env.ts`)
 
