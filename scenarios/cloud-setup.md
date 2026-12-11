@@ -307,7 +307,7 @@ Scenario: [CLOUD-SETUP-141] A cloud operator sees that picking up an existing de
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "an operator with an existing deployment and no local config > says the pick-up button serves the computer that deployed the cloud, and points another computer to join (CLOUD-SETUP-141)"
   # Result: not run yet
-  # Fails with: cloud-setup-navigation.test.tsx › "an operator with an existing deployment and no local config > says the pick-up button serves the computer that deployed the cloud, and points another computer to join (CLOUD-SETUP-141)": expected 'Sign in to existing admin account ' to match /deployed/i
+  # Fails with: cloud-setup-navigation.test.tsx › "an operator with an existing deployment and no local config > says the pick-up button serves the computer that deployed the cloud, and points another computer to join (CLOUD-SETUP-141)": expected 'Sign in to existing admin account ' to match /\bdeployed\b/i
   # Defect: STA-168. The button reads "Sign in to existing admin account" and carries no note.
   Given this computer's configuration holds no cloud
   When the cloud operator opens step 1 of the cloud setup wizard
@@ -762,7 +762,7 @@ Scenario: [CLOUD-SETUP-142] A cloud operator who deploys an older version than t
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "a deploy that would roll the cloud back > says the deploy would roll the cloud back to an older version, and asks before deploying (CLOUD-SETUP-142)"
   # Result: not run yet
-  # Fails with: cloud-setup-navigation.test.tsx › "a deploy that would roll the cloud back > says the deploy would roll the cloud back to an older version, and asks before deploying (CLOUD-SETUP-142)": expected 'Starkeep AdminWebDiscover apps← Dashb…' to match /older version|roll(?:s|ing)? (?:the …/i
+  # Fails with: cloud-setup-navigation.test.tsx › "a deploy that would roll the cloud back > says the deploy would roll the cloud back to an older version, and asks before deploying (CLOUD-SETUP-142)": expected 'Starkeep AdminWebDiscover apps← Dashb…' to match /\b(?:older version|roll(?:s|ing)? (?…/i
   # Defect: STA-170. The deploy starts at once. The installer's backward-deploy guard refuses it, and the wizard shows "Error: The cloud data server runs <n> commit(s) that this checkout lacks: … or deploy anyway with `starkeep update --platform --force`." with "Retry install" and no way to confirm.
   # Coverage: partial. The test stands in for the deploy route with the refusal the installer's guard gives today. No test checks that the deploy runs once the cloud operator confirms.
   Given the cloud runs a newer version of Starkeep than this computer holds
