@@ -111,7 +111,7 @@ The refusal page and message copy for a member is "This account cannot use <app 
 - R21. P17: The job consent page refuses, after sign-in, a job of an app the account may not use, with the refusal sentence, and revokes the sign-in's refresh token. (APP-DATA-181)
 - R22. P18: A public link created in an app the owner's account may no longer use answers as a link that no longer exists, and answers again when the cloud operator restores the app (F92). (SHARED-240)
 - R23. A refusal never deletes a device's, a phone's or a browser copy's waiting changes. They stay waiting and sync once the cloud operator restores the app. (ACCESS-267, ACCESS-268, ACCESS-269)
-- R24. A failed read of the record never admits by default. A data branch or a platform page answers 503 with the code `ACCOUNT_APPS_UNAVAILABLE`; the session authorizer fails, so the gateway answers 500 and caches no decision (plan.md, assumption A8).
+- R24. A failed read of the record never admits a request for member data. A data branch or a platform page answers 503 with the code `ACCOUNT_APPS_UNAVAILABLE`; the session authorizer passes the request to the app, because the gateway would keep any failure for five minutes, and the data server's own check still answers every data request (plan.md, section D4).
 
 ### Timing
 

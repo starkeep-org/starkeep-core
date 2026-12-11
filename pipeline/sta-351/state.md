@@ -6,12 +6,12 @@
 - Size: large (platform table, ledger migration, broker checks on six branches, admin-web, consent pages)
 - Order: 2 (after STA-295 PR C and PR D; its code waits for PR D)
 - Operator: amkoller
-- Step: 3 done
-- Next: coordinator checks the scopes of F96 and A90 (plan.md, section "Owner questions"); step 4 starts after STA-295 PR D merges, with step S0's HTTP API probe first (its two DSQL probes ran on 2026-12-11 and match the plan)
+- Step: 3 done; step S0 of step 4 done
+- Next: coordinator checks the scopes of F96 and A90 (plan.md, section "Owner questions") and the amended R24 (decisions.md, the step 4 entry); step 4's code starts at step S1 after STA-295 PR D merges. Step S0 is done: the DSQL probes match the plan, and the HTTP API probe proved A8 wrong, so section D4 changed
 - Blocked by: code (step 4) waits for STA-295 PR D, stacked on PR C; the plan builds on PR D's result (platform tables in `platform`, migration 0004 next)
 - PR: none yet
 - IDs: ACCESS-260…279, APP-DATA-180…189, SHARED-240…249, APP-LIFE-320…339, CLOUD-SETUP-260…269, CLI-070…079, F90…99, A90…99, core Q70…74, apps Q106…110
-- Updated: 2026-12-11 15:48
+- Updated: 2026-12-11 18:22
 
 ## Request
 

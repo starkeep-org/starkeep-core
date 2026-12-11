@@ -124,7 +124,7 @@
 
 - Question: What does the session authorizer do when it cannot read the account's apps?
 - Alternatives: refuse, which the gateway caches for 300 seconds; allow, which breaks R24; fail, so the gateway answers 500 and caches nothing.
-- Choice: Fail, because a refusal after one throttled read would lock a member out for five minutes, and the 503 policy treats such a failure as a robustness defect. Assumption A8 and contingency K3 cover the caching behaviour, which step S0 probes. R24 is amended.
+- Choice: Fail, because a refusal after one throttled read would lock a member out for five minutes, and the 503 policy treats such a failure as a robustness defect. Assumption A8 and contingency K3 cover the caching behaviour, which step S0 probes. R24 is amended. Superseded by the step 4 entry "the session authorizer passes a request on a failed read".
 - Cost to reverse: low.
 - Tags: security, robustness
 
@@ -167,3 +167,11 @@
 - Choice: The plan, because starting the document needs the seeding investigation of section "System constraints and invariants" of `development-process`, which this feature does not own. The seeding investigation can lift A1 to A6 from the plan.
 - Cost to reverse: low.
 - Tags: process
+
+### STA-351 · step 4 · 2026-12-11 18:22 — the session authorizer passes a request on a failed read
+
+- Question: What does the session authorizer do when it cannot read the account's apps, now that step S0's probe showed that the gateway caches a throw and a timeout for 300 seconds?
+- Alternatives: throw or refuse, which lock the member out of the app for five minutes after one failed read; allow with `appAccess: "unknown"` and a 503 page from app-client (contingency K3 as written), which the gateway's cached context also keeps for five minutes; set the authorizer's cache to 0, which costs one authorizer run per request against the limit of 10 concurrent runs; pass the request with today's context and leave the decision to the broker.
+- Choice: Pass the request and log the error, with a time limit on the read one second under the authorizer's timeout. The broker checks every data request itself and never caches a failed read, so no member data passes. A refused account can open an app's pages without data for up to 300 seconds after a failed read, which F96's option 1 already accepts for an older app client. R24 is amended: a failed read never admits a request for member data. This entry replaces step 3's entry "the session authorizer on a failed read".
+- Cost to reverse: low, one branch of the authorizer.
+- Tags: security, robustness

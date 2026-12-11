@@ -15,6 +15,7 @@ The plan found three more problems that the requirements did not name. Each now 
 4. The gateway cannot show the refusal sentence on a page reload, because the session authorizer can only allow or refuse, and a refusal answers the gateway's fixed `{"message":"Forbidden"}` body (code reading of `session-authorizer.ts` and the HTTP API's simple responses; the probe in section "Probes" showed the way around it). Owner question F96 covers what a member sees; R11 now names the mechanism.
 5. A save in admin-web lists only installed apps, so a plain "replace the whole list" save would silently drop an app that an uninstall kept with its data, and F94's promise would break at the cloud operator's next save (code reading of the uninstall in `uninstall-cloud-app.ts`, which always keeps data). R8 and the new scenario APP-LIFE-325 cover it.
 6. No product path deletes an account or its cloud library today (search of `packages`, `apps` and `scripts` for `AdminDeleteUser`, `deleteUser` and library deletion found only the admin role's IAM grant). R7's first half therefore has no producer. R7 now states the rule for the feature that adds account deletion (Feature 5 of the brainstorm).
+7. The gateway keeps a failed authorizer answer for the full 300 seconds, as it keeps a refusal (step S0's HTTP API probe, section "Probes"). An authorizer that throws or times out on one slow database read would therefore lock a member out of an app for five minutes. Section D4 and R24 now let the request pass to the broker's own check.
 
 ## Release and upgrade path
 
@@ -40,7 +41,19 @@ Step S0's two DSQL probes ran on 2026-12-11 in us-west-2, on the throwaway DSQL 
 - Two open transactions each rewrote one account's rows in `platform.accounts` and `platform.app_entitlements`, then committed at the same time. One commit succeeded. The other failed at `COMMIT` with SQLSTATE `40001` and the message "change conflicts with another transaction (OC000)"; no earlier statement failed. A retry of the whole save succeeded, and the tables then held only the retried choice. Two rounds gave the same result. Section D10's single retry stands, and the retry must cover the `COMMIT`. Contingency K1 does not apply.
 - `GRANT SELECT ON platform.app_entitlements TO "no-such-role"` failed with SQLSTATE `42704` and the message `role "no-such-role" does not exist`. `SELECT rolname FROM pg_roles WHERE rolname = 'no-such-role'` returned no row. Section D2's skip rule stands.
 
-The rest of step S0 still waits: a throwaway HTTP API to check that a thrown authorizer error answers 500 and leaves nothing cached (assumption A8).
+Step S0's HTTP API probe ran on 2026-12-11 in us-west-2, on throwaway resources named `sta351-probe-1797030781` and tagged `starkeep:probe=sta351`: the HTTP API `mltiz9m5jb`, two Lambda functions, one IAM role and two log groups. All are deleted (`NotFoundException`, `ResourceNotFoundException`, `NoSuchEntity`, and no log group left). The authorizer had the deployed settings: payload 2.0, simple responses, a 300-second cache, a 5-second timeout, and the session authorizer's four identity sources plus `$context.routeKey`. A header outside the identity sources told the authorizer how to answer. The authorizer's log gave the number of its runs. **Assumption A8 is wrong:** the gateway answers 500 and caches the 500.
+
+| First answer, then an allow for the same identity source           | Gateway's answers                                               | Authorizer runs | How long the first answer stayed                                        |
+| ------------------------------------------------------------------ | --------------------------------------------------------------- | --------------- | ----------------------------------------------------------------------- |
+| A throw (3 rounds, then 1 round of three throws and an allow)      | 500, then 500 for every later request                           | 1 per round     | 500 at 283 seconds; the authorizer ran again and allowed at 314 seconds |
+| A timeout after 5 seconds (3 rounds)                               | 500 after 5.3 seconds, then 500 at once for every later request | 1 per round     | 500 at 278 seconds; the authorizer ran again and allowed at 309 seconds |
+| A refusal, the control (3 rounds)                                  | 403, then 403 for every later request                           | 1 per round     | 403 at 308 seconds; the authorizer ran again and allowed at 339 seconds |
+| An allow with a context, then a refusal (1 round)                  | 200, then 200 with the first answer's context                   | 1               | Not measured                                                            |
+| A throttled run, with the authorizer's concurrency at 0 (2 rounds) | 503 `Service Unavailable`, then 200 once the throttle ended     | 0, then 1       | Not cached: both identity sources passed 11 seconds after the 503       |
+
+- The durations come from one more throw, timeout and refusal, each asked again about every 30 seconds. A second throw, left alone for 339 seconds, also passed then.
+- The gateway caches any outcome of an authorizer that ran. It caches nothing when Lambda refuses to start the authorizer, so the account's limit of 10 concurrent runs costs one 503 and no lockout.
+- Contingency K3 applies, with one change. The cached allow carries its context, so K3's 503 page on `appAccess: "unknown"` would also stay for 300 seconds. Section D4 holds the corrected design.
 
 ## Design
 
@@ -101,7 +114,7 @@ A new module `account-apps.ts` in `packages/admin-installer/builtin-apps/cloud-d
 - `mayUseApp(userId, appId, deps)` answers `"allowed"`, `"refused"` or throws `AccountAppsUnavailable`. It runs on `platformClient` (Drive's role on an untagged session), which every branch already opens for its platform tables.
 - A per-container cache keyed by `userId` keeps each answer for 120 seconds. Failures are never cached. The 120 seconds plus the gateway's 300-second authorizer cache bound a narrowed choice at about seven minutes on every path, inside R25's fifteen (assumption A5).
 - Alternatives for the time limit: no cache, which costs one platform read per request on every branch, against the Lambda concurrency cap of 10 through longer requests; 300 seconds, matching the authorizer; 120 seconds. 120 seconds wins: one read per container and account per two minutes, and tier 3 waits out one window per check (decision entry).
-- A failed read answers 503 with "The cloud could not check this account's apps. Try again." and the code `ACCOUNT_APPS_UNAVAILABLE` on every data branch (R24). The session authorizer throws instead, so the gateway answers 500 and caches nothing (section D4, A8).
+- A failed read answers 503 with "The cloud could not check this account's apps. Try again." and the code `ACCOUNT_APPS_UNAVAILABLE` on every data branch (R24). The session authorizer lets the request pass instead, and the broker's check decides every data request (section D4).
 - The check always runs after the data group check, so it never admits a request the group check refuses.
 - Drive is never checked: `mayUseApp(_, "starkeep-drive")` returns `"allowed"` without a read (F90, R17), and so does the cloud data server's own ID.
 
@@ -118,7 +131,11 @@ The refusal everywhere is a 403 with `{ "error": "This account cannot use <app n
 - An app built on an older app client serves its page shell for the navigation; every data request of that page then fails at the gateway (not a navigation) and at the broker (P3). No member data reaches the page (F96, option 1).
 - Alternatives: refuse every request (F96, option 2), which shows the gateway's bare "Forbidden" on every reload in every app; a CloudFront custom error page, which is distribution-wide and would turn every app's JSON 403 into HTML (`cloud-data-server-program.ts`, the comment above the edge functions); Lambda@Edge on origin responses, a new infrastructure kind. The flag through the authorizer's context wins (F96).
 - The authorizer runs as the cloud data server's role (`role: ctx.appRoleArn`), which may assume every `-app-*` role, so it assumes Drive's role for the read. The program adds `AURORA_ENDPOINT` to the authorizer's environment and raises its memory from 128 MB to 256 MB for the database client's start. Its timeout stays 5 seconds (assumption A4; contingency K2).
-- A failed read throws, so the gateway answers 500 and caches nothing (A8). Alternatives: refuse, which the gateway caches for 300 seconds and so locks a member out for five minutes after one throttled read; allow, which breaks R24. Throwing wins (decision entry; R24 amended).
+- A failed or slow read passes the request with today's context `{ sub }` and logs the error. The gateway caches every answer of the authorizer for 300 seconds, a throw and a timeout included (section "Probes"), so any other answer locks a member out for five minutes after one failed read.
+  - The broker repeats the check on every data request, never caches a failed read, and answers 503 while the read fails (section D3). No member data passes on a failed read.
+  - A refused account can therefore open the app's pages without data for up to 300 seconds after a failed read, as F96's option 1 already accepts for an older app client.
+  - The authorizer stops waiting for the read one second before its own timeout (`context.getRemainingTimeInMillis()`), because the gateway caches a timeout too.
+  - Alternatives: refuse or throw, which lock the member out for five minutes; a flag `appAccess: "unknown"` that app-client answers with a 503 page, which the cached context also keeps for five minutes; no authorizer cache, which costs one authorizer run per request against the concurrency limit of 10. Passing wins (decision entry; R24 amended).
 
 ### D5. Sign-in (P1, R10)
 
@@ -246,7 +263,7 @@ A refusal answers before any read or write, so waiting changes stay on the devic
 - Unit, the migration on PGlite: both tables, their keys, the grants of the table in section D2 (no `PUBLIC`, no per-app role), idempotence after a stop between steps, and the catalog entry (`kind: "additive"`).
 - Unit, Drive's DDL: the `SELECT` grant on both tables when they exist.
 - Unit, `account-apps.ts`: the 120-second cache with a fake clock, no caching of failures, `AccountAppsUnavailable` mapped to 503 and `ACCOUNT_APPS_UNAVAILABLE` on each branch, Drive and the cloud data server never read, the name from the registry with the ID as fallback.
-- Unit, the session authorizer: the app from each route key shape, a refused non-navigation, a refused `POST` navigation, a thrown read error, and an untouched allow for an allowed account.
+- Unit, the session authorizer: the app from each route key shape, a refused non-navigation, a refused `POST` navigation, an untouched allow for an allowed account, and a pass with no `appAccess` flag on a failed read and on a read that outlasts the authorizer's time limit (fake timers).
 - Unit, the program: `$context.routeKey` among the identity sources, `AURORA_ENDPOINT` in the authorizer's environment, the memory, and the cache bound (300-second TTL plus the 120-second cache under 900 seconds).
 - Unit, every branch of section D6: a refused account gets no read and no write (the fake database records no statement against an owned table).
 - Unit, the OAuth token endpoint: code exchange and refresh answer `invalid_grant` for a refused app, and the delegation row stays.
@@ -281,7 +298,7 @@ No existing scenario asserts that a member may use an app the account may not us
 
 Each step is one commit that passes the unit tier alone. Steps S1 onward start after STA-295 PR D merges and the branch rebases onto main.
 
-- S0. Probes: the two DSQL probes are done (section "Probes"). On a throwaway HTTP API, the 500 and the empty cache after a thrown authorizer error (A8) remain. Record the result in section "Probes". Delete every resource.
+- S0. Done on 2026-12-11: the two DSQL probes and the HTTP API probe (section "Probes"). A8 was wrong, and section D4 changed.
 - S1. Move the staged scenarios into `scenarios/users-and-access.md`, `app-data.md`, `common-data.md`, `app-lifecycle.md` and `cloud-setup.md` in the v3 format (core #285), add the `# Note:` lines of section "Removed or narrowed behaviour", delete `scenarios.md`, run `pnpm check:scenarios`.
 - S2. `protocol-primitives`: the codes, the message, the job attention, with unit tests; changeset.
 - S3. The runner's placeholders and `RunnerInput.drive`, with unit tests on both runners.
@@ -309,7 +326,7 @@ The project keeps no `<system constraints>` document (step 1's decision "no syst
 
 - A member's data reaches only the member. The check keys on the `sub` of a verified token on every branch, never on a value from the request, and runs after the data group check, so it only narrows.
 - An app reaches only its own rows and its granted files. No per-app role and no `PUBLIC` grant touches the new tables (R3); the broker reads them as Drive, whose role no app compute, computer or phone can assume (A2).
-- Fail closed: a failed read never admits (R24). The session authorizer's thrown error caches nothing (A8).
+- Fail closed for data: a failed read never admits a data request or a platform page (R24). The session authorizer passes an app's page request on a failed read, and the broker's check still stands before every read and write of member data.
 - Every resource an install creates outside Pulumi state goes with each teardown path. The tables live in the cluster, which every teardown deletes; the authorizer's changes are Pulumi resources; the feature adds nothing outside Pulumi state.
 - `scripts/teardown-bootstrap.sh` changes in lockstep with the bootstrap. The bootstrap does not change.
 - Releases change stored data only through ledger migrations. `0004_account_apps` is the only layout change, and Drive's grant repeats one of its steps.
@@ -327,7 +344,7 @@ Alignment with `docs/data-roles-and-permissions.md`: the new tables depart from 
 - A5. Confirmed by source reading: the broker keeps per-container caches with their own limits for this reason, such as `HMAC_CACHE_TTL_MS` and the 14-minute credential reuse in `getAppCreds`; section D3 gives the lookup its own 120 seconds.
 - A6. Confirmed by source reading: `sync-supervisor.ts` keeps one entry per app channel, and a failed exchange doubles that entry's backoff up to five minutes without touching other entries or the engine's queue (`runExchangeOnce`). A restore is seen within five minutes, inside R26.
 - A7. Not confirmed, and the core does not rely on it. What Photos mobile and the example app show on `APP_NOT_ALLOWED` belongs to starkeep-apps. The core's scenarios assert only that the photo stays and syncs later. A follow-up ticket in starkeep-apps covers the apps' message after the release; the apps question IDs Q106 to Q110 stay unused.
-- A8 (new). A thrown REQUEST authorizer error answers 500 and caches no decision. Unconfirmed; step S0 probes it. Consequence if wrong: a member's session stays refused for 300 seconds after one failed read; contingency K3.
+- A8. Wrong, by step S0's probe of 2026-12-11. A thrown REQUEST authorizer error answers 500, and the gateway caches the 500 for the authorizer's 300 seconds; a timeout behaves the same. Section D4 no longer rests on A8.
 
 ## Corner conditions
 
@@ -335,7 +352,7 @@ Alignment with `docs/data-roles-and-permissions.md`: the new tables depart from 
 2. Two cloud operators save one account at once: planned test (the conflict retry; last save wins).
 3. An app is uninstalled while a dialog names it: planned test (the save refuses and changes nothing; the dialog reloads).
 4. A list save meets a kept, uninstalled app: planned test (APP-LIFE-325).
-5. The database is unreachable during a check: planned tests (503 on the branches; the authorizer's throw, A8).
+5. The database is unreachable during a check: planned tests (503 on the branches; the authorizer passes the request on a failed or slow read).
 6. An account leaves the data group and returns: planned test (the row stays; the operator never deletes it on a group change).
 7. An account is deleted in the console: excluded, because no product path deletes accounts and Cognito never reuses a `sub` (problem 6).
 8. A browser copy, a phone or a computer holds waiting changes when access ends: planned tests (ACCESS-267, ACCESS-268, ACCESS-269).
@@ -350,7 +367,7 @@ Alignment with `docs/data-roles-and-permissions.md`: the new tables depart from 
 
 - K1. Trigger: step S0 shows that DSQL answers a concurrent save with something other than a retryable conflict. Action: serialise saves per account with `SELECT … FOR UPDATE` on the account's row before the rewrite, and keep the single retry.
 - K2. Trigger: tier 3 shows the authorizer's cold read near or over its 5-second timeout. Action: raise the authorizer's memory to 512 MB and its timeout to 10 seconds, the gateway's limit for authorizers; if that still fails, keep the Drive session and the connection warm across invocations of one container.
-- K3. Trigger: A8 fails, and the gateway caches a thrown error. Action: the authorizer allows with `appAccess: "unknown"` on a failed read, app-client answers such a request with a 503 page, and the broker's own check still refuses every data request.
+- K3. Applied on 2026-12-11, because A8 is wrong. Section D4 holds the result: the authorizer passes the request on a failed read, and the broker's own check still guards every data request. The planned `appAccess: "unknown"` flag and its 503 page are dropped, because the gateway caches the flag for 300 seconds as well.
 - K4. Trigger: the 120-second wait makes tier 3's entitlement steps too slow for the standard run. Action: the journey narrows a second member whose cache no step warmed, so the checks of a refusal need no wait; only the restore waits.
 
 ## Architecture questions
