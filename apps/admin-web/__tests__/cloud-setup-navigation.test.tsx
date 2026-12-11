@@ -595,13 +595,14 @@ describe("a deploy that would roll the cloud back", () => {
 
       await waitFor(() =>
         expect(document.body.textContent).toMatch(
-          /older version|roll(?:s|ing)? (?:the cloud |it )?back/i,
+          /\b(?:older version|roll(?:s|ing)? (?:the cloud |it )?back)\b/i,
         ),
       );
       const asks =
         confirm.mock.calls.length > 0 ||
-        screen.queryByRole("button", { name: /confirm|roll back|deploy anyway|deploy older/i }) !==
-          null;
+        screen.queryByRole("button", {
+          name: /\b(?:confirm|roll back|deploy anyway|deploy older)\b/i,
+        }) !== null;
       expect(asks).toBe(true);
       // Nothing went on to deploy without the operator's yes.
       expect(calls.filter((u) => u.includes("/api/drive/install"))).toHaveLength(0);
@@ -817,7 +818,7 @@ function pickUpButton(): HTMLButtonElement {
     .find(
       (b) =>
         b.textContent !== "Stack is deployed — Continue" &&
-        /existing|deployed (it|the cloud|this)|lost/i.test(b.textContent ?? ""),
+        /\b(existing|deployed (it|the cloud|this)|lost)\b/i.test(b.textContent ?? ""),
     );
   if (!found) throw new Error("Step 1 shows no button that picks up an existing deployment.");
   return found as HTMLButtonElement;
@@ -1031,12 +1032,12 @@ describe("an operator with an existing deployment and no local config", () => {
       ).toBeTruthy();
 
       const button = pickUpButton();
-      expect(readAloud(button)).toMatch(/deployed/i);
-      expect(readAloud(button)).toMatch(/lost/i);
+      expect(readAloud(button)).toMatch(/\bdeployed\b/i);
+      expect(readAloud(button)).toMatch(/\blost\b/i);
       // The note sits beside the button: in the button's own group, or as its description.
       const beside = `${button.parentElement?.textContent ?? ""} ${readAloud(button)}`;
-      expect(beside).toMatch(/another computer/i);
-      expect(beside).toMatch(/join/i);
+      expect(beside).toMatch(/\banother computer\b/i);
+      expect(beside).toMatch(/\bjoin\b/i);
     },
   );
 });
