@@ -30,7 +30,9 @@ export type SyncVersionGateState =
 export interface SyncVersionGate {
   /**
    * Whether a round may run now. Asks `/health` when the last answer is older
-   * than the poll interval, and otherwise answers from the last state.
+   * than the poll interval, or while the cloud has never answered, and
+   * otherwise answers from the last state. Callers during a check share it and
+   * wait for its answer.
    */
   allows(): Promise<boolean>;
   /**
@@ -52,6 +54,11 @@ export interface SyncVersionGateOptions {
   readonly version?: number;
   /** How often the gate asks `/health`. Defaults to 60 seconds. */
   readonly pollMs?: number;
+  /**
+   * How long one check waits for `/health`. Defaults to 10 seconds. A cloud
+   * that does not answer by then leaves the gate as it was.
+   */
+  readonly timeoutMs?: number;
   readonly now?: () => number;
   /** Called whenever the gate opens or closes. */
   readonly onChange?: (state: SyncVersionGateState) => void;
@@ -63,9 +70,12 @@ export function createSyncVersionGate(options: SyncVersionGateOptions): SyncVers
   const fetchImpl = options.fetch ?? globalThis.fetch;
   const version = options.version ?? SYNC_PROTOCOL_VERSION;
   const pollMs = options.pollMs ?? 60_000;
+  const timeoutMs = options.timeoutMs ?? 10_000;
   const now = options.now ?? Date.now;
   let current: SyncVersionGateState = OPEN;
+  /** When the last check or refusal ended, or null while the cloud never answered. */
   let checkedAt: number | null = null;
+  let checking: Promise<boolean> | null = null;
 
   function set(next: SyncVersionGateState): void {
     const changed =
@@ -86,29 +96,43 @@ export function createSyncVersionGate(options: SyncVersionGateOptions): SyncVers
   }
 
   async function cloudVersion(): Promise<number | null> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetchImpl(options.healthUrl);
+      const response = await fetchImpl(options.healthUrl, { signal: controller.signal });
       if (response.status !== 200) return null;
       const body = (await response.json()) as { syncProtocolVersion?: unknown };
       const raw = body?.syncProtocolVersion;
       return readSyncVersion(typeof raw === "number" || typeof raw === "string" ? raw : undefined);
     } catch {
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
-  async function check(): Promise<boolean> {
-    checkedAt = now();
+  async function ask(): Promise<boolean> {
     const cloud = await cloudVersion();
     if (cloud !== null) {
       set(cloud === version ? OPEN : closedFor(new SyncVersionMismatchError(version, cloud)));
     }
+    if (cloud !== null || checkedAt !== null) checkedAt = now();
     return current.open;
+  }
+
+  // One check at a time, and no answer from the state it may change: a cloud
+  // from before sync versions refuses no request, so a round that ran beside
+  // the first check would reach it.
+  function check(): Promise<boolean> {
+    checking ??= ask().finally(() => {
+      checking = null;
+    });
+    return checking;
   }
 
   return {
     async allows() {
-      if (checkedAt === null || now() - checkedAt >= pollMs) return check();
+      if (checking || checkedAt === null || now() - checkedAt >= pollMs) return check();
       return current.open;
     },
     refresh: check,

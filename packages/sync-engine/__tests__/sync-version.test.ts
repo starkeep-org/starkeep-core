@@ -123,6 +123,69 @@ describe("the sync version gate (F9)", () => {
     expect(t.gate.state()).toMatchObject({ open: false, update: "cloud", cloudVersion: 1 });
   });
 
+  /** A gate whose `/health` answers only when the test says so. */
+  function gateWithSlowHealth(version: number, timeoutMs?: number) {
+    let clock = 0;
+    const answers: ((r: Response) => void)[] = [];
+    const gate = createSyncVersionGate({
+      healthUrl: "https://c/apps/a/health",
+      fetch: ((_url: string, init?: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          answers.push(resolve);
+          init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        })) as typeof globalThis.fetch,
+      version,
+      now: () => clock,
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    });
+    return {
+      gate,
+      answers,
+      advance: (ms: number) => {
+        clock += ms;
+      },
+    };
+  }
+
+  it("holds every caller until the first answer, with one question to the cloud (SYNC-075)", async () => {
+    const t = gateWithSlowHealth(2);
+    const callers = [t.gate.allows(), t.gate.allows(), t.gate.refresh()];
+    let answered = false;
+    void Promise.race(callers).then(() => (answered = true));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(answered).toBe(false);
+    expect(t.answers).toHaveLength(1);
+    // A cloud from before sync versions refuses no request, so only the gate holds it back.
+    t.answers[0]!(json({ status: "ok" }));
+    expect(await Promise.all(callers)).toEqual([false, false, false]);
+  });
+
+  it("holds every caller during a later check too, until its answer", async () => {
+    const t = gateWithSlowHealth(1);
+    const first = t.gate.allows();
+    t.answers[0]!(json({ syncProtocolVersion: 1 }));
+    expect(await first).toBe(true);
+    t.advance(60_000);
+    const callers = [t.gate.allows(), t.gate.allows()];
+    expect(t.answers).toHaveLength(2);
+    t.answers[1]!(json({ syncProtocolVersion: 2 }));
+    expect(await Promise.all(callers)).toEqual([false, false]);
+  });
+
+  it("asks again at the next round while the cloud has never answered", async () => {
+    let up = false;
+    const t = gateAgainst(() => (up ? json({ status: "ok" }) : json({ error: "busy" }, 503)), 2);
+    await t.gate.allows();
+    up = true;
+    expect(await t.gate.allows()).toBe(false);
+    expect(t.asked()).toBe(2);
+  });
+
+  it("stops waiting for a cloud that does not answer", async () => {
+    const t = gateWithSlowHealth(1, 10);
+    expect(await Promise.all([t.gate.allows(), t.gate.allows()])).toEqual([true, true]);
+  });
+
   it("asks the cloud once a minute while closed, and opens without a restart once the versions match (SYNC-076)", async () => {
     let cloud = 1;
     const t = gateAgainst(() => json({ syncProtocolVersion: cloud }), 2);
