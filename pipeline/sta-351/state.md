@@ -11,7 +11,7 @@
 - Blocked by: code (step 4) waits for STA-295 PR D, stacked on PR C; the plan builds on PR D's result (platform tables in `platform`, migration 0004 next)
 - PR: none yet
 - IDs: ACCESS-260…279, APP-DATA-180…189, SHARED-240…249, APP-LIFE-320…339, CLOUD-SETUP-260…269, CLI-070…079, F90…99, A90…99, core Q70…74, apps Q106…110
-- Updated: 2026-12-11 14:03
+- Updated: 2026-12-11 15:38
 
 ## Request
 
