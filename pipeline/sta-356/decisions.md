@@ -79,3 +79,9 @@
 - Checks on 18b64a7: `pnpm check:scenarios` and `node scripts/check-scenarios.mjs scenarios --questions` report 422 scenarios, 0 errors; `pnpm check:links` passes; `git diff --check origin/main` finds no conflict marker.
 - Cost to reverse: low; the patches equal the pre-rebase ones.
 - Tags: process, rebase
+
+### STA-356 · coordinator (merge gate) · 2026-12-11 13:52 — review 1 covers the rebased branch
+
+Review 1 read core 990598b1. Two rebases since then (onto #283's final head, then onto main abc29f21, D8) removed that commit from the branch. `git diff 990598b1 54097611 -- . ':!pipeline'` is empty: outside the feature folder, the shipped tree is identical to the reviewed tree, and every later commit changes only `pipeline/sta-356/`. The bullet of "Reviews: judgment over ritual" that applies: a rebase whose conflict resolution changed no logic needs no new review. Alternative: a fresh review of the whole format sweep, which would reread an identical tree. The same edit moved review 1's core head onto a `Reviewed head:` line the gate script parses; the commit and the review's content are unchanged.
+
+- Review exemption: 54097611dbf2 — the rebases changed no file outside the feature folder against the reviewed head 990598b1 (empty diff), so no logic changed
