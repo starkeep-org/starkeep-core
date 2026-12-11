@@ -750,7 +750,7 @@ The plan's section "One PR or two" recommends two stacked PRs: PR C on this bran
 
 - Question: Which names and columns does the local migration cover beyond the plan's lists?
 - Alternatives: the plan's lists alone; every name and column that a release-1 store holds.
-- Choice: Every one. A release-1 store holds 12 indexes, not 11, because the image and video metadata tables each have one. `resident_keys.record_id` can hold a key, and so can the upload queue's `file_hash`, so both follow. The index on the access grants takes the plan's prefix, `idx_common_data_access_grants_app`, although its table is now `platform_access_grants`. The names of primary-key constraints (`pk_shared_…`) stay, because SQLite keeps them only inside a table's `CREATE TABLE` text, and a change needs a rebuild of the table.
+- Choice: Every one. A release-1 store holds 12 indexes, not 11, because the image and video metadata tables each have one. `resident_keys.record_id` can hold a key, and so can the upload queue's `file_hash`, so both follow. The index on the access grants followed the plan's prefix in C-4; the coordinator's decision below corrects the name. The names of primary-key constraints (`pk_shared_…`) stay, because SQLite keeps them only inside a table's `CREATE TABLE` text, and a change needs a rebuild of the table.
 - Cost to reverse: low before release 2, and a migration afterwards.
 - Tags: data, naming
 
@@ -801,3 +801,27 @@ The plan's section "One PR or two" recommends two stacked PRs: PR C on this bran
 - Choice: Both, because a checkout on release 2 can tear down a cloud on release 1, and a leftover account-wide name makes the next install of the prefix fail.
 - Cost to reverse: low.
 - Tags: teardown
+
+### STA-295 · step 4 · 2026-12-11 17:35 — every index follows its table's name (coordinator)
+
+- Question: C-4 named the index on `platform_access_grants` `idx_common_data_access_grants_app`, after the plan's prefix. Which name ships?
+- Alternatives: the plan's prefix; a name that follows the table, `idx_platform_access_grants_app`.
+- Choice: The second, decided by the coordinator. Release 2 has not shipped, so the change costs one name today and a migration later. A check of the other 11 SQLite indexes found no second mismatch, and `migration-common-data.test.ts` now refuses one. The cloud's indexes name no schema (`idx_records_…`, `uq_records_…`), and the one index with a prefix, `idx_platform_browser_keys_user`, sits on a `platform` table.
+- Cost to reverse: low before release 2, and a migration afterwards.
+- Tags: data, naming
+
+### STA-295 · step 4 · 2026-12-11 17:35 — the boundary change and the JSON form of C-6 stay (coordinator)
+
+- Question: C-6 took the second prefix of the two per-user boundaries from C-7, and rendered both boundaries as JSON to fit the template. Do both stay?
+- Alternatives: move the boundary change back into C-7; keep it in C-6.
+- Choice: Both stay, decided by the coordinator, because C-6 cannot pass CI without the second prefix and the template cannot hold it without the JSON form.
+- Cost to reverse: low.
+- Tags: iam, bootstrap
+
+### STA-295 · step 4 · 2026-12-11 17:35 — C-13 deletes the two one-time scripts (coordinator)
+
+- Question: `cutover-clear-cloud.ts` and `recreate-dsql-metadata-tables.ts` drop tables and count on the installer to create them again, which a cloud with a ledger never does. Does C-13 guard them or delete them?
+- Alternatives: refuse a cloud with a ledger; delete both scripts.
+- Choice: Delete, decided by the coordinator. Both served one past change, and a cloud with a ledger would lose the tables for good. C-13 also corrects the places that mention them, such as `clear-user-cloud-data.ts` and `rerun-app-install-ddl.ts`.
+- Cost to reverse: low, git keeps both.
+- Tags: scripts, data
