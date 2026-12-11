@@ -26,7 +26,11 @@ const state = vi.hoisted(() => ({
   bootstrapApply: null as boolean | null,
   bootstrapRerunHint: undefined as boolean | undefined,
   bootstrapRecordOutputs: undefined as boolean | undefined,
-  cloud: null as unknown,
+  cloud: null as { platform: unknown; drive: boolean | null; apps: unknown[] } | null,
+  /** The upgrades that the cloud keeps a backup from before. */
+  keptBackups: [] as string[],
+  /** A cloud run that fails, by its name. */
+  failures: {} as Record<string, Error>,
   /** Each read of the cloud's registry and records. */
   cloudReads: 0,
   /** Whether the first of two installs fails after its migrations, before its deploy. */
@@ -75,6 +79,7 @@ vi.mock("../src/cloud", async (original) => ({
     state.runs.push({ name: run.name, input: run.input });
     const { fakeCloudDatabase: db, currentLedger } = await import("./fake-cloud-database");
     state.heldAtRun.push(db.maintenance !== null);
+    if (state.failures[run.name]) throw state.failures[run.name];
     if (run.name === "install-cloud-data-server") {
       // The install's migrations stamp a cloud from before the ledger, then
       // its deploy brings code that reads the flag.
@@ -83,6 +88,7 @@ vi.mock("../src/cloud", async (original) => ({
         throw new Error("pulumi up failed");
       }
       db.codeReadsFlag = true;
+      if (!run.input.stopBeforeBreaking) db.ledger = currentLedger(catalog.list);
     }
     state.locks[run.name] = run.lock;
     for (const message of state.progress[run.name] ?? []) io.event({ type: "progress", message });
@@ -101,10 +107,23 @@ vi.mock("../src/commands/cloud", async (original) => ({
     if (state.bootstrap instanceof Error) throw state.bootstrap;
     return state.bootstrap;
   },
-  readCloudState: async () => {
+  readCloudPlatform: async () => {
     state.cloudReads += 1;
-    return state.cloud;
+    return state.cloud!.platform;
   },
+  readCloudDrive: async () => {
+    state.cloudReads += 1;
+    const { fakeCloudDatabase: db } = await import("./fake-cloud-database");
+    // The app registry answers under its new name only once the upgrades ran.
+    if (catalog.list.some((m) => !db.ledger?.some((row) => row.id === m.id))) {
+      throw new Error('relation "platform.app_registry" does not exist');
+    }
+    return state.cloud!.drive;
+  },
+}));
+vi.mock("../src/commands/backup", async (original) => ({
+  ...(await original<typeof import("../src/commands/backup")>()),
+  backupBeforeUpgradeExists: async (_io: unknown, id: string) => state.keptBackups.includes(id),
 }));
 vi.mock("@starkeep/operator/service-control", async (original) => ({
   ...(await original<typeof import("@starkeep/operator/service-control")>()),
@@ -128,6 +147,7 @@ vi.mock("../src/commands/services", async (original) => ({
 const { applyPlatform } = await import("../src/commands/platform");
 const { fakeCloudDatabase, currentLedger } = await import("./fake-cloud-database");
 const { createIo } = await import("../src/io");
+const { CliError } = await import("../src/errors");
 
 const RECORD = { commit: "abc", dirty: false, branch: "main", fingerprint: "f", deployedAt: "" };
 
@@ -160,7 +180,11 @@ function servesBeforeDrive(out: string): void {
 }
 
 /** The cloud runs that deploy something; every cloud update also ensures backups (STA-309). */
-const deploys = () => state.runs.filter((r) => r.name !== "ensure-backups");
+const deploys = () => state.runs.filter((r) => r.name.startsWith("install-"));
+
+/** Whether the cloud was held at each deploy. */
+const heldAtDeploys = () =>
+  state.heldAtRun.filter((_, i) => state.runs[i]!.name.startsWith("install-"));
 
 beforeEach(() => {
   catalog.list = [catalog.baseline];
@@ -171,7 +195,15 @@ beforeEach(() => {
   state.runs = [];
   state.heldAtRun = [];
   state.failFirstInstall = false;
-  state.results = {};
+  state.results = {
+    "back-up-before-upgrade": {
+      backupId: "arn:backup",
+      finishedAt: "2026-12-11T12:00:00.000Z",
+      expiresAt: "2027-01-10T12:00:00.000Z",
+    },
+  };
+  state.keptBackups = [];
+  state.failures = {};
   state.locks = {};
   state.progress = {};
   state.running = new Set();
@@ -845,7 +877,7 @@ describe("the cloud database's upgrade (STA-295)", () => {
       },
     ]);
     // Held only for the second install, which runs the breaking upgrade.
-    expect(state.heldAtRun.slice(0, 2)).toEqual([false, true]);
+    expect(heldAtDeploys().slice(0, 2)).toEqual([false, true]);
     expect(fakeCloudDatabase.flagWrites).toEqual([BREAKING.id, "cleared"]);
     servesBeforeDrive(t.out() + t.err());
   });
@@ -872,7 +904,7 @@ describe("the cloud database's upgrade (STA-295)", () => {
         .slice(0, 2)
         .map((r) => r.input),
     ).toEqual([{ stopBeforeBreaking: true, redeployLine: REDEPLOY }, { allowBreaking: true }]);
-    expect(state.heldAtRun.slice(0, 2)).toEqual([false, true]);
+    expect(heldAtDeploys().slice(0, 2)).toEqual([false, true]);
     expect(fakeCloudDatabase.flagWrites).toEqual([BREAKING.id, "cleared"]);
     servesBeforeDrive(t.out() + t.err());
   });
@@ -884,7 +916,7 @@ describe("the cloud database's upgrade (STA-295)", () => {
     expect(deploys().map((r) => r.input)).toEqual([
       { allowBreaking: true, redeployLine: REDEPLOY },
     ]);
-    expect(state.heldAtRun[0]).toBe(true);
+    expect(heldAtDeploys()).toEqual([true]);
   });
 
   it("keeps the cloud upgrading when it does not answer after the upgrade", async () => {
@@ -921,5 +953,259 @@ describe("the cloud database's upgrade (STA-295)", () => {
     expect(bootstrapStack.reads).toBe(1);
     expect(t.out() + t.err()).not.toContain("--bootstrap");
     expect(deploys()).toHaveLength(1);
+  });
+
+  describe("the backup before it", () => {
+    const line = "Backup taken at";
+    beforeEach(() => {
+      state.cloud = current;
+      catalog.list = [...catalog.list, BREAKING];
+    });
+    const names = () => state.runs.map((r) => r.name);
+    const backup = () => state.runs.find((r) => r.name === "back-up-before-upgrade");
+
+    it("runs while the cloud is held, before the upgrade, and says when it was taken (CLOUD-SETUP-250)", async () => {
+      const t = io();
+      await applyPlatform(t.handle, upgrade);
+      expect(names()).toEqual([
+        "ensure-backups",
+        "back-up-before-upgrade",
+        "install-cloud-data-server",
+      ]);
+      expect(state.heldAtRun).toEqual([false, true, true]);
+      expect(backup()?.input).toEqual({ kind: "before-upgrade", upgradeId: BREAKING.id });
+      const out = t.out() + t.err();
+      expect(out).toContain(line);
+      expect(out.indexOf(line)).toBeGreaterThan(out.indexOf("The cloud is upgrading."));
+    });
+
+    it("sets backups up first on a cloud that never had them (CLOUD-SETUP-231)", async () => {
+      const setUpLine = "Backups: daily, kept 30 days. Change with `starkeep cloud backup set`.";
+      state.results["ensure-backups"] = { created: true, state: "on", setUpLine };
+      const t = io();
+      expect((await applyPlatform(t.handle, upgrade)).backups).toBe("set up");
+      expect(names().slice(0, 2)).toEqual(["ensure-backups", "back-up-before-upgrade"]);
+      expect((t.out() + t.err()).split(setUpLine)).toHaveLength(2);
+    });
+
+    it("stops before holding the cloud when backups cannot be set up", async () => {
+      state.results["ensure-backups"] = { state: "not-set-up", line: "Backups: not set up." };
+      await expect(applyPlatform(io().handle, upgrade)).rejects.toThrow(
+        "Backups: not set up. The upgrade did not start.",
+      );
+      expect(fakeCloudDatabase.flagWrites).toEqual([]);
+      expect(names()).toEqual(["ensure-backups"]);
+    });
+
+    it.each([
+      [
+        "a failed backup (CLOUD-SETUP-251)",
+        new CliError("Backup failed: AccessDenied.", 1, "BACKUP_FAILED"),
+        "Backup failed: AccessDenied. The upgrade did not start.",
+      ],
+      [
+        "another backup that runs (CLOUD-SETUP-229)",
+        new CliError("Another run holds the slot.", 1, "BUSY"),
+        "Another backup is running. The upgrade did not start. Run the update again once it ends.",
+      ],
+    ])("returns the cloud to service after %s, and exits 1", async (_, failure, message) => {
+      state.failures["back-up-before-upgrade"] = failure;
+      const t = io();
+      await expect(applyPlatform(t.handle, upgrade)).rejects.toMatchObject({
+        message,
+        exitCode: 1,
+      });
+      expect(t.out() + t.err()).toContain("The cloud is back in service.");
+      expect(fakeCloudDatabase.flagWrites).toEqual([BREAKING.id, "cleared"]);
+      expect(deploys()).toEqual([]);
+    });
+
+    it.each([
+      ["Enter", "", true],
+      ["y", "y", true],
+      ["n", "n", false],
+    ])(
+      "asks when scheduled backups are off, and %s decides (CLOUD-SETUP-252)",
+      async (_, answer, taken) => {
+        state.results["ensure-backups"] = { created: false, state: "off", line: "Backups: off." };
+        let out = "";
+        const handle = createIo({
+          json: false,
+          cwd: dir,
+          interactive: true,
+          answers: ["y", answer],
+          stdout: (x) => void (out += x),
+          stderr: (x) => void (out += x),
+        });
+        await applyPlatform(handle, { ...upgrade, yes: false });
+        expect(out).toContain("Backups are off. Back up first? [Y/n]");
+        expect(backup() !== undefined).toBe(taken);
+        expect(deploys()).toHaveLength(1);
+      },
+    );
+
+    it("takes the backup without asking under --yes when scheduled backups are off (CLOUD-SETUP-252)", async () => {
+      state.results["ensure-backups"] = { created: false, state: "off", line: "Backups: off." };
+      await applyPlatform(io().handle, upgrade);
+      expect(backup()).toBeDefined();
+    });
+
+    describe("when an earlier update stopped", () => {
+      beforeEach(() => {
+        fakeCloudDatabase.maintenance = {
+          upgradingSince: "2026-12-09T00:00:00Z",
+          migrationId: BREAKING.id,
+          build: "abc",
+        };
+      });
+
+      it("is taken when that update took none", async () => {
+        await applyPlatform(io().handle, { ...upgrade, yes: false });
+        expect(names()).toContain("back-up-before-upgrade");
+      });
+
+      it("is not taken again", async () => {
+        state.keptBackups = [BREAKING.id];
+        await applyPlatform(io().handle, { ...upgrade, yes: false });
+        expect(names()).not.toContain("back-up-before-upgrade");
+      });
+
+      it("is not taken of a database that the upgrade already changed in part", async () => {
+        fakeCloudDatabase.ledger = currentLedger(catalog.list).map((row) =>
+          row.id === BREAKING.id ? { ...row, finishedAt: null } : row,
+        );
+        await applyPlatform(io().handle, { ...upgrade, yes: false });
+        expect(names()).not.toContain("back-up-before-upgrade");
+        expect(deploys()).toHaveLength(1);
+      });
+
+      it("keeps the cloud held when it fails and that update may have gone past a declined backup", async () => {
+        state.results["ensure-backups"] = { created: false, state: "off", line: "Backups: off." };
+        state.failures["back-up-before-upgrade"] = new CliError("Backup failed: AccessDenied.");
+        await expect(applyPlatform(io().handle, upgrade)).rejects.toThrow(
+          "Backup failed: AccessDenied. The upgrade did not start.\n" +
+            "The cloud stays upgrading. Run `starkeep update --platform` again.",
+        );
+        expect(fakeCloudDatabase.flagWrites).toEqual([]);
+      });
+    });
+  });
+
+  describe("the move to the common data layout", () => {
+    const MOVE = { id: "0002_common_data", kind: "breaking" };
+    const KEPT =
+      "Kept the originals under shared/. Once members' devices work, run `starkeep update --cleanup`.";
+    const steps = () => state.runs.map((r) => r.name).filter((n) => !n.includes("back"));
+    beforeEach(() => {
+      state.cloud = current;
+      catalog.list = [...catalog.list, MOVE];
+      state.results["survey-old-layout"] = { files: 1204, bytes: 3_456_000_000, archivedKeys: [] };
+    });
+
+    it("says what it copies before its question, and a no changes nothing (CLOUD-SETUP-220)", async () => {
+      let out = "";
+      const handle = createIo({
+        json: false,
+        cwd: dir,
+        interactive: true,
+        answers: ["n"],
+        stdout: (x) => void (out += x),
+        stderr: (x) => void (out += x),
+      });
+      await expect(applyPlatform(handle, { ...upgrade, yes: false })).rejects.toThrow("declined");
+      const says =
+        "The upgrade copies 1,204 files (3.5 GB) from shared/ to common-data/ and keeps the originals. Devices stop syncing until they update.";
+      expect(out).toContain(says);
+      expect(out.indexOf(says)).toBeLessThan(out.indexOf("Continue? [y/N]"));
+      expect(steps()).toEqual(["survey-old-layout"]);
+      expect(fakeCloudDatabase.flagWrites).toEqual([]);
+    });
+
+    it("refuses archived files with their keys, before its question and any change (CLOUD-SETUP-221)", async () => {
+      state.results["survey-old-layout"] = {
+        files: 3,
+        bytes: 10,
+        archivedKeys: ["shared/u1/video/a", "shared/u1/video/b"],
+      };
+      await expect(applyPlatform(io().handle, upgrade)).rejects.toMatchObject({
+        message:
+          "2 files under shared/ are archived. Restore them, then run the update again.\n" +
+          "  shared/u1/video/a\n  shared/u1/video/b",
+        exitCode: 1,
+      });
+      expect(state.runs.map((r) => r.name)).toEqual(["survey-old-layout"]);
+      expect(fakeCloudDatabase.flagWrites).toEqual([]);
+    });
+
+    it("copies the files and refreshes the roles in the window, copies once more after the deploy, and keeps the originals (CLOUD-SETUP-222)", async () => {
+      const t = io();
+      await applyPlatform(t.handle, upgrade);
+      expect(steps()).toEqual([
+        "survey-old-layout",
+        "move-objects",
+        "refresh-app-roles",
+        "install-cloud-data-server",
+        "move-objects",
+      ]);
+      expect(state.heldAtRun).toEqual([false, false, true, true, true, true, true]);
+      expect(deploys()[0]!.input).toMatchObject({
+        allowBreaking: true,
+        objectsMoved: [MOVE.id],
+      });
+      expect(state.runs.filter((r) => r.name === "move-objects").map((r) => r.input)).toEqual([
+        {},
+        { catchUp: true },
+      ]);
+      const out = t.out() + t.err();
+      expect(out.indexOf(KEPT)).toBeGreaterThan(out.indexOf("The cloud is back in service."));
+    });
+
+    it("finishes a move that stopped after the migration with the second copy alone", async () => {
+      fakeCloudDatabase.ledger = currentLedger(catalog.list);
+      fakeCloudDatabase.maintenance = {
+        upgradingSince: "2026-12-11T00:00:00Z",
+        migrationId: MOVE.id,
+        build: "abc",
+      };
+      const t = io();
+      await applyPlatform(t.handle, { ...upgrade, yes: false });
+      expect(state.runs.filter((r) => r.name === "move-objects").map((r) => r.input)).toEqual([
+        { catchUp: true },
+      ]);
+      expect(fakeCloudDatabase.flagWrites).toEqual(["cleared"]);
+      expect(t.out() + t.err()).toContain(KEPT);
+    });
+
+    it("keeps the cloud held when the copy stops, and the next update goes on (CLOUD-SETUP-216)", async () => {
+      state.failures["move-objects"] = new CliError("S3 stopped answering.");
+      await expect(applyPlatform(io().handle, upgrade)).rejects.toThrow("S3 stopped answering.");
+      expect(fakeCloudDatabase.flagWrites).toEqual([MOVE.id]);
+      expect(deploys()).toEqual([]);
+
+      state.failures = {};
+      state.keptBackups = [MOVE.id];
+      state.runs = [];
+      await applyPlatform(io().handle, { ...upgrade, yes: false });
+      expect(state.runs.map((r) => r.name)).toEqual([
+        "move-objects",
+        "refresh-app-roles",
+        "install-cloud-data-server",
+        "move-objects",
+        "ensure-backups",
+      ]);
+      expect(fakeCloudDatabase.flagWrites).toEqual([MOVE.id, "cleared"]);
+    });
+
+    it("names every upgrade that changes stored data", async () => {
+      catalog.list = [...catalog.list, { id: "0003_app_data", kind: "breaking" }];
+      const t = io();
+      await applyPlatform(t.handle, upgrade);
+      expect(t.out() + t.err()).toContain(
+        "Upgrades 0002_common_data and 0003_app_data change stored data. The cloud answers no requests while they run.",
+      );
+      expect(backupIds()).toEqual([MOVE.id]);
+    });
+    const backupIds = () =>
+      state.runs.filter((r) => r.name === "back-up-before-upgrade").map((r) => r.input.upgradeId);
   });
 });

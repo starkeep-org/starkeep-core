@@ -52,7 +52,7 @@ vi.mock("../src/cloud", async (original) => ({
 }));
 vi.mock("../src/commands/cloud", async (original) => ({
   ...(await original<typeof import("../src/commands/cloud")>()),
-  readCloudState: async () => ({ platform: state.platform, drive: true, apps: state.apps }),
+  readCloudPlatform: async () => state.platform,
 }));
 vi.mock("@starkeep/admin-installer/custom-domain", async (original) => ({
   ...(await original<typeof import("@starkeep/admin-installer/custom-domain")>()),

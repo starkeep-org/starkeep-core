@@ -15,6 +15,7 @@ import {
   withoutFilledPlatformEnv,
   type PlatformEnvSource,
 } from "@starkeep/admin-installer/platform-env";
+import { CloudDatabaseBehindError } from "@starkeep/admin-installer/dsql-migrations/state";
 import pg from "pg";
 import { appFolders, sameManifest } from "./apps";
 
@@ -158,7 +159,15 @@ export async function listCloudApps(
     .selectAll()
     .orderBy("installed_at", "asc")
     .compile();
-  const result = await pool.query<RegistryDbRow>(query.sql, [...query.parameters]);
+  const result = await pool
+    .query<RegistryDbRow>(query.sql, [...query.parameters])
+    .catch((err: unknown) => {
+      // 42P01 = undefined_table: the database awaits this checkout's upgrade.
+      if ((err as { code?: string }).code === "42P01") {
+        throw new CloudDatabaseBehindError({ cause: err });
+      }
+      throw err;
+    });
   const folders = await appFolders();
   return result.rows.map((r) => {
     const folder = folders.get(r.app_id);

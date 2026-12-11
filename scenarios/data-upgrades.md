@@ -298,7 +298,8 @@ Scenario: [MIGRATE-019] A cloud operator whose checkout needs a newer cloud data
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-database-version.test.ts › "the cloud sections' database check > names the upgrade the cloud database lacks, and the command, with no database error (MIGRATE-019)"
   # Test: apps/admin-web/__tests__/cloud-database-version.test.ts › "the cloud sections' database check > sends a cloud from before the ledger to the command without naming a missing upgrade (MIGRATE-019)"
-  # Result: passing since 2026-12-10 (unit, 88f30e0b)
+  # Test: packages/operator/__tests__/cloud-apps-behind.test.ts › "the cloud's app list > names the command when the cloud database lacks the registry's new name (MIGRATE-019)"
+  # Result: not run yet
   # Note: A cloud whose database records no upgrade yet, as every cloud does before its first update with this build, reads "The cloud database needs its first upgrade. Run `starkeep update --platform`." instead.
   Given this computer's checkout holds an upgrade that the cloud's database lacks
   When the cloud operator opens admin-web's cloud sections on this computer

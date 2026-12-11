@@ -19,8 +19,10 @@
  *    without `--bootstrap`, the stack keeps the template it runs.
  * 5. Refuse a bootstrap stack older than this checkout needs. Read the
  *    cloud database's ledger and maintenance flag, and before an upgrade
- *    that changes stored data, ask, then hold the cloud upgrading. An
- *    earlier update that stopped mid-upgrade is finished without asking.
+ *    that changes stored data, ask, hold the cloud upgrading, and back up its
+ *    database. The move to the common data layout then copies the stored
+ *    files and refreshes the apps' roles (`cloud-upgrade.ts`). An earlier
+ *    update that stopped mid-upgrade is finished without asking.
  * 6. Redeploy the cloud data server when its deployed record differs from
  *    this checkout or the cloud database lacks a migration, and Drive when
  *    its manifest differs. The install runs the database's migrations first.
@@ -39,7 +41,10 @@ import { assertNotBackward, withoutHeld } from "@starkeep/admin-installer/operat
 import { readConfig } from "@starkeep/operator/config";
 import { bootstrapVersionRefusal } from "@starkeep/admin-installer/bootstrap-version";
 import { sourceCommitOf } from "@starkeep/admin-installer/deployed-source";
-import { CLOUD_MIGRATION_CATALOG } from "@starkeep/admin-installer/dsql-migrations/catalog";
+import {
+  CLOUD_MIGRATION_CATALOG,
+  COMMON_DATA_MIGRATION_ID,
+} from "@starkeep/admin-installer/dsql-migrations/catalog";
 import { aheadMessage, CLOUD_STORE, compareLedger, currentLine } from "@starkeep/storage-adapter";
 import type { EnsureBackupsOpResult } from "@starkeep/admin-installer/operations";
 import { PLATFORM_RUN_OWNERS } from "@starkeep/operator/operation-runs";
@@ -56,7 +61,14 @@ import { adminCredentialsOrSignIn, cloudInstalled, runCloud } from "../cloud";
 import { CliError } from "../errors";
 import type { Io } from "../io";
 import { displayName, PLATFORM_SERVICES } from "../names";
-import { readCloudState, ReplacementRefused, runBootstrapUpdate, updateTarget } from "./cloud";
+import { backupBeforeUpgradeExists } from "./backup";
+import {
+  readCloudDrive,
+  readCloudPlatform,
+  ReplacementRefused,
+  runBootstrapUpdate,
+  updateTarget,
+} from "./cloud";
 import {
   clearCloudUpgrading,
   cloudCodeReadsFlag,
@@ -64,6 +76,14 @@ import {
   readCloudDatabase,
   setCloudUpgrading,
 } from "./cloud-database";
+import {
+  announceMove,
+  backUpHeldCloud,
+  moveObjects,
+  ORIGINALS_KEPT,
+  refreshAppRoles,
+  wantsBackup,
+} from "./cloud-upgrade";
 import { startOne } from "./services";
 
 /**
@@ -243,9 +263,8 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     await readCloudBootstrapVersion(readConfig() ?? {}, await adminCredentialsOrSignIn(io)),
   );
   if (bootstrapRefusal) throw new CliError(bootstrapRefusal);
-  const state = await readCloudState(io, { signIn: true });
-  if (!state) throw new CliError("Could not read the cloud. Run `starkeep login --admin`.");
-  io.event({ type: "progress", message: `Cloud data server: ${platformLine(state.platform)}.` });
+  const platform = await readCloudPlatform(io);
+  io.event({ type: "progress", message: `Cloud data server: ${platformLine(platform)}.` });
 
   const database = await readCloudDatabase(io);
   const migrations = compareLedger([...CLOUD_MIGRATION_CATALOG], database.ledger ?? []);
@@ -256,11 +275,17 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
   // Pending migrations force the install, though the deployed record may
   // match: an earlier run may have stopped between a migration and the deploy.
   const pending = database.ledger === null || migrations.pending.length > 0;
-  const needsDeploy = platformNeedsDeploy(state.platform) || pending;
+  const needsDeploy = platformNeedsDeploy(platform) || pending;
   if (needsDeploy && !options.force) {
     // Refuse before the long redeploy is announced; the deploy checks again.
-    refuseBackward(state.platform, options.held ?? []);
+    refuseBackward(platform, options.held ?? []);
   }
+  const breaking = migrations.pending.filter((m) => m.kind === "breaking").map((m) => m.id);
+  // The files move before the migration that renames their keys, and once more
+  // after it, for what arrived meanwhile.
+  const moves = breaking.includes(COMMON_DATA_MIGRATION_ID);
+  const catchesUp = moves || database.maintenance?.migrationId === COMMON_DATA_MIGRATION_ID;
+  let ensured: Partial<EnsureBackupsOpResult> | null = null;
   let holding = false;
   // The two-install path announces its redeploy once, at the first install.
   let announced = false;
@@ -273,15 +298,30 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
       message: `The cloud is still upgrading from an earlier update. Finishing upgrade ${id}.`,
     });
     holding = true;
-  } else if (migrations.pendingBreaking) {
-    const breaking = migrations.pending.find((m) => m.kind === "breaking")!;
+    // That update may have stopped before its backup. A backup of a migration
+    // that already started would not hold the data from before it.
+    const next = breaking[0];
+    const started = database.ledger?.some((row) => row.id === next);
+    if (next && !started && !(await backupBeforeUpgradeExists(io, next))) {
+      ensured = await setUpBackups(io);
+      // With backups off, the operator may have declined the backup, and that
+      // update may have gone further.
+      await backUpHeldCloud(io, next, ensured.state !== "off");
+    }
+  } else if (breaking.length > 0) {
+    if (moves) await announceMove(io);
     io.event({
       type: "progress",
-      message: `Upgrade ${breaking.id} changes stored data. The cloud answers no requests while it runs.`,
+      message:
+        breaking.length === 1
+          ? `Upgrade ${breaking[0]} changes stored data. The cloud answers no requests while it runs.`
+          : `Upgrades ${breaking.join(" and ")} change stored data. The cloud answers no requests while they run.`,
     });
     if (!(await io.confirm("Continue?", { yes: options.yes }))) {
       throw new CliError("The upgrade was declined. Nothing was changed.");
     }
+    ensured = await setUpBackups(io);
+    const backUp = await wantsBackup(io, ensured, options.yes);
     if (database.ledger === null || !(await cloudCodeReadsFlag(io))) {
       // A cloud from before the ledger runs code that never reads the flag,
       // and may have no flag table yet. A first install stamps the database,
@@ -306,12 +346,17 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
       });
       announced = true;
     }
-    await setCloudUpgrading(io, breaking.id, sourceCommitOf(repoRoot()).commit ?? "unknown");
+    await setCloudUpgrading(io, breaking[0]!, sourceCommitOf(repoRoot()).commit ?? "unknown");
     io.event({ type: "progress", message: "The cloud is upgrading." });
     await new Promise((resolve) =>
       setTimeout(resolve, options.upgradeWaitMs ?? PLATFORM_STATE_CACHE_MS),
     );
     holding = true;
+    if (backUp) await backUpHeldCloud(io, breaking[0]!, true);
+  }
+  if (moves) {
+    await moveObjects(io, {});
+    await refreshAppRoles(io);
   }
 
   let installed: { backups?: EnsureBackupsOpResult } | null = null;
@@ -322,6 +367,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
         ...(options.force ? { allowBackward: true } : {}),
         ...(options.held ? { heldCommits: options.held } : {}),
         ...(holding ? { allowBreaking: true } : {}),
+        ...(moves ? { objectsMoved: [COMMON_DATA_MIGRATION_ID] } : {}),
         ...(announced ? {} : { redeployLine: REDEPLOY_LINE }),
       },
       owner: PLATFORM_RUN_OWNERS.installCloudDataServer,
@@ -337,6 +383,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     });
     outcome.cloudDataServer = "up to date";
   }
+  if (catchesUp) await moveObjects(io, { catchUp: true });
   if (holding) {
     // The cloud serves again once it answers; Drive and the backups need no
     // window, so the flag clears before them (CLOUD-SETUP-214).
@@ -347,8 +394,10 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     }
     await clearCloudUpgrading(io);
     io.event({ type: "progress", message: "The cloud is back in service." });
+    if (catchesUp) io.event({ type: "progress", message: ORIGINALS_KEPT });
   }
-  if (state.drive === false || (state.drive === null && outcome.cloudDataServer === "redeployed")) {
+  const drive = await readCloudDrive(io);
+  if (drive === false || (drive === null && outcome.cloudDataServer === "redeployed")) {
     io.event({ type: "progress", message: "Redeploying Drive…" });
     await runCloud(io, {
       name: "install-drive",
@@ -358,11 +407,30 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
       command: "starkeep update --platform",
     });
     outcome.drive = "redeployed";
-  } else if (state.drive === true) {
+  } else if (drive === true) {
     outcome.drive = "up to date";
   }
-  outcome.backups = await ensureBackupsStep(io, installed?.backups);
+  outcome.backups = ensured
+    ? ensured.setUpLine
+      ? "set up"
+      : "unchanged"
+    : await ensureBackupsStep(io, installed?.backups);
   return outcome;
+}
+
+/** Set the database's backups up, create-if-missing, and say so when this run did. */
+async function setUpBackups(io: Io): Promise<Partial<EnsureBackupsOpResult>> {
+  const ensured = ((await runCloud(io, {
+    name: "ensure-backups",
+    input: {},
+    owner: PLATFORM_RUN_OWNERS.ensureBackups,
+    // The platform lock, as the install's own setup step holds: the backup
+    // lock belongs to a backup on demand, which may run for many minutes.
+    lock: "platform",
+    command: "starkeep update --platform",
+  })) ?? {}) as Partial<EnsureBackupsOpResult>;
+  if (ensured.setUpLine) io.event({ type: "progress", message: ensured.setUpLine });
+  return ensured;
 }
 
 /**
@@ -376,18 +444,10 @@ async function ensureBackupsStep(
   io: Io,
   fromInstall: EnsureBackupsOpResult | undefined,
 ): Promise<PlatformOutcome["backups"]> {
-  const ensured = ((await runCloud(io, {
-    name: "ensure-backups",
-    input: {},
-    owner: PLATFORM_RUN_OWNERS.ensureBackups,
-    // The platform lock, as the install's own setup step holds: the backup
-    // lock belongs to a backup on demand, which may run for many minutes.
-    lock: "platform",
-    command: "starkeep update --platform",
-  })) ?? {}) as Partial<EnsureBackupsOpResult>;
-  const setUpLine = ensured.setUpLine ?? fromInstall?.setUpLine;
-  if (setUpLine) {
-    io.event({ type: "progress", message: setUpLine });
+  const ensured = await setUpBackups(io);
+  if (ensured.setUpLine) return "set up";
+  if (fromInstall?.setUpLine) {
+    io.event({ type: "progress", message: fromInstall.setUpLine });
     return "set up";
   }
   if (ensured.state === "not-set-up" && ensured.line) {

@@ -966,3 +966,35 @@ Written before the edit, from `docs/data-roles-and-permissions.md` (sections "St
 - The data server's uploaders started from the gate's initial state, before any check. They now wait for the check too. The integration test needs a computer on version 2 against a cloud without versions, so C-11 adds it.
 - Cost to reverse: low.
 - Tags: sync
+
+### STA-295 · step 4 · 2026-12-11 18:23 — the update reads the cloud's app registry only after the upgrades
+
+- Question: `starkeep update --platform` compared Drive with the checkout before it read the ledger. A release-1 database has no `platform.app_registry`, so that read would stop the very update that creates the table. When does the update read it?
+- Alternatives: read the registry from either schema in every reader; read Drive's row after the install.
+- Choice: After the install, right before Drive's step. Every other reader of the app list names the command: "The cloud database needs an upgrade before this checkout can use it. Run `starkeep update --platform`." (MIGRATE-019).
+- Cost to reverse: low.
+- Tags: upgrade, cli
+
+### STA-295 · step 4 · 2026-12-11 18:23 — the first of two installs leaves the apps' addresses alone
+
+- Question: A cloud from before the ledger takes two installs (CLOUD-SETUP-228). The first one ends with a sync of the apps' own addresses, which reads the app registry under the name that only the second install creates. What does the first install do?
+- Alternatives: read the registry from either schema; skip the sync in an install that stops before the breaking upgrade.
+- Choice: Skip it, because the second install of the same update syncs the addresses.
+- Cost to reverse: low.
+- Tags: upgrade, apps
+
+### STA-295 · step 4 · 2026-12-11 18:23 — a resumed update takes the missing backup, and releases the cloud only when that is safe
+
+- Question: An update that stopped after it held the cloud may have stopped before its backup, or after an operator declined one. The next update cannot tell the two apart when scheduled backups are off. Does it back up, and what does a failed backup then do?
+- Alternatives: never back up on a resumed run; back up whenever none exists; ask again.
+- Choice: Back up when no backup of this upgrade exists and the upgrade has not started, because a spare backup costs little and a missing one cannot be replaced. A database that the upgrade changed in part takes none, because the backup would not hold the data from before. A failed backup returns the cloud to service (CLOUD-SETUP-251), except on a resumed run with backups off: the earlier update may have declined the backup and pointed the apps' roles at `common-data/`, so a released cloud would serve apps that cannot open files. That run leaves the cloud held and names the command.
+- Cost to reverse: low.
+- Tags: upgrade, backups
+
+### STA-295 · step 4 · 2026-12-11 18:23 — a resumed move after the migration runs only the second copy
+
+- Question: The plan resumes every held update at `move-objects`. What does a run do whose migration already finished?
+- Alternatives: run the full move and the role refresh again; run only the catch-up copy.
+- Choice: The catch-up copy alone. The migration runs after the copy and the refresh, so a finished migration shows that both are done.
+- Cost to reverse: low.
+- Tags: upgrade
