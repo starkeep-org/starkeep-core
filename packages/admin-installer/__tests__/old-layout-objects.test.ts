@@ -102,8 +102,40 @@ describe("copyToCommonData", () => {
     const moveEnded = new Date("2026-12-11T12:00:00Z");
     bucket.put("shared/u1/image/deleted", { lastModified: new Date("2026-12-11T11:00:00Z") });
     bucket.put("shared/u1/image/late", { lastModified: new Date("2026-12-11T12:30:00Z") });
-    expect((await copyToCommonData(bucket.access, { arrivedSince: moveEnded })).copied).toBe(1);
+    expect(await copyToCommonData(bucket.access, { arrivedSince: moveEnded })).toMatchObject({
+      copied: 1,
+      withoutCopy: ["shared/u1/image/deleted"],
+    });
     expect(bucket.keys("common-data/")).toEqual(["common-data/u1/image/late"]);
+  });
+
+  it("copies an original of any age again when its copy has another size", async () => {
+    const bucket = new FakeFilesBucket();
+    bucket.put("shared/u1/image/short", { size: 10 });
+    bucket.put("common-data/u1/image/short", { size: 3 });
+    const arrivedSince = new Date("2026-12-11T12:00:00Z");
+    expect(await copyToCommonData(bucket.access, { arrivedSince })).toMatchObject({
+      copied: 1,
+      withoutCopy: [],
+    });
+    expect(bucket.objects.get("common-data/u1/image/short")?.size).toBe(10);
+  });
+
+  it("copies an older original without a copy when a record still names it", async () => {
+    const bucket = new FakeFilesBucket();
+    bucket.put("shared/u1/image/lost");
+    bucket.put("shared/u1/image/deleted");
+    const asked: string[][] = [];
+    const outcome = await copyToCommonData(bucket.access, {
+      arrivedSince: new Date("2026-12-11T12:00:00Z"),
+      keysInUse: async (keys) => {
+        asked.push([...keys]);
+        return new Set(["common-data/u1/image/lost"]);
+      },
+    });
+    expect(asked).toEqual([["common-data/u1/image/deleted", "common-data/u1/image/lost"]]);
+    expect(outcome).toMatchObject({ copied: 1, withoutCopy: ["shared/u1/image/deleted"] });
+    expect(bucket.keys("common-data/")).toEqual(["common-data/u1/image/lost"]);
   });
 
   it("copies a file above 5 GiB in 16 MiB parts, with its type, class, tags and part checksums", async () => {
@@ -131,6 +163,8 @@ describe("copyToCommonData", () => {
       contentType: "video/mp4",
       tags: { "starkeep:intent": "archive" },
     });
+    // The copy has the original's size, so a second run passes it.
+    expect((await copyToCommonData(bucket.access)).copied).toBe(0);
   });
 });
 
@@ -179,7 +213,11 @@ describe("cleanUpOldLayout", () => {
     const bucket = new FakeFilesBucket();
     for (let i = 0; i < 5; i++) bucket.put(`shared/u1/image/${i}`);
     for (let i = 0; i < 5; i++) bucket.put(`common-data/u1/image/${i}`);
-    expect(await cleanUpOldLayout(bucket.access)).toEqual({ deleted: 5, copied: 0 });
+    expect(await cleanUpOldLayout(bucket.access)).toEqual({
+      deleted: 5,
+      copied: 0,
+      withoutCopy: 0,
+    });
     expect(bucket.keys("shared/")).toEqual([]);
     expect(bucket.keys("common-data/")).toHaveLength(5);
   });
@@ -199,8 +237,21 @@ describe("cleanUpOldLayout", () => {
     expect(await cleanUpOldLayout(bucket.access, { arrivedSince })).toEqual({
       deleted: 2,
       copied: 2,
+      withoutCopy: 0,
     });
     expect(bucket.keys()).toEqual(["common-data/u1/image/late", "common-data/u1/image/later"]);
+  });
+
+  it("counts the originals it deletes without a copy", async () => {
+    const bucket = new FakeFilesBucket();
+    for (const name of ["a", "b", "c"]) bucket.put(`shared/u1/image/${name}`);
+    bucket.put("common-data/u1/image/a");
+    const arrivedSince = new Date("2026-12-11T12:00:00Z");
+    expect(await cleanUpOldLayout(bucket.access, { arrivedSince })).toEqual({
+      deleted: 3,
+      copied: 0,
+      withoutCopy: 2,
+    });
   });
 
   it("fails on a file S3 refuses to delete", async () => {

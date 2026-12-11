@@ -43,7 +43,7 @@ export class FakeFilesBucket {
   constructor(readonly name = "sk-files-1-us-east-2") {}
   readonly objects = new Map<string, FakeObject>();
   /** Uploads in progress, by their ID. */
-  readonly uploads = new Map<string, { key: string; input: Partial<Input> }>();
+  readonly uploads = new Map<string, { key: string; input: Partial<Input>; size?: number }>();
   readonly sent: { name: string; input: Input }[] = [];
   archivesTiers = false;
   /** Refuses the deletion of these keys in the answer's body, as S3 does. */
@@ -164,19 +164,23 @@ export class FakeFilesBucket {
         this.uploads.set(id, { key: input.Key, input });
         return { UploadId: id };
       }
-      case "UploadPartCopy":
+      case "UploadPartCopy": {
         this.source(input);
+        const [from, to] = /^bytes=(\d+)-(\d+)$/.exec(input.CopySourceRange)!.slice(1).map(Number);
+        const upload = this.uploads.get(input.UploadId)!;
+        upload.size = (upload.size ?? 0) + to! - from! + 1;
         return {
           CopyPartResult: {
             ETag: `etag-${input.PartNumber}`,
             ChecksumSHA256: `part-${input.PartNumber}`,
           },
         };
+      }
       case "CompleteMultipartUpload": {
-        const { key, input: created } = this.uploads.get(input.UploadId)!;
+        const { key, input: created, size = 0 } = this.uploads.get(input.UploadId)!;
         this.uploads.delete(input.UploadId);
         this.objects.set(key, {
-          size: -1,
+          size,
           storageClass: created.StorageClass ?? "STANDARD",
           tags: Object.fromEntries(new URLSearchParams(created.Tagging ?? "")),
           checksum: input.MultipartUpload.Parts.map((p) => p.ChecksumSHA256).join(","),

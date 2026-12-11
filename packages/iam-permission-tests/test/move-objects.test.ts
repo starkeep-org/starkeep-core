@@ -60,7 +60,9 @@ describe("the object move's temporary policy", () => {
   test.each(WORKS)("%s reaches no app's own files and lists no other prefix", async (work) => {
     const own = `${BUCKET}/apps/photos/user-a/syncable/cover`;
     expect(await allowed(work, "s3:GetObject", own)).toBe(false);
-    expect(await allowed(work, "s3:ListBucket", BUCKET, { "s3:prefix": "shared/" })).toBe(true);
+    for (const prefix of ["shared/", "common-data/"]) {
+      expect(await allowed(work, "s3:ListBucket", BUCKET, { "s3:prefix": prefix })).toBe(true);
+    }
     expect(await allowed(work, "s3:ListBucket", BUCKET, { "s3:prefix": "apps/" })).toBe(false);
     expect(await allowed(work, "s3:ListBucket", BUCKET)).toBe(false);
   });

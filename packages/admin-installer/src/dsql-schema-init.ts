@@ -93,7 +93,9 @@ import {
   recordNothingToCleanUp,
   type CloudMigrateOptions,
   type CloudMigrateResult,
+  type SqlRunner,
 } from "./dsql-migrations";
+import { commonDataKeysInUse } from "./old-layout-records";
 
 export interface SchemaInitOptions {
   /** How the install runs the cloud database's migrations. */
@@ -222,14 +224,28 @@ export async function recordCleanUp(
   opts: Omit<SchemaInitOptions, "migrate">,
   cleaned: { migrationId: string; build: string },
 ): Promise<void> {
-  await retryOnTransientDbError("cleanup record", async () => {
+  await asAdmin("cleanup record", opts, (run) =>
+    recordNothingToCleanUp(run, [cleaned.migrationId], cleaned.build),
+  );
+}
+
+/** {@link commonDataKeysInUse} as `admin`, the one role that reads every member's records. */
+export async function readCommonDataKeysInUse(
+  opts: Omit<SchemaInitOptions, "migrate">,
+  keys: readonly string[],
+): Promise<string[]> {
+  return asAdmin("records of old files", opts, (run) => commonDataKeysInUse(run, keys));
+}
+
+async function asAdmin<T>(
+  label: string,
+  opts: Omit<SchemaInitOptions, "migrate">,
+  body: (run: SqlRunner) => Promise<T>,
+): Promise<T> {
+  return retryOnTransientDbError(label, async () => {
     const db = await makeDb(opts);
     try {
-      await recordNothingToCleanUp(
-        kyselyRunner(db as unknown as Kysely<never>),
-        [cleaned.migrationId],
-        cleaned.build,
-      );
+      return await body(kyselyRunner(db as unknown as Kysely<never>));
     } finally {
       await db.destroy();
     }

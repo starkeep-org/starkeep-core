@@ -72,7 +72,14 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 /** The cloud database as the installer reads it, after the move finished. */
-function database(over: { finishedAt?: string | null; upgrading?: boolean } = {}) {
+function database(
+  over: {
+    finishedAt?: string | null;
+    upgrading?: boolean;
+    cleanedUp?: boolean;
+    inUse?: string[];
+  } = {},
+) {
   const recorded: string[] = [];
   const installerSql: SqlRunner = async (text, values) => {
     if (text.includes("information_schema")) return { rows: [{ n: 1 }] };
@@ -82,6 +89,9 @@ function database(over: { finishedAt?: string | null; upgrading?: boolean } = {}
       return {
         rows: [
           { id: "0002_common_data", kind: "breaking", started_at: "x", finished_at: finishedAt },
+          ...(over.cleanedUp
+            ? [{ id: "cleanup/0002_common_data", started_at: "x", finished_at: "x" }]
+            : []),
         ],
       };
     }
@@ -94,7 +104,11 @@ function database(over: { finishedAt?: string | null; upgrading?: boolean } = {}
     recorded,
     overrides: {
       installerSql,
-      adminSql: { recordCleanUp: async (id: string) => void recorded.push(id) },
+      adminSql: {
+        recordCleanUp: async (id: string) => void recorded.push(id),
+        commonDataKeysInUse: async (keys: readonly string[]) =>
+          keys.filter((key) => over.inUse?.includes(key)),
+      },
     },
   };
 }
@@ -181,10 +195,55 @@ describe("clean-up-old-layout", () => {
     expect(await cleanUpOldLayoutOp(t.ctx, { confirmed: true }, t.emit)).toEqual({
       deleted: 3,
       copied: 1,
+      withoutCopy: 1,
     });
     expect(bucket.keys()).toEqual(["common-data/u1/image/late", "common-data/u1/image/moved"]);
     expect(db.recorded).toEqual(["0002_common_data"]);
-    expect(t.progress()).toBe("Deleted 3 files under shared/.");
+    expect(t.progress()).toBe("Deleted 3 files under shared/. 1 file had no copy.");
+  });
+
+  it("copies an older original whose copy is gone while a record names it", async () => {
+    bucket.put("shared/u1/image/lost");
+    const t = context(database({ inUse: ["common-data/u1/image/lost"] }).overrides);
+    expect(await cleanUpOldLayoutOp(t.ctx, { confirmed: true }, t.emit)).toEqual({
+      deleted: 1,
+      copied: 1,
+      withoutCopy: 0,
+    });
+    expect(bucket.keys()).toEqual(["common-data/u1/image/lost"]);
+    expect(t.progress()).toBe("Deleted 1 file under shared/.");
+  });
+
+  it("refuses once the ledger holds the cleanup, so a new database beside kept files deletes none", async () => {
+    bucket.put("shared/u1/image/only-copy");
+    const db = database({ cleanedUp: true });
+    const t = context(db.overrides);
+    for (const run of [
+      () => cleanUpOldLayoutOp(t.ctx, { confirmed: true }, t.emit),
+      () => surveyOldLayoutOp(t.ctx, { forCleanUp: true }, t.emit),
+    ]) {
+      await expect(run()).rejects.toMatchObject({
+        code: "REFUSED",
+        message:
+          "Nothing to clean up: the cloud never held the old layout, or the cleanup already ran.",
+      });
+    }
+    expect(bucket.keys()).toEqual(["shared/u1/image/only-copy"]);
+    expect(db.recorded).toEqual([]);
+  });
+
+  it("tells the survey before it how many originals have no copy, and deletes nothing", async () => {
+    bucket.put("shared/u1/image/moved");
+    bucket.put("common-data/u1/image/moved");
+    for (const name of ["gone", "lost"]) bucket.put(`shared/u1/image/${name}`);
+    const t = context(database({ inUse: ["common-data/u1/image/lost"] }).overrides);
+    expect(await surveyOldLayoutOp(t.ctx, { forCleanUp: true }, t.emit)).toEqual({
+      files: 3,
+      bytes: 30,
+      archivedKeys: [],
+      withoutCopy: 1,
+    });
+    expect(bucket.keys()).toHaveLength(4);
   });
 
   it.each([

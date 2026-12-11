@@ -998,3 +998,32 @@ Written before the edit, from `docs/data-roles-and-permissions.md` (sections "St
 - Choice: The catch-up copy alone. The migration runs after the copy and the refresh, so a finished migration shows that both are done.
 - Cost to reverse: low.
 - Tags: upgrade
+
+### STA-295 · step 4 · 2026-12-11 18:42 — the coordinator's rulings on the early review of C-3 to C-8
+
+Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.md`, and the numbers are its own.
+
+- Question: Which findings does PR C fix, and how?
+- Alternatives: for each finding, the review's fix, a smaller one, or none.
+- Choice:
+  1. The cleanup refuses when the ledger holds `cleanup/0002_common_data`. The size comparison comes before the age rule. The result counts the originals deleted without a copy, and the question before the cleanup names that number. The cleanup asks the database whether a live record names an older original only when an existing identity can read that without a new standing grant.
+  2. No round runs while the cloud has never answered, and the failed check shows as the sync error. This overturns the entry "every sync round waits for a version check in flight" of 18:18. A device refuses an inbound common record whose key does not start with `common-data/`, if the check is small.
+  3. C-11 comes before C-10. Until it lands, nobody may run this head beside release 1, and no cloud tier runs.
+  4. C-10 builds option 3 of F52.
+  5. The copy's partial name holds the process ID, and the ledger is read again before the rename.
+  6. The local upgrade takes `BEGIN IMMEDIATE` before it moves the files.
+  7. Returning to release 1 after a failed upgrade is not supported, and the files do not move back, because moving code in a failure path risks more than it saves. The error tells the operator to free space and start Starkeep again.
+  8. A restored archive file's copy gets a readable class, because the cleanup deletes the only readable copy.
+  9. The warning about a policy left behind survives an expired session.
+  10. The named tests change, and the uploader start gets a test.
+- Cost to reverse: low before release 2, high after a cleanup ran.
+- Tags: upgrade, review
+
+### STA-295 · step 4 · 2026-12-11 18:42 — the cleanup asks the database before it deletes an original without a copy
+
+- Question: Does an existing identity read every member's records without a new standing grant?
+- Alternatives: rely on the count alone; ask as the database's `admin`, through the install-ddl role and its temporary policy, which already records the cleanup.
+- Choice: Ask as `admin`. The operation opens that connection only when an older original has no copy. A live record that names the file means that the copy went missing, so the cleanup copies the original again. The survey before the cleanup asks too, so the question names the number that the cleanup deletes.
+- The survey's temporary policy now also lists `common-data/`, to compare the originals with their copies. The change fits `docs/data-roles-and-permissions.md`: Manager attaches the policy for one operation, the session-name condition holds, and the survey still writes nothing.
+- Cost to reverse: low.
+- Tags: upgrade, iam
