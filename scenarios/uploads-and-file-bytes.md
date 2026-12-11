@@ -199,7 +199,12 @@ Scenario: [BYTES-016] A member's large video still uploads after the cloud disca
 @local
 Scenario: [BYTES-017] A member's video larger than 5 GB uploads from the computer
   # Intent: unclear Q45
-  # Review: Suspected defect STA-192, not yet observed. The video fails every retry, and an interrupted upload between 64 MiB and 5 GB starts over from the beginning.
+  # Review: The computer sends every file as one PUT, so a file over 5 GB that got past the watcher would still meet S3's single-PUT limit, and an interrupted upload over 64 MiB would start over (STA-192). No test reaches that path yet, because the watcher's 100 MB limit stops the file first.
+  # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "common records across the wire > a 6 GB video added to a watched folder reaches the cloud (BYTES-017)"
+  # Result: not run yet
+  # Fails with: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "common records across the wire > a 6 GB video added to a watched folder reaches the cloud (BYTES-017)": the video's record on the other computer, through the cloud: expected [ 'notes.xyz' ] to include 'holiday.mp4'; the first computer's log reads "Skipping large file (6144MB): …/holiday.mp4"
+  # Defect: STA-192. The computer's watcher skips the video as it skips every file over 100 MB, logging "Skipping large file (6144MB)", so the video never joins the library or reaches the cloud.
+  # Coverage: partial. The test checks that the video's record reaches the other computer through the cloud, not the video's bytes in the cloud, because the fake cloud holds each upload in memory.
   Given a member's computer is signed in and online
   When the member adds a 6 GB video to a watched folder on the computer
   Then the video opens in Drive in the cloud after the upload finishes
