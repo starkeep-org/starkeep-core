@@ -144,15 +144,21 @@ export interface CopyOutcome {
   bytes: number;
   /** Every key under `shared/` that the run saw. */
   originals: string[];
+  /** The originals that have no copy and got none ({@link CopyOptions.arrivedSince}). */
+  withoutCopy: string[];
 }
 
 export interface CopyOptions {
   /**
-   * Copy only files that arrived at or after this time. The cleanup passes the
-   * move's end: an older original without its copy belongs to a file that a
-   * member deleted since, and a new copy would bring the file back.
+   * The cleanup passes the move's end. An original from before it whose copy
+   * is gone belongs to a file that a member deleted since, and a new copy
+   * would bring the file back, so the run leaves it out of the copy unless
+   * {@link keysInUse} knows its file. A copy of another size is no deletion,
+   * so that original is copied again at any age.
    */
   arrivedSince?: Date;
+  /** Those of these keys under `common-data/` that a live record names. */
+  keysInUse?: (keys: readonly string[]) => Promise<ReadonlySet<string>>;
   onProgress?: (done: number, total: number) => void;
 }
 
@@ -160,25 +166,55 @@ export function newKeyFor(oldKey: string): string {
   return COMMON_DATA_KEY_PREFIX + oldKey.slice(OLD_COMMON_DATA_KEY_PREFIX.length);
 }
 
+interface Comparison {
+  originals: string[];
+  missing: _Object[];
+  withoutCopy: string[];
+}
+
+/** Compare `shared/` with its copies: what to copy, and what stays without one. */
+async function compareWithCopies(files: FilesBucket, options: CopyOptions): Promise<Comparison> {
+  const sizes = new Map<string, number>();
+  for await (const page of objectsUnder(files, COMMON_DATA_KEY_PREFIX)) {
+    for (const object of page) sizes.set(object.Key!, object.Size ?? 0);
+  }
+  const originals: string[] = [];
+  const missing: _Object[] = [];
+  const copyGone: _Object[] = [];
+  const since = options.arrivedSince;
+  for await (const page of objectsUnder(files, OLD_COMMON_DATA_KEY_PREFIX)) {
+    for (const object of page) {
+      originals.push(object.Key!);
+      const copied = sizes.get(newKeyFor(object.Key!));
+      if (copied === (object.Size ?? 0)) continue;
+      const older = since && object.LastModified && object.LastModified < since;
+      (copied === undefined && older ? copyGone : missing).push(object);
+    }
+  }
+  const inUse =
+    copyGone.length > 0
+      ? await options.keysInUse?.(copyGone.map((object) => newKeyFor(object.Key!)))
+      : undefined;
+  const withoutCopy: string[] = [];
+  for (const object of copyGone) {
+    if (inUse?.has(newKeyFor(object.Key!))) missing.push(object);
+    else withoutCopy.push(object.Key!);
+  }
+  return { originals, missing, withoutCopy };
+}
+
+/** How many originals {@link cleanUpOldLayout} would delete without a copy. Changes nothing. */
+export async function countWithoutCopy(files: FilesBucket, options: CopyOptions): Promise<number> {
+  return (await compareWithCopies(files, options)).withoutCopy.length;
+}
+
 /** Copy every file under `shared/` that lacks a copy of its size under `common-data/`. */
 export async function copyToCommonData(
   files: FilesBucket,
   options: CopyOptions = {},
 ): Promise<CopyOutcome> {
-  const sizes = new Map<string, number>();
-  for await (const page of objectsUnder(files, COMMON_DATA_KEY_PREFIX)) {
-    for (const object of page) sizes.set(object.Key!, object.Size ?? 0);
-  }
-  const outcome: CopyOutcome = { copied: 0, bytes: 0, originals: [] };
-  const missing: _Object[] = [];
-  for await (const page of objectsUnder(files, OLD_COMMON_DATA_KEY_PREFIX)) {
-    for (const object of page) {
-      outcome.originals.push(object.Key!);
-      const since = options.arrivedSince;
-      if (since && object.LastModified && object.LastModified < since) continue;
-      if (sizes.get(newKeyFor(object.Key!)) !== (object.Size ?? 0)) missing.push(object);
-    }
-  }
+  const { originals, missing, withoutCopy } = await compareWithCopies(files, options);
+  const outcome: CopyOutcome = { copied: 0, bytes: 0, originals, withoutCopy };
   await inParallel(missing, async (object) => {
     await copyOne(files, object);
     outcome.copied += 1;
@@ -342,25 +378,28 @@ async function deleteKeys({ bucket, call }: FilesBucket, keys: readonly string[]
 
 export interface CleanUpOutcome {
   deleted: number;
-  /** Files that arrived after the move, which got their copy first. */
+  /** Files that arrived after the move or lost their copy, which got one first. */
   copied: number;
+  /** Deleted originals that had no copy and that no live record names. */
+  withoutCopy: number;
 }
 
 /**
  * Delete everything under `shared/`, after a copy of what arrived since the
- * move. Each pass deletes only the files its own listing saw, so a file that
+ * move and of what a live record names. Each pass deletes only the files its own listing saw, so a file that
  * arrives meanwhile gets its copy in the next pass.
  */
 export async function cleanUpOldLayout(
   files: FilesBucket,
   options: CopyOptions = {},
 ): Promise<CleanUpOutcome> {
-  const outcome: CleanUpOutcome = { deleted: 0, copied: 0 };
+  const outcome: CleanUpOutcome = { deleted: 0, copied: 0, withoutCopy: 0 };
   for (;;) {
-    const { copied, originals } = await copyToCommonData(files, options);
+    const { copied, originals, withoutCopy } = await copyToCommonData(files, options);
     if (originals.length === 0) return outcome;
     await deleteKeys(files, originals);
     outcome.copied += copied;
     outcome.deleted += originals.length;
+    outcome.withoutCopy += withoutCopy.length;
   }
 }

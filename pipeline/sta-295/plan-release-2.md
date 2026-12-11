@@ -171,7 +171,7 @@ A device of release 1 thus never writes a `shared/` key into a release-2 cloud: 
 
 ### C13. A new store runs breaking migrations without a question
 
-A database that the run creates from nothing runs `0002_common_data` and `0003_app_data` without `allowBreaking`. The run records `cleanup/<id>` for each breaking migration before the first migration, so a replay after a transient conflict still recognises the new database (decision entry of step 4). Today's runner refuses any pending breaking migration without `allowBreaking`, which would break every cold install after release 2 (`migrateCloudDatabase`, "created" outcome). The SQLite runner already runs every migration on a new store. A new cluster beside a kept bucket with old `shared/` objects is excluded (corner condition 9).
+A database that the run creates from nothing runs `0002_common_data` and `0003_app_data` without `allowBreaking`. The run records `cleanup/<id>` for each breaking migration before the first migration, so a replay after a transient conflict still recognises the new database (decision entry of step 4). Today's runner refuses any pending breaking migration without `allowBreaking`, which would break every cold install after release 2 (`migrateCloudDatabase`, "created" outcome). The SQLite runner already runs every migration on a new store. A new cluster beside a kept bucket with old `shared/` objects starts empty, and the cleanup refuses to touch those objects (corner condition 9).
 
 ### C14. A guard against old stored names
 
@@ -360,7 +360,7 @@ The project keeps no `<system constraints>` document yet; the invariants below c
 6. Manager's session expires during a long copy or migration. Planned test (session renewal in the mover and the install's detach).
 7. Two admins: another computer updated the bootstrap. Planned test (CLOUD-SETUP-232).
 8. A cloud at the 10-schema limit. Planned test (MIGRATE-026).
-9. A new cluster beside a kept bucket that still holds `shared/` objects. Excluded: the cluster's records are gone, so no key could reach those objects; the new layout starts empty.
+9. A new cluster beside a kept bucket that still holds `shared/` objects. The cluster's records are gone, so no key reaches those objects, and they can be the only copy of members' files. Planned test (C-8): the cleanup refuses because the new cluster's ledger holds `cleanup/0002_common_data`, and deletes nothing.
 10. A bootstrap update would lower the phase. Planned test (C10's rule).
 11. An app ID with `--`, or a long app ID. Planned test (APP-DATA-163's refusals).
 12. A browser's offline copy of an app migrates with no files. Planned test (`objects: "none"` in app-client's browser suite).

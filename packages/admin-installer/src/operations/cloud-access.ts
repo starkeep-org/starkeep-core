@@ -5,7 +5,7 @@
  */
 import { deriveInstallerArns } from "../app-cli-config";
 import { asCloudDatabaseAdmin } from "../early-cloud-migration";
-import { recordCleanUp } from "../dsql-schema-init";
+import { readCommonDataKeysInUse, recordCleanUp } from "../dsql-schema-init";
 import type { SqlRunner } from "../dsql-migrations/state";
 import type { InstallerAwsCredentials } from "../aws-env";
 import { openInstallerPool } from "../registry";
@@ -83,10 +83,12 @@ export async function withInstallerSql<T>(
   });
 }
 
-/** What only the database's admin may write. */
+/** What only the database's admin may write, or read across members. */
 export interface AdminSql {
   /** Record that nothing of the layout before `migrationId` remains. */
   recordCleanUp(migrationId: string): Promise<void>;
+  /** Those of `keys` that a live record of any member names. */
+  commonDataKeysInUse(keys: readonly string[]): Promise<string[]>;
 }
 
 export async function withAdminSql<T>(
@@ -111,7 +113,8 @@ export async function withAdminSql<T>(
             { ...database, credentials },
             { migrationId, build: sourceCommitOf(workspaceRoot()).commit ?? "unknown" },
           ),
+        commonDataKeysInUse: (keys) => readCommonDataKeysInUse({ ...database, credentials }, keys),
       }),
-    "The cloud database does not record the cleanup yet. Run it again.",
+    "The cleanup is not finished. Run it again.",
   );
 }

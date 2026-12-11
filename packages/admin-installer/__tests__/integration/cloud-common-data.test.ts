@@ -22,6 +22,7 @@ import {
   type CloudMigrateOptions,
 } from "../../src/dsql-migrations";
 import { applyBaselineDdl } from "../../src/dsql-schema-init";
+import { commonDataKeysInUse } from "../../src/old-layout-records";
 import { readRecordedApps } from "../../src/recorded-apps";
 
 const INSTALLER = "sktest_installer";
@@ -99,6 +100,22 @@ async function recordedApps() {
     await pg.exec(`RESET ROLE`);
   }
 }
+
+describe("commonDataKeysInUse", () => {
+  it("answers the keys that a live record of any member names", async () => {
+    await releaseOneCloud(3);
+    await run(MOVED);
+    await pg.exec(`
+      UPDATE common_data.records SET deleted_at = 'd' WHERE id = 'r2';
+      UPDATE common_data.records SET user_id = 'u2' WHERE id = 'r3';
+    `);
+    const key = (n: number) => `common-data/u1/image/h${n}`;
+    const asked = [...Array.from({ length: 1200 }, (_, i) => key(i + 10)), key(1), key(2), key(3)];
+    expect(
+      (await commonDataKeysInUse((text, values) => pg.query(text, values) as never, asked)).sort(),
+    ).toEqual([key(1), key(3)]);
+  });
+});
 
 describe("the cloud's move to the common data layout", () => {
   it("leaves every table under the name the code reads, with its rows, and no shared schema", async () => {

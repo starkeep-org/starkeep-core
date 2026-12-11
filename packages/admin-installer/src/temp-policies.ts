@@ -461,7 +461,7 @@ export const OLD_COMMON_DATA_KEY_PREFIX = "shared/";
 export const MOVE_OBJECTS_SESSION = "starkeep-move-objects";
 
 /**
- * The three operations on the old layout's objects: `survey` reads what is
+ * The three operations on the old layout's objects: `survey` lists what is
  * there, `move` copies it under `common-data/`, and `cleanup` copies what
  * still lacks its copy and then deletes the originals.
  */
@@ -482,7 +482,8 @@ export function buildTempMoveObjectsPolicy(filesBucket: string, work: MoveObject
   const bucket = `arn:aws:s3:::${filesBucket}`;
   const session = { "aws:userid": `*:${MOVE_OBJECTS_SESSION}-*` };
   const copies = work !== "survey";
-  const prefixes = [OLD_COMMON_DATA_KEY_PREFIX, ...(copies ? [COMMON_DATA_KEY_PREFIX] : [])];
+  // The survey before a cleanup compares the originals with their copies.
+  const prefixes = [`${OLD_COMMON_DATA_KEY_PREFIX}*`, `${COMMON_DATA_KEY_PREFIX}*`];
   return JSON.stringify({
     Version: "2012-10-17",
     Statement: [
@@ -491,7 +492,7 @@ export function buildTempMoveObjectsPolicy(filesBucket: string, work: MoveObject
         Effect: "Allow",
         Action: "s3:ListBucket",
         Resource: bucket,
-        Condition: { StringLike: { ...session, "s3:prefix": prefixes.map((p) => `${p}*`) } },
+        Condition: { StringLike: { ...session, "s3:prefix": prefixes } },
       },
       {
         // An operation that copies lists the uploads in progress, which S3
