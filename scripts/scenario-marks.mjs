@@ -32,6 +32,13 @@
 // scenario whose tests span tiers gets one mark from all of them. It lists every
 // "# Test:" line whose file ran but whose test did not, which catches a renamed test or a
 // mistyped name.
+//
+// A test that runs as an expected failure, such as Vitest's `it.fails` or Playwright's
+// `test.fail()`, and fails gets the mark "fails as expected, <defect>", with the defect from
+// the scenario's first "# Defect:" line. Vitest reports such a test as passed with no flag,
+// so the tool reads the marker from the test's source at the reported location, or by the
+// test's title when a saved report has no location. An expected failure that passes fails
+// the run, and gets a plain failing mark, so a fixed defect shows.
 
 import { execSync, spawnSync } from "node:child_process";
 import {
@@ -162,6 +169,9 @@ function workerArgs(runner, args) {
 // lock. So the tool passes none, and names the report file in PLAYWRIGHT_JSON_OUTPUT_FILE
 // instead; every Playwright config adds the JSON reporter while that variable is set.
 const PLAYWRIGHT_REPORTER = [];
+// Vitest's JSON report gives each test's location only with --includeTaskLocation, and the
+// tool reads an expected-failure marker there.
+const VITEST_REPORTER = ["--reporter=default", "--reporter=json", "--includeTaskLocation"];
 
 // Returns the steps to run, each { argv, env, report }, and the command to log.
 function plan(tier, args) {
@@ -173,7 +183,7 @@ function plan(tier, args) {
   const sep = spec.turbo ? ["--"] : [];
   const reporter =
     spec.runner === "vitest"
-      ? ["--reporter=default", "--reporter=json", `--outputFile.json=${REPORT_DIR}/${tier}.json`]
+      ? [...VITEST_REPORTER, `--outputFile.json=${REPORT_DIR}/${tier}.json`]
       : PLAYWRIGHT_REPORTER;
   const env = { ...spec.env };
   if (spec.runner === "playwright")
@@ -293,7 +303,7 @@ function browserPlan(args, reportDir) {
       const extra = [...workerArgs(runner, args), ...partArgs(runner, tokens, part, p.name)];
       const reporter =
         runner === "vitest"
-          ? ["--reporter=default", "--reporter=json", `--outputFile.json=${report}`]
+          ? [...VITEST_REPORTER, `--outputFile.json=${report}`]
           : PLAYWRIGHT_REPORTER;
       steps.push({
         argv: [...base, ...reporter, ...extra],
@@ -367,18 +377,35 @@ function findReports(dir, name, found = []) {
   return found;
 }
 
-// Returns Map<"path › name", { status: 'pass' | 'fail' | 'skip', message }> and the files
-// that ran. A file with no results did not run, as when a report lists a unit test file
-// of another tier.
+// Whether a Vitest test that the report shows as passed runs as an expected failure
+// (`it.fails`), which Vitest reports as passed with no flag. With a location, the call there
+// names `fails` last, as in `it.fails(` or `test.fails(`; without one, a `.fails(` call in
+// the file takes the test's title as a string literal.
+function vitestExpectsFailure(file, result, sources) {
+  if (!sources.has(file))
+    sources.set(file, existsSync(file) ? readFileSync(file, "utf8").split("\n") : []);
+  const lines = sources.get(file);
+  if (!lines.some((l) => /\.fails\b/.test(l))) return false;
+  const at = result.location;
+  if (at) return (lines[at.line - 1] ?? "").slice(at.column - 1).startsWith("fails");
+  const title = result.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\.fails\\s*\\(\\s*(["'\`])${title}\\1`).test(lines.join("\n"));
+}
+
+// Returns Map<"path › name", { status: 'pass' | 'fail' | 'skip', expected, message }> and
+// the files that ran. `expected` marks a pass of a test that runs as an expected failure,
+// that is, a test that failed as its marker expects. A file with no results did not run, as
+// when a report lists a unit test file of another tier.
 export function readReports(paths) {
   const results = new Map();
   const files = new Set();
-  const set = (path, name, status, message = "") => {
+  const sources = new Map();
+  const set = (path, name, status, message = "", expected = false) => {
     const key = `${path} › ${name}`;
     const before = results.get(key);
     // A test reported twice (two projects, a retry) fails if any report fails it.
     if (before && (before.status === "fail" || status === "skip")) return;
-    results.set(key, { status, message });
+    results.set(key, { status, expected: status === "pass" && expected, message });
   };
   for (const p of paths) {
     const data = JSON.parse(readFileSync(p, "utf8"));
@@ -393,6 +420,7 @@ export function readReports(paths) {
             [...a.ancestorTitles, a.title].join(" > "),
             status,
             (a.failureMessages ?? [])[0],
+            status === "pass" && vitestExpectsFailure(file.name, a, sources),
           );
         }
       }
@@ -414,7 +442,17 @@ export function readReports(paths) {
                 ? "pass"
                 : "skip";
           const error = runs.flatMap((t) => t.results ?? []).flatMap((r) => r.errors ?? [])[0];
-          set(path, [...next, spec.title].join(" › "), status, error?.message);
+          // A `test.fail()` test that fails reports `expected`; one that passes reports
+          // `unexpected` with no error, so the tool gives Playwright's own words.
+          const failsAsMarked = runs.some(
+            (t) => t.expectedStatus === "failed" && t.status === "expected",
+          );
+          const passedUnmarked = runs.some(
+            (t) => t.expectedStatus === "failed" && t.status === "unexpected",
+          );
+          const message =
+            error?.message ?? (passedUnmarked ? "Expected to fail, but passed." : undefined);
+          set(path, [...next, spec.title].join(" › "), status, message, failsAsMarked);
         }
         for (const child of suite.suites ?? []) walk(child, next);
       };
@@ -430,6 +468,7 @@ export function readReports(paths) {
 
 const SCENARIO = /^\s*Scenario( Outline| Template)?:\s*\[([A-Z0-9-]+)\]/;
 const META = /^(\s*)#\s*(Test|Result):\s*(.*)$/;
+const DEFECT = /^\s*#\s*Defect:\s*([A-Z][A-Z0-9]*-?\d+)/;
 
 function scenarioFiles() {
   return readdirSync(SCENARIOS)
@@ -440,7 +479,8 @@ function scenarioFiles() {
     .map((f) => join(SCENARIOS, f));
 }
 
-// Yields { file, lines, id, tests: [{ ref, line }], result: { value, line } | null } per scenario.
+// Yields { file, lines, id, tests: [{ ref, line }], result: { value, line } | null, defects }
+// per scenario.
 function* scenarios() {
   for (const file of scenarioFiles())
     yield* scenariosIn(file, readFileSync(file, "utf8").split("\n"));
@@ -452,7 +492,7 @@ function* scenariosIn(file, lines) {
     const s = lines[i].match(SCENARIO);
     if (s) {
       if (current) yield current;
-      current = { file, lines, id: s[2], tests: [], result: null };
+      current = { file, lines, id: s[2], tests: [], result: null, defects: [] };
       continue;
     }
     if (!current) continue;
@@ -460,6 +500,7 @@ function* scenariosIn(file, lines) {
     if (m && m[2] === "Test")
       current.tests.push({ ref: m[3].replace(/^(\S+) › "(.*)"$/, "$1 › $2"), line: i });
     else if (m && m[2] === "Result") current.result = { value: m[3], line: i, indent: m[1] };
+    else if (DEFECT.test(lines[i])) current.defects.push(lines[i].match(DEFECT)[1]);
     else if (/^\s*```/.test(lines[i]) || (lines[i].trim() && !/^\s*#/.test(lines[i]))) {
       yield current;
       current = null;
@@ -471,6 +512,7 @@ function* scenariosIn(file, lines) {
 function stateOfMark(value) {
   if (!value) return null;
   if (value.startsWith("passing since")) return "passing";
+  if (/^failing since \S+ \([^)]*\): fails as expected, /.test(value)) return "expected";
   if (value.startsWith("failing since")) return "failing";
   if (value === "not run yet") return "not run yet";
   if (value === "no test yet") return "no test yet";
@@ -910,11 +952,19 @@ function main() {
   for (const key of Object.keys(states)) if (!cited.has(key)) delete states[key];
   for (const [key, r] of results) {
     if (r.status === "skip" || !cited.has(key)) continue;
-    const status = r.status === "pass" ? "passing" : "failing";
+    // An expected failure is a failing state that the test's marker expects.
+    const status = r.status === "pass" && !r.expected ? "passing" : "failing";
+    const expected = r.expected || undefined;
     const old = states[key];
-    if (old?.status === status && !(stale(old.commit) && rebase.ownState(key, old))) continue;
+    if (
+      old?.status === status &&
+      old?.expected === expected &&
+      !(stale(old.commit) && rebase.ownState(key, old))
+    )
+      continue;
     states[key] = {
       status,
+      expected,
       tier: args.tier,
       commit,
       date: today,
@@ -937,35 +987,48 @@ function main() {
     // A scenario counts only when this run reported at least one of its tests.
     if (!s.tests.some((t) => results.has(t.ref) && results.get(t.ref).status !== "skip")) continue;
     const known = s.tests.map((t, i) => ({ i: i + 1, state: states[t.ref] }));
-    const failing = known.filter((k) => k.state?.status === "failing");
+    // A failure that no marker expects outranks an expected one.
+    const failing = known.filter((k) => k.state?.status === "failing" && !k.state.expected);
+    const expected = known.filter((k) => k.state?.status === "failing" && k.state.expected);
     const state = failing.length
       ? "failing"
-      : known.every((k) => k.state?.status === "passing")
-        ? "passing"
-        : "not run yet";
+      : expected.length
+        ? "expected"
+        : known.every((k) => k.state?.status === "passing")
+          ? "passing"
+          : "not run yet";
     const current = s.result?.value ?? null;
     // Only a run that reported every cited test may replace a mark that holds its state.
     const reportedAll = s.tests.every(
       (t) => results.has(t.ref) && results.get(t.ref).status !== "skip",
     );
     const replace = reportedAll && stale(commitOfMark(current)) && rebase.ownMark(s);
-    if (stateOfMark(current) === state && !replace) continue;
+    // An expected-failure mark is rebuilt from its tests' states every time, so it follows
+    // a changed "# Defect:" line.
+    if (stateOfMark(current) === state && state !== "expected" && !replace) continue;
     // A test that has not run leaves a passing mark alone, but clears a failure that no
     // cited test shows any more.
-    if (state === "not run yet" && stateOfMark(current) !== "failing") continue;
+    if (state === "not run yet" && !["failing", "expected"].includes(stateOfMark(current)))
+      continue;
     let mark;
     if (state === "not run yet") mark = "not run yet";
     else if (state === "passing") mark = `passing since ${today} (${args.tier}, ${commit})`;
     else {
-      const first = failing[0];
+      const fails = state === "failing" ? failing : expected;
+      const first = fails[0];
       const which =
-        failing.length === 1
+        fails.length === 1
           ? `test ${first.i} fails`
-          : `tests ${failing.map((f) => f.i).join(", ")} fail`;
-      const why = first.state.message ? `: ${first.state.message}` : "";
+          : `tests ${fails.map((f) => f.i).join(", ")} fail`;
       // The failure may come from an earlier run of another tier.
       const { date, tier, commit: since } = first.state;
-      mark = `failing since ${date} (${tier}, ${since}): ${which}${why}`;
+      let why;
+      if (state === "failing")
+        why = `${which}${first.state.message ? `: ${first.state.message}` : ""}`;
+      else if (s.defects.length) why = `fails as expected, ${s.defects[0]}`;
+      // The mark needs a defect; without one, the scenario lacks its "# Defect:" line.
+      else why = `${which} as expected, and the scenario names no defect`;
+      mark = `failing since ${date} (${tier}, ${since}): ${why}`;
     }
     // A failing mark rebuilt from another tier's state can repeat the current one.
     if (mark === current) continue;

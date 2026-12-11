@@ -55,6 +55,7 @@ type Result = {
   titles: string[];
   status: "passed" | "failed" | "skipped";
   message?: string;
+  location?: { line: number; column: number };
 };
 
 function vitestReport(name: string, results: Result[]): string {
@@ -68,6 +69,7 @@ function vitestReport(name: string, results: Result[]): string {
         title: r.titles[r.titles.length - 1],
         status: r.status,
         failureMessages: r.message ? [r.message] : [],
+        ...(r.location ? { location: r.location } : {}),
       })),
     })),
   };
@@ -2005,5 +2007,320 @@ describe("scenario-marks after a rebase", () => {
     const states = readStates();
     expect(states["pkg/a.test.ts › works"]).toMatchObject({ status: "passing", commit: head });
     expect(states["pkg/b.test.ts › other"]).toBeUndefined();
+  });
+});
+
+// ---------- expected failures (STA-359) ----------
+
+// Vitest's own CLI, which every unit and integration tier runs.
+const VITEST = realpathSync(
+  join(CHECKOUT, "packages", "cli", "node_modules", "vitest", "vitest.mjs"),
+);
+
+// A stand-in for pnpm that runs the real Vitest CLI on a fixture folder, with the arguments
+// the tool passes after turbo's "--". The child drops the outer run's Vitest variables.
+const VITEST_PNPM = `#!/usr/bin/env node
+const { spawnSync } = require("node:child_process");
+const { appendFileSync } = require("node:fs");
+const args = process.argv.slice(2);
+appendFileSync(process.env.FAKE_PNPM_LOG, JSON.stringify({ args, playwrightOutput: null }) + "\\n");
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("VITEST")));
+const run = spawnSync(
+  process.execPath,
+  [process.env.FAKE_VITEST_CLI, "run", ...args.slice(args.indexOf("--") + 1)],
+  { cwd: process.env.FAKE_VITEST_DIR, env, stdio: "inherit" },
+);
+process.exit(run.status ?? 2);
+`;
+
+// A scenario whose tests cite a defect, with its lines in the standard's order.
+function scenarioWithDefect(id: string, tests: string[], result: string, defect?: string): string {
+  return scenario(id, tests, result).replace(
+    `  # Result: ${result}\n`,
+    `  # Result: ${result}\n${defect ? `  # Defect: ${defect}. The member sees nothing.\n` : ""}`,
+  );
+}
+
+describe("scenario-marks expected failures", () => {
+  const STATES = () => join(root, "scenarios", "test-states.json");
+  const readStates = () => JSON.parse(readFileSync(STATES(), "utf8"));
+  const source = (file: string, text: string) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+  };
+
+  it("marks a Vitest it.fails test that fails as expected, naming the scenario's defect, and reads the marker at the test's location", () => {
+    root = realpathSync(root);
+    initRepo();
+    writeScenarios(
+      [
+        scenarioWithDefect(
+          "001",
+          ['pkg/a.test.ts › "known > shows the outcome"'],
+          "not run yet",
+          "STA-7",
+        ),
+        scenario("002", ['pkg/a.test.ts › "fixed > shows the outcome"']),
+        scenarioWithDefect(
+          "003",
+          ['pkg/a.test.ts › "repaired > shows the outcome"'],
+          "not run yet",
+          "STA-8",
+        ),
+      ].join("\n"),
+    );
+    // Two tests share a title, and only the location tells which one carries the marker.
+    source("pkg/vitest.config.mjs", "export default {};\n");
+    source(
+      "pkg/a.test.ts",
+      `import { describe, expect, it } from "vitest";
+
+describe("known", () => {
+  // STA-7
+  it.fails("shows the outcome", () => {
+    expect(1).toBe(2);
+  });
+});
+describe("fixed", () => {
+  it("shows the outcome", () => {
+    expect(1).toBe(1);
+  });
+});
+describe("repaired", () => {
+  // STA-8
+  it.fails("shows the outcome", () => {
+    expect(1).toBe(1);
+  });
+});
+`,
+    );
+    const env = fakeEnv({ FAKE_VITEST_CLI: VITEST, FAKE_VITEST_DIR: join(root, "pkg") });
+    writeFileSync(join(root, "bin", "pnpm"), VITEST_PNPM);
+    const result = tool(["unit"], env);
+    expect(result.status, result.stderr).toBe(0);
+    expect(calls()[0].args).toContain("--includeTaskLocation");
+    const head = git("rev-parse", "--short", "HEAD");
+    expect(area()).toContain(
+      `# Result: failing since ${today()} (unit, ${head}): fails as expected, STA-7`,
+    );
+    expect(area()).toContain(`# Result: passing since ${today()} (unit, ${head})`);
+    // An expected failure that passes fails the run, so the fixed defect shows.
+    expect(area()).toContain(
+      `# Result: failing since ${today()} (unit, ${head}): test 1 fails: Error: Expect test to fail`,
+    );
+    expect(readStates()["pkg/a.test.ts › known > shows the outcome"]).toMatchObject({
+      status: "failing",
+      expected: true,
+    });
+    expect(readStates()["pkg/a.test.ts › fixed > shows the outcome"].expected).toBeUndefined();
+  });
+
+  it("marks a Playwright test.fail() test that fails as expected, and fails one that passes", () => {
+    root = realpathSync(root);
+    initRepo();
+    writeScenarios(
+      [
+        scenarioWithDefect(
+          "001",
+          ['e2e/tests/a.spec.mjs › "flow › shows the outcome"'],
+          "not run yet",
+          "STA-7",
+        ),
+        scenarioWithDefect(
+          "002",
+          ['e2e/tests/a.spec.mjs › "flow › keeps the outcome"'],
+          "not run yet",
+          "STA-8",
+        ),
+      ].join("\n"),
+    );
+    const dir = join(root, "e2e");
+    source(
+      "e2e/playwright.config.mjs",
+      `export default {
+  testDir: "./tests",
+  reporter: [["list"], ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? [["json"]] : [])],
+};
+`,
+    );
+    source(
+      "e2e/tests/a.spec.mjs",
+      `import { expect, test } from ${JSON.stringify(join(PLAYWRIGHT, "index.mjs"))};
+test.describe("flow", () => {
+  test("shows the outcome", () => {
+    test.fail(); // STA-7
+    expect(1).toBe(2);
+  });
+  test("keeps the outcome", () => {
+    test.fail(); // STA-8
+    expect(1).toBe(1);
+  });
+});
+`,
+    );
+    const env = fakeEnv({
+      FAKE_PLAYWRIGHT_CLI: join(PLAYWRIGHT, "cli.js"),
+      FAKE_PLAYWRIGHT_CONFIG: "playwright.config.mjs",
+      FAKE_PLAYWRIGHT_DIR: dir,
+    });
+    writeFileSync(join(root, "bin", "pnpm"), PLAYWRIGHT_PNPM);
+    const result = tool(["example-app-e2e"], env);
+    expect(result.status, result.stderr).toBe(0);
+    const head = git("rev-parse", "--short", "HEAD");
+    expect(area()).toContain(
+      `# Result: failing since ${today()} (example-app-e2e, ${head}): fails as expected, STA-7`,
+    );
+    expect(area()).toContain(
+      `# Result: failing since ${today()} (example-app-e2e, ${head}): test 1 fails: Expected to fail, but passed.`,
+    );
+  });
+
+  it("turns an expected failure that now passes into a plain failing mark from the run that showed it", () => {
+    writeScenarios(
+      scenarioWithDefect(
+        "001",
+        ['pkg/a.test.ts › "shows the outcome"'],
+        "failing since 2026-01-02 (unit, 1111111): fails as expected, STA-7",
+        "STA-7",
+      ),
+    );
+    writeFileSync(
+      STATES(),
+      JSON.stringify({
+        "pkg/a.test.ts › shows the outcome": {
+          status: "failing",
+          expected: true,
+          tier: "unit",
+          commit: "1111111",
+          date: "2026-01-02",
+        },
+      }),
+    );
+    source("pkg/a.test.ts", 'it.fails("shows the outcome", () => {});\n');
+    const report = vitestReport("unit", [
+      {
+        file: "pkg/a.test.ts",
+        titles: ["shows the outcome"],
+        status: "failed",
+        message: "Error: Expect test to fail\n    at runTest",
+      },
+    ]);
+    marks("unit", [report], "abc1234");
+    expect(area()).toContain(
+      `# Result: failing since ${today()} (unit, abc1234): test 1 fails: Error: Expect test to fail`,
+    );
+    expect(readStates()["pkg/a.test.ts › shows the outcome"].expected).toBeUndefined();
+  });
+
+  it("keeps an expected failure's date while the test still fails as expected", () => {
+    writeScenarios(
+      scenarioWithDefect(
+        "001",
+        ['pkg/a.test.ts › "shows the outcome"'],
+        "failing since 2026-01-02 (unit, 1111111): fails as expected, STA-7",
+        "STA-7",
+      ),
+    );
+    writeFileSync(
+      STATES(),
+      JSON.stringify({
+        "pkg/a.test.ts › shows the outcome": {
+          status: "failing",
+          expected: true,
+          tier: "unit",
+          commit: "1111111",
+          date: "2026-01-02",
+        },
+      }),
+    );
+    source("pkg/a.test.ts", 'it.fails("shows the outcome", () => {});\n');
+    const report = vitestReport("unit", [
+      { file: "pkg/a.test.ts", titles: ["shows the outcome"], status: "passed" },
+    ]);
+    const out = marks("unit", [report], "abc1234");
+    expect(out).toContain("0 marks changed");
+    expect(area()).toContain(
+      "# Result: failing since 2026-01-02 (unit, 1111111): fails as expected, STA-7",
+    );
+  });
+
+  it("finds the marker by the test's title in a saved Vitest report without locations", () => {
+    writeScenarios(
+      [
+        scenarioWithDefect(
+          "001",
+          ['pkg/a.test.ts › "group > shows the outcome"'],
+          "not run yet",
+          "STA-7",
+        ),
+        scenario("002", ['pkg/a.test.ts › "group > keeps the outcome"']),
+      ].join("\n"),
+    );
+    source(
+      "pkg/a.test.ts",
+      `describe("group", () => {
+  it.fails(
+    'shows the outcome',
+    () => {},
+  );
+  it("keeps the outcome", () => {});
+});
+`,
+    );
+    const report = vitestReport("unit", [
+      { file: "pkg/a.test.ts", titles: ["group", "shows the outcome"], status: "passed" },
+      { file: "pkg/a.test.ts", titles: ["group", "keeps the outcome"], status: "passed" },
+    ]);
+    marks("unit", [report], "abc1234");
+    expect(area()).toContain(
+      `# Result: failing since ${today()} (unit, abc1234): fails as expected, STA-7`,
+    );
+    expect(area()).toContain(`# Result: passing since ${today()} (unit, abc1234)`);
+  });
+
+  it("names a failure that no marker expects over an expected failure", () => {
+    writeScenarios(
+      scenarioWithDefect(
+        "001",
+        ['pkg/a.test.ts › "shows the outcome"', 'pkg/a.test.ts › "keeps the outcome"'],
+        "not run yet",
+        "STA-7",
+      ),
+    );
+    source(
+      "pkg/a.test.ts",
+      'it.fails("shows the outcome", () => {});\nit("keeps the outcome", () => {});\n',
+    );
+    const report = vitestReport("unit", [
+      { file: "pkg/a.test.ts", titles: ["shows the outcome"], status: "passed" },
+      { file: "pkg/a.test.ts", titles: ["keeps the outcome"], status: "failed", message: "boom" },
+    ]);
+    marks("unit", [report], "abc1234");
+    expect(area()).toContain(
+      `# Result: failing since ${today()} (unit, abc1234): test 2 fails: boom`,
+    );
+  });
+
+  it("says when an expected failure's scenario names no defect, and names the defect once a line does", () => {
+    writeScenarios(scenario("001", ['pkg/a.test.ts › "shows the outcome"']));
+    source("pkg/a.test.ts", 'it.fails("shows the outcome", () => {});\n');
+    const report = vitestReport("unit", [
+      { file: "pkg/a.test.ts", titles: ["shows the outcome"], status: "passed" },
+    ]);
+    marks("unit", [report], "abc1234");
+    const first = `failing since ${today()} (unit, abc1234)`;
+    expect(area()).toContain(
+      `# Result: ${first}: test 1 fails as expected, and the scenario names no defect`,
+    );
+    writeScenarios(
+      scenarioWithDefect(
+        "001",
+        ['pkg/a.test.ts › "shows the outcome"'],
+        `${first}: test 1 fails as expected, and the scenario names no defect`,
+        "STA-7",
+      ),
+    );
+    marks("unit", [report], "def5678");
+    expect(area()).toContain(`# Result: ${first}: fails as expected, STA-7`);
   });
 });
