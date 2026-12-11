@@ -140,7 +140,10 @@ describe("Start for an installed app", () => {
       expect(error).toMatch(/no longer holds/);
       expect(error).toMatch(/restore the folder/i);
       expect(error).not.toMatch(/deletes the app's data/);
-      expect(error).toMatch(/uninstall\w*[^.]*keeps the app's data on this (computer|machine)/i);
+      // The scenario paraphrases the message, so match its stable words only.
+      expect(error).toMatch(
+        /\buninstall\w*\b[^.]*\bkeeps\b[^.]*\bdata on this (computer|machine)\b/i,
+      );
     },
   );
 });
