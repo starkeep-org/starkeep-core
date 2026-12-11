@@ -22,7 +22,7 @@ function library(): string[] {
   const db = new DatabaseSync(join(dataDir, "data.db"), { readOnly: true });
   try {
     const rows = db
-      .prepare("SELECT original_filename AS name FROM shared_records WHERE deleted_at IS NULL")
+      .prepare("SELECT original_filename AS name FROM common_data_records WHERE deleted_at IS NULL")
       .all() as Array<{ name: string }>;
     return rows.map((r) => r.name).sort();
   } finally {

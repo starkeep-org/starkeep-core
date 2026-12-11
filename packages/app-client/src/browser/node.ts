@@ -140,7 +140,12 @@ function replicaNodeId(raw: ReturnType<SqliteDatabaseAdapter["getRawDatabase"]>)
 }
 
 export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserNode> {
-  const adapter = new SqliteDatabaseAdapter({ path: o.path, driver: o.driver });
+  const adapter = new SqliteDatabaseAdapter({
+    path: o.path,
+    driver: o.driver,
+    // The offline copy holds rows alone; see NO_FILES.
+    migrate: { objects: "none" },
+  });
   await adapter.init();
   const raw = adapter.getRawDatabase();
   registerAppSyncableNamespace(raw, o.appId, o.declaration);

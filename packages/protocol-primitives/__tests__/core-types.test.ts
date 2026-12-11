@@ -137,7 +137,7 @@ describe("camera raw types (media plan item 29)", () => {
 
   it("routes them to the image metadata table like any other image", () => {
     expect(sqliteMetadataTableName(defaultTypeForExtension("dng"))).toBe(
-      "shared_record_image_metadata",
+      "common_data_record_image_metadata",
     );
   });
 });
@@ -162,7 +162,9 @@ describe("the example category", () => {
       "word_count",
       "char_count",
     ]);
-    expect(sqliteMetadataTableName("example/plaintext")).toBe("shared_record_example_metadata");
+    expect(sqliteMetadataTableName("example/plaintext")).toBe(
+      "common_data_record_example_metadata",
+    );
   });
 });
 

@@ -7,6 +7,12 @@ import { defineMigration, type Migration } from "@starkeep/storage-adapter";
 import { LOCAL_MIGRATIONS } from "../../src/migrations/local.js";
 import { migrateLocalStore } from "../../src/migrations/runner.js";
 
+/**
+ * Release 1's migrations: the baseline alone. The runner's tests build on
+ * its layout, so a later release's renames never change what they assert.
+ */
+export const RELEASE_1: readonly Migration[] = LOCAL_MIGRATIONS.slice(0, 1);
+
 /** A later additive release: a column, its index and a backfill. */
 export const ADDITIVE: Migration = defineMigration({
   id: "0002_record_note",
@@ -46,7 +52,7 @@ export const BREAKING: Migration = defineMigration({
   ],
 });
 
-export const PLATFORM = [...LOCAL_MIGRATIONS, ADDITIVE, BREAKING];
+export const PLATFORM = [...RELEASE_1, ADDITIVE, BREAKING];
 
 export const keys = (db: DatabaseSync) =>
   (

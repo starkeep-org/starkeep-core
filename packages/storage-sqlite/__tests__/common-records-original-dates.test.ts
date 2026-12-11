@@ -1,5 +1,5 @@
 /**
- * The source file's own dates on `shared_records`: a fresh table declares
+ * The source file's own dates on the records table: a fresh table declares
  * them, the legacy guard adds them to a table created before them when the
  * migration runner adopts a store from before the ledger (STA-295), and a
  * record round-trips them through the adapter's serialization.
@@ -15,13 +15,13 @@ const DATE_COLUMNS = ["original_created_at", "original_updated_at"];
 
 function columns(db: DatabaseSync): string[] {
   return (
-    db.prepare("SELECT name FROM pragma_table_info('shared_records')").all() as Array<{
+    db.prepare("SELECT name FROM pragma_table_info('common_data_records')").all() as Array<{
       name: string;
     }>
   ).map((c) => c.name);
 }
 
-/** `shared_records` as it was before the date columns, with one row. */
+/** The records table, then `shared_records`, as it was before the date columns, with one row. */
 function oldRecords(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
   db.exec(`CREATE TABLE shared_records (
@@ -53,18 +53,18 @@ function oldRecords(): DatabaseSync {
   return db;
 }
 
-describe("shared_records original dates", () => {
+describe("common_data_records original dates", () => {
   it("are created with a fresh table", () => {
     const db = new DatabaseSync(":memory:");
-    initializeLocalSchema(db);
+    initializeLocalSchema(db, { objects: "none" });
     expect(columns(db)).toEqual(expect.arrayContaining(DATE_COLUMNS));
   });
 
   it("are added to a table created without them, leaving its rows intact", () => {
     const db = oldRecords();
-    initializeLocalSchema(db);
+    initializeLocalSchema(db, { objects: "none" });
     expect(columns(db)).toEqual(expect.arrayContaining(DATE_COLUMNS));
-    expect(db.prepare("SELECT * FROM shared_records").all()).toEqual([
+    expect(db.prepare("SELECT * FROM common_data_records").all()).toEqual([
       expect.objectContaining({
         id: "r1",
         size_bytes: 3,
@@ -76,8 +76,8 @@ describe("shared_records original dates", () => {
 
   it("runs twice as a no-op", () => {
     const db = oldRecords();
-    initializeLocalSchema(db);
-    initializeLocalSchema(db);
+    initializeLocalSchema(db, { objects: "none" });
+    initializeLocalSchema(db, { objects: "none" });
     for (const column of DATE_COLUMNS) {
       expect(columns(db).filter((c) => c === column)).toHaveLength(1);
     }

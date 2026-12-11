@@ -1,11 +1,13 @@
 /**
  * One-time cutover of this machine's library to the per-user key layout.
  *
- * Libraries written before per-user keys hold `shared/<category>/...` and
- * `apps/<appId>/syncable/...` keys. The new layout carries the owner's segment
- * in every key, and an unbound library writes under `local`. This script
- * renames the old layout to the `local` segment — on disk and in every stored
- * key — so the library looks like any library written before its first cloud.
+ * Libraries written before per-user keys hold `common-data/<category>/...` and
+ * `apps/<appId>/syncable/...` keys. (The common keys start with `shared/` until
+ * the server's `0002_common_data` upgrade, so start the server once first.) The
+ * new layout carries the owner's segment in every key, and an unbound library
+ * writes under `local`. This script renames the old layout to the `local`
+ * segment, on disk and in every stored key, so the library looks like any
+ * library written before its first cloud.
  * Binding then renames `local` to the user on the machine's first approval
  * (`apps/local-data-server/library-binding.ts`). Nothing is deleted except the
  * retired `starkeep/settings` record, which the cloud now refuses from a
@@ -31,7 +33,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { sql } from "kysely";
 import {
+  COMMON_DATA_KEY_PREFIX,
   isCategoryId,
+  LOCAL_TABLES,
   LOCAL_USER_SEGMENT,
 } from "../../../packages/protocol-primitives/src/index.js";
 import {
@@ -44,13 +48,15 @@ const STARKEEP_DIR = process.env["STARKEEP_DIR"] ?? join(homedir(), ".starkeep")
 const DB_PATH = join(STARKEEP_DIR, "data.db");
 const OBJECTS = join(STARKEEP_DIR, "objects");
 const APPLY = process.argv.includes("--yes");
+/** The folder of common files, and the first segment of their keys. */
+const COMMON = COMMON_DATA_KEY_PREFIX.slice(0, -1);
 
 /** The same key in the `local` layout, or null for a key not in the old one. */
 function toLocal(key: string): string | null {
   const s = key.split("/");
-  // shared/<category>/<shard>/<hash>
-  if (s[0] === "shared" && s.length === 4 && isCategoryId(s[1]!))
-    return ["shared", LOCAL_USER_SEGMENT, ...s.slice(1)].join("/");
+  // <common>/<category>/<shard>/<hash>
+  if (s[0] === COMMON && s.length === 4 && isCategoryId(s[1]!))
+    return [COMMON, LOCAL_USER_SEGMENT, ...s.slice(1)].join("/");
   // apps/<appId>/syncable/<subKey...>
   if (s[0] === "apps" && s.length >= 4 && s[2] === "syncable")
     return ["apps", s[1], LOCAL_USER_SEGMENT, ...s.slice(2)].join("/");
@@ -96,6 +102,14 @@ function main(): void {
   const db = new DatabaseSync(DB_PATH);
   const raw = db as unknown as RawDatabase;
 
+  const upgraded = db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get(LOCAL_TABLES.records);
+  if (!upgraded)
+    throw new Error(
+      `${DB_PATH} needs an upgrade. Start the local data server once, stop it, and run this again.`,
+    );
+
   // What would move.
   const columns = libraryKeyColumns(raw);
   const rewrites: Array<{
@@ -122,14 +136,14 @@ function main(): void {
   const retired = db
     .prepare(
       qb
-        .selectFrom("shared_records")
+        .selectFrom(LOCAL_TABLES.records)
         .select(["id", "object_storage_key"])
         .where("type", "like", sql.lit("starkeep/%"))
         .compile().sql,
     )
     .all() as Array<{ id: string; object_storage_key: string }>;
-  const sharedDirs = existsSync(join(OBJECTS, "shared"))
-    ? readdirSync(join(OBJECTS, "shared")).filter((d) => isCategoryId(d))
+  const sharedDirs = existsSync(join(OBJECTS, COMMON))
+    ? readdirSync(join(OBJECTS, COMMON)).filter((d) => isCategoryId(d))
     : [];
   const appDirs = existsSync(join(OBJECTS, "apps"))
     ? readdirSync(join(OBJECTS, "apps")).filter((a) =>
@@ -144,7 +158,7 @@ function main(): void {
   console.log(`Keys to rewrite to the local layout: ${rewrites.length}`);
   for (const [col, n] of byColumn) console.log(`  ${col}: ${n}`);
   console.log(
-    `Folders to move: shared/{${sharedDirs.join(",")}} and apps/{${appDirs.join(",")}}/syncable`,
+    `Folders to move: ${COMMON}/{${sharedDirs.join(",")}} and apps/{${appDirs.join(",")}}/syncable`,
   );
   console.log(
     `Retired platform records to delete: ${retired.length} ${retired.map((r) => r.id).join(" ")}`,
@@ -170,10 +184,10 @@ function main(): void {
   // Files first, then keys in one transaction: a crash between them leaves
   // keys pointing at moved files, which the backup and a rerun both repair.
   for (const cat of sharedDirs) {
-    const to = join(OBJECTS, "shared", LOCAL_USER_SEGMENT, cat);
-    mkdirSync(join(OBJECTS, "shared", LOCAL_USER_SEGMENT), { recursive: true });
+    const to = join(OBJECTS, COMMON, LOCAL_USER_SEGMENT, cat);
+    mkdirSync(join(OBJECTS, COMMON, LOCAL_USER_SEGMENT), { recursive: true });
     if (existsSync(to)) throw new Error(`${to} already exists`);
-    renameSync(join(OBJECTS, "shared", cat), to);
+    renameSync(join(OBJECTS, COMMON, cat), to);
   }
   for (const app of appDirs) {
     const to = join(OBJECTS, "apps", app, LOCAL_USER_SEGMENT, "syncable");
@@ -193,8 +207,8 @@ function main(): void {
       db.prepare(stmt.sql).run(...(stmt.parameters as never[]));
     }
     for (const { id } of retired) {
-      for (const table of ["shared_records", "shared_record_labels"]) {
-        const column = table === "shared_records" ? "id" : "record_id";
+      for (const table of [LOCAL_TABLES.records, LOCAL_TABLES.recordLabels]) {
+        const column = table === LOCAL_TABLES.records ? "id" : "record_id";
         const stmt = qb.deleteFrom(table).where(sql.ref(column), "=", id).compile();
         db.prepare(stmt.sql).run(...(stmt.parameters as never[]));
       }
@@ -204,16 +218,16 @@ function main(): void {
     db.exec("ROLLBACK");
     throw err;
   }
-  // The retired record's bytes: under the moved shared/local/starkeep, if any.
-  rmSync(join(OBJECTS, "shared", LOCAL_USER_SEGMENT, "starkeep"), { recursive: true, force: true });
+  // The retired record's bytes: under the moved <common>/local/starkeep, if any.
+  rmSync(join(OBJECTS, COMMON, LOCAL_USER_SEGMENT, "starkeep"), { recursive: true, force: true });
 
   // Checks: every table the same size, less the retired rows; every file-index
   // row has its file.
   const after = rowCounts(db);
   const problems: string[] = [];
   for (const [table, n] of before) {
-    const expected = table === "shared_records" ? n - retired.length : n;
-    if (table === "shared_record_labels") continue; // retired records' labels may go too
+    const expected = table === LOCAL_TABLES.records ? n - retired.length : n;
+    if (table === LOCAL_TABLES.recordLabels) continue; // retired records' labels may go too
     if (after.get(table) !== expected)
       problems.push(`${table}: ${n} rows before, ${after.get(table)} after`);
   }

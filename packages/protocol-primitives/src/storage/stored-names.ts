@@ -25,20 +25,20 @@ export const CLOUD_TABLES = {
 } as const;
 
 /** What a SQLite table of common data starts with; SQLite has no schemas. */
-export const LOCAL_COMMON_DATA_PREFIX = "shared_";
+export const LOCAL_COMMON_DATA_PREFIX = "common_data_";
 
-/** The tables of every SQLite store. */
+/** The tables of every SQLite store: common data, and the platform's own under `platform_`. */
 export const LOCAL_TABLES = {
-  records: "shared_records",
-  recordLabels: "shared_record_labels",
-  objectAvailability: "shared_object_availability",
-  appRegistry: "shared_app_registry",
-  accessGrants: "shared_access_grants",
-  appInstallSteps: "shared_app_install_steps",
-  appLabelKeys: "shared_app_label_keys",
-  appSyncableNamespaces: "app_syncable_namespaces",
-  retainedAppData: "retained_app_data",
+  records: "common_data_records",
+  recordLabels: "common_data_record_labels",
+  objectAvailability: "common_data_object_availability",
+  appRegistry: "platform_app_registry",
+  accessGrants: "platform_access_grants",
+  appInstallSteps: "platform_app_install_steps",
+  appLabelKeys: "platform_app_label_keys",
+  appSyncableNamespaces: "platform_app_syncable_namespaces",
+  retainedAppData: "platform_retained_app_data",
 } as const;
 
 /** The SQLite index that refuses a second file with one name and content under one parent. */
-export const LOCAL_FILENAME_HASH_INDEX = "uq_shared_records_parent_filename_hash";
+export const LOCAL_FILENAME_HASH_INDEX = "uq_common_data_records_parent_filename_hash";

@@ -40,7 +40,7 @@ import type { AppColumnInfo, ParsedQuery, QueryTableSchema, RowQuery } from "./a
  * Which common-data table a parsed query runs against.
  *
  * A tagged value rather than a table name, because the physical name differs
- * per engine (`shared.records` against `shared_records`) and the per-category
+ * per engine (`shared.records` against `common_data_records`) and the per-category
  * metadata tables are ten tables behind one schema shape. Naming the target
  * rather than the table keeps every caller — route handler, adapter, test —
  * from having to know which engine it is talking to.

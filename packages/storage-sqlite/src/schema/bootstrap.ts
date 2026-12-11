@@ -10,7 +10,9 @@ import { compiler as qb } from "../query-builder.js";
 import { migrateLocalStore, type LocalMigrateOptions } from "../migrations/runner.js";
 
 /**
- * Local sqlite schema bootstrap.
+ * Local sqlite schema bootstrap, in the names of migration `0001_baseline`.
+ * `0002_common_data` in `../migrations/local.ts` renames them to the names the
+ * code reads, `LOCAL_TABLES` in protocol-primitives.
  *
  * Layout follows desired-state-roles-and-permissions.md "DSQL DDL ... Local
  * SQLite asymmetry" section: prefix-named tables in one file instead of

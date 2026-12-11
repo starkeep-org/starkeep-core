@@ -436,7 +436,7 @@ export interface SyncExchangeResponse {
    * accept a watermark as evidence of a blob anywhere in "Free up space" —
    * the path where being wrong destroys data. This is the reporting side of
    * that rule. Blob presence is a **per-object** fact: ask
-   * `assessDurability` for proof, or `shared_object_availability` for what a
+   * `assessDurability` for proof, or `common_data_object_availability` for what a
    * node can currently serve. Never a timestamp.
    */
   readonly responderWatermarks: Watermarks;

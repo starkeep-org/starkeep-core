@@ -85,7 +85,7 @@ function cloudLiveCanonicals(parentId: string): string[] {
   return (
     cloud.db
       .prepare(
-        "SELECT id FROM shared_records WHERE parent_id = ? AND stand_in_role = 'canonical' AND deleted_at IS NULL",
+        "SELECT id FROM common_data_records WHERE parent_id = ? AND stand_in_role = 'canonical' AND deleted_at IS NULL",
       )
       .all(parentId) as Array<{ id: string }>
   ).map((r) => r.id);

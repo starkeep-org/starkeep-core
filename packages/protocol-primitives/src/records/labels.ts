@@ -109,7 +109,7 @@ export const LABEL_VALUES_PER_KEY_MAX = 32;
 const KEY_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 /**
- * One row of `shared.record_labels` / `shared_record_labels`.
+ * One row of `shared.record_labels` / `common_data_record_labels`.
  *
  * `recordType` is denormalized from `records.type` so read gating never has to
  * join back to `shared.records` — on the reverse path ("which records has

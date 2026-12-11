@@ -38,12 +38,12 @@ async function syncNow(app: InstalledApp): Promise<SyncNowResult> {
 }
 
 function cloudHasRow(id: string): boolean {
-  return cloud.db.prepare(`SELECT 1 FROM shared_records WHERE id = ?`).get(id) !== undefined;
+  return cloud.db.prepare(`SELECT 1 FROM common_data_records WHERE id = ?`).get(id) !== undefined;
 }
 
 async function cloudHasFileFor(id: string): Promise<boolean> {
   const row = cloud.db
-    .prepare(`SELECT object_storage_key AS k FROM shared_records WHERE id = ?`)
+    .prepare(`SELECT object_storage_key AS k FROM common_data_records WHERE id = ?`)
     .get(id) as { k: string } | undefined;
   return row !== undefined && (await cloud.hasBlob(row.k));
 }

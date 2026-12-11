@@ -7,7 +7,7 @@
  * > What you ship must be a contiguous prefix, in HLC order, per author, across
  * > **everything the coverage watermark covers**.
  *
- * And it covers a lot. A responder folds `shared_records`, `shared_record_labels`
+ * And it covers a lot. A responder folds `common_data_records`, `common_data_record_labels`
  * and every registered app-syncable table into one timestamp per author
  * (`in-process-transport.ts`, step 4). The receiver then advances a single
  * watermark per author over the merged inbound stream. One scalar, N tables.

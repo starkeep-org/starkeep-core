@@ -78,7 +78,7 @@ def registry_rows():
         sys.exit(f"no registry database at {DB_PATH}")
     db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
     try:
-        return list(db.execute("SELECT app_id, manifest, source_dir FROM shared_app_registry"))
+        return list(db.execute("SELECT app_id, manifest, source_dir FROM platform_app_registry"))
     finally:
         db.close()
 

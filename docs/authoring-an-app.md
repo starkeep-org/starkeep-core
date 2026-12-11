@@ -452,7 +452,7 @@ and show only the originals. Guidance:
 
 > **Note — there is no runtime "policy" or "bootstrap" step.** An app's access to
 > common-data types comes entirely from the `fileAccess` block in its manifest (§2): at
-> install the data-server writes one `shared_access_grants` row per declared
+> install the data-server writes one `platform_access_grants` row per declared
 > `<category>/<format>` type, and both data servers enforce reads/writes against
 > those rows (full type for records, category for object keys and metadata — see
 > the granularity note at the end of §5). The app itself calls nothing at startup

@@ -8,16 +8,15 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { MigrationError, defineMigration } from "@starkeep/storage-adapter";
-import { LOCAL_MIGRATIONS } from "../src/migrations/local.js";
 import { migrateLocalStore, readLocalLedger } from "../src/migrations/runner.js";
 import { preLedgerStore } from "./helpers/pre-ledger.js";
-import { ADDITIVE, BREAKING, PLATFORM, keys, said } from "./helpers/test-migrations.js";
+import { ADDITIVE, BREAKING, PLATFORM, RELEASE_1, keys, said } from "./helpers/test-migrations.js";
 
 describe("a store one upgrade behind", () => {
   it("runs the upgrade, keeps every row and records it (MIGRATE-007)", () => {
     const db = preLedgerStore();
-    migrateLocalStore(db as never);
-    expect(said(db, [...LOCAL_MIGRATIONS, ADDITIVE])).toEqual([
+    migrateLocalStore(db as never, { migrations: RELEASE_1 });
+    expect(said(db, [...RELEASE_1, ADDITIVE])).toEqual([
       "data.db: upgraded 0001_baseline → 0002_record_note.",
     ]);
     expect(db.prepare("SELECT id, note FROM shared_records").all()).toEqual([
@@ -82,7 +81,7 @@ describe("each step kind", () => {
       ],
     });
     expect(() =>
-      migrateLocalStore(db as never, { migrations: [...LOCAL_MIGRATIONS, absent] }),
+      migrateLocalStore(db as never, { migrations: [...RELEASE_1, absent] }),
     ).not.toThrow();
   });
 });
@@ -106,12 +105,12 @@ describe("renaming an index", () => {
 
   it("keeps the index's columns, its uniqueness and its condition under the new name", () => {
     const db = new DatabaseSync(":memory:");
-    migrateLocalStore(db as never);
+    migrateLocalStore(db as never, { migrations: RELEASE_1 });
     db.exec("CREATE TABLE shared_things (id TEXT PRIMARY KEY, a TEXT, b TEXT)");
     db.exec(
       "CREATE UNIQUE INDEX IF NOT EXISTS uq_shared_things ON shared_things (a, b DESC) WHERE b IS NOT NULL",
     );
-    const migrations = [...LOCAL_MIGRATIONS, rename];
+    const migrations = [...RELEASE_1, rename];
     migrateLocalStore(db as never, { migrations });
     expect(indexSql(db, "uq_shared_things")).toBeUndefined();
     expect(indexSql(db, "idx_still_absent")).toBeUndefined();
@@ -144,7 +143,7 @@ describe("an upgrade that moves stored files", () => {
       },
     ],
   });
-  const migrations = [...LOCAL_MIGRATIONS, MOVE];
+  const migrations = [...RELEASE_1, MOVE];
   const mover = () => {
     const moves: string[] = [];
     return {
@@ -213,7 +212,7 @@ describe("an upgrade that moves stored files", () => {
       steps: [...MOVE.steps, { kind: "createTable", table: "x", sql: "CREATE TABLE ((" }],
     });
     expect(() =>
-      migrateLocalStore(db as never, { migrations: [...LOCAL_MIGRATIONS, stopped], objects }),
+      migrateLocalStore(db as never, { migrations: [...RELEASE_1, stopped], objects }),
     ).toThrow(MigrationError);
     expect(keys(db)).toEqual(["r1=shared/u1/h1"]);
     migrateLocalStore(db as never, { migrations, objects });
@@ -233,9 +232,9 @@ describe("a step only the cloud runs", () => {
         { kind: "renameSchema", from: "shared", to: "common_data" },
       ],
     });
-    expect(() =>
-      migrateLocalStore(db as never, { migrations: [...LOCAL_MIGRATIONS, schema] }),
-    ).toThrow("0002_schema holds a renameSchema step, which only the cloud database runs.");
+    expect(() => migrateLocalStore(db as never, { migrations: [...RELEASE_1, schema] })).toThrow(
+      "0002_schema holds a renameSchema step, which only the cloud database runs.",
+    );
     expect(readLocalLedger(db as never)).toBeNull();
   });
 });
@@ -243,7 +242,7 @@ describe("a step only the cloud runs", () => {
 describe("a store that stopped during an upgrade", () => {
   it("finishes the upgrade at the next open with nothing lost or doubled (MIGRATE-010)", () => {
     const db = preLedgerStore();
-    migrateLocalStore(db as never, { migrations: [...LOCAL_MIGRATIONS, ADDITIVE] });
+    migrateLocalStore(db as never, { migrations: [...RELEASE_1, ADDITIVE] });
     db.exec(
       "INSERT INTO shared_records (id, type, created_at, updated_at, node_id, content_hash, object_storage_key, size_bytes, origin_app_id) VALUES ('r2', 'image', 'c', 'u', 'n', 'h2', 'shared/u1/h2', 1, 'photos')",
     );
@@ -256,7 +255,7 @@ describe("a store that stopped during an upgrade", () => {
       ],
     });
     expect(() =>
-      migrateLocalStore(db as never, { migrations: [...LOCAL_MIGRATIONS, ADDITIVE, stopped] }),
+      migrateLocalStore(db as never, { migrations: [...RELEASE_1, ADDITIVE, stopped] }),
     ).toThrow(MigrationError);
     expect(keys(db)).toEqual(["r1=shared/u1/h1", "r2=shared/u1/h2"]);
     expect(readLocalLedger(db as never)?.map((r) => r.id)).toEqual([
@@ -286,7 +285,7 @@ describe("a store that stopped during an upgrade", () => {
     });
     let thrown: unknown;
     try {
-      migrateLocalStore(db as never, { migrations: [...LOCAL_MIGRATIONS, failing] });
+      migrateLocalStore(db as never, { migrations: [...RELEASE_1, failing] });
     } catch (err) {
       thrown = err;
     }
@@ -299,7 +298,7 @@ describe("a store that stopped during an upgrade", () => {
     expect(readLocalLedger(db as never)?.map((r) => r.id)).toEqual(["0001_baseline"]);
 
     db.exec("CREATE TABLE cause_fixed (value TEXT); INSERT INTO cause_fixed VALUES ('kept')");
-    expect(said(db, [...LOCAL_MIGRATIONS, failing])).toEqual([
+    expect(said(db, [...RELEASE_1, failing])).toEqual([
       "data.db: upgraded 0001_baseline → 0002_fails.",
     ]);
     expect(db.prepare("SELECT id, note FROM shared_records").all()).toEqual([
@@ -313,7 +312,7 @@ describe("a store ahead of the build", () => {
     const db = preLedgerStore();
     migrateLocalStore(db as never, { migrations: PLATFORM });
     const before = keys(db);
-    expect(() => migrateLocalStore(db as never)).toThrow(
+    expect(() => migrateLocalStore(db as never, { migrations: RELEASE_1 })).toThrow(
       "data.db holds upgrade 0003_keys, which this build does not know. Run `starkeep update --platform`.",
     );
     expect(keys(db)).toEqual(before);
@@ -321,8 +320,8 @@ describe("a store ahead of the build", () => {
 
   it("opens normally when the unknown upgrades only added (MIGRATE-013)", () => {
     const db = preLedgerStore();
-    migrateLocalStore(db as never, { migrations: [...LOCAL_MIGRATIONS, ADDITIVE] });
-    expect(said(db, [...LOCAL_MIGRATIONS])).toEqual(["data.db: current, 0001_baseline."]);
+    migrateLocalStore(db as never, { migrations: [...RELEASE_1, ADDITIVE] });
+    expect(said(db, [...RELEASE_1])).toEqual(["data.db: current, 0001_baseline."]);
     expect(keys(db)).toEqual(["r1=shared/u1/h1"]);
   });
 });
@@ -351,7 +350,7 @@ describe("an app's own upgrades", () => {
 
   it("run after the platform's upgrades of the same open, see their values, and run once (MIGRATE-017)", () => {
     const db = preLedgerStore();
-    migrateLocalStore(db as never);
+    migrateLocalStore(db as never, { migrations: RELEASE_1 });
     db.exec("CREATE TABLE example_aliases (record_id TEXT, type TEXT)");
     const app = defineMigration({
       id: "example/0001",
@@ -370,7 +369,7 @@ describe("an app's own upgrades", () => {
       ],
     });
     const result = migrateLocalStore(db as never, {
-      migrations: [...LOCAL_MIGRATIONS, rewriteValues],
+      migrations: [...RELEASE_1, rewriteValues],
       appMigrations: [app],
     });
     expect(result.ran).toEqual(["0002_values", "example/0001"]);
@@ -378,7 +377,7 @@ describe("an app's own upgrades", () => {
       { id: "r1", type: "photo" },
     ]);
     const again = migrateLocalStore(db as never, {
-      migrations: [...LOCAL_MIGRATIONS, rewriteValues],
+      migrations: [...RELEASE_1, rewriteValues],
       appMigrations: [app],
     });
     expect(again.ran).toEqual([]);

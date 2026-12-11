@@ -516,7 +516,7 @@ describe("reverse query across a partially-readable library", () => {
     // "database is locked".
     const db = new DatabaseSync(join(server.starkeepDir, "data.db"), { timeout: 5_000 });
     try {
-      db.prepare(`UPDATE shared_records SET deleted_at = updated_at WHERE id = ?`).run(ids[1]);
+      db.prepare(`UPDATE common_data_records SET deleted_at = updated_at WHERE id = ?`).run(ids[1]);
     } finally {
       db.close();
     }

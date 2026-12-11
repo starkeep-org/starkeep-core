@@ -1,7 +1,7 @@
 /**
  * Cloud install registry — durable per-step ledger and app registry in DSQL.
  *
- * Mirrors the local installer's shared_app_install_steps / shared_app_registry
+ * Mirrors the local installer's platform_app_install_steps / platform_app_registry
  * (see ./local/registry.ts) in `shared.app_install_steps` and
  * `shared.app_registry` on the DSQL cluster. The orchestrator uses this to
  * skip already-completed steps on retry and to record which apps are installed

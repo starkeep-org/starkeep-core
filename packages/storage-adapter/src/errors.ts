@@ -49,8 +49,8 @@ export class FileUriTransferRefused extends StorageError {
  * stand-in for one original, or a second live stand-in at one size.
  *
  * Matched on the column name, which both engines put in the message: SQLite
- * reports `UNIQUE constraint failed: shared_records.parent_id,
- * shared_records.stand_in_slot`, and Postgres names the index
+ * reports `UNIQUE constraint failed: common_data_records.parent_id,
+ * common_data_records.stand_in_slot`, and Postgres names the index
  * `uq_records_stand_in_slot`, which carries the same words. No driver
  * dependency, the same trade the duplicate-file check makes.
  */

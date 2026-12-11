@@ -57,7 +57,7 @@ const postgres = new Kysely<LabelDb>({
   },
 });
 
-const SQLITE: LabelDialect = { table: "shared_record_labels" };
+const SQLITE: LabelDialect = { table: "common_data_record_labels" };
 const DSQL: LabelDialect = { table: "shared.record_labels" };
 
 const clock = createHLCClock({ nodeId: "nodeA", wallClockFunction: () => 1000 });
@@ -152,7 +152,7 @@ describe("buildLabelUpsert", () => {
 
   it("addresses the right table on each backend", () => {
     const { sqlite: s, dsql: d } = both((k, dialect) => buildLabelUpsert(k, dialect, [upsertRow]));
-    expect(s.sql).toContain('"shared_record_labels"');
+    expect(s.sql).toContain('"common_data_record_labels"');
     expect(d.sql).toContain('"shared"."record_labels"');
   });
 });

@@ -200,7 +200,12 @@ import { pipeline } from "node:stream/promises";
 import { openSync, mkdirSync } from "node:fs";
 import { execFileSync, spawn } from "node:child_process";
 import { createFileWatchManager } from "./watcher.js";
-import { bindLibrary, libraryUserSegment, LibraryBoundElsewhereError } from "./library-binding.js";
+import {
+  bindLibrary,
+  fileMover,
+  libraryUserSegment,
+  LibraryBoundElsewhereError,
+} from "./library-binding.js";
 
 // Signing key for self-hosted file tokens — regenerated each startup so
 // all outstanding tokens are invalidated on restart (revocable by design).
@@ -244,7 +249,7 @@ const OWNER_CHECK_INTERVAL_MS = 5_000;
 const LISTEN_HOST = "127.0.0.1";
 const BIND_IS_LOOPBACK = LISTEN_HOST === "127.0.0.1" || LISTEN_HOST === "::1";
 // ---------------------------------------------------------------------------
-// Per-app access enforcement — backed by shared_app_registry + shared_access_grants
+// Per-app access enforcement — backed by platform_app_registry + platform_access_grants
 // in the local sqlite DB. Populated by the installer (POST /admin/apps/install).
 // ---------------------------------------------------------------------------
 
@@ -447,7 +452,7 @@ interface StarkeepConfig {
 // (parent_id, original_filename, content_hash) index in storage-sqlite
 // bootstrap and mirrored in DSQL. Postgres surfaces SQLSTATE 23505 naming the
 // index, and SQLite names the index too now that the index is on expressions —
-// "UNIQUE constraint failed: index 'uq_shared_records_parent_filename_hash'"
+// "UNIQUE constraint failed: index 'uq_common_data_records_parent_filename_hash'"
 // rather than the column list it reports for a plain one. So matching the index
 // name covers both without a driver dep, which the comment here claimed before
 // the expressions made it true.
@@ -715,12 +720,14 @@ async function main() {
   // `data-server-state.json` meanwhile (STA-295, plan D14), and the
   // terminal that started the server reads the data's lines from it.
   const dataLines: string[] = [];
+  const objectsBasePath = join(STARKEEP_DIR, "objects");
   const databaseAdapter = new SqliteDatabaseAdapter({
     path: join(STARKEEP_DIR, "data.db"),
     driver: nodeSqliteDriver,
     migrate: {
       build: buildId(),
       backupPath: (migrationId) => upgradeCopyPath(STARKEEP_DIR, migrationId),
+      objects: fileMover(objectsBasePath),
       onEvent: (event) => {
         if (event.type === "upgrading") {
           writeDataServerState(STARKEEP_DIR, { state: "upgrading", migration: event.migration });
@@ -733,7 +740,6 @@ async function main() {
   });
 
   // Local FS is always available — acts as a cache when S3 is configured
-  const objectsBasePath = join(STARKEEP_DIR, "objects");
   const localAdapter = new FsObjectStorageAdapter({
     basePath: objectsBasePath,
   });
@@ -867,7 +873,7 @@ async function main() {
   // The directory holds this machine's sign-in and its library: the owner's alone.
   await chmod(STARKEEP_DIR, 0o700).catch(() => undefined);
 
-  // App identities are stored in shared_app_registry; populated by the
+  // App identities are stored in platform_app_registry; populated by the
   // installer (POST /admin/apps/install). No startup-time auto-discovery —
   // apps appear only after going through install.
 
@@ -1148,7 +1154,7 @@ async function main() {
   const { appId: watcherAppId } = installLocal(localDb, localWatcherManifest);
 
   // Built-in Starkeep Drive identity (the User-Data-Owner). Installing it
-  // locally writes Drive's hmac_secret into shared_app_registry. Drive declares
+  // locally writes Drive's hmac_secret into platform_app_registry. Drive declares
   // `fileAccessAll` (the only app permitted to) rather than enumerated
   // extensions — it cannot enumerate unmapped/`other` extensions — so it writes
   // no access_grants rows; the access functions grant it all-access by app id.
@@ -4073,8 +4079,9 @@ async function main() {
 
   server.listen(PORT, LISTEN_HOST, () => {
     console.log(`Starkeep data server listening on http://${LISTEN_HOST}:${PORT}`);
-    // The upgrade a copy guarded has finished and served (MIGRATE-009).
-    for (const name of removeUpgradeCopies(STARKEEP_DIR)) console.log(`Removed ${name}.`);
+    // The upgrade an earlier start's copy guarded has finished and served (MIGRATE-009).
+    const made = databaseAdapter.migrationResult?.backups ?? [];
+    for (const name of removeUpgradeCopies(STARKEEP_DIR, made)) console.log(`Removed ${name}.`);
   });
 
   const shutdown = async () => {

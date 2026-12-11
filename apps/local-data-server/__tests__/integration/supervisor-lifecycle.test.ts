@@ -45,7 +45,7 @@ import type { StarkeepSdk } from "../../../../packages/sdk/src/types.js";
 function registryDb(rows: Array<{ appId: string }>): RawDatabase {
   const db = new DatabaseSync(":memory:");
   db.exec(`
-    CREATE TABLE shared_app_registry (
+    CREATE TABLE platform_app_registry (
       app_id TEXT PRIMARY KEY, name TEXT, version TEXT, tier TEXT,
       manifest TEXT, status TEXT, hmac_secret TEXT,
       installed_at TEXT, updated_at TEXT
@@ -60,7 +60,7 @@ function registryDb(rows: Array<{ appId: string }>): RawDatabase {
     )`);
   for (const row of rows) {
     db.prepare(
-      `INSERT INTO shared_app_registry
+      `INSERT INTO platform_app_registry
          (app_id, name, version, tier, manifest, status, hmac_secret, installed_at, updated_at)
        VALUES (?, ?, '1.0.0', 'community', '{}', 'active', ?, '2026-08-04', '2026-08-04')`,
     ).run(row.appId, row.appId, null);

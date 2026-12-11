@@ -13,7 +13,7 @@
  * table this runs against, on both engines, because it backs the responder's
  * coverage-watermark query:
  *
- *   - `idx_shared_records_node_watermark` / `idx_shared_record_labels_node_watermark`
+ *   - `idx_common_data_records_node_watermark` / `idx_common_data_record_labels_node_watermark`
  *     (SQLite, `storage-sqlite/src/schema/bootstrap.ts`)
  *   - `idx_records_node_watermark` / `idx_record_labels_node_watermark`
  *     (DSQL, `admin-installer/src/dsql-schema-init.ts`)

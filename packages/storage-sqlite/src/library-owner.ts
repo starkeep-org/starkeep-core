@@ -79,8 +79,9 @@ export interface LibraryKeyColumn {
 
 /**
  * The key columns every SQLite node has: records, availability, the resident
- * set, and each app's file index, which stores the full key as its row id.
- * Only the tables this database holds.
+ * set, the uploader's work lists, and each app's file index, which stores the
+ * full key as its row id. An uploader's entry names a file without a content
+ * hash by its key. Only the tables this database holds.
  */
 export function libraryKeyColumns(db: RawDatabase): LibraryKeyColumn[] {
   return coreKeyColumns(db).filter(({ table }) => tableExists(db, table));
@@ -92,6 +93,10 @@ function coreKeyColumns(db: RawDatabase): LibraryKeyColumn[] {
     { table: LOCAL_TABLES.objectAvailability, column: "object_storage_key", primaryKey: true },
     { table: "resident_keys", column: "object_storage_key", primaryKey: true },
     { table: "resident_keys", column: "record_id", primaryKey: false },
+    { table: "upload_queue", column: "key", primaryKey: true },
+    { table: "upload_queue", column: "file_hash", primaryKey: false },
+    { table: "upload_sent", column: "key", primaryKey: true },
+    { table: "upload_sent", column: "file_hash", primaryKey: false },
   ];
   const tables = db
     .prepare(

@@ -7,8 +7,8 @@
  */
 
 import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync } from "node:fs";
-import { join } from "node:path";
-import type { RawDatabase } from "@starkeep/storage-adapter";
+import { join, resolve } from "node:path";
+import type { ObjectMover, RawDatabase } from "@starkeep/storage-adapter";
 import { LOCAL_USER_SEGMENT, COMMON_DATA_KEY_PREFIX } from "@starkeep/protocol-primitives";
 import { checkLibraryBindable, commitLibraryBinding } from "@starkeep/storage-sqlite";
 
@@ -43,6 +43,13 @@ function mergeDir(from: string, to: string): boolean {
   // Left behind only when a duplicate stayed; the next sweep tries again.
   if (readdirSync(from).length === 0) rmdirSync(from);
   return moved;
+}
+
+/** Moves this machine's files when an upgrade renames the folder they sit in. */
+export function fileMover(objectsDir: string): ObjectMover {
+  return {
+    movePrefix: (from, to) => void mergeDir(resolve(objectsDir, from), resolve(objectsDir, to)),
+  };
 }
 
 export interface BindReport {

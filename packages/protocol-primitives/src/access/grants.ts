@@ -1,7 +1,7 @@
 /**
  * Per-app, per-type access-grant model and the predicates that read it.
  *
- * `shared.records` (DSQL) / `shared_records` (SQLite) is one flat table holding
+ * `shared.records` (DSQL) / `common_data_records` (SQLite) is one flat table holding
  * every common-data type, and DSQL has no row-level security — so neither PG GRANTs
  * nor SQLite alone can scope an app to its own types. Both data servers load the
  * caller app's grant rows and gate reads/writes in application code. This module
@@ -23,7 +23,7 @@ export interface AccessGrantRow {
   access: GrantAccess;
   /**
    * Whether this grant also permits per-category metadata writes. Tracked
-   * locally (the SQLite `shared_access_grants.metadata_write` column); the cloud
+   * locally (the SQLite `platform_access_grants.metadata_write` column); the cloud
    * gates metadata writes by writable category and leaves this unset.
    */
   metadataWrite?: boolean;
