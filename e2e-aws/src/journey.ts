@@ -2982,6 +2982,62 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         await runInstallCli("cli-uninstall-app", [app.appId], paths, session);
         await deleteData();
       });
+
+      // The operator's script that removes every cloud app, as the last step of
+      // a run that tears the stack down anyway: the script deletes the apps'
+      // roles and Lambdas, and a later install on the same stack would trust a
+      // registry that still lists them. A run that keeps the stack up skips it.
+      // Fails as expected: STA-164. The script never touches the cloud
+      // registry, so the dashboard still lists each removed app as installed.
+      (TEARDOWN === "none" ? it.skip : it.fails)(
+        `scripts/teardown-cloud-apps.sh leaves ${app.appId} uninstalled with its data kept, as an uninstall does (APP-LIFE-170)`,
+        async () => {
+          // A member holds a row in the cloud app.
+          await runInstallCli("cli-install-app", [app.appId], paths, session);
+          await loadCloudSecret(app.appId);
+          const table = app.appTable;
+          // The deletion above dropped the app's PG role, and the install made
+          // it again; DSQL refuses the new role until the change propagates.
+          let insert: Response | undefined;
+          const deadline = Date.now() + 5 * 60_000;
+          for (;;) {
+            insert = await cloudApp(appUnderTest).fetch(`/app-data/db/${table.name}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ row: table.row(syncedRecordId) }),
+            });
+            if (insert.status === 200 || Date.now() > deadline) break;
+            await insert.arrayBuffer();
+            await new Promise((r) => setTimeout(r, 10_000));
+          }
+          expect(insert.status, await insert.clone().text()).toBe(200);
+
+          await runTeardownScript("teardown-cloud-apps.sh", paths);
+
+          // The dashboard's cloud tiles read these two lists: an app it shows
+          // as uninstalled with its data kept is in the second and not the first.
+          const registry = createDsqlRegistry({
+            hostname: config.auroraEndpoint!,
+            region: REGION,
+            stackPrefix: STACK_PREFIX,
+            credentials: session.awsCredentials,
+          });
+          try {
+            const installed = (await registry.listInstalledApps()).map((a) => a.appId);
+            const kept = (await registry.listRetainedAppData()).map((a) => a.appId);
+            expect(
+              installed,
+              "the cloud registry still lists the removed app as installed",
+            ).not.toContain(app.appId);
+            expect(kept, "the cloud registry lists no kept data for the removed app").toContain(
+              app.appId,
+            );
+          } finally {
+            await registry.close();
+          }
+        },
+        TEARDOWN_HOOK_TIMEOUT_MS,
+      );
     },
   );
 }

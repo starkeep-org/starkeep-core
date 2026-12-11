@@ -3779,7 +3779,11 @@ Scenario: [APP-LIFE-169] A cloud operator sees each teardown failure listed at t
 @cloud
 Scenario: [APP-LIFE-170] A cloud operator who removes every cloud app sees each one uninstalled with its data kept
   # Intent: confirmed
-  # Review: Suspected defect STA-164, not yet observed. The registry still lists each app as installed after the script, so the dashboard tiles can read Installed. Not exercisable in the unit tier: the cloud registry lives in the cloud database, which the fake `aws` CLI of `packages/admin-installer/__tests__/teardown-cloud-apps-script.test.ts` does not model, and a fix would add a call the fake cannot answer. The aws tier on `sktest` can show it: run the script, then read the cloud's app list.
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > scripts/teardown-cloud-apps.sh leaves probe uninstalled with its data kept, as an uninstall does (APP-LIFE-170)"
+  # Result: not run yet
+  # Fails with: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > scripts/teardown-cloud-apps.sh leaves probe uninstalled with its data kept, as an uninstall does (APP-LIFE-170)": the cloud registry still lists the removed app as installed: expected [ 'starkeep-drive', 'probe' ] to not include 'probe'
+  # Defect: STA-164. The cloud registry still lists each removed app as installed after the script.
+  # Coverage: partial. The test reads the two registry lists behind the dashboard, not the dashboard, and runs only when the run tears the stack down.
   # Note: The full cloud teardown belongs to cloud-setup.md (CLOUD-SETUP-119).
   Given members hold rows in cloud apps
   When the cloud operator runs "scripts/teardown-cloud-apps.sh"
