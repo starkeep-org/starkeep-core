@@ -171,7 +171,7 @@ A device of release 1 thus never writes a `shared/` key into a release-2 cloud: 
 
 ### C13. A new store runs breaking migrations without a question
 
-A database that the run creates from nothing runs `0002_common_data` and `0003_app_data` without `allowBreaking`, and records `cleanup/0002_common_data`. Today's runner refuses any pending breaking migration without `allowBreaking`, which would break every cold install after release 2 (`migrateCloudDatabase`, "created" outcome). The SQLite runner already runs every migration on a new store. A new cluster beside a kept bucket with old `shared/` objects is excluded (corner condition 9).
+A database that the run creates from nothing runs `0002_common_data` and `0003_app_data` without `allowBreaking`. The run records `cleanup/<id>` for each breaking migration before the first migration, so a replay after a transient conflict still recognises the new database (decision entry of step 4). Today's runner refuses any pending breaking migration without `allowBreaking`, which would break every cold install after release 2 (`migrateCloudDatabase`, "created" outcome). The SQLite runner already runs every migration on a new store. A new cluster beside a kept bucket with old `shared/` objects is excluded (corner condition 9).
 
 ### C14. A guard against old stored names
 

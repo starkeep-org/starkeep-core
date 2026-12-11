@@ -673,3 +673,35 @@ The plan's section "One PR or two" recommends two stacked PRs: PR C on this bran
 - Choice: Rebase onto #285's head 56fac5ba, because step C-0 then writes version 3 once. The four branch commits kept their patches, and the branch had changed no scenario file. Every scenario ID of every file is present after the rebase, so the marks merge driver (STA-360) dropped nothing. After #285 merges, `git rebase --onto origin/main 56fac5ba` drops its commits from this branch, and the ID check runs again.
 - Cost to reverse: low.
 - Tags: process, scenarios
+
+### STA-295 · step 4 · 2026-12-11 15:54 — a new cloud database records its cleanups before its first migration
+
+- Question: How does the runner recognise a database it created, when the run that created it stopped partway? `initializeCloudSchema` replays the whole run after a transient DSQL conflict (`OC001`), and the replay then finds a ledger with pending breaking migrations.
+- Alternatives: record `cleanup/0002_common_data` after the migration, as plan C13 reads; a marker table; record `cleanup/<id>` for every breaking migration before the first migration runs.
+- Choice: The rows come first. A pending breaking migration whose cleanup row already exists finds no older data, so the runner asks no question and needs no moved files. With the plan's order, one conflict during a cold install would end it with "Run `starkeep update --platform`". The new database therefore also holds `cleanup/0003_app_data` after PR D.
+- Cost to reverse: low before release 2, and a ledger fix afterwards.
+- Tags: data, robustness
+
+### STA-295 · step 4 · 2026-12-11 15:54 — cleanup rows are additive
+
+- Question: Which kind does a `cleanup/<id>` row carry?
+- Alternatives: `breaking`, with the `--to` guard filtered to the platform's namespace (plan C1); `additive`, with the guard unchanged.
+- Choice: `additive`. An admin whose checkout still runs release 1 may move to a release-2 commit with `starkeep update --to`, and release 1's guard refuses every breaking row that names no migration file. No change in release 2 can reach that guard. The guard then needs no filter, and a test holds it to that.
+- Cost to reverse: low.
+- Tags: data, compatibility
+
+### STA-295 · step 4 · 2026-12-11 15:54 — a new SQLite store needs no mover
+
+- Question: Does a new store refuse a `moveObjects` migration when its caller names no mover?
+- Alternatives: refuse, as for an existing store; skip the move.
+- Choice: Skip. A new store names no files, so the reason for the refusal (keys that name missing files) does not hold, and every test or tool that opens an in-memory store stays as it is. A caller's mover still runs on a new store, so a data folder that kept its files ends in the new layout.
+- Cost to reverse: low.
+- Tags: data
+
+### STA-295 · step 4 · 2026-12-11 15:54 — `dropSource` waits for the cleanup
+
+- Question: Does step C-2 add the `dropSource` step kind?
+- Alternatives: add the kind now with no caller; add it with the operation that deletes the originals.
+- Choice: With the operation (C-8 and C-10), because R4 ships the kind with the code that calls it, and a kind that no runner applies would be unconnected code. `renameIndex` also drops its planned `table` field, because an index name is unique in a SQLite store.
+- Cost to reverse: low.
+- Tags: scope

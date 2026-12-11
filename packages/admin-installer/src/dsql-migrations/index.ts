@@ -3,6 +3,7 @@ export {
   CLOUD_MIGRATION_CATALOG,
   CLOUD_LEDGER_TABLE,
   CLOUD_MAINTENANCE_TABLE,
+  cleanupId,
   type CloudCatalogEntry,
 } from "./catalog";
 export {

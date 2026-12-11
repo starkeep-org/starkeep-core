@@ -55,7 +55,26 @@ export type MigrationStep =
       key: string;
       from: string;
       to: string;
-    };
+    }
+  /** Rename a schema with its tables and grants; the cloud only. */
+  | { kind: "renameSchema"; from: string; to: string }
+  /** Rename an index, keeping its columns and its condition; SQLite only. */
+  | { kind: "renameIndex"; from: string; to: string }
+  /**
+   * Move every stored file whose key starts with `from` to the same key
+   * under `to`. A SQLite store's runner moves them through the caller's
+   * {@link ObjectMover} before the migration's transaction. The cloud's
+   * runner only checks that its caller copied them.
+   */
+  | { kind: "moveObjects"; from: string; to: string };
+
+/**
+ * Moves stored files for a `moveObjects` step. `movePrefix` must finish what
+ * an earlier, stopped call left, because a run that stopped repeats it.
+ */
+export interface ObjectMover {
+  movePrefix(from: string, to: string): void;
+}
 
 export type MigrationStepKind = MigrationStep["kind"];
 
@@ -64,7 +83,28 @@ export const BREAKING_STEP_KINDS: ReadonlySet<MigrationStepKind> = new Set([
   "renameTable",
   "renameColumn",
   "rewriteKeyPrefix",
+  "renameSchema",
+  "renameIndex",
+  "moveObjects",
 ]);
+
+/** Refuse a migration that holds a step the store's runner cannot run, before any change. */
+export function refuseStepKinds(
+  migrations: readonly Migration[],
+  kinds: ReadonlySet<MigrationStepKind>,
+  runs: string,
+): void {
+  for (const migration of migrations) {
+    const step = migration.steps.find((s) => kinds.has(s.kind));
+    if (step) {
+      throw new Error(`${migration.id} holds a ${step.kind} step, which only ${runs} runs.`);
+    }
+  }
+}
+
+export function movesObjects(migration: Pick<Migration, "steps">): boolean {
+  return migration.steps.some((s) => s.kind === "moveObjects");
+}
 
 /**
  * What a breaking migration does with a device's changes not yet synced
@@ -265,10 +305,16 @@ export function failedMessage(upgrade: string, reason: string): string {
   return `Upgrade ${upgrade} failed: ${reason.replace(/\.$/, "")}.`;
 }
 
+/** A migration that moves files, run by a caller that moved none and named no way to. */
+export function objectsNotMovedMessage(upgrade: string): string {
+  return `Upgrade ${upgrade} moves stored files, and nothing here can move them.`;
+}
+
 export type MigrationErrorCode =
   | "UNKNOWN_LAYOUT"
   | "AHEAD_BREAKING"
   | "NEEDS_CONFIRMATION"
+  | "OBJECTS_NOT_MOVED"
   | "FAILED";
 
 /** A refusal or failure of a runner, with the message a person reads. */

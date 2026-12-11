@@ -17,5 +17,16 @@ export const CLOUD_MIGRATION_CATALOG: readonly CloudCatalogEntry[] = [
 /** The ledger table of the cloud database. */
 export const CLOUD_LEDGER_TABLE = "platform.schema_migrations";
 
+/**
+ * The ledger row that says nothing of the layout before a migration remains.
+ * `starkeep update --cleanup` writes it once it deleted what the migration
+ * kept, and the runner writes it for a database it creates, which never held
+ * an older layout. Its namespace keeps it out of every comparison with a
+ * build's migrations.
+ */
+export function cleanupId(migrationId: string): string {
+  return `cleanup/${migrationId}`;
+}
+
 /** The one-row maintenance flag of the cloud database (F51). */
 export const CLOUD_MAINTENANCE_TABLE = "platform.maintenance";

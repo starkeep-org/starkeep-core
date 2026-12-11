@@ -18,6 +18,9 @@
  *   not yet synced unless it says so (R58).
  * - Before a breaking migration, the runner copies the store with
  *   `VACUUM INTO` when the caller names a path.
+ * - A migration that moves stored files moves them before its transaction,
+ *   through the caller's mover. A stop between the two leaves the old keys
+ *   beside moved files until the next open, which finishes both.
  * - An app's own migrations, namespaced `<app>/NNNN`, run after the
  *   platform's, once each (R9).
  */
@@ -33,13 +36,18 @@ import {
   isBreaking,
   kindOf,
   namespaceOf,
+  movesObjects,
   newestKnown,
+  objectsNotMovedMessage,
   recordedLine,
+  refuseStepKinds,
   unknownLayoutMessage,
   upgradedLine,
   type LedgerRow,
   type Migration,
   type MigrationStep,
+  type MigrationStepKind,
+  type ObjectMover,
   type RawDatabase,
   type StoreLabel,
 } from "@starkeep/storage-adapter";
@@ -75,6 +83,13 @@ export interface LocalMigrateOptions {
    * stopped run left.
    */
   backupPath?: (migrationId: string) => string | null;
+  /**
+   * How to move the store's files for a migration that moves them, or
+   * `"none"` for a store that holds no files, such as a browser's offline
+   * copy. An existing store whose caller names neither is refused before
+   * such a migration, because rewritten keys would name missing files.
+   */
+  objects?: ObjectMover | "none";
   onEvent?: (event: LocalMigrationEvent) => void;
   /** How messages name the store. Defaults to `data.db`. */
   store?: StoreLabel;
@@ -89,6 +104,8 @@ export interface LocalMigrateResult {
   /** The copies made before breaking migrations. */
   backups: string[];
 }
+
+const CLOUD_ONLY: ReadonlySet<MigrationStepKind> = new Set(["renameSchema"]);
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -162,6 +179,13 @@ function assertAdoptable(db: RawDatabase, tables: string[], store: StoreLabel): 
   }
 }
 
+function indexSql(db: RawDatabase, name: string): string | undefined {
+  const row = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?")
+    .get(name) as { sql: string } | undefined;
+  return row?.sql;
+}
+
 function applyStep(db: RawDatabase, step: MigrationStep, adopt: boolean): void {
   switch (step.kind) {
     case "baseline":
@@ -192,6 +216,23 @@ function applyStep(db: RawDatabase, step: MigrationStep, adopt: boolean): void {
     case "grant":
       // SQLite has no roles.
       return;
+    case "moveObjects":
+      // `runMigration` moved the files before the transaction.
+      return;
+    case "renameSchema":
+      throw new Error("SQLite has no schemas.");
+    case "renameIndex": {
+      const sql = indexSql(db, step.from);
+      if (sql === undefined || indexSql(db, step.to) !== undefined) return;
+      // SQLite renames no index, and keeps the statement that made it.
+      const head = /^CREATE\s+(UNIQUE\s+)?INDEX\s+("[^"]+"|\S+)\s+ON\s/i.exec(sql);
+      if (!head) throw new Error(`the index ${step.from} has no readable definition`);
+      db.exec(`DROP INDEX ${ident(step.from)}`);
+      db.exec(
+        `CREATE ${head[1] ? "UNIQUE " : ""}INDEX ${ident(step.to)} ON ${sql.slice(head[0].length)}`,
+      );
+      return;
+    }
     case "renameTable":
       if (tableColumns(db, step.from).length === 0 || tableColumns(db, step.to).length > 0) return;
       db.exec(`ALTER TABLE ${ident(step.from)} RENAME TO ${ident(step.to)}`);
@@ -253,6 +294,21 @@ function runMigration(
     }
   }
   const startedAt = new Date().toISOString();
+  const { objects } = options;
+  if (objects && objects !== "none") {
+    try {
+      for (const step of migration.steps) {
+        if (step.kind === "moveObjects") objects.movePrefix(step.from, step.to);
+      }
+    } catch (err) {
+      throw new MigrationError(
+        "FAILED",
+        failedMessage(migration.id, err instanceof Error ? err.message : String(err)),
+        migration.id,
+        { cause: err },
+      );
+    }
+  }
   db.exec("BEGIN IMMEDIATE");
   try {
     // Inside the transaction: a stamp that rolls back leaves no empty ledger,
@@ -300,8 +356,8 @@ function byNamespace(migrations: readonly Migration[]): Migration[][] {
 
 /**
  * Bring a SQLite store to the newest migration this build knows. Throws a
- * {@link MigrationError}: `UNKNOWN_LAYOUT` and `AHEAD_BREAKING` before any
- * change, `FAILED` after the failed migration rolled back.
+ * {@link MigrationError}: `UNKNOWN_LAYOUT`, `AHEAD_BREAKING` and
+ * `OBJECTS_NOT_MOVED` before any change, `FAILED` after the failed migration rolled back.
  */
 export function migrateLocalStore(
   db: RawDatabase,
@@ -336,29 +392,39 @@ export function migrateLocalStore(
       );
     }
   }
+  const pending = comparison.pending.map((p) => platform.find((m) => m.id === p.id)!);
+  const pendingOfApps = apps.flatMap((group, i) =>
+    appComparisons[i]!.pending.map((p) => group.find((m) => m.id === p.id)!),
+  );
+  refuseStepKinds([...pending, ...pendingOfApps], CLOUD_ONLY, "the cloud database");
+  // A new store names no files yet, so it needs no mover.
+  const created = ledger === null && !adopt;
+  if (!created && options.objects === undefined) {
+    const moving = [...pending, ...pendingOfApps].find(movesObjects);
+    if (moving) {
+      throw new MigrationError("OBJECTS_NOT_MOVED", objectsNotMovedMessage(moving.id), moving.id);
+    }
+  }
 
   // After the refusals, which change nothing: journal_mode = WAL rewrites the
   // file's header, so a refused store would no longer match its bytes.
   applyLocalPragmas(db);
   const ran: string[] = [];
   const backups: string[] = [];
-  const pending = comparison.pending.map((p) => platform.find((m) => m.id === p.id)!);
   for (const migration of pending) {
     runMigration(db, migration, options, adopt && migration.id === BASELINE_ID, backups);
     ran.push(migration.id);
   }
-  apps.forEach((group, i) => {
-    for (const p of appComparisons[i]!.pending) {
-      runMigration(db, group.find((m) => m.id === p.id)!, options, false, backups);
-      ran.push(p.id);
-    }
-  });
+  for (const migration of pendingOfApps) {
+    runMigration(db, migration, options, false, backups);
+    ran.push(migration.id);
+  }
 
   const newest = newestKnown([...platform]) ?? BASELINE_ID;
   const head = pending.length > 0 ? newest : comparison.head;
   let outcome: LocalMigrateResult["outcome"];
   const line = (message: string) => options.onEvent?.({ type: "line", message });
-  if (ledger === null && !adopt) {
+  if (created) {
     outcome = "created";
     line(createdLine(store, newest));
   } else if (adopt) {

@@ -11,7 +11,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { Kysely, PostgresDialect, type PostgresPoolClient } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { MigrationError, defineMigration, type Migration } from "@starkeep/storage-adapter";
+import { MigrationError, defineMigration, kindOf, type Migration } from "@starkeep/storage-adapter";
 import { createCloudSchema } from "../../../storage-aurora-dsql/__tests__/pg-cloud-schema";
 import { dropAllUserSchemas } from "../../../storage-aurora-dsql/__tests__/pglite-reset";
 import {
@@ -155,14 +155,7 @@ const ADDITIVE: Migration = defineMigration({
 describe("the cloud's catalog", () => {
   it("lists every migration with its kind", () => {
     expect(CLOUD_MIGRATION_CATALOG).toEqual(
-      CLOUD_MIGRATIONS.map((m) => ({
-        id: m.id,
-        kind: m.steps.some((s) =>
-          ["renameTable", "renameColumn", "rewriteKeyPrefix"].includes(s.kind),
-        )
-          ? "breaking"
-          : "additive",
-      })),
+      CLOUD_MIGRATIONS.map((m) => ({ id: m.id, kind: kindOf(m) })),
     );
   });
 });
@@ -175,6 +168,154 @@ describe("a new cluster", () => {
       expect.objectContaining({ id: "0001_baseline", kind: "additive", build: "abc" }),
     ]);
     expect(await readMaintenance(exec)).toBeNull();
+  });
+});
+
+/** The move to a new layout: the files, the schema and the keys. */
+const MOVE: Migration = defineMigration({
+  id: "0002_move",
+  pendingChanges: "carried",
+  steps: [
+    { kind: "moveObjects", from: "shared/", to: "moved/" },
+    { kind: "renameSchema", from: "shared", to: "moved" },
+    {
+      kind: "rewriteKeyPrefix",
+      table: "moved.records",
+      column: "object_storage_key",
+      key: "user_id, id",
+      from: "shared/",
+      to: "moved/",
+    },
+  ],
+});
+const LATER: Migration = defineMigration({
+  id: "0003_later",
+  pendingChanges: "carried",
+  steps: [{ kind: "renameColumn", table: "moved.records", from: "origin_app_id", to: "app_id" }],
+});
+
+const ledgerIds = async () =>
+  (await readCloudLedger((text, values) => pg.query(text, values) as never))?.map(
+    (r) => `${r.id}:${r.kind}:${r.finishedAt === null ? "unfinished" : "finished"}`,
+  );
+
+describe("a new cluster whose build holds upgrades that change stored data", () => {
+  const migrations = [...CLOUD_MIGRATIONS, MOVE, LATER];
+
+  it("runs every upgrade without a question and records that no old layout needs a cleanup (MIGRATE-030)", async () => {
+    expect(await run({ migrations })).toEqual(["Cloud database: created at 0003_later."]);
+    expect(await ledgerIds()).toEqual([
+      "0001_baseline:additive:finished",
+      "0002_move:breaking:finished",
+      "0003_later:breaking:finished",
+      "cleanup/0002_move:additive:finished",
+      "cleanup/0003_later:additive:finished",
+    ]);
+  });
+
+  it("finishes without a question after a first run that stopped between two upgrades", async () => {
+    const stopping = (id: string): Migration =>
+      defineMigration({
+        id,
+        pendingChanges: "carried",
+        steps: [
+          { kind: "renameColumn", table: "absent", from: "a", to: "b" },
+          { kind: "createTable", table: "x", sql: "CREATE TABLE ((" },
+        ],
+      });
+    await expect(
+      run({ migrations: [...CLOUD_MIGRATIONS, stopping("0002_move"), LATER] }),
+    ).rejects.toMatchObject({ code: "FAILED", migrationId: "0002_move" });
+    await expect(
+      run({ migrations: [...CLOUD_MIGRATIONS, MOVE, stopping("0003_later")] }),
+    ).rejects.toMatchObject({ code: "FAILED", migrationId: "0003_later" });
+    expect(await run({ migrations })).toEqual(["Cloud database: upgraded 0002_move → 0003_later."]);
+  });
+
+  it("asks again for an upgrade that a later build adds", async () => {
+    await run({ migrations: [...CLOUD_MIGRATIONS, MOVE] });
+    await expect(run({ migrations })).rejects.toMatchObject({ code: "NEEDS_CONFIRMATION" });
+  });
+});
+
+describe("an upgrade that moves the cloud's files", () => {
+  const migrations = [...CLOUD_MIGRATIONS, MOVE];
+
+  it("is refused before any change unless the caller moved the files", async () => {
+    await preLedgerCluster();
+    await expect(run({ migrations, allowBreaking: true })).rejects.toMatchObject({
+      code: "OBJECTS_NOT_MOVED",
+      message: "Upgrade 0002_move moves stored files, and nothing here can move them.",
+    });
+    expect(await ledgerIds()).toBeUndefined();
+    expect(await records()).toEqual([
+      { user_id: "u1", id: "r1", object_storage_key: "shared/u1/h" },
+    ]);
+  });
+
+  it("renames the schema with its tables and grants, and rewrites the keys, once the files moved", async () => {
+    await preLedgerCluster();
+    await pg.exec(
+      `GRANT USAGE ON SCHEMA shared TO sktest_installer; GRANT SELECT ON shared.records TO sktest_installer`,
+    );
+    await run({ migrations, allowBreaking: true, objectsMoved: ["0002_move"] });
+    const { rows } = await pg.query(
+      `SELECT object_storage_key, to_regclass('shared.records') AS old,
+         has_schema_privilege('sktest_installer', 'moved', 'USAGE') AS usage,
+         has_table_privilege('sktest_installer', 'moved.records', 'SELECT') AS read
+       FROM moved.records`,
+    );
+    expect(rows).toEqual([
+      { object_storage_key: "moved/u1/h", old: null, usage: true, read: true },
+    ]);
+    // No cleanup is recorded: the originals still wait for it.
+    expect(await ledgerIds()).toEqual([
+      "0001_baseline:additive:finished",
+      "0002_move:breaking:finished",
+    ]);
+  });
+
+  it("gives one result when it runs again, as after a stop", async () => {
+    await preLedgerCluster();
+    const options = { migrations, allowBreaking: true, objectsMoved: ["0002_move"] };
+    await run(options);
+    await pg.query(
+      `UPDATE platform.schema_migrations SET finished_at = NULL WHERE id = '0002_move'`,
+    );
+    await run(options);
+    expect((await pg.query(`SELECT object_storage_key FROM moved.records`)).rows).toEqual([
+      { object_storage_key: "moved/u1/h" },
+    ]);
+  });
+
+  it("stops when both schemas exist, with the old one as it was", async () => {
+    await preLedgerCluster();
+    await pg.exec(`CREATE SCHEMA moved`);
+    await expect(
+      run({ migrations, allowBreaking: true, objectsMoved: ["0002_move"] }),
+    ).rejects.toMatchObject({
+      code: "FAILED",
+      message: "Upgrade 0002_move failed: the schemas shared and moved both exist.",
+    });
+    expect(await records()).toHaveLength(1);
+  });
+});
+
+describe("a step only a SQLite store runs", () => {
+  it("is refused before any change", async () => {
+    await run();
+    const index = defineMigration({
+      id: "0002_index",
+      pendingChanges: "carried",
+      steps: [
+        { kind: "addColumn", table: "shared.records", column: "note", type: "text" },
+        { kind: "renameIndex", from: "a", to: "b" },
+      ],
+    });
+    await expect(
+      run({ migrations: [...CLOUD_MIGRATIONS, index], allowBreaking: true }),
+    ).rejects.toThrow("0002_index holds a renameIndex step, which only a SQLite store runs.");
+    expect(await ledgerIds()).toEqual(["0001_baseline:additive:finished"]);
   });
 });
 

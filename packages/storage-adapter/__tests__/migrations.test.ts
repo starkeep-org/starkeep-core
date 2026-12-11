@@ -48,6 +48,9 @@ describe("isBreaking", () => {
     for (const step of [
       { kind: "renameTable", from: "a", to: "b" },
       { kind: "rewriteKeyPrefix", table: "t", column: "k", key: "id", from: "a/", to: "b/" },
+      { kind: "renameSchema", from: "a", to: "b" },
+      { kind: "renameIndex", from: "a", to: "b" },
+      { kind: "moveObjects", from: "a/", to: "b/" },
     ] as const) {
       expect(isBreaking({ id: "0003_y", steps: [step], pendingChanges: "carried" })).toBe(true);
     }
@@ -153,6 +156,7 @@ describe("compareLedger", () => {
       row("0002_a"),
       row("0003_b", "breaking"),
       row("example/0001", "breaking"),
+      row("cleanup/0002_a"),
     ]);
     expect(r.state).toBe("current");
     const app = compareLedger(
