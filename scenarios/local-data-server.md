@@ -170,7 +170,11 @@ Scenario: [LDS-013] The local operator sees a data server that restarted after a
 @local
 Scenario: [LDS-014] A local operator who presses Start while another program holds the data server's port learns which program to stop
   # Intent: confirmed
-  # Review: Suspected defect STA-172, not yet observed. The button spins for 90 seconds, and the card then shows "Offline" with no message.
+  # Test: apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › "Start when another program holds the port > names the program that holds the data server's port (LDS-014)"
+  # Test: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows which program holds the data server's port, and stops the spinner (LDS-014)"
+  # Result: not run yet
+  # Fails with: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows which program holds the data server's port, and stops the spinner (LDS-014)": expected 'Data ServerThe local data server must be running for local features to work.Built-inOfflineStart Data Server' to contain 'Port 9820 is already in use by pid 4242 (python3 -m http.server 9820), which does not look like a Starkeep daemon. Stop that process, then start \'local-data-server\' again.'
+  # Defect: STA-172. The start route names the program, but the card ignores the answer: the button spins for 90 seconds, and the card then shows "Offline" with no message.
   Given a program that is not a Starkeep daemon listens on the data server's port
   When the local operator presses "Start Data Server"
   Then the Data Server card says "Port 9820 is already in use by pid <pid> (<command>), which does not look like a Starkeep daemon. Stop that process, then start 'local-data-server' again."
@@ -183,7 +187,12 @@ Scenario: [LDS-014] A local operator who presses Start while another program hol
 @local
 Scenario: [LDS-015] The local operator sees the data server's last log lines on the card when it exits during startup
   # Intent: confirmed
-  # Review: Suspected defect STA-172, not yet observed. The local operator sees a 90-second spinner and then "Offline", with no log lines.
+  # Test: apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › "Start when the process exits during startup > says the data server exited, with its last log lines and its log file (LDS-015)"
+  # Test: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows the data server's last log lines and names the log file when it exits during startup (LDS-015)"
+  # Result: not run yet
+  # Fails with: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows the data server's last log lines and names the log file when it exits during startup (LDS-015)": expected 'Data ServerThe local data server must be running for local features to work.Built-inOfflineStart Data Server' to contain '\'local-data-server\' exited during startup.'
+  # Defect: STA-172. The card ignores the start's answer: the button spins for 90 seconds, and the card then shows "Offline" with no log lines.
+  # Coverage: partial. A stand-in process exits in place of the data server in the route test, and the card test answers Start with the route's message.
   Given the data server exits during startup, for example because its configuration cannot be read
   When the local operator presses "Start Data Server"
   Then the Data Server card says "'local-data-server' exited during startup."
@@ -195,7 +204,11 @@ Scenario: [LDS-015] The local operator sees the data server's last log lines on 
 @local
 Scenario: [LDS-016] The local operator learns the missing packages and the install command when the checkout's dependencies are missing
   # Intent: confirmed
-  # Review: Suspected defect STA-172, not yet observed. The message never appears.
+  # Test: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > names the missing packages and the install command when the checkout's dependencies are missing (LDS-016)"
+  # Result: not run yet
+  # Fails with: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > names the missing packages and the install command when the checkout's dependencies are missing (LDS-016)": expected 'Data ServerThe local data server must be running for local features to work.Built-inOfflineStart Data Server' to contain '\'local-data-server\' cannot start: 2 dependencies are not installed (hono, tsx). Run `pnpm install` in /home/op/starkeep-core. Then try again.'
+  # Defect: STA-172. The card ignores the start's answer: the button spins for 90 seconds, and the card then shows "Offline" with no message.
+  # Coverage: partial. The card test answers Start with the route's message; no test removes the checkout's dependencies to make the route answer it, and no test checks that no data server process runs.
   Given the checkout's dependencies are not installed
   When the local operator presses "Start Data Server"
   Then the Data Server card says "'local-data-server' cannot start: <count> dependencies are not installed (<names>). Run `pnpm install` in <checkout folder>. Then try again."
@@ -206,7 +219,12 @@ Scenario: [LDS-016] The local operator learns the missing packages and the insta
 @local
 Scenario: [LDS-017] The local operator learns that the environment is at fault when Node cannot start processes
   # Intent: confirmed
-  # Review: Suspected defect STA-172, not yet observed. The message never appears.
+  # Test: apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › "Start for the data server, when Node cannot start processes > says the environment is at fault, and names a Snap sandbox (LDS-017)"
+  # Test: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > says the environment is at fault, and names the sandbox, when Node cannot start processes (LDS-017)"
+  # Result: not run yet
+  # Fails with: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > says the environment is at fault, and names the sandbox, when Node cannot start processes (LDS-017)": expected 'Data ServerThe local data server must be running for local features to work.Built-inOfflineStart Data Server' to contain 'Environment check failed: this Node runtime could not spawn a child process that reads /home/op/starkeep-core and writes under /home/op/.starkeep/pids (spawnSync /usr/bin/node EACCES). No daemon can start until this is fixed.'
+  # Defect: STA-172. The start route says the environment is at fault and names a Snap sandbox, but the card ignores the answer: the button spins for 90 seconds, and the card then shows "Offline" with no message.
+  # Coverage: partial. The route test fakes a confined Node through a mocked child_process, and covers Snap but not Flatpak.
   Given admin-web runs on a Node that cannot start a child process, such as one confined by a sandbox
   When the local operator presses "Start Data Server"
   Then the Data Server card says "Environment check failed: this Node runtime could not spawn a child process that reads <checkout folder> and writes under <pids folder> (<detail>). No daemon can start until this is fixed."

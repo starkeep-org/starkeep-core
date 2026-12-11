@@ -252,7 +252,12 @@ Scenario: [APP-LIFE-014] A local operator who hides an Example App installed onl
 @local
 Scenario Outline: [APP-LIFE-015] A local operator sees each file category an app asks for, with its access, before a local install
   # Intent: confirmed
-  # Review: Suspected defect STA-159, not yet observed. The dialog shows "metadata: read" for a readwrite category without metadataWrite, and the local data server refuses metadata writes from such an app.
+  # Test: apps/admin-web/__tests__/pinned-app-card.test.tsx › "the consent dialog at a local Install > lists each category with its files and metadata access, and its formats in the manifest's order (APP-LIFE-015)"
+  # Test: apps/local-data-server/__tests__/integration/access-control.test.ts › "metadata writes > a readwrite grant writes metadata in its category without asking for metadataWrite (APP-LIFE-015)"
+  # Result: not run yet
+  # Fails with: apps/admin-web/__tests__/pinned-app-card.test.tsx › "the consent dialog at a local Install > lists each category with its files and metadata access, and its formats in the manifest's order (APP-LIFE-015)": expected [ 'image/png image/jpeg image/avif readwrite: Images [files: read + write, metadata: read] formats in order', …, 'example/note readwrite: Example files [files: read + write, metadata: read] formats in order' ] to deeply equal [ '… [files: read + write, metadata: read + write] …', …, '… [files: read + write, metadata: read + write] …' ]
+  # Fails with: apps/local-data-server/__tests__/integration/access-control.test.ts › "metadata writes > a readwrite grant writes metadata in its category without asking for metadataWrite (APP-LIFE-015)": expected '{"error":"AccessDenied","detail":"app \"readwrite-no-metadata-flag\" has no metadataWrite grant on category \"image\""}' not to contain 'AccessDenied'
+  # Defect: STA-159. For a readwrite category whose manifest leaves out metadataWrite, the consent dialog shows "metadata: read", and the local data server refuses the app's metadata writes with "AccessDenied: app … has no metadataWrite grant on category".
   # Note: Readwrite access includes metadata write in every environment. A manifest asks for metadata write separately only with read access.
   Given an app's manifest grants <types> with <access> access<metadata>
   When the local operator clicks Install on the app's card
@@ -1226,7 +1231,11 @@ Scenario: [APP-LIFE-059] A local operator cannot start a second copy of an app t
 @local
 Scenario: [APP-LIFE-060] A local operator cannot start an app whose folder is gone, and learns how to recover
   # Intent: confirmed
-  # Review: Suspected defect STA-160, not yet observed. The refusal message still says that uninstalling deletes the data.
+  # Test: apps/admin-web/__tests__/integration/daemon-pinned.test.ts › "Start for an installed app > refuses an app whose pinned folder is gone, naming the folder, and says uninstalling keeps its data (APP-LIFE-060)"
+  # Result: not run yet
+  # Fails with: apps/admin-web/__tests__/integration/daemon-pinned.test.ts › "Start for an installed app > refuses an app whose pinned folder is gone, naming the folder, and says uninstalling keeps its data (APP-LIFE-060)": expected '\'gone-app\' cannot start: its source folder <folder>/gone no longer holds a starkeep.manifest.json. Restore the folder to start it. Uninstalling and installing from a new folder deletes the app\'s data on this machine.' not to match /deletes the app's data/
+  # Defect: STA-160. The refusal names the folder and says to restore it, then says "Uninstalling and installing from a new folder deletes the app's data on this machine."
+  # Coverage: partial. The test reads the start route's answer; no test drives Start from a stale tab on the dashboard.
   Given the app "dice" is installed
   And the folder it was installed from no longer holds a manifest, and a tab whose status is stale still offers Start
   When the local operator clicks Start dice
@@ -1292,7 +1301,12 @@ Scenario: [APP-LIFE-062] A local operator finds an app on the same port, with it
 @local
 Scenario: [APP-LIFE-063] A local operator who reinstalls an app finds it on its old port, with its browser storage
   # Intent: confirmed
-  # Review: Suspected defect STA-161, not yet observed. A reinstall retires the old port for good and gives the app a new one, so the app's browser storage stays behind.
+  # Test: apps/admin-web/__tests__/integration/daemon.test.ts › "a reinstall that the registry reports > gives a reinstalled app pinned to its folder the port it had before (APP-LIFE-063)"
+  # Test: apps/admin-web/__tests__/integration/daemon.test.ts › "a reinstall that the registry reports > gives a reinstalled app found through the scan the port it had before (APP-LIFE-063)"
+  # Result: not run yet
+  # Fails with: apps/admin-web/__tests__/integration/daemon.test.ts › "a reinstall that the registry reports > gives a reinstalled app pinned to its folder the port it had before (APP-LIFE-063)": expected 20594 to be 20947 // Object.is equality
+  # Fails with: apps/admin-web/__tests__/integration/daemon.test.ts › "a reinstall that the registry reports > gives a reinstalled app found through the scan the port it had before (APP-LIFE-063)": expected 20595 to be 20594 // Object.is equality
+  # Defect: STA-161. A reinstall retires the app's old port for good and starts the app on a new port, so the app's browser storage stays behind at the old origin.
   # Note: Best effort: each app's first port comes from its app id, and the app moves to the next free port when another program or app holds that one.
   Given "dice" ran on a port, and the local operator uninstalled and installed it again
   And no other program or app took that port in the meantime
@@ -2394,7 +2408,10 @@ Scenario: [APP-LIFE-108] A cloud operator keeps the tiles of a cloud-installed a
 @cloud
 Scenario: [APP-LIFE-109] A cloud operator sees a cloud app's status as unknown, with a way to sign in, while the cloud registry is unread
   # Intent: confirmed
-  # Review: Suspected defect STA-162, not yet observed. The tile reads Not installed.
+  # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a cloud registry that cannot be read > says the web tile's cloud status is unknown, and offers a sign-in that shows it (APP-LIFE-109)"
+  # Result: not run yet
+  # Fails with: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a cloud registry that cannot be read > says the web tile's cloud status is unknown, and offers a sign-in that shows it (APP-LIFE-109)": expected [ 'not unknown, Not installed, no sign-in', 'not unknown, Not installed, no sign-in' ] to deeply equal [ 'unknown, no Not installed, sign-in', 'unknown, no Not installed, sign-in' ]
+  # Defect: STA-162. While the registry cannot be read, signed out or without cloud operator rights, the web tile reads "Not installed" and offers no sign-in.
   Given "dice" is installed in the cloud
   And the cloud registry cannot be read, for example because no account with cloud operator rights is signed in
   When the cloud operator opens the dashboard
