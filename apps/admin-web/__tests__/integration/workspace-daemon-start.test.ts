@@ -7,9 +7,12 @@
  * ports of their own and a throwaway data folder, and `node:child_process`
  * swaps the daemon's command for a stand-in where a test needs the start to
  * fail: a process that exits at once, or a Node that cannot start processes.
+ * Any other daemon spawn throws, so a start that gets past the port check
+ * fails the test instead of starting a real daemon.
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
-import { spawn as realSpawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { eventually, jsonRequest } from "../helpers";
 
@@ -28,8 +31,8 @@ const env = await vi.hoisted(async () => {
   return { dataDir, dataServerPort, drivePort };
 });
 
-/** How the next daemon spawn behaves: as asked, exiting at once, or failing to start at all. */
-const child = vi.hoisted(() => ({ mode: "real" as "real" | "exits" | "cannot-spawn" }));
+/** How the next daemon spawn behaves: refused, exiting at once, or failing to start at all. */
+const child = vi.hoisted(() => ({ mode: "refuse" as "refuse" | "exits" | "cannot-spawn" }));
 
 const EXIT_LINE = "Error: cannot read config.json: Unexpected token } in JSON at position 12";
 
@@ -49,7 +52,7 @@ vi.mock("node:child_process", async (importOriginal) => {
         // Spawning fails: no pid, and an 'error' event.
         return real.spawn("/starkeep-test/no-such-node", [], options);
       }
-      return real.spawn(command, args, options);
+      throw new Error(`unexpected daemon spawn: ${command} ${args.join(" ")}`);
     }) as typeof real.spawn,
     spawnSync: ((command: string, args: string[], options: object) => {
       // The environment check probes with this Node; a confined Node fails it.
@@ -79,12 +82,13 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
-  child.mode = "real";
+  child.mode = "refuse";
   delete process.env.SNAP;
 });
 
 afterAll(() => {
   for (const s of squatters) s.kill("SIGKILL");
+  rmSync(env.dataDir, { recursive: true, force: true });
 });
 
 async function start(id: string): Promise<{ status: number; error: string; logPath?: string }> {
@@ -95,11 +99,12 @@ async function start(id: string): Promise<{ status: number; error: string; logPa
 
 /** A program that is not a Starkeep daemon, listening on `port`. */
 async function holdPort(port: number): Promise<ChildProcess> {
-  const squatter = realSpawn(
-    "python3",
-    ["-m", "http.server", String(port), "--bind", "127.0.0.1"],
-    { stdio: "ignore" },
-  );
+  // The module's own spawn, since this file's import of it is the stand-in.
+  const { spawn } =
+    await vi.importActual<typeof import("node:child_process")>("node:child_process");
+  const squatter = spawn("python3", ["-m", "http.server", String(port), "--bind", "127.0.0.1"], {
+    stdio: "ignore",
+  });
   squatters.push(squatter);
   await eventually(async () => {
     expect((await fetch(`http://127.0.0.1:${port}/`)).status).toBeLessThan(500);
