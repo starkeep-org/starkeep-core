@@ -7,3 +7,4 @@
  */
 
 export { nodeSqliteDriver } from "./node-driver.js";
+export { nodeStoreCopies } from "./node-copies.js";

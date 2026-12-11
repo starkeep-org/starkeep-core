@@ -946,3 +946,12 @@ Written before the edit, from `docs/data-roles-and-permissions.md` (sections "St
 - Choice: New ones from the signed-in session. Without one, the run keeps the current credentials, and a rerun resumes the move.
 - Cost to reverse: low.
 - Tags: iam
+
+### STA-295 · step 4 · 2026-12-11 18:16 — the store's copy is replaced by a whole new one
+
+- Question: A run that stops during the copy leaves part of a file at the copy's path, and the next run trusted that file. How does the runner get a whole copy?
+- Alternatives: check the found copy with `PRAGMA integrity_check`, which needs a second connection that no phone driver offers here, and which accepts a whole copy that is older than the data; delete the found copy and copy again, which leaves no copy when the second attempt fails; copy to `<path>.partial`, then rename over the old copy.
+- Choice: The rename. A found copy is never trusted, stays until a whole one replaces it, and a failed copy stops the upgrade before any change and deletes its part. The runner reads the ledger again right before the copy: when another process finished the migration meanwhile, the earlier copy stays, because the store no longer holds the old data.
+- API: `migrate.copies` replaces `migrate.backupPath`, because the runner needs each platform's delete and rename. An app that passed `backupPath` gets a type error instead of a copy that could be damaged. No published migration is breaking, so no copy of an installed app exists yet.
+- Cost to reverse: low.
+- Tags: data, upgrade, api

@@ -194,8 +194,12 @@ describe("the move to the common data layout", () => {
   it("takes no copy of a new store, which holds nothing yet", () => {
     const db = new DatabaseSync(":memory:");
     const result = migrateLocalStore(db as never, {
-      backupPath: () => {
-        throw new Error("no copy is due");
+      copies: {
+        path: () => {
+          throw new Error("no copy is due");
+        },
+        remove: () => {},
+        rename: () => {},
       },
     });
     expect(result).toMatchObject({ outcome: "created", head: "0002_common_data", backups: [] });

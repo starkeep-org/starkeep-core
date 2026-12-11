@@ -13,6 +13,7 @@ export {
   type LocalMigrateOptions,
   type LocalMigrateResult,
   type LocalMigrationEvent,
+  type StoreCopies,
 } from "./migrations/runner.js";
 export { LOCAL_MIGRATIONS } from "./migrations/local.js";
 export {
