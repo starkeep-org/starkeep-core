@@ -87,6 +87,159 @@ describe("each step kind", () => {
   });
 });
 
+describe("renaming an index", () => {
+  const indexSql = (db: DatabaseSync, name: string) =>
+    (
+      db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?").get(name) as
+        | { sql: string }
+        | undefined
+    )?.sql;
+  const rename = defineMigration({
+    id: "0002_indexes",
+    pendingChanges: "carried",
+    steps: [
+      { kind: "renameTable", from: "shared_things", to: "common_things" },
+      { kind: "renameIndex", from: "uq_shared_things", to: "uq_common_things" },
+      { kind: "renameIndex", from: "idx_never_made", to: "idx_still_absent" },
+    ],
+  });
+
+  it("keeps the index's columns, its uniqueness and its condition under the new name", () => {
+    const db = new DatabaseSync(":memory:");
+    migrateLocalStore(db as never);
+    db.exec("CREATE TABLE shared_things (id TEXT PRIMARY KEY, a TEXT, b TEXT)");
+    db.exec(
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_shared_things ON shared_things (a, b DESC) WHERE b IS NOT NULL",
+    );
+    const migrations = [...LOCAL_MIGRATIONS, rename];
+    migrateLocalStore(db as never, { migrations });
+    expect(indexSql(db, "uq_shared_things")).toBeUndefined();
+    expect(indexSql(db, "idx_still_absent")).toBeUndefined();
+    expect(indexSql(db, "uq_common_things")).toMatch(
+      /^CREATE UNIQUE INDEX "?uq_common_things"? ON "common_things" \(a, b DESC\) WHERE b IS NOT NULL$/,
+    );
+    db.exec("INSERT INTO common_things VALUES ('1', 'x', 'y')");
+    expect(() => db.exec("INSERT INTO common_things VALUES ('2', 'x', 'y')")).toThrow(/UNIQUE/);
+
+    const once = indexSql(db, "uq_common_things");
+    db.prepare("DELETE FROM platform_schema_migrations WHERE id = '0002_indexes'").run();
+    migrateLocalStore(db as never, { migrations });
+    expect(indexSql(db, "uq_common_things")).toBe(once);
+  });
+});
+
+describe("an upgrade that moves stored files", () => {
+  const MOVE = defineMigration({
+    id: "0002_move",
+    pendingChanges: "carried",
+    steps: [
+      { kind: "moveObjects", from: "shared/", to: "moved/" },
+      {
+        kind: "rewriteKeyPrefix",
+        table: "shared_records",
+        column: "object_storage_key",
+        key: "id",
+        from: "shared/",
+        to: "moved/",
+      },
+    ],
+  });
+  const migrations = [...LOCAL_MIGRATIONS, MOVE];
+  const mover = () => {
+    const moves: string[] = [];
+    return {
+      moves,
+      objects: { movePrefix: (from: string, to: string) => void moves.push(`${from}→${to}`) },
+    };
+  };
+
+  it("moves the files and rewrites their keys", () => {
+    const db = preLedgerStore();
+    const { moves, objects } = mover();
+    migrateLocalStore(db as never, { migrations, objects });
+    expect(moves).toEqual(["shared/→moved/"]);
+    expect(keys(db)).toEqual(["r1=moved/u1/h1"]);
+  });
+
+  it("is refused before any change when the program names no file store", () => {
+    const db = preLedgerStore();
+    let thrown: unknown;
+    try {
+      migrateLocalStore(db as never, { migrations });
+    } catch (err) {
+      thrown = err;
+    }
+    expect((thrown as MigrationError).code).toBe("OBJECTS_NOT_MOVED");
+    expect((thrown as MigrationError).message).toBe(
+      "Upgrade 0002_move moves stored files, and nothing here can move them.",
+    );
+    expect(keys(db)).toEqual(["r1=shared/u1/h1"]);
+    expect(readLocalLedger(db as never)).toBeNull();
+  });
+
+  it("rewrites the keys alone in a store that holds no files", () => {
+    const db = preLedgerStore();
+    migrateLocalStore(db as never, { migrations, objects: "none" });
+    expect(keys(db)).toEqual(["r1=moved/u1/h1"]);
+  });
+
+  it("needs no file store for a new store, which names no files yet", () => {
+    const db = new DatabaseSync(":memory:");
+    expect(said(db, migrations)).toEqual(["data.db: created at 0002_move."]);
+  });
+
+  it("leaves the keys as they were when the files could not move, and finishes at the next open", () => {
+    const db = preLedgerStore();
+    const failing = {
+      movePrefix: () => {
+        throw new Error("disk full");
+      },
+    };
+    expect(() => migrateLocalStore(db as never, { migrations, objects: failing })).toThrow(
+      "Upgrade 0002_move failed: disk full.",
+    );
+    expect(keys(db)).toEqual(["r1=shared/u1/h1"]);
+    const { moves, objects } = mover();
+    migrateLocalStore(db as never, { migrations, objects });
+    expect(moves).toEqual(["shared/→moved/"]);
+    expect(keys(db)).toEqual(["r1=moved/u1/h1"]);
+  });
+
+  it("finishes at the next open after a stop between the move and the database", () => {
+    const db = preLedgerStore();
+    const { moves, objects } = mover();
+    const stopped = defineMigration({
+      ...MOVE,
+      steps: [...MOVE.steps, { kind: "createTable", table: "x", sql: "CREATE TABLE ((" }],
+    });
+    expect(() =>
+      migrateLocalStore(db as never, { migrations: [...LOCAL_MIGRATIONS, stopped], objects }),
+    ).toThrow(MigrationError);
+    expect(keys(db)).toEqual(["r1=shared/u1/h1"]);
+    migrateLocalStore(db as never, { migrations, objects });
+    expect(moves).toEqual(["shared/→moved/", "shared/→moved/"]);
+    expect(keys(db)).toEqual(["r1=moved/u1/h1"]);
+  });
+});
+
+describe("a step only the cloud runs", () => {
+  it("is refused before any change", () => {
+    const db = preLedgerStore();
+    const schema = defineMigration({
+      id: "0002_schema",
+      pendingChanges: "carried",
+      steps: [
+        { kind: "addColumn", table: "shared_records", column: "note", type: "TEXT" },
+        { kind: "renameSchema", from: "shared", to: "common_data" },
+      ],
+    });
+    expect(() =>
+      migrateLocalStore(db as never, { migrations: [...LOCAL_MIGRATIONS, schema] }),
+    ).toThrow("0002_schema holds a renameSchema step, which only the cloud database runs.");
+    expect(readLocalLedger(db as never)).toBeNull();
+  });
+});
+
 describe("a store that stopped during an upgrade", () => {
   it("finishes the upgrade at the next open with nothing lost or doubled (MIGRATE-010)", () => {
     const db = preLedgerStore();

@@ -8,7 +8,12 @@
  * first and `finished_at` after its last step, so a run that stopped shows,
  * and the next run repeats the migration's idempotent steps.
  *
- * - A new cluster (no Starkeep tables) runs every migration in order.
+ * - A new cluster (no Starkeep tables) runs every migration in order, the
+ *   breaking ones without a question, because it holds nothing they could
+ *   change. Before the first one it records `cleanup/<id>` for each breaking
+ *   migration. The rows also tell a later run that a first run stopped
+ *   partway: `initializeCloudSchema` replays the whole run after a transient
+ *   conflict.
  * - A cluster with tables and no ledger is adopted: the runner checks that
  *   `shared.records` holds its key columns, then runs the baseline, whose
  *   guards add the columns earlier builds added, and stamps `0001_baseline`.
@@ -16,6 +21,8 @@
  * - A cluster whose ledger holds a breaking migration this build does not
  *   know is refused before any change, and so is a pending breaking
  *   migration the caller did not allow (CLOUD-SETUP-218).
+ * - A pending migration that moves stored files is refused before any change
+ *   unless the caller copied them, because this connection reaches no file.
  */
 import { CompiledQuery, type Kysely } from "kysely";
 import {
@@ -30,14 +37,18 @@ import {
   failedMessage,
   isBreaking,
   kindOf,
+  movesObjects,
   newestKnown,
+  objectsNotMovedMessage,
   recordedLine,
+  refuseStepKinds,
   unknownLayoutMessage,
   upgradedLine,
   type Migration,
   type MigrationStep,
+  type MigrationStepKind,
 } from "@starkeep/storage-adapter";
-import { CLOUD_LEDGER_TABLE, CLOUD_MAINTENANCE_TABLE } from "./catalog";
+import { CLOUD_LEDGER_TABLE, CLOUD_MAINTENANCE_TABLE, cleanupId } from "./catalog";
 import { readCloudLedger, type SqlRunner } from "./state";
 import { CLOUD_MIGRATIONS } from "./migrations";
 
@@ -60,6 +71,8 @@ export interface CloudMigrateOptions {
    * runs the breaking migration (R59, CLOUD-SETUP-228).
    */
   stopBeforeBreaking?: boolean;
+  /** The migrations whose stored files the caller already copied to their new keys. */
+  objectsMoved?: readonly string[];
   onEvent?: (event: CloudMigrationEvent) => void;
   /** Rows per transaction in a batched step; 1,000 keeps under DSQL's 3,000-row limit. */
   batchSize?: number;
@@ -77,6 +90,8 @@ interface RunnerInput extends CloudMigrateOptions {
   /** Migration `0001_baseline`'s DDL. */
   baseline: () => Promise<void>;
 }
+
+const SQLITE_ONLY: ReadonlySet<MigrationStepKind> = new Set(["renameIndex"]);
 
 /** The tables whose presence marks a cluster as Starkeep's, in the schemas the baseline creates. */
 const STARKEEP_SCHEMAS = ["shared", "public_sharing", "delegation", "platform"];
@@ -139,6 +154,32 @@ async function starkeepTableCount(run: SqlRunner): Promise<number> {
   return Number(rows[0]?.n ?? 0);
 }
 
+async function schemaExists(run: SqlRunner, schema: string): Promise<boolean> {
+  const { rows } = await run(`SELECT count(*)::int AS n FROM pg_namespace WHERE nspname = $1`, [
+    schema,
+  ]);
+  return Number(rows[0]?.n ?? 0) > 0;
+}
+
+/** Record that a new cluster holds nothing from before its breaking migrations. */
+async function recordNothingToCleanUp(
+  run: SqlRunner,
+  migrations: readonly Migration[],
+  build: string,
+): Promise<void> {
+  const ids = migrations.filter(isBreaking).map((m) => cleanupId(m.id));
+  if (ids.length === 0) return;
+  // One statement, so a stop leaves every row or none. Additive, because the
+  // row itself changes no stored data, and a `--to` guard refuses only
+  // breaking rows it does not know.
+  const values = ids.map((_, i) => `($${i + 3}, 'additive', $1, $1, $2)`).join(", ");
+  await run(
+    `INSERT INTO ${CLOUD_LEDGER_TABLE} (id, kind, started_at, finished_at, build)
+     VALUES ${values} ON CONFLICT (id) DO NOTHING`,
+    [new Date().toISOString(), build, ...ids],
+  );
+}
+
 async function ensurePlatformTables(run: SqlRunner, installer: string): Promise<void> {
   for (const statement of [
     `CREATE SCHEMA IF NOT EXISTS platform`,
@@ -179,6 +220,19 @@ async function applyStep(
     case "grant":
       await run(step.sql);
       return;
+    case "moveObjects":
+      // The caller copied the files; `migrateCloudDatabase` checked that it said so.
+      return;
+    case "renameIndex":
+      throw new Error("the cloud database renames no index");
+    case "renameSchema": {
+      if (!(await schemaExists(run, step.from))) return;
+      if (await schemaExists(run, step.to)) {
+        throw new Error(`the schemas ${step.from} and ${step.to} both exist`);
+      }
+      await run(`ALTER SCHEMA ${quoted(step.from)} RENAME TO ${quoted(step.to)}`);
+      return;
+    }
     case "createIndex":
       if ((await columnsOf(run, step.table)).length === 0) return;
       await run(
@@ -293,8 +347,8 @@ async function runMigration(
 
 /**
  * Bring the cloud database to the newest migration this build knows. Throws
- * a {@link MigrationError}: `UNKNOWN_LAYOUT`, `AHEAD_BREAKING` and
- * `NEEDS_CONFIRMATION` before any change, `FAILED` once a migration failed,
+ * a {@link MigrationError}: `UNKNOWN_LAYOUT`, `AHEAD_BREAKING`,
+ * `NEEDS_CONFIRMATION` and `OBJECTS_NOT_MOVED` before any change, `FAILED` once a migration failed,
  * with its ledger row left unfinished for the next run.
  */
 export async function migrateCloudDatabase(
@@ -320,14 +374,27 @@ export async function migrateCloudDatabase(
       aheadMessage(CLOUD_STORE, comparison.unknownBreaking.id, "this checkout"),
     );
   }
-  if (comparison.pendingBreaking && !input.allowBreaking && !input.stopBeforeBreaking) {
+  // An empty ledger is what a run that stopped before its first row left.
+  const created =
+    !adopt && rows.length === 0 && (await columnsOf(run, "shared.records")).length === 0;
+  const recorded = new Set(rows.filter((r) => r.finishedAt !== null).map((r) => r.id));
+  /** Whether the migration finds data of an older layout, which needs the operator's yes. */
+  const changesData = (m: Migration) => isBreaking(m) && !created && !recorded.has(cleanupId(m.id));
+  let pending = comparison.pending.map((p) => migrations.find((m) => m.id === p.id)!);
+  if (pending.some(changesData) && !input.allowBreaking && !input.stopBeforeBreaking) {
     throw new MigrationError("NEEDS_CONFIRMATION", NEEDS_UPDATE_COMMAND_MESSAGE);
   }
-  let pending = comparison.pending.map((p) => migrations.find((m) => m.id === p.id)!);
   const stopped = input.stopBeforeBreaking === true && !input.allowBreaking;
   if (stopped) {
-    const first = pending.findIndex(isBreaking);
+    const first = pending.findIndex(changesData);
     if (first >= 0) pending = pending.slice(0, first);
+  }
+  refuseStepKinds(pending, SQLITE_ONLY, "a SQLite store");
+  const unmoved = pending.find(
+    (m) => movesObjects(m) && changesData(m) && !input.objectsMoved?.includes(m.id),
+  );
+  if (unmoved) {
+    throw new MigrationError("OBJECTS_NOT_MOVED", objectsNotMovedMessage(unmoved.id), unmoved.id);
   }
   for (const migration of pending) {
     for (const step of migration.steps) {
@@ -339,6 +406,7 @@ export async function migrateCloudDatabase(
     }
   }
   if (pending.length > 0) await ensurePlatformTables(run, input.installer);
+  if (created) await recordNothingToCleanUp(run, migrations, input.build ?? "unknown");
   for (const migration of pending) await runMigration(db, run, migration, input);
 
   const newest = stopped

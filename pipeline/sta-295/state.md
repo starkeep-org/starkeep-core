@@ -6,13 +6,13 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: 4 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`, section "Steps"); C-1 and C-0 done
-- Next: C-2 (step kinds and runners), then C-3 onward; PR C opens as a draft after the first code step
+- Step: 4 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`, section "Steps"); C-1, C-0 and C-2 done
+- Next: C-3 (stored names as constants with today's values), then C-4 onward
 - Blocked by: core #285 (STA-356) merges before PR C. The branch sits on its head 56fac5ba until then.
 - PR: #282, https://github.com/starkeep-org/starkeep-core/pull/282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59. Release 2 uses MIGRATE-030, SYNC-089, CLOUD-SETUP-231, CLOUD-SETUP-232 and SHARED-218 so far.
-- Updated: 2026-12-11 15:49
+- Updated: 2026-12-11 15:55
 
 ## Release 2 notes
 

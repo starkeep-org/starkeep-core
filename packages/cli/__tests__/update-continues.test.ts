@@ -343,6 +343,11 @@ describe("a --to move of the platform past the cloud database's upgrades (STA-29
     "moves to a commit that knows every such upgrade",
     withCloud(async () => {
       continued.migrationFiles = [...continued.migrationFiles, `${RENAME}.ts`];
+      // The cleanup's row, which names no file, holds nothing back.
+      fakeCloudDatabase.ledger = [
+        ...fakeCloudDatabase.ledger!,
+        { ...fakeCloudDatabase.ledger!.at(-1)!, id: `cleanup/${RENAME}`, kind: "additive" },
+      ];
       const { code } = await run(["update", "--platform", "--to", "c1c1c1c1"]);
       expect(code).toBe(0);
       expect(continued.head).toBe("c1c1c1c1".padEnd(40, "0"));
