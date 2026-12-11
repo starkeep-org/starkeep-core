@@ -381,9 +381,8 @@ describe("common records across the wire", () => {
         const cloudCopy = inCloud.find((r) => r.id === onB.id);
         expect(cloudCopy, "notes.xyz in the cloud's listing").toBeDefined();
         expect(cloudCopy!.type).toBe("other/other");
-        if (typeof onB.version === "number" && typeof cloudCopy!.version === "number") {
-          expect(onB.version).toBeLessThanOrEqual(cloudCopy!.version);
-        }
+        expect(onB.version).toEqual(expect.any(Number));
+        expect(cloudCopy!.version).toBeGreaterThanOrEqual(onB.version!);
       } finally {
         await rm(watchDir, { recursive: true, force: true });
       }
