@@ -245,7 +245,11 @@ Scenario: [BYTES-021] A local operator frees space from a video that a phone upl
 @local
 Scenario: [BYTES-022] A local operator keeps a video whose cloud copy does not match the computer's copy, and learns that the cloud's copy looks damaged
   # Intent: unclear Q46
-  # Review: Suspected defect STA-189, not yet observed. The report says only "Kept 1 that the cloud could not yet be shown to hold.", the same words it uses for an unfinished upload. Only the data server's log names the mismatch.
+  # Test: packages/sync-engine/__tests__/stand-in-residency.test.ts › "a residency manager > freeUpSpace > keeps a video whose cloud copy, uploaded in parts, differs from this computer's, and tells that apart from an unfinished upload (BYTES-022)"
+  # Result: not run yet
+  # Fails with: packages/sync-engine/__tests__/stand-in-residency.test.ts › "a residency manager > freeUpSpace > keeps a video whose cloud copy, uploaded in parts, differs from this computer's, and tells that apart from an unfinished upload (BYTES-022)": expected [ { reason: 'not-durable', detail: 'no complete cloud copy of ZCHZ25ZVP6M6VNMVHDVNCC6R23 is confirmed' } ] to not deeply equal [ { reason: 'not-durable', detail: 'no complete cloud copy of ZCHZ25ZVP6M6VNMVHDVNCC6R23 is confirmed' } ]
+  # Defect: STA-189. The video stays on the computer, but the data server gives the damaged copy the refusal it gives an unfinished upload, so the Storage page says only "Kept 1 that the cloud could not yet be shown to hold."; only the data server's log names the mismatch.
+  # Coverage: partial. The test uses an 8 MB video in one part rather than 400 MB, and no test renders the Storage page's words, because the report carries nothing that tells a damaged copy apart.
   Given the local operator's computer holds the original of a 400 MB video that a member's phone uploaded in parts
   And the cloud's copy of the original differs from the computer's copy
   When the local operator frees space from originals on the Storage page

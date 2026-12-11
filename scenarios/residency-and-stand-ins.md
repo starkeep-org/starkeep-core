@@ -430,7 +430,12 @@ Scenario: [RESIDENCY-035] A local operator keeps a file whose original or canoni
 @local
 Scenario: [RESIDENCY-036] A local operator keeps an original that has no canonical stand-in yet, however safe its own cloud copy is
   # Intent: confirmed
-  # Review: Suspected defect STA-189, not yet observed. The report counts the file under "Kept 1 that the cloud could not yet be shown to hold.", although the cloud holds the original.
+  # Test: packages/sync-engine/__tests__/stand-in-residency.test.ts › "a residency manager > freeUpSpace > keeps a 6000-pixel original with no canonical stand-in although the cloud holds a verified copy, and names that reason (RESIDENCY-036)"
+  # Test: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > counts an original with no canonical stand-in among the files kept, without saying the cloud could not be shown to hold it (RESIDENCY-036)"
+  # Result: not run yet
+  # Fails with: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > counts an original with no canonical stand-in among the files kept, without saying the cloud could not be shown to hold it (RESIDENCY-036)": expected 'Freed 0 B from 0 file(s) of 8 MiB eligible. Kept 1 that the cloud could not yet be shown to hold.' not to match /cloud could not/i
+  # Defect: STA-189. The original stays on the computer, and the data server names the missing canonical stand-in as the reason, but the report says "Kept 1 that the cloud could not yet be shown to hold." although the cloud holds a verified copy.
+  # Coverage: partial. The page test answers "Free up space" with the refusal that the residency test shows, not with a running data server.
   Given the computer holds a 6000-pixel original that no app has made a canonical stand-in for
   And the cloud holds a verified copy of the original
   When the local operator frees space from originals

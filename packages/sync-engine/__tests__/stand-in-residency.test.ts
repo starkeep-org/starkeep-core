@@ -22,6 +22,7 @@ import {
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
 import {
+  compositeSha256Checksum,
   MockDatabaseAdapter,
   MockObjectStorageAdapter,
   type DatabaseAdapter,
@@ -532,6 +533,80 @@ describe("a residency manager", () => {
       const report = await manager.freeUpSpace({ bytes: 100 * MB, scope: "originals", probes });
       expect(report.refused).toMatchObject([{ recordId: original.id, reason: "no-canonical" }]);
     });
+
+    it("keeps a 6000-pixel original with no canonical stand-in although the cloud holds a verified copy, and names that reason (RESIDENCY-036)", async () => {
+      const original = await file({ fidelity: 6000, size: 8 * MB });
+      // The cloud holds a copy whose checksum is the computer's own.
+      expect((await cloud.stat(original.objectStorageKey))?.checksumSha256).toBe(
+        b64Of(Buffer.from((await local.get(original.objectStorageKey))!.data)),
+      );
+
+      const report = await manager.freeUpSpace({ bytes: 100 * MB, scope: "originals", probes });
+
+      expect(report.removed).toEqual([]);
+      expect(await local.has(original.objectStorageKey)).toBe(true);
+      expect(manager.wasEvicted(original.objectStorageKey)).toBe(false);
+      expect(report.refused).toMatchObject([{ recordId: original.id, reason: "no-canonical" }]);
+    });
+
+    // STA-189: the refusal for a cloud copy that differs from this computer's is the
+    // one an unfinished upload gets, so the Storage page cannot tell the two apart.
+    it.fails(
+      "keeps a video whose cloud copy, uploaded in parts, differs from this computer's, and tells that apart from an unfinished upload (BYTES-022)",
+      async () => {
+        const original = await file({ type: "video/mp4", fidelity: 12_000, size: 8 * MB });
+        await file({
+          type: "video/webm",
+          parentId: original.id,
+          standInRole: "canonical",
+          fidelity: 4800,
+          size: 2 * MB,
+        });
+        const key = original.objectStorageKey;
+
+        // An unfinished upload: the cloud holds no copy of the original yet.
+        const stored = await cloud.get(key);
+        await cloud.delete(key);
+        const unfinished = await manager.freeUpSpace({
+          bytes: 100 * MB,
+          scope: "originals",
+          probes,
+          dryRun: true,
+        });
+
+        // A damaged copy: the cloud holds one whose part checksum the computer's
+        // own copy does not give.
+        await cloud.put(key, stored!.data);
+        const composite = compositeSha256Checksum([hashOf(Buffer.alloc(8 * MB, 1))]);
+        const damagedProbe: ReplicaProbe = {
+          nodeId: "cloud",
+          storage: {
+            stat: async (k: string) => {
+              const facts = await cloud.stat(k);
+              return facts && (k === key ? { ...facts, checksumSha256: composite } : facts);
+            },
+          } as unknown as MockObjectStorageAdapter,
+        };
+        const damaged = await manager.freeUpSpace({
+          bytes: 100 * MB,
+          scope: "originals",
+          probes: [damagedProbe],
+        });
+
+        expect(damaged.removed).toEqual([]);
+        expect(await local.has(key)).toBe(true);
+        const why = (r: typeof damaged) =>
+          r.refused
+            .filter((x) => x.recordId === original.id)
+            .map(({ reason, detail }) => ({
+              reason,
+              detail,
+            }));
+        expect(why(unfinished)).toHaveLength(1);
+        expect(why(damaged)).toHaveLength(1);
+        expect(why(damaged)).not.toEqual(why(unfinished));
+      },
+    );
 
     it("refuses without a probe", async () => {
       await family();
