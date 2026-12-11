@@ -87,7 +87,7 @@ export interface DatabaseAdapter {
 
   /**
    * Run a parsed query against one of the common plane's three queryable
-   * tables — `shared.records`, `shared.record_labels`, or a per-category
+   * tables — `common_data.records`, `common_data.record_labels`, or a per-category
    * metadata table.
    *
    * The same {@link ParsedQuery} the app-syncable plane runs, compiled by the
@@ -234,7 +234,7 @@ export interface DatabaseAdapter {
    * of single writes: DSQL caps a transaction at 3,000 modified rows, and the
    * chunking that respects that cap is the caller's (the SDK's) job.
    *
-   * Must not touch the `shared.records` row. A label write that bumped
+   * Must not touch the `common_data.records` row. A label write that bumped
    * `records.updated_at` would re-ship the whole record over the Drive channel
    * and disturb every peer's watermark.
    */
@@ -280,7 +280,7 @@ export interface DatabaseAdapter {
    * and the cursor encodes that composite rather than a bare record id — see
    * {@link FindByLabelQuery.cursor}.
    *
-   * Implemented as a parsed query over `shared.record_labels` and run through
+   * Implemented as a parsed query over `common_data.record_labels` and run through
    * {@link queryCommonData}, so it is the same compiler, the same keyset predicate
    * and the same page token the `/data/labels` route uses. See `label-find.ts`
    * for what that bought and what it cost.

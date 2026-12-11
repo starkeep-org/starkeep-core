@@ -143,7 +143,7 @@ export interface DataOperations {
   // reaching these methods directly are already inside the trust boundary.
   //
   // Likewise, the manifest declared-key check lives at the servers, which can
-  // read `shared.app_label_keys`; these methods validate key and value
+  // read `platform.app_label_keys`; these methods validate key and value
   // *shape* only.
 
   /**

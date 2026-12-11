@@ -12,6 +12,7 @@ export interface CloudCatalogEntry {
 
 export const CLOUD_MIGRATION_CATALOG: readonly CloudCatalogEntry[] = [
   { id: "0001_baseline", kind: "additive" },
+  { id: "0002_common_data", kind: "breaking" },
 ];
 
 /** The ledger table of the cloud database. */

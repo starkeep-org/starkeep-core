@@ -999,9 +999,9 @@ Scenario: [SHARED-060] An app cannot write into another app's label namespace
 @local @cloud
 Scenario: [SHARED-061] An app does not see a record as changed after another app labels it
   # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › "POST /data/labels > never touches shared.records — a label write must not re-ship the record"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › "POST /data/labels > never touches common_data.records — a label write must not re-ship the record"
   # Test: packages/storage-sqlite/__tests__/label-conformance.test.ts › "label contract — SqliteDatabaseAdapter > does not touch the records table when a label is written"
-  # Test: packages/storage-aurora-dsql/__tests__/labels.test.ts › "upsertLabels > never touches shared.records"
+  # Test: packages/storage-aurora-dsql/__tests__/labels.test.ts › "upsertLabels > never touches common_data.records"
   # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test reads a changed-since listing after a label write.
   Given a reading app listed the library an hour ago

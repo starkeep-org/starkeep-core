@@ -11,10 +11,10 @@
  * So the narrowing is a Kysely plugin on the adapter's compiler, as the owner
  * scope is, and every statement compiled through it sees only:
  *
- * - `shared.records` rows whose `type` is in the scope;
- * - `shared.record_labels` rows whose `record_type` is;
- * - the watermark entries for those rows, in `shared.node_watermarks_records`
- *   by `type` and in `shared.node_watermarks_labels` by `record_type`. Each
+ * - `common_data.records` rows whose `type` is in the scope;
+ * - `common_data.record_labels` rows whose `record_type` is;
+ * - the watermark entries for those rows, in `common_data.node_watermarks_records`
+ *   by `type` and in `common_data.node_watermarks_labels` by `record_type`. Each
  *   entry is keyed by the same column as its source table, so the narrowed
  *   coverage is exactly the coverage of the narrowed rows.
  *

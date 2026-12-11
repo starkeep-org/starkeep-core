@@ -374,8 +374,8 @@ export interface BuildOptions {
   /**
    * Whether the table carries `deleted_at` and soft-deleted rows are excluded.
    *
-   * Defaults to true, which is every app-syncable table, `shared.records` and
-   * `shared.record_labels`. The per-category metadata tables are the exception:
+   * Defaults to true, which is every app-syncable table, `common_data.records` and
+   * `common_data.record_labels`. The per-category metadata tables are the exception:
    * a metadata row is derived state keyed by `record_id` and is deleted
    * outright when its record goes, so the column does not exist and a query
    * naming it fails at the engine rather than returning nothing.

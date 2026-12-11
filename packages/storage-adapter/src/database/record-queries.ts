@@ -52,9 +52,9 @@ export type RecordDb = Record<string, Record<string, unknown>>;
 
 /** What actually differs between the two backends. */
 export interface RecordDialect {
-  /** `"common_data_records"` (SQLite) or `"shared.records"` (DSQL). */
+  /** `"common_data_records"` (SQLite) or `"common_data.records"` (DSQL). */
   records: string;
-  /** `"common_data_record_labels"` (SQLite) or `"shared.record_labels"` (DSQL). */
+  /** `"common_data_record_labels"` (SQLite) or `"common_data.record_labels"` (DSQL). */
   labels: string;
   /**
    * The per-category metadata table, by category id.

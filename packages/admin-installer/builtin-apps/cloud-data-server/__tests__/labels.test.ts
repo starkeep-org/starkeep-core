@@ -3,7 +3,7 @@
  * with DSQL replaced through the test seam.
  *
  * The SQL assertions here are doing real work: they pin that a label write
- * never touches `shared.records`, and that `app_id` is bound from the
+ * never touches `common_data.records`, and that `app_id` is bound from the
  * authenticated subject rather than anything in the request body.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -108,25 +108,25 @@ function bodyOf(res: { body: string }): Record<string, unknown> {
 
 const TEST_HLC = serializeHLC({ wallTime: Date.UTC(2026, 0, 1), counter: 0, nodeId: "test" });
 
-const RECORDS_SELECT = /select \* from "shared"\."records"/;
-const RECORDS_INSERT = /insert into "shared"\."records"/;
-const RECORDS_UPDATE = /update "shared"\."records"/;
-const LABELS_INSERT = /insert into "shared"\."record_labels"/;
-const LABELS_UPDATE = /update "shared"\."record_labels"/;
+const RECORDS_SELECT = /select \* from "common_data"\."records"/;
+const RECORDS_INSERT = /insert into "common_data"\."records"/;
+const RECORDS_UPDATE = /update "common_data"\."records"/;
+const LABELS_INSERT = /insert into "common_data"\."record_labels"/;
+const LABELS_UPDATE = /update "common_data"\."record_labels"/;
 /**
  * The reverse query — `?label=`, now a parsed query over the labels schema.
  * Matched on the ordering-key aliases the grammar's compiler selects, which is
  * what keeps it from shadowing the forward hydration below.
  */
 const LABELS_SELECT =
-  /select \*, "value" as "__ok0", "record_id" as "__ok1" from "shared"\."record_labels"/;
+  /select \*, "value" as "__ok0", "record_id" as "__ok1" from "common_data"\."record_labels"/;
 /**
  * The forward hydration shape — `?include=labels`, and now also the
  * value-cardinality cap's read of what the app already has stored. Narrow
  * enough not to shadow the reverse query, which orders by value.
  */
-const LABELS_BY_IDS = /from "shared"\."record_labels" where "record_id" in/;
-const LABEL_KEYS_SELECT = /from "shared"\."app_label_keys"/;
+const LABELS_BY_IDS = /from "common_data"\."record_labels" where "record_id" in/;
+const LABEL_KEYS_SELECT = /from "platform"\."app_label_keys"/;
 
 /** Read-only grant on image/jpeg, with two declared label keys. */
 function annotatorDb(over?: {
@@ -197,7 +197,7 @@ describe("POST /data/labels", () => {
     expect(insert.values).not.toContain("photos");
   });
 
-  it("never touches shared.records — a label write must not re-ship the record", async () => {
+  it("never touches common_data.records — a label write must not re-ship the record", async () => {
     // The single most important implementation rule: bumping records.updated_at
     // would re-ship the whole record over the Drive channel and disturb every
     // peer's watermark.
@@ -323,7 +323,9 @@ describe("POST /data/labels/retract", () => {
     expect(res.statusCode).toBe(200);
     const update = db.calls(LABELS_UPDATE)[0]!;
     expect(update.text).toMatch(/set "deleted_at"/);
-    expect(db.log.some((q) => /delete from "shared"\."record_labels"/.test(q.text))).toBe(false);
+    expect(db.log.some((q) => /delete from "common_data"\."record_labels"/.test(q.text))).toBe(
+      false,
+    );
   });
 
   it("accepts a key the manifest no longer declares", async () => {
@@ -581,7 +583,9 @@ describe("the reverse query end to end", () => {
       .on(LABELS_SELECT, [labelRow({ record_id: "rec1", key: "face-count", value: "3" })])
       .on(LABELS_BY_IDS, [labelRow({ record_id: "rec1", key: "face-count", value: "3" })])
       .on(RECORDS_SELECT, [recordRow({ id: "rec1", type: "image/jpeg" })])
-      .on(/from "shared"\."record_image_metadata"/, [{ record_id: "rec1", width: 4, height: 2 }]);
+      .on(/from "common_data"\."record_image_metadata"/, [
+        { record_id: "rec1", width: 4, height: 2 },
+      ]);
     setDbFactory(db);
 
     const res = await handler(
@@ -703,7 +707,7 @@ describe("the reverse query end to end", () => {
     // Drive holds no per-type grants; `readableTypes: undefined` is what says
     // "no constraint" rather than "constrain to the empty set".
     const db = fakeDsqlWithGrants([])
-      .on(/from "shared"\."app_registry"/, [{ app_id: "starkeep-drive" }])
+      .on(/from "platform"\."app_registry"/, [{ app_id: "starkeep-drive" }])
       .on(LABELS_SELECT, [labelRow({ record_id: "rec1", record_type: "audio/mp3" })])
       .on(RECORDS_SELECT, [recordRow({ id: "rec1", type: "audio/mp3" })]);
     setDbFactory(db);
@@ -761,7 +765,7 @@ describe("labels supplied on record create", () => {
             description: "d",
           })),
         )
-        .on(/from "shared"\."records" where "id" in/, (q) => [
+        .on(/from "common_data"\."records" where "id" in/, (q) => [
           recordRow({ id: String(q.values[0]), type: "image/jpeg" }),
         ])
         // The write path reads this app's stored values for the batch's records

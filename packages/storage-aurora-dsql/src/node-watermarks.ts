@@ -11,8 +11,8 @@
  *
  * | Table                                | Key                               | Source table           |
  * | ------------------------------------ | --------------------------------- | ---------------------- |
- * | `shared.node_watermarks_records`     | `(user_id, type, node_id)`        | `shared.records`       |
- * | `shared.node_watermarks_labels`      | `(user_id, record_type, node_id)` | `shared.record_labels` |
+ * | `common_data.node_watermarks_records`     | `(user_id, type, node_id)`        | `common_data.records`       |
+ * | `common_data.node_watermarks_labels`      | `(user_id, record_type, node_id)` | `common_data.record_labels` |
  * | `app_<id>._starkeep_node_watermarks` | `(user_id, table_name, node_id)`  | each synced app table  |
  *
  * Each entry is the highest `updated_at` among the rows that have landed in
@@ -180,8 +180,8 @@ export function buildWatermarkRaises(
 }
 
 /**
- * One user's per-author coverage of `shared.records` or
- * `shared.record_labels`. One statement; a type-scoped compiler narrows it to
+ * One user's per-author coverage of `common_data.records` or
+ * `common_data.record_labels`. One statement; a type-scoped compiler narrows it to
  * the scope's types. Reads one row per type and author.
  */
 export async function readCommonDataWatermarks(

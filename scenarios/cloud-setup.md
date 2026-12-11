@@ -1701,6 +1701,7 @@ Scenario: [CLOUD-SETUP-215] A cloud operator who declines an upgrade that change
 Scenario: [CLOUD-SETUP-216] A cloud operator whose update stopped during an upgrade finds the cloud still upgrading, and the next update finishes it
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a pending upgrade that changes stored data > finishes at the next run after a run that stopped partway, with every row once (CLOUD-SETUP-216)"
+  # Test: packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › "the cloud's move to the common data layout > finishes at the next run wherever the first one stopped (CLOUD-SETUP-216)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > finishes an upgrade an earlier update left, without asking (CLOUD-SETUP-216)"
   # Result: passing since 2026-12-10 (integration, 0680f1f1)
   # Coverage: partial. The tests rerun the runner after a stopped migration and the command against a stand-in flag; Drive listing every file once waits for PR B's upgrade and tier 3.

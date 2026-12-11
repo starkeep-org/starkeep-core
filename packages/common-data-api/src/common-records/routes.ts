@@ -224,7 +224,7 @@ export async function answerCommonRecordRoute(
   return null;
 }
 
-// GET data/records — the query grammar over shared.records, plus the access
+// GET data/records — the query grammar over common_data.records, plus the access
 // paths and the hydration that are not grammar.
 //
 //   where={"type":"image/jpeg"}&order=captured_at.desc&limit=100

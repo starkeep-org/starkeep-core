@@ -152,7 +152,7 @@ export async function listRecords(type?: string): Promise<DriveRecord[]> {
   const qs = new URLSearchParams({ limit: "1000" });
   // The type filter is a `where` clause rather than a named parameter: one
   // grammar answers both data planes, and a record type is an ordinary
-  // equality over a column of `shared.records`.
+  // equality over a column of `common_data.records`.
   if (type) qs.set("where", JSON.stringify({ type }));
   const { records } = await ldsGet<{ records: DriveRecord[] }>(`/data/records?${qs.toString()}`);
   return records;

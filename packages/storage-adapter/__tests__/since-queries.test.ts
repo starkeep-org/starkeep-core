@@ -278,7 +278,7 @@ describe("buildNodeWatermarks", () => {
   });
 
   it("folds max(updated_at) per node over every row", () => {
-    const q = buildNodeWatermarks(postgres, "shared.record_labels");
+    const q = buildNodeWatermarks(postgres, "common_data.record_labels");
     expect(q.sql).toMatch(/max\("updated_at"\)/);
     expect(q.sql).toMatch(/group by "node_id"/);
     // Tombstones count: the responder's coverage watermark is a union over

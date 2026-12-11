@@ -562,7 +562,7 @@ export const infraRequirementsSchema = z.strictObject({
   appSpecificSyncable: appSpecificSyncableSchema.default({}),
   sharedResources: z.array(sharedResourceRequirementSchema).default([]),
   /**
-   * Label keys this app may write into `shared.record_labels`. Capped at 64 —
+   * Label keys this app may write into `common_data.record_labels`. Capped at 64 —
    * the cardinality cap is the one that actually enforces the intent, since
    * byte caps alone leave an unbounded key space to smuggle content through.
    * The uniqueness check lives in validate.ts alongside the other cross-field

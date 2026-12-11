@@ -162,9 +162,10 @@ const GRANTS = [
 ];
 const PARENT_ID = "01PARENT000000000000000000";
 const HASH = "c".repeat(64);
-const RECORDS_INSERT = /insert into "shared"\."records"/;
-const GET_BY_ID = /from "shared"\."records" where "id" = \$1/;
-const LIVE_STAND_IN = /from "shared"\."records" where "parent_id" = \$1 and "stand_in_role" = \$2/;
+const RECORDS_INSERT = /insert into "common_data"\."records"/;
+const GET_BY_ID = /from "common_data"\."records" where "id" = \$1/;
+const LIVE_STAND_IN =
+  /from "common_data"\."records" where "parent_id" = \$1 and "stand_in_role" = \$2/;
 /** A serialized deletion reading, for a row that has to read as tombstoned. */
 const TOMBSTONE_HLC = serializeHLC({ wallTime: Date.UTC(2026, 9, 1), counter: 0, nodeId: "cloud" });
 
@@ -197,7 +198,7 @@ function standInBody(over: Record<string, unknown> = {}) {
 
 /** The column values of an insert, keyed by column name. */
 function inserted(q: LoggedQuery): Record<string, unknown> {
-  const columns = /insert into "shared"\."records" \(([^)]*)\)/
+  const columns = /insert into "common_data"\."records" \(([^)]*)\)/
     .exec(q.text)![1]!
     .split(",")
     .map((c) => c.trim().replace(/"/g, ""));
@@ -380,12 +381,12 @@ describe("GET /data/records", () => {
   it("leaves stand-ins out of the page and describes them on their original", async () => {
     const db = fakeDsqlWithGrants(GRANTS)
       .on(STAND_INS_OF_PAGE, [smallRow(), canonicalRow()])
-      .on(/select \* from "shared"\."records"/, [parentRow()]);
+      .on(/select \* from "common_data"\."records"/, [parentRow()]);
     setDbFactory(db);
     const res = await handler(request("ls1", "GET", "/data/records"), context);
     expect(res.statusCode).toBe(200);
     const page = db
-      .calls(/select \* from "shared"\."records"/)
+      .calls(/select \* from "common_data"\."records"/)
       .find((q) => !STAND_INS_OF_PAGE.test(q.text))!;
     expect(page.text).toMatch(/"stand_in_role" is null/);
     const record = JSON.parse(res.body).records[0];
@@ -405,14 +406,16 @@ describe("GET /data/records", () => {
   });
 
   it("drops the collapse for include=stand-ins", async () => {
-    const db = fakeDsqlWithGrants(GRANTS).on(/select \* from "shared"\."records"/, [smallRow()]);
+    const db = fakeDsqlWithGrants(GRANTS).on(/select \* from "common_data"\."records"/, [
+      smallRow(),
+    ]);
     setDbFactory(db);
     const res = await handler(
       request("ls2", "GET", "/data/records", { include: "stand-ins" }),
       context,
     );
     expect(res.statusCode).toBe(200);
-    for (const q of db.calls(/select \* from "shared"\."records"/)) {
+    for (const q of db.calls(/select \* from "common_data"\."records"/)) {
       expect(q.text).not.toMatch(/"stand_in_role" is null/);
     }
   });
@@ -420,7 +423,7 @@ describe("GET /data/records", () => {
   it("signs a URL on each existing size for include=stand-in-urls", async () => {
     const db = fakeDsqlWithGrants(GRANTS)
       .on(STAND_INS_OF_PAGE, [smallRow()])
-      .on(/select \* from "shared"\."records"/, [parentRow()]);
+      .on(/select \* from "common_data"\."records"/, [parentRow()]);
     setDbFactory(db);
     const res = await handler(
       request("ls3", "GET", "/data/records", { include: "stand-in-urls" }),
@@ -482,13 +485,13 @@ describe("DELETE /data/records/:id", () => {
     const db = fakeDsqlWithGrants(GRANTS)
       .on(CHILDREN_OF, [smallRow(), canonicalRow()])
       .on(GET_BY_ID, [parentRow()])
-      .on(/update "shared"\."records" set "deleted_at"/, []);
+      .on(/update "common_data"\."records" set "deleted_at"/, []);
     setDbFactory(db);
     const res = await handler(request("del1", "DELETE", `/data/records/${PARENT_ID}`), context);
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body).ids).toEqual([SMALL_ID, CANONICAL_ID, PARENT_ID]);
     const tombstoned = db
-      .calls(/update "shared"\."records" set "deleted_at"/)
+      .calls(/update "common_data"\."records" set "deleted_at"/)
       // The id is the last caller value; the owner predicate follows it.
       .map((q) => q.values[q.values.length - 2]);
     expect(tombstoned).toEqual([SMALL_ID, CANONICAL_ID, PARENT_ID]);
@@ -497,12 +500,12 @@ describe("DELETE /data/records/:id", () => {
   it("refuses the canonical stand-in alone while its original is live", async () => {
     const db = fakeDsqlWithGrants(GRANTS)
       .on(GET_BY_ID, (q) => (q.values.includes(CANONICAL_ID) ? [canonicalRow()] : [parentRow()]))
-      .on(/update "shared"\."records" set "deleted_at"/, []);
+      .on(/update "common_data"\."records" set "deleted_at"/, []);
     setDbFactory(db);
     const res = await handler(request("del2", "DELETE", `/data/records/${CANONICAL_ID}`), context);
     expect(res.statusCode).toBe(409);
     expect(JSON.parse(res.body).error).toBe("CanonicalStandIn");
-    expect(db.calls(/update "shared"\."records" set "deleted_at"/)).toHaveLength(0);
+    expect(db.calls(/update "common_data"\."records" set "deleted_at"/)).toHaveLength(0);
   });
 });
 
@@ -552,8 +555,8 @@ describe("GET /data/records/:id/content-url, signed", () => {
 
 describe("the platform's archiving decision", () => {
   const SHARING =
-    /from "shared"\."records" where "object_storage_key" = \$1 and "deleted_at" is null/;
-  const LABELS_BY_IDS = /from "shared"\."record_labels" where "record_id" in/;
+    /from "common_data"\."records" where "object_storage_key" = \$1 and "deleted_at" is null/;
+  const LABELS_BY_IDS = /from "common_data"\."record_labels" where "record_id" in/;
   const PARENT_KEY = parentRow()["object_storage_key"] as string;
 
   function tagsWritten(): Array<{ key: string; tags: Record<string, string> }> {
@@ -604,11 +607,11 @@ describe("the platform's archiving decision", () => {
       .on(SHARING, [parentRow()])
       .on(LABELS_BY_IDS, [])
       .on(/"app_starkeep_drive"\."_starkeep_byte_coverage"/, [])
-      .on(/select "node_id", max\("updated_at"\).*from "shared"\."node_watermarks_records" /, [
+      .on(/select "node_id", max\("updated_at"\).*from "common_data"\."node_watermarks_records" /, [
         { node_id: "test", max_updated_at: recordStamp },
       ])
       // The walk's scan above the stored bytes watermark, which is empty.
-      .on(/select \* from "shared"\."records"/, [canonicalRow()]);
+      .on(/select \* from "common_data"\."records"/, [canonicalRow()]);
     setDbFactory(db);
     s3Mock.on(PutObjectTaggingCommand).resolves({});
     const bodyStr = JSON.stringify({ watermarks: {}, limit: 0 });
@@ -672,11 +675,11 @@ describe("the platform's archiving decision", () => {
       .on(SHARING, (q) => (q.values.includes(SECOND_PARENT_KEY) ? [secondParent] : [parentRow()]))
       .on(LABELS_BY_IDS, [])
       .on(/"app_starkeep_drive"\."_starkeep_byte_coverage"/, [])
-      .on(/select "node_id", max\("updated_at"\).*from "shared"\."node_watermarks_records" /, [
+      .on(/select "node_id", max\("updated_at"\).*from "common_data"\."node_watermarks_records" /, [
         { node_id: "test", max_updated_at: recordStamp },
       ])
       // The walk's scan, and the hook's read of the records it passed.
-      .on(/select \* from "shared"\."records"/, [canonicalRow(), secondCanonical]);
+      .on(/select \* from "common_data"\."records"/, [canonicalRow(), secondCanonical]);
     setDbFactory(db);
     s3Mock.on(PutObjectTaggingCommand).resolves({});
     const bodyStr = JSON.stringify({ watermarks: {}, limit: 0 });
@@ -726,8 +729,8 @@ describe("the platform's archiving decision", () => {
   it("clears the tags when an app asks not to archive, even with only a read grant", async () => {
     const hlc = serializeHLC({ wallTime: Date.UTC(2026, 0, 1), counter: 0, nodeId: "test" });
     const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "read" }])
-      .on(/from "shared"\."app_label_keys"/, [])
-      .on(/from "shared"\."records" where "id" in/, [parentRow()])
+      .on(/from "platform"\."app_label_keys"/, [])
+      .on(/from "common_data"\."records" where "id" in/, [parentRow()])
       .on(GET_BY_ID, [parentRow()])
       .on(SHARING, [parentRow()])
       .on(LIVE_STAND_IN, [canonicalRow()])
@@ -744,7 +747,7 @@ describe("the platform's archiving decision", () => {
           deleted_at: null,
         },
       ])
-      .on(/insert into "shared"\."record_labels"/, []);
+      .on(/insert into "common_data"\."record_labels"/, []);
     setDbFactory(db);
     s3Mock.on(PutObjectTaggingCommand).resolves({});
     const bodyStr = JSON.stringify({ labels: [{ recordId: PARENT_ID, key: "do-not-archive" }] });
@@ -783,7 +786,7 @@ describe("the platform's archiving decision", () => {
       // After the delete, nothing live shares the object.
       .on(SHARING, () => (deleted ? [] : [parentRow()]))
       .on(LABELS_BY_IDS, [])
-      .on(/update "shared"\."records" set "deleted_at"/, () => {
+      .on(/update "common_data"\."records" set "deleted_at"/, () => {
         deleted = true;
         return [];
       });
@@ -834,7 +837,7 @@ describe("the platform's archiving decision", () => {
       .on(GET_BY_ID, () => [parentRow(deleted ? { deleted_at: TOMBSTONE_HLC } : {})])
       .on(SHARING, [parentRow({ id: "01SIBLINGSIBLINGSIBLINGSB" })])
       .on(LABELS_BY_IDS, [])
-      .on(/update "shared"\."records" set "deleted_at"/, () => {
+      .on(/update "common_data"\."records" set "deleted_at"/, () => {
         deleted = true;
         return [];
       });
@@ -875,10 +878,11 @@ describe("POST /data/records/:id/fidelity", () => {
         parentRow({ fidelity: null, canonical_threshold: null, origin_app_id: "drive" }),
       ])
       .on(LIVE_STAND_IN, [])
-      .on(/from "shared"\."records" where "object_storage_key" = \$1 and "deleted_at" is null/, [
-        parentRow(),
-      ])
-      .on(/from "shared"\."record_labels" where "record_id" in/, [])
+      .on(
+        /from "common_data"\."records" where "object_storage_key" = \$1 and "deleted_at" is null/,
+        [parentRow()],
+      )
+      .on(/from "common_data"\."record_labels" where "record_id" in/, [])
       .on(RECORDS_INSERT, []);
     setDbFactory(db);
     const res = await handler(report("fr1", PARENT_ID, 6000), context);
@@ -964,8 +968,8 @@ describe("reading the deployment's settings", () => {
   function emptyStore(): FakeDsql {
     const db = fakeDsqlWithGrants(GRANTS)
       .on(RECORDS_INSERT, [])
-      .otherwise(/from "shared"\."records"/, [])
-      .otherwise(/from "shared"\."record_\w+_metadata"/, []);
+      .otherwise(/from "common_data"\."records"/, [])
+      .otherwise(/from "common_data"\."record_\w+_metadata"/, []);
     setDbFactory(db);
     return db;
   }
@@ -1047,7 +1051,7 @@ describe("POST /data/reap — the window it applies", () => {
       // Nothing is past any cutoff, so the report's window is the whole of what
       // this pass decided.
       .on(TOMBSTONE_SCAN, [])
-      .otherwise(/from "shared"\."records"/, []);
+      .otherwise(/from "common_data"\."records"/, []);
     setDbFactory(db);
     return db;
   }
@@ -1202,7 +1206,7 @@ describe("GET /deployment/settings", () => {
 // keys, because the cloud remembers a key it found for the life of the module.
 describe("reads of a file not uploaded yet", () => {
   const COVERAGE = /from "app_starkeep_drive"\."_starkeep_byte_coverage"/;
-  const LISTING = /select \* from "shared"\."records"/;
+  const LISTING = /select \* from "common_data"\."records"/;
   const LAZY = { include: "stand-in-urls" };
 
   /** A parent and its 640 stand-in, each under a key no other case uses. */
@@ -1316,15 +1320,15 @@ describe("reads of a file not uploaded yet", () => {
     });
     setDbFactory(
       fakeDsqlWithGrants(GRANTS)
-        .on(/from "shared"\."records" where "parent_id" in \(.*\) and "deleted_at" is null/, [
+        .on(/from "common_data"\."records" where "parent_id" in \(.*\) and "deleted_at" is null/, [
           poster,
           skim,
         ])
-        .on(/from "shared"\."record_labels" where "record_id" in/, [
+        .on(/from "common_data"\."record_labels" where "record_id" in/, [
           label(poster["id"] as string, "poster"),
           label(skim["id"] as string, "skim"),
         ])
-        .on(/from "shared"\."record_image_metadata"/, [
+        .on(/from "common_data"\."record_image_metadata"/, [
           { record_id: poster["id"], width: 1280, height: 720 },
           { record_id: skim["id"], width: 640, height: 360 },
         ])
@@ -1410,7 +1414,7 @@ describe("reads of a file not uploaded yet", () => {
     const other = pair("b1", { id: "01OTHER0000000000000000000" });
     s3Holds([other.parentKey]);
     setDbFactory(
-      fakeDsqlWithGrants(GRANTS).on(/from "shared"\."records" where "id" in/, [
+      fakeDsqlWithGrants(GRANTS).on(/from "common_data"\."records" where "id" in/, [
         parent,
         other.parent,
       ]),

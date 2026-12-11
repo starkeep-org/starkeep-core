@@ -52,10 +52,12 @@ const region = config.region ?? "us-east-2";
 
 /** The common-data tables that hold one user's rows, and so predate the owner column. */
 const OWNED_COMMON_DATA_TABLES = [
-  "shared.records",
-  "shared.record_labels",
-  "shared.object_availability",
-  ...CATEGORIES.filter((c) => hasMetadataTable(c.id)).map((c) => `shared.record_${c.id}_metadata`),
+  "common_data.records",
+  "common_data.record_labels",
+  "common_data.object_availability",
+  ...CATEGORIES.filter((c) => hasMetadataTable(c.id)).map(
+    (c) => `common_data.record_${c.id}_metadata`,
+  ),
 ];
 
 async function s3Keys(s3: S3Client, prefix: string): Promise<string[]> {

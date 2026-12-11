@@ -50,7 +50,7 @@ import { USER_DATA_OWNER_APP_ID } from "./temp-policies";
 
 /**
  * Flattens a manifest's fileAccess (+ fileAccessAll) into the per-type grants
- * written to `shared.access_grants` (one row per declared Starkeep type id),
+ * written to `platform.access_grants` (one row per declared Starkeep type id),
  * and the distinct categories those grants imply (used for metadata-table
  * GRANTs). Drive's `fileAccessAll` cannot enumerate `other/*` types, so it
  * writes no per-type grant rows — its read/write authority is granted in the
@@ -115,7 +115,7 @@ export interface DsqlDdlOptions {
 }
 
 // Row types are validated by the live DSQL schema at runtime; the dynamic
-// record shape keeps the query builder usable across shared.* and app schemas.
+// record shape keeps the query builder usable across common_data.* and app schemas.
 type DdlDb = Record<string, Record<string, unknown>>;
 
 async function makeDb(opts: DsqlDdlOptions): Promise<Kysely<DdlDb>> {
@@ -264,7 +264,7 @@ export async function runAppInstallDdl(
       GRANT ALL ON TABLES TO ${sql.raw(pgRole)}
     `.execute(db);
 
-      // shared.records access. Its node watermark table's grants mirror it
+      // common_data.records access. Its node watermark table's grants mirror it
       // exactly: only a role that may land a record may raise its entry, and
       // every role that reads records reads their coverage. See
       // node-watermark-ddl.ts.
@@ -503,7 +503,7 @@ export async function runAppInstallDdl(
       // In the app's own schema, under the app's own role, for every app —
       // the Drive channel is installed as an app and carries the common-data files,
       // and a files-enabled app's channel carries its private ones. Keeping it
-      // here rather than in `shared` is what stops one app's role from moving
+      // here rather than in `common_data` is what stops one app's role from moving
       // another channel's value. Never registered as a syncable table: it is
       // one node's statement about its own storage, not data that travels.
       // Per user, like every other table here: each library's files are
@@ -600,7 +600,7 @@ export async function runAppInstallDdl(
       // the namespace row names them. A kept table the new manifest no longer
       // declares stays in the schema unlisted, as a table an upgrade drops does.
       //
-      // A cluster whose shared schema predates the table holds no kept data,
+      // A cluster that predates the table holds no kept data,
       // so the install has no record to delete there. Probing keeps installs
       // working until the cloud data server is redeployed; only the uninstall
       // needs the table, and it refuses without it.
@@ -623,11 +623,11 @@ export async function runAppInstallDdl(
 /**
  * Per-app uninstall DDL. Uninstall removes the app and keeps its data.
  *
- * It revokes the role's grants on `shared.*`, deletes the app's access grants,
+ * It revokes the role's grants on `common_data.*`, deletes the app's access grants,
  * label-key declarations, public shares and delegations, and revokes the DSQL
  * IAM mapping. It keeps the `app_<appId>` schema, every row in it and the PG
  * role, which owns the schema: `DROP ROLE` fails while the role owns objects.
- * It records the kept data in `shared.retained_app_data` before it deletes the
+ * It records the kept data in `platform.retained_app_data` before it deletes the
  * namespace row, so the table list outlives the manifest.
  *
  * The mapping goes because the uninstall deletes the app's IAM role. A mapping
@@ -663,14 +663,14 @@ export async function runAppUninstallDdl(
         await sql`REVOKE ALL ON ${sql.raw(metaTable)} FROM ${sql.raw(pgRole)}`.execute(db);
       }
 
-      // Schema-level USAGE on `shared` is granted on install. The install
+      // Schema-level USAGE on `common_data` is granted on install. The install
       // grants it again, so revoking it here costs a reinstall nothing.
       await sql`REVOKE USAGE ON SCHEMA ${sql.raw(COMMON_DATA_SCHEMA)} FROM ${sql.raw(pgRole)}`.execute(
         db,
       );
 
       await db.deleteFrom(CLOUD_TABLES.accessGrants).where("app_id", "=", appId).execute();
-      // Declarations only. The app's rows in shared.record_labels are common
+      // Declarations only. The app's rows in common_data.record_labels are common
       // data and outlive the uninstall, so reinstalling re-exposes them and a
       // reader doesn't lose annotations because the producer was temporarily
       // removed. That leaves live label rows on an undeclared key, which is the
@@ -769,7 +769,7 @@ export async function runAppDataDeleteDdl(opts: DsqlDdlOptions, appId: string): 
   });
 }
 
-/** A cloud uninstall's kept data, as `shared.retained_app_data` records it. */
+/** A cloud uninstall's kept data, as `platform.retained_app_data` records it. */
 export interface RetainedAppDataDsql {
   appId: string;
   name: string;

@@ -18,7 +18,7 @@ const state = {
   /** Rows a SELECT answers with, by a substring of its text; first match wins. */
   answers: [] as Array<{ match: string; rows: Record<string, unknown>[] }>,
   /**
-   * True for a cluster whose shared schema predates `shared.retained_app_data`:
+   * True for a cluster whose shared schema predates `platform.retained_app_data`:
    * a statement naming the table fails with 42P01, as DSQL's would.
    */
   retainedTableMissing: false,
@@ -64,8 +64,8 @@ vi.mock("pg", () => {
     state.queries.push({ text: normalized, params: params ?? [] });
     const statementError = normalized === "SELECT 1" ? undefined : state.statementErrors.shift();
     if (statementError) throw statementError;
-    if (state.retainedTableMissing && normalized.includes('"shared"."retained_app_data"')) {
-      throw Object.assign(new Error('relation "shared.retained_app_data" does not exist'), {
+    if (state.retainedTableMissing && normalized.includes('"platform"."retained_app_data"')) {
+      throw Object.assign(new Error('relation "platform.retained_app_data" does not exist'), {
         code: "42P01",
       });
     }
@@ -261,28 +261,30 @@ describe("install DDL for the photos manifest", () => {
     expect(s.some((t) => t.includes("ALTER DEFAULT PRIVILEGES IN SCHEMA app_photos"))).toBe(true);
   });
 
-  it("grants shared.records read + write (photos is readwrite)", async () => {
+  it("grants common_data.records read + write (photos is readwrite)", async () => {
     await installPhotos();
     const s = stmts();
-    expect(s.some((t) => t.includes("GRANT USAGE ON SCHEMA shared TO starkeep_app_photos"))).toBe(
-      true,
-    );
-    expect(s.some((t) => t.includes("GRANT SELECT ON shared.records TO starkeep_app_photos"))).toBe(
-      true,
-    );
+    expect(
+      s.some((t) => t.includes("GRANT USAGE ON SCHEMA common_data TO starkeep_app_photos")),
+    ).toBe(true);
+    expect(
+      s.some((t) => t.includes("GRANT SELECT ON common_data.records TO starkeep_app_photos")),
+    ).toBe(true);
     expect(
       s.some((t) =>
-        t.includes("GRANT INSERT, UPDATE, DELETE ON shared.records TO starkeep_app_photos"),
+        t.includes("GRANT INSERT, UPDATE, DELETE ON common_data.records TO starkeep_app_photos"),
       ),
     ).toBe(true);
   });
 
-  it("mirrors the shared.records grants on the records' node watermarks", async () => {
+  it("mirrors the common_data.records grants on the records' node watermarks", async () => {
     await installPhotos();
     const s = stmts();
-    expect(s).toContain("GRANT SELECT ON shared.node_watermarks_records TO starkeep_app_photos");
     expect(s).toContain(
-      "GRANT INSERT, UPDATE, DELETE ON shared.node_watermarks_records TO starkeep_app_photos",
+      "GRANT SELECT ON common_data.node_watermarks_records TO starkeep_app_photos",
+    );
+    expect(s).toContain(
+      "GRANT INSERT, UPDATE, DELETE ON common_data.node_watermarks_records TO starkeep_app_photos",
     );
   });
 
@@ -293,11 +295,11 @@ describe("install DDL for the photos manifest", () => {
     // metadata tables are granted — and nothing else is.
     for (const table of ["record_image_metadata", "record_video_metadata"]) {
       expect(
-        s.some((t) => t.includes(`GRANT SELECT ON shared.${table}`)),
+        s.some((t) => t.includes(`GRANT SELECT ON common_data.${table}`)),
         table,
       ).toBe(true);
       expect(
-        s.some((t) => t.includes(`GRANT INSERT, UPDATE ON shared.${table}`)),
+        s.some((t) => t.includes(`GRANT INSERT, UPDATE ON common_data.${table}`)),
         table,
       ).toBe(true);
     }
@@ -307,7 +309,9 @@ describe("install DDL for the photos manifest", () => {
 
   it("upserts one access_grants row per declared type", async () => {
     await installPhotos();
-    const grantInserts = stmts().filter((t) => t.includes('insert into "shared"."access_grants"'));
+    const grantInserts = stmts().filter((t) =>
+      t.includes('insert into "platform"."access_grants"'),
+    );
     const typeCount = photosManifest.infraRequirements.fileAccess.reduce(
       (n, e) => n + e.types.length,
       0,
@@ -375,7 +379,7 @@ describe("install DDL for the photos manifest", () => {
 
   it("carries column types into the namespace registry row", async () => {
     await installPhotos();
-    const ns = stmts().find((t) => t.includes('insert into "shared"."app_syncable_namespaces"'));
+    const ns = stmts().find((t) => t.includes('insert into "platform"."app_syncable_namespaces"'));
     expect(ns).toBeDefined();
     // The parser validates a filter value against its column and runs in the
     // data servers, which never see a manifest. This row is where it reads
@@ -402,7 +406,7 @@ describe("install DDL for the photos manifest", () => {
         (t) => t.includes('"app_photos"."_starkeep_sync_records"') && t.startsWith("create table"),
       ),
     ).toBe(true);
-    const ns = s.find((t) => t.includes('insert into "shared"."app_syncable_namespaces"'));
+    const ns = s.find((t) => t.includes('insert into "platform"."app_syncable_namespaces"'));
     expect(ns).toBeDefined();
     expect(ns).toContain('on conflict ("app_id") do update');
   });
@@ -446,12 +450,12 @@ describe("the cloud's bytes-watermark table", () => {
     expect(s.some((t) => t.includes("_starkeep_byte_coverage") && t.includes("PUBLIC"))).toBe(
       false,
     );
-    expect(s.some((t) => t.includes('"shared"."_starkeep_byte_coverage"'))).toBe(false);
+    expect(s.some((t) => t.includes('"common_data"."_starkeep_byte_coverage"'))).toBe(false);
   });
 
   it("is never registered as a syncable table", async () => {
     await installPhotos();
-    const ns = stmts().find((t) => t.includes('insert into "shared"."app_syncable_namespaces"'))!;
+    const ns = stmts().find((t) => t.includes('insert into "platform"."app_syncable_namespaces"'))!;
     const registered = state.queries.find((q) => q.text === ns)!;
     expect(JSON.stringify(registered.params)).not.toContain("_starkeep_byte_coverage");
   });
@@ -536,7 +540,7 @@ describe("the cloud's node-watermark table", () => {
 
   it("is never registered as a syncable table", async () => {
     await installPhotos();
-    const q = state.queries.find((x) => x.text.includes('"shared"."app_syncable_namespaces"'));
+    const q = state.queries.find((x) => x.text.includes('"platform"."app_syncable_namespaces"'));
     expect(JSON.stringify(q?.params)).not.toContain("_starkeep_node_watermarks");
   });
 });
@@ -545,17 +549,19 @@ describe("install DDL for Drive (fileAccessAll)", () => {
   it("writes zero access_grants rows but grants every category metadata table", async () => {
     await runAppInstallDdl(opts, "starkeep-drive", [], true, [], false);
     const s = stmts();
-    expect(s.some((t) => t.includes('insert into "shared"."access_grants"'))).toBe(false);
-    // Full write on shared.records
+    expect(s.some((t) => t.includes('insert into "platform"."access_grants"'))).toBe(false);
+    // Full write on common_data.records
     expect(
       s.some((t) =>
-        t.includes("GRANT INSERT, UPDATE, DELETE ON shared.records TO starkeep_app_starkeep_drive"),
+        t.includes(
+          "GRANT INSERT, UPDATE, DELETE ON common_data.records TO starkeep_app_starkeep_drive",
+        ),
       ),
     ).toBe(true);
     // Every grantable category's metadata table is granted (spot-check a few)
     for (const cat of ["image", "video", "document"]) {
       expect(
-        s.some((t) => t.includes(`GRANT INSERT, UPDATE ON shared.record_${cat}_metadata`)),
+        s.some((t) => t.includes(`GRANT INSERT, UPDATE ON common_data.record_${cat}_metadata`)),
         cat,
       ).toBe(true);
     }
@@ -565,7 +571,7 @@ describe("install DDL for Drive (fileAccessAll)", () => {
 });
 
 describe("read-only app install DDL", () => {
-  it("grants SELECT but never INSERT/UPDATE/DELETE on shared.records", async () => {
+  it("grants SELECT but never INSERT/UPDATE/DELETE on common_data.records", async () => {
     await runAppInstallDdl(
       opts,
       "viewer",
@@ -573,20 +579,26 @@ describe("read-only app install DDL", () => {
       false,
     );
     const s = stmts();
-    expect(s.some((t) => t.includes("GRANT SELECT ON shared.records"))).toBe(true);
-    expect(s.some((t) => t.includes("GRANT INSERT, UPDATE, DELETE ON shared.records"))).toBe(false);
+    expect(s.some((t) => t.includes("GRANT SELECT ON common_data.records"))).toBe(true);
+    expect(s.some((t) => t.includes("GRANT INSERT, UPDATE, DELETE ON common_data.records"))).toBe(
+      false,
+    );
     // The records' node watermarks mirror that: a role that cannot land a
     // record cannot raise its entry at the database layer.
-    expect(s).toContain("GRANT SELECT ON shared.node_watermarks_records TO starkeep_app_viewer");
+    expect(s).toContain(
+      "GRANT SELECT ON common_data.node_watermarks_records TO starkeep_app_viewer",
+    );
     expect(
       s.some((t) =>
-        /GRANT [^;]*(INSERT|UPDATE|DELETE)[^;]* ON shared\.node_watermarks_records/.test(t),
+        /GRANT [^;]*(INSERT|UPDATE|DELETE)[^;]* ON common_data\.node_watermarks_records/.test(t),
       ),
     ).toBe(false);
     // Metadata: read yes, write no (no readwrite, no metadataWrite)
-    expect(s.some((t) => t.includes("GRANT SELECT ON shared.record_document_metadata"))).toBe(true);
+    expect(s.some((t) => t.includes("GRANT SELECT ON common_data.record_document_metadata"))).toBe(
+      true,
+    );
     expect(
-      s.some((t) => t.includes("GRANT INSERT, UPDATE ON shared.record_document_metadata")),
+      s.some((t) => t.includes("GRANT INSERT, UPDATE ON common_data.record_document_metadata")),
     ).toBe(false);
   });
 
@@ -598,10 +610,12 @@ describe("read-only app install DDL", () => {
       false,
     );
     const s = stmts();
-    expect(s.some((t) => t.includes("GRANT INSERT, UPDATE, DELETE ON shared.records"))).toBe(false);
-    expect(s.some((t) => t.includes("GRANT INSERT, UPDATE ON shared.record_image_metadata"))).toBe(
-      true,
+    expect(s.some((t) => t.includes("GRANT INSERT, UPDATE, DELETE ON common_data.records"))).toBe(
+      false,
     );
+    expect(
+      s.some((t) => t.includes("GRANT INSERT, UPDATE ON common_data.record_image_metadata")),
+    ).toBe(true);
   });
 });
 
@@ -626,7 +640,7 @@ describe("the label-key registry", () => {
       { key: "crop", description: "A user-made crop" },
     ]);
     const s = stmts();
-    const inserts = s.filter((t) => t.includes('insert into "shared"."app_label_keys"'));
+    const inserts = s.filter((t) => t.includes('insert into "platform"."app_label_keys"'));
     expect(inserts).toHaveLength(2);
     // Upsert, not plain insert: a reinstall must not fail on the existing row,
     // and an edited description has to land.
@@ -640,7 +654,7 @@ describe("the label-key registry", () => {
     // re-adding it — the write path reads this table to reject undeclared keys.
     await installWithKeys([{ key: "thumbnail", description: "kept" }]);
     const stale = stmts().find(
-      (t) => t.includes('delete from "shared"."app_label_keys"') && t.includes('"key" not in'),
+      (t) => t.includes('delete from "platform"."app_label_keys"') && t.includes('"key" not in'),
     );
     expect(stale, "no stale-key cleanup was issued").toBeTruthy();
     expect(stale).toContain('"app_id" =');
@@ -649,11 +663,11 @@ describe("the label-key registry", () => {
   it("revokes every key when a manifest declares none", async () => {
     await installWithKeys([]);
     const s = stmts();
-    const del = s.find((t) => t.includes('delete from "shared"."app_label_keys"'));
+    const del = s.find((t) => t.includes('delete from "platform"."app_label_keys"'));
     expect(del, "an app that declares no keys must still clear old ones").toBeTruthy();
     // Unqualified by key — there is no surviving key to exclude.
     expect(del).not.toContain('"key" not in');
-    expect(s.some((t) => t.includes('insert into "shared"."app_label_keys"'))).toBe(false);
+    expect(s.some((t) => t.includes('insert into "platform"."app_label_keys"'))).toBe(false);
   });
 
   it("scopes the stale-key cleanup to one app", async () => {
@@ -661,7 +675,7 @@ describe("the label-key registry", () => {
     // wipe every other app's declarations. (Values are bound, so what is
     // checkable in the statement text is that the predicate is there at all.)
     await installWithKeys([{ key: "thumbnail", description: "d" }]);
-    const deletes = stmts().filter((t) => t.includes('delete from "shared"."app_label_keys"'));
+    const deletes = stmts().filter((t) => t.includes('delete from "platform"."app_label_keys"'));
     expect(deletes.length).toBeGreaterThan(0);
     expect(deletes.every((t) => t.includes('where "app_id" ='))).toBe(true);
   });
@@ -751,18 +765,22 @@ describe("uninstall DDL", () => {
     state.iamMappingExists = true;
     await uninstallPhotos();
     const s = stmts();
-    expect(s.some((t) => t.includes("REVOKE ALL ON shared.records FROM starkeep_app_photos"))).toBe(
-      true,
-    );
-    expect(s.some((t) => t.includes("REVOKE ALL ON shared.record_image_metadata"))).toBe(true);
-    expect(s).toContain("REVOKE ALL ON shared.node_watermarks_records FROM starkeep_app_photos");
     expect(
-      s.some((t) => t.includes("REVOKE USAGE ON SCHEMA shared FROM starkeep_app_photos")),
+      s.some((t) => t.includes("REVOKE ALL ON common_data.records FROM starkeep_app_photos")),
     ).toBe(true);
-    expect(s.some((t) => t.includes('delete from "shared"."access_grants" where "app_id" ='))).toBe(
+    expect(s.some((t) => t.includes("REVOKE ALL ON common_data.record_image_metadata"))).toBe(true);
+    expect(s).toContain(
+      "REVOKE ALL ON common_data.node_watermarks_records FROM starkeep_app_photos",
+    );
+    expect(
+      s.some((t) => t.includes("REVOKE USAGE ON SCHEMA common_data FROM starkeep_app_photos")),
+    ).toBe(true);
+    expect(
+      s.some((t) => t.includes('delete from "platform"."access_grants" where "app_id" =')),
+    ).toBe(true);
+    expect(s.some((t) => t.includes('delete from "platform"."app_syncable_namespaces"'))).toBe(
       true,
     );
-    expect(s.some((t) => t.includes('delete from "shared"."app_syncable_namespaces"'))).toBe(true);
     // A mapping left naming the deleted IAM role could be claimed by whoever
     // recreates that predictable role name.
     expect(s).toContain(
@@ -778,16 +796,16 @@ describe("uninstall DDL", () => {
     const tablesJson = JSON.stringify([{ name: "captions", pkColumns: ["id"] }]);
     state.answers = [
       {
-        match: 'from "shared"."app_syncable_namespaces"',
+        match: 'from "platform"."app_syncable_namespaces"',
         rows: [{ tables_json: tablesJson, files_enabled: true }],
       },
     ];
     await uninstallPhotos();
     const insert = state.queries.findIndex((q) =>
-      q.text.startsWith('insert into "shared"."retained_app_data"'),
+      q.text.startsWith('insert into "platform"."retained_app_data"'),
     );
     const del = state.queries.findIndex((q) =>
-      q.text.startsWith('delete from "shared"."app_syncable_namespaces"'),
+      q.text.startsWith('delete from "platform"."app_syncable_namespaces"'),
     );
     expect(insert).toBeGreaterThanOrEqual(0);
     expect(del).toBeGreaterThan(insert);
@@ -796,7 +814,7 @@ describe("uninstall DDL", () => {
 
   it("writes no kept-data record for an app with no namespace row", async () => {
     await uninstallPhotos();
-    expect(stmts().some((t) => t.includes('"shared"."retained_app_data"'))).toBe(false);
+    expect(stmts().some((t) => t.includes('"platform"."retained_app_data"'))).toBe(false);
   });
 
   it("skips AWS IAM REVOKE when the probe reports no mapping", async () => {
@@ -813,9 +831,9 @@ describe("uninstall DDL", () => {
     await uninstallPhotos();
     const s = stmts();
     expect(
-      s.some((t) => t.includes('delete from "shared"."app_label_keys" where "app_id" =')),
+      s.some((t) => t.includes('delete from "platform"."app_label_keys" where "app_id" =')),
     ).toBe(true);
-    expect(s.some((t) => t.includes('"shared"."record_labels"'))).toBe(false);
+    expect(s.some((t) => t.includes('"common_data"."record_labels"'))).toBe(false);
   });
 });
 
@@ -827,9 +845,9 @@ describe("install over kept data", () => {
     await installPhotos();
     const s = stmts();
     const namespace = s.findIndex((t) =>
-      t.startsWith('insert into "shared"."app_syncable_namespaces"'),
+      t.startsWith('insert into "platform"."app_syncable_namespaces"'),
     );
-    const record = s.findIndex((t) => t.startsWith('delete from "shared"."retained_app_data"'));
+    const record = s.findIndex((t) => t.startsWith('delete from "platform"."retained_app_data"'));
     expect(record).toBeGreaterThan(namespace);
     // Adopted, not recreated: every create in the install is IF NOT EXISTS.
     expect(s.some((t) => t.includes("DROP SCHEMA"))).toBe(false);
@@ -841,7 +859,7 @@ describe("install over kept data", () => {
   it("completes on a cluster whose shared schema predates the kept-data table", async () => {
     state.retainedTableMissing = true;
     await expect(installPhotos()).resolves.toBeUndefined();
-    expect(stmts().some((t) => t.startsWith('delete from "shared"."retained_app_data"'))).toBe(
+    expect(stmts().some((t) => t.startsWith('delete from "platform"."retained_app_data"'))).toBe(
       false,
     );
   });
@@ -858,12 +876,12 @@ describe("delete-data DDL", () => {
       `AWS IAM REVOKE "starkeep_app_photos" FROM 'arn:aws:iam::111122223333:role/starkeep-app-photos-role'`,
     );
     const dropRole = s.indexOf('DROP ROLE "starkeep_app_photos"');
-    const record = s.findIndex((t) => t.startsWith('delete from "shared"."retained_app_data"'));
+    const record = s.findIndex((t) => t.startsWith('delete from "platform"."retained_app_data"'));
     expect(drop).toBeGreaterThanOrEqual(0);
     expect(revoke).toBeGreaterThan(drop);
     expect(dropRole).toBeGreaterThan(revoke);
     expect(record).toBeGreaterThan(dropRole);
-    expect(s.some((t) => t.includes("DROP SCHEMA shared"))).toBe(false);
+    expect(s.some((t) => t.includes("DROP SCHEMA common_data"))).toBe(false);
   });
 
   it("is a no-op replay when the role and mapping are already gone", async () => {
@@ -884,7 +902,7 @@ describe("counting kept cloud data", () => {
     ];
     state.answers = [
       {
-        match: 'from "shared"."retained_app_data"',
+        match: 'from "platform"."retained_app_data"',
         rows: [
           {
             app_id: "photos",

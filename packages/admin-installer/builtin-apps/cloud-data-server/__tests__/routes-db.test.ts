@@ -151,17 +151,17 @@ function bodyOf(res: { body: string }): Record<string, unknown> {
   return JSON.parse(res.body) as Record<string, unknown>;
 }
 
-const RECORDS_SELECT = /select \* from "shared"\."records"/;
+const RECORDS_SELECT = /select \* from "common_data"\."records"/;
 /** A read of records by id, as the no-cloud lookup reads the marked records. */
-const RECORDS_BY_IDS = /from "shared"\."records" where "id" in/;
-const RECORDS_INSERT = /insert into "shared"\."records"/;
+const RECORDS_BY_IDS = /from "common_data"\."records" where "id" in/;
+const RECORDS_INSERT = /insert into "common_data"\."records"/;
 /** The `/data/types` histogram: one `GROUP BY type` over the readable rows. */
 const RECORDS_TYPE_COUNTS =
-  /count\(\*\).*from "shared"\."records".*group by "shared"\."records"\."type"/;
+  /count\(\*\).*from "common_data"\."records".*group by "common_data"\."records"\."type"/;
 // The responder's coverage-watermark summary, read from the records' node
 // watermarks on every exchange.
 const RECORDS_NODE_WATERMARKS =
-  /select "node_id", max\("updated_at"\).*from "shared"\."node_watermarks_records" /;
+  /select "node_id", max\("updated_at"\).*from "common_data"\."node_watermarks_records" /;
 const VALID_HASH = "b".repeat(64);
 /** Matches `recordRow`'s stamp, so a seeded label deserializes like a real one. */
 const TEST_HLC_FOR_LABELS = serializeHLC({
@@ -350,7 +350,7 @@ describe("record registration", () => {
   it("writes metadata supplied on create, in the same OCC unit as the record", async () => {
     const db = fakeDsqlWithGrants(grants)
       .on(RECORDS_INSERT, [])
-      .on(/insert into "shared"\."record_image_metadata"/, []);
+      .on(/insert into "common_data"\."record_image_metadata"/, []);
     setDbFactory(db);
     s3Mock.on(HeadObjectCommand).resolves({});
     const res = await handler(
@@ -369,7 +369,7 @@ describe("record registration", () => {
       context,
     );
     expect(res.statusCode).toBe(201);
-    const writes = db.calls(/insert into "shared"\."record_image_metadata"/);
+    const writes = db.calls(/insert into "common_data"\."record_image_metadata"/);
     expect(writes).toHaveLength(1);
     expect(writes[0]!.values).toContain(4032);
   });
@@ -452,19 +452,19 @@ describe("record registration", () => {
     // why a transaction would buy nothing durable here.
     const db = fakeDsqlWithGrants(grants)
       .on(RECORDS_INSERT, [])
-      .on(/from "shared"\."app_label_keys"/, [
+      .on(/from "platform"\."app_label_keys"/, [
         { app_id: "photos", key: "thumbnail", description: "d" },
       ])
       // The record-type lookup every label write makes — the read the
       // single-statement upsert hides, and the dominant cost of a bulk job.
-      .on(/from "shared"\."records" where "id" in/, (q) => [
+      .on(/from "common_data"\."records" where "id" in/, (q) => [
         recordRow({ id: String(q.values[0]), type: "image/jpeg" }),
       ])
       // The second read the write path makes: this app's stored values for the
       // batch's records, so the per-key value cap counts rows already there
       // rather than only the ones in the batch. A brand-new record has none.
-      .on(/from "shared"\."record_labels" where "record_id" in/, [])
-      .on(/insert into "shared"\."record_labels"/, []);
+      .on(/from "common_data"\."record_labels" where "record_id" in/, [])
+      .on(/insert into "common_data"\."record_labels"/, []);
     setDbFactory(db);
     s3Mock.on(HeadObjectCommand).resolves({});
     const res = await handler(
@@ -483,7 +483,7 @@ describe("record registration", () => {
       context,
     );
     expect(res.statusCode).toBe(201);
-    const labelInsert = db.calls(/insert into "shared"\."record_labels"/)[0];
+    const labelInsert = db.calls(/insert into "common_data"\."record_labels"/)[0];
     expect(labelInsert, "no label was written").toBeTruthy();
     expect(labelInsert!.values).toContain("thumbnail");
     // The namespace comes from the authenticated subject, not the body.
@@ -493,7 +493,7 @@ describe("record registration", () => {
   // The label-squatting test that used to sit here is deleted, not ported. It
   // asserted that "notes" gets a 400 for minting a "photos/…" label — a check
   // that only existed because the namespace was a string prefix the client
-  // supplied. In `shared.record_labels` the namespace is an `app_id` column
+  // supplied. In `common_data.record_labels` the namespace is an `app_id` column
   // the server sets from the authenticated subject, so there is no request
   // that can express the attack. Nothing to test.
 
@@ -560,7 +560,7 @@ describe("record registration", () => {
     );
     // The dedup lookup is scoped by parent — a top-level registration asks for
     // parent_id IS NULL rather than matching any record with these bytes.
-    const dedupCall = db.calls(/from "shared"\."records" where "content_hash" =/)[0]!;
+    const dedupCall = db.calls(/from "common_data"\."records" where "content_hash" =/)[0]!;
     expect(dedupCall.text).toContain('"parent_id" is null');
   });
 
@@ -631,7 +631,7 @@ describe("record registration", () => {
     );
     expect(res.statusCode).toBe(201);
 
-    const dedupCall = db.calls(/from "shared"\."records" where "content_hash" =/)[0]!;
+    const dedupCall = db.calls(/from "common_data"\."records" where "content_hash" =/)[0]!;
     expect(dedupCall.text).toContain('"original_filename" =');
     expect(dedupCall.values).toContain("sunset-copy.jpg");
   });
@@ -661,7 +661,7 @@ describe("record registration", () => {
     );
 
     // All three columns of the uniqueness key, in one query.
-    const dedupCall = db.calls(/from "shared"\."records" where "content_hash" =/)[0]!;
+    const dedupCall = db.calls(/from "common_data"\."records" where "content_hash" =/)[0]!;
     expect(dedupCall.text).toContain('"parent_id" =');
     expect(dedupCall.text).toContain('"original_filename" =');
     expect(dedupCall.values).toEqual(
@@ -692,7 +692,7 @@ describe("record registration", () => {
       context,
     );
 
-    const dedupCall = db.calls(/from "shared"\."records" where "content_hash" =/)[0]!;
+    const dedupCall = db.calls(/from "common_data"\."records" where "content_hash" =/)[0]!;
     expect(dedupCall.text).toContain('"original_filename" is null');
   });
 
@@ -737,7 +737,7 @@ describe("record registration", () => {
   });
 });
 
-const IMAGE_META_SELECT = /from "shared"\."record_image_metadata" where "record_id" in/i;
+const IMAGE_META_SELECT = /from "common_data"\."record_image_metadata" where "record_id" in/i;
 
 describe("list metadata enrichment (?include=metadata)", () => {
   it("embeds each record's per-category metadata in one batched read", async () => {
@@ -790,7 +790,7 @@ describe("metadata routes", () => {
   it("403s a metadata write to a category outside the writable set", async () => {
     setDbFactory(
       fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "read" }]).on(
-        /from "shared"\."records" where "id" =/,
+        /from "common_data"\."records" where "id" =/,
         [recordRow({ id: "r1", type: "image/jpeg" })],
       ),
     );
@@ -809,7 +809,7 @@ describe("metadata routes", () => {
   it("400s unknown metadata columns against the category schema", async () => {
     setDbFactory(
       fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }]).on(
-        /from "shared"\."records" where "id" =/,
+        /from "common_data"\."records" where "id" =/,
         [recordRow({ id: "r1", type: "image/jpeg" })],
       ),
     );
@@ -828,11 +828,11 @@ describe("metadata routes", () => {
 
   it("writes valid metadata into the derived category's table", async () => {
     const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }])
-      .on(/insert into "shared"\."record_image_metadata"/, [])
-      .on(/from "shared"\."records" where "id" =/, [
+      .on(/insert into "common_data"\."record_image_metadata"/, [])
+      .on(/from "common_data"\."records" where "id" =/, [
         recordRow({ id: "r1", type: "image/jpeg", version: 3 }),
       ])
-      .on(/insert into "shared"\."records"/, []);
+      .on(/insert into "common_data"\."records"/, []);
     setDbFactory(db);
     const res = await handler(
       signedEvent({
@@ -844,7 +844,7 @@ describe("metadata routes", () => {
       context,
     );
     expect(res.statusCode).toBe(200);
-    const writes = db.calls(/insert into "shared"\."record_image_metadata"/);
+    const writes = db.calls(/insert into "common_data"\."record_image_metadata"/);
     expect(writes).toHaveLength(1);
     // `record_type` rides the row after `record_id`, taken from the record read
     // out of storage rather than from the body's `typeId` — it is the grant
@@ -863,9 +863,11 @@ describe("metadata routes", () => {
       { type_id: "image/jpeg", access: "readwrite" },
       { type_id: "image/png", access: "readwrite" },
     ])
-      .on(/insert into "shared"\."record_image_metadata"/, [])
-      .on(/from "shared"\."records" where "id" =/, [recordRow({ id: "r2", type: "image/png" })])
-      .on(/insert into "shared"\."records"/, []);
+      .on(/insert into "common_data"\."record_image_metadata"/, [])
+      .on(/from "common_data"\."records" where "id" =/, [
+        recordRow({ id: "r2", type: "image/png" }),
+      ])
+      .on(/insert into "common_data"\."records"/, []);
     setDbFactory(db);
     const res = await handler(
       signedEvent({
@@ -878,7 +880,7 @@ describe("metadata routes", () => {
       context,
     );
     expect(res.statusCode).toBe(200);
-    expect(db.calls(/insert into "shared"\."record_image_metadata"/)[0]!.values).toEqual([
+    expect(db.calls(/insert into "common_data"\."record_image_metadata"/)[0]!.values).toEqual([
       "r2",
       "image/png",
       null,
@@ -890,9 +892,9 @@ describe("metadata routes", () => {
   it("moves the record's clock on a metadata write, without touching version", async () => {
     const before = recordRow({ id: "r1", type: "image/jpeg", version: 3 });
     const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }])
-      .on(/insert into "shared"\."record_image_metadata"/, [])
-      .on(/from "shared"\."records" where "id" =/, [before])
-      .on(/insert into "shared"\."records"/, []);
+      .on(/insert into "common_data"\."record_image_metadata"/, [])
+      .on(/from "common_data"\."records" where "id" =/, [before])
+      .on(/insert into "common_data"\."records"/, []);
     setDbFactory(db);
     const res = await handler(
       signedEvent({
@@ -908,7 +910,7 @@ describe("metadata routes", () => {
     // The bump is the only thing that makes a metadata write visible to sync:
     // metadata rides the record row, and the outbound scan is a delta scan over
     // `updated_at`. Without this the write is invisible to every peer forever.
-    const puts = db.calls(/insert into "shared"\."records"/);
+    const puts = db.calls(/insert into "common_data"\."records"/);
     expect(puts).toHaveLength(1);
     const values = puts[0]!.values as unknown[];
     const updatedAt = values[3] as string;
@@ -921,7 +923,7 @@ describe("metadata routes", () => {
 
   it('400s metadata writes to "other" even for all-access Drive', async () => {
     setDbFactory(
-      fakeDsqlWithGrants().on(/from "shared"\."records" where "id" =/, [
+      fakeDsqlWithGrants().on(/from "common_data"\."records" where "id" =/, [
         recordRow({ id: "r1", type: "other/other" }),
       ]),
     );
@@ -946,7 +948,7 @@ describe("metadata routes", () => {
   it("403s a write whose grant covers the body's category but not the record's", async () => {
     setDbFactory(
       fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }]).on(
-        /from "shared"\."records" where "id" =/,
+        /from "common_data"\."records" where "id" =/,
         [recordRow({ id: "rv", type: "video/mp4" })],
       ),
     );
@@ -969,7 +971,9 @@ describe("metadata routes", () => {
       fakeDsqlWithGrants([
         { type_id: "image/jpeg", access: "readwrite" },
         { type_id: "video/mp4", access: "readwrite" },
-      ]).on(/from "shared"\."records" where "id" =/, [recordRow({ id: "rv2", type: "video/mp4" })]),
+      ]).on(/from "common_data"\."records" where "id" =/, [
+        recordRow({ id: "rv2", type: "video/mp4" }),
+      ]),
     );
     const res = await handler(
       signedEvent({
@@ -987,7 +991,7 @@ describe("metadata routes", () => {
   it("404s a metadata write against a record that does not exist", async () => {
     setDbFactory(
       fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }]).on(
-        /from "shared"\."records" where "id" =/,
+        /from "common_data"\."records" where "id" =/,
         [],
       ),
     );
@@ -1005,8 +1009,10 @@ describe("metadata routes", () => {
 
   it("reads metadata for a readable record and null for other", async () => {
     const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "read" }])
-      .on(/from "shared"\."records" where "id" =/, [recordRow({ id: "r9", type: "image/jpeg" })])
-      .on(/from "shared"\."record_image_metadata" where "record_id"/, [
+      .on(/from "common_data"\."records" where "id" =/, [
+        recordRow({ id: "r9", type: "image/jpeg" }),
+      ])
+      .on(/from "common_data"\."record_image_metadata" where "record_id"/, [
         { record_id: "r9", width: 640 },
       ]);
     setDbFactory(db);
@@ -1016,7 +1022,7 @@ describe("metadata routes", () => {
     );
     expect(bodyOf(res)["metadata"]).toMatchObject({ recordId: "r9", width: 640 });
 
-    const dbOther = fakeDsqlWithGrants().on(/from "shared"\."records" where "id" =/, [
+    const dbOther = fakeDsqlWithGrants().on(/from "common_data"\."records" where "id" =/, [
       recordRow({ id: "r9", type: "other/other" }),
     ]);
     setDbFactory(dbOther);
@@ -1037,8 +1043,10 @@ describe("metadata routes", () => {
   // reached the metadata of the two it declined.
   it("403s metadata for a record whose own type the caller cannot read", async () => {
     const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "read" }])
-      .on(/from "shared"\."records" where "id" =/, [recordRow({ id: "r10", type: "image/svg" })])
-      .on(/from "shared"\."record_image_metadata" where "record_id"/, [
+      .on(/from "common_data"\."records" where "id" =/, [
+        recordRow({ id: "r10", type: "image/svg" }),
+      ])
+      .on(/from "common_data"\."record_image_metadata" where "record_id"/, [
         { record_id: "r10", width: 640 },
       ]);
     setDbFactory(db);
@@ -1048,12 +1056,14 @@ describe("metadata routes", () => {
     );
     expect(res.statusCode).toBe(403);
     // Refused before the metadata table was touched.
-    expect(db.calls(/from "shared"\."record_image_metadata" where "record_id"/)).toHaveLength(0);
+    expect(db.calls(/from "common_data"\."record_image_metadata" where "record_id"/)).toHaveLength(
+      0,
+    );
   });
 
   it("404s metadata for a record that does not exist", async () => {
     const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "read" }]).on(
-      /from "shared"\."records" where "id" =/,
+      /from "common_data"\."records" where "id" =/,
       [],
     );
     setDbFactory(db);
@@ -1068,7 +1078,7 @@ describe("metadata routes", () => {
 describe("per-record routes honor read/write grants", () => {
   it("403s file-url for a record whose type the caller cannot read", async () => {
     const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }]).on(
-      /from "shared"\."records" where "id" =/,
+      /from "common_data"\."records" where "id" =/,
       [recordRow({ id: "v1", type: "audio/mp3" })],
     );
     setDbFactory(db);
@@ -1082,8 +1092,10 @@ describe("per-record routes honor read/write grants", () => {
   it("DELETE tombstones a writable record and 403s otherwise", async () => {
     const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }])
       .on(CHILDREN_OF, [])
-      .on(/from "shared"\."records" where "id" =/, [recordRow({ id: "d1", type: "image/jpeg" })])
-      .on(/update "shared"\."records" set "deleted_at"/, []);
+      .on(/from "common_data"\."records" where "id" =/, [
+        recordRow({ id: "d1", type: "image/jpeg" }),
+      ])
+      .on(/update "common_data"\."records" set "deleted_at"/, []);
     setDbFactory(db);
     const res = await handler(
       signedEvent({ appId: "pr2", method: "DELETE", subPath: "/data/records/d1" }),
@@ -1091,10 +1103,10 @@ describe("per-record routes honor read/write grants", () => {
     );
     expect(res.statusCode).toBe(200);
     expect(bodyOf(res)).toEqual({ deleted: true, ids: ["d1"] });
-    expect(db.calls(/update "shared"\."records" set "deleted_at"/)).toHaveLength(1);
+    expect(db.calls(/update "common_data"\."records" set "deleted_at"/)).toHaveLength(1);
 
     const dbRo = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "read" }]).on(
-      /from "shared"\."records" where "id" =/,
+      /from "common_data"\."records" where "id" =/,
       [recordRow({ id: "d2", type: "image/jpeg" })],
     );
     setDbFactory(dbRo);
@@ -1103,7 +1115,7 @@ describe("per-record routes honor read/write grants", () => {
       context,
     );
     expect(resRo.statusCode).toBe(403);
-    expect(dbRo.calls(/update "shared"\."records" set "deleted_at"/)).toHaveLength(0);
+    expect(dbRo.calls(/update "common_data"\."records" set "deleted_at"/)).toHaveLength(0);
   });
 
   // The Trash restore, as on local-data-server: the same route takes a delete
@@ -1116,7 +1128,7 @@ describe("per-record routes honor read/write grants", () => {
 
     it("lifts a deleted record's tombstone and answers its ids", async () => {
       const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }])
-        .on(/from "shared"\."records" where "id" =/, [deletedRow("t1")])
+        .on(/from "common_data"\."records" where "id" =/, [deletedRow("t1")])
         .on(/where "parent_id" = \$1 and "deleted_at" is not null/, [])
         .on(RECORDS_INSERT, []);
       setDbFactory(db);
@@ -1135,7 +1147,7 @@ describe("per-record routes honor read/write grants", () => {
 
     it("answers 409 NotDeleted for a live record", async () => {
       const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }]).on(
-        /from "shared"\."records" where "id" =/,
+        /from "common_data"\."records" where "id" =/,
         [recordRow({ id: "t2", type: "image/jpeg" })],
       );
       setDbFactory(db);
@@ -1149,7 +1161,7 @@ describe("per-record routes honor read/write grants", () => {
 
     it("404s a type the caller cannot read and 403s one it can only read", async () => {
       const unreadable = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }]).on(
-        /from "shared"\."records" where "id" =/,
+        /from "common_data"\."records" where "id" =/,
         [deletedRow("t3", "audio/mp3")],
       );
       setDbFactory(unreadable);
@@ -1160,7 +1172,7 @@ describe("per-record routes honor read/write grants", () => {
       expect(hidden.statusCode).toBe(404);
 
       const readOnly = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "read" }]).on(
-        /from "shared"\."records" where "id" =/,
+        /from "common_data"\."records" where "id" =/,
         [deletedRow("t4")],
       );
       setDbFactory(readOnly);
@@ -1169,7 +1181,7 @@ describe("per-record routes honor read/write grants", () => {
         context,
       );
       expect(refused.statusCode).toBe(403);
-      expect(readOnly.calls(/update "shared"\."records" set "deleted_at"/)).toHaveLength(0);
+      expect(readOnly.calls(/update "common_data"\."records" set "deleted_at"/)).toHaveLength(0);
     });
   });
 
@@ -1179,7 +1191,7 @@ describe("per-record routes honor read/write grants", () => {
     // read (audio). The pre-sign revalidation chokepoint re-checks the KEY, so
     // the single file-url route 403s instead of signing a foreign-category URL.
     const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "read" }]).on(
-      /from "shared"\."records" where "id" =/,
+      /from "common_data"\."records" where "id" =/,
       [
         recordRow({
           id: "mm1",
@@ -1309,7 +1321,7 @@ describe("batch file-urls route", () => {
 
 describe("OCC retry on record read-modify-write", () => {
   const grants = [{ type_id: "image/jpeg", access: "readwrite" as const }];
-  const RECORD_BY_ID = /from "shared"\."records" where "id" =/;
+  const RECORD_BY_ID = /from "common_data"\."records" where "id" =/;
 
   function occConflict(): Error {
     return Object.assign(new Error("change conflicts with another transaction"), {
@@ -1317,9 +1329,9 @@ describe("OCC retry on record read-modify-write", () => {
     });
   }
 
-  /** The row a `shared.records` insert wrote, as column → value. */
+  /** The row a `common_data.records` insert wrote, as column → value. */
   function insertedRow(q: { text: string; values: unknown[] }): Record<string, unknown> {
-    const columns = /insert into "shared"\."records" \(([^)]+)\) values/.exec(q.text);
+    const columns = /insert into "common_data"\."records" \(([^)]+)\) values/.exec(q.text);
     if (!columns) throw new Error(`not a records insert: ${q.text}`);
     const names = columns[1]!.split(",").map((c) => c.trim().replace(/"/g, ""));
     return Object.fromEntries(names.map((n, i) => [n, q.values[i]]));
@@ -1336,7 +1348,7 @@ describe("OCC retry on record read-modify-write", () => {
       .on(RECORD_BY_ID, () => [
         recordRow({ id: "rmw1", type: "image/jpeg", version: committedVersion }),
       ])
-      .on(/insert into "shared"\."record_image_metadata"/, [])
+      .on(/insert into "common_data"\."record_image_metadata"/, [])
       .on(RECORDS_INSERT, () => {
         insertAttempts++;
         if (insertAttempts === 1) {
@@ -1372,7 +1384,7 @@ describe("OCC retry on record read-modify-write", () => {
       .on(RECORD_BY_ID, () => [
         recordRow({ id: "rmw4", type: "image/jpeg", deleted_at: deletedAt }),
       ])
-      .on(/insert into "shared"\."record_image_metadata"/, [])
+      .on(/insert into "common_data"\."record_image_metadata"/, [])
       .on(RECORDS_INSERT, () => {
         // A concurrent delete commits between the two attempts.
         deletedAt = serializeHLC({ wallTime: Date.UTC(2026, 0, 2), counter: 0, nodeId: "other" });
@@ -1400,7 +1412,7 @@ describe("OCC retry on record read-modify-write", () => {
     let insertAttempts = 0;
     const db = fakeDsqlWithGrants(grants)
       .on(RECORD_BY_ID, [recordRow({ id: "rmw2", type: "image/jpeg", version: 1 })])
-      .on(/insert into "shared"\."record_image_metadata"/, [])
+      .on(/insert into "common_data"\."record_image_metadata"/, [])
       .on(RECORDS_INSERT, () => {
         insertAttempts++;
         throw Object.assign(new Error("relation missing"), { code: "42P01" });
@@ -1486,7 +1498,7 @@ describe("sync exchange channel split", () => {
 
   it("the Drive channel applies incoming common records", async () => {
     const db = fakeDsqlWithGrants()
-      .on(/from "shared"\."records" where "id" =/, [])
+      .on(/from "common_data"\."records" where "id" =/, [])
       .on(RECORDS_INSERT, [])
       .on(RECORDS_SELECT, [])
       .on(RECORDS_NODE_WATERMARKS, [
@@ -1536,7 +1548,7 @@ describe("sync exchange channel split", () => {
 
     // Round 2: the requester re-ships; the store accepts and now covers it.
     const db = fakeDsqlWithGrants()
-      .on(/from "shared"\."records" where "id" =/, [])
+      .on(/from "common_data"\."records" where "id" =/, [])
       .on(RECORDS_INSERT, [])
       .on(RECORDS_SELECT, [])
       .on(RECORDS_NODE_WATERMARKS, [{ node_id: "peer", max_updated_at: serializeHLC(hlc) }]);
@@ -1557,9 +1569,9 @@ describe("sync exchange channel split", () => {
     });
   });
 
-  it("a per-app channel drops common records and never scans shared.records", async () => {
+  it("a per-app channel drops common records and never scans common_data.records", async () => {
     const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }]).on(
-      /from "shared"\."app_syncable_namespaces"/,
+      /from "platform"\."app_syncable_namespaces"/,
       [],
     );
     setDbFactory(db);
@@ -1575,7 +1587,7 @@ describe("sync exchange channel split", () => {
     expect(res.statusCode).toBe(200);
     expect(bodyOf(res)).toMatchObject({ records: [], appSyncableRows: [] });
     expect(db.calls(RECORDS_INSERT)).toHaveLength(0);
-    expect(db.calls(/from "shared"\."records" where "id" =/)).toHaveLength(0);
+    expect(db.calls(/from "common_data"\."records" where "id" =/)).toHaveLength(0);
     expect(db.calls(RECORDS_SELECT)).toHaveLength(0);
   });
 });
@@ -1719,7 +1731,7 @@ describe("the cloud's bytes watermark on /sync/exchange", () => {
   });
 
   it("needs no table on a per-app channel that carries no files", async () => {
-    const db = fakeDsqlWithGrants().on(/from "shared"\."app_syncable_namespaces"/, []);
+    const db = fakeDsqlWithGrants().on(/from "platform"\."app_syncable_namespaces"/, []);
     setDbFactory(db);
 
     const res = await exchange("chsplit1");
@@ -1839,7 +1851,7 @@ describe("sync exchange request validation", () => {
 });
 
 describe("/app-data routes", () => {
-  const NS_SELECT = /from "shared"\."app_syncable_namespaces"/;
+  const NS_SELECT = /from "platform"\."app_syncable_namespaces"/;
   const notesNamespace = {
     app_id: "appdata1",
     tables_json: JSON.stringify([
@@ -2598,7 +2610,7 @@ describe("GET /data/records filters", () => {
     const db = fakeDsqlWithGrants(grants)
       // The reverse query is a parsed query now, so the grant and the
       // soft-delete predicate precede the caller's `app_id` in the WHERE list.
-      .on(/from "shared"\."record_labels" where .*"app_id" = /, [
+      .on(/from "common_data"\."record_labels" where .*"app_id" = /, [
         {
           record_id: "child-1",
           app_id: "photos",
@@ -2737,7 +2749,7 @@ describe("availability and restore", () => {
     expect(body["detail"]).toContain("POST /data/records/:id/thaw-archive");
     // Nothing was written: a read must not have side effects, least of all
     // billable ones.
-    expect(db.calls(/insert into "shared"\."object_availability"/)).toHaveLength(0);
+    expect(db.calls(/insert into "common_data"\."object_availability"/)).toHaveLength(0);
   });
 
   it("409s a read of bytes already being restored rather than queueing another", async () => {
@@ -2789,7 +2801,7 @@ describe("availability and restore", () => {
       expect(estimate["tier"]).toBe("Standard");
       expect(estimate["estimatedHours"]).toBe(12);
       expect(Number(estimate["estimatedCostUsd"])).toBeGreaterThan(0);
-      expect(db.calls(/insert into "shared"\."object_availability"/)).toHaveLength(0);
+      expect(db.calls(/insert into "common_data"\."object_availability"/)).toHaveLength(0);
     });
 
     it("issues the restore only on explicit confirmation", async () => {
@@ -2807,7 +2819,7 @@ describe("availability and restore", () => {
       );
       expect(res.statusCode).toBe(200);
       expect(bodyOf(res)["restoring"]).toBe(true);
-      expect(db.calls(/insert into "shared"\."object_availability"/)).toHaveLength(1);
+      expect(db.calls(/insert into "common_data"\."object_availability"/)).toHaveLength(1);
     });
 
     // The gap this closes: the endpoint used to record `restoring` and thaw
@@ -2886,7 +2898,7 @@ describe("availability and restore", () => {
       );
       expect(res.statusCode).toBe(200);
       expect(bodyOf(res)["alreadyReadable"]).toBe(true);
-      expect(db.calls(/insert into "shared"\."object_availability"/)).toHaveLength(0);
+      expect(db.calls(/insert into "common_data"\."object_availability"/)).toHaveLength(0);
     });
 
     it("does not queue a second restore for bytes already thawing", async () => {
@@ -2905,7 +2917,7 @@ describe("availability and restore", () => {
         context,
       );
       expect(bodyOf(res)["alreadyRestoring"]).toBe(true);
-      expect(db.calls(/insert into "shared"\."object_availability"/)).toHaveLength(0);
+      expect(db.calls(/insert into "common_data"\."object_availability"/)).toHaveLength(0);
     });
 
     // A read grant is enough to *ask*. Requiring write access would leave a
@@ -2985,7 +2997,7 @@ describe("GET /files/{key}/presign — the sync download path", () => {
   // and a second grant model for no benefit — they are not common data.
   it("leaves app-syncable bytes on S3 presign", async () => {
     setDbFactory(
-      fakeDsqlWithGrants().on(/from "shared"\."app_syncable_namespaces"/, [
+      fakeDsqlWithGrants().on(/from "platform"\."app_syncable_namespaces"/, [
         {
           app_id: "app1",
           tables_json: JSON.stringify([FILE_RECORDS_TABLE_INFO]),
@@ -3084,11 +3096,11 @@ describe("GET /data/records derived children", () => {
     const db = fakeDsqlWithGrants(grants)
       // More specific than RECORDS_SELECT and registered first, since routes
       // match in registration order: this is the child lookup, not the page.
-      .on(/from "shared"\."records" where "parent_id" in/, [
+      .on(/from "common_data"\."records" where "parent_id" in/, [
         recordRow({ id: "child-1", type: "image/jpeg", parent_id: "rec-1" }),
       ])
       .on(RECORDS_SELECT, [recordRow({ id: "rec-1", type: "image/jpeg" })])
-      .on(/from "shared"\."record_labels" where "record_id" in/, [labelRow])
+      .on(/from "common_data"\."record_labels" where "record_id" in/, [labelRow])
       .on(IMAGE_META_SELECT, [{ record_id: "child-1", width: 1280, height: 960 }]);
     setDbFactory(db);
 
@@ -3451,7 +3463,7 @@ describe("POST /files/presign-batch", () => {
     expect(String(answers[2]!["reason"])).toMatch(/no-cloud/);
     // One no-cloud lookup answers the whole batch, and nothing reads records by key.
     expect(db.calls(NO_CLOUD_LABELS)).toHaveLength(1);
-    expect(db.calls(/from "shared"\."records" where "object_storage_key"/)).toHaveLength(0);
+    expect(db.calls(/from "common_data"\."records" where "object_storage_key"/)).toHaveLength(0);
 
     const line = log.mock.calls
       .map((c) => String(c[0]))
@@ -3516,8 +3528,8 @@ describe("POST /files/presign-batch", () => {
 });
 
 describe("the common-plane query routes", () => {
-  const IMAGE_METADATA_SELECT = /from "shared"\."record_image_metadata"/;
-  const LABELS_SELECT = /from "shared"\."record_labels" where/;
+  const IMAGE_METADATA_SELECT = /from "common_data"\."record_image_metadata"/;
+  const LABELS_SELECT = /from "common_data"\."record_labels" where/;
 
   it("puts the caller's readable types inside the metadata access path", async () => {
     const db = fakeDsqlWithGrants([
@@ -3696,8 +3708,8 @@ describe("the query grammar on /data/records", () => {
   const grants = [{ type_id: "image/jpeg", access: "readwrite" as const }];
   /** The capture-ordered shape, which joins both metadata tables. */
   const RECORDS_CAPTURE_ORDER =
-    /from "shared"\."records" left join "shared"\."record_image_metadata"/;
-  const RECORDS_COUNT = /select count\(\*\).*from "shared"\."records"/;
+    /from "common_data"\."records" left join "common_data"\."record_image_metadata"/;
+  const RECORDS_COUNT = /select count\(\*\).*from "common_data"\."records"/;
 
   it("keeps this handler's own page size rather than taking the grammar's", async () => {
     // 50, not the grammar's 30. The compiler asks for one row more than the
@@ -3752,7 +3764,7 @@ describe("the query grammar on /data/records", () => {
   });
 
   it("joins the metadata tables for a capture-ordered page", async () => {
-    // The ordering key is not a column of `shared.records`, and this is the
+    // The ordering key is not a column of `common_data.records`, and this is the
     // join `record-queries.ts` builds to answer it. Nothing reached it before,
     // because no route passed an ordering.
     const db = fakeDsqlWithGrants(grants).on(RECORDS_CAPTURE_ORDER, []);
@@ -3768,7 +3780,7 @@ describe("the query grammar on /data/records", () => {
     );
     expect(res.statusCode).toBe(200);
     const text = db.calls(RECORDS_CAPTURE_ORDER)[0]!.text;
-    expect(text).toContain('"shared"."record_video_metadata"');
+    expect(text).toContain('"common_data"."record_video_metadata"');
     expect(text).toContain("coalesce");
     // Nulls last on both engines, spelled as a leading boolean rather than as
     // `NULLS LAST` — see `query-cursor.ts`.

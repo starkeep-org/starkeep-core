@@ -20,8 +20,8 @@
  * ## Why one union for both planes
  *
  * Records, labels and per-category metadata all carry the caller's grant
- * discriminant as a column — `type` on `shared.records`, `record_type` on
- * `shared.record_labels` and (after this work) on the metadata tables — so the
+ * discriminant as a column — `type` on `common_data.records`, `record_type` on
+ * `common_data.record_labels` and (after this work) on the metadata tables — so the
  * server's grant predicate can be ANDed into the same parsed value rather than
  * applied to whatever a scan returned. That makes one parser, one operator set,
  * one cursor convention and one conformance suite serve every surface. Two
@@ -383,7 +383,7 @@ export interface QueryTableSchema {
   /**
    * Columns a caller must constrain in `where`, if any.
    *
-   * `shared.record_labels` requires `app_id` and `key`: the reverse index is
+   * `common_data.record_labels` requires `app_id` and `key`: the reverse index is
    * `(app_id, key, deleted_at, value, record_id)`, so a query without them
    * scans every app's assertions about every record rather than seeking. This
    * is a cost ceiling expressed as a query precondition, which is the only
@@ -404,7 +404,7 @@ export interface QueryTableSchema {
   /**
    * Ordering keys that are not columns of the table.
    *
-   * `captured_at` on `shared.records` is the only one: a record's capture time
+   * `captured_at` on `common_data.records` is the only one: a record's capture time
    * lives in the per-category metadata table, and the records compiler answers
    * an order by it with a `coalesce()` over the image and video joins. It is
    * nameable in `order` and nowhere else — filtering it would compile a

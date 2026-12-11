@@ -35,10 +35,11 @@ const state = vi.hoisted(() => ({
   repoRoot: null as string | null,
 }));
 
-/** The checkout's cloud migrations; a test adds a breaking one. */
-const catalog = vi.hoisted(() => ({
-  list: [{ id: "0001_baseline", kind: "additive" }] as { id: string; kind: string }[],
-}));
+/** The checkout's cloud migrations, whatever this checkout holds; a test adds a breaking one. */
+const catalog = vi.hoisted(() => {
+  const baseline = { id: "0001_baseline", kind: "additive" };
+  return { baseline, list: [baseline] as { id: string; kind: string }[] };
+});
 vi.mock("@starkeep/admin-installer/dsql-migrations/catalog", async (original) => ({
   ...(await original<typeof import("@starkeep/admin-installer/dsql-migrations/catalog")>()),
   get CLOUD_MIGRATION_CATALOG() {
@@ -75,7 +76,7 @@ vi.mock("../src/cloud", async (original) => ({
     if (run.name === "install-cloud-data-server") {
       // The install's migrations stamp a cloud from before the ledger, then
       // its deploy brings code that reads the flag.
-      if (db.ledger === null) db.ledger = currentLedger();
+      if (db.ledger === null) db.ledger = currentLedger([catalog.baseline]);
       if (run.input.stopBeforeBreaking && state.failFirstInstall) {
         throw new Error("pulumi up failed");
       }
@@ -120,7 +121,7 @@ vi.mock("../src/commands/services", async (original) => ({
 }));
 
 const { applyPlatform } = await import("../src/commands/platform");
-const { fakeCloudDatabase } = await import("./fake-cloud-database");
+const { fakeCloudDatabase, currentLedger } = await import("./fake-cloud-database");
 const { createIo } = await import("../src/io");
 
 const RECORD = { commit: "abc", dirty: false, branch: "main", fingerprint: "f", deployedAt: "" };
@@ -157,7 +158,8 @@ function servesBeforeDrive(out: string): void {
 const deploys = () => state.runs.filter((r) => r.name !== "ensure-backups");
 
 beforeEach(() => {
-  catalog.list = [{ id: "0001_baseline", kind: "additive" }];
+  catalog.list = [catalog.baseline];
+  fakeCloudDatabase.ledger = currentLedger(catalog.list);
   bootstrapNeeds.version = 0;
   state.runs = [];
   state.heldAtRun = [];

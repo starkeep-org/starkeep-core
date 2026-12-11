@@ -110,7 +110,7 @@ export interface DataRecord extends BaseRecord {
 
 /**
  * One row in a per-category metadata table (`common_data_record_<category>_metadata`
- * / `shared.record_<category>_metadata`). Columns are declared by the
+ * / `common_data.record_<category>_metadata`). Columns are declared by the
  * category's entry in `CATEGORIES`. Every column other than `recordId` must be
  * deterministically derivable from the record's file bytes.
  */

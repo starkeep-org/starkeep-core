@@ -2,17 +2,16 @@
  * The cloud database's migration runner on Postgres (STA-295, plan D7,
  * further tests F1, F4 and F7).
  *
- * PGlite stands in for Aurora DSQL behind a wrapper that holds the runner to
- * DSQL's rules: one statement per query text, so no transaction ever holds
- * two DDL statements, and `CREATE INDEX ASYNC` (which PGlite lacks) for every
- * index. The real baseline needs DSQL's IAM mappings, so these tests inject
- * the cloud schema as PGlite writes it (`pg-cloud-schema.ts`).
+ * PGlite stands in for Aurora DSQL (`dsql-on-pglite.ts`), and release 1's
+ * schema as PGlite writes it (`pg-cloud-schema.ts`) stands in for the
+ * baseline. `cloud-common-data.test.ts` runs the real baseline.
  */
-import { PGlite } from "@electric-sql/pglite";
-import { Kysely, PostgresDialect, type PostgresPoolClient } from "kysely";
+import type { PGlite } from "@electric-sql/pglite";
+import type { Kysely } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { MigrationError, defineMigration, kindOf, type Migration } from "@starkeep/storage-adapter";
-import { createCloudSchema } from "../../../storage-aurora-dsql/__tests__/pg-cloud-schema";
+import { createReleaseOneSchema } from "../../../storage-aurora-dsql/__tests__/pg-cloud-schema";
+import { openDsqlOnPglite, type DsqlOnPglite } from "../helpers/dsql-on-pglite";
 import { dropAllUserSchemas } from "../../../storage-aurora-dsql/__tests__/pglite-reset";
 import {
   CLOUD_MIGRATIONS,
@@ -25,49 +24,23 @@ import {
   type CloudMigrateOptions,
 } from "../../src/dsql-migrations";
 
+/** Release 1's migrations: these tests build on its layout, whatever later releases add. */
+const RELEASE_1 = CLOUD_MIGRATIONS.slice(0, 1);
+
 let pg: PGlite;
 let db: Kysely<never>;
-/** Every statement text the runner sent, and the most rows one statement changed. */
-const seen = { statements: [] as string[], maxRowsChanged: 0 };
+let seen: DsqlOnPglite["seen"];
+let cluster: DsqlOnPglite;
 
 beforeAll(async () => {
-  pg = new PGlite();
-  await pg.waitReady;
-  const query = async (text: string, values?: unknown[]) => {
-    const body = text.trim().replace(/;\s*$/, "");
-    // DSQL runs one DDL statement per transaction; a text with two statements
-    // would be one implicit transaction.
-    if (/;\s*\S/.test(body.replace(/'[^']*'/g, "''"))) {
-      throw new Error(`multiple statements in one query: ${body.slice(0, 80)}`);
-    }
-    seen.statements.push(body.replace(/\s+/g, " "));
-    const result = await pg.query(body.replace(/\bINDEX ASYNC\b/g, "INDEX"), values);
-    if (/^UPDATE/i.test(body)) {
-      seen.maxRowsChanged = Math.max(seen.maxRowsChanged, result.affectedRows ?? 0);
-    }
-    return {
-      rows: result.rows,
-      rowCount: result.affectedRows ?? result.rows.length,
-      command: body.split(/\s+/)[0]!.toUpperCase(),
-    };
-  };
-  db = new Kysely({
-    dialect: new PostgresDialect({
-      pool: {
-        connect: async () => ({ query, release() {} }) as unknown as PostgresPoolClient,
-        end: async () => {},
-      },
-    }),
-  });
+  cluster = await openDsqlOnPglite();
+  ({ pg, db, seen } = cluster);
   await pg.exec(
     `DO $$ BEGIN CREATE ROLE sktest_installer; EXCEPTION WHEN duplicate_object THEN NULL; END $$;`,
   );
 });
 
-afterAll(async () => {
-  await db.destroy();
-  await pg.close();
-});
+afterAll(() => cluster.close());
 
 beforeEach(async () => {
   await dropAllUserSchemas(pg);
@@ -78,7 +51,7 @@ beforeEach(async () => {
 /** The cloud schema, as the stand-in for the baseline's DDL, idempotent like the real one. */
 const baseline = async () => {
   const { rows } = await pg.query(`SELECT to_regclass('shared.records') IS NOT NULL AS present`);
-  if (!(rows[0] as { present: boolean }).present) await createCloudSchema(pg);
+  if (!(rows[0] as { present: boolean }).present) await createReleaseOneSchema(pg);
 };
 
 async function run(options: CloudMigrateOptions = {}): Promise<string[]> {
@@ -86,6 +59,7 @@ async function run(options: CloudMigrateOptions = {}): Promise<string[]> {
   await migrateCloudDatabase(db, {
     installer: "sktest_installer",
     baseline,
+    migrations: RELEASE_1,
     ...options,
     onEvent: (e) => {
       if (e.type === "line") lines.push(e.message);
@@ -96,7 +70,7 @@ async function run(options: CloudMigrateOptions = {}): Promise<string[]> {
 
 /** A cluster that a build from before the ledger installed, with one member's record. */
 async function preLedgerCluster(): Promise<void> {
-  await createCloudSchema(pg);
+  await createReleaseOneSchema(pg);
   await pg.exec(`INSERT INTO shared.records (user_id, id, type, created_at, updated_at, node_id,
       content_hash, object_storage_key, size_bytes, origin_app_id)
     VALUES ('u1', 'r1', 'image', 'c', 'u', 'n', 'h', 'shared/u1/h', 1, 'photos')`);
@@ -200,7 +174,7 @@ const ledgerIds = async () =>
   );
 
 describe("a new cluster whose build holds upgrades that change stored data", () => {
-  const migrations = [...CLOUD_MIGRATIONS, MOVE, LATER];
+  const migrations = [...RELEASE_1, MOVE, LATER];
 
   it("runs every upgrade without a question and records that no old layout needs a cleanup (MIGRATE-030)", async () => {
     expect(await run({ migrations })).toEqual(["Cloud database: created at 0003_later."]);
@@ -224,22 +198,22 @@ describe("a new cluster whose build holds upgrades that change stored data", () 
         ],
       });
     await expect(
-      run({ migrations: [...CLOUD_MIGRATIONS, stopping("0002_move"), LATER] }),
+      run({ migrations: [...RELEASE_1, stopping("0002_move"), LATER] }),
     ).rejects.toMatchObject({ code: "FAILED", migrationId: "0002_move" });
     await expect(
-      run({ migrations: [...CLOUD_MIGRATIONS, MOVE, stopping("0003_later")] }),
+      run({ migrations: [...RELEASE_1, MOVE, stopping("0003_later")] }),
     ).rejects.toMatchObject({ code: "FAILED", migrationId: "0003_later" });
     expect(await run({ migrations })).toEqual(["Cloud database: upgraded 0002_move → 0003_later."]);
   });
 
   it("asks again for an upgrade that a later build adds", async () => {
-    await run({ migrations: [...CLOUD_MIGRATIONS, MOVE] });
+    await run({ migrations: [...RELEASE_1, MOVE] });
     await expect(run({ migrations })).rejects.toMatchObject({ code: "NEEDS_CONFIRMATION" });
   });
 });
 
 describe("an upgrade that moves the cloud's files", () => {
-  const migrations = [...CLOUD_MIGRATIONS, MOVE];
+  const migrations = [...RELEASE_1, MOVE];
 
   it("is refused before any change unless the caller moved the files", async () => {
     await preLedgerCluster();
@@ -312,9 +286,9 @@ describe("a step only a SQLite store runs", () => {
         { kind: "renameIndex", from: "a", to: "b" },
       ],
     });
-    await expect(
-      run({ migrations: [...CLOUD_MIGRATIONS, index], allowBreaking: true }),
-    ).rejects.toThrow("0002_index holds a renameIndex step, which only a SQLite store runs.");
+    await expect(run({ migrations: [...RELEASE_1, index], allowBreaking: true })).rejects.toThrow(
+      "0002_index holds a renameIndex step, which only a SQLite store runs.",
+    );
     expect(await ledgerIds()).toEqual(["0001_baseline:additive:finished"]);
   });
 });
@@ -329,12 +303,10 @@ describe("a cluster from before the ledger", () => {
 
   it("is stamped and upgraded in one run when the build holds a later upgrade (CLOUD-SETUP-228)", async () => {
     await preLedgerCluster();
-    expect(await run({ migrations: [...CLOUD_MIGRATIONS, BREAKING], allowBreaking: true })).toEqual(
-      [
-        "Cloud database: recorded at 0001_baseline.",
-        "Cloud database: upgraded 0001_baseline → 0002_keys.",
-      ],
-    );
+    expect(await run({ migrations: [...RELEASE_1, BREAKING], allowBreaking: true })).toEqual([
+      "Cloud database: recorded at 0001_baseline.",
+      "Cloud database: upgraded 0001_baseline → 0002_keys.",
+    ]);
     expect(await records()).toEqual([
       { user_id: "u1", id: "r1", object_storage_key: "moved/u1/h" },
     ]);
@@ -342,18 +314,18 @@ describe("a cluster from before the ledger", () => {
 
   it("is stamped, and stops before the upgrade that changes stored data, when told to, then finishes in a second run (CLOUD-SETUP-228)", async () => {
     await preLedgerCluster();
-    expect(
-      await run({ migrations: [...CLOUD_MIGRATIONS, BREAKING], stopBeforeBreaking: true }),
-    ).toEqual(["Cloud database: recorded at 0001_baseline."]);
+    expect(await run({ migrations: [...RELEASE_1, BREAKING], stopBeforeBreaking: true })).toEqual([
+      "Cloud database: recorded at 0001_baseline.",
+    ]);
     // The flag's table exists before the breaking run, so the update can hold the cloud.
     const flag = await pg.query(`SELECT count(*)::int AS n FROM platform.maintenance`);
     expect(flag.rows).toEqual([{ n: 0 }]);
     expect(await records()).toEqual([
       { user_id: "u1", id: "r1", object_storage_key: "shared/u1/h" },
     ]);
-    expect(await run({ migrations: [...CLOUD_MIGRATIONS, BREAKING], allowBreaking: true })).toEqual(
-      ["Cloud database: upgraded 0001_baseline → 0002_keys."],
-    );
+    expect(await run({ migrations: [...RELEASE_1, BREAKING], allowBreaking: true })).toEqual([
+      "Cloud database: upgraded 0001_baseline → 0002_keys.",
+    ]);
     expect(await records()).toEqual([
       { user_id: "u1", id: "r1", object_storage_key: "moved/u1/h" },
     ]);
@@ -376,7 +348,7 @@ describe("a pending upgrade that changes stored data", () => {
   it("is refused before any change unless the caller allows it (CLOUD-SETUP-218)", async () => {
     await run();
     await preLedgerRows();
-    await expect(run({ migrations: [...CLOUD_MIGRATIONS, BREAKING] })).rejects.toMatchObject({
+    await expect(run({ migrations: [...RELEASE_1, BREAKING] })).rejects.toMatchObject({
       code: "NEEDS_CONFIRMATION",
       message: "This update changes stored data. Run `starkeep update --platform`.",
     });
@@ -396,14 +368,14 @@ describe("a pending upgrade that changes stored data", () => {
       ],
     });
     await expect(
-      run({ migrations: [...CLOUD_MIGRATIONS, stopped], allowBreaking: true }),
+      run({ migrations: [...RELEASE_1, stopped], allowBreaking: true }),
     ).rejects.toBeInstanceOf(MigrationError);
     const exec = (text: string, values?: unknown[]) => pg.query(text, values) as never;
     expect((await readCloudLedger(exec))?.find((r) => r.id === "0002_keys")?.finishedAt).toBeNull();
 
-    expect(await run({ migrations: [...CLOUD_MIGRATIONS, BREAKING], allowBreaking: true })).toEqual(
-      ["Cloud database: upgraded 0001_baseline → 0002_keys."],
-    );
+    expect(await run({ migrations: [...RELEASE_1, BREAKING], allowBreaking: true })).toEqual([
+      "Cloud database: upgraded 0001_baseline → 0002_keys.",
+    ]);
     const keys = (await records()).map(
       (r) => (r as { object_storage_key: string }).object_storage_key,
     );
@@ -415,7 +387,7 @@ describe("a pending upgrade that changes stored data", () => {
   it("rewrites keys in batches of at most 1,000 rows per statement (F7)", async () => {
     await run();
     await preLedgerRows(2500);
-    await run({ migrations: [...CLOUD_MIGRATIONS, BREAKING], allowBreaking: true });
+    await run({ migrations: [...RELEASE_1, BREAKING], allowBreaking: true });
     expect(seen.maxRowsChanged).toBeLessThanOrEqual(1000);
     expect(seen.maxRowsChanged).toBeGreaterThan(0);
   });
@@ -425,7 +397,7 @@ describe("each step kind on Postgres", () => {
   it("gives one result when a finished migration runs again (F1)", async () => {
     await run();
     await preLedgerRows();
-    const migrations = [...CLOUD_MIGRATIONS, BREAKING, ADDITIVE];
+    const migrations = [...RELEASE_1, BREAKING, ADDITIVE];
     await run({ migrations, allowBreaking: true });
     const state = async () => ({
       records: (await pg.query(`SELECT * FROM shared.records ORDER BY id`)).rows,
@@ -448,7 +420,7 @@ describe("each step kind on Postgres", () => {
   });
 
   it("sends one statement per query text, so no transaction holds two DDL statements (F7)", async () => {
-    await run({ migrations: [...CLOUD_MIGRATIONS, BREAKING], allowBreaking: true });
+    await run({ migrations: [...RELEASE_1, BREAKING], allowBreaking: true });
     expect(
       seen.statements.some((s) =>
         s.startsWith("CREATE TABLE IF NOT EXISTS platform.schema_migrations"),
@@ -467,7 +439,7 @@ describe("a backfill without its key", () => {
         { kind: "backfill", table: "shared.records", set: "note = 'x'", where: "note IS NULL" },
       ],
     });
-    await expect(run({ migrations: [...CLOUD_MIGRATIONS, keyless] })).rejects.toThrow(
+    await expect(run({ migrations: [...RELEASE_1, keyless] })).rejects.toThrow(
       "0002_keyless backfills shared.records without its key, which DSQL needs.",
     );
     const columns = await pg.query(
@@ -479,7 +451,7 @@ describe("a backfill without its key", () => {
 
 describe("a cluster ahead of the build", () => {
   it("is refused when it holds an unknown upgrade that changed stored data (MIGRATE-018's runner half)", async () => {
-    await run({ migrations: [...CLOUD_MIGRATIONS, BREAKING], allowBreaking: true });
+    await run({ migrations: [...RELEASE_1, BREAKING], allowBreaking: true });
     await expect(run()).rejects.toMatchObject({
       code: "AHEAD_BREAKING",
       message:
@@ -488,7 +460,7 @@ describe("a cluster ahead of the build", () => {
   });
 
   it("passes when the unknown upgrades only added (MIGRATE-020's runner half)", async () => {
-    await run({ migrations: [...CLOUD_MIGRATIONS, ADDITIVE] });
+    await run({ migrations: [...RELEASE_1, ADDITIVE] });
     expect(await run()).toEqual(["Cloud database: current, 0001_baseline."]);
   });
 });

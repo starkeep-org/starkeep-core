@@ -243,7 +243,7 @@ describe("a cached app session that the database refuses (STA-305)", () => {
   it("signs a data route's storage calls with the new session, though its adapter was built before the renewal (CLOUD-RUN-100)", async () => {
     scriptAppSessions("app-recreated-data", "old-data-session", "new-data-session");
     const sql = await fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }])
-      .on(/insert into "shared"\."records"/, [])
+      .on(/insert into "common_data"\."records"/, [])
       .createClient({ hostname: "dsql.test.localdomain", region: "us-east-1" });
     db.query = (text, values) => sql.query(text, values);
     const event = registerEvent("app-recreated-data");

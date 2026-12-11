@@ -109,10 +109,10 @@ export const LABEL_VALUES_PER_KEY_MAX = 32;
 const KEY_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 /**
- * One row of `shared.record_labels` / `common_data_record_labels`.
+ * One row of `common_data.record_labels` / `common_data_record_labels`.
  *
  * `recordType` is denormalized from `records.type` so read gating never has to
- * join back to `shared.records` — on the reverse path ("which records has
+ * join back to `common_data.records` — on the reverse path ("which records has
  * `alpha` labelled X?") that join would be over an unbounded set. It can't go
  * stale: `type` is declared at creation and immutable thereafter. Same trade
  * already made for `nodeId`.
@@ -170,7 +170,7 @@ export function isValidLabelValue(value: string): boolean {
  * fails on entry rather than three hours in.
  *
  * Note this validates *shape* only. Whether the key is declared in the app's
- * manifest is a separate check against `shared.app_label_keys`, made by the
+ * manifest is a separate check against `platform.app_label_keys`, made by the
  * data servers, because it depends on installed state this module can't see.
  */
 export function validateLabelWrite(input: { key: string; value: string }): string | null {

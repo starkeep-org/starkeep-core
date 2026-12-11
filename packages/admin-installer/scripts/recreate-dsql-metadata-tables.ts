@@ -7,7 +7,7 @@
  * move DSQL refuses (0A000), so a declared-column change to these tables means
  * dropping them.
  *
- * Unlike an app's own tables, these tables live only in `shared.*` and no sync
+ * Unlike an app's own tables, these tables live only in `common_data.*` and no sync
  * refills them from local. What makes the drop safe here is that they hold
  * zero rows, and this refuses to run if that is not still true rather than
  * trusting the measurement that said so.
@@ -103,7 +103,7 @@ async function connectAsAdminWithRetry(
 /** The unqualified names of the tables this script owns, from CATEGORIES. */
 function metadataTableNames(): string[] {
   return CATEGORIES.filter((c) => hasMetadataTable(c.id)).map((c) =>
-    pgMetadataTableName(c.id).replace(/^shared\./, ""),
+    pgMetadataTableName(c.id).replace(/^common_data\./, ""),
   );
 }
 
@@ -120,23 +120,25 @@ async function readState(client: pg.Client): Promise<TableState[]> {
   for (const name of metadataTableNames()) {
     const present = await client.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM information_schema.tables
-        WHERE table_schema = 'shared' AND table_name = $1`,
+        WHERE table_schema = 'common_data' AND table_name = $1`,
       [name],
     );
     if (present.rows[0].n === 0) {
       out.push({ name, exists: false, rows: 0, columns: [], grants: [] });
       continue;
     }
-    const rows = await client.query<{ n: number }>(`SELECT count(*)::int AS n FROM shared.${name}`);
+    const rows = await client.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM common_data.${name}`,
+    );
     const cols = await client.query<{ column_name: string; data_type: string }>(
       `SELECT column_name, data_type FROM information_schema.columns
-        WHERE table_schema = 'shared' AND table_name = $1
+        WHERE table_schema = 'common_data' AND table_name = $1
         ORDER BY ordinal_position`,
       [name],
     );
     const grants = await client.query<{ grantee: string; privilege_type: string }>(
       `SELECT grantee, privilege_type FROM information_schema.table_privileges
-        WHERE table_schema = 'shared' AND table_name = $1
+        WHERE table_schema = 'common_data' AND table_name = $1
         ORDER BY grantee, privilege_type`,
       [name],
     );
@@ -165,7 +167,7 @@ function printState(label: string, state: TableState[]): void {
   }
   const image = state.find((t) => t.name.endsWith("image_metadata"));
   if (image?.exists) {
-    console.log(`  shared.${image.name} columns:`);
+    console.log(`  common_data.${image.name} columns:`);
     for (const c of image.columns) console.log(`    ${c.name.padEnd(20)} ${c.type}`);
   }
 }
@@ -174,7 +176,7 @@ function printState(label: string, state: TableState[]): void {
  * Report which app roles hold metadata-table grants, and name the ones holding
  * none.
  *
- * The signature is a role that can **write** `shared.records` and cannot touch
+ * The signature is a role that can **write** `common_data.records` and cannot touch
  * a single metadata table. Writing records and deriving metadata about them go
  * together — `runAppInstallDdl` issues both from one manifest — so holding the
  * first without the second is a state no install produces. It is the state
@@ -184,7 +186,7 @@ function printState(label: string, state: TableState[]): void {
  *
  * Write access is the discriminant rather than any access, because a read-only
  * consumer legitimately needs no metadata grant. `starkeep_app_memo` holds
- * `SELECT` on `shared.records` and nothing else, declares no file access, and
+ * `SELECT` on `common_data.records` and nothing else, declares no file access, and
  * would otherwise be reported here every run — a check that cries wolf on a
  * healthy app is one an operator learns to skip.
  *
@@ -201,7 +203,7 @@ async function auditAppGrants(client: pg.Client): Promise<void> {
                 WHERE table_name LIKE 'record\\_%\\_metadata') ::int AS metadata_tables,
               bool_or(table_name = 'records' AND privilege_type = 'INSERT') AS writes_records
          FROM information_schema.table_privileges
-        WHERE table_schema = 'shared' AND grantee LIKE 'starkeep\\_app\\_%'
+        WHERE table_schema = 'common_data' AND grantee LIKE 'starkeep\\_app\\_%'
         GROUP BY grantee ORDER BY grantee`,
     )
   ).rows;
@@ -218,7 +220,7 @@ async function auditAppGrants(client: pg.Client): Promise<void> {
   }
   if (suspect.length > 0) {
     console.log(
-      `\n  ${suspect.join(", ")} writes shared.records and cannot touch any metadata\n` +
+      `\n  ${suspect.join(", ")} writes common_data.records and cannot touch any metadata\n` +
         `  table. No install produces that: every metadata apply fails with 42501 and\n` +
         `  takes the whole sync exchange down with it, so common-record sync is off for\n` +
         `  that app entirely. Re-run its install DDL: redeploy the app, or run\n` +
@@ -284,8 +286,8 @@ async function main(): Promise<void> {
       }
 
       for (const t of before.filter((t) => t.exists)) {
-        await client.query(`DROP TABLE shared.${t.name}`);
-        console.log(`dropped shared.${t.name}`);
+        await client.query(`DROP TABLE common_data.${t.name}`);
+        console.log(`dropped common_data.${t.name}`);
       }
     } finally {
       await client.end().catch(() => {});
@@ -336,7 +338,7 @@ async function main(): Promise<void> {
         if (!was?.exists) continue;
         for (const g of was.grants.filter((g) => !t.grants.includes(g))) {
           const [grantee, privilege] = g.split(":");
-          await verify.query(`GRANT ${privilege} ON shared.${t.name} TO "${grantee}"`);
+          await verify.query(`GRANT ${privilege} ON common_data.${t.name} TO "${grantee}"`);
           restored.push(`${t.name}:${g}`);
         }
       }

@@ -21,11 +21,13 @@ export const fakeCloudDatabase = {
   flagWrites: [] as string[],
 };
 
-/** The ledger of a cloud that holds every migration this checkout knows. */
-export function currentLedger(): CloudLedgerRow[] {
-  return CLOUD_MIGRATION_CATALOG.map((m) => ({
+/** The ledger of a cloud that holds `migrations`: by default, every one this checkout knows. */
+export function currentLedger(
+  migrations: readonly { id: string; kind: string }[] = CLOUD_MIGRATION_CATALOG,
+): CloudLedgerRow[] {
+  return migrations.map((m) => ({
     id: m.id,
-    kind: m.kind,
+    kind: m.kind as CloudLedgerRow["kind"],
     startedAt: "2026-12-01T00:00:00Z",
     finishedAt: "2026-12-01T00:00:01Z",
     build: "abc",

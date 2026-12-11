@@ -6,7 +6,7 @@ import { compiler as qb } from "../query-builder.js";
 
 /**
  * DSQL-backed implementation of `AppSyncableNamespaceStore`.
- * Reads `shared.app_syncable_namespaces` which is populated by `runAppInstallDdl`.
+ * Reads `platform.app_syncable_namespaces` which is populated by `runAppInstallDdl`.
  */
 export class DsqlAppSyncableNamespaceStore implements AppSyncableNamespaceStore {
   private cache: Map<string, AppSyncableNamespace> | null = null;

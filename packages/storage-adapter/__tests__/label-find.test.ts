@@ -89,7 +89,7 @@ describe("planFindByLabel", () => {
   it("names the table each engine spells it", () => {
     const { sqlite: s, dsql: d } = both({ appId: "alpha", key: "k" });
     expect(s.sql).toMatch(/"common_data_record_labels"/);
-    expect(d.sql).toMatch(/"shared"\."record_labels"/);
+    expect(d.sql).toMatch(/"common_data"\."record_labels"/);
   });
 
   it("orders on the index's residual key, identically on both backends", () => {

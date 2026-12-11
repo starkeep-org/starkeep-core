@@ -1,6 +1,6 @@
 /**
  * An installed app's scheduled jobs, read from the manifest the installer
- * stored in `shared.app_registry`.
+ * stored in `platform.app_registry`.
  *
  * Read by hand rather than through `@starkeep/admin-manifest`, which this
  * bundle does not carry, as `delegatedPathsOf` does. The installer stores the

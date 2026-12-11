@@ -109,7 +109,7 @@ async function report(client: pg.Client, only: string | undefined): Promise<void
 
   console.log("\n=== namespace registry (typed columns are required) ===");
   const ns = await client.query<{ app_id: string; tables_json: string }>(
-    `SELECT app_id, tables_json FROM shared.app_syncable_namespaces ORDER BY app_id`,
+    `SELECT app_id, tables_json FROM platform.app_syncable_namespaces ORDER BY app_id`,
   );
   for (const row of ns.rows) {
     if (only && row.app_id !== only) continue;
@@ -131,7 +131,7 @@ async function report(client: pg.Client, only: string | undefined): Promise<void
     updated_at: string;
   }>(
     `SELECT app_id, step, status, updated_at::text AS updated_at
-       FROM shared.app_install_steps
+       FROM platform.app_install_steps
       WHERE step IN ('run_dsql_ddl', 'attach_temp_install_ddl_policy')
       ORDER BY app_id, step`,
   );

@@ -2,8 +2,8 @@
  * The cloud install registry and its surface columns, against real SQL.
  *
  * The broker admits a mobile app's attested key only while the app's
- * `shared.app_mobile_identities` row exists, and admin-web and the CLI read
- * `shared.app_registry.mobile_app`. `registerApp` and `removeSurfaces` write
+ * `platform.app_mobile_identities` row exists, and admin-web and the CLI read
+ * `platform.app_registry.mobile_app`. `registerApp` and `removeSurfaces` write
  * the two in one transaction so they always agree; this suite holds them to
  * that after every step of an install's life. The orchestrator tests mock the
  * whole registry, so nothing else runs these statements.
@@ -12,10 +12,10 @@
  * registry that predates the columns.
  *
  * `pg` is module-mocked onto one PGlite, and the DSQL token signer is mocked.
- * Schema init runs for real, but the mock forwards only its statements about
- * the three registry tables: the rest are DSQL-only (`CREATE INDEX ASYNC`, IAM
- * role mappings) or grants to roles PGlite has no reason to hold. So the tables
- * here are the ones `initializeCloudSchema` creates, column for column.
+ * Schema init runs for real, migrations included, except for what only DSQL
+ * has: the mock answers the IAM role mappings with no rows and drops `ASYNC`.
+ * A registry from before the ledger sits in the `shared` schema, where the
+ * baseline finds it and `0002_common_data` moves it.
  *
  * See `~/projects/starkeep/findings-test-coverage-mobile-private-channel-2026-10-27.md`,
  * problems 2 and 3.
@@ -27,8 +27,6 @@ import { dropAllUserSchemas } from "../../../storage-aurora-dsql/__tests__/pglit
 
 const state = vi.hoisted(() => ({
   pg: null as unknown as import("@electric-sql/pglite").PGlite,
-  /** Which statements reach PGlite; the rest answer with no rows. */
-  forward: (_text: string): boolean => true,
 }));
 
 vi.mock("@aws-sdk/dsql-signer", () => ({
@@ -44,8 +42,10 @@ vi.mock("@aws-sdk/dsql-signer", () => ({
 
 vi.mock("pg", () => {
   async function query(text: string, values?: unknown[]) {
-    if (!state.forward(text)) return { rows: [], rowCount: 0, command: "SELECT" };
-    const result = await state.pg.query(text, values);
+    if (/AWS IAM|sys\.iam_pg_role_mappings/.test(text)) {
+      return { rows: [], rowCount: 0, command: "SELECT" };
+    }
+    const result = await state.pg.query(text.replace(/\bINDEX ASYNC\b/g, "INDEX"), values);
     return {
       rows: result.rows,
       rowCount: result.affectedRows ?? result.rows.length,
@@ -68,17 +68,10 @@ vi.mock("pg", () => {
   return { default: { Pool: FakePool, Client: class {} }, Pool: FakePool };
 });
 
+import { CLOUD_MIGRATIONS } from "../../src/dsql-migrations";
 import { initializeCloudSchema } from "../../src/dsql-schema-init";
 import { createDsqlRegistry, type Registry } from "../../src/registry";
 import { manifestForUninstall } from "../../src/app-cli-config";
-
-const REGISTRY_TABLES = /\b(app_registry|app_install_steps|app_mobile_identities)\b/;
-
-/** Schema init's statements about the registry tables, and the `shared` schema. */
-function registryStatement(text: string): boolean {
-  if (/^\s*grant\b/i.test(text)) return false;
-  return /^\s*create schema/i.test(text) || REGISTRY_TABLES.test(text);
-}
 
 const connection = {
   hostname: "fake.dsql.us-east-1.on.aws",
@@ -87,13 +80,35 @@ const connection = {
   credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
 };
 
-async function initSchema(): Promise<void> {
-  state.forward = registryStatement;
-  try {
-    await initializeCloudSchema({ ...connection, accountId: "123456789012" });
-  } finally {
-    state.forward = () => true;
-  }
+/**
+ * Schema init, up to this build's newest migration unless `migrations` names
+ * fewer. `allowBreaking` stands for `starkeep update --platform`, and
+ * `objectsMoved` for its copy of the files.
+ */
+async function initSchema(migrations = CLOUD_MIGRATIONS): Promise<void> {
+  await initializeCloudSchema({
+    ...connection,
+    accountId: "123456789012",
+    migrate: { migrations, allowBreaking: true, objectsMoved: ["0002_common_data"] },
+  });
+}
+
+const RELEASE_1 = CLOUD_MIGRATIONS.slice(0, 1);
+
+/**
+ * Release 1's schema with the registry tables in `tables` as an earlier build
+ * left them, and no ledger, as every cloud before release 1 was.
+ */
+async function createOldRegistry(tables: string): Promise<void> {
+  await initSchema(RELEASE_1);
+  const names = [...tables.matchAll(/CREATE TABLE (\S+)/g)].map((m) => m[1]);
+  await state.pg.exec(`DROP SCHEMA platform CASCADE; DROP TABLE ${names.join(", ")}; ${tables}`);
+}
+
+/** Schema init stopped after the baseline's statements and before its ledger row. */
+async function replayBaseline(): Promise<void> {
+  await state.pg.exec(`DELETE FROM platform.schema_migrations`);
+  await initSchema(RELEASE_1);
 }
 
 const photos: AppManifest = {
@@ -136,7 +151,7 @@ interface Surfaces {
 
 async function registryRow(appId: string): Promise<Surfaces | undefined> {
   const { rows } = await state.pg.query<Surfaces>(
-    "SELECT web_app, mobile_app FROM shared.app_registry WHERE app_id = $1",
+    "SELECT web_app, mobile_app FROM platform.app_registry WHERE app_id = $1",
     [appId],
   );
   return rows[0];
@@ -144,7 +159,7 @@ async function registryRow(appId: string): Promise<Surfaces | undefined> {
 
 async function identity(appId: string): Promise<Record<string, unknown> | undefined> {
   const { rows } = await state.pg.query<Record<string, unknown>>(
-    "SELECT android_package, callback_scheme FROM shared.app_mobile_identities WHERE app_id = $1",
+    "SELECT android_package, callback_scheme FROM platform.app_mobile_identities WHERE app_id = $1",
     [appId],
   );
   return rows[0];
@@ -197,7 +212,7 @@ describe("the registry's surfaces", () => {
     const commit = async () =>
       (
         await state.pg.query<{ web_source_hash: string | null }>(
-          "SELECT web_source_hash FROM shared.app_registry WHERE app_id = $1",
+          "SELECT web_source_hash FROM platform.app_registry WHERE app_id = $1",
           ["photos"],
         )
       ).rows[0]?.web_source_hash;
@@ -348,9 +363,7 @@ describe("the registry's surfaces", () => {
 
 describe("schema init on a registry that predates the surface columns", () => {
   /** The three tables as an earlier schema init left them. */
-  async function createOldRegistry(): Promise<void> {
-    await state.pg.exec(`
-      CREATE SCHEMA shared;
+  const OLD_REGISTRY = `
       CREATE TABLE shared.app_registry (
         app_id text PRIMARY KEY,
         version text NOT NULL,
@@ -373,18 +386,17 @@ describe("schema init on a registry that predates the surface columns", () => {
         android_cert_digests text NOT NULL,
         callback_scheme text NOT NULL
       );
-    `);
-  }
+    `;
 
   async function surfacesByApp(): Promise<Record<string, Surfaces>> {
     const { rows } = await state.pg.query<Surfaces & { app_id: string }>(
-      "SELECT app_id, web_app, mobile_app FROM shared.app_registry ORDER BY app_id",
+      "SELECT app_id, web_app, mobile_app FROM platform.app_registry ORDER BY app_id",
     );
     return Object.fromEntries(rows.map(({ app_id, ...s }) => [app_id, s]));
   }
 
   beforeEach(async () => {
-    await createOldRegistry();
+    await createOldRegistry(OLD_REGISTRY);
     await state.pg.exec(`
       INSERT INTO shared.app_registry (app_id, version) VALUES
         ('photos', '1'), ('memo', '1'), ('photos-mobile-only', '1'),
@@ -414,15 +426,14 @@ describe("schema init on a registry that predates the surface columns", () => {
   });
 
   it("leaves filled values alone on a later run", async () => {
-    await initSchema();
-    const registry = createDsqlRegistry(connection);
-    try {
-      await registry.removeSurfaces("photos", ["web", "mobile"]);
-    } finally {
-      await registry.close();
-    }
+    await initSchema(RELEASE_1);
+    await state.pg.exec(`
+      UPDATE shared.app_registry SET web_app = false, mobile_app = false WHERE app_id = 'photos';
+      DELETE FROM shared.app_mobile_identities WHERE app_id = 'photos';
+    `);
     // The compute-stack step is still in the ledger; a second fill would set
     // web_app back to true.
+    await replayBaseline();
     await initSchema();
     expect((await surfacesByApp())["photos"]).toEqual({ web_app: false, mobile_app: false });
   });
@@ -472,7 +483,7 @@ describe("the stored manifest", () => {
 
   it("sends uninstall to the source folder for a row that predates the stored manifest", async () => {
     await state.pg.exec(
-      `INSERT INTO shared.app_registry (app_id, version) VALUES ('old-app', '1')`,
+      `INSERT INTO platform.app_registry (app_id, version) VALUES ('old-app', '1')`,
     );
     await expect(manifestForUninstall(registry, "old-app", noFolder)).rejects.toThrow(
       "the source folder is gone",
@@ -482,8 +493,7 @@ describe("the stored manifest", () => {
 
 describe("schema init on a registry that predates the stored manifest", () => {
   it("adds the column, nullable, and keeps the rows", async () => {
-    await state.pg.exec(`
-      CREATE SCHEMA shared;
+    await createOldRegistry(`
       CREATE TABLE shared.app_registry (
         app_id text PRIMARY KEY,
         version text NOT NULL,
@@ -495,10 +505,11 @@ describe("schema init on a registry that predates the stored manifest", () => {
       );
       INSERT INTO shared.app_registry (app_id, version) VALUES ('photos', '1');
     `);
-    await initSchema();
+    await initSchema(RELEASE_1);
+    await replayBaseline();
     await initSchema();
     const { rows } = await state.pg.query<{ app_id: string; manifest: string | null }>(
-      "SELECT app_id, manifest FROM shared.app_registry",
+      "SELECT app_id, manifest FROM platform.app_registry",
     );
     expect(rows).toEqual([{ app_id: "photos", manifest: null }]);
   });
@@ -506,13 +517,14 @@ describe("schema init on a registry that predates the stored manifest", () => {
 
 describe("schema init on a fresh cluster", () => {
   it("creates both surface columns false by default, and the fill changes nothing", async () => {
-    await initSchema();
+    await initSchema(RELEASE_1);
     await state.pg.exec(`INSERT INTO shared.app_registry (app_id, version) VALUES ('photos', '1')`);
+    await replayBaseline();
     await initSchema();
     expect(await registryRow("photos")).toEqual({ web_app: false, mobile_app: false });
     const { rows } = await state.pg.query<{ column_name: string; is_nullable: string }>(
       `SELECT column_name, is_nullable FROM information_schema.columns
-        WHERE table_schema = 'shared' AND table_name = 'app_registry'
+        WHERE table_schema = 'platform' AND table_name = 'app_registry'
           AND column_name IN ('web_app', 'mobile_app') ORDER BY column_name`,
     );
     expect(rows).toEqual([
@@ -558,9 +570,8 @@ describe("the recorded source commit", () => {
 
   it("schema init adds the source columns to a registry that predates them, and keeps the rows", async () => {
     await registry.close();
-    await state.pg.exec(`DROP SCHEMA shared CASCADE`);
-    await state.pg.exec(`
-      CREATE SCHEMA shared;
+    await dropAllUserSchemas(state.pg);
+    await createOldRegistry(`
       CREATE TABLE shared.app_registry (
         app_id text PRIMARY KEY,
         version text NOT NULL,
@@ -574,15 +585,10 @@ describe("the recorded source commit", () => {
       );
       INSERT INTO shared.app_registry (app_id, version) VALUES ('photos', '1');
     `);
+    await initSchema(RELEASE_1);
+    await replayBaseline();
+    await initSchema();
     registry = createDsqlRegistry(connection);
-    // Before the cloud data server's redeploy, the read finds no record and
-    // the install names the redeploy.
-    expect(await registry.deployedSource("photos")).toBeNull();
-    await expect(
-      registry.registerApp(photos, "photos", [], null, { commit: "a", dirty: false, branch: null }),
-    ).rejects.toThrow(/no source_commit column[\s\S]*starkeep update --platform/);
-    await initSchema();
-    await initSchema();
     expect(await registry.deployedSource("photos")).toBeNull();
     await registry.registerApp(photos, "photos", [], null, {
       commit: "a",
@@ -590,5 +596,22 @@ describe("the recorded source commit", () => {
       branch: null,
     });
     expect(await registry.deployedSource("photos")).toMatchObject({ commit: "a" });
+  });
+});
+
+describe("a cloud database on release 1", () => {
+  it("answers every registry call with the command, not a database error (MIGRATE-031)", async () => {
+    await initSchema(RELEASE_1);
+    const registry = createDsqlRegistry(connection);
+    const command =
+      "The cloud database needs an upgrade before this checkout can use it. Run `starkeep update --platform`.";
+    try {
+      // An install and an uninstall each read their finished steps first.
+      await expect(registry.getCompletedSteps("photos", "install")).rejects.toThrow(command);
+      await expect(registry.registerApp(photos, "photos", ["web"])).rejects.toThrow(command);
+      await expect(registry.listRetainedAppData()).rejects.toThrow(command);
+    } finally {
+      await registry.close();
+    }
   });
 });

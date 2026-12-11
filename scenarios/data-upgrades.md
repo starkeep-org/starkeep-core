@@ -296,12 +296,24 @@ Scenario: [MIGRATE-019] A cloud operator whose checkout needs a newer cloud data
   # Test: apps/admin-web/__tests__/cloud-database-version.test.ts › "the cloud sections' database check > names the upgrade the cloud database lacks, and the command, with no database error (MIGRATE-019)"
   # Test: apps/admin-web/__tests__/cloud-database-version.test.ts › "the cloud sections' database check > sends a cloud from before the ledger to the command without naming a missing upgrade (MIGRATE-019)"
   # Result: passing since 2026-12-10 (unit, 88f30e0b)
-  # Coverage: partial. Release 1 holds one cloud upgrade, so the test passes a two-upgrade catalog to the check the route runs.
   # Note: A cloud whose database records no upgrade yet, as every cloud does before its first update with this build, reads "The cloud database needs its first upgrade. Run `starkeep update --platform`." instead.
   Given this computer's checkout holds an upgrade that the cloud's database lacks
   When the cloud operator opens admin-web's cloud sections on this computer
   Then admin-web says "The cloud database is at <old upgrade> and this build needs <new upgrade>. Run `starkeep update --platform`."
   And admin-web shows no database error
+```
+
+```gherkin
+@cloud
+Scenario: [MIGRATE-031] A cloud operator who installs an app from a checkout that needs a newer cloud database is told the command, not a database error
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/integration/registry-pglite.test.ts › "a cloud database on release 1 > answers every registry call with the command, not a database error (MIGRATE-031)"
+  # Result: not run yet
+  # Coverage: partial. The test calls the app registry that an install and an uninstall read first, not the CLI.
+  Given this computer's checkout holds an upgrade that the cloud's database lacks
+  When the cloud operator installs or uninstalls a cloud app from this computer
+  Then the output says "The cloud database needs an upgrade before this checkout can use it. Run `starkeep update --platform`."
+  And the cloud keeps its apps as they were
 ```
 
 ```gherkin
@@ -376,6 +388,7 @@ Scenario: [MIGRATE-024] A local operator finds the computer's stored files in th
 Scenario: [MIGRATE-030] A cloud operator's new deployment starts on the common data layout without an upgrade question
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a new cluster whose build holds upgrades that change stored data > runs every upgrade without a question and records that no old layout needs a cleanup (MIGRATE-030)"
+  # Test: packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › "the cloud's move to the common data layout > runs on a new cloud with no question and no files to move (MIGRATE-030)"
   # Result: passing since 2026-12-11 (integration, b6f08db1)
   # Coverage: partial. The test reads the cleanup's record in the ledger; the cleanup's own line waits for the command.
   # Note: A new database never held the old layout, so it has nothing to clean up either.
