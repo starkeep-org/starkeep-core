@@ -6,13 +6,13 @@
 - Size: large, in two slices: core (this branch) and apps (starkeep-apps branch `chore/sta-359-confirm-suspected-defects`); both stack on the STA-356 branches
 - Order: 5
 - Operator: amkoller
-- Step: 5 reviews; Reviewer B reads a sample (D22). Every batch has a review (`review-*.md`), and no verdict is open. The last review, `review-rest.md`, covers the B17 remainder, B18, B19, B20, RESIDENCY-145, decisions D14 to D20 and the whole set. Both branches sit on the STA-356 heads (core 56fac5ba, apps 18b64a7; `decisions.md`, D17). `sktest` is torn down.
-- Next: step 7, the shipper. The shipper reads section "For the shipper" of `review-rest.md`, adds the `example-app-unit` marks tier (D12), runs the marks and the full local tiers, moves F80 and F81 to repository questions, and comments on or closes the tickets. APP-LIFE-170's mark needs a tier-3 run with a teardown.
+- Step: 5 reviews, done. Every batch has a review (`review-*.md`), and Reviewer B read a sample (D22, `review-sample.md`) and overturned one verdict, PHOTOS-SHARE-015. The set has 143 confirmed rows, 2 disconfirmed rows and 1 row that no tier can exercise. No verdict is open. The review `review-rest.md` covers the B17 remainder, B18, B19, B20, RESIDENCY-145, decisions D14 to D20 and the whole set. Both branches sit on the STA-356 heads (core 56fac5ba, apps 18b64a7; `decisions.md`, D17). `sktest` is torn down.
+- Next: step 7, the shipper. The shipper reads section "For the shipper" of `review-rest.md` and section "Notes for the next step" of `review-sample.md`, adds the `example-app-unit` marks tier (D12), runs the marks and the full local tiers, moves F80 and F81 to repository questions, and comments on or closes the tickets. APP-LIFE-170's mark needs a tier-3 run with a teardown.
 - Blocked by: none for the work; the PRs stack on core #285 and apps #91 and retarget after those merge
 - PR: none yet
 - Branch base: origin/chore/sta-356-scenario-standard-v3 in both repositories
 - IDs: F80…89 (F80 and F81 used); repository questions core Q65…69, apps Q101…105; one new scenario, RESIDENCY-145 (D18)
-- Updated: 2026-12-11 16:54
+- Updated: 2026-12-11 17:26
 
 ## Request
 
