@@ -127,7 +127,11 @@ Scenario: [BYTES-010] A member's file that was missing from the computer when it
 @mobile
 Scenario: [BYTES-011] A member whose phone lost a photo's original before uploading it learns that the original is gone
   # Intent: unclear Q43
-  # Review: Suspected defect STA-190, not yet observed. The phone keeps the original in its upload queue as missing, and the member's other devices treat the original as still uploading for good.
+  # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "an original lost on the device that took it, before it uploaded > the other computer says the original is not available anywhere, not that it is in the cloud (BYTES-011)"
+  # Result: not run yet
+  # Fails with: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "an original lost on the device that took it, before it uploaded > the other computer says the original is not available anywhere, not that it is in the cloud (BYTES-011)": expected [ 'here', 'cloud' ] to not include 'cloud'
+  # Defect: STA-190. The computer's data server answers that the original sits in the cloud, as it does for every original it does not hold, although no device holds it.
+  # Coverage: partial. A second data server plays the phone, and the test reads the data server's answer that Photos on the computer shows, not Photos itself; the phone's upload queue is the starkeep-apps half.
   Given a member took a photo with the phone, and Photos on the phone listed it
   And the member deleted the photo from the phone's camera roll before its original uploaded
   When the member opens the photo in Photos on the computer
