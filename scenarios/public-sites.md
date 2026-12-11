@@ -42,6 +42,7 @@ Scenario: [SITES-002] A visitor follows a link to a page in a site's subfolder
 @cloud
 Scenario Outline: [SITES-003] A visitor who leaves off the trailing slash still lands on the page, with its images
   # Intent: confirmed
+  # Review: e2e/tests/public-sites.spec.ts › "a visitor who types /sites/blog lands on /sites/blog/" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: e2e/tests/public-sites.spec.ts › "a visitor who types /sites/blog lands on /sites/blog/"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a visitor reads probe's public site signed out, served from S3"
   # Test: packages/admin-installer/__tests__/site-paths-function.test.ts › "site-paths function > keeps the query string across the redirect"
@@ -121,6 +122,7 @@ Scenario: [SITES-005] A signed-in member sees the same public site as a visitor
 @cloud
 Scenario: [SITES-006] Visits to a public site run none of the deployment's app code
   # Intent: confirmed
+  # Review: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "/sites/* — public sites" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "/sites/* — public sites > serves public sites from the app assets bucket, so no visit reaches Lambda"
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "/sites/* — public sites > runs the site-paths and site-headers functions, not the signed-out redirect"
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "/sites/* — public sites > reaches a site's _static/x.html only through /sites/*"
@@ -141,6 +143,7 @@ A browser treats a public site's pages as a website of their own, although they 
 @cloud
 Scenario: [SITES-022] A public site's script cannot act as a member who opens the site
   # Intent: confirmed
+  # Review: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "/sites/* — public sites" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: e2e/tests/public-sites.spec.ts › "a site's script cannot act as the member who opens the site"
   # Test: e2e/tests/public-sites.spec.ts › "a site's background request carries no sign-in"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a visitor reads probe's public site signed out, served from S3"
@@ -224,6 +227,7 @@ Scenario: [SITES-029] Turning the sandbox back on reaches visitors who already h
 @cloud
 Scenario: [SITES-007] A cloud operator sees before installing that the app publishes a public website
   # Intent: confirmed
+  # Review: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the consent dialog and the terminal install say the same words" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the consent dialog and the terminal install say the same words > for a public website"
   # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/admin-installer/__tests__/public-site-consent.test.ts`, unit.
@@ -251,6 +255,7 @@ Scenario: [SITES-024] A redeploy whose manifest adds a public site asks the clou
 @cloud
 Scenario: [SITES-030] A cloud operator sees before installing that a public site turns the sandbox off
   # Intent: confirmed
+  # Review: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the consent dialog and the terminal install say the same words" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the consent dialog and the terminal install say the same words > for a public website with its sandbox off"
   # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/admin-installer/__tests__/public-site-consent.test.ts`, unit.
@@ -362,6 +367,7 @@ Scenario: [SITES-015] An install on a cloud data server that predates public sit
 @cloud
 Scenario: [SITES-036] An install on a bootstrap stack that predates public sites stops and names the update
   # Intent: confirmed
+  # Review: packages/admin-installer/__tests__/static-assets.test.ts › "uploadStaticAssets" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/__tests__/static-assets.test.ts › "uploadStaticAssets > names the bootstrap update when the boundary denies the site (unsandboxed: undefined)"
   # Test: packages/admin-installer/__tests__/static-assets.test.ts › "uploadStaticAssets > names the bootstrap update when the boundary denies the site (unsandboxed: true)"
   # Result: passing since 2026-12-03 (unit, f754629c)
@@ -455,6 +461,7 @@ Scenario: [SITES-013] A site disappears when a reinstall's manifest no longer de
 @cloud
 Scenario Outline: [SITES-032] A site that an app's manifest no longer declares disappears at the app's next install, whatever the install adds
   # Intent: confirmed
+  # Review: packages/admin-installer/__tests__/orchestrator.test.ts › "install" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > deletes a dropped site on an install of [ 'mobile' ], and keeps the web app's build files"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > deletes a dropped site on an install of [], and keeps the web app's build files"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > deletes a dropped site whose upload failed"
@@ -485,6 +492,7 @@ Scenario Outline: [SITES-032] A site that an app's manifest no longer declares d
 @cloud @mobile
 Scenario Outline: [SITES-038] Installing an app's mobile app waits for no infrastructure permission when no public site needs removing
   # Intent: confirmed
+  # Review: packages/admin-installer/__tests__/orchestrator.test.ts › "install" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > attaches no infra policy on an install of [ 'mobile' ] for an app that never published a site"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > attaches no infra policy on an install of [] for an app that never published a site"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > attaches no infra policy on a mobile install beside a web app with build files"
@@ -608,6 +616,7 @@ Scenario Outline: [SITES-017] A bundle without a usable site folder is refused b
 @cloud
 Scenario: [SITES-035] A manifest whose site shares a folder with a handler's build files is refused
   # Intent: confirmed
+  # Review: packages/admin-manifest/__tests__/validate.test.ts › "public site" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "public site > refuses a site in "dist" beside a handler's assets in "dist""
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "public site > refuses a site in "dist/site" beside a handler's assets in "dist""
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "public site > refuses a site in "dist" beside a handler's assets in "dist/assets""

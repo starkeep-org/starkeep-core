@@ -1,6 +1,6 @@
 # Behaviour scenarios
 
-Standard version: 1
+Standard version: 3
 
 The files in this folder specify Starkeep's intended behaviour as Gherkin scenarios, written from the user's point of view. Code and tests implement the scenarios. Other Starkeep repositories that keep a `scenarios/` folder link here instead of restating the rules.
 
@@ -164,28 +164,29 @@ Tags mark categories without values, such as environments. The project part's ta
 
 Metadata lines are comment lines between the `Scenario:` line and the first step. They appear in the order of this table. Each line is optional unless the table marks it required. Lines marked repeatable may appear several times.
 
-| Line                                                                                    | Meaning                                                                                                                                 |
-| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `# Intent: confirmed` or `# Intent: unclear <question IDs>`                             | Required. Whether the intended behaviour is settled. An unclear line names one or more open questions, separated by commas.             |
-| `# Reviewed: <kind>, <date>`                                                            | Repeatable. A review the scenario passed. The project part's review kinds table lists the kinds. Only with `confirmed`.                 |
-| `# Suboptimal: <what to revisit>`                                                       | Behaviour accepted for now and meant to change. Only with `confirmed`.                                                                  |
-| `# Review: <what to review>`                                                            | Someone wants to look at the behaviour, code or tests again, with no defect and no doubt about intent.                                  |
-| `# Out of scope: <date>. <reason>`                                                      | The owner left the behaviour out of scope. The tests stay. Gates ignore the scenario.                                                   |
-| `# Test: <repository path> › "<full test name>"`                                        | Repeatable. A test that decides the scenario. Several tests decide the scenario together.                                               |
-| `# Result: <mark>`                                                                      | Required once the scenario has a test line. Also states `no test yet`.                                                                  |
-| `# Fails with: <test>: <failure>`                                                       | Repeatable. The failure that the unmarked run of known failures recorded.                                                               |
-| `# Defect: <defect ID>` or `# Defect: <defect ID>. <what the actor gets today instead>` | Repeatable. A known defect keeps the product from the scenario's outcome, in all rows or in the rows the text names.                    |
-| `# Coverage: partial. <what no test asserts>`                                           | The tests leave some `Then` clause, environment or step unasserted. An absent coverage line means the tests assert every `Then` clause. |
-| `# Note: <context>`                                                                     | Repeatable. Anything else.                                                                                                              |
-| Project lines                                                                           | Lines the project part defines. Project lines come last.                                                                                |
+| Line                                                                                    | Meaning                                                                                                                                                                               |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `# Intent: confirmed` or `# Intent: unclear <question IDs>`                             | Required. Whether the intended behaviour is settled. An unclear line names one or more open questions, separated by commas.                                                           |
+| `# Reviewed: <kind>, <date>`                                                            | Repeatable. A review the scenario passed. The project part's review kinds table lists the kinds. Only with `confirmed`.                                                               |
+| `# Suboptimal: <what to revisit>`                                                       | Behaviour accepted for now and meant to change. Only with `confirmed`.                                                                                                                |
+| `# Review: <what to review>`                                                            | Repeatable, one item per line. Someone wants to look at the behaviour, code or tests again, with no recorded defect and no doubt about intent, such as a suspicion from code reading. |
+| `# Out of scope: <date>. <reason>`                                                      | The owner left the behaviour out of scope. The tests stay. Gates ignore the scenario.                                                                                                 |
+| `# Test: <repository path> › "<full test name>"`                                        | Repeatable. A test that decides the scenario. Several tests decide the scenario together.                                                                                             |
+| `# Result: <mark>`                                                                      | Required once the scenario has a test line. Also states `no test yet`.                                                                                                                |
+| `# Fails with: <test>: <failure>`                                                       | Repeatable. The failure that the unmarked run of known failures recorded.                                                                                                             |
+| `# Defect: <defect ID>` or `# Defect: <defect ID>. <what the actor gets today instead>` | Repeatable. A defect that a test or a recorded run showed keeps the product from the scenario's outcome, in all rows or in the rows the text names.                                   |
+| `# Coverage: partial. <what no test asserts>`                                           | The tests leave some `Then` clause, environment or step unasserted. An absent coverage line means the tests assert every `Then` clause.                                               |
+| `# Note: <context>`                                                                     | Repeatable. Anything else.                                                                                                                                                            |
+| Project lines                                                                           | Lines the project part defines. Project lines come last.                                                                                                                              |
 
 Rules for metadata lines:
 
 - A date has the form `YYYY-MM-DD`.
-- A test line cites a path from the repository root and the full test name, including the names of enclosing groups, joined as the test runner reports them.
-- An edit to a scenario's title or steps removes the scenario's review lines, because each review covered the old wording. An edit to metadata lines keeps them.
+- A test line cites a path from the repository root and the full test name, including the names of enclosing groups, joined as the test runner reports them: with `›`, as Jest does, or with `>`, as Vitest does.
+- A cited test has a fixed name. No listing or marks tool can match a test line to a name that the runner fills in from parameters, as in a table-driven test. A table of cases runs inside one test that loops over the cases. A shared suite that runs once per subject, such as once per storage backend, takes a literal title from each caller.
+- An edit to a scenario's title or steps removes the scenario's `# Reviewed:` lines, because each review covered the old wording. An edit to metadata lines keeps them.
 - An unclear question ID resolves in `questions.md`. While a change is still unmerged, an ID may resolve in a question list outside the repository, such as a feature pipeline's owner review. A merged scenario cites only questions in `questions.md`.
-- A `# Defect:` line names one defect. A scenario names each defect that affects the scenario, whether or not a test shows the defect yet. A `fails as expected, <defect ID>` mark needs a `# Defect:` line that names the same defect.
+- A `# Defect:` line names one defect. A defect enters `defects.md` or the ticket tracker only after an observed failure, from a test or a recorded run, and every scenario the defect affects then names the defect. A suspicion from code reading goes on a `# Review:` line until a test or a run shows the failure. A `fails as expected, <defect ID>` mark needs a `# Defect:` line that names the same defect.
 - When a fix removes a defect from `defects.md`, the same change removes the defect's `# Defect:` lines.
 - Metadata lines never appear above the `Scenario:` line or between steps.
 
@@ -208,7 +209,7 @@ Rules for marks:
 - An edit that changes a test line, or changes what a cited test asserts, resets the mark to `not run yet`.
 - A test that fails because of a known defect runs as an expected failure, and a comment in the test names the defect. A separate run with the expected-failure markers turned off writes each actual failure on a `# Fails with:` line, so readers see whether the failure still matches the defect.
 - The project's marks tool writes the marks after every run, when the project part names a tool. Without a tool, whoever runs the tests writes the marks by these rules. Authors write `not run yet` and `no test yet` by hand.
-- Every run, conclusive or not, gets an entry in `run-log.md`, when the project records marks.
+- Every run, conclusive or not, gets an entry at the end of `run-log.md`, when the project records marks. Nobody edits, reorders or deletes an earlier entry, because git merges the file with the `union` driver.
 
 ### Scenario outlines
 
@@ -224,6 +225,7 @@ A scenario whose behaviour no longer applies, or has no outcome for any actor, g
 - Every scenario has one actor. The title and every step speak from the actor's side.
 - The title states the actor's outcome and never makes a system part its subject. Write "A member cannot see another member's photos", not "The server refuses reads under another member's segment".
 - `Given` steps describe the situation as the actor knows it. `When` steps describe what the actor does, never what the system does by itself.
+- A `Given` step that introduces a fault, such as damaged data or a wrong change, names the fault's concrete cause, such as an old app version or an interrupted upload. A fault without a cause allows any outcome, so no test can decide the scenario. A scenario whose fault has no nameable cause gets dropped.
 - Every `Then` step states an outcome the actor observes. When a behaviour seems to have only an internal outcome, the scenario follows the behaviour to the later point where the actor notices it.
 - `Given` and `When` steps name an internal concept only when no description in the actor's terms can express the situation, and then in plain words.
 - Another system counts as an actor only in contract scenarios, such as an app developer's view of a platform's interface.
@@ -264,7 +266,7 @@ An implementation gap, a bug, a missing test or a failing test never makes a sce
 | `defects.md`   | Current defects with their scenarios, unless the project part names a ticket tracker. The scenarios name their defects on `# Defect:` lines.                                                                                           |
 | `run-log.md`   | Every test run, conclusive or not, when the project records marks                                                                                                                                                                      |
 
-Each question in `questions.md` has a heading `### <ID>. <question>` under `## Open` or `## Answered`. Each defect in `defects.md` has a heading `### <ID>. <title>`.
+Each question in `questions.md` has a heading `### <ID>. <question>` under `## Open` or `## Answered`. Each defect in `defects.md` has a heading `### <ID>. <title>`, a `Scenarios:` line, and an `Observed:` line that names the failing test or the recorded run that showed the failure. With `--defects`, the checker reports a defect entry without an `Observed:` line, and a reviewer checks that the line names a real failing test or recorded run.
 
 ### Checker
 
@@ -274,8 +276,8 @@ The `write-scenarios` skill's checker validates every area file in the folder:
 - ID form, uniqueness across the folder, and each prefix's owning file
 - the required lines, the line order, and the syntax of every line and mark
 - tags, tiers, review kinds and project lines against the project part
-- that every cited test file exists
+- that every cited test file exists, and that a JavaScript or TypeScript test file holds every part of the cited test name
 
 - that every `fails as expected` mark names a defect that a `# Defect:` line of the scenario names
 
-With `--questions`, the checker also requires every unclear scenario to cite an open question in `questions.md`. With `--defects`, the checker also requires every `# Defect:` line to name a defect in `defects.md`.
+With `--questions`, the checker also requires every unclear scenario to cite an open question in `questions.md`. With `--defects`, the checker also requires every `# Defect:` line to name a defect in `defects.md`, and every defect entry to hold an `Observed:` line. With `--fixed-names`, the checker also reports a cited name that matches only a title that parameters fill in.

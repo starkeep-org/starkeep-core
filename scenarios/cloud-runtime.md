@@ -183,6 +183,7 @@ Scenario Outline: [CLOUD-RUN-005] A cloud operator sees each service's month-to-
 @cloud
 Scenario Outline: [CLOUD-RUN-006] A cloud operator sees Aurora DSQL's cost under the name "Aurora DSQL"
   # Intent: confirmed
+  # Review: packages/operator/__tests__/costs.test.ts › "the cost report's rows" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/operator/__tests__/costs.test.ts › "the cost report's rows > shows the report's AuroraDSQL as Aurora DSQL"
   # Test: packages/operator/__tests__/costs.test.ts › "the cost report's rows > shows the report's AmazonAuroraDSQL as Aurora DSQL"
   # Test: packages/operator/__tests__/costs.test.ts › "labelServiceCosts > labels Cost Explorer's names for Lambda, S3 and Aurora DSQL, and keeps every other name"
@@ -404,6 +405,8 @@ Scenario: [CLOUD-RUN-091] A cloud operator who asked for costs in the last six h
 @cloud
 Scenario Outline: [CLOUD-RUN-092] A cloud operator whose AWS account cannot answer Cost Explorer yet is told the step that fixes it
   # Intent: confirmed
+  # Review: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report off" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
+  # Review: apps/admin-web/__tests__/costs.test.ts › "a stack whose cost report is off" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report off > tells the bootstrap error in place of a table"
   # Test: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report off > tells the not-enabled error in place of a table"
   # Test: packages/operator/__tests__/cost-explorer.test.ts › "Cost Explorer's errors > names the bootstrap update when no identity-based policy allows the read"
@@ -529,6 +532,7 @@ Scenario: [CLOUD-RUN-094] A cloud operator whose cost report is off reads costs 
 @local @cloud
 Scenario: [CLOUD-RUN-095] A cloud operator whose cost report is off reads any of the last 13 months from the terminal
   # Intent: confirmed
+  # Review: packages/operator/__tests__/cost-explorer.test.ts › "fetchCostExplorerCosts" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/operator/__tests__/cost-explorer.test.ts › "fetchCostExplorerCosts > answers the month 13 months back"
   # Test: packages/operator/__tests__/cost-explorer.test.ts › "fetchCostExplorerCosts > answers null for a month 14 months back without a request"
   # Test: packages/operator/__tests__/read-costs.test.ts › "readCosts with the report off > shows a past month without a projection"
@@ -547,6 +551,7 @@ Scenario: [CLOUD-RUN-095] A cloud operator whose cost report is off reads any of
 @local @cloud
 Scenario Outline: [CLOUD-RUN-096] A cloud operator whose AWS account cannot answer Cost Explorer yet is told in the terminal the step that fixes it
   # Intent: confirmed
+  # Review: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost from Cost Explorer" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost from Cost Explorer > prints the bootstrap error's message and exits with status 1"
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost from Cost Explorer > prints the not-enabled error's message and exits with status 1"
   # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
@@ -633,7 +638,7 @@ Scenario: [CLOUD-RUN-021] A member's app code still loads while the cloud's func
 @cloud
 Scenario: [CLOUD-RUN-022] An app gets the answer to a server-side platform call even when the cloud throttles the first attempt
   # Intent: confirmed
-  # Defect: STA-109. A throttled first attempt fails the call: `listJobs` throws on the 503, and a throttled data call inside a job run fails the run.
+  # Review: Suspected defect STA-109, not yet observed. A throttled first attempt fails the call: `listJobs` throws on the 503, and a throttled data call inside a job run fails the run.
   # Note: The same holds for every server-side call through the app client, such as a data call during a job run.
   Given an app developer's app lists a member's jobs from its server half with `listJobs`
   And the deployment is at its concurrency limit, so the cloud answers the first attempt with a 503
@@ -713,7 +718,7 @@ Scenario: [CLOUD-RUN-026] An app receives a generic server error that reveals no
 @cloud
 Scenario: [CLOUD-RUN-027] An app's row request that fails inside the cloud gets a server error, not a bad-request answer
   # Intent: unclear Q13
-  # Defect: STA-166. The row route answers every thrown error with a 400 that carries the raw message, and logs nothing.
+  # Review: Suspected defect STA-166, not yet observed. The row route answers every thrown error with a 400 that carries the raw message, and logs nothing.
   # Note: A row request that is itself wrong, such as one naming a table the app never declared, still gets a 400 with the reason.
   Given an app developer's app is installed in the cloud
   And the cloud's database fails the app's query with a transient error

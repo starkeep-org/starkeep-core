@@ -2653,6 +2653,7 @@ Scenario: [SHARED-212] A visitor of a Photos link plays a video's original while
 @cloud
 Scenario: [SHARED-213] A visitor of a Photos link sees only the poster frame of a video whose original cannot be read now
   # Intent: confirmed
+  # Review: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > sees only the poster when it is archived, and starts no thaw"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > sees only the poster when it is restoring, and starts no thaw"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a share holding a video with no playable stand-in > sees only the poster while the original is still on a device"
@@ -2833,6 +2834,7 @@ Scenario: [SHARED-166] A visitor of a Drive record link to a non-media file rece
 @cloud
 Scenario Outline: [SHARED-167] A visitor sees a linked file in the browser as its real content type, with the title as its download name
   # Intent: confirmed
+  # Review: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts › "publicFileResponse" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts › "publicFileResponse > shows image/jpeg in the browser as image/jpeg"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts › "publicFileResponse > shows video/mov in the browser as video/quicktime"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts › "publicFileResponse > shows audio/mp3 in the browser as audio/mpeg"
@@ -2859,6 +2861,8 @@ Scenario Outline: [SHARED-167] A visitor sees a linked file in the browser as it
 @cloud
 Scenario: [SHARED-168] A visitor receives a linked SVG or HTML file as a download instead of a page, so its script never runs
   # Intent: confirmed
+  # Review: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a record share" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
+  # Review: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts › "publicFileResponse" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a record share > from Drive downloads an SVG as an opaque file, so its script never runs on this origin"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a record share > from Drive downloads an HTML file as an opaque file, so its script never runs on this origin"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/public-share-signing.test.ts › "publicFileResponse > downloads image/svg as an opaque file, never shown"
@@ -2936,6 +2940,7 @@ Scenario Outline: [SHARED-172] An app cannot create a record link for a record i
 @cloud
 Scenario: [SHARED-173] An app cannot link an archived or thawing original, and can still link its stand-in
   # Intent: confirmed
+  # Review: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a record share" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a record share > is refused an original that is archived, and may still share the stand-in"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a record share > is refused an original that is restoring, and may still share the stand-in"
   # Result: passing since 2026-12-03 (integration, f754629c)

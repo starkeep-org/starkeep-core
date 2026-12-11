@@ -116,6 +116,7 @@ Scenario: [BYTES-009] A member's uploads resume within a minute after the networ
 @local
 Scenario: [BYTES-010] A member's file that was missing from the computer when its turn came uploads once the file is back
   # Intent: confirmed
+  # Review: The step "the bytes … disappeared from the computer's data folder" names no cause for the loss. Name the cause, such as a member who removed the file by hand (as APP-DEV-061 does), or remove the scenario.
   # Note: The computer looks again for missing files once a minute. The same outcome holds when the bytes turn up after the computer first passed over the document.
   Given the bytes of a member's new document disappeared from the computer's data folder before the document uploaded
   When the member puts the bytes back into the data folder from a backup
@@ -126,7 +127,7 @@ Scenario: [BYTES-010] A member's file that was missing from the computer when it
 @mobile
 Scenario: [BYTES-011] A member whose phone lost a photo's original before uploading it learns that the original is gone
   # Intent: unclear Q43
-  # Defect: STA-190. The phone keeps the original in its upload queue as missing, and the member's other devices treat the original as still uploading for good.
+  # Review: Suspected defect STA-190, not yet observed. The phone keeps the original in its upload queue as missing, and the member's other devices treat the original as still uploading for good.
   Given a member took a photo with the phone, and Photos on the phone listed it
   And the member deleted the photo from the phone's camera roll before its original uploaded
   When the member opens the photo in Photos on the computer
@@ -149,7 +150,8 @@ Scenario: [BYTES-012] A member's queued uploads finish after the computer restar
 @local @cloud
 Scenario: [BYTES-013] A member whose cloud lost a file's bytes gets them put back from the device that holds them
   # Intent: unclear Q44
-  # Defect: STA-191. Nothing on the computer notices the loss, so the bytes stay missing until an app asks for them (BYTES-044).
+  # Review: Suspected defect STA-191, not yet observed. Nothing on the computer notices the loss, so the bytes stay missing until an app asks for them (BYTES-044).
+  # Review: The step "the cloud's storage later lost the original's bytes" names no cause for the loss. Name the cause, or remove the scenario.
   Given a member's photo had uploaded from the computer, and the computer still holds the photo's original
   And the cloud's storage later lost the original's bytes
   When the member leaves the computer running
@@ -197,7 +199,7 @@ Scenario: [BYTES-016] A member's large video still uploads after the cloud disca
 @local
 Scenario: [BYTES-017] A member's video larger than 5 GB uploads from the computer
   # Intent: unclear Q45
-  # Defect: STA-192. The video fails every retry, and an interrupted upload between 64 MiB and 5 GB starts over from the beginning.
+  # Review: Suspected defect STA-192, not yet observed. The video fails every retry, and an interrupted upload between 64 MiB and 5 GB starts over from the beginning.
   Given a member's computer is signed in and online
   When the member adds a 6 GB video to a watched folder on the computer
   Then the video opens in Drive in the cloud after the upload finishes
@@ -243,7 +245,7 @@ Scenario: [BYTES-021] A local operator frees space from a video that a phone upl
 @local
 Scenario: [BYTES-022] A local operator keeps a video whose cloud copy does not match the computer's copy, and learns that the cloud's copy looks damaged
   # Intent: unclear Q46
-  # Defect: STA-189. The report says only "Kept 1 that the cloud could not yet be shown to hold.", the same words it uses for an unfinished upload. Only the data server's log names the mismatch.
+  # Review: Suspected defect STA-189, not yet observed. The report says only "Kept 1 that the cloud could not yet be shown to hold.", the same words it uses for an unfinished upload. Only the data server's log names the mismatch.
   Given the local operator's computer holds the original of a 400 MB video that a member's phone uploaded in parts
   And the cloud's copy of the original differs from the computer's copy
   When the local operator frees space from originals on the Storage page
@@ -426,7 +428,7 @@ Scenario: [BYTES-037] An app's one-request upload larger than 20 MB is refused
 @cloud
 Scenario: [BYTES-038] An app's one-request upload too large for the cloud is refused with a message that names the limit
   # Intent: unclear Q49
-  # Defect: STA-193. A body above 6 MB fails with the hosting platform's own error before the route's 20 MB check runs.
+  # Review: Suspected defect STA-193, not yet observed. A body above 6 MB fails with the hosting platform's own error before the route's 20 MB check runs.
   Given a cloud app holds a readwrite grant on image/jpeg
   When the app sends 10 MB of bytes in one request, naming the type image/jpeg
   Then the app's request fails as too large with an error that names the cloud's limit for one-request uploads
@@ -457,7 +459,7 @@ Scenario: [BYTES-040] An app's cloud presign for a private file without a conten
 @local
 Scenario: [BYTES-041] An app's local private file whose bytes do not match the content hash is refused
   # Intent: unclear Q50
-  # Defect: STA-194. The computer stores the bytes, and the file then never reaches the cloud.
+  # Review: Suspected defect STA-194, not yet observed. The computer stores the bytes, and the file then never reaches the cloud.
   Given an app on a member's computer declares private files in its manifest
   And the app asked for an upload link for the sub-key "exports/notes-1.json" with a content hash
   When the app sends bytes that do not match the content hash
@@ -489,6 +491,7 @@ Scenario: [BYTES-043] An app's private-file registration without a content hash,
 @local
 Scenario: [BYTES-044] An app puts back a file the cloud lost, from the computer that holds it
   # Intent: confirmed
+  # Review: The step "the cloud's storage lost the original's bytes" names no cause for the loss. Name the cause, or remove the scenario.
   # Note: A second request for a file the cloud already holds succeeds without sending the bytes again. No app calls this route today. Whether the computer should notice the loss on its own is BYTES-013.
   Given a member's computer holds a photo's original, and the cloud's storage lost the original's bytes
   And an app on the computer may read the photo

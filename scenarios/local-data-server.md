@@ -170,7 +170,7 @@ Scenario: [LDS-013] The local operator sees a data server that restarted after a
 @local
 Scenario: [LDS-014] A local operator who presses Start while another program holds the data server's port learns which program to stop
   # Intent: confirmed
-  # Defect: STA-172. The button spins for 90 seconds, and the card then shows "Offline" with no message.
+  # Review: Suspected defect STA-172, not yet observed. The button spins for 90 seconds, and the card then shows "Offline" with no message.
   Given a program that is not a Starkeep daemon listens on the data server's port
   When the local operator presses "Start Data Server"
   Then the Data Server card says "Port 9820 is already in use by pid <pid> (<command>), which does not look like a Starkeep daemon. Stop that process, then start 'local-data-server' again."
@@ -183,7 +183,7 @@ Scenario: [LDS-014] A local operator who presses Start while another program hol
 @local
 Scenario: [LDS-015] The local operator sees the data server's last log lines on the card when it exits during startup
   # Intent: confirmed
-  # Defect: STA-172. The local operator sees a 90-second spinner and then "Offline", with no log lines.
+  # Review: Suspected defect STA-172, not yet observed. The local operator sees a 90-second spinner and then "Offline", with no log lines.
   Given the data server exits during startup, for example because its configuration cannot be read
   When the local operator presses "Start Data Server"
   Then the Data Server card says "'local-data-server' exited during startup."
@@ -195,7 +195,7 @@ Scenario: [LDS-015] The local operator sees the data server's last log lines on 
 @local
 Scenario: [LDS-016] The local operator learns the missing packages and the install command when the checkout's dependencies are missing
   # Intent: confirmed
-  # Defect: STA-172. The message never appears.
+  # Review: Suspected defect STA-172, not yet observed. The message never appears.
   Given the checkout's dependencies are not installed
   When the local operator presses "Start Data Server"
   Then the Data Server card says "'local-data-server' cannot start: <count> dependencies are not installed (<names>). Run `pnpm install` in <checkout folder>. Then try again."
@@ -206,7 +206,7 @@ Scenario: [LDS-016] The local operator learns the missing packages and the insta
 @local
 Scenario: [LDS-017] The local operator learns that the environment is at fault when Node cannot start processes
   # Intent: confirmed
-  # Defect: STA-172. The message never appears.
+  # Review: Suspected defect STA-172, not yet observed. The message never appears.
   Given admin-web runs on a Node that cannot start a child process, such as one confined by a sandbox
   When the local operator presses "Start Data Server"
   Then the Data Server card says "Environment check failed: this Node runtime could not spawn a child process that reads <checkout folder> and writes under <pids folder> (<detail>). No daemon can start until this is fixed."
@@ -1026,7 +1026,7 @@ Scenario: [LDS-056] A local operator who puts a removed file back sees its item 
 @local
 Scenario: [LDS-058] A local operator who deletes one of two identical watched files still opens both items
   # Intent: confirmed
-  # Defect: STA-186. The dialog lists `a.jpg` among the files "kept in the cloud", even on a computer with no cloud.
+  # Review: Suspected defect STA-186, not yet observed. The dialog lists `a.jpg` among the files "kept in the cloud", even on a computer with no cloud.
   Given the local operator watches a folder that holds `a.jpg` and `copy-of-a.jpg` with the same bytes
   And no cloud holds a copy of either file
   When the local operator deletes `a.jpg` from the folder
@@ -1342,7 +1342,7 @@ Scenario: [LDS-141] A local operator who runs a folder command while the data se
 @local
 Scenario: [LDS-074] A local operator who runs `data-server-ctl watch add` sees the new watch's id, and the folder's files join the library
   # Intent: confirmed
-  # Defect: STA-187. The command prints "?" for the id and repeats the path as typed.
+  # Review: Suspected defect STA-187, not yet observed. The command prints "?" for the id and repeats the path as typed.
   Given the data server runs
   When the local operator runs `data-server-ctl watch add ~/Photos`
   Then the output says "Watch added:" with the new watch's id, its full path, and "recursive: true"
@@ -1353,7 +1353,7 @@ Scenario: [LDS-074] A local operator who runs `data-server-ctl watch add` sees t
 @local
 Scenario: [LDS-075] A local operator who runs `data-server-ctl watch list` sees the watched folders with their counts
   # Intent: confirmed
-  # Defect: STA-187. The command prints "Watches (undefined):" and then fails.
+  # Review: Suspected defect STA-187, not yet observed. The command prints "Watches (undefined):" and then fails.
   Given the local operator watches two folders
   When the local operator runs `data-server-ctl watch list`
   Then the output says "Watches (2):" and lists each watch's id, path, state, and "<synced>/<total> files"
@@ -1397,6 +1397,7 @@ Scenario: [LDS-077] A local operator who runs `data-server-ctl` while the data s
 @local @cloud
 Scenario: [LDS-078] The member never sees corrupted bytes from a damaged cloud download
   # Intent: confirmed
+  # Review: The step "a file's bytes arrive from the cloud corrupted" names no cause for the damage. Name the cause, or remove the scenario.
   Given the member's computer syncs with the cloud
   And a file's bytes arrive from the cloud corrupted
   When the member opens the item on the computer after the download
@@ -1407,6 +1408,7 @@ Scenario: [LDS-078] The member never sees corrupted bytes from a damaged cloud d
 @local @cloud
 Scenario: [LDS-104] A local operator finds no partial file left in the data folder after a damaged cloud download
   # Intent: confirmed
+  # Review: The step "a file's bytes arrive from the cloud corrupted" names no cause for the damage. Name the cause, or remove the scenario.
   # Note: Retries of the failed download belong to uploads-and-file-bytes.md.
   Given the computer syncs with the cloud
   And a file's bytes arrive from the cloud corrupted
@@ -1613,7 +1615,7 @@ Scenario: [LDS-095] A local operator who runs the reset script is asked to confi
 @local
 Scenario: [LDS-096] A local operator cannot run the reset script while the data server runs
   # Intent: confirmed
-  # Defect: STA-188. The script does not check, and deletes the database and stored files from under the running data server.
+  # Review: Suspected defect STA-188, not yet observed. The script does not check, and deletes the database and stored files from under the running data server.
   Given the data server runs
   When the local operator runs `scripts/reset-local-data.sh --yes`
   Then the local operator sees the script refuse, with a message to stop the data server first

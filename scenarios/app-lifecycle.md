@@ -252,7 +252,7 @@ Scenario: [APP-LIFE-014] A local operator who hides an Example App installed onl
 @local
 Scenario Outline: [APP-LIFE-015] A local operator sees each file category an app asks for, with its access, before a local install
   # Intent: confirmed
-  # Defect: STA-159. The dialog shows "metadata: read" for a readwrite category without metadataWrite, and the local data server refuses metadata writes from such an app.
+  # Review: Suspected defect STA-159, not yet observed. The dialog shows "metadata: read" for a readwrite category without metadataWrite, and the local data server refuses metadata writes from such an app.
   # Note: Readwrite access includes metadata write in every environment. A manifest asks for metadata write separately only with read access.
   Given an app's manifest grants <types> with <access> access<metadata>
   When the local operator clicks Install on the app's card
@@ -293,6 +293,7 @@ Scenario Outline: [APP-LIFE-187] A cloud operator sees each file category an app
 @cloud
 Scenario Outline: [APP-LIFE-297] A cloud operator sees that an offline-ready app keeps a copy of members' data in their browsers, before a cloud install
   # Intent: confirmed
+  # Review: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the consent dialog and the terminal install say the same words" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > an offline-ready app's install dialog > adds the shared address's sentence only while the own address is off"
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > an offline-ready app's install dialog > adds the sentence on a cloud that offers no own address"
   # Test: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the consent dialog and the terminal install say the same words > for an offline copy on the own address"
@@ -1225,7 +1226,7 @@ Scenario: [APP-LIFE-059] A local operator cannot start a second copy of an app t
 @local
 Scenario: [APP-LIFE-060] A local operator cannot start an app whose folder is gone, and learns how to recover
   # Intent: confirmed
-  # Defect: STA-160. The refusal message still says that uninstalling deletes the data.
+  # Review: Suspected defect STA-160, not yet observed. The refusal message still says that uninstalling deletes the data.
   Given the app "dice" is installed
   And the folder it was installed from no longer holds a manifest, and a tab whose status is stale still offers Start
   When the local operator clicks Start dice
@@ -1291,7 +1292,7 @@ Scenario: [APP-LIFE-062] A local operator finds an app on the same port, with it
 @local
 Scenario: [APP-LIFE-063] A local operator who reinstalls an app finds it on its old port, with its browser storage
   # Intent: confirmed
-  # Defect: STA-161. A reinstall retires the old port for good and gives the app a new one, so the app's browser storage stays behind.
+  # Review: Suspected defect STA-161, not yet observed. A reinstall retires the old port for good and gives the app a new one, so the app's browser storage stays behind.
   # Note: Best effort: each app's first port comes from its app id, and the app moves to the next free port when another program or app holds that one.
   Given "dice" ran on a port, and the local operator uninstalled and installed it again
   And no other program or app took that port in the meantime
@@ -1641,6 +1642,7 @@ Scenario: [APP-LIFE-088] A cloud operator who unchecks every install in the Rede
 @cloud
 Scenario: [APP-LIFE-089] A cloud operator sees a pending cloud update only when the deployed manifest or code differs from the folder
   # Intent: confirmed
+  # Review: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > is current when the folder holds the deployed manifest and code, whatever the key order"
   # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > is behind when the folder holds another manifest"
   # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > with handlers whose platform variables the install filled > is current, since the filled values are the deployment's own"
@@ -2248,6 +2250,7 @@ Scenario: [APP-LIFE-097] A cloud operator who installs in the cloud an app insta
 @cloud
 Scenario Outline: [APP-LIFE-311] A cloud operator who installs in the cloud an app approved on this computer approves the permissions that only the cloud install creates
   # Intent: confirmed
+  # Review: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a locally approved app that asks for a cloud-only permission" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a locally approved app that asks for a cloud-only permission > opens the dialog for a public website, with the file grants marked approved, and deploys only after approval"
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a locally approved app that asks for a cloud-only permission > opens the dialog for a background job, with the file grants marked approved, and deploys only after approval"
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a locally approved app that asks for a cloud-only permission > opens the dialog for an offline copy, with the file grants marked approved, and deploys only after approval"
@@ -2391,7 +2394,7 @@ Scenario: [APP-LIFE-108] A cloud operator keeps the tiles of a cloud-installed a
 @cloud
 Scenario: [APP-LIFE-109] A cloud operator sees a cloud app's status as unknown, with a way to sign in, while the cloud registry is unread
   # Intent: confirmed
-  # Defect: STA-162. The tile reads Not installed.
+  # Review: Suspected defect STA-162, not yet observed. The tile reads Not installed.
   Given "dice" is installed in the cloud
   And the cloud registry cannot be read, for example because no account with cloud operator rights is signed in
   When the cloud operator opens the dashboard
@@ -2426,6 +2429,7 @@ Scenario: [APP-LIFE-111] A cloud operator cannot register a mobile build on a de
 @cloud @mobile
 Scenario Outline: [APP-LIFE-112] A cloud operator who installs from the terminal gets the data side and the surfaces asked for
   # Intent: confirmed
+  # Review: packages/cli/__tests__/integration/cloud-commands.test.ts › "install with a cloud target" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "install with a cloud target > asks once and installs the surfaces --cloud names (APP-LIFE-112)"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "install with a cloud target > asks once and installs the surfaces --web names (APP-LIFE-112)"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "install with a cloud target > asks once and installs the surfaces --mobile names (APP-LIFE-112)"
@@ -2458,8 +2462,8 @@ Scenario: [APP-LIFE-113] A cloud operator sees the deployment and folder before 
 @cloud
 Scenario: [APP-LIFE-114] A cloud operator sees every manifest error and warning, and the terminal cloud install refuses
   # Intent: confirmed
+  # Review: Suspected defect STA-163, not yet observed. `starkeep install` stops at the first error, as "The manifest in <folder> failed validation: <first error>", without the other errors or the warnings, and before the consent words.
   # Result: no test yet
-  # Defect: STA-163. `starkeep install` stops at the first error, as "The manifest in <folder> failed validation: <first error>", without the other errors or the warnings, and before the consent words.
   # Note: Coverage before the migration: No test checks the list of errors and warnings, which the command does not print yet (see Notes).
   Given the app's manifest holds several errors and one warning
   When the cloud operator runs "starkeep install dice --cloud"
@@ -2937,10 +2941,10 @@ Scenario: [APP-LIFE-288] A cloud operator on a deployment with a custom domain i
 @cloud
 Scenario: [APP-LIFE-289] A cloud operator on a deployment with only a cloudfront.net address installs an app on the shared address unless the operator turns on an own address
   # Intent: confirmed
+  # Review: Suspected defect STA-95, not yet observed. The install dialog shows no "Own address" setting.
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > puts a first install on the shared address by default without a custom domain (APP-LIFE-289)"
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > shows no own-address setting on a cloud without a custom domain (APP-LIFE-289)"
   # Result: passing since 2026-12-04 (unit, c8e5303e)
-  # Defect: STA-95. The install dialog shows no "Own address" setting.
   # Coverage: partial. `apps/admin-web/__tests__/cloud-apps-section.test.tsx` › "shows no own-address setting on a cloud without a custom domain (APP-LIFE-289)" (unit, cloud): the dialog shows no setting until own cloudfront.net names exist (STA-95 PR 6), so the "turned off" line is not shown yet.
   Given the cloud answers only on its cloudfront.net address
   When the cloud operator approves the cloud install of "dice" without changing the dialog's "Own address" setting
@@ -2952,8 +2956,8 @@ Scenario: [APP-LIFE-289] A cloud operator on a deployment with only a cloudfront
 @cloud
 Scenario: [APP-LIFE-290] A cloud operator on a deployment with only a cloudfront.net address gives an app its own address
   # Intent: confirmed
+  # Review: Suspected defect STA-95, not yet observed. The install dialog has no "Own address" setting, and the app stays on the shared address.
   # Result: no test yet
-  # Defect: STA-95. The install dialog has no "Own address" setting, and the app stays on the shared address.
   Given the cloud answers only on its cloudfront.net address
   When the cloud operator turns on "Own address" in the install dialog for "dice" and approves the install
   Then the install panel shows the own address's progress until it is ready
@@ -2965,11 +2969,12 @@ Scenario: [APP-LIFE-290] A cloud operator on a deployment with only a cloudfront
 @cloud
 Scenario Outline: [APP-LIFE-291] A cloud operator who installs from the terminal chooses the app's address with a flag
   # Intent: confirmed
+  # Review: Suspected defect STA-95, not yet observed. In the fourth row the install stops and says that own addresses need a custom domain.
+  # Review: packages/cli/__tests__/integration/cloud-commands.test.ts › "a cloud app's address (APP-LIFE-291, APP-LIFE-292)" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a cloud app's address (APP-LIFE-291, APP-LIFE-292) > passes --own-address to the cloud install"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a cloud app's address (APP-LIFE-291, APP-LIFE-292) > passes --shared-address to the cloud install"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > keeps the app on the shared address when the operator asks (APP-LIFE-291)"
   # Result: passing since 2026-12-04 (integration, c8e5303e)
-  # Defect: STA-95. In the fourth row the install stops and says that own addresses need a custom domain.
   # Coverage: partial. `packages/cli/__tests__/integration/cloud-commands.test.ts` › "passes %s to the cloud install" (integration, cloud) and `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts` › "keeps the app on the shared address when the operator asks (APP-LIFE-291)" (unit, cloud) cover the first three rows. The fourth row needs own cloudfront.net names (STA-95 PR 6).
   Given the cloud <domain>
   When the cloud operator runs "starkeep install dice --cloud <flag>"
@@ -3021,6 +3026,7 @@ Scenario: [APP-LIFE-310] A member who opens a bookmark of an app's old own addre
 @cloud
 Scenario: [APP-LIFE-312] A cloud operator who moves an offline-ready app to the shared address learns first that other apps can read members' copies
   # Intent: confirmed
+  # Review: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95)" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > asks before moving an offline-ready app to the shared address, and moves only on Move (APP-LIFE-312)"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > says other apps can read the copies, and moves nothing on a no"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > moves the app on a yes"
@@ -3216,6 +3222,7 @@ Scenario: [APP-LIFE-294] A cloud operator on a deployment with a custom domain f
 @cloud
 Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain finds that apps follow the new default unless the operator chose their address
   # Intent: confirmed
+  # Review: Suspected defect STA-95, not yet observed. After a removal, "notes" answers on the shared address.
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default onto own addresses after a domain setup, and keeps chosen ones"
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps a site-only app on the shared address, and moves one that dropped its compute there (SITES-039)"
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > moves every app back to the shared address after a domain removal, keeping the choices"
@@ -3226,7 +3233,6 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > moves the probe app, which follows the default, to its own address under the second name (APP-LIFE-295)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > removes the domain and returns to the cloudfront.net name"
   # Result: passing since 2026-12-04 (aws-custom-domain, a3c4ad07)
-  # Defect: STA-95. After a removal, "notes" answers on the shared address.
   # Coverage: partial. After a removal, an app with a chosen own address answers on the shared address until own cloudfront.net names exist (STA-95 PR 6).
   Given "dice" uses the deployment's default address, and the cloud operator chose an own address for "notes" and the shared address for "chess"
   When the cloud operator sets up a custom domain, or removes it, and the update finishes
@@ -3747,7 +3753,7 @@ Scenario: [APP-LIFE-169] A cloud operator sees each teardown failure listed at t
 @cloud
 Scenario: [APP-LIFE-170] A cloud operator who removes every cloud app sees each one uninstalled with its data kept
   # Intent: confirmed
-  # Defect: STA-164. The registry still lists each app as installed after the script, so the dashboard tiles can read Installed.
+  # Review: Suspected defect STA-164, not yet observed. The registry still lists each app as installed after the script, so the dashboard tiles can read Installed.
   # Note: The full cloud teardown belongs to cloud-setup.md (CLOUD-SETUP-119).
   Given members hold rows in cloud apps
   When the cloud operator runs "scripts/teardown-cloud-apps.sh"
@@ -3903,6 +3909,7 @@ Scenario Outline: [APP-LIFE-298] A local operator cannot install an app whose id
 @cloud
 Scenario Outline: [APP-LIFE-299] A cloud operator cannot install in the cloud an app whose id cannot be an address, or whose offline copy has nothing to hold
   # Intent: confirmed
+  # Review: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp > reports MANIFEST_INVALID naming the id for an id that cannot be an address"
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > refuses Dice_Game, with a capital letter and an underscore, naming the id"
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > refuses dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd, with 64 characters, naming the id"

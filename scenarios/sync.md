@@ -774,6 +774,7 @@ Scenario: [SYNC-081] An app developer reads the sync version from either data se
 @cloud
 Scenario Outline: [SYNC-082] An app developer whose phone app sends another sync version to the cloud gets 426 and a message naming the side to update
   # Intent: confirmed
+  # Review: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > answers a device on sync version 1 against a cloud at 2 with 426 and the side to update (SYNC-082)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > answers a device on sync version 3 against a cloud at 2 with 426 and the side to update (SYNC-082)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > refuses an exchange on another version before the signature check or any read"
@@ -868,6 +869,7 @@ Scenario: [SYNC-045] A local operator sees each sync channel's row counts here a
 @local @cloud
 Scenario: [SYNC-046] A local operator learns that the cloud is missing records this computer holds
   # Intent: confirmed
+  # Review: The step "the cloud lost one of the 120 records" names no cause for the loss. Name the cause, such as the direct database edit by a cloud operator that the note names, or remove the scenario.
   # Note: No product path deletes rows from the cloud's database behind sync's back. The check exists for losses from defects or a cloud operator's direct database edits. What the "1" counts is SYNC-052.
   Given the cloud lost one of the 120 records that a local operator's computer had synced
   And the computer has nothing left to send
@@ -889,6 +891,7 @@ Scenario: [SYNC-047] A local operator who checked again after the next sync sees
 @local @cloud
 Scenario: [SYNC-048] A local operator learns that this computer is missing records the cloud holds
   # Intent: confirmed
+  # Review: The step "a local operator's computer lost one of the 120 records" names no cause for the loss. Name the cause, or remove the scenario.
   Given a local operator's computer lost one of the 120 records it had received from the cloud
   And the cloud has nothing left to send the computer
   When the local operator clicks "Check now" in "Check sync integrity"
@@ -942,6 +945,7 @@ Scenario: [SYNC-051] A local operator sees how many files are still to upload ev
 @local @cloud
 Scenario: [SYNC-052] A local operator whose cloud lost 30 records from one day sees "1 the cloud is missing"
   # Intent: unclear Q38
+  # Review: The step "the cloud lost 30 records" names no cause for the loss. Name the cause, such as the direct database edit by a cloud operator that SYNC-046's note names, or remove the scenario.
   # Note: The check compares counts per device and per span of about three days, and the number in "the cloud is missing" and "missing here" counts the spans that disagree.
   Given the cloud lost 30 records that a local operator's computer had synced, all written on the same day
   When the local operator clicks "Check now" in "Check sync integrity"
@@ -974,6 +978,7 @@ Scenario: [SYNC-054] A local operator whose app differs in version between this 
 @local @cloud
 Scenario: [SYNC-055] A local operator still finds a lost record when the cloud runs an older build
   # Intent: confirmed
+  # Review: The step "the cloud lost a record" names no cause for the loss. Name the cause, such as the direct database edit by a cloud operator that SYNC-046's note names, or remove the scenario.
   # Note: Against such a cloud the check cannot tell apart a record lost in one table and an extra row gained in another table of the same channel.
   Given the cloud runs an older build that answers the check without naming its tables
   And the cloud lost a record that the local operator's computer had synced
