@@ -4,14 +4,14 @@
 - Short name: Per-app entitlements
 - Ticket: STA-351
 - Size: large (platform table, ledger migration, broker checks on six branches, admin-web, consent pages)
-- Order: 2 (after STA-295 PR C and PR D; its code waits for PR C)
+- Order: 2 (after STA-295 PR C and PR D; its code waits for PR D)
 - Operator: amkoller
-- Step: 2 done
-- Next: coordinator checks the scopes of F90 to F95; then step 3 plan, after STA-295 PR C's plan settles the table's placement
-- Blocked by: code (step 4) waits for STA-295 PR C, which moves the platform tables into a `platform` schema; spec and plan proceed now and plan on PR C's result
+- Step: 3 done
+- Next: coordinator checks the scopes of F96 and A90 (plan.md, section "Owner questions"); step 4 starts after STA-295 PR D merges, with step S0's probes first
+- Blocked by: code (step 4) waits for STA-295 PR D, stacked on PR C; the plan builds on PR D's result (platform tables in `platform`, migration 0004 next)
 - PR: none yet
 - IDs: ACCESS-260…279, APP-DATA-180…189, SHARED-240…249, APP-LIFE-320…339, CLOUD-SETUP-260…269, CLI-070…079, F90…99, A90…99, core Q70…74, apps Q106…110
-- Updated: 2026-12-11 13:35
+- Updated: 2026-12-11 14:03
 
 ## Request
 

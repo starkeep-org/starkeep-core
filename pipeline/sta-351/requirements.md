@@ -69,11 +69,11 @@ Scenario IDs follow each requirement where a scenario states the behaviour. The 
 - R4. The table arrives through a ledger migration in `packages/admin-installer/src/dsql-migrations/` with its catalog entry. The requirements hold whichever release carries the migration (assumption A1).
 - R5. The apps a cloud operator can choose are the apps installed in the cloud: web apps and mobile-only registrations. Drive and the cloud data server never appear. (ACCESS-260, APP-LIFE-322)
 - R6. Uninstalling an app keeps every account's choice of the app when the uninstall keeps the app's data, and deletes it when the uninstall deletes the app's data (F94). (APP-LIFE-323, APP-LIFE-324)
-- R7. Deleting an account's cloud library deletes the account's choice. Removing an account from the data group keeps the choice, so adding the account back restores the same apps.
+- R7. Removing an account from the data group keeps the account's choice, so adding the account back restores the same apps. No product path deletes an account or its cloud library today (plan.md, problem 6); the feature that adds account deletion deletes the account's choice with it. A choice of an account deleted in the AWS console stays unused, because Cognito never reuses a `sub`.
 
 ### Setting an account's apps
 
-- R8. Admin-web's Cloud Users section shows each account's choice on its row and lets a cloud operator change it. The add form takes the choice for a new account, with "All apps" preselected (F93). A save replaces the whole choice; the last save wins. (ACCESS-260, ACCESS-261, ACCESS-262, ACCESS-263)
+- R8. Admin-web's Cloud Users section shows each account's choice on its row and lets a cloud operator change it. The add form takes the choice for a new account, with "All apps" preselected (F93). A save replaces the choice among the installed cloud apps and keeps the account's choice of an app that is not installed, such as one uninstalled with its data kept (plan.md, problem 5); the last save wins. (ACCESS-260, ACCESS-261, ACCESS-262, ACCESS-263, APP-LIFE-325)
 - R9. `starkeep user` shows and sets an account's choice, and `starkeep user add` takes one (slice 2). A command that names an app that is not installed in the cloud changes nothing and exits with status 2. (ACCESS-276, ACCESS-277)
 
 Admin-web copy, by the coordinator's UI copy rules:
@@ -98,20 +98,20 @@ CLI copy: `starkeep user apps <email>` prints "all" or the app IDs, one per line
 The refusal page and message copy for a member is "This account cannot use <app name> on this cloud." The broker's refusal is a 403 with the error code `APP_NOT_ALLOWED`, distinct from the data group's refusal, so an app and a device can tell the two apart (decision "refusal code").
 
 - R10. P1: Sign-in to an app the account may not use ends on the platform's page with the refusal sentence, sets no session cookie for the app, and revokes the sign-in's refresh token. `GET /auth/start` cannot know the person before the managed login page, so the check runs at the callback, before any cookie or handoff row exists, on the main host and on an app's own address. (ACCESS-264)
-- R11. P2: The app's pages and cookie-authenticated routes refuse a session whose account may not use the app. The check binds to the app the request names, not to the cookie's mount. A member whose access ended sees the refusal sentence at the next page load, within fifteen minutes. (ACCESS-265)
+- R11. P2: The app's pages and cookie-authenticated routes refuse a session whose account may not use the app. The check binds to the app the request names, not to the cookie's mount. A member whose access ended sees the refusal sentence at the next page load, within fifteen minutes. (ACCESS-265) The gateway refuses every other request of such a session. A page load reaches the app's function with the gateway's refusal flag, and the app client answers it with the refusal page; an app built on an older app client serves its page, whose data requests the gateway and the data server refuse (F96).
 - R12. P3 to P6: The HMAC branch refuses a member who may not use the calling app, on every route, before any read or write. (ACCESS-266)
 - R13. P7: The delegated branch refuses a token whose account may not use the token's app. The delegation row stays and works again when the cloud operator restores the app (F91). (ACCESS-272)
-- R14. P8 and P9: The job branch refuses a run's request, and the dispatcher stops the enrollment with a new reason before it invokes the app's function. The connections page shows "Your account cannot use <app name> on this cloud, so the job cannot run." with "Turn it on again" (F91). (ACCESS-273)
+- R14. P8 and P9: The job branch refuses a run's request, and the dispatcher stops the enrollment with a new reason before it invokes the app's function. The connections page shows "Your account cannot use <app name> on this cloud, so the job cannot run." with "Turn it on again" (F91). (APP-DATA-180)
 - R15. P10 and P11: The mobile branch refuses a phone app whose attested app the account may not use, on Drive's channel and on the app's own channel, and key registration refuses such an app. (ACCESS-268)
 - R16. P12: The browser branch refuses an offline copy whose key's app the account may not use, on both channels. (ACCESS-269)
 - R17. P13: The device branch refuses a computer on the channel of an app the account may not use. Drive's channel follows the library, not the account's apps: a computer keeps syncing the member's whole library (F90). (ACCESS-267, ACCESS-279)
 - R18. P14: The consent page lists only the apps the account may use. The member therefore signs in before choosing an app, and the approval and its callback refuse an app outside the list. (ACCESS-270)
 - R19. P15: The OAuth consent page refuses an app the account may not use with the refusal sentence and revokes the sign-in's refresh token. The token endpoint refuses a code exchange and a refresh for such an app with `invalid_grant`, and keeps the delegation (F91). (ACCESS-271)
-- R20. P16: The connections page keeps listing the member's tokens and jobs of an app the account may no longer use, with the status "No access" for each token, so the member can still revoke them (F91). "Connect another program" offers only the apps the account may use. (ACCESS-272, ACCESS-273)
-- R21. P17: The job consent page refuses, after sign-in, a job of an app the account may not use, with the refusal sentence, and revokes the sign-in's refresh token. (ACCESS-274)
-- R22. P18: A public link created in an app the owner's account may no longer use answers as a link that no longer exists, and answers again when the cloud operator restores the app (F92). (ACCESS-275)
+- R20. P16: The connections page keeps listing the member's tokens and jobs of an app the account may no longer use, with the status "No access" for each token, so the member can still revoke them (F91). "Connect another program" offers only the apps the account may use. (ACCESS-272, APP-DATA-180)
+- R21. P17: The job consent page refuses, after sign-in, a job of an app the account may not use, with the refusal sentence, and revokes the sign-in's refresh token. (APP-DATA-181)
+- R22. P18: A public link created in an app the owner's account may no longer use answers as a link that no longer exists, and answers again when the cloud operator restores the app (F92). (SHARED-240)
 - R23. A refusal never deletes a device's, a phone's or a browser copy's waiting changes. They stay waiting and sync once the cloud operator restores the app. (ACCESS-267, ACCESS-268, ACCESS-269)
-- R24. A failed read of the record refuses the request with a 503 and never admits by default.
+- R24. A failed read of the record never admits by default. A data branch or a platform page answers 503 with the code `ACCOUNT_APPS_UNAVAILABLE`; the session authorizer fails, so the gateway answers 500 and caches no decision (plan.md, assumption A8).
 
 ### Timing
 
@@ -124,7 +124,7 @@ The refusal page and message copy for a member is "This account cannot use <app 
 
 ## Assumptions
 
-For the planner to confirm by a probe or a source reading.
+The planner confirmed A1 to A6 by a source reading or a probe; plan.md, section "Assumptions", gives each one's evidence. A4's read time stays for tier 3, and A7 stays with starkeep-apps.
 
 - A1. STA-295 PR A's ledger (core #282, on main) can carry an additive migration that creates the table, in release 2 beside PR C or in a later release. The table's schema follows PR C's layout, which moves the platform tables into the `platform` schema. The planner settles the placement after PR C's plan.
 - A2. The broker's platform connection runs as Drive's per-app Postgres role on an untagged session (`platformClient` in `api-handler.ts`), so a grant to Drive's role gives the broker its read. The planner confirms that no app compute, computer or phone can issue its own SQL as Drive's role, or picks another grant.
@@ -143,6 +143,7 @@ The project profile names no `<system constraints>` document, and the repository
 - An app is uninstalled while a cloud operator's dialog names it: the save refuses an app that is not installed and changes nothing, and the dialog reloads (R9 for the CLI; decision "save of an uninstalled app").
 - The database is unreachable during a check: R24.
 - An account is deleted, or leaves the data group: R7.
+- A save meets an app uninstalled with its data kept: R8.
 - An app is installed or uninstalled: R1 and R6.
 - A browser's offline copy, a phone or a computer holds waiting changes when access ends: R23.
 - An app moved to its own address within the 30-day drain window: the browser branch's check applies to the drain requests as to every exchange (R16), and R23 keeps the changes.
@@ -157,7 +158,7 @@ No part of the enforcement ships alone. A record without the checks would show a
 - Slice 1: the table and its migration, the broker checks on P1 to P18, the dispatcher's stop reason, the uninstall and account-deletion cleanup, admin-web's Cloud Users section and the docs (R1 to R8, R10 to R27).
 - Slice 2: the `starkeep user` commands (R9). Slice 2 may ride in slice 1's PR or follow it.
 
-Step 4 starts after STA-295 PR C merges (state.md, "Blocked by").
+Step 4 starts after STA-295 PR D merges (state.md, "Blocked by").
 
 ## Owner questions
 
@@ -169,3 +170,5 @@ Step 4 starts after STA-295 PR C merges (state.md, "Blocked by").
 - F93. What apps should a new account start with? Merge-safe. Recommendation: the add form offers the choice, with "All apps" preselected.
 - F94. What happens to accounts' choices of an app at uninstall? Merge-safe. Recommendation: they follow the app's data, kept or deleted.
 - F95. May an account with no stored choice use every app? Provisional. Recommendation: yes, so existing accounts and accounts made outside admin-web keep working without a copy of Cognito's member list.
+- F96 (step 3). What does a member see on reloading an app lost mid-session? Provisional. Recommendation: the gateway's flag and the app client's refusal page.
+- A90 (step 3). Do an account's apps live in two new platform tables? Provisional. Recommendation: yes, `platform.accounts` and `platform.app_entitlements`.

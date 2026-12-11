@@ -94,9 +94,9 @@ Scenario: [ACCESS-264] A member who signs in to an app the account may not use s
 ```gherkin
 @cloud
 Scenario: [ACCESS-265] A member using an app that a cloud operator removed from the member's apps loses it within fifteen minutes
-  # Intent: confirmed
+  # Intent: unclear F96
   # Result: no test yet
-  # Note: Section: "What a session reaches".
+  # Note: Section: "What a session reaches". Planner is built on the app client of the release that adds app choices (F96).
   Given a member has Planner open in a browser
   And a cloud operator removed Planner from the member's apps
   When the member reloads Planner fifteen minutes later
@@ -205,45 +205,6 @@ Scenario: [ACCESS-272] A member's token for an app the member lost stops working
 ```
 
 ```gherkin
-@cloud
-Scenario: [ACCESS-273] A member's scheduled job of an app the member lost stops, and the connections page says why
-  # Intent: unclear F91
-  # Result: no test yet
-  # Note: Section: a new section "Scheduled jobs and the account's apps" under "Outside clients". The scenario belongs with the job scenarios of app-data.md (APP-DATA-115); STA-351 reserved no APP-DATA IDs, so it stays here (decisions.md, "scenario homes").
-  Given a member's Planner job "fetch-workouts" is on
-  And a cloud operator removed Planner from the member's apps before the job's time
-  When the member opens the connections page after the job's time
-  Then the job's row reads "Your account cannot use Planner on this cloud, so the job cannot run." with "Turn it on again"
-  And the job does not run again until the member turns it on again
-```
-
-```gherkin
-@cloud
-Scenario: [ACCESS-274] A member who turns on a job of an app the account may not use sees a refusal
-  # Intent: confirmed
-  # Result: no test yet
-  # Note: Section: "Scheduled jobs and the account's apps".
-  Given a member's account may use Photos only
-  When the member opens Planner's job consent page for "fetch-workouts", chooses a time and signs in
-  Then the browser shows "This account cannot use Planner on this cloud."
-  And the connections page lists no Planner job for the member
-```
-
-```gherkin
-@cloud
-Scenario: [ACCESS-275] A visitor finds a member's public link gone while the member may not use the app that made it
-  # Intent: unclear F92
-  # Result: no test yet
-  # Note: Section: a new section "Public links and the account's apps" under "What an app may reach". The scenario belongs with the public link scenarios of common-data.md; STA-351 reserved no SHARED IDs (decisions.md, "scenario homes").
-  Given a member published a Photos album through a public link
-  And a cloud operator removed Photos from the member's apps
-  When a visitor opens the link fifteen minutes later
-  Then the visitor sees the same page as for a link that no longer exists
-  When the cloud operator adds Photos to the member's apps again
-  Then the visitor sees the album again through the same link within fifteen minutes
-```
-
-```gherkin
 @local @cloud
 Scenario: [ACCESS-276] A cloud operator sets and reads an account's apps from the terminal
   # Intent: confirmed
@@ -294,6 +255,49 @@ Scenario: [ACCESS-279] A member who may use only Photos keeps syncing every file
   And the member's computer is signed in and syncs the member's library
   When the member adds a document to the library on the computer
   Then the document reaches the member's other computer
+```
+
+## scenarios/app-data.md
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-180] A member's scheduled job of an app the member lost stops, and the connections page says why
+  # Intent: unclear F91
+  # Result: no test yet
+  # Note: Section: a new section "Scheduled jobs and the account's apps" after the scheduled job scenarios (APP-DATA-115). Moved from ACCESS-273 while staged.
+  Given a member's Planner job "fetch-workouts" is on
+  And a cloud operator removed Planner from the member's apps before the job's time
+  When the member opens the connections page after the job's time
+  Then the job's row reads "Your account cannot use Planner on this cloud, so the job cannot run." with "Turn it on again"
+  And the job does not run again until the member turns it on again
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-181] A member who turns on a job of an app the account may not use sees a refusal
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Section: "Scheduled jobs and the account's apps". Moved from ACCESS-274 while staged.
+  Given a member's account may use Photos only
+  When the member opens Planner's job consent page for "fetch-workouts", chooses a time and signs in
+  Then the browser shows "This account cannot use Planner on this cloud."
+  And the connections page lists no Planner job for the member
+```
+
+## scenarios/common-data.md
+
+```gherkin
+@cloud
+Scenario: [SHARED-240] A visitor finds a member's public link gone while the member may not use the app that made it
+  # Intent: unclear F92
+  # Result: no test yet
+  # Note: Section: a new section "Public links and the account's apps" after the public link scenarios. Moved from ACCESS-275 while staged.
+  Given a member published a Photos album through a public link
+  And a cloud operator removed Photos from the member's apps
+  When a visitor opens the link fifteen minutes later
+  Then the visitor sees the same page as for a link that no longer exists
+  When the cloud operator adds Photos to the member's apps again
+  Then the visitor sees the album again through the same link within fifteen minutes
 ```
 
 ## scenarios/app-lifecycle.md
@@ -357,6 +361,19 @@ Scenario: [APP-LIFE-324] A member limited to chosen apps loses an app that a clo
   And a cloud operator uninstalled Planner from the cloud and deleted its data
   When the cloud operator installs Planner again and the member signs in to Planner
   Then the browser shows "This account cannot use Planner on this cloud."
+```
+
+```gherkin
+@local @cloud
+Scenario: [APP-LIFE-325] A cloud operator's save of a member's apps keeps the member's access to an app uninstalled with its data kept
+  # Intent: unclear F94
+  # Result: no test yet
+  # Note: Section: the cloud uninstall section. The dialog lists only installed apps, so a save leaves the choice of an uninstalled app as it was.
+  Given a member's account may use Photos and Planner
+  And a cloud operator uninstalled Planner from the cloud and kept its data
+  When the cloud operator opens "Edit apps" on the member's row, ticks Probe, and chooses "Save"
+  And the cloud operator installs Planner again and the member signs in to Planner
+  Then Planner shows the member's own data from before the uninstall
 ```
 
 ## scenarios/cloud-setup.md

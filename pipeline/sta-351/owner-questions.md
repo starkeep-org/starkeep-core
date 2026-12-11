@@ -62,7 +62,7 @@ Scenario: [ACCESS-272] A member's token for an app the member lost stops working
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-273] A member's scheduled job of an app the member lost stops, and the connections page says why
+Scenario: [APP-DATA-180] A member's scheduled job of an app the member lost stops, and the connections page says why
   # Intent: unclear F91
   # Result: no test yet
   # Note: Section: a new section "Scheduled jobs and the account's apps" under "Outside clients". The scenario belongs with the job scenarios of app-data.md (APP-DATA-115); STA-351 reserved no APP-DATA IDs, so it stays here (decisions.md, "scenario homes").
@@ -84,13 +84,13 @@ A public link names the app that created it, and the cloud already stops a link 
 - Option 1: The link answers as a link that no longer exists while the member may not use the app, and answers again when the cloud operator restores the app.
 - Option 2: The link keeps answering. The cloud operator turns it off in admin-web's Public Links section, if needed.
 - Recommendation: Option 1, because a limit on an app should cover what the app publishes for the member, and the member cannot reach the link to remove it. Option 2 keeps a published album visible that neither the member nor the limit can stop without a cloud operator's extra step.
-- Scope: Provisional. Option 2 drops one check from the anonymous read and removes ACCESS-275.
+- Scope: Provisional. Option 2 drops one check from the anonymous read and removes SHARED-240.
 
 The scenario this question leaves unclear:
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-275] A visitor finds a member's public link gone while the member may not use the app that made it
+Scenario: [SHARED-240] A visitor finds a member's public link gone while the member may not use the app that made it
   # Intent: unclear F92
   # Result: no test yet
   # Note: Section: a new section "Public links and the account's apps" under "What an app may reach". The scenario belongs with the public link scenarios of common-data.md; STA-351 reserved no SHARED IDs (decisions.md, "scenario homes").
@@ -172,6 +172,19 @@ Scenario: [APP-LIFE-324] A member limited to chosen apps loses an app that a clo
   Then the browser shows "This account cannot use Planner on this cloud."
 ```
 
+```gherkin
+@local @cloud
+Scenario: [APP-LIFE-325] A cloud operator's save of a member's apps keeps the member's access to an app uninstalled with its data kept
+  # Intent: unclear F94
+  # Result: no test yet
+  # Note: Section: the cloud uninstall section. The dialog lists only installed apps, so a save leaves the choice of an uninstalled app as it was.
+  Given a member's account may use Photos and Planner
+  And a cloud operator uninstalled Planner from the cloud and kept its data
+  When the cloud operator opens "Edit apps" on the member's row, ticks Probe, and chooses "Save"
+  And the cloud operator installs Planner again and the member signs in to Planner
+  Then Planner shows the member's own data from before the uninstall
+```
+
 Answer:
 
 ### F95. May an account with no stored app choice use every app? — STA-351, Provisional
@@ -198,6 +211,47 @@ Scenario: [ACCESS-278] A member whose account a cloud operator created outside a
   Then each app shows the member's own data
   And the member's row in the Cloud Users section shows "All apps"
 ```
+
+Answer:
+
+### F96. What should a member see on reloading an app that a cloud operator removed from the member's apps during the member's session? — STA-351 step 3, Provisional
+
+Problem: A member who reloads an app after losing it may see a bare "Forbidden" page from the gateway, or the app's own pages without any data, instead of the sentence that says why.
+
+The app's pages pass the gateway's session authorizer, which can only allow or refuse a request; a refusal shows the gateway's fixed `{"message":"Forbidden"}` body, and the gateway cannot render a page. The plan's probe of 2026-12-11 (plan.md, section "Probes") showed that the authorizer can pass a value to the app's function instead. The sentence on a reload therefore needs the platform's app client, the library inside each app's server, to render it, and an app shows it only after the app moves to the new app client.
+
+- Option 1: The gateway refuses every request of the session except a page load. A page load reaches the app's function with the authorizer's flag "refused", and the app client answers it with the refusal page and runs no app code. An app built on an older app client serves its page, whose data requests the gateway and the data server refuse. The member then sees the app empty until the app moves to the new app client.
+- Option 2: The gateway refuses every request of the session, page loads included. The member sees the gateway's bare "Forbidden" page on every reload of the app, in every app, until the member signs out and signs in again, when the sign-in shows the sentence.
+- Recommendation: Option 1, because every app on the new app client shows the sentence at the first reload, and the data stays refused in both options. Option 2 needs no app change and keeps an older app's pages closed, but every member who loses an app mid-session sees a bare error page with no reason in every app, and the session cookie keeps that page in place for up to thirty days.
+- Scope: Provisional. Option 2 removes the authorizer's flag and the app client's refusal page, and changes ACCESS-265's last two steps.
+
+The scenario this question leaves unclear:
+
+```gherkin
+@cloud
+Scenario: [ACCESS-265] A member using an app that a cloud operator removed from the member's apps loses it within fifteen minutes
+  # Intent: unclear F96
+  # Result: no test yet
+  # Note: Section: "What a session reaches". Planner is built on the app client of the release that adds app choices (F96).
+  Given a member has Planner open in a browser
+  And a cloud operator removed Planner from the member's apps
+  When the member reloads Planner fifteen minutes later
+  Then the browser shows "This account cannot use Planner on this cloud."
+  And the browser shows none of the member's Planner data
+```
+
+Answer:
+
+### A90. Do an account's apps live in two new platform tables, one row per account and one row per allowed app? — STA-351 step 3, Provisional
+
+Problem: A cloud operator must be able to give an account all apps, a list of apps, or no apps, and later features need one place for each account's facts; one table of allowed apps cannot tell "no apps" from "no choice stored", which means all apps (F95).
+
+The owner's answer of 2026-12-10 placed entitlements in "a platform table", and the brainstorm sketched `accounts.app_entitlements (user_id, app_id, role, source, created_at)`. Each new database table is an architecture question. The plan needs a stored "no apps" that differs from a missing row, because a missing row means all apps under F95.
+
+- Option 1: Two tables in the `platform` schema. `platform.accounts (user_id, all_apps)` holds one row per account whose apps a cloud operator set, keyed on the Cognito `sub`; Feature 1's library flag later joins it as a column. `platform.app_entitlements (user_id, app_id)` holds one row per allowed app, keyed on both columns; Feature 3's role later joins it as a column. A save rewrites both in one transaction.
+- Option 2: One table, `platform.app_entitlements (user_id, app_id)`, with the marker rows `*` for all apps and the empty app ID for "no apps". The record of later account facts then needs a second table anyway, or more markers.
+- Recommendation: Option 1, because each fact has one plain column, no app ID doubles as a marker, and Features 1 and 3 add one column each through an additive migration. Option 2 saves one table today and pushes the second table to Feature 1.
+- Scope: Provisional. Option 2 changes the migration `0004_account_apps`, the broker's one read and the operator's one write, before any release; after a release it needs a migration of existing rows.
 
 Answer:
 

@@ -95,3 +95,75 @@
 - Choice: The temporary folder, under the agent's scratch folder, with the skill's checker (amkoller/skills 37f053b) and `--questions --feature-questions pipeline`. It printed "29 scenarios in 3 files; 0 errors." Without `--feature-questions` it reports the eight unclear scenarios, which shows that F90 to F95 resolve from this folder.
 - Cost to reverse: none.
 - Tags: process, scenarios
+
+### STA-351 · step 3 · 2026-12-11 14:03 — which release carries the feature
+
+- Question: Does STA-351 ride in release 2 or a later release?
+- Alternatives: release 2, beside PR C and PR D; the first release after release 2.
+- Choice: The first release after release 2, because release 2's window should hold only its breaking upgrade. The migration is additive, so it can also ride in release 2 unchanged if it merges before the owner releases; the owner picks the release (plan.md, section "Release and upgrade path").
+- Cost to reverse: low, the release choice changes no code.
+- Tags: release, data
+
+### STA-351 · step 3 · 2026-12-11 14:03 — role names in a migration's grants
+
+- Question: How does `0004_account_apps` grant the installer role and Drive's role, whose names depend on the stack prefix, when the cloud runner's `grant` step runs fixed SQL?
+- Alternatives: grant `SELECT` to `PUBLIC`, as other platform tables do; a new step kind per role; `{installer}` and `{drive}` placeholders in `grant` steps, with a `{drive}` grant skipped while Drive's role does not exist, and Drive's DDL granting the same read.
+- Choice: The placeholders, because `PUBLIC` breaks R3, and a step kind per role adds a kind to both runners for one substitution (plan.md, section D2).
+- Cost to reverse: low before release; the placeholders become part of released migration files afterwards.
+- Tags: data, security
+
+### STA-351 · step 3 · 2026-12-11 14:03 — how long the broker caches an account's apps
+
+- Question: How long does a broker container keep an account's apps?
+- Alternatives: no cache; 300 seconds, as the gateway's authorizer cache; 120 seconds.
+- Choice: 120 seconds, because it bounds a narrowed choice at about seven minutes with the gateway's cache, inside R25's fifteen, at one read per container and account per two minutes. No cache lengthens every request against the Lambda concurrency cap. Failures are never cached.
+- Cost to reverse: low, one constant.
+- Tags: performance, security
+
+### STA-351 · step 3 · 2026-12-11 14:03 — the session authorizer on a failed read
+
+- Question: What does the session authorizer do when it cannot read the account's apps?
+- Alternatives: refuse, which the gateway caches for 300 seconds; allow, which breaks R24; fail, so the gateway answers 500 and caches nothing.
+- Choice: Fail, because a refusal after one throttled read would lock a member out for five minutes, and the 503 policy treats such a failure as a robustness defect. Assumption A8 and contingency K3 cover the caching behaviour, which step S0 probes. R24 is amended.
+- Cost to reverse: low.
+- Tags: security, robustness
+
+### STA-351 · step 3 · 2026-12-11 14:03 — the consent page's sign-in before the form
+
+- Question: How does the consent page sign the member in before listing the account's apps, while each delegation keeps its own refresh token?
+- Alternatives: one sign-in that parks its refresh token in a `delegation.authorizations`-style row while the form waits; the connections page's existing short sign-in first, then today's per-delegation sign-in at the approval, which managed login completes without a password.
+- Choice: Two sign-ins, because they add no stored state and keep one refresh token per delegation, as `connect-routes.ts` requires (plan.md, section D7).
+- Cost to reverse: medium, the flow changes order again.
+- Tags: auth, ui
+
+### STA-351 · step 3 · 2026-12-11 14:03 — no SQLite table and no unread columns
+
+- Question: Does the feature add a local table, and does `platform.accounts` carry a time or a source column?
+- Alternatives: a `platform_` SQLite table through local `0003_*`, and `updated_at`; neither.
+- Choice: Neither, because a computer has no limit (non-goal), and no code reads a time or a source; the repository's CLAUDE.md forbids building for expected needs. A later feature adds a column through an additive migration.
+- Cost to reverse: low.
+- Tags: data
+
+### STA-351 · step 3 · 2026-12-11 14:03 — "All apps" in the add form writes nothing
+
+- Question: Does creating an account with "All apps" store a row?
+- Alternatives: store `all_apps` true; store nothing, since a missing row means all apps (F95).
+- Choice: Store nothing, because the two states mean the same, and the default add then has no extra write that can fail after Cognito created the account. A list at creation writes its rows, and a failed write leaves the account on all apps with the message "The account is created, but saving its apps failed."
+- Cost to reverse: low.
+- Tags: data, ui
+
+### STA-351 · step 3 · 2026-12-11 14:03 — the moved scenarios
+
+- Question: Do the job and public-link scenarios stay in users-and-access.md now that the coordinator reserved APP-DATA-180…189 and SHARED-240…249?
+- Alternatives: keep ACCESS-273 to ACCESS-275; move them to their owning files.
+- Choice: Move them while they are staged: ACCESS-273 becomes APP-DATA-180, ACCESS-274 becomes APP-DATA-181, ACCESS-275 becomes SHARED-240, as step 2's decision "scenario homes" foresaw. Requirements and owner questions name the new IDs; ACCESS-273 to ACCESS-275 stay unused.
+- Cost to reverse: low while staged.
+- Tags: process, scenarios
+
+### STA-351 · step 3 · 2026-12-11 14:03 — no system constraints entries
+
+- Question: Where do the confirmed assumptions go, when the step's rule adds them to the `<system constraints>` document and the repository holds none?
+- Alternatives: start the document in this commit; record the evidence in plan.md, section "Assumptions".
+- Choice: The plan, because starting the document needs the seeding investigation of section "System constraints and invariants" of `development-process`, which this feature does not own. The seeding investigation can lift A1 to A6 from the plan.
+- Cost to reverse: low.
+- Tags: process
