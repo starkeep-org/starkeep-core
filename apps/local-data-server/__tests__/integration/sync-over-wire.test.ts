@@ -36,6 +36,7 @@ import {
   listRecords,
   eventually,
   openSse,
+  registerWithBytes,
   type InstalledApp,
 } from "../helpers.js";
 
@@ -724,6 +725,56 @@ describe("blob staging across the wire", () => {
       expect(await fetchBytes(driveB, record.id)).toBe("staged-bytes");
     });
   });
+});
+
+describe("an original lost on the device that took it, before it uploaded", () => {
+  // STA-190: nothing tells the other devices that the original is gone, so they
+  // go on answering that the cloud holds it.
+  it.fails(
+    "the other computer says the original is not available anywhere, not that it is in the cloud (BYTES-011)",
+    { timeout: 60_000 },
+    async () => {
+      // A plays the phone. Its uploads fail while the photo is new, so the
+      // original never reaches the cloud before A loses it.
+      cloud.failures.blobPuts = 1_000_000;
+      try {
+        const { status, body } = await registerWithBytes(driveA, {
+          type: "image/jpeg",
+          contentType: "image/jpeg",
+          bytes: `camera-roll-photo-${Math.random()}`,
+          fileName: "lost-before-upload.jpg",
+          fidelity: 6000,
+        });
+        expect(status, JSON.stringify(body)).toBeLessThan(300);
+        const id = body.record!.id;
+        const res = await driveA.fetch(`/data/records/${id}`);
+        const row = ((await res.json()) as { record: Record<string, string> }).record;
+        const path = row.path!;
+        const key = row.objectStorageKey ?? row.object_storage_key;
+        expect(path.startsWith(serverA.starkeepDir)).toBe(true);
+        // The member deletes the photo from the camera roll.
+        await rm(path);
+        cloud.failures.blobPuts = 0;
+
+        await converge();
+        // The original never reached the cloud.
+        expect(key).toBeTruthy();
+        expect(cloud.blobPutLog).not.toContain(key);
+        const where = encodeURIComponent(JSON.stringify({ id }));
+        const listed = await driveB.fetch(`/data/records?where=${where}`);
+        expect(listed.status).toBe(200);
+        const [onB] = (
+          (await listed.json()) as {
+            records: Array<{ id: string; stand_ins: { original_placement: string } }>;
+          }
+        ).records;
+        expect(onB?.id, "the photo's record on the other computer").toBe(id);
+        expect(["here", "cloud"]).not.toContain(onB!.stand_ins.original_placement);
+      } finally {
+        cloud.failures.blobPuts = 0;
+      }
+    },
+  );
 });
 
 describe("verification and repair across the wire", () => {
