@@ -35,12 +35,12 @@ The planner ran one probe on 2026-12-11 in us-west-2 (account 026090522855, defa
 | A REQUEST authorizer (payload 2.0, simple responses, 300-second cache) with the identity sources `$request.header.Cookie` and `$context.routeKey`, on the routes `ANY /apps/a/{proxy+}` and `ANY /apps/b/{proxy+}` | API Gateway accepted `$context.routeKey` as an identity source. One cookie on `/apps/a/x`, `/apps/a/y`, `/apps/b/x`, `/apps/b/y`, `/apps/a/z` invoked the authorizer twice: once for each route key. The authorizer's event carried `routeKey`. | The session authorizer learns the app from `routeKey`, and its cached decision stays per app (assumption A4, R11).                          |
 | The same requests, read from the integration's event                                                                                                                                                               | The function behind the route received the authorizer's context in `requestContext.authorizer.lambda`, with no parameter mapping on the integration.                                                                                            | The refusal flag reaches the app client without a change to each app's integration, so no app redeploy is needed for the flag (section D4). |
 
-Two probes could not run in the planner's sandbox, because agent sandboxes cannot reach DSQL's port 5432. Step S0 runs them from an environment that reaches the port, on a throwaway DSQL cluster, before any code relies on them:
+Step S0's two DSQL probes ran on 2026-12-11 in us-west-2, on the throwaway DSQL cluster `bbujthaouckdaz5l6adhod7rpm`, tagged `starkeep:probe=sta295c` and deleted afterwards (`get-cluster` then answered `ResourceNotFoundException`). An agent's shell reached port 5432, so the planner's earlier failure to connect was not a property of agent sandboxes. Both results match the plan:
 
-- Two transactions that each rewrite one account's rows at once: DSQL answers the later commit with an optimistic-concurrency conflict (SQLSTATE `40001`, message `OC000`), and a retry of the whole save succeeds. Decides section D10's retry.
-- `GRANT SELECT ON platform.<t> TO "<role>"` for a role that does not exist fails with SQLSTATE `42704`, and `pg_roles` shows the role's absence first. Decides section D2's skip rule.
+- Two open transactions each rewrote one account's rows in `platform.accounts` and `platform.app_entitlements`, then committed at the same time. One commit succeeded. The other failed at `COMMIT` with SQLSTATE `40001` and the message "change conflicts with another transaction (OC000)"; no earlier statement failed. A retry of the whole save succeeded, and the tables then held only the retried choice. Two rounds gave the same result. Section D10's single retry stands, and the retry must cover the `COMMIT`. Contingency K1 does not apply.
+- `GRANT SELECT ON platform.app_entitlements TO "no-such-role"` failed with SQLSTATE `42704` and the message `role "no-such-role" does not exist`. `SELECT rolname FROM pg_roles WHERE rolname = 'no-such-role'` returned no row. Section D2's skip rule stands.
 
-Step S0 also re-creates a throwaway HTTP API to check that a thrown authorizer error answers 500 and leaves nothing cached (assumption A8).
+The rest of step S0 still waits: a throwaway HTTP API to check that a thrown authorizer error answers 500 and leaves nothing cached (assumption A8).
 
 ## Design
 
@@ -281,7 +281,7 @@ No existing scenario asserts that a member may use an app the account may not us
 
 Each step is one commit that passes the unit tier alone. Steps S1 onward start after STA-295 PR D merges and the branch rebases onto main.
 
-- S0. Probes: on a throwaway DSQL cluster from an environment that reaches port 5432, the conflict code of two concurrent saves and the grant error for a missing role; on a throwaway HTTP API, the 500 and the empty cache after a thrown authorizer error (A8). Record the results in section "Probes". Delete every resource.
+- S0. Probes: the two DSQL probes are done (section "Probes"). On a throwaway HTTP API, the 500 and the empty cache after a thrown authorizer error (A8) remain. Record the result in section "Probes". Delete every resource.
 - S1. Move the staged scenarios into `scenarios/users-and-access.md`, `app-data.md`, `common-data.md`, `app-lifecycle.md` and `cloud-setup.md` in the v3 format (core #285), add the `# Note:` lines of section "Removed or narrowed behaviour", delete `scenarios.md`, run `pnpm check:scenarios`.
 - S2. `protocol-primitives`: the codes, the message, the job attention, with unit tests; changeset.
 - S3. The runner's placeholders and `RunnerInput.drive`, with unit tests on both runners.
