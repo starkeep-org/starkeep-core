@@ -285,6 +285,12 @@ describe("a keywords run", () => {
       });
       const outcome = await runKeywords(deps);
       expect(outcome.message).toContain("1 has no bytes to read");
+      expect(sent.find((s) => s.path === "/data/labels/values")?.body?.json).toEqual({
+        labels: [
+          { recordId: "R1", key: "keyword", values: ["kettle"] },
+          { recordId: "R2", key: "keyword", values: [] },
+        ],
+      });
       expect(sent.at(-1)?.body?.json).toEqual({
         labels: [
           { recordId: "R1", key: "indexed" },
