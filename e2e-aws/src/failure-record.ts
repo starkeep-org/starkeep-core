@@ -11,6 +11,21 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+/**
+ * Whether a step failed the run, as an `afterEach` hook sees the step.
+ *
+ * Vitest turns an expected failure (`it.fails`) into a pass only after the hooks
+ * ran, so a hook reads "fail" from a step that failed as expected, and "pass"
+ * from one that passed although its marker expects a failure.
+ */
+export function stepFailedRun(task: {
+  readonly fails?: boolean;
+  readonly result?: { readonly state: string };
+}): boolean {
+  const state = task.result?.state;
+  return state === (task.fails ? "pass" : "fail");
+}
+
 /** One failed assertion, as vitest hands it to `onTestFailed`. */
 export interface FailedAssertion {
   message?: string;

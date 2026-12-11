@@ -60,7 +60,7 @@ import {
 } from "@starkeep/protocol-primitives";
 import { appSyncableTableName, sqliteCompiler } from "@starkeep/storage-sqlite";
 import { AWS_TESTS_ENABLED, STACK_PREFIX, REGION, TEARDOWN } from "./env.js";
-import { recordStepFailure, type FailedAssertion } from "./failure-record.js";
+import { recordStepFailure, stepFailedRun, type FailedAssertion } from "./failure-record.js";
 import {
   E2E_DEPLOYMENT_NAME,
   ensureBootstrapStack,
@@ -944,7 +944,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       let anyFailed = false;
       let holdsPrefix = false;
       afterEach((ctx) => {
-        if (ctx.task.result?.state === "fail") anyFailed = true;
+        if (stepFailedRun(ctx.task)) anyFailed = true;
       });
 
       // The run dir persists between runs so a kept-up cloud stack can be reused
