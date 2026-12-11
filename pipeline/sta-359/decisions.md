@@ -176,3 +176,11 @@
 - Cost to reverse: low; one more review.
 - Tags: process, review
 - Author: coordinator
+
+### D23. STA-359 · step 6 · 2026-12-11 17:38 — Vitest itself names the expected-failure marker
+
+- Question: How does the marks tool learn that a Vitest test carries `it.fails`, when another file defines the test or a condition picks the marker?
+- Alternatives: search more source files for the marker; move the two journey tests into the test file; add a reporter that writes the marker into the report.
+- Choice: the reporter, because Vitest knows the marker of every test, however the test is defined. Reading the source stays only for Jest and for the report of a hand run.
+- Cost to reverse: low; one small file and one line in each copy of the tool.
+- Tags: scenarios, tooling
