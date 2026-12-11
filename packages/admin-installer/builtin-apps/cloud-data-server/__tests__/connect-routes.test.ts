@@ -358,6 +358,48 @@ describe("the connections list", () => {
     const revokes = cognitoCalls.filter((c) => c.url.endsWith("/oauth2/revoke"));
     expect(revokes.at(-1)!.body.get("token")).toBe("refresh-dlg-1");
   });
+
+  // STA-153: the page shows a run's message only after a failed run.
+  it.fails("shows a successful run's message beside the run (APP-DATA-157)", async () => {
+    const cookies = await signedIn();
+    const finished = Date.UTC(2026, 11, 10, 6, 0, 4);
+    db.on(/select .* from "delegation"\."grants" where "user_id"/, []);
+    db.on(/from "delegation"\."jobs"/, [
+      {
+        id: "job-1",
+        user_id: TEST_USER_ID,
+        app_id: "planner",
+        job: "fetch-workouts",
+        mode: "readwrite",
+        time_zone: "Europe/Berlin",
+        time_of_day: "07:00",
+        cognito_refresh_ciphertext: "x",
+        created_at_ms: String(finished - 86_400_000),
+        updated_at_ms: String(finished),
+        revoked_at_ms: null,
+        next_due_at_ms: String(finished + 86_400_000),
+        lease_id: null,
+        lease_until_ms: null,
+        last_started_at_ms: String(finished - 4_000),
+        last_finished_at_ms: String(finished),
+        last_status: "ok",
+        last_message: "3 new workouts",
+        attention: null,
+        failures: 0,
+      },
+    ]);
+
+    const list = await handleConnectRoute(
+      req({ rawPath: "/connections", cookieHeader: cookies }),
+      deps(),
+    );
+
+    expect(list.statusCode).toBe(200);
+    const row = /<tr><td>planner<\/td>.*?<\/tr>/s.exec(list.body)![0];
+    const lastRun = /<td>(Succeeded on [^<]+)<br>(.*?)<\/td>/s.exec(row);
+    expect(lastRun?.[1]).toBe(`Succeeded on ${new Date(finished).toUTCString()}`);
+    expect(lastRun?.[2]).toContain("3 new workouts");
+  });
 });
 
 describe("the connections list's OAuth rows", () => {

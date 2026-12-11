@@ -1447,7 +1447,10 @@ Scenario: [APP-DATA-160] A run that Planner reports as temporarily failed runs a
 @cloud
 Scenario: [APP-DATA-157] A member sees a successful run's message beside the run on the connections page
   # Intent: confirmed
-  # Review: Suspected defect STA-153, not yet observed. The connections page shows a run's message only after a failed run.
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the connections list > shows a successful run's message beside the run (APP-DATA-157)"
+  # Result: not run yet
+  # Fails with: connect-routes.test.ts › "the connections list > shows a successful run's message beside the run (APP-DATA-157)": expected '' to contain '3 new workouts'
+  # Defect: STA-153. The row's last run reads "Succeeded on <time>" with nothing beside it.
   Given a member's "fetch-workouts" job last ran and Planner answered with success and the message "3 new workouts"
   When the member opens the connections page
   Then the row's last run reads "Succeeded on <time>" with "3 new workouts" beside it
