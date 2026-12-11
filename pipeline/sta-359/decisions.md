@@ -167,3 +167,12 @@
 - Choice: keep both, with the note that review rev-359-b2b3 gave the two core rows. The owner's question lists quote these scenarios as one of the options, and each row stays a defect under both outcomes, because today's behaviour matches neither. The commit that records an answer rewrites the scenario, the test and the `# Defect:` text where the answer picks the recommendation.
 - Cost to reverse: low; eight scenarios and their tests.
 - Tags: scenarios, tests
+
+### D22. STA-359 coordinator · step 5 · 2026-12-11 16:54 — Reviewer B reads a sample
+
+- Question: How much does Reviewer B read, after one reviewer has read each batch?
+- Alternatives: a full second read of the 146 rows; no second review.
+- Choice: a sample of at least 20 confirmed rows over all batches, plus every commit that a reviewer made, the marks tools, the disconfirmed row and the row that nothing can exercise. The change adds tests and scenario lines and no production code, and no reviewer overturned a verdict, so a full second read costs more than the risk warrants. The reviewers' own commits had no reader yet. An overturned verdict in the sample widens the read to the rest of its batch.
+- Cost to reverse: low; one more review.
+- Tags: process, review
+- Author: coordinator
