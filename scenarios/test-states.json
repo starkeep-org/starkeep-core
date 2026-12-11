@@ -2614,11 +2614,25 @@
     "commit": "3ea1bc37",
     "date": "2026-12-10"
   },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > refuses a 10 MB one-request upload as too large, with an error that names the cloud's limit (BYTES-038)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "aws",
+    "commit": "83205b52",
+    "date": "2026-12-11"
+  },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > removing the web app alone takes the site down, and an install brings it back": {
     "status": "passing",
     "tier": "aws",
     "commit": "02b449fc",
     "date": "2026-12-07"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > scripts/teardown-cloud-apps.sh leaves probe uninstalled with its data kept, as an uninstall does (APP-LIFE-170)": {
+    "status": "failing",
+    "expected": true,
+    "tier": "aws",
+    "commit": "83205b52",
+    "date": "2026-12-11"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > scripts/update-bootstrap.sh finds nothing to change on the stack just verified": {
     "status": "passing",
