@@ -11,7 +11,7 @@
  * so a test can start at any path and then click its way to another.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { App } from "../src/App";
@@ -119,6 +119,211 @@ describe("the dashboard", () => {
     renderAt("/");
     expect(await screen.findByText(/list failed: 500/)).toBeTruthy();
   });
+});
+
+/**
+ * A machine whose data server and Drive are stopped, where Start answers with
+ * the daemon route's refusal for `id`. Every other call answers as in
+ * `stubFetch`.
+ */
+function stubFailedStart(id: string, answer: { error: string; logPath?: string }) {
+  const fallback = stubFetch();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/exec/daemon") && init?.method === "POST") {
+        const body = JSON.parse(init.body as string) as { action: string; id: string };
+        if (body.action === "start" && body.id === id)
+          return Response.json(answer, { status: 500 });
+      }
+      return fallback(input);
+    }),
+  );
+}
+
+/** The card whose title reads `name`. */
+async function card(name: string): Promise<HTMLElement> {
+  const title = await screen.findByText(name, {
+    selector: "[data-slot=card-title] *, [data-slot=card-title]",
+  });
+  return title.closest("[data-slot=card]") as HTMLElement;
+}
+
+/**
+ * Press `button` on the card, then read what the card says a few seconds
+ * later: its text, and whether it still shows a spinner.
+ */
+async function startAndRead(name: string, button: RegExp) {
+  const user = userEvent.setup();
+  renderAt("/");
+  const el = await card(name);
+  await user.click(await within(el).findByRole("button", { name: button }));
+  const read = () => ({
+    text: (el.textContent ?? "").replace(/\s+/g, " "),
+    spinner: el.querySelector(".animate-spin") !== null,
+  });
+  return { el, read };
+}
+
+/** Wait up to three seconds for `check` to hold, and return what the card shows then. */
+async function settle(
+  read: () => { text: string; spinner: boolean },
+  check: (shown: { text: string; spinner: boolean }) => void,
+) {
+  await waitFor(() => check(read()), { timeout: 3000 }).catch(() => undefined);
+  return read();
+}
+
+describe("a start that fails on the Local cards", () => {
+  const LOG = "/home/op/.starkeep/pids/local-data-server.log";
+
+  // STA-172: the card ignores the route's answer, spins for 90 seconds, then shows Offline.
+  it.fails(
+    "shows which program holds the data server's port, and stops the spinner (LDS-014)",
+    async () => {
+      const message =
+        "Port 9820 is already in use by pid 4242 (python3 -m http.server 9820), which does not look like a Starkeep daemon. Stop that process, then start 'local-data-server' again.";
+      stubFailedStart("local-data-server", { error: message });
+      const { read } = await startAndRead("Data Server", /Start Data Server/);
+      const shown = await settle(read, (s) => {
+        expect(s.text).toContain(message);
+        expect(s.spinner).toBe(false);
+      });
+      expect(shown.text).toContain(message);
+      expect(shown.spinner).toBe(false);
+    },
+  );
+
+  // STA-172: the card ignores the route's answer, spins for 90 seconds, then shows Offline.
+  it.fails(
+    "shows the data server's last log lines and names the log file when it exits during startup (LDS-015)",
+    async () => {
+      const tail = "Error: cannot read /home/op/.starkeep/config.json: Unexpected token } in JSON";
+      stubFailedStart("local-data-server", {
+        error: `'local-data-server' exited during startup.\n\nLast log output (${LOG}):\n${tail}`,
+        logPath: LOG,
+      });
+      const { read } = await startAndRead("Data Server", /Start Data Server/);
+      const check = (s: { text: string; spinner: boolean }) => {
+        expect(s.text).toContain("'local-data-server' exited during startup.");
+        expect(s.text).toContain(tail);
+        expect(s.text).toContain(LOG);
+        expect(s.spinner).toBe(false);
+      };
+      check(await settle(read, check));
+    },
+  );
+
+  // STA-172: the card ignores the route's answer, spins for 90 seconds, then shows Offline.
+  it.fails(
+    "names the missing packages and the install command when the checkout's dependencies are missing (LDS-016)",
+    async () => {
+      const message =
+        "'local-data-server' cannot start: 2 dependencies are not installed (hono, tsx). Run `pnpm install` in /home/op/starkeep-core. Then try again.";
+      stubFailedStart("local-data-server", { error: message });
+      const { read } = await startAndRead("Data Server", /Start Data Server/);
+      const check = (s: { text: string; spinner: boolean }) => {
+        expect(s.text).toContain(message);
+        expect(s.text).not.toMatch(/\bRunning\b/);
+      };
+      check(await settle(read, check));
+    },
+  );
+
+  // STA-172: the card ignores the route's answer, spins for 90 seconds, then shows Offline.
+  it.fails(
+    "says the environment is at fault, and names the sandbox, when Node cannot start processes (LDS-017)",
+    async () => {
+      const check =
+        "Environment check failed: this Node runtime could not spawn a child process that reads /home/op/starkeep-core and writes under /home/op/.starkeep/pids (spawnSync /usr/bin/node EACCES). No daemon can start until this is fixed.";
+      const snap =
+        "Node.js is running from a Snap package (SNAP is set in the environment). Snap confinement is a known cause of silent daemon failures — install Node via nvm or a system package instead.";
+      stubFailedStart("local-data-server", {
+        error: `'local-data-server' exited during startup.\n\nThe log file (${LOG}) is empty.\n\n${check}\n${snap}`,
+        logPath: LOG,
+      });
+      const { read } = await startAndRead("Data Server", /Start Data Server/);
+      const expectShown = (s: { text: string; spinner: boolean }) => {
+        expect(s.text).toContain(check);
+        expect(s.text).toContain("Snap package");
+      };
+      expectShown(await settle(read, expectShown));
+    },
+  );
+
+  // STA-172: the card ignores the route's answer, shows "Starting Drive…" for 20 seconds, then "Stopped".
+  it.fails(
+    "shows why Drive exited during startup, with its last log lines and log file, and stops the spinner (DRIVE-004)",
+    async () => {
+      const driveLog = "/home/op/.starkeep/pids/drive.log";
+      const tail = "Error: Cannot find module '/home/op/starkeep-core/apps/drive/dist/server.js'";
+      stubFailedStart("drive", {
+        error: `'drive' exited during startup.\n\nLast log output (${driveLog}):\n${tail}`,
+        logPath: driveLog,
+      });
+      const { read } = await startAndRead("Starkeep Drive", /Start Drive/);
+      const check = (s: { text: string; spinner: boolean }) => {
+        expect(s.text).toContain("'drive' exited during startup.");
+        expect(s.text).toContain(tail);
+        expect(s.text).toContain(driveLog);
+        expect(s.spinner).toBe(false);
+      };
+      check(await settle(read, check));
+    },
+  );
+
+  // STA-172: the card ignores the route's answer, shows "Starting Drive…" for 20 seconds, then "Stopped".
+  it.fails(
+    "shows which program holds Drive's port, and stops the spinner (DRIVE-072)",
+    async () => {
+      const message =
+        "Port 9830 is already in use by pid 4343 (python3 -m http.server 9830), which does not look like a Starkeep daemon. Stop that process, then start 'drive' again.";
+      stubFailedStart("drive", { error: message });
+      const { read } = await startAndRead("Starkeep Drive", /Start Drive/);
+      const check = (s: { text: string; spinner: boolean }) => {
+        expect(s.text).toContain(message);
+        expect(s.spinner).toBe(false);
+      };
+      check(await settle(read, check));
+    },
+  );
+});
+
+describe("Drive's sharing switch on a joined computer", () => {
+  // STA-173: the card shows the greyed-out checkbox with no explanation.
+  it.fails(
+    "greys out Enable sharing and says only the computer that deployed the cloud can change it (DRIVE-011)",
+    async () => {
+      // A joined computer holds the cloud's address but not the identity pool it is administered through.
+      vi.stubGlobal(
+        "fetch",
+        stubFetch({
+          "/api/config": {
+            config: {
+              region: "us-east-2",
+              apiGatewayUrl: "https://abc123.execute-api.us-east-2.amazonaws.com",
+              publicBaseUrl: "https://d1.cloudfront.net",
+            },
+          },
+        }),
+      );
+      renderAt("/");
+      const el = await card("Starkeep Drive");
+      const box = (await within(el).findByRole("checkbox", {
+        name: /Enable sharing/,
+      })) as HTMLInputElement;
+      expect(box.disabled).toBe(true);
+      const text = () => (el.textContent ?? "").replace(/\s+/g, " ");
+      await waitFor(
+        () => expect(text()).toMatch(/only the computer that deployed (the|this) cloud/i),
+        {
+          timeout: 3000,
+        },
+      ).catch(() => undefined);
+      expect(text()).toMatch(/only the computer that deployed (the|this) cloud/i);
+    },
+  );
 });
 
 describe("the storage page", () => {

@@ -127,13 +127,20 @@ describe("Start for an installed app", () => {
     expect(await startAndAsk("legacy-app")).toBe("legacy");
   });
 
-  it("refuses an app whose pinned folder is gone, naming the folder and warning about uninstall", async () => {
-    const res = await daemonPOST(
-      jsonRequest("/api/exec/daemon", { action: "start", id: "gone-app" }),
-    );
-    expect(res.status).toBe(409);
-    const { error } = (await res.json()) as { error: string };
-    expect(error).toContain(goneDir);
-    expect(error).toContain("deletes the app's data on this machine");
-  });
+  // STA-160: the refusal says that uninstalling deletes the app's data.
+  it.fails(
+    "refuses an app whose pinned folder is gone, naming the folder, and says uninstalling keeps its data (APP-LIFE-060)",
+    async () => {
+      const res = await daemonPOST(
+        jsonRequest("/api/exec/daemon", { action: "start", id: "gone-app" }),
+      );
+      expect(res.status).toBe(409);
+      const { error } = (await res.json()) as { error: string };
+      expect(error).toContain(goneDir);
+      expect(error).toMatch(/no longer holds/);
+      expect(error).toMatch(/restore the folder/i);
+      expect(error).not.toMatch(/deletes the app's data/);
+      expect(error).toMatch(/uninstall\w*[^.]*keeps the app's data on this (computer|machine)/i);
+    },
+  );
 });

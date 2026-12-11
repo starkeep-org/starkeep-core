@@ -377,21 +377,29 @@ describe("a reinstall that the registry reports", () => {
     expect(await startAndStop({ id: "daemon-app" })).toBe(before);
   });
 
-  it("gives a reinstalled app pinned to its folder a new port", async () => {
-    const before = recordedPorts("daemon-app").port!;
-    installed("2026-11-11 11:00:00", daemonAppDir);
-    const after = await startAndStop({ id: "daemon-app" });
-    expect(after).not.toBe(before);
-    expect(recordedPorts("daemon-app").retired).toContain(before);
-  });
+  // STA-161: a reinstall retires the old port and moves the app to a new one.
+  it.fails(
+    "gives a reinstalled app pinned to its folder the port it had before (APP-LIFE-063)",
+    async () => {
+      const before = recordedPorts("daemon-app").port!;
+      installed("2026-11-11 11:00:00", daemonAppDir);
+      const after = await startAndStop({ id: "daemon-app" });
+      expect(after).toBe(before);
+      expect(recordedPorts("daemon-app").retired).not.toContain(before);
+    },
+  );
 
-  it("gives a reinstalled app found through the scan a new port", async () => {
-    const before = recordedPorts("daemon-app").port!;
-    installed("2026-11-11 12:00:00", null);
-    const after = await startAndStop({ id: "daemon-app" });
-    expect(after).not.toBe(before);
-    expect(recordedPorts("daemon-app").retired).toContain(before);
-  });
+  // STA-161: a reinstall retires the old port and moves the app to a new one.
+  it.fails(
+    "gives a reinstalled app found through the scan the port it had before (APP-LIFE-063)",
+    async () => {
+      const before = recordedPorts("daemon-app").port!;
+      installed("2026-11-11 12:00:00", null);
+      const after = await startAndStop({ id: "daemon-app" });
+      expect(after).toBe(before);
+      expect(recordedPorts("daemon-app").retired).not.toContain(before);
+    },
+  );
 });
 
 describe("the ps guard on port-based stop", () => {

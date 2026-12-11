@@ -414,3 +414,78 @@ describe("the dependency install at Install", () => {
     expect(screen.getByText(/Run it yourself in \/apps\/dice before you start Dice/)).toBeTruthy();
   });
 });
+
+describe("the consent dialog at a local Install", () => {
+  type Grant = { types: string[]; access: "read" | "readwrite"; metadataWrite?: boolean };
+  // The scenario's Examples: each grant, its category and the access it shows.
+  const examples: Array<{ grant: Grant; category: string; files: string; meta: string }> = [
+    {
+      grant: { types: ["image/png", "image/jpeg", "image/avif"], access: "readwrite" },
+      category: "Images",
+      files: "read + write",
+      meta: "read + write",
+    },
+    {
+      grant: { types: ["image/jpeg"], access: "read", metadataWrite: true },
+      category: "Images",
+      files: "read",
+      meta: "read + write",
+    },
+    {
+      grant: { types: ["video/mp4"], access: "read" },
+      category: "Videos",
+      files: "read",
+      meta: "read",
+    },
+    {
+      grant: { types: ["document/pdf", "text/plain"], access: "read" },
+      category: "Documents, Text files",
+      files: "read",
+      meta: "read",
+    },
+    {
+      grant: { types: ["example/note"], access: "readwrite" },
+      category: "Example files",
+      files: "read + write",
+      meta: "read + write",
+    },
+  ];
+
+  // STA-159: a readwrite grant without metadataWrite shows "metadata: read".
+  it.fails(
+    "lists each category with its files and metadata access, and its formats in the manifest's order (APP-LIFE-015)",
+    async () => {
+      const seen: string[] = [];
+      for (const { grant, category, files, meta } of examples) {
+        serve();
+        const manifest: ManifestSummary = {
+          ...approved,
+          infraRequirements: { fileAccess: [{ ...grant, rationale: "r" }] },
+        };
+        show({ ...installed, status: "not_installed", manifest });
+        const user = userEvent.setup();
+        await user.click(screen.getByRole("button", { name: "Install Dice" }));
+        // The dialog's panel holds its heading.
+        const dialog = (await screen.findByRole("heading", { name: "Install Dice?" }))
+          .parentElement!;
+        const item = within(dialog).getByText(category, { selector: "span" }).closest("li")!;
+        const badges = within(item)
+          .getAllByText(/^(files|metadata): /)
+          .map((b) => b.textContent);
+        await user.click(within(item).getByRole("button", { name: /types?$/ }));
+        const formats = within(item).getByText(grant.types.map((t) => t.split("/")[1]).join(", "));
+        seen.push(
+          `${grant.types.join(" ")} ${grant.access}: ${category} [${badges.join(", ")}] ${formats.textContent}`,
+        );
+        cleanup();
+        vi.unstubAllGlobals();
+      }
+      expect(seen).toEqual(
+        examples.map(
+          ({ grant, category, files, meta }) =>
+            `${grant.types.join(" ")} ${grant.access}: ${category} [files: ${files}, metadata: ${meta}] ${grant.types.map((t) => t.split("/")[1]).join(", ")}`,
+        ),
+      );
+    },
+  );
+});
