@@ -192,3 +192,11 @@
 - Choice: write nothing, because the standard says that an inconclusive run changes no mark. Both copies of the tool only logged the verdict and wrote the marks anyway. The Playwright shell part never wrote a report, because `packages/app-client/playwright.shell.config.ts` lacked the JSON reporter that the tool relies on; the config now adds it. The commit discards the 20 marks and 31 test states that those two runs wrote, as the README asks after an inconclusive run, and the next full browser run writes them again.
 - Cost to reverse: low; one condition in each copy of the tool.
 - Tags: scenarios, tooling
+
+### D25. STA-359 · step 7 · 2026-12-11 18:50 — An expected failure does not stop the journey's teardown
+
+- Question: The extended core run on 83205b52 passed all 171 tests, and the suite still left `sktest` up. Does the suite or the marker change?
+- Alternatives: run the two steps outside the journey; tear down by hand after every extended run until STA-164 and STA-193 are fixed.
+- Choice: the suite. Vitest turns an `it.fails` failure into a pass only after the `afterEach` hooks ran, so the journey's hook counted both expected failures as failed steps. `stepFailedRun` in `e2e-aws/src/failure-record.ts` now reads the marker, and it also counts an expected failure that passes. The stack came down by hand, after a dry run that listed only `sktest` resources. The apps journey then runs with `STARKEEP_AWS_TEARDOWN=all` instead of the standard `none`, because it shares the journey and shows that the teardown now runs.
+- Cost to reverse: low; one function and its call.
+- Tags: tests, environments

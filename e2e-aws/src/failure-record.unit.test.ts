@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { recordStepFailure, type FailedAssertion } from "./failure-record.js";
+import { recordStepFailure, stepFailedRun, type FailedAssertion } from "./failure-record.js";
 
 /** A real failed assertion, thrown and caught here, as vitest hands it to `onTestFailed`. */
 function failedAssertion(): FailedAssertion {
@@ -90,5 +90,31 @@ describe("recordStepFailure", () => {
     });
 
     expect(record.failures).toEqual([{ message: "(vitest reported no error)", where: null }]);
+  });
+});
+
+describe("stepFailedRun", () => {
+  const seen: Record<string, boolean> = {};
+  afterEach((ctx) => {
+    seen[ctx.task.name] = stepFailedRun(ctx.task);
+  });
+
+  it.fails("a step that fails as expected", () => {
+    expect(1).toBe(2);
+  });
+
+  it("a step that passes", () => {});
+
+  it("counts neither of them as a failure of the run", () => {
+    expect(seen).toEqual({
+      "a step that fails as expected": false,
+      "a step that passes": false,
+    });
+  });
+
+  it("counts a plain failure, and an expected failure that passed", () => {
+    expect(stepFailedRun({ result: { state: "fail" } })).toBe(true);
+    expect(stepFailedRun({ fails: true, result: { state: "pass" } })).toBe(true);
+    expect(stepFailedRun({ result: { state: "skip" } })).toBe(false);
   });
 });
