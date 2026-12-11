@@ -334,6 +334,18 @@ Scenarios: none
 
 Recommendation: Keep the button as built, in the custom-domain section of admin-web.
 
+### Q65. Does a reinstalled app keep its local address?
+
+Scenarios: [APP-LIFE-063] in [app-lifecycle.md](app-lifecycle.md)
+
+Recommendation: The app keeps its old port when the reinstall brings back its kept data, and gets a fresh port after "Delete data".
+
+### Q66. Does an original stay on the computer after an app read it only to make a smaller copy?
+
+Scenarios: [RESIDENCY-145] in [residency-and-stand-ins.md](residency-and-stand-ins.md)
+
+Recommendation: The original leaves once the smaller copy is made, and stays only when a member opened it. The answer also settles starkeep-apps Q13.
+
 ## Answered
 
 ### Q59. Should admin-web's cost report dialog say that the update also deploys this computer's newer cloud data server code?

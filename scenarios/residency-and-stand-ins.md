@@ -202,7 +202,7 @@ Scenario: [RESIDENCY-144] A local operator finds an original that a member opene
 ```gherkin
 @local
 Scenario: [RESIDENCY-145] A local operator finds a video's original left out of the originals here once an app made its canonical stand-in from it
-  # Intent: unclear F81
+  # Intent: unclear Q66
   # Test: apps/local-data-server/__tests__/integration/stand-ins-residency.test.ts › "a desktop at its default ceilings > leaves a video's original out of the originals here once an app made its canonical stand-in from it (RESIDENCY-145)"
   # Result: not run yet
   # Fails with: apps/local-data-server/__tests__/integration/stand-ins-residency.test.ts › "a desktop at its default ceilings > leaves a video's original out of the originals here once an app made its canonical stand-in from it (RESIDENCY-145)": bytes of video originals here: expected 2097152 to be +0 // Object.is equality

@@ -1300,7 +1300,7 @@ Scenario: [APP-LIFE-062] A local operator finds an app on the same port, with it
 ```gherkin
 @local
 Scenario: [APP-LIFE-063] A local operator who reinstalls an app finds it on its old port, with its browser storage
-  # Intent: unclear F80
+  # Intent: unclear Q65
   # Test: apps/admin-web/__tests__/integration/daemon.test.ts › "a reinstall that the registry reports > gives a reinstalled app pinned to its folder the port it had before (APP-LIFE-063)"
   # Test: apps/admin-web/__tests__/integration/daemon.test.ts › "a reinstall that the registry reports > gives a reinstalled app found through the scan the port it had before (APP-LIFE-063)"
   # Result: not run yet
