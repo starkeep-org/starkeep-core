@@ -23,6 +23,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { App } from "../src/App";
 import { CloudSetupWizard } from "../src/components/CloudSetupWizard";
+import { assertNotBackward } from "@starkeep/admin-installer/operations/deploy-guard";
 
 /**
  * The admin session as admin-web's server reports it. The server holds the
@@ -549,6 +550,66 @@ describe("a deploy that fails", () => {
 });
 
 /**
+ * A computer that holds an older Starkeep than the cloud runs. The deploy
+ * route answers as the installer's backward-deploy guard does today
+ * (`deploy-guard.ts`): it refuses, because the cloud runs commits this
+ * checkout lacks.
+ */
+describe("a deploy that would roll the cloud back", () => {
+  // STA-170: the wizard shows the deploy guard's refusal as an error, with no way to confirm.
+  it.fails(
+    "says the deploy would roll the cloud back to an older version, and asks before deploying (CLOUD-SETUP-142)",
+    async () => {
+      let refusal = "";
+      try {
+        assertNotBackward(
+          {
+            kind: "backward",
+            recorded: "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+            dirty: false,
+            missing: [
+              { commit: "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00", subject: "Add backups" },
+            ],
+          },
+          "The cloud data server",
+          "`starkeep update --platform --force`",
+        );
+      } catch (err) {
+        refusal = (err as Error).message;
+      }
+      expect(refusal).not.toBe("");
+      statefulConfig(
+        { ...SIGN_IN_ONLY_CONFIG, ...LOOKED_UP },
+        {
+          "/api/cloud-data-server/install": () =>
+            sseResponse("error", { message: refusal, code: "DEPLOY_BACKWARD" }),
+        },
+      );
+      // The operator declines, wherever the wizard asks.
+      const confirm = vi.fn(() => false);
+      vi.stubGlobal("confirm", confirm);
+      const user = userEvent.setup();
+      await renderAtDeployStep();
+
+      await user.click(screen.getByRole("button", { name: "Deploy Starkeep cloud" }));
+
+      await waitFor(() =>
+        expect(document.body.textContent).toMatch(
+          /older version|roll(?:s|ing)? (?:the cloud |it )?back/i,
+        ),
+      );
+      const asks =
+        confirm.mock.calls.length > 0 ||
+        screen.queryByRole("button", { name: /confirm|roll back|deploy anyway|deploy older/i }) !==
+          null;
+      expect(asks).toBe(true);
+      // Nothing went on to deploy without the operator's yes.
+      expect(calls.filter((u) => u.includes("/api/drive/install"))).toHaveLength(0);
+    },
+  );
+});
+
+/**
  * A live session proves an admin exists, so the wizard never sends that admin
  * through sign-in again just for revisiting an earlier step. The session ends
  * only when the Cognito IDs it belongs to change, or when the admin chooses to
@@ -745,6 +806,90 @@ describe("changing the stack prefix on step 1", () => {
 });
 
 /**
+ * Step 1's button that picks up an existing deployment. Its label is still
+ * open (CLOUD-SETUP-141), so the lookup takes any button that names an
+ * existing deployment or the computer that deployed it, other than the
+ * button for a stack deployed just now.
+ */
+function pickUpButton(): HTMLButtonElement {
+  const found = screen
+    .getAllByRole("button")
+    .find(
+      (b) =>
+        b.textContent !== "Stack is deployed — Continue" &&
+        /existing|deployed (it|the cloud|this)|lost/i.test(b.textContent ?? ""),
+    );
+  if (!found) throw new Error("Step 1 shows no button that picks up an existing deployment.");
+  return found as HTMLButtonElement;
+}
+
+/** The text a screen reader reads for `el`: its own text and the text it is described by. */
+function readAloud(el: HTMLElement): string {
+  const described = (el.getAttribute("aria-describedby") ?? "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((id) => document.getElementById(id)?.textContent ?? "");
+  return [el.textContent ?? "", el.getAttribute("aria-label") ?? "", ...described].join(" ");
+}
+
+/** Mount the wizard on a computer with no cloud, at step 1 with a region, a name and an email. */
+async function renderNewDeploymentStep1(user: ReturnType<typeof userEvent.setup>) {
+  statefulConfig(null);
+  render(
+    <MemoryRouter initialEntries={["/cloud-setup"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  await user.click(await screen.findByRole("combobox", {}, { timeout: 5_000 }));
+  await user.click(await screen.findByRole("option", { name: /us-east-1/ }));
+  await user.type(screen.getByLabelText("Deployment name"), "Test Library");
+  await user.type(
+    screen.getByLabelText("Email address for your new Starkeep account"),
+    "operator@example.com",
+  );
+}
+
+/**
+ * The bootstrap stack refuses a prefix outside `^[a-z][a-z0-9-]*$`, so step 1
+ * must refuse it first, before the operator downloads a template the stack
+ * will reject.
+ */
+describe("the stack prefix's check on step 1", () => {
+  beforeEach(() => {
+    supportRadixSelect();
+  });
+
+  // STA-167: the wizard checks only that the prefix is not blank.
+  it.fails(
+    "marks a prefix the stack would refuse as invalid, and holds every way forward (CLOUD-SETUP-140)",
+    async () => {
+      const user = userEvent.setup();
+      await renderNewDeploymentStep1(user);
+      const prefix = screen.getByLabelText("Stack prefix") as HTMLInputElement;
+      const ways = () => [
+        screen.getByRole("button", { name: "Download bootstrap template" }) as HTMLButtonElement,
+        screen.getByRole("button", { name: "Stack is deployed — Continue" }) as HTMLButtonElement,
+        pickUpButton(),
+      ];
+      // The default prefix is valid, so every way forward starts enabled.
+      expect(ways().map((b) => b.disabled)).toEqual([false, false, false]);
+
+      for (const invalid of ["my_cloud", "my.cloud", "1cloud", "-cloud"]) {
+        await user.clear(prefix);
+        await user.type(prefix, invalid);
+        await user.tab();
+        expect(prefix.value).toBe(invalid);
+        expect(prefix.getAttribute("aria-invalid"), invalid).toBe("true");
+        expect(
+          ways().map((b) => b.disabled),
+          invalid,
+        ).toEqual([true, true, true]);
+      }
+    },
+  );
+});
+
+/**
  * Step 1 requires a deployment name, which the template's invitation email
  * and the sign-in page show. A config without one reopens step 1.
  */
@@ -870,6 +1015,30 @@ describe("an operator with an existing deployment and no local config", () => {
     ]);
     expect(generatedFor).toEqual([]);
   });
+
+  // STA-168: the button reads "Sign in to existing admin account" and carries no note.
+  it.fails(
+    "says the pick-up button serves the computer that deployed the cloud, and points another computer to join (CLOUD-SETUP-141)",
+    async () => {
+      statefulConfig(null);
+      render(
+        <MemoryRouter initialEntries={["/cloud-setup"]}>
+          <App />
+        </MemoryRouter>,
+      );
+      expect(
+        await screen.findByRole("heading", { name: "Bootstrap Stack" }, { timeout: 5_000 }),
+      ).toBeTruthy();
+
+      const button = pickUpButton();
+      expect(readAloud(button)).toMatch(/deployed/i);
+      expect(readAloud(button)).toMatch(/lost/i);
+      // The note sits beside the button: in the button's own group, or as its description.
+      const beside = `${button.parentElement?.textContent ?? ""} ${readAloud(button)}`;
+      expect(beside).toMatch(/another computer/i);
+      expect(beside).toMatch(/join/i);
+    },
+  );
 });
 
 /**
