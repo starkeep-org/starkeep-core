@@ -24,6 +24,12 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   timeout: 60_000,
-  reporter: process.env["CI"] ? [["list"], ["github"]] : "list",
+  // `pnpm scenario-marks browser` names its report file in PLAYWRIGHT_JSON_OUTPUT_FILE
+  // and passes no --reporter, which would replace this list.
+  reporter: [
+    ["list"],
+    ...(process.env["CI"] ? [["github"] as const] : []),
+    ...(process.env["PLAYWRIGHT_JSON_OUTPUT_FILE"] ? [["json"] as const] : []),
+  ],
   projects: selected.map((browserName) => ({ name: browserName, use: { browserName } })),
 });

@@ -962,6 +962,19 @@ function main() {
     return 0;
   }
 
+  // An inconclusive run changes no mark, not even for the parts that did report: a mark
+  // names a conclusive run.
+  const broken = silent.length
+    ? `${silent.join(", ")} wrote no report`
+    : runStatus > 1
+      ? `the command exited ${runStatus}`
+      : null;
+  if (broken) {
+    log(`no: ${broken}`);
+    console.log(`The run was inconclusive, so no mark changed: ${broken}.`);
+    return 0;
+  }
+
   // Keep a state for each cited test, and change it only when the test's state changes, so
   // the date, tier and commit name the run that first showed the state. A state or a mark
   // that the branch wrote itself and whose commit its rebase dropped names a run of code the
@@ -1074,13 +1087,7 @@ function main() {
     for (const [file, lines] of touched) writeFileSync(file, lines.join("\n"));
     writeFileSync(STATES, sortedJson(states));
   }
-  log(
-    silent.length
-      ? `no: ${silent.join(", ")} wrote no report`
-      : runStatus === 0 || runStatus === 1
-        ? "yes"
-        : `no: the command exited ${runStatus}`,
-  );
+  log("yes");
   return 0;
 }
 
