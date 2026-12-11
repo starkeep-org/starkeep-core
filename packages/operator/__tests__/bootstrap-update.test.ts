@@ -54,6 +54,8 @@ function cloudFormation(options: {
   changes?: Change[];
   failReason?: string;
   stackStatus?: string;
+  /** The version the live stack reports; a stack from before versions reports none. */
+  bootstrapVersion?: string;
 }) {
   const sent: { name: string; input: Record<string, unknown> }[] = [];
   const client = {
@@ -66,6 +68,9 @@ function cloudFormation(options: {
               StackName: "sk-bootstrap",
               StackStatus: options.stackStatus ?? "UPDATE_COMPLETE",
               CreationTime: new Date(),
+              Outputs: options.bootstrapVersion
+                ? [{ OutputKey: "BootstrapVersion", OutputValue: options.bootstrapVersion }]
+                : [],
               Parameters: [
                 { ParameterKey: "StackPrefix", ParameterValue: "sk" },
                 { ParameterKey: "AdminEmail", ParameterValue: "admin@example.com" },
@@ -95,6 +100,26 @@ function cloudFormation(options: {
   return { sent, clients };
 }
 
+describe("the version an update renders (STA-295, R44, R63)", () => {
+  const sentTemplate = async (bootstrapVersion?: string) => {
+    const { sent, clients } = cloudFormation({ changes: [], bootstrapVersion });
+    await previewBootstrapUpdate(TARGET, {}, clients);
+    return sent.find((c) => c.name === CreateChangeSetCommand.name)!.input.TemplateBody as string;
+  };
+
+  it("allows both prefixes on a stack from before version numbers", async () => {
+    const template = await sentTemplate();
+    expect(template).toContain("/shared/");
+    expect(template).toContain("/common-data/");
+  });
+
+  it("keeps the version the stack reports, and never lowers it", async () => {
+    expect(await sentTemplate("1")).toBe(renderUpdateTemplate(TARGET, 1));
+    expect(await sentTemplate("2")).toBe(renderUpdateTemplate(TARGET, 2));
+    expect(await sentTemplate("2")).not.toContain("/shared/");
+  });
+});
+
 describe("previewBootstrapUpdate", () => {
   it("keeps every existing parameter's previous value and sends the template without comments", async () => {
     const { sent, clients } = cloudFormation({ changes: [change("UserPool", "Modify")] });
@@ -119,7 +144,7 @@ describe("previewBootstrapUpdate", () => {
       { ParameterKey: "AdminEmail", UsePreviousValue: true },
     ]);
     expect(create.input.Capabilities).toEqual(["CAPABILITY_NAMED_IAM"]);
-    expect(create.input.TemplateBody).toBe(renderUpdateTemplate(TARGET));
+    expect(create.input.TemplateBody).toBe(renderUpdateTemplate(TARGET, 1));
     expect(String(create.input.TemplateBody)).not.toMatch(/^\s*#/m);
   });
 

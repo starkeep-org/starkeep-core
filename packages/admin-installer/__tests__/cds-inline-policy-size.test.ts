@@ -17,10 +17,15 @@ import { describe, expect, it } from "vitest";
 import { MAX_STACK_PREFIX_LENGTH } from "@starkeep/aws-bootstrap";
 import {
   ROLE_INLINE_POLICY_QUOTA,
+  buildBrokerPowerPolicy,
   cloudDataServerInlinePolicySize as inlineTotal,
   customDomainPolicyFits,
 } from "../src/iam";
-import { buildTempInstallCloudDataServerPolicy } from "../src/temp-policies";
+import {
+  buildRuntimePolicy,
+  buildTempInstallCloudDataServerPolicy,
+  buildTempMoveObjectsPolicy,
+} from "../src/temp-policies";
 import { validateCustomDomain } from "../src/custom-domain";
 
 /** The longest region name, which the Pulumi state bucket's name embeds. */
@@ -45,6 +50,16 @@ describe("cloud-data-server role inline policies", () => {
     expect(inlineTotal(LONGEST_PREFIX, LONGEST_REGION, [])).toBeLessThanOrEqual(
       ROLE_INLINE_POLICY_QUOTA,
     );
+  });
+
+  it("fit with the object move's policy, which no install holds at the same time", () => {
+    const size = (doc: string) => doc.replace(/\s/g, "").length;
+    const bucket = `${LONGEST_PREFIX}-files-000000000000-${LONGEST_REGION}`;
+    const total =
+      size(buildRuntimePolicy(LONGEST_PREFIX, "cloud-data-server", [], false, false)) +
+      size(buildBrokerPowerPolicy(LONGEST_PREFIX, "000000000000")) +
+      size(buildTempMoveObjectsPolicy(bucket, "cleanup"));
+    expect(total).toBeLessThanOrEqual(ROLE_INLINE_POLICY_QUOTA);
   });
 
   // The wildcard name's record grant (STA-95) costs a domain's length again,

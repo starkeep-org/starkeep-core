@@ -8,8 +8,9 @@
  * IAM's `*` in a resource ARN spans `/`, so the bucket globs also match every
  * object. The boundary therefore keeps object reads out through its action
  * patterns, `s3:GetBucket*` and `s3:Get*Configuration`. S3Objects
- * admits plain object reads, writes and deletes on the files bucket only; the
- * version, ACL and tag reads stay out of both buckets. BillingObjects
+ * admits plain object reads, writes and deletes, the tag verbs and the upload
+ * abort on the files bucket only; the version and ACL reads stay out of both
+ * buckets. BillingObjects
  * admits only deletes of a billing object, so an ephemeral uninstall's destroy
  * can empty the bucket; nothing under this role reads or writes one.
  */
@@ -79,12 +80,26 @@ describe("foundational boundary, S3", () => {
   });
 
   test.each(
-    ["s3:GetObjectVersion", "s3:GetObjectAcl", "s3:GetObjectTagging"].flatMap((action) => [
+    ["s3:GetObjectVersion", "s3:GetObjectAcl"].flatMap((action) => [
       [action, `${FILES}/common-data/u1/a.jpg`],
       [action, `${BILLING}/cur/report.csv.gz`],
     ]),
   )("refuses %s on %s", async (action, resource) => {
     expect(await verdict(action, resource)).toBe("ImplicitlyDenied");
+  });
+
+  // The move to the common data layout (STA-295) needs these on the files bucket.
+  test.each(["s3:GetObjectTagging", "s3:PutObjectTagging", "s3:AbortMultipartUpload"])(
+    "allows %s on a files object, and refuses it on a billing object",
+    async (action) => {
+      expect(await verdict(action, `${FILES}/common-data/u1/a.jpg`)).toBe("Allowed");
+      expect(await verdict(action, `${BILLING}/cur/report.csv.gz`)).toBe("ImplicitlyDenied");
+    },
+  );
+
+  test("allows s3:ListBucketMultipartUploads on the files bucket alone", async () => {
+    expect(await verdict("s3:ListBucketMultipartUploads", FILES)).toBe("Allowed");
+    expect(await verdict("s3:ListBucketMultipartUploads", BILLING)).toBe("ImplicitlyDenied");
   });
 
   test.each(

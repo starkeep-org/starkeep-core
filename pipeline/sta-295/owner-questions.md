@@ -4,6 +4,20 @@
 
 ## Proceeding on a recommendation
 
+### F52. Should the cleanup free the cloud storage that the old files take? — STA-295, Provisional
+
+Problem: After `starkeep update --cleanup`, the cloud operator would still pay for a second copy of every file, and the question "Delete them? This cannot be undone." would not be true.
+
+The files bucket of a real deployment keeps every earlier version of a file, so that a delete or an overwrite can be recovered. A plain delete hides each file under `shared/` and keeps its content, and nothing ever removes that content. This comes from reading `cloud-data-server-program.ts`; no run shows it, because a test stack's bucket keeps no versions.
+
+- Option 1: The cleanup hides the files and says so. The operator pays for two copies of the library until somebody deletes the versions in the AWS console. The code stays as planned.
+- Option 2: The cleanup deletes every version at once. The cloud data server's permission boundary gains the right to delete versions of any member's file, which a test refuses today on purpose, and a mistake in the cleanup has no way back.
+- Option 3: A lifecycle rule removes the hidden versions under `shared/` after 30 days. S3 does the deleting, so no role gains a right, and the operator can still recover a file for 30 days. The rule also removes the hidden versions of files that members deleted before the upgrade, which the bucket keeps without a limit today. The question becomes "Delete them? They can be recovered for 30 days."
+- Recommendation: Option 3, because it frees the storage, as option 2 does, without a right to delete versions.
+- Scope: Provisional. A different answer changes one lifecycle rule and one line of the cleanup's output. C-10 builds the recommendation.
+
+Answer:
+
 ## Answered
 
 ### F51. Should the cloud's maintenance flag live in a table of the cloud database? — STA-295, Provisional (answered)

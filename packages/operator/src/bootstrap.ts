@@ -31,7 +31,13 @@ import {
 } from "@aws-sdk/client-cloudformation";
 import { structuredPatch } from "diff";
 import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
-import { generateBootstrapTemplate, inlineTemplateBody } from "@starkeep/aws-bootstrap";
+import {
+  BOOTSTRAP_VERSION,
+  bootstrapVersionForUpdate,
+  generateBootstrapTemplate,
+  inlineTemplateBody,
+  type BootstrapVersion,
+} from "@starkeep/aws-bootstrap";
 
 export interface CallerIdentity {
   account: string;
@@ -115,6 +121,8 @@ export interface BootstrapConfigOutputs {
   installDdlRoleArn?: string;
   installInfraRoleArn?: string;
   pulumiStateBucket?: string;
+  /** The template's version, which admin-web's template download keeps. */
+  bootstrapVersion?: string;
 }
 
 const REQUIRED_OUTPUTS: Record<string, keyof BootstrapConfigOutputs> = {
@@ -133,38 +141,8 @@ const OPTIONAL_OUTPUTS: Record<string, keyof BootstrapConfigOutputs> = {
   InstallDdlRoleArn: "installDdlRoleArn",
   InstallInfraRoleArn: "installInfraRoleArn",
   PulumiStateBucketName: "pulumiStateBucket",
+  BootstrapVersion: "bootstrapVersion",
 };
-
-/**
- * The bootstrap version this checkout's code needs (STA-295, plan D12, R25,
- * R26). Release 1 needs none, so every stack passes. The template's
- * `BootstrapVersion` output, and its entry in the outputs `config.json`
- * records, arrive with the first template that raises the minimum.
- */
-export const REQUIRED_BOOTSTRAP_VERSION = 0;
-
-/**
- * The bootstrap version `config.json` records for the stack. A stack from
- * before version numbers records none, which counts as version 0.
- */
-export function bootstrapVersionOf(config: { bootstrapVersion?: unknown } | null): number {
-  const raw = config?.bootstrapVersion;
-  const n = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN;
-  return Number.isInteger(n) && n >= 0 ? n : 0;
-}
-
-/** The refusal of an update whose checkout needs a newer bootstrap stack (CLOUD-SETUP-217). */
-export function bootstrapVersionRefusal(
-  config: { bootstrapVersion?: unknown } | null,
-  required: number = REQUIRED_BOOTSTRAP_VERSION,
-): string | null {
-  const have = bootstrapVersionOf(config);
-  if (have >= required) return null;
-  return (
-    `The bootstrap stack is at version ${have}, and this checkout needs version ${required}. ` +
-    "Run `starkeep update --platform --bootstrap`."
-  );
-}
 
 export function bootstrapOutputs(stack: Stack): BootstrapConfigOutputs {
   const byKey = new Map((stack.Outputs ?? []).map((o) => [o.OutputKey, o.OutputValue] as const));
@@ -211,6 +189,7 @@ export async function createBootstrapStack(
       stackPrefix: input.stackPrefix,
       deploymentName: input.deploymentName,
       adminEmail: input.adminEmail,
+      version: BOOTSTRAP_VERSION.commonDataOnly,
     }),
   );
   await cf.send(
@@ -251,11 +230,15 @@ export interface BootstrapUpdateTarget {
 }
 
 /** The template this checkout renders for an update, without comments. */
-export function renderUpdateTemplate(target: BootstrapUpdateTarget): string {
+export function renderUpdateTemplate(
+  target: BootstrapUpdateTarget,
+  version: BootstrapVersion,
+): string {
   const body = inlineTemplateBody(
     generateBootstrapTemplate({
       stackPrefix: target.stackPrefix,
       deploymentName: target.deploymentName,
+      version,
     }),
   );
   const bytes = Buffer.byteLength(body, "utf8");
@@ -319,11 +302,12 @@ export async function previewBootstrapUpdate(
 ): Promise<BootstrapPreview> {
   const cf = cfnClient(target.region, clients);
   const stackName = bootstrapStackName(target.stackPrefix);
-  const template = renderUpdateTemplate(target);
   const stack = await describeBootstrapStack(target.stackPrefix, target.region, {
     cloudFormation: cf,
   });
   if (!stack) throw new Error(`No stack named ${stackName} exists in ${target.region}.`);
+  const reported = stack.Outputs?.find((o) => o.OutputKey === "BootstrapVersion")?.OutputValue;
+  const template = renderUpdateTemplate(target, bootstrapVersionForUpdate(reported));
   const changeSetName = clients.changeSetName ?? `update-bootstrap-${stamp()}`;
   await cf.send(
     new CreateChangeSetCommand({

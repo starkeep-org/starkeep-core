@@ -11,8 +11,6 @@ import {
   callerIdentity,
   createBootstrapStack,
   describeBootstrapStack,
-  bootstrapVersionOf,
-  bootstrapVersionRefusal,
 } from "../src/bootstrap";
 
 const OUTPUTS = [
@@ -93,6 +91,9 @@ describe("the bootstrap stack", () => {
       ParameterKey: "AdminEmail",
       ParameterValue: "me@example.com",
     });
+    // A new cloud holds nothing under the old prefix (STA-295, R44).
+    expect(create.input.TemplateBody).toContain("/common-data/");
+    expect(create.input.TemplateBody).not.toContain("/shared/");
     // Inline, without comments, and under the cap.
     expect(create.input.TemplateBody).not.toMatch(/^\s*#/m);
     expect(Buffer.byteLength(create.input.TemplateBody!)).toBeLessThan(MAX_INLINE_TEMPLATE_BYTES);
@@ -117,17 +118,12 @@ describe("the bootstrap stack", () => {
 });
 
 describe("the bootstrap version (STA-295)", () => {
-  it("counts a stack that records no version as 0, which release 1 accepts", () => {
-    expect(bootstrapVersionOf({})).toBe(0);
-    expect(bootstrapVersionOf(null)).toBe(0);
-    expect(bootstrapVersionOf({ bootstrapVersion: 3 })).toBe(3);
-    expect(bootstrapVersionRefusal({})).toBeNull();
-  });
-
-  it("refuses a stack below the checkout's version with the command (CLOUD-SETUP-217)", () => {
-    expect(bootstrapVersionRefusal({ bootstrapVersion: 1 }, 2)).toBe(
-      "The bootstrap stack is at version 1, and this checkout needs version 2. Run `starkeep update --platform --bootstrap`.",
-    );
-    expect(bootstrapVersionRefusal({ bootstrapVersion: 2 }, 2)).toBeNull();
+  it("joins the outputs that config.json records, and is absent on an older stack", () => {
+    const stack = {
+      ...STACK,
+      Outputs: [...OUTPUTS, { OutputKey: "BootstrapVersion", OutputValue: "2" }],
+    };
+    expect(bootstrapOutputs(stack).bootstrapVersion).toBe("2");
+    expect(bootstrapOutputs(STACK)).not.toHaveProperty("bootstrapVersion");
   });
 });

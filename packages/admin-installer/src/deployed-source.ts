@@ -112,7 +112,7 @@ export interface PlatformRecordOptions {
   ssm?: Pick<SSMClient, "send">;
 }
 
-function ssmClient(opts: PlatformRecordOptions): Pick<SSMClient, "send"> {
+export function ssmClient(opts: PlatformRecordOptions): Pick<SSMClient, "send"> {
   return (
     opts.ssm ??
     new SSMClient({

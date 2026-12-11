@@ -1,6 +1,7 @@
 import { renderPolicyDocumentJson, renderStatementsYaml } from "../iam-utils.js";
 import { managerPolicyStatements } from "./manager-policy.js";
 import { adminAppPolicyStatements } from "./admin-app-policy.js";
+import { bootstrapVersionParameterName, type BootstrapVersion } from "./bootstrap-version.js";
 import { appPermissionsBoundaryStatements } from "./permissions-boundary.js";
 import { foundationalPermissionsBoundaryStatements } from "./foundational-permissions-boundary.js";
 import { userDataOwnerPermissionsBoundaryStatements } from "./user-data-owner-permissions-boundary.js";
@@ -10,6 +11,11 @@ import { adminBackupsPolicyStatements } from "./admin-backups-policy.js";
 import { backupRolePolicyStatements } from "./backup-role-policy.js";
 
 export interface GenerateBootstrapTemplateInput {
+  /**
+   * Which version to render. Required, because a wrong default would take
+   * `shared/` away from a cloud that still keeps its files there.
+   */
+  version: BootstrapVersion;
   stackPrefix?: string;
   /**
    * The name the operator gives the deployment. The invitation email names it,
@@ -106,10 +112,10 @@ export function generateBootstrapTemplate(input: GenerateBootstrapTemplateInput)
   );
   // One line of JSON each: the template is near CloudFormation's inline cap.
   const boundaryPolicyJson = renderPolicyDocumentJson(
-    appPermissionsBoundaryStatements(stackPrefix),
+    appPermissionsBoundaryStatements(stackPrefix, input.version),
   );
   const userDataOwnerBoundaryPolicyJson = renderPolicyDocumentJson(
-    userDataOwnerPermissionsBoundaryStatements(stackPrefix),
+    userDataOwnerPermissionsBoundaryStatements(stackPrefix, input.version),
   );
   const backupRolePolicyJson = renderPolicyDocumentJson(backupRolePolicyStatements(stackPrefix));
   const adminBackupsPolicyJson = renderPolicyDocumentJson(
@@ -675,6 +681,14 @@ ${installInfraBoundaryPolicyYaml}
   # creates it on the first cloud-data-server install and never overwrites it,
   # since Pulumi state depends on it. scripts/teardown-bootstrap.sh deletes it.
 
+  # The template's version, where an admin's sign-in reads it through Manager.
+  BootstrapVersionParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '${bootstrapVersionParameterName("\${StackPrefix}")}'
+      Type: String
+      Value: '${input.version}'
+
 Outputs:
   UserPoolId:
     Description: Cognito User Pool ID
@@ -739,6 +753,10 @@ Outputs:
   StackPrefix:
     Description: Stack prefix used for all Starkeep resources
     Value: !Ref StackPrefix
+
+  BootstrapVersion:
+    Description: Version of this template
+    Value: '${input.version}'
 
 `;
 }

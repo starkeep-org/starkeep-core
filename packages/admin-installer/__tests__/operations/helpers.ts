@@ -103,6 +103,7 @@ export function testContext(
       overrides: {
         sts: { send: async () => ({ Account: "999999999999" }) } as never,
         platformRecord: { read: async () => null, write: async () => {} },
+        bootstrapVersion: async () => 2,
         deployedAppSource: async () => null,
         findForeignRecords: async () => [],
         backupClient: fakeBackupClient(fakeBackupWorld()),

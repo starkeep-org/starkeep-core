@@ -1,4 +1,5 @@
 import type { IamStatement } from "../iam-utils.js";
+import { commonDataPrefixes, type BootstrapVersion } from "./bootstrap-version.js";
 
 /**
  * Policy statements for the ${StackPrefix}-app-permissions-boundary managed policy.
@@ -18,7 +19,10 @@ import type { IamStatement } from "../iam-utils.js";
  * ${aws:PrincipalTag/starkeep:appId} must remain literal (Fn::Sub rejects the
  * slash in the variable name).
  */
-export function appPermissionsBoundaryStatements(stackPrefix: string): IamStatement[] {
+export function appPermissionsBoundaryStatements(
+  stackPrefix: string,
+  version: BootstrapVersion,
+): IamStatement[] {
   return [
     // Two kinds of session reach a per-app role. The broker's carries the
     // `starkeep:userId` session tag of the user a request acts for, and
@@ -55,8 +59,9 @@ export function appPermissionsBoundaryStatements(stackPrefix: string): IamStatem
         StringLike: {
           "s3:prefix": [
             `apps/\${aws:PrincipalTag/starkeep:appId}/\${aws:PrincipalTag/starkeep:userId}/*`,
-            `common-data/\${aws:PrincipalTag/starkeep:userId}/*`,
-            `shared/\${aws:PrincipalTag/starkeep:userId}/*`,
+            ...commonDataPrefixes(version).map(
+              (prefix) => `${prefix}/\${aws:PrincipalTag/starkeep:userId}/*`,
+            ),
           ],
         },
       },
@@ -77,7 +82,8 @@ export function appPermissionsBoundaryStatements(stackPrefix: string): IamStatem
       // buildRuntimePolicy's AppS3SharedData Sid; the boundary permits the
       // session's own user's common-data root so the runtime grants are reachable
       // through the ceiling (G2). A session that names no user reaches none.
-      // `shared/` is the prefix before the common data layout (STA-295).
+      // Version 1 also allows `shared/`, the prefix before the common data
+      // layout (STA-295).
       Sid: "AppS3SharedData",
       Effect: "Allow",
       Action: [
@@ -92,10 +98,10 @@ export function appPermissionsBoundaryStatements(stackPrefix: string): IamStatem
         "s3:PutObjectTagging",
         "s3:RestoreObject",
       ],
-      Resource: [
-        `arn:aws:s3:::${stackPrefix}-files-*/common-data/\${aws:PrincipalTag/starkeep:userId}/*`,
-        `arn:aws:s3:::${stackPrefix}-files-*/shared/\${aws:PrincipalTag/starkeep:userId}/*`,
-      ],
+      Resource: commonDataPrefixes(version).map(
+        (prefix) =>
+          `arn:aws:s3:::${stackPrefix}-files-*/${prefix}/\${aws:PrincipalTag/starkeep:userId}/*`,
+      ),
     },
     {
       Sid: "AppDsqlConnect",

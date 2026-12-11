@@ -70,6 +70,8 @@ export interface OperationOverrides {
     read(): Promise<PlatformDeployRecord | null>;
     write(record: PlatformDeployRecord): Promise<void>;
   };
+  /** The bootstrap stack's version, read through Manager (`bootstrap-version.ts`). */
+  bootstrapVersion?: () => Promise<number>;
   /** The commit an app's last cloud install recorded, from the registry. */
   deployedAppSource?: (appId: string) => Promise<SourceCommit | null>;
   /** An app's recorded address, from the registry. */

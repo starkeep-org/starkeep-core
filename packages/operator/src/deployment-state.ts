@@ -19,6 +19,7 @@ import type { AdminCredentials } from "./admin-session";
 import { sameManifest } from "./apps";
 import type { CloudApp } from "./cloud-registry";
 import type { StarkeepConfig } from "./config";
+import { readBootstrapVersion } from "@starkeep/admin-installer/bootstrap-version";
 import { managerCredentials } from "./manager-credentials";
 import { repoRoot } from "./repo-root";
 
@@ -112,6 +113,25 @@ export async function readPlatformRecord(
     "starkeep-cloud-status",
   );
   return readPlatformDeployRecord({
+    stackPrefix: config.stackPrefix,
+    region: admin.region,
+    awsCreds: manager,
+  });
+}
+
+/** The bootstrap stack's version, through Manager (`bootstrap-version.ts`). */
+export async function readCloudBootstrapVersion(
+  config: StarkeepConfig,
+  admin: AdminCredentials,
+): Promise<number> {
+  if (typeof config.stackPrefix !== "string") throw new Error("config.json has no stackPrefix.");
+  const manager = await managerCredentials(
+    config,
+    admin.stsCredentials,
+    admin.region,
+    "starkeep-bootstrap-version",
+  );
+  return readBootstrapVersion({
     stackPrefix: config.stackPrefix,
     region: admin.region,
     awsCreds: manager,

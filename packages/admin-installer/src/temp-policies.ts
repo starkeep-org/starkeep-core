@@ -451,6 +451,84 @@ export function buildTempUninstallInfraPolicy(
   });
 }
 
+/** Where common data lived before the move to `common-data/` (STA-295). */
+export const OLD_COMMON_DATA_KEY_PREFIX = "shared/";
+
+/**
+ * The session name that the object move gives `roleChain`, which adds a time.
+ * The temporary policy grants its verbs to these sessions alone.
+ */
+export const MOVE_OBJECTS_SESSION = "starkeep-move-objects";
+
+/**
+ * The three operations on the old layout's objects: `survey` reads what is
+ * there, `move` copies it under `common-data/`, and `cleanup` copies what
+ * still lacks its copy and then deletes the originals.
+ */
+export type MoveObjectsWork = "survey" | "move" | "cleanup";
+
+/**
+ * Temp policy for one operation on the old layout's objects, on the
+ * cloud-data-server role: the only role whose boundary reaches the files
+ * bucket across members. Manager attaches it before the operation and detaches
+ * it after.
+ *
+ * The deployed cloud data server runs as the same role, and the survey and the
+ * cleanup run while it serves. The condition on `aws:userid`, which ends with
+ * the session's name, holds every verb to the sessions Manager opens for the
+ * operation: Lambda names its sessions after the function.
+ */
+export function buildTempMoveObjectsPolicy(filesBucket: string, work: MoveObjectsWork): string {
+  const bucket = `arn:aws:s3:::${filesBucket}`;
+  const session = { "aws:userid": `*:${MOVE_OBJECTS_SESSION}-*` };
+  const copies = work !== "survey";
+  const prefixes = [OLD_COMMON_DATA_KEY_PREFIX, ...(copies ? [COMMON_DATA_KEY_PREFIX] : [])];
+  return JSON.stringify({
+    Version: "2012-10-17",
+    Statement: [
+      {
+        Sid: "TempMoveListPrefixes",
+        Effect: "Allow",
+        Action: "s3:ListBucket",
+        Resource: bucket,
+        Condition: { StringLike: { ...session, "s3:prefix": prefixes.map((p) => `${p}*`) } },
+      },
+      {
+        // An operation that copies lists the uploads in progress, which S3
+        // scopes to no prefix. The survey reads whether the bucket archives.
+        Sid: "TempMoveBucketReads",
+        Effect: "Allow",
+        Action: copies ? "s3:ListBucketMultipartUploads" : "s3:GetIntelligentTieringConfiguration",
+        Resource: bucket,
+        Condition: { StringLike: session },
+      },
+      {
+        Sid: "TempMoveOldObjects",
+        Effect: "Allow",
+        Action: [
+          "s3:GetObject",
+          // A copy carries the tags that the archive rule reads.
+          ...(copies ? ["s3:GetObjectTagging", "s3:AbortMultipartUpload"] : []),
+          ...(work === "cleanup" ? ["s3:DeleteObject"] : []),
+        ],
+        Resource: `${bucket}/${OLD_COMMON_DATA_KEY_PREFIX}*`,
+        Condition: { StringLike: session },
+      },
+      ...(copies
+        ? [
+            {
+              Sid: "TempMoveNewObjects",
+              Effect: "Allow",
+              Action: ["s3:PutObject", "s3:PutObjectTagging"],
+              Resource: `${bucket}/${COMMON_DATA_KEY_PREFIX}*`,
+              Condition: { StringLike: session },
+            },
+          ]
+        : []),
+    ],
+  });
+}
+
 /**
  * Temp policy for the cloud-data-server built-in app. Wider than the per-app
  * variant because cloud-data-server's Pulumi stack provisions the foundational

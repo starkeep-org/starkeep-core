@@ -139,7 +139,16 @@ export function foundationalPermissionsBoundaryStatements(stackPrefix: string): 
       // policy.
       Sid: "S3Objects",
       Effect: "Allow",
-      Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      Action: [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        // The move to the common data layout (STA-295): a copy carries the
+        // object's tags, and an upload in progress under the old prefix ends.
+        "s3:GetObjectTagging",
+        "s3:PutObjectTagging",
+        "s3:AbortMultipartUpload",
+      ],
       Resource: [
         `arn:aws:s3:::${stackPrefix}-files-*/*`,
         // cds bundle is shipped via pulumi.asset.FileArchive (Pulumi's own
@@ -148,6 +157,14 @@ export function foundationalPermissionsBoundaryStatements(stackPrefix: string): 
         // is needed here. If cds ever switches to S3-sourced Lambda code,
         // re-add an `${stackPrefix}-artifacts-*/apps/${cdsAppId}/*` resource.
       ],
+    },
+    {
+      // Finds the uploads in progress that the move aborts. A statement of its
+      // own, because S3Buckets also names the billing bucket.
+      Sid: "S3FilesUploads",
+      Effect: "Allow",
+      Action: "s3:ListBucketMultipartUploads",
+      Resource: `arn:aws:s3:::${stackPrefix}-files-*`,
     },
     {
       // Deletes only, on the billing bucket: an ephemeral stack's destroy

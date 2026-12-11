@@ -23,6 +23,7 @@ import {
   buildTempInstallInfraPolicy,
   buildTempUninstallInfraPolicy,
   buildTempInstallCloudDataServerPolicy,
+  buildTempMoveObjectsPolicy,
   buildRuntimePolicy,
 } from "../src/temp-policies";
 import { uncoveredActions } from "../src/policy-subsumption";
@@ -68,9 +69,16 @@ const pairs: CheckResult[] = [
     foundationalPermissionsBoundaryStatements(STACK_PREFIX),
   ),
   checkPair(
+    "buildTempMoveObjectsPolicy vs foundationalPermissionsBoundaryStatements",
+    // The cleanup's verbs include the survey's and the move's, but for one
+    // bucket-setting read that the boundary covers with its pattern.
+    buildTempMoveObjectsPolicy(`${STACK_PREFIX}-files-${ACCOUNT_ID}-${REGION}`, "cleanup"),
+    foundationalPermissionsBoundaryStatements(STACK_PREFIX),
+  ),
+  checkPair(
     "buildRuntimePolicy vs appPermissionsBoundaryStatements",
     buildRuntimePolicy(STACK_PREFIX, APP_ID, ["image", "video"], true, true),
-    appPermissionsBoundaryStatements(STACK_PREFIX),
+    appPermissionsBoundaryStatements(STACK_PREFIX, 2),
   ),
 ];
 
