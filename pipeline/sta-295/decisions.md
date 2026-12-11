@@ -1027,3 +1027,13 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.
 - The survey's temporary policy now also lists `common-data/`, to compare the originals with their copies. The change fits `docs/data-roles-and-permissions.md`: Manager attaches the policy for one operation, the session-name condition holds, and the survey still writes nothing.
 - Cost to reverse: low.
 - Tags: upgrade, iam
+
+### STA-295 · step 4 · 2026-12-11 18:45 — an unanswered version check fails the round
+
+- Question: How does the gate hold rounds until the cloud's first answer, and still show that the cloud is down (ruling 2)?
+- Alternatives: a third gate state that each node turns into an error; `allows()` rejects with the failed check.
+- Choice: `allows()` rejects. A node already shows a round's error, backs off and tries again, so the failed check takes the same path. `refresh()` rejects too, so "Sync now" reports the round as incomplete. A check that fails after an earlier answer still leaves the gate as it was.
+- The first round that the gate lets run starts the uploader, so no upload runs before the cloud's first answer either.
+- The inbound check is small, so it is in: `createHttpSyncTransport` refuses an exchange answer with a record whose file key lies outside `common-data/`. The refusal stops the round before anything is stored, and no watermark moves, so nothing is skipped later. A record without a file keeps its empty key.
+- Cost to reverse: low.
+- Tags: sync

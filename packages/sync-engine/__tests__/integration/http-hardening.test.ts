@@ -434,6 +434,17 @@ describe("the response the transport is willing to believe", () => {
   });
 
   describe("the fields that decide whether a comparison happens at all", () => {
+    it("refuses a record whose file key lies outside common-data/, as a cloud on an older layout sends", async () => {
+      const record = (objectStorageKey: string) => ({ ...good, records: [{ objectStorageKey }] });
+      await expect(
+        respondingWith(record("shared/u1/image/h")).exchange({ watermarks: {} }),
+      ).rejects.toThrow('names a file key outside "common-data/"');
+      const { records } = await respondingWith(record("common-data/u1/image/h")).exchange({
+        watermarks: {},
+      });
+      expect(records).toHaveLength(1);
+    });
+
     it("refuses a digestScopes that is not an array of scope names", async () => {
       // A *string* was the dangerous shape: `sameScopes` compares `.length` and
       // then indexes, so a string of the right length survived the guard by
