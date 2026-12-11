@@ -11,7 +11,7 @@ This profile holds Starkeep's values for the `development-process` skill and the
 - `<duplicate search>`: no; file a ticket directly
 - `<prose style>`: complete sentences, active voice, no teaser phrases, few pronouns and relative clauses. Bullets open with a short complete sentence, not a bold label. Cite repository files by their path from the repository root, other repositories' files as `<repository>:<path>`, and document parts by section heading. Start every plan, review or findings document with a short numbered list of the problems found or solved.
 - `<operator channel>`: a step agent returns the step in its report, and a main session flags the step to the operator in chat; the owner picks the channel. An operator step never goes into a PR body.
-- `<skills version>`: amkoller/skills PR #29.
+- `<skills version>`: amkoller/skills PRs #52, #53 and #54.
 - `<worktree setup>`: `pnpm install --frozen-lockfile`; copy `.env.local` from the main worktree, because git ignores the file and it holds `STARKEEP_AWS_E2E_REGION`; install the Playwright browsers that CI installs, with `pnpm --filter @starkeep/storage-sqlite exec playwright install chromium firefox webkit` and `pnpm --filter @starkeep/e2e exec playwright install chromium`; and register the scenario-marks merge driver with `pnpm scenario-marks install-merge-driver`, once per clone.
 
 ## Design rules
