@@ -13,6 +13,7 @@
  * export without an entry in `CALLS` fails the coverage test, so the guard
  * keeps covering the whole file.
  */
+import { readFileSync, readdirSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../src/browser/api.js";
 
@@ -186,4 +187,36 @@ describe("getMetadata", () => {
     await api.getMetadata("REC1");
     expect(requested).toEqual(["/api/local-data/data/records/REC1/metadata/example"]);
   });
+});
+
+describe("the example's calls to the platform's routes", () => {
+  /** The code of every file in `web/src/browser/` and `web/src/server/`, without comments. */
+  function exampleCode(): string {
+    return ["browser", "server"]
+      .flatMap((dir) => {
+        const at = new URL(`../src/${dir}/`, import.meta.url);
+        return readdirSync(at)
+          .filter((name) => name.endsWith(".ts"))
+          .map((name) => readFileSync(new URL(name, at), "utf8"));
+      })
+      .join("\n")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/(^|[^:])\/\/.*$/gm, "$1");
+  }
+
+  // STA-155: the example has no call for these four routes.
+  it.fails(
+    "has a call for every app-facing data route a plaintext file can reach (APP-DEV-034)",
+    () => {
+      const routes: Record<string, RegExp> = {
+        "GET /data/records/:id/content-url": /\/content-url\b/,
+        "POST /data/records/:id/re-upload": /\/re-upload\b/,
+        "GET /events, the local events stream": /\/events\b/,
+        "POST /data/records/:id/thaw-archive, in the cloud": /\/thaw-archive\b/,
+      };
+      const code = exampleCode();
+      const missing = Object.keys(routes).filter((route) => !routes[route]!.test(code));
+      expect(missing).toEqual([]);
+    },
+  );
 });

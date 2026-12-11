@@ -571,7 +571,11 @@ Scenario: [APP-DEV-033] An app developer whose bundle is broken sees the smoke c
 @local @cloud
 Scenario: [APP-DEV-034] An app developer finds a working call for every app-facing route in the example app, on both surfaces
   # Intent: confirmed
-  # Review: Suspected defect STA-155, not yet observed. The example has no call for the content-url route, the re-upload route, the local events stream, or the cloud's thaw route for an archived file.
+  # Test: example-app/web/__tests__/api-routes.test.ts › "the example's calls to the platform's routes > has a call for every app-facing data route a plaintext file can reach (APP-DEV-034)"
+  # Result: not run yet
+  # Fails with: api-routes.test.ts › "the example's calls to the platform's routes > has a call for every app-facing data route a plaintext file can reach (APP-DEV-034)": expected [ …(4) ] to deeply equal [] (content-url, re-upload, the local events stream and thaw-archive)
+  # Defect: STA-155. The example has no call for the content-url route, the re-upload route, the local events stream, or the cloud's thaw route for an archived file.
+  # Coverage: partial. The test searches the example's code for the four routes the review named, not for every app-facing route, and checks neither the signing proxy nor the example's end-to-end suite on a computer and in the cloud.
   Given an app developer reads the example app to learn how an app calls the platform
   When the app developer looks for the example's call to an app-facing data route that a plaintext file can reach
   Then the app developer finds that call in `web/src/browser/` or `web/src/server/`, through the signing proxy
@@ -1167,7 +1171,10 @@ Scenario: [APP-DEV-079] A member sees notes per day in the member's own time zon
 @local @cloud
 Scenario: [APP-DEV-129] A member sees a note from before a daylight-saving change counted on the day the member saw
   # Intent: unclear Q3
-  # Review: Suspected defect STA-157, not yet observed. A note from before a daylight-saving change shifts by an hour and can land on the next day.
+  # Test: example-app/web/__tests__/analysis.test.ts › "Notes per day on the page > counts a note from before a daylight-saving change on the day the member saved it (APP-DEV-129)"
+  # Result: not run yet
+  # Fails with: analysis.test.ts › "Notes per day on the page > counts a note from before a daylight-saving change on the day the member saved it (APP-DEV-129)": expected [ [ '2026-03-07', 1 ] ] to deeply equal [ [ '2026-03-06', 1 ] ]
+  # Defect: STA-157. The Notes per day table lists a note saved at 23:30 before the change under the next day.
   Given a member's browser runs in a zone that moved its clocks forward one hour last week
   And the member saved a note at 23:30 local time on a day before the change
   When the member clicks "Refresh analysis"
@@ -1561,7 +1568,10 @@ Scenario: [APP-DEV-109] A member whose file the cloud fails to fetch sees the fi
 @cloud
 Scenario: [APP-DEV-110] A member whose file's bytes will never reach the cloud sees the file skipped without keywords, and newer files still read
   # Intent: unclear Q6
-  # Review: Suspected defect STA-158, not yet observed. Each run counts the file under "could not be read" and leaves it unflagged.
+  # Test: example-app/web/__tests__/jobs.test.ts › "a keywords run > flags a file whose bytes never reached the cloud and no device is uploading, with no keywords (APP-DEV-110)"
+  # Result: not run yet
+  # Fails with: jobs.test.ts › "a keywords run > flags a file whose bytes never reached the cloud and no device is uploading, with no keywords (APP-DEV-110)": expected 'Read 1 file; 1 could not be read; non…' to contain '1 has no bytes to read'
+  # Defect: STA-158. The Last run reads "Read 1 file; 1 could not be read; none left" on every run, and the file stays unflagged, because the cloud names the file as still uploading.
   Given a member turned the keywords job on
   And one example file's bytes never reached the cloud and no device is uploading them, as after the only computer that held them was lost
   When the member runs the keywords job

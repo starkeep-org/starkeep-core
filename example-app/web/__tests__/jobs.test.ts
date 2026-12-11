@@ -135,6 +135,8 @@ function keywordFakes(opts: {
   unsigned?: string[];
   /** Of those, the ids it names in `awaitingUpload`: bytes the cloud does not hold yet. */
   awaiting?: string[];
+  /** The listed records' `created_at`, by id; absent ids list without one. */
+  createdAt?: Record<string, string>;
 }): {
   deps: KeywordsDeps;
   sent: Sent[];
@@ -145,7 +147,12 @@ function keywordFakes(opts: {
     data: async (method, path, body) => {
       sent.push({ method, path, body });
       if (path.startsWith("/data/records?")) {
-        return { records: ids.map((id) => ({ id })), nextCursor: opts.more ? "c2" : null };
+        return {
+          records: ids.map((id) =>
+            opts.createdAt?.[id] ? { id, created_at: opts.createdAt[id] } : { id },
+          ),
+          nextCursor: opts.more ? "c2" : null,
+        };
       }
       if (path === "/data/records/file-urls") {
         const urls: Record<string, { url: string }> = {};
@@ -260,6 +267,32 @@ describe("a keywords run", () => {
       ],
     });
   });
+
+  // STA-158: the cloud names a file whose bytes never arrived in `awaitingUpload`, as it
+  // names one still uploading (`stand-ins.test.ts` › "omits an id from the batch file-urls
+  // whose file S3 lacks, and names it"), so each run counts the file as unreadable.
+  // The record's age is what tells this file from one still uploading: nothing has
+  // uploaded its bytes in 30 days. Q6 recommends giving up after seven.
+  it.fails(
+    "flags a file whose bytes never reached the cloud and no device is uploading, with no keywords (APP-DEV-110)",
+    async () => {
+      const longAgo = new Date(Date.now() - 30 * 86_400_000).toISOString();
+      const { deps, sent } = keywordFakes({
+        texts: { R1: "Kettle", R2: "Moon" },
+        unsigned: ["R2"],
+        awaiting: ["R2"],
+        createdAt: { R1: longAgo, R2: longAgo },
+      });
+      const outcome = await runKeywords(deps);
+      expect(outcome.message).toContain("1 has no bytes to read");
+      expect(sent.at(-1)?.body?.json).toEqual({
+        labels: [
+          { recordId: "R1", key: "indexed" },
+          { recordId: "R2", key: "indexed" },
+        ],
+      });
+    },
+  );
 
   it("leaves a file unflagged when the network fails its fetch, and reads the rest", async () => {
     vi.stubGlobal("fetch", async (url: string) => {
