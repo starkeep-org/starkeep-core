@@ -3780,7 +3780,7 @@ Scenario: [APP-LIFE-169] A cloud operator sees each teardown failure listed at t
 Scenario: [APP-LIFE-170] A cloud operator who removes every cloud app sees each one uninstalled with its data kept
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > scripts/teardown-cloud-apps.sh leaves probe uninstalled with its data kept, as an uninstall does (APP-LIFE-170)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (aws, 83205b52): fails as expected, STA-164
   # Fails with: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > scripts/teardown-cloud-apps.sh leaves probe uninstalled with its data kept, as an uninstall does (APP-LIFE-170)": the cloud registry still lists the removed app as installed: expected [ 'starkeep-drive', 'probe' ] to not include 'probe'
   # Defect: STA-164. The cloud registry still lists each removed app as installed after the script.
   # Coverage: partial. The test reads the two registry lists behind the dashboard, not the dashboard, and runs only when the run tears the stack down.

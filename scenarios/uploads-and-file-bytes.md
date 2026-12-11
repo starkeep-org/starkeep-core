@@ -446,7 +446,7 @@ Scenario: [BYTES-037] An app's one-request upload larger than 20 MB is refused
 Scenario: [BYTES-038] An app's one-request upload too large for the cloud is refused with a message that names the limit
   # Intent: unclear Q49
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > refuses a 10 MB one-request upload as too large, with an error that names the cloud's limit (BYTES-038)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (aws, 83205b52): fails as expected, STA-193
   # Fails with: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > refuses a 10 MB one-request upload as too large, with an error that names the cloud's limit (BYTES-038)": the error names no limit in MB; the cloud answered 413: {"message":"Request Entity Too Large"}: expected null not to be null
   # Defect: STA-193. The hosting platform refuses the body with its own 413, "Request Entity Too Large", which names no limit.
   Given a cloud app holds a readwrite grant on image/jpeg
