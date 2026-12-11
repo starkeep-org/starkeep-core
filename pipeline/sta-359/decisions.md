@@ -55,3 +55,35 @@
 - Choice: close only when every row is disconfirmed, and otherwise comment with each row's result, because splitting 13 tickets adds tickets to a Linear workspace near its free limit.
 - Cost to reverse: low.
 - Tags: tickets
+
+### D8. STA-359 coordinator · 2026-12-11
+
+- Question: How do several batch implementers write to one feature branch?
+- Alternatives: one implementer per repository at a time; each batch on its own branch and worktree, landed on the feature branch by a fast-forward push.
+- Choice: own branch per batch, fast-forward push after a rebase, and one results file per batch in `pipeline/sta-359/results/`, because 17 batches in series would take most of a day. Each push still has one writer, and git refuses a non-fast-forward push.
+- Cost to reverse: low.
+- Tags: process
+
+### D9. STA-359 coordinator · 2026-12-11
+
+- Question: What `# Result:` line does a new `# Test:` line carry before the shipper's marks run?
+- Alternatives: `# Result: not run yet`; leave the scenario edits to the shipper; relax the checker.
+- Choice: `# Result: not run yet`, by step 5 of the `write-scenarios` skill. The checker refuses a `# Test:` line without a `# Result:` line, and the shipper replaces the mark at step 7.
+- Cost to reverse: none.
+- Tags: scenarios
+
+### D10. STA-359 B1 · 2026-12-11 (moved from results/B1.md)
+
+- Question: What mark does a cited test get when it fails as expected but its scenario has no `# Defect:` line, and which defect does a scenario with several `# Defect:` lines name?
+- Alternatives: leave the mark as it stands, or stop the run; name every defect.
+- Choice: a plain failing mark, `test N fails as expected, and the scenario names no defect`, which turns into the `fails as expected` mark with its original date once the line is added; with several `# Defect:` lines the mark names the first, because the standard's mark names one defect.
+- Cost to reverse: low.
+- Tags: scenarios, tooling
+
+### D11. STA-359 coordinator · 2026-12-11
+
+- Question: Where do the B8 rows that the unit tier cannot exercise go?
+- Choice: PHOTOS-IMPORT-009 joins B17 (local stack with a real watched folder). PHOTOS-IMPORT-044 (needs a test-only seam that injects the video tools into the derivation worker) and PHOTOS-IMPORT-045 (the Storage page and the original's eviction live in core's admin-web and residency code) go to a new batch B20 for rows that need a seam or a cross-repository test, planned once the other batches land.
+- Alternatives: leave all three as not exercisable.
+- Cost to reverse: low.
+- Tags: process
