@@ -36,9 +36,10 @@
 // A test that runs as an expected failure, such as Vitest's `it.fails` or Playwright's
 // `test.fail()`, and fails gets the mark "fails as expected, <defect>", with the defect from
 // the scenario's first "# Defect:" line. Vitest reports such a test as passed with no flag,
-// so the tool reads the marker from the test's source at the reported location, or by the
-// test's title when a saved report has no location. An expected failure that passes fails
-// the run, and gets a plain failing mark, so a fixed defect shows.
+// so the tool adds vitest-marker-reporter.mjs to its runs, which writes the marker into the
+// report. For a report of a hand run, the tool reads the marker from the test file's source,
+// at the reported location or else by the test's title. An expected failure that passes
+// fails the run, and gets a plain failing mark, so a fixed defect shows.
 
 import { execSync, spawnSync } from "node:child_process";
 import {
@@ -169,9 +170,12 @@ function workerArgs(runner, args) {
 // lock. So the tool passes none, and names the report file in PLAYWRIGHT_JSON_OUTPUT_FILE
 // instead; every Playwright config adds the JSON reporter while that variable is set.
 const PLAYWRIGHT_REPORTER = [];
-// Vitest's JSON report gives each test's location only with --includeTaskLocation, and the
-// tool reads an expected-failure marker there.
-const VITEST_REPORTER = ["--reporter=default", "--reporter=json", "--includeTaskLocation"];
+// Vitest's JSON report names no expected-failure marker, so the second reporter adds it.
+const VITEST_REPORTER = [
+  "--reporter=default",
+  `--reporter=${fileURLToPath(new URL("./vitest-marker-reporter.mjs", import.meta.url))}`,
+  "--reporter=json",
+];
 
 // Returns the steps to run, each { argv, env, report }, and the command to log.
 function plan(tier, args) {
@@ -378,11 +382,15 @@ function findReports(dir, name, found = []) {
 }
 
 // Whether a Vitest test that the report shows as passed runs as an expected failure
-// (`it.fails`), which Vitest reports as passed with no flag. With a location, the call there
+// (`it.fails`), which Vitest reports as passed with no flag. The tool's own runs carry the
+// marker in `meta`. In a hand run's report, the test file's source shows it, so a marker in
+// another file that defines the test stays unseen. With a location, the call there
 // names `fails` last, as in `it.fails(` or `test.fails(`; without one, a `.fails(` call in
 // the file takes the test's title as a string literal. A location that names neither such a
 // call nor a plain test of that title comes from an older version of the file, so it throws.
 function vitestExpectsFailure(file, result, sources) {
+  const recorded = result.meta?.expectedFailure;
+  if (recorded !== undefined) return recorded;
   if (!sources.has(file))
     sources.set(file, existsSync(file) ? readFileSync(file, "utf8").split("\n") : []);
   const lines = sources.get(file);

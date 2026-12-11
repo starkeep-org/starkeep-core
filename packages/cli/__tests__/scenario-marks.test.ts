@@ -2049,7 +2049,7 @@ describe("scenario-marks expected failures", () => {
     writeFileSync(join(root, file), text);
   };
 
-  it("marks a Vitest it.fails test that fails as expected, naming the scenario's defect, and reads the marker at the test's location", () => {
+  it("marks a Vitest it.fails test that fails as expected, naming the scenario's defect, wherever the test is defined", () => {
     root = realpathSync(root);
     initRepo();
     writeScenarios(
@@ -2067,14 +2067,35 @@ describe("scenario-marks expected failures", () => {
           "not run yet",
           "STA-8",
         ),
+        scenarioWithDefect(
+          "004",
+          ['pkg/a.test.ts › "journey > leaves probe uninstalled"'],
+          "not run yet",
+          "STA-9",
+        ),
       ].join("\n"),
     );
-    // Two tests share a title, and only the location tells which one carries the marker.
+    // Two tests share a title, and only one of them carries the marker.
     source("pkg/vitest.config.mjs", "export default {};\n");
+    // As e2e-aws/src/journey.ts of starkeep-core does: another file than the test file
+    // defines the test, and picks the marker by a condition.
+    source(
+      "pkg/journey.ts",
+      `import { expect, it } from "vitest";
+
+export function defineJourney(app: string, skip: boolean) {
+  (skip ? it.skip : it.fails)(\`leaves ${"$"}{app} uninstalled\`, () => {
+    expect(1).toBe(2);
+  });
+}
+`,
+    );
     source(
       "pkg/a.test.ts",
       `import { describe, expect, it } from "vitest";
+import { defineJourney } from "./journey.js";
 
+describe("journey", () => defineJourney("probe", false));
 describe("known", () => {
   // STA-7
   it.fails("shows the outcome", () => {
@@ -2098,10 +2119,12 @@ describe("repaired", () => {
     writeFileSync(join(root, "bin", "pnpm"), VITEST_PNPM);
     const result = tool(["unit"], env);
     expect(result.status, result.stderr).toBe(0);
-    expect(calls()[0].args).toContain("--includeTaskLocation");
     const head = git("rev-parse", "--short", "HEAD");
     expect(area()).toContain(
       `# Result: failing since ${today()} (unit, ${head}): fails as expected, STA-7`,
+    );
+    expect(area()).toContain(
+      `# Result: failing since ${today()} (unit, ${head}): fails as expected, STA-9`,
     );
     expect(area()).toContain(`# Result: passing since ${today()} (unit, ${head})`);
     // An expected failure that passes fails the run, so the fixed defect shows.
