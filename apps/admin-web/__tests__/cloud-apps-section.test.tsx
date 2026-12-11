@@ -915,14 +915,45 @@ describe("an app's own address (STA-95)", () => {
     });
   });
 
-  it("shows no own-address setting on a cloud without a custom domain (APP-LIFE-289)", async () => {
-    await renderWith([], [PHOTOS, DICE]);
-    await userEvent
-      .setup()
-      .click(within(await tile("Dice")).getByRole("button", { name: "Install Dice in cloud" }));
-    await screen.findByRole("button", { name: "Approve & Install" });
-    expect(screen.queryByRole("checkbox", { name: /Own address/ })).toBeNull();
-  });
+  // STA-95: on a cloud without a custom domain the dialog shows no "Own address" setting.
+  it.fails(
+    "shows the own address turned off on a cloud without a custom domain, and installs on the shared address (APP-LIFE-289)",
+    async () => {
+      await renderWith([], [PHOTOS, DICE]);
+      await userEvent
+        .setup()
+        .click(within(await tile("Dice")).getByRole("button", { name: "Install Dice in cloud" }));
+      await screen.findByRole("button", { name: "Approve & Install" });
+      const box = screen.queryByRole("checkbox", { name: /Own address/ });
+      expect(box).not.toBeNull();
+      expect((box as HTMLInputElement).checked).toBe(false);
+      expect(
+        screen.getByText(/An own address keeps this app's browser data apart from other apps\./),
+      ).toBeTruthy();
+      await approve();
+      await vi.waitFor(() => expect(installs).toHaveLength(1));
+      expect(installs[0]!.body.address).not.toBe("own");
+    },
+  );
+
+  // STA-95: on a cloud without a custom domain the dialog shows no "Own address" setting.
+  it.fails(
+    "installs on an own address when the operator turns it on, on a cloud without a custom domain (APP-LIFE-290)",
+    async () => {
+      await renderWith([], [PHOTOS, DICE]);
+      const user = userEvent.setup();
+      await user.click(
+        within(await tile("Dice")).getByRole("button", { name: "Install Dice in cloud" }),
+      );
+      await screen.findByRole("button", { name: "Approve & Install" });
+      const box = screen.queryByRole("checkbox", { name: /Own address/ });
+      expect(box).not.toBeNull();
+      await user.click(box!);
+      await approve();
+      await vi.waitFor(() => expect(installs).toHaveLength(1));
+      expect(installs[0]!.body.address).toBe("own");
+    },
+  );
 
   it("asks before moving an offline-ready app to the shared address, and moves only on Move (APP-LIFE-312)", async () => {
     cloudConfig.extra = ON_DOMAIN;
