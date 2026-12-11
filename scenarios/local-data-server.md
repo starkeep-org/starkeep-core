@@ -1044,7 +1044,11 @@ Scenario: [LDS-056] A local operator who puts a removed file back sees its item 
 @local
 Scenario: [LDS-058] A local operator who deletes one of two identical watched files still opens both items
   # Intent: confirmed
-  # Review: Suspected defect STA-186, not yet observed. The dialog lists `a.jpg` among the files "kept in the cloud", even on a computer with no cloud.
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "identical files under two names > keep both items open on a computer with no cloud, and the departed one is neither possibly lost nor kept in the cloud (LDS-058)"
+  # Result: not run yet
+  # Fails with: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "identical files under two names > keep both items open on a computer with no cloud, and the departed one is neither possibly lost nor kept in the cloud (LDS-058)": expected [ '/var/folders/…/wtrack-watch-9MQpLi/a.jpg' ] to not include '/var/folders/…/wtrack-watch-9MQpLi/a.jpg'
+  # Defect: STA-186. Both items still open, but the watch lists `a.jpg` as evicted, so the Local folders dialog says it left the folder and is "kept in the cloud" on a computer with no cloud.
+  # Coverage: partial. The test reads the watch status that the Local folders dialog shows, not the rendered dialog.
   Given the local operator watches a folder that holds `a.jpg` and `copy-of-a.jpg` with the same bytes
   And no cloud holds a copy of either file
   When the local operator deletes `a.jpg` from the folder

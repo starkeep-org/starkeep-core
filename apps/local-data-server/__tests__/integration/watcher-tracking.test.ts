@@ -443,6 +443,39 @@ describe("identical files under two names", () => {
 
     await n.cleanup();
   });
+
+  // STA-186: the departed path lands on the watch's `evicted` list, which the Local
+  // folders dialog shows as "left the folder and are kept in the cloud".
+  it.fails(
+    "keep both items open on a computer with no cloud, and the departed one is neither possibly lost nor kept in the cloud (LDS-058)",
+    async () => {
+      const n = await node();
+      // A computer with no cloud: nothing to probe, and nothing holds a copy.
+      n.probes.splice(0);
+      const a = join(n.dir, "a.jpg");
+      const copy = join(n.dir, "copy-of-a.jpg");
+      await writeFile(a, "identical-bytes");
+      await writeFile(copy, "identical-bytes");
+      const first = await n.restart();
+      const ids = [recordIdFor(first, a), recordIdFor(first, copy)];
+
+      await unlink(a);
+      const after = await n.restart();
+
+      for (const id of ids) {
+        const record = (await n.db.get(id as StarkeepId))!;
+        expect(record.deletedAt).toBeNull();
+        expect((await n.objects.get(record.objectStorageKey))!.data.toString()).toBe(
+          "identical-bytes",
+        );
+      }
+      const status = after.getStatus(WATCH_ID)!;
+      expect(status.possiblyLost).not.toContain(a);
+      expect(status.evicted).not.toContain(a);
+
+      await n.cleanup();
+    },
+  );
 });
 
 describe("a file the library already holds", () => {
