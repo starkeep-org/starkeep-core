@@ -463,7 +463,10 @@ Scenario: [BYTES-040] An app's cloud presign for a private file without a conten
 @local
 Scenario: [BYTES-041] An app's local private file whose bytes do not match the content hash is refused
   # Intent: unclear Q50
-  # Review: Suspected defect STA-194, not yet observed. The computer stores the bytes, and the file then never reaches the cloud.
+  # Test: apps/local-data-server/__tests__/integration/app-data.test.ts › "per-app file namespace > refuses as a bad request bytes that do not match the content hash the upload link was asked with (BYTES-041)"
+  # Result: not run yet
+  # Fails with: apps/local-data-server/__tests__/integration/app-data.test.ts › "per-app file namespace > refuses as a bad request bytes that do not match the content hash the upload link was asked with (BYTES-041)": expected 204 to be 400 // Object.is equality
+  # Defect: STA-194. The upload succeeds with 204, and the computer keeps the mismatched bytes under the file's key.
   Given an app on a member's computer declares private files in its manifest
   And the app asked for an upload link for the sub-key "exports/notes-1.json" with a content hash
   When the app sends bytes that do not match the content hash

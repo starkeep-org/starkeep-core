@@ -305,6 +305,42 @@ describe("per-app file namespace", () => {
     }
   });
 
+  // STA-194: the local upload checks no hash for an app's private file, so it
+  // stores bytes that the cloud will then refuse.
+  it.fails(
+    "refuses as a bad request bytes that do not match the content hash the upload link was asked with (BYTES-041)",
+    async () => {
+      const meant = Buffer.from('{"notes":["the bytes the app hashed"]}');
+      const sent = Buffer.from('{"notes":["other bytes"]}');
+      const contentHash = createHash("sha256")
+        .update(meant as unknown as Uint8Array)
+        .digest("hex");
+
+      const presign = await appA.fetch("/app-data/files/presign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          subKey: "exports/notes-1.json",
+          contentType: "application/json",
+          contentHash,
+        }),
+      });
+      expect(presign.status).toBe(200);
+      const { url } = (await presign.json()) as { url: string };
+
+      const put = await fetch(url, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "x-amz-checksum-sha256": Buffer.from(contentHash, "hex").toString("base64"),
+        },
+        body: sent as unknown as BodyInit,
+      });
+
+      expect(put.status).toBe(400);
+    },
+  );
+
   it("files plane refused for an app that declared files:false", async () => {
     // The presign route gates on filesEnabled before minting an upload token.
     const res = await appB.fetch("/app-data/files/presign", {
