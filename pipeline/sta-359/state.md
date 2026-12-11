@@ -6,13 +6,13 @@
 - Size: large, in two slices: core (this branch) and apps (starkeep-apps branch `chore/sta-359-confirm-suspected-defects`); both stack on the STA-356 branches
 - Order: 5
 - Operator: amkoller
-- Step: 4 implementation, stopped at the owner's request (2026-12-11 15:38). Agent impl-359-b18 stopped before any change; `handoff/4.md` lists the remaining work.
-- Next: restack both branches onto the new STA-356 heads (core 56fac5ba, apps 18b64a7), F81, D14, the B11 and B13 decisions, the PHOTOS-IMPORT-045 core test, the B18 tier-3 run; then review of the B17 remainder, B18, B19, B20 and the new core test; then the shipper.
+- Step: 4 implementation, complete. Both branches sit on the STA-356 heads (core 56fac5ba, apps 18b64a7; `decisions.md`, D17). B18 is confirmed (`results/B18.md`), and the new core test RESIDENCY-145 confirms PHOTOS-IMPORT-045 (`results/B20.md`). `sktest` is torn down.
+- Next: step 5, a review of the B17 remainder (`review-b17.md`, section "Not yet reviewed"), B18, B19, B20 and RESIDENCY-145; then the shipper. The shipper adds the `example-app-unit` marks tier (D12), runs the marks, moves F80 and F81 to repository questions, and comments on or closes the tickets. APP-LIFE-170's mark needs a tier-3 run with a teardown.
 - Blocked by: none for the work; the PRs stack on core #285 and apps #91 and retarget after those merge
 - PR: none yet
 - Branch base: origin/chore/sta-356-scenario-standard-v3 in both repositories
-- IDs: F80…89; repository questions core Q65…69, apps Q101…105; no new scenario IDs expected
-- Updated: 2026-12-11 15:38
+- IDs: F80…89 (F80 and F81 used); repository questions core Q65…69, apps Q101…105; one new scenario, RESIDENCY-145 (D18)
+- Updated: 2026-12-11 16:43
 
 ## Request
 
