@@ -368,6 +368,22 @@ describe("common records across the wire", () => {
         );
         expect(onB.type).toBe("other/other");
         expect(await fetchBytes(driveB, onB.id)).toBe("bytes-of-an-unknown-type");
+
+        // Drive's row reads "Synced" when the cloud's listing, which Drive reads through
+        // this proxy, holds the record at the second computer's version or later.
+        const cloudRes = await driveB.fetch(
+          `/cloud/data/records?where=${encodeURIComponent(JSON.stringify({ type: "other/other" }))}`,
+        );
+        expect(cloudRes.status).toBe(200);
+        const { records: inCloud } = (await cloudRes.json()) as {
+          records: Array<{ id: string; type: string; version?: number }>;
+        };
+        const cloudCopy = inCloud.find((r) => r.id === onB.id);
+        expect(cloudCopy, "notes.xyz in the cloud's listing").toBeDefined();
+        expect(cloudCopy!.type).toBe("other/other");
+        if (typeof onB.version === "number" && typeof cloudCopy!.version === "number") {
+          expect(onB.version).toBeLessThanOrEqual(cloudCopy!.version);
+        }
       } finally {
         await rm(watchDir, { recursive: true, force: true });
       }
