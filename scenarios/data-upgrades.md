@@ -1,12 +1,13 @@
 # Data upgrades
 
-This file specifies how Starkeep upgrades the data each store holds when the code changes the store's layout. The stores are the cloud's database, the database on each of a member's computers, and the database of Photos on each phone. Each store records which upgrades it has run, runs the missing ones in order, and resumes an upgrade that stopped partway. A local operator sees a computer's data server upgrade its data at start, a member sees Photos on a phone do the same at launch, and a cloud operator sees the cloud's database upgrade during `starkeep update --platform`. A store whose layout the code does not know produces one message that names the update to run. An app developer registers upgrades for an app's own phone tables.
+This file specifies how Starkeep upgrades the data each store holds when the code changes the store's layout. The stores are the cloud's database, the database on each of a member's computers, and the database of Photos on each phone. Each store records which upgrades it has run, runs the missing ones in order, and resumes an upgrade that stopped partway. A local operator sees a computer's data server upgrade its data at start, a member sees Photos on a phone do the same at launch, and a cloud operator sees the cloud's database upgrade during `starkeep update --platform`. A store whose layout the code does not know produces one message that names the update to run. An app developer registers upgrades for an app's own phone tables. The last section states what the move from the old storage layout to the common data layout leaves on each device.
 
 Related files:
 
-- [cloud-setup.md](cloud-setup.md): `starkeep update --platform`, which runs the cloud's upgrades, the confirmation before an upgrade that changes stored data, the upgrading window, and the bootstrap version
+- [cloud-setup.md](cloud-setup.md): `starkeep update --platform`, which runs the cloud's upgrades, the confirmation before an upgrade that changes stored data, the upgrading window, the bootstrap version, and the cleanup of the old layout
 - [sync.md](sync.md): the sync version, "Update required" on a computer and a phone, and sync during the cloud's upgrade
 - [local-data-server.md](local-data-server.md): starting and stopping the data server, and the Data Server card
+- [common-data.md](common-data.md): file links and public links after the move to the common data layout
 
 ## Versions of stored data
 
@@ -343,4 +344,40 @@ Scenario: [MIGRATE-022] A member using a cloud app while the cloud upgrades find
   When the cloud operator's update sets the cloud to upgrading for a few minutes
   Then Photos shows its own message for a cloud it cannot reach while the upgrade runs
   And Photos shows the member's photos again after the upgrade, without a reload
+```
+
+## The move to the common data layout
+
+```gherkin
+@local @cloud @mobile
+Scenario: [MIGRATE-023] A member finds every photo and document on every device after the move to the common data layout
+  # Intent: confirmed
+  # Result: no test yet
+  Given the cloud operator ran the update that moves the deployment to the common data layout
+  And the member's computer and phone then updated
+  When the member opens Photos on the computer, Photos on the phone, and Drive in the cloud
+  Then each shows every photo and document it showed before the update, each with its original file
+```
+
+```gherkin
+@local
+Scenario: [MIGRATE-024] A local operator finds the computer's stored files in the common data folder after the update
+  # Intent: confirmed
+  # Result: no test yet
+  Given the local operator updated the computer to the build that moves to the common data layout
+  When the local operator starts the data server
+  Then the local operator finds the member's stored files under "objects/common-data/" in the data folder, and no "objects/shared/" folder
+  And the local operator finds "data.db.before-<upgrade>" beside "data.db"
+```
+
+```gherkin
+@cloud
+Scenario: [MIGRATE-030] A cloud operator's new deployment starts on the common data layout without an upgrade question
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A new database never held the old layout, so it has nothing to clean up either.
+  Given the cloud operator has no cloud database yet
+  When the cloud operator installs the cloud data server
+  Then the output says "Cloud database: created at <newest upgrade>." and asks no question about stored data
+  And "starkeep update --cleanup" then says "Nothing to clean up: the cloud holds no files under shared/."
 ```
