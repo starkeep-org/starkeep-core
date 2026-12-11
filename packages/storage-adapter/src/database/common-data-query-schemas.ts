@@ -31,6 +31,8 @@ import {
   sqliteMetadataTableName,
   type Category,
   type CategoryDef,
+  CLOUD_TABLES,
+  LOCAL_TABLES,
 } from "@starkeep/protocol-primitives";
 import type { AppColumnInfo, ParsedQuery, QueryTableSchema, RowQuery } from "./app-query-types.js";
 
@@ -234,9 +236,9 @@ export function commonDataQueryTableName(
 ): string {
   switch (target.kind) {
     case "records":
-      return dialect === "pg" ? "shared.records" : "shared_records";
+      return dialect === "pg" ? CLOUD_TABLES.records : LOCAL_TABLES.records;
     case "labels":
-      return dialect === "pg" ? "shared.record_labels" : "shared_record_labels";
+      return dialect === "pg" ? CLOUD_TABLES.recordLabels : LOCAL_TABLES.recordLabels;
     case "metadata":
       return dialect === "pg"
         ? pgMetadataTableName(target.category)

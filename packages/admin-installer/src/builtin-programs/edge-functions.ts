@@ -154,6 +154,7 @@
 // Teardown deletes the functions and the KeyValueStore by name. The names
 // MUST stay in step with scripts/teardown-cloud-data-server.sh.
 
+import { COMMON_DATA_URL_PREFIX } from "@starkeep/protocol-primitives";
 import { ADDRESS_ROUTE, retiredAddressSource } from "./edge-retired-address";
 import { SITE_PATHS_FUNCTION_CODE } from "./site-paths-function";
 
@@ -463,9 +464,9 @@ export function sharedFilePathFunctionCode(opts: EdgeFunctionOptions): string {
 function handler(event) {
   var request = event.request;
   if (underDomain(request)) return NOT_FOUND;
-  var m = request.uri.match(/^\\/shared\\/([A-Za-z0-9_-]{1,64})\\/([a-z0-9]+)\\/([0-9a-f]{64})$/);
+  var m = request.uri.match(/^${COMMON_DATA_URL_PREFIX.replaceAll("/", "\\/")}([A-Za-z0-9_-]{1,64})\\/([a-z0-9]+)\\/([0-9a-f]{64})$/);
   if (m) {
-    request.uri = "/shared/" + m[1] + "/" + m[2] + "/" + m[3].substring(0, 2) + "/" + m[3];
+    request.uri = "${COMMON_DATA_URL_PREFIX}" + m[1] + "/" + m[2] + "/" + m[3].substring(0, 2) + "/" + m[3];
   }
   return request;
 }`;

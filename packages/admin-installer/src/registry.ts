@@ -16,6 +16,7 @@
  * to createDsqlRegistry; no manager role-chain is involved here.
  */
 
+import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import { Kysely, PostgresDialect, sql } from "kysely";
 
 // Row types are validated by the live DSQL schema at runtime; the dynamic
@@ -186,7 +187,7 @@ export interface RetainedAppDataEntry {
 export class RetainedDataTableMissingError extends Error {
   constructor() {
     super(
-      "This cloud's database has no shared.retained_app_data table, so an uninstall could not " +
+      `This cloud's database has no ${CLOUD_TABLES.retainedAppData} table, so an uninstall could not ` +
         "record the data it keeps. Redeploy the cloud data server (cli:install-cloud-data-server), " +
         "which creates the table, then run the uninstall again.",
     );
@@ -289,7 +290,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
     async recordStep(appId, operation, step, status, error) {
       await withRetry(async (k) => {
         await k
-          .insertInto("shared.app_install_steps")
+          .insertInto(CLOUD_TABLES.appInstallSteps)
           .values({
             app_id: appId,
             operation,
@@ -312,7 +313,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
     async getCompletedSteps(appId, operation) {
       return await withRetry(async (k) => {
         const rows = await k
-          .selectFrom("shared.app_install_steps")
+          .selectFrom(CLOUD_TABLES.appInstallSteps)
           .select("step")
           .where("app_id", "=", appId)
           .where("operation", "=", operation)
@@ -333,7 +334,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
         await withRetry(async (k) => {
           await k.transaction().execute(async (trx) => {
             await trx
-              .insertInto("shared.app_registry")
+              .insertInto(CLOUD_TABLES.appRegistry)
               .values({
                 app_id: appId,
                 version: manifest.version,
@@ -372,7 +373,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
             // can register for a build the app no longer ships.
             if (mobile && android) {
               await trx
-                .insertInto("shared.app_mobile_identities")
+                .insertInto(CLOUD_TABLES.appMobileIdentities)
                 .values({
                   app_id: appId,
                   android_package: android.package,
@@ -389,7 +390,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
                 .execute();
             } else if (!android) {
               await trx
-                .deleteFrom("shared.app_mobile_identities")
+                .deleteFrom(CLOUD_TABLES.appMobileIdentities)
                 .where("app_id", "=", appId)
                 .execute();
             }
@@ -411,7 +412,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
       await withRetry(async (k) => {
         await k.transaction().execute(async (trx) => {
           await trx
-            .updateTable("shared.app_registry")
+            .updateTable(CLOUD_TABLES.appRegistry)
             .set({
               ...(web ? { web_app: false } : {}),
               ...(mobile ? { mobile_app: false } : {}),
@@ -421,7 +422,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
             .execute();
           if (mobile) {
             await trx
-              .deleteFrom("shared.app_mobile_identities")
+              .deleteFrom(CLOUD_TABLES.appMobileIdentities)
               .where("app_id", "=", appId)
               .execute();
           }
@@ -431,7 +432,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
 
     async clearSteps(appId, operation) {
       await withRetry(async (k) => {
-        let steps = k.deleteFrom("shared.app_install_steps").where("app_id", "=", appId);
+        let steps = k.deleteFrom(CLOUD_TABLES.appInstallSteps).where("app_id", "=", appId);
         if (operation) steps = steps.where("operation", "=", operation);
         await steps.execute();
       });
@@ -441,7 +442,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
       return await withRetry(async (k) => {
         // Every column, so a cluster whose schema predates a column still lists.
         const rows = (await k
-          .selectFrom("shared.app_registry")
+          .selectFrom(CLOUD_TABLES.appRegistry)
           .selectAll()
           .orderBy("installed_at", "asc")
           .execute()) as unknown as Array<{
@@ -475,7 +476,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
     async recordedAddress(appId) {
       return await withRetry(async (k) => {
         const row = (await k
-          .selectFrom("shared.app_registry")
+          .selectFrom(CLOUD_TABLES.appRegistry)
           .selectAll()
           .where("app_id", "=", appId)
           .executeTakeFirst()) as
@@ -498,7 +499,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
     async recordAddressChoice(appId, choice) {
       await withRetry(async (k) => {
         await k
-          .updateTable("shared.app_registry")
+          .updateTable(CLOUD_TABLES.appRegistry)
           .set({ address_choice: choice, updated_at: sql`now()` })
           .where("app_id", "=", appId)
           .execute();
@@ -508,7 +509,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
     async recordOwnAddress(appId, ownAddress) {
       await withRetry(async (k) => {
         await k
-          .updateTable("shared.app_registry")
+          .updateTable(CLOUD_TABLES.appRegistry)
           .set({ own_address: ownAddress, updated_at: sql`now()` })
           .where("app_id", "=", appId)
           .execute();
@@ -520,7 +521,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
         // Every column, so a cluster whose schema predates the source columns
         // reads as "no record" rather than failing.
         const row = (await k
-          .selectFrom("shared.app_registry")
+          .selectFrom(CLOUD_TABLES.appRegistry)
           .selectAll()
           .where("app_id", "=", appId)
           .executeTakeFirst()) as
@@ -534,7 +535,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
     async storedManifest(appId) {
       return await withRetry(async (k) => {
         const row = (await k
-          .selectFrom("shared.app_registry")
+          .selectFrom(CLOUD_TABLES.appRegistry)
           .select("manifest")
           .where("app_id", "=", appId)
           .executeTakeFirst()) as { manifest: string | null } | undefined;
@@ -546,7 +547,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
       try {
         return await withRetry(async (k) => {
           const rows = await k
-            .selectFrom("shared.retained_app_data")
+            .selectFrom(CLOUD_TABLES.retainedAppData)
             .select(["app_id", "name", "retained_at"])
             .orderBy("retained_at", "asc")
             .execute();
@@ -567,9 +568,9 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
 
     async deleteAppRegistryEntry(appId) {
       await withRetry(async (k) => {
-        await k.deleteFrom("shared.app_registry").where("app_id", "=", appId).execute();
-        await k.deleteFrom("shared.app_mobile_identities").where("app_id", "=", appId).execute();
-        await k.deleteFrom("shared.app_install_steps").where("app_id", "=", appId).execute();
+        await k.deleteFrom(CLOUD_TABLES.appRegistry).where("app_id", "=", appId).execute();
+        await k.deleteFrom(CLOUD_TABLES.appMobileIdentities).where("app_id", "=", appId).execute();
+        await k.deleteFrom(CLOUD_TABLES.appInstallSteps).where("app_id", "=", appId).execute();
       });
     },
 

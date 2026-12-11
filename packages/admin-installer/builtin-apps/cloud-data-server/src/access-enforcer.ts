@@ -9,7 +9,7 @@
  * `shared.records` is one flat table for every type).
  */
 
-import { buildAccessGrants, type GrantAccess } from "@starkeep/protocol-primitives";
+import { buildAccessGrants, type GrantAccess, CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
 
 export type { AccessGrants } from "@starkeep/protocol-primitives";
@@ -40,7 +40,7 @@ export async function loadAccessGrants(
     return buildAccessGrants([], { allAccess: true });
   }
   const grantsQuery = postgresCompiler
-    .selectFrom("shared.access_grants")
+    .selectFrom(CLOUD_TABLES.accessGrants)
     .select(["type_id", "access"])
     .where("app_id", "=", appId)
     .compile();
@@ -70,7 +70,7 @@ export async function loadDeclaredLabelKeys(
   appId: string,
 ): Promise<Set<string>> {
   const query = postgresCompiler
-    .selectFrom("shared.app_label_keys")
+    .selectFrom(CLOUD_TABLES.appLabelKeys)
     .select("key")
     .where("app_id", "=", appId)
     .compile();

@@ -118,6 +118,9 @@ import {
   type CloudTokenSource,
   type CognitoClient,
   type DeviceAuthConfig,
+  COMMON_DATA_KEY_PREFIX,
+  LOCAL_TABLES,
+  LOCAL_FILENAME_HASH_INDEX,
 } from "@starkeep/protocol-primitives";
 import { openDeviceSessionFile } from "./device-session-file.js";
 import { isLoopbackHost } from "./loopback-host.js";
@@ -258,7 +261,7 @@ function grantsForApp(db: RawDatabase, appId: string): AppGrantRow[] {
   // declared extension. Drive (the User-Data-Owner) writes no rows — it is
   // granted all-access by app id below — so this is a plain lookup.
   const query = qb
-    .selectFrom("shared_access_grants")
+    .selectFrom(LOCAL_TABLES.accessGrants)
     .select(["type_id", "access", "metadata_write"])
     .where("app_id", "=", appId)
     .compile();
@@ -312,7 +315,7 @@ function appCanWriteMetadataCategory(db: RawDatabase, appId: string, category: s
  *  the same shape and cost as the grants load. */
 function appDeclaredLabelKeys(db: RawDatabase, appId: string): Set<string> {
   const query = qb
-    .selectFrom("shared_app_label_keys")
+    .selectFrom(LOCAL_TABLES.appLabelKeys)
     .select("key")
     .where("app_id", "=", appId)
     .compile();
@@ -324,7 +327,7 @@ function appDeclaredLabelKeys(db: RawDatabase, appId: string): Set<string> {
 
 function getAppHmacSecret(db: RawDatabase, appId: string): string | null {
   const query = qb
-    .selectFrom("shared_app_registry")
+    .selectFrom(LOCAL_TABLES.appRegistry)
     .select("hmac_secret")
     .where("app_id", "=", appId)
     .where("status", "=", "active")
@@ -451,7 +454,7 @@ interface StarkeepConfig {
 function isDuplicateFileError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err);
   return (
-    message.includes("uq_shared_records_parent_filename_hash") ||
+    message.includes(LOCAL_FILENAME_HASH_INDEX) ||
     message.includes("uq_records_parent_filename_hash")
   );
 }
@@ -483,7 +486,7 @@ function originalBytesByCategory(
   db: RawDatabase,
 ): Record<StandInCategory, { count: number; bytes: number }> {
   const query = qb
-    .selectFrom("shared_records")
+    .selectFrom(LOCAL_TABLES.records)
     .select(({ fn }) => [
       "type",
       fn.countAll<number>().as("count"),
@@ -2538,7 +2541,7 @@ async function main() {
         // keys (apps/<appId>/syncable/<subKey>) are *not* content-addressed (the
         // subKey is a stable app-chosen name), so the hash check doesn't apply;
         // the signed token already authorizes that exact key.
-        if (parsed.key.startsWith("shared/")) {
+        if (parsed.key.startsWith(COMMON_DATA_KEY_PREFIX)) {
           const expectedHash = parsed.key.split("/").pop();
           const actualHash = createHash("sha256")
             .update(fileBuffer as unknown as Uint8Array)
@@ -3456,7 +3459,7 @@ async function main() {
       if (path === "/data/label-keys" && req.method === "GET") {
         const filterApp = url.searchParams.get("app");
         let q = qb
-          .selectFrom("shared_app_label_keys")
+          .selectFrom(LOCAL_TABLES.appLabelKeys)
           .select(["app_id", "key", "description"])
           .orderBy("app_id", "asc")
           .orderBy("key", "asc");

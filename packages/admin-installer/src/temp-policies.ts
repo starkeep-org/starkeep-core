@@ -1,3 +1,5 @@
+import { COMMON_DATA_KEY_PREFIX } from "@starkeep/protocol-primitives";
+
 /**
  * Temporary inline policies attached to an app role during install/uninstall.
  *
@@ -1022,11 +1024,13 @@ export function buildRuntimePolicy(
   const user = "${aws:PrincipalTag/starkeep:userId}";
   const s3CommonDataResources: string[] = [];
   if (fileAccessAll) {
-    s3CommonDataResources.push(`arn:aws:s3:::${stackPrefix}-files-*/shared/${user}/*`);
+    s3CommonDataResources.push(
+      `arn:aws:s3:::${stackPrefix}-files-*/${COMMON_DATA_KEY_PREFIX}${user}/*`,
+    );
   } else {
     for (const category of categories) {
       s3CommonDataResources.push(
-        `arn:aws:s3:::${stackPrefix}-files-*/shared/${user}/${category}/*`,
+        `arn:aws:s3:::${stackPrefix}-files-*/${COMMON_DATA_KEY_PREFIX}${user}/${category}/*`,
       );
     }
   }

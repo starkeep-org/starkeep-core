@@ -7,6 +7,7 @@
  * validated manifest, so every field below was checked at install. A field
  * that still reads wrong drops the job rather than guessing at it.
  */
+import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import type { DelegationMode } from "@starkeep/protocol-primitives";
 import { postgresCompiler, type DatabaseClient } from "@starkeep/storage-aurora-dsql";
 
@@ -78,7 +79,7 @@ const compiler = postgresCompiler as unknown as import("kysely").Kysely<Db>;
  */
 export async function loadJobApp(client: DatabaseClient, appId: string): Promise<JobApp | null> {
   const compiled = compiler
-    .selectFrom("shared.app_registry")
+    .selectFrom(CLOUD_TABLES.appRegistry)
     .select(["app_id", "name", "manifest", "web_app"])
     .where("app_id", "=", appId)
     .compile();

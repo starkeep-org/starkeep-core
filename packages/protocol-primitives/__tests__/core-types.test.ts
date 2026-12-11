@@ -14,6 +14,7 @@ import {
   typeCategory,
   defaultTypeForExtension,
   getCategory,
+  metadataIndexDdls,
   pgMetadataDdl,
   sqliteMetadataDdl,
   sqliteMetadataTableName,
@@ -192,10 +193,32 @@ describe("derived-from-bytes metadata columns (media plan items 4 / 21)", () => 
 
   it("emits both in the generated DDL for both backends", () => {
     const image = getCategory("image")!;
-    for (const ddl of [pgMetadataDdl(image), sqliteMetadataDdl(image)]) {
+    for (const ddl of [pgMetadataDdl(image, "s.image"), sqliteMetadataDdl(image, "s_image")]) {
       expect(ddl).toContain("perceptual_hash");
       expect(ddl).toContain("thumb_hash");
     }
+  });
+});
+
+// A released migration creates these tables, so the DDL takes the name the
+// migration spells, and today's name never reaches it.
+describe("a metadata table's DDL", () => {
+  const image = getCategory("image")!;
+
+  it("creates and indexes the table its caller names", () => {
+    expect(pgMetadataDdl(image, "old.image")).toMatch(/^CREATE TABLE IF NOT EXISTS old\.image \(/);
+    expect(sqliteMetadataDdl(image, "old_image")).toMatch(
+      /^CREATE TABLE IF NOT EXISTS old_image \(/,
+    );
+    expect(metadataIndexDdls(image, "pg", "old.image").map((i) => i.sql)).toEqual([
+      expect.stringMatching(/ ON old\.image\(/),
+    ]);
+    expect(metadataIndexDdls(image, "sqlite", "old_image")).toEqual([
+      {
+        name: "idx_old_image_type_captured_at",
+        sql: expect.stringMatching(/ ON old_image\(/),
+      },
+    ]);
   });
 });
 

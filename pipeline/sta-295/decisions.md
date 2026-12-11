@@ -705,3 +705,27 @@ The plan's section "One PR or two" recommends two stacked PRs: PR C on this bran
 - Choice: With the operation (C-8 and C-10), because R4 ships the kind with the code that calls it, and a kind that no runner applies would be unconnected code. `renameIndex` also drops its planned `table` field, because an index name is unique in a SQLite store.
 - Cost to reverse: low.
 - Tags: scope
+
+### STA-295 · step 4 · 2026-12-11 16:00 — the stored names live in protocol-primitives
+
+- Question: Which package holds the module of stored names (plan C12)?
+- Alternatives: `packages/storage-adapter/src/database/stored-names.ts`, as the plan names it; `packages/protocol-primitives/src/storage/stored-names.ts`, beside the object keys.
+- Choice: protocol-primitives, because its own `pgMetadataTableName` and `sqliteMetadataTableName` need the names, and `packages/operator` and Drive depend on no storage package. Drive gains the dependency on protocol-primitives, which its `@starkeep/app-client` already brings.
+- Cost to reverse: low.
+- Tags: code structure
+
+### STA-295 · step 4 · 2026-12-11 16:00 — the baselines spell their own names
+
+- Question: How do the released baselines keep their tables when C-4 and C-5 change the constants? Both build the metadata tables, and the cloud's builds the watermark tables, through helpers that name today's table.
+- Alternatives: copy the helpers into each baseline; pass the table's name to the helpers.
+- Choice: Pass the name. `pgMetadataDdl`, `sqliteMetadataDdl` and `metadataIndexDdls` take the table, and each baseline passes `shared…` as a literal. Without it, the rename would silently rewrite `0001_baseline`, which CLAUDE.md forbids, and a new store would hold tables that `0002_common_data` does not find.
+- Cost to reverse: low.
+- Tags: data, code structure
+
+### STA-295 · step 4 · 2026-12-11 16:00 — what C-3 leaves as literals
+
+- Question: Does C-3 move every literal to the constants?
+- Alternatives: every site; every site whose value a later step changes in place.
+- Choice: C-3 leaves four groups. The runners' checks of a store from before the ledger keep `shared` for good. The permission boundaries and `packages/iam-permission-tests` wait for C-7, whose two phases name both prefixes. The digest scope waits for C-11, and the maintenance scripts wait for C-13.
+- Cost to reverse: low.
+- Tags: scope

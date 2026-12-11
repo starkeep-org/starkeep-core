@@ -17,13 +17,13 @@
  */
 
 import { sql, type Kysely } from "kysely";
-import { OWNER_COLUMN } from "@starkeep/protocol-primitives";
+import { OWNER_COLUMN, CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import { NODE_WATERMARKS_TABLE } from "@starkeep/common-data-api";
 
 export { NODE_WATERMARKS_TABLE };
 
-export const RECORD_WATERMARKS_TABLE = "shared.node_watermarks_records";
-export const LABEL_WATERMARKS_TABLE = "shared.node_watermarks_labels";
+export const RECORD_WATERMARKS_TABLE = CLOUD_TABLES.recordWatermarks;
+export const LABEL_WATERMARKS_TABLE = CLOUD_TABLES.labelWatermarks;
 
 type AnyDb = Kysely<Record<string, Record<string, unknown>>>;
 

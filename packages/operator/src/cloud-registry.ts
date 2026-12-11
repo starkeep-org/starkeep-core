@@ -8,6 +8,7 @@
  * rather than through admin-installer's registry, because that one pulls in
  * Pulumi, which admin-web's dev server cannot hold.
  */
+import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import { sourceFingerprint } from "@starkeep/admin-installer/app-discovery";
 import {
   platformEnvValues,
@@ -152,7 +153,7 @@ export async function listCloudApps(
   deployment: PlatformEnvSource,
 ): Promise<CloudApp[]> {
   const query = compiler
-    .selectFrom("shared.app_registry")
+    .selectFrom(CLOUD_TABLES.appRegistry)
     // Every column, so a cluster whose schema predates a column still lists.
     .selectAll()
     .orderBy("installed_at", "asc")

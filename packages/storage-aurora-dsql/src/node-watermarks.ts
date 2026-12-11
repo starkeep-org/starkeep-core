@@ -43,7 +43,13 @@
  */
 
 import { sql, type CompiledQuery } from "kysely";
-import { deserializeHLC, serializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
+import {
+  deserializeHLC,
+  serializeHLC,
+  type HLCTimestamp,
+  CLOUD_TABLES,
+  COMMON_DATA_SCHEMA,
+} from "@starkeep/protocol-primitives";
 import { BYTE_COVERAGE_TABLE, NODE_WATERMARKS_TABLE } from "@starkeep/common-data-api";
 import { appSchemaName } from "./byte-coverage.js";
 import { OWNER_COLUMN } from "./owner-scope.js";
@@ -52,8 +58,8 @@ import type { DatabaseClient } from "./types.js";
 
 export { NODE_WATERMARKS_TABLE };
 
-export const RECORD_WATERMARKS_TABLE = "shared.node_watermarks_records";
-export const LABEL_WATERMARKS_TABLE = "shared.node_watermarks_labels";
+export const RECORD_WATERMARKS_TABLE = CLOUD_TABLES.recordWatermarks;
+export const LABEL_WATERMARKS_TABLE = CLOUD_TABLES.labelWatermarks;
 
 /** A synced table whose writes raise watermark entries. */
 export type WatermarkSource =
@@ -88,10 +94,10 @@ function layout(source: WatermarkSource): {
 } {
   switch (source.kind) {
     case "records":
-      return { rows: "shared.records", entries: RECORD_WATERMARKS_TABLE, keyColumn: "type" };
+      return { rows: CLOUD_TABLES.records, entries: RECORD_WATERMARKS_TABLE, keyColumn: "type" };
     case "labels":
       return {
-        rows: "shared.record_labels",
+        rows: CLOUD_TABLES.recordLabels,
         entries: LABEL_WATERMARKS_TABLE,
         keyColumn: "record_type",
       };
@@ -228,7 +234,7 @@ const WRITE =
 /** The source a canonical raise selects from. */
 const RAISE_SOURCE = /\bfrom "([A-Za-z0-9_]+)"\."([A-Za-z0-9_]+)" where /;
 const NAMES_WATERMARKS = new RegExp(
-  `"?shared"?\\."?node_watermarks_(?:records|labels)"?|"?app_[A-Za-z0-9_]+"?\\."?${NODE_WATERMARKS_TABLE}"?`,
+  `"?${COMMON_DATA_SCHEMA}"?\\."?node_watermarks_(?:records|labels)"?|"?app_[A-Za-z0-9_]+"?\\."?${NODE_WATERMARKS_TABLE}"?`,
 );
 
 /** The app tables that are a node's own bookkeeping and never sync. */
@@ -239,7 +245,7 @@ const UNSYNCED_APP_TABLES = new Set([BYTE_COVERAGE_TABLE, NODE_WATERMARKS_TABLE]
  * records, labels, and every synced table in an app's schema.
  */
 function sourceOf(schema: string, table: string): WatermarkSource | null {
-  if (schema === "shared") {
+  if (schema === COMMON_DATA_SCHEMA) {
     if (table === "records") return RECORDS_SOURCE;
     if (table === "record_labels") return LABELS_SOURCE;
     return null;

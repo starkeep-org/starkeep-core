@@ -95,6 +95,8 @@ import {
   stampFor,
   hasMetadataTable,
   PROTOCOL_VERSION,
+  CLOUD_TABLES,
+  COMMON_DATA_KEY_PREFIX,
 } from "@starkeep/protocol-primitives";
 import type {
   Category,
@@ -1190,7 +1192,7 @@ async function loadMobileIdentities(accountId: string, userId: string): Promise<
   const client = await clientFactory.createClient({ hostname: auroraEndpoint, region });
   try {
     const q = postgresCompiler
-      .selectFrom("shared.app_mobile_identities")
+      .selectFrom(CLOUD_TABLES.appMobileIdentities)
       .select(["app_id", "android_package", "android_cert_digests"])
       .compile();
     const result = await client.query(q.sql, [...q.parameters]);
@@ -1213,7 +1215,7 @@ async function loadMobileIdentities(accountId: string, userId: string): Promise<
  */
 async function mobileAppRegistered(client: DatabaseClient, appId: string): Promise<boolean> {
   const q = postgresCompiler
-    .selectFrom("shared.app_mobile_identities")
+    .selectFrom(CLOUD_TABLES.appMobileIdentities)
     .select("app_id")
     .where("app_id", "=", appId)
     .compile();
@@ -1675,7 +1677,7 @@ export function parseObjectKey(
   if (decodedKey.split("/").includes("..")) {
     return { ok: false, status: 400, message: "Invalid key" };
   }
-  if (decodedKey.startsWith("shared/")) {
+  if (decodedKey.startsWith(COMMON_DATA_KEY_PREFIX)) {
     // Strict shape: shared/<userId>/<category>/<shard>/<hash>, every segment
     // drawn from a safe alphabet (no dots, slashes, %-escapes, whitespace, or
     // control chars). The category is the derived category (see
@@ -2013,7 +2015,7 @@ export async function signCommonDataCloudFrontUrl(
   // other namespace (apps/*, unknown) is rejected even though parseObjectKey
   // may have allowed it for an app's own syncable files — those never go
   // through CloudFront.
-  if (!key.startsWith("shared/")) {
+  if (!key.startsWith(COMMON_DATA_KEY_PREFIX)) {
     return { ok: false, status: 400, message: "CloudFront signing is only for common-data keys" };
   }
   // (3) Redundant user and category re-checks. parseObjectKey already did
@@ -2082,7 +2084,7 @@ export async function signPublicShareCloudFrontUrl(
   if (!check.ok) return check;
   // The same redundant re-checks the common-data signer makes, so neither signer
   // trusts the other's parse.
-  if (!key.startsWith("shared/") || userIdFromObjectKey(key) !== display.ownerUserId) {
+  if (!key.startsWith(COMMON_DATA_KEY_PREFIX) || userIdFromObjectKey(key) !== display.ownerUserId) {
     return { ok: false, status: 403, message: "Forbidden (another user's key)" };
   }
   return signCommonDataKeyUrl(key, expiresInSec, response);
@@ -2117,7 +2119,7 @@ export async function signPublicFileCloudFrontUrl(
 ): Promise<{ ok: true; url: string } | { ok: false; status: number; message: string }> {
   const check = grant.check(key);
   if (!check.ok) return check;
-  if (!key.startsWith("shared/") || userIdFromObjectKey(key) !== grant.ownerUserId) {
+  if (!key.startsWith(COMMON_DATA_KEY_PREFIX) || userIdFromObjectKey(key) !== grant.ownerUserId) {
     return { ok: false, status: 403, message: "Forbidden (another user's key)" };
   }
   return signCommonDataKeyUrl(key, expiresInSec, response);
@@ -2329,7 +2331,9 @@ async function loadAvailabilityForPage(
     ? await presence.missing(
         records
           .filter(
-            (r) => r.objectStorageKey?.startsWith("shared/") && !stored.has(r.objectStorageKey),
+            (r) =>
+              r.objectStorageKey?.startsWith(COMMON_DATA_KEY_PREFIX) &&
+              !stored.has(r.objectStorageKey),
           )
           .map((r) => ({ key: r.objectStorageKey, updatedAt: r.updatedAt })),
       )
@@ -4580,7 +4584,7 @@ async function handleEvent(
     if (method === "GET" && subPath === "/data/label-keys") {
       const filterApp = query["app"];
       let q = postgresCompiler
-        .selectFrom("shared.app_label_keys")
+        .selectFrom(CLOUD_TABLES.appLabelKeys)
         .select(["app_id", "key", "description"])
         .orderBy("app_id", "asc")
         .orderBy("key", "asc");
@@ -5561,7 +5565,7 @@ async function handleEvent(
         await Promise.all(
           toCheck.slice(start, start + PRESENCE_CONCURRENCY).map(async (entry) => {
             const item = items[entry.index]!;
-            const commonData = entry.key.startsWith("shared/");
+            const commonData = entry.key.startsWith(COMMON_DATA_KEY_PREFIX);
             let held = commonData && presentKeyCache.has(entry.key);
             if (!held) {
               try {
@@ -5735,7 +5739,7 @@ async function handleEvent(
       if (!exists) return clientErr("Not found", 404);
       // Common-data bytes → CloudFront signed URL (through the chokepoint); app
       // syncable bytes stay on S3 presign (CloudFront never serves apps/*).
-      if (key.startsWith("shared/")) {
+      if (key.startsWith(COMMON_DATA_KEY_PREFIX)) {
         const signed = await signCommonDataCloudFrontUrl(subject, key, grants, 3600);
         if (!signed.ok) return clientErr(signed.message, signed.status);
         return ok({ url: signed.url });
@@ -5996,7 +6000,7 @@ async function handleEvent(
       // tell "later" from "never".
       const missing = await presence.missing(
         readable
-          .filter((r) => r.objectStorageKey.startsWith("shared/"))
+          .filter((r) => r.objectStorageKey.startsWith(COMMON_DATA_KEY_PREFIX))
           .map((r) => ({ key: r.objectStorageKey, updatedAt: r.updatedAt })),
       );
       const awaitingUpload = readable
@@ -6008,7 +6012,7 @@ async function handleEvent(
           .map(async (r) => {
             const key = r.objectStorageKey!;
             let url: string;
-            if (key.startsWith("shared/")) {
+            if (key.startsWith(COMMON_DATA_KEY_PREFIX)) {
               // Through the pre-sign revalidation chokepoint. A key whose
               // category the caller can't read (a route/data mismatch) is
               // silently omitted, matching this batch route's per-id semantics.
@@ -6325,7 +6329,7 @@ async function handleEvent(
       const key = record.objectStorageKey;
       // Common-data bytes → CloudFront signed URL (through the chokepoint); any
       // non-common-data key stays on S3 presign.
-      if (key.startsWith("shared/")) {
+      if (key.startsWith(COMMON_DATA_KEY_PREFIX)) {
         const signed = await signCommonDataCloudFrontUrl(subject, key, grants, expiresIn);
         if (!signed.ok) return clientErr(signed.message, signed.status);
         return ok({
@@ -6730,7 +6734,7 @@ async function handleEvent(
           },
           async (ids) => {
             const q = ownerScopedCompiler(subject.userId)
-              .selectFrom("shared.records")
+              .selectFrom(CLOUD_TABLES.records)
               .select(["id", "type"])
               .where("id", "in", ids)
               .compile();

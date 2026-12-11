@@ -30,6 +30,7 @@
  * the caller, which can refuse a push whole rather than drop rows from it.
  */
 
+import { COMMON_DATA_SCHEMA } from "@starkeep/protocol-primitives";
 import {
   AliasNode,
   BinaryOperationNode,
@@ -55,8 +56,6 @@ import {
   type UpdateQueryNode,
 } from "kysely";
 
-const SHARED = "shared";
-
 /** The scoped tables, by the kind of row each holds or describes. */
 const SCOPED_TABLES: ReadonlyMap<string, Scoped> = new Map([
   ["records", "records"],
@@ -70,7 +69,7 @@ type Scoped = "records" | "labels";
 /** The scoped table a source names, and the name its columns are qualified by. */
 function scopedSource(node: OperationNode): { kind: Scoped; qualifier: TableNode } | null {
   const kindOf = (table: TableNode): Scoped | null => {
-    if (table.table.schema?.name !== SHARED) return null;
+    if (table.table.schema?.name !== COMMON_DATA_SCHEMA) return null;
     return SCOPED_TABLES.get(table.table.identifier.name) ?? null;
   };
   if (TableNode.is(node)) {

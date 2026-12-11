@@ -241,6 +241,9 @@ importers:
       '@starkeep/app-client':
         specifier: workspace:*
         version: link:../../packages/app-client
+      '@starkeep/protocol-primitives':
+        specifier: workspace:*
+        version: link:../../packages/protocol-primitives
       hono:
         specifier: ^4.12.25
         version: 4.12.30

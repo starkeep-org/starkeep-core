@@ -68,7 +68,11 @@ import {
   type UnknownRow,
   type UpdateQueryNode,
 } from "kysely";
-import { OWNER_COLUMN, USER_SEGMENT_PATTERN } from "@starkeep/protocol-primitives";
+import {
+  OWNER_COLUMN,
+  USER_SEGMENT_PATTERN,
+  COMMON_DATA_SCHEMA,
+} from "@starkeep/protocol-primitives";
 
 export { OWNER_COLUMN };
 
@@ -82,7 +86,7 @@ const OWNED_COMMON_DATA_TABLES = new Set([
 
 /** Whether `schema.table` holds one user's rows. */
 export function isOwnedTable(schema: string | undefined, table: string): boolean {
-  if (schema === "shared")
+  if (schema === COMMON_DATA_SCHEMA)
     return OWNED_COMMON_DATA_TABLES.has(table) || /^record_[a-z0-9_]+_metadata$/.test(table);
   return schema !== undefined && schema.startsWith("app_");
 }
@@ -383,8 +387,9 @@ export class OwnerScopePlugin implements KyselyPlugin {
 }
 
 /** Matches an owned table as compiled SQL names it, quoted. */
-const OWNED_TABLE_SQL =
-  /"shared"\."(records|record_labels|object_availability|node_watermarks_records|node_watermarks_labels|record_[a-z0-9_]+_metadata)"|"app_[a-z0-9_]+"\."[^"]+"/;
+const OWNED_TABLE_SQL = new RegExp(
+  `"${COMMON_DATA_SCHEMA}"\\."(${[...OWNED_COMMON_DATA_TABLES].join("|")}|record_[a-z0-9_]+_metadata)"|"app_[a-z0-9_]+"\\."[^"]+"`,
+);
 
 /**
  * Refuse a statement that names an owned table and never mentions the owner

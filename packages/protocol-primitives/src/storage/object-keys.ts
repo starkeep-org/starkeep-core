@@ -34,6 +34,14 @@
 
 import { isCategoryId, typeCategory } from "../types/core-types.js";
 
+/** The prefix of every common-data object's key, on every device and in S3. */
+export const COMMON_DATA_KEY_PREFIX = "shared/";
+
+/** The path prefix of a common-data file's URL on the cloud's address. */
+export const COMMON_DATA_URL_PREFIX = `/${COMMON_DATA_KEY_PREFIX}`;
+
+const COMMON_DATA_SEGMENT = COMMON_DATA_KEY_PREFIX.slice(0, -1);
+
 /**
  * The user segment of a library that no cloud has bound to a user yet. The
  * library's first successful contact with a cloud renames it to the user's id.
@@ -59,7 +67,7 @@ function checkUserSegment(fn: string, userId: string): void {
 export function dataRecordObjectKey(userId: string, type: string, contentHash: string): string {
   checkUserSegment("dataRecordObjectKey", userId);
   const shard = contentHash.slice(0, 2);
-  return `shared/${userId}/${typeCategory(type)}/${shard}/${contentHash}`;
+  return `${COMMON_DATA_KEY_PREFIX}${userId}/${typeCategory(type)}/${shard}/${contentHash}`;
 }
 
 // Recover the content hash a `shared/<userId>/<category>/<shard>/<hash>` key
@@ -77,7 +85,7 @@ export function contentHashFromDataRecordObjectKey(key: string): string | null {
   const segments = key.split("/");
   if (segments.length !== 5) return null;
   const [namespace, userId, , shard, hash] = segments as [string, string, string, string, string];
-  if (namespace !== "shared") return null;
+  if (namespace !== COMMON_DATA_SEGMENT) return null;
   if (!USER_SEGMENT_PATTERN.test(userId)) return null;
   if (!/^[a-f0-9]{64}$/.test(hash)) return null;
   if (shard !== hash.slice(0, 2)) return null;
@@ -106,7 +114,7 @@ export function shardlessUrlPathFromDataRecordObjectKey(key: string): string | n
   if (hash === null) return null;
   const [, userId, category] = key.split("/") as [string, string, string];
   if (!isCategoryId(category)) return null;
-  return `shared/${userId}/${category}/${hash}`;
+  return `${COMMON_DATA_KEY_PREFIX}${userId}/${category}/${hash}`;
 }
 
 /**
@@ -116,7 +124,7 @@ export function shardlessUrlPathFromDataRecordObjectKey(key: string): string | n
 export function userIdFromObjectKey(key: string): string | null {
   const segments = key.split("/");
   let candidate: string | undefined;
-  if (segments[0] === "shared" && segments.length >= 3) candidate = segments[1];
+  if (segments[0] === COMMON_DATA_SEGMENT && segments.length >= 3) candidate = segments[1];
   else if (segments[0] === "apps" && segments.length >= 4 && segments[3] === "syncable")
     candidate = segments[2];
   return candidate !== undefined && USER_SEGMENT_PATTERN.test(candidate) ? candidate : null;
@@ -128,7 +136,7 @@ export function userIdFromObjectKey(key: string): string | null {
  */
 export function categoryFromCommonDataObjectKey(key: string): string | null {
   const segments = key.split("/");
-  if (segments[0] !== "shared" || segments.length < 4) return null;
+  if (segments[0] !== COMMON_DATA_SEGMENT || segments.length < 4) return null;
   return segments[2] ?? null;
 }
 
@@ -141,18 +149,15 @@ export function rebindObjectKey(key: string, toUserId: string): string {
   checkUserSegment("rebindObjectKey", toUserId);
   const segments = key.split("/");
   if (userIdFromObjectKey(key) === null) return key;
-  if (segments[0] === "shared") segments[1] = toUserId;
+  if (segments[0] === COMMON_DATA_SEGMENT) segments[1] = toUserId;
   else segments[2] = toUserId;
   return segments.join("/");
 }
 
-/**
- * The prefix every common-data object of one user lives under. The stored
- * prefix is still `shared/`.
- */
+/** The prefix every common-data object of one user lives under. */
 export function commonDataObjectPrefix(userId: string): string {
   checkUserSegment("commonDataObjectPrefix", userId);
-  return `shared/${userId}/`;
+  return `${COMMON_DATA_KEY_PREFIX}${userId}/`;
 }
 
 /** The prefix every syncable file of one app and one user lives under. */

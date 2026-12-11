@@ -9,7 +9,7 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import type { RawDatabase } from "@starkeep/storage-adapter";
-import { LOCAL_USER_SEGMENT } from "@starkeep/protocol-primitives";
+import { LOCAL_USER_SEGMENT, COMMON_DATA_KEY_PREFIX } from "@starkeep/protocol-primitives";
 import { checkLibraryBindable, commitLibraryBinding } from "@starkeep/storage-sqlite";
 
 export {
@@ -61,8 +61,13 @@ export function bindLibrary(db: RawDatabase, objectsDir: string, userId: string)
   checkLibraryBindable(db, userId);
 
   let movedDirs = 0;
-  mkdirSync(join(objectsDir, "shared"), { recursive: true });
-  if (mergeDir(join(objectsDir, "shared", LOCAL_USER_SEGMENT), join(objectsDir, "shared", userId)))
+  mkdirSync(join(objectsDir, COMMON_DATA_KEY_PREFIX), { recursive: true });
+  if (
+    mergeDir(
+      join(objectsDir, COMMON_DATA_KEY_PREFIX, LOCAL_USER_SEGMENT),
+      join(objectsDir, COMMON_DATA_KEY_PREFIX, userId),
+    )
+  )
     movedDirs += 1;
   const appsDir = join(objectsDir, "apps");
   if (existsSync(appsDir)) {

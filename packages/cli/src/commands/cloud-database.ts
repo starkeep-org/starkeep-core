@@ -18,7 +18,7 @@ import {
   type MaintenanceRow,
   type SqlRunner,
 } from "@starkeep/admin-installer/dsql-migrations/state";
-import { SYNC_PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
+import { SYNC_PROTOCOL_VERSION, CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import { adminCredentialsOrSignIn } from "../cloud";
 import { filesAt } from "../git";
 import { CliError } from "../errors";
@@ -130,7 +130,7 @@ export async function cloudServes(io: Io): Promise<boolean> {
     const health = (await res.json()) as { syncProtocolVersion?: unknown };
     if (health.syncProtocolVersion !== SYNC_PROTOCOL_VERSION) return false;
     return await withInstaller(io, async (run) => {
-      await run("SELECT count(*) FROM shared.app_registry");
+      await run(`SELECT count(*) FROM ${CLOUD_TABLES.appRegistry}`);
       return (await readCloudLedger(run)) !== null;
     });
   } catch {

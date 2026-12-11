@@ -220,7 +220,7 @@ export async function createCloudSchema(pg: PGlite): Promise<void> {
     );
   `);
   for (const c of CATEGORIES.filter((c) => hasMetadataTable(c.id))) {
-    await pg.exec(pgMetadataDdl(c));
+    await pg.exec(pgMetadataDdl(c, `shared.record_${c.id}_metadata`));
   }
 }
 

@@ -1,3 +1,4 @@
+import { LOCAL_TABLES } from "@starkeep/protocol-primitives";
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import { sql, type CompiledQuery } from "kysely";
 import type { AppManifest, FileAccess, LabelKey } from "@starkeep/admin-manifest";
@@ -28,7 +29,7 @@ export function recordStep(
   run(
     db,
     k
-      .insertInto("shared_app_install_steps")
+      .insertInto(LOCAL_TABLES.appInstallSteps)
       .values({
         app_id: appId,
         operation,
@@ -56,7 +57,7 @@ export function getCompletedSteps(
   const rows = all<{ step: string }>(
     db,
     k
-      .selectFrom("shared_app_install_steps")
+      .selectFrom(LOCAL_TABLES.appInstallSteps)
       .select("step")
       .where("app_id", "=", appId)
       .where("operation", "=", operation)
@@ -67,7 +68,7 @@ export function getCompletedSteps(
 }
 
 export function clearStepLedger(db: RawDatabase, appId: string): void {
-  run(db, k.deleteFrom("shared_app_install_steps").where("app_id", "=", appId).compile());
+  run(db, k.deleteFrom(LOCAL_TABLES.appInstallSteps).where("app_id", "=", appId).compile());
 }
 
 export interface InstallStepRow {
@@ -88,7 +89,7 @@ export function listInstallSteps(db: RawDatabase, appId: string): InstallStepRow
   }>(
     db,
     k
-      .selectFrom("shared_app_install_steps")
+      .selectFrom(LOCAL_TABLES.appInstallSteps)
       .select(["operation", "step", "status", "error", "updated_at"])
       .where("app_id", "=", appId)
       .orderBy("updated_at", "asc")
@@ -122,7 +123,7 @@ export function appRegistryRow(db: RawDatabase, appId: string): RegisteredApp | 
   const [row] = all<RegisteredAppRow>(
     db,
     k
-      .selectFrom("shared_app_registry")
+      .selectFrom(LOCAL_TABLES.appRegistry)
       .select([...APP_REGISTRY_COLUMNS])
       .where("app_id", "=", appId)
       .compile(),
@@ -135,7 +136,7 @@ export function listAppRegistry(db: RawDatabase): RegisteredApp[] {
   const rows = all<RegisteredAppRow>(
     db,
     k
-      .selectFrom("shared_app_registry")
+      .selectFrom(LOCAL_TABLES.appRegistry)
       .select([...APP_REGISTRY_COLUMNS])
       .orderBy("installed_at", "asc")
       .compile(),
@@ -168,7 +169,7 @@ export function insertAppRegistry(
   run(
     db,
     k
-      .insertInto("shared_app_registry")
+      .insertInto(LOCAL_TABLES.appRegistry)
       .values({
         app_id: appId,
         name: manifest.name,
@@ -202,7 +203,7 @@ export function updateAppRegistryManifest(
   run(
     db,
     k
-      .updateTable("shared_app_registry")
+      .updateTable(LOCAL_TABLES.appRegistry)
       .set({
         name: manifest.name,
         version: manifest.version,
@@ -224,7 +225,7 @@ export function setAppStatus(
   run(
     db,
     k
-      .updateTable("shared_app_registry")
+      .updateTable(LOCAL_TABLES.appRegistry)
       .set({ status, updated_at: sql`datetime('now')` })
       .where("app_id", "=", appId)
       .compile(),
@@ -232,7 +233,7 @@ export function setAppStatus(
 }
 
 export function deleteAppRegistry(db: RawDatabase, appId: string): void {
-  run(db, k.deleteFrom("shared_app_registry").where("app_id", "=", appId).compile());
+  run(db, k.deleteFrom(LOCAL_TABLES.appRegistry).where("app_id", "=", appId).compile());
 }
 
 /**
@@ -247,7 +248,7 @@ export function insertAccessGrants(db: RawDatabase, appId: string, fileAccess: F
       run(
         db,
         k
-          .insertInto("shared_access_grants")
+          .insertInto(LOCAL_TABLES.accessGrants)
           .values({
             app_id: appId,
             type_id: type,
@@ -267,7 +268,7 @@ export function insertAccessGrants(db: RawDatabase, appId: string, fileAccess: F
 }
 
 export function deleteAccessGrants(db: RawDatabase, appId: string): void {
-  run(db, k.deleteFrom("shared_access_grants").where("app_id", "=", appId).compile());
+  run(db, k.deleteFrom(LOCAL_TABLES.accessGrants).where("app_id", "=", appId).compile());
 }
 
 /**
@@ -285,7 +286,7 @@ export function insertAppLabelKeys(db: RawDatabase, appId: string, labelKeys: La
     run(
       db,
       k
-        .insertInto("shared_app_label_keys")
+        .insertInto(LOCAL_TABLES.appLabelKeys)
         .values({ app_id: appId, key: entry.key, description: entry.description })
         .onConflict((oc) =>
           oc.columns(["app_id", "key"]).doUpdateSet((eb) => ({
@@ -298,7 +299,7 @@ export function insertAppLabelKeys(db: RawDatabase, appId: string, labelKeys: La
 
   // An upgrade that removes a key must revoke it, not just fail to re-add it.
   const declared = labelKeys.map((e) => e.key);
-  let stale = k.deleteFrom("shared_app_label_keys").where("app_id", "=", appId);
+  let stale = k.deleteFrom(LOCAL_TABLES.appLabelKeys).where("app_id", "=", appId);
   if (declared.length > 0) {
     stale = stale.where("key", "not in", declared);
   }
@@ -319,7 +320,7 @@ export function insertAppLabelKeys(db: RawDatabase, appId: string, labelKeys: La
  * that validates the key on every write path including retraction, would do.
  */
 export function deleteAppLabelKeys(db: RawDatabase, appId: string): void {
-  run(db, k.deleteFrom("shared_app_label_keys").where("app_id", "=", appId).compile());
+  run(db, k.deleteFrom(LOCAL_TABLES.appLabelKeys).where("app_id", "=", appId).compile());
 }
 
 // The syncable tables themselves are created by storage-sqlite
@@ -409,7 +410,7 @@ export function upsertRetainedAppData(
   run(
     db,
     k
-      .insertInto("retained_app_data")
+      .insertInto(LOCAL_TABLES.retainedAppData)
       .values({
         app_id: entry.appId,
         name: entry.name,
@@ -432,7 +433,7 @@ export function getRetainedAppData(db: RawDatabase, appId: string): RetainedAppD
   const [row] = all<RetainedAppDataRow>(
     db,
     k
-      .selectFrom("retained_app_data")
+      .selectFrom(LOCAL_TABLES.retainedAppData)
       .select([...RETAINED_COLUMNS])
       .where("app_id", "=", appId)
       .compile(),
@@ -444,7 +445,7 @@ export function listRetainedAppData(db: RawDatabase): RetainedAppData[] {
   return all<RetainedAppDataRow>(
     db,
     k
-      .selectFrom("retained_app_data")
+      .selectFrom(LOCAL_TABLES.retainedAppData)
       .select([...RETAINED_COLUMNS])
       .orderBy("retained_at", "asc")
       .compile(),
@@ -452,7 +453,7 @@ export function listRetainedAppData(db: RawDatabase): RetainedAppData[] {
 }
 
 export function deleteRetainedAppData(db: RawDatabase, appId: string): void {
-  run(db, k.deleteFrom("retained_app_data").where("app_id", "=", appId).compile());
+  run(db, k.deleteFrom(LOCAL_TABLES.retainedAppData).where("app_id", "=", appId).compile());
 }
 
 /**

@@ -65,6 +65,7 @@ import {
   INTENT_TAG_KEY,
   LADDER_TAG_KEY,
   LADDER_TAG_COMPLETE,
+  COMMON_DATA_KEY_PREFIX,
 } from "@starkeep/protocol-primitives";
 
 // ---------------------------------------------------------------------------
@@ -786,7 +787,7 @@ export function buildCloudDataServerProgram(
               // someone opens it months later.
               "s3:ObjectRestore:Delete",
             ],
-            filterPrefix: "shared/",
+            filterPrefix: COMMON_DATA_KEY_PREFIX,
           },
           {
             // The daily inventory report landing. Keyed on the checksum file
@@ -1773,7 +1774,7 @@ export function buildCloudDataServerProgram(
           // the shared-file-path function inserts the shard of the key
           // shared/<userId>/<category>/<shard>/<hash>. `shared/*` never
           // collides with the gateway routes (which live under /apps/*).
-          pathPattern: "shared/*",
+          pathPattern: `${COMMON_DATA_KEY_PREFIX}*`,
           targetOriginId: filesOriginId,
           viewerProtocolPolicy: "redirect-to-https",
           allowedMethods: ["GET", "HEAD"],
@@ -1940,7 +1941,7 @@ export function buildCloudDataServerProgram(
             Effect: "Allow",
             Principal: { Service: "cloudfront.amazonaws.com" },
             Action: "s3:GetObject",
-            Resource: pulumi.interpolate`${bucket.arn}/shared/*`,
+            Resource: pulumi.interpolate`${bucket.arn}/${COMMON_DATA_KEY_PREFIX}*`,
             Condition: {
               StringEquals: {
                 "AWS:SourceArn": distribution.arn,
@@ -2008,7 +2009,7 @@ export function buildCloudDataServerProgram(
         schedule: { frequency: "Daily" },
         // Only common-data blobs. App-syncable files are not subject to archiving,
         // so listing them would be paying to enumerate rows nothing reads.
-        filter: { prefix: "shared/" },
+        filter: { prefix: COMMON_DATA_KEY_PREFIX },
         optionalFields: [
           "StorageClass",
           // The field that distinguishes a cheap-but-readable I-T object from

@@ -84,12 +84,7 @@ import {
   hasMetadataTable,
   OWNER_COLUMN,
 } from "@starkeep/protocol-primitives";
-import {
-  LABEL_WATERMARKS_TABLE,
-  RECORD_WATERMARKS_TABLE,
-  backfillNodeWatermarks,
-  createNodeWatermarkTable,
-} from "./node-watermark-ddl";
+import { backfillNodeWatermarks, createNodeWatermarkTable } from "./node-watermark-ddl";
 import { createDsqlPool } from "./dsql-pool";
 import { retryOnTransientDbError } from "./retry-on-access-denied";
 import {
@@ -329,11 +324,13 @@ export async function applyBaselineDdl(
   // that may land a record may raise its entry.
   await createNodeWatermarkTable(
     db,
-    RECORD_WATERMARKS_TABLE,
+    "shared.node_watermarks_records",
     "type",
     "node_watermarks_records_pkey",
   );
-  await backfillNodeWatermarks(db, RECORD_WATERMARKS_TABLE, "shared.records", { column: "type" });
+  await backfillNodeWatermarks(db, "shared.node_watermarks_records", "shared.records", {
+    column: "type",
+  });
 
   await sql
     .raw(`ALTER DEFAULT PRIVILEGES IN SCHEMA shared GRANT ALL ON TABLES TO user_data_owner`)
@@ -442,14 +439,14 @@ export async function applyBaselineDdl(
   // able to raise their entries.
   await createNodeWatermarkTable(
     db,
-    LABEL_WATERMARKS_TABLE,
+    "shared.node_watermarks_labels",
     "record_type",
     "node_watermarks_labels_pkey",
   );
   await sql
-    .raw(`GRANT SELECT, INSERT, UPDATE, DELETE ON ${LABEL_WATERMARKS_TABLE} TO PUBLIC`)
+    .raw(`GRANT SELECT, INSERT, UPDATE, DELETE ON shared.node_watermarks_labels TO PUBLIC`)
     .execute(db);
-  await backfillNodeWatermarks(db, LABEL_WATERMARKS_TABLE, "shared.record_labels", {
+  await backfillNodeWatermarks(db, "shared.node_watermarks_labels", "shared.record_labels", {
     column: "record_type",
   });
 
@@ -533,11 +530,12 @@ export async function applyBaselineDdl(
   // deletes must be performed in application code (delete the metadata row
   // alongside the records row).
   for (const c of CATEGORIES.filter((c) => hasMetadataTable(c.id))) {
-    await sql.raw(pgMetadataDdl(c)).execute(db);
+    const table = `shared.record_${c.id}_metadata`;
+    await sql.raw(pgMetadataDdl(c, table)).execute(db);
     // Without these every metadata predicate is a full scan, which is why
     // the `capturedAt` ordering the storage layer already implements was
     // never worth reaching from a route.
-    for (const index of metadataIndexDdls(c, "pg")) {
+    for (const index of metadataIndexDdls(c, "pg", table)) {
       await ensureIndex(db, index.sql);
     }
   }
