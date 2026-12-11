@@ -6,13 +6,17 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: step 7 done for PR B
-- Next: step 8 merge gate for PR B
-- Blocked by: nothing for PR B since release 1 was published on 2026-12-10 (#284). PR C waited for STA-309, which merged as core #273.
+- Step: PR B merged (core #283 2026-12-11, apps #90 2026-12-11)
+- Next: step 3 full plans for PR C and PR D on branch `feat/sta-295-release-2`, with a recommendation on one PR or two
+- Blocked by: nothing. Core #285 (STA-356 scenario format sweep) touches every scenario file and should merge before PR C/D add scenarios.
 - PR: #282, https://github.com/starkeep-org/starkeep-core/pull/282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59
-- Updated: 2026-12-10 17:45
+- Updated: 2026-12-11 13:32
+
+## Release 2 notes
+
+- 2026-12-11: coordinator opened `feat/sta-295-release-2` from main abc29f21 for PR C and PR D. The planner recommends whether they ship as one PR or two stacked PRs; the coordinator decides after the plan. STA-353 (push sync) waits for both to merge (owner, 2026-12-11).
 
 ## Request
 
