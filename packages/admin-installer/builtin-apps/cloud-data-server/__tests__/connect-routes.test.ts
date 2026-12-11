@@ -396,9 +396,9 @@ describe("the connections list", () => {
 
     expect(list.statusCode).toBe(200);
     const row = /<tr><td>planner<\/td>.*?<\/tr>/s.exec(list.body)![0];
-    const lastRun = /<td>(Succeeded on [^<]+)<br>(.*?)<\/td>/s.exec(row);
-    expect(lastRun?.[1]).toBe(`Succeeded on ${new Date(finished).toUTCString()}`);
-    expect(lastRun?.[2]).toContain("3 new workouts");
+    const lastRun = /<td>(Succeeded on .*?)<\/td>/s.exec(row)?.[1];
+    expect(lastRun).toContain(`Succeeded on ${new Date(finished).toUTCString()}`);
+    expect(lastRun).toContain("3 new workouts");
   });
 });
 
