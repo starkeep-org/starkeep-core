@@ -70,7 +70,12 @@ function serve() {
       if (url === "/api/apps/dice/dependencies") return Response.json(plan);
       if (url === "/api/apps/dice/install-status")
         return Response.json({ appId: "dice", steps: [] });
-      if (url.startsWith("/api/exec/daemon/status")) return Response.json({ running: started });
+      if (url.startsWith("/api/exec/daemon/status"))
+        return Response.json(
+          started
+            ? { running: true, url: "http://127.0.0.1:4100", port: 4100 }
+            : { running: false },
+        );
       return Response.json({});
     }),
   );
@@ -90,6 +95,16 @@ function show(entry: LocalAppEntry, refresh: () => Promise<void> = async () => u
       <LocalAppsSection apps={[entry]} refresh={refresh} localOnline={true} />
     </AppUpdateProvider>,
   );
+}
+
+/**
+ * The app runs after these requests. The card asks for the status a second
+ * after the start, and a test that ends before the answer leaves the update
+ * writing state after the DOM is gone.
+ */
+async function runs(expected: string[]) {
+  await vi.waitFor(() => expect(calls).toEqual(expected), { timeout: 3000 });
+  await screen.findByText(/^Running/, undefined, { timeout: 5000 });
 }
 
 async function chooseFromMenu(label: string) {
@@ -188,7 +203,7 @@ describe("Start with a changed folder manifest", () => {
     expect(calls).toEqual([]);
 
     await user.click(screen.getByRole("button", { name: "Update & Start" }));
-    await vi.waitFor(() => expect(calls).toEqual(["install", "start"]), { timeout: 3000 });
+    await runs(["install", "start"]);
     // The update dialog showed the folder's manifest, so the install approves that one.
     expect(installs).toEqual([{ appId: "dice", approvedManifest: CHANGED.folderManifest }]);
   });
@@ -230,7 +245,7 @@ describe("Start with a changed folder manifest", () => {
     // The dialog's approve button now names the start alone.
     const dialog = screen.getByRole("heading", { name: "Update Dice?" }).parentElement!;
     await user.click(within(dialog).getByRole("button", { name: "Start Dice" }));
-    await vi.waitFor(() => expect(calls).toEqual(["start"]), { timeout: 3000 });
+    await runs(["start"]);
     expect(installs).toEqual([]);
   });
 
@@ -285,7 +300,7 @@ describe("Start with a changed folder manifest", () => {
     serve();
     show(installed);
     await clickStart();
-    await vi.waitFor(() => expect(calls).toEqual(["start"]), { timeout: 3000 });
+    await runs(["start"]);
     expect(screen.queryByRole("heading", { name: "Update Dice?" })).toBeNull();
   });
 });
