@@ -5,9 +5,9 @@
  * deploying. The operations behind the runs have their own tests, and tier 3
  * drives a real one.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   answering,
   git,
@@ -215,6 +215,45 @@ describe("install with a cloud target", () => {
   });
 });
 
+describe("a cloud install of an app whose manifest is not valid", () => {
+  // STA-163: by id the command finds no app; by path it stops at the first error, without
+  // the other errors or the warning.
+  it.fails("lists every error and the warning, and deploys nothing (APP-LIFE-114)", async () => {
+    const dir = join(apps, "broken");
+    writeStandIn(dir, "broken");
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const path = join(dir, "starkeep.manifest.json");
+    const manifest = JSON.parse(readFileSync(path, "utf8")) as {
+      infraRequirements: Record<string, unknown>;
+    };
+    // Three errors that the schema lets through, and one warning.
+    manifest.infraRequirements.fileAccessAll = true;
+    manifest.infraRequirements.brokerPower = true;
+    manifest.infraRequirements.fileAccess = [
+      { types: ["other/other"], access: "read", rationale: "Reads every other file." },
+      {
+        types: ["image/png"],
+        access: "readwrite",
+        metadataWrite: true,
+        rationale: "Edits the member's PNG files.",
+      },
+    ];
+    writeFileSync(path, JSON.stringify(manifest, null, 2));
+
+    // By id, as the scenario runs it, and by the folder's path.
+    for (const ref of ["broken", dir]) {
+      const run = await quietly(["install", ref, "--cloud", "--yes"]);
+      const said = `${run.out}${run.err}`;
+      expect(run.code, ref).not.toBe(0);
+      expect(said, ref).toContain('type "other/other" is in the Drive-only');
+      expect(said, ref).toContain("infraRequirements.fileAccessAll may only be true");
+      expect(said, ref).toContain("infraRequirements.brokerPower may only be true");
+      expect(said, ref).toContain("metadataWrite is redundant");
+      expect(cloud.runs, ref).toHaveLength(0);
+    }
+  });
+});
+
 describe("the offline copy's consent (APP-LIFE-297, APP-LIFE-311)", () => {
   const copy =
     "  - Keeps a copy of your data for this app in each browser you use it in, so it works offline.";
@@ -254,14 +293,18 @@ describe("the offline copy's consent (APP-LIFE-297, APP-LIFE-311)", () => {
 });
 
 describe("a cloud app's address (APP-LIFE-291, APP-LIFE-292)", () => {
-  it.each([
-    [[], undefined],
-    [["--own-address"], "own"],
-    [["--shared-address"], "shared"],
-  ])("passes %s to the cloud install", async (flags, address) => {
-    const run = await quietly(["install", "notes", "--cloud", "--yes", ...flags]);
-    expect(run.code, run.err).toBe(0);
-    expect(cloud.runs[0]!.input.address).toBe(address);
+  it("passes the address flag, or none, to the cloud install (APP-LIFE-291)", async () => {
+    const cases: Array<[string[], string | undefined]> = [
+      [[], undefined],
+      [["--own-address"], "own"],
+      [["--shared-address"], "shared"],
+    ];
+    for (const [flags, address] of cases) {
+      cloud.runs = [];
+      const run = await quietly(["install", "notes", "--cloud", "--yes", ...flags]);
+      expect(run.code, `${flags.join(" ")}: ${run.err}`).toBe(0);
+      expect(cloud.runs[0]!.input.address, flags.join(" ")).toBe(address);
+    }
   });
 
   it("refuses both flags, and either flag without a cloud target, before any deploy", async () => {
