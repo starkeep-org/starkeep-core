@@ -17,9 +17,13 @@
  */
 
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { DatabaseSync } from "node:sqlite";
-import { createHLCClock, type CloudTokenSource } from "@starkeep/protocol-primitives";
+import {
+  SYNC_PROTOCOL_VERSION,
+  createHLCClock,
+  type CloudTokenSource,
+} from "@starkeep/protocol-primitives";
 import {
   MockDatabaseAdapter,
   MockObjectStorageAdapter,
@@ -66,6 +70,17 @@ function registryDb(rows: Array<{ appId: string }>): RawDatabase {
     ).run(row.appId, row.appId, null);
   }
   return db as unknown as RawDatabase;
+}
+
+/**
+ * Answer the sync version check at once, as a cloud on this version does. A
+ * round waits for the check, and these tests observe rounds.
+ */
+function answersHealth(req: IncomingMessage, res: ServerResponse): boolean {
+  if (req.url !== "/health") return false;
+  res.writeHead(200, { "Content-Type": "application/json" });
+  res.end(JSON.stringify({ status: "ok", syncProtocolVersion: SYNC_PROTOCOL_VERSION }));
+  return true;
 }
 
 const emptyNamespaces: AppSyncableNamespaceStore = { get: () => null, list: () => [] };
@@ -207,6 +222,7 @@ describe("stop() during a drain", () => {
     let inFlight = 0;
     let served = 0;
     const server = createServer((req, res) => {
+      if (answersHealth(req, res)) return;
       inFlight += 1;
       // Slow enough that stop() lands while a round is genuinely mid-request.
       setTimeout(() => {
@@ -269,6 +285,7 @@ describe("rescan() dropping an app during its drain", () => {
     // and the supervisor's own status reports the entry as absent either way.
     const requests: string[] = [];
     const server = createServer((req, res) => {
+      if (answersHealth(req, res)) return;
       requests.push(req.url ?? "");
       setTimeout(() => {
         res.writeHead(500, { "Content-Type": "application/json" });
@@ -290,11 +307,14 @@ describe("rescan() dropping an app during its drain", () => {
         cloudUrl: `http://127.0.0.1:${port}`,
       });
       supervisor.start();
-      await new Promise((r) => setTimeout(r, 80));
-      expect(
-        forApp("bbb-app"),
-        "the dropped app must be busy for this to mean anything",
-      ).toBeGreaterThan(0);
+      await vi.waitFor(
+        () =>
+          expect(
+            forApp("bbb-app"),
+            "the dropped app must be busy for this to mean anything",
+          ).toBeGreaterThan(0),
+        { timeout: 10_000, interval: 2 },
+      );
 
       // Uninstall, the way a registry-change handler does it.
       installed = [{ appId: "aaa-app" }];
@@ -336,6 +356,7 @@ describe("stopAppAndDrain()", () => {
   it("resolves only after the drain rescan() left running has finished", async () => {
     let bbbInFlight = 0;
     const server = createServer((req, res) => {
+      if (answersHealth(req, res)) return;
       const forBbb = (req.url ?? "").includes("/apps/bbb-app/");
       if (forBbb) bbbInFlight += 1;
       setTimeout(() => {
