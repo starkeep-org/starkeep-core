@@ -127,7 +127,7 @@ beforeEach(async () => {
   await dropAllUserSchemas(pg);
   await createCloudSchema(pg);
   await pg.exec(`
-    INSERT INTO shared.app_label_keys (app_id, key, description) VALUES ('${DRIVE}', 'faces', null);
+    INSERT INTO platform.app_label_keys (app_id, key, description) VALUES ('${DRIVE}', 'faces', null);
     CREATE SCHEMA app_starkeep_drive;
     CREATE TABLE app_starkeep_drive._starkeep_byte_coverage (
       user_id text NOT NULL,
@@ -281,7 +281,7 @@ describe("two users through the broker", () => {
       labels: [{ recordId: id, key: "faces", value: "Eve" }],
     });
     expect(label.status).not.toBe(200);
-    const { rows } = await pg.query("SELECT * FROM shared.record_labels");
+    const { rows } = await pg.query("SELECT * FROM common_data.record_labels");
     expect(rows).toEqual([]);
 
     const urls = await call(B, "POST", "/data/records/file-urls", { ids: [id] });
@@ -372,7 +372,7 @@ describe("two users through the broker", () => {
     // Content-addressed: one file, one id, in each library.
     expect(record.id).toBe(id);
     expect(record.object_storage_key).toBe(`shared/${B}/image/cc/${HASH}`);
-    const { rows } = await pg.query("SELECT user_id FROM shared.records ORDER BY user_id");
+    const { rows } = await pg.query("SELECT user_id FROM common_data.records ORDER BY user_id");
     expect(rows).toEqual([{ user_id: A }, { user_id: B }]);
   });
 });
@@ -383,9 +383,9 @@ describe("a mobile app through the broker", () => {
   /** Photos' mobile build registered with no cloud compute: grants, keys, identity. */
   async function registerPhotosMobile(): Promise<void> {
     await pg.exec(`
-      INSERT INTO shared.access_grants (app_id, type_id, access) VALUES ('${PHOTOS}', 'image/jpeg', 'readwrite');
-      INSERT INTO shared.app_label_keys (app_id, key, description) VALUES ('${PHOTOS}', 'album', null);
-      INSERT INTO shared.app_mobile_identities (app_id, android_package, android_cert_digests, callback_scheme)
+      INSERT INTO platform.access_grants (app_id, type_id, access) VALUES ('${PHOTOS}', 'image/jpeg', 'readwrite');
+      INSERT INTO platform.app_label_keys (app_id, key, description) VALUES ('${PHOTOS}', 'album', null);
+      INSERT INTO platform.app_mobile_identities (app_id, android_package, android_cert_digests, callback_scheme)
         VALUES ('${PHOTOS}', '${TEST_PACKAGE}', '${JSON.stringify([TEST_CERT_DIGEST])}', 'starkeep-photos');
     `);
   }
@@ -488,7 +488,7 @@ describe("a mobile app through the broker", () => {
     // A phone's exchange narrows labels by their record type, so a forged one
     // would reach phones whose grants exclude the record.
     expect((await pushLabel("document/markdown")).status).toBe(403);
-    expect((await pg.query("SELECT 1 FROM shared.record_labels")).rows).toEqual([]);
+    expect((await pg.query("SELECT 1 FROM common_data.record_labels")).rows).toEqual([]);
     const ok = await pushLabel("image/jpeg");
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
   });
@@ -544,7 +544,7 @@ describe("a mobile app through the broker", () => {
       ],
     });
     expect(res.status).toBe(403);
-    const { rows } = await pg.query("SELECT id FROM shared.records");
+    const { rows } = await pg.query("SELECT id FROM common_data.records");
     expect(rows).toEqual([]);
   });
 
@@ -594,7 +594,7 @@ describe("a mobile app through the broker", () => {
         hlc text NOT NULL,
         PRIMARY KEY (user_id, node_id)
       );
-      INSERT INTO shared.app_syncable_namespaces (app_id, tables_json, files_enabled)
+      INSERT INTO platform.app_syncable_namespaces (app_id, tables_json, files_enabled)
         VALUES ('${PHOTOS}', '${JSON.stringify(tables)}', ${filesEnabled});
     `);
     await createAppNodeWatermarks(pg, "app_photos");
@@ -923,7 +923,7 @@ describe("a mobile app through the broker", () => {
       PHOTOS,
     );
     expect(res.status).toBe(403);
-    expect((await pg.query("SELECT 1 FROM shared.record_labels")).rows).toEqual([]);
+    expect((await pg.query("SELECT 1 FROM common_data.record_labels")).rows).toEqual([]);
   });
 
   it("bounds the file and record routes on the app's channel by the app's grants", async () => {
@@ -1042,7 +1042,7 @@ describe("the no-cloud refusal through the broker", () => {
 
   async function markNoCloud(recordId: string, options: { retracted?: boolean } = {}) {
     await pg.query(
-      `INSERT INTO shared.record_labels
+      `INSERT INTO common_data.record_labels
          (user_id, record_id, app_id, key, value, record_type, created_at, updated_at, node_id, deleted_at)
        VALUES ($1, $2, 'starkeep', 'no-cloud', '', 'image/jpeg', $3, $3, 'n', $4)`,
       [A, recordId, LABEL_HLC, options.retracted ? LABEL_HLC : null],
@@ -1052,7 +1052,7 @@ describe("the no-cloud refusal through the broker", () => {
   /** A second live record naming `recordId`'s key, as content addressing allows. */
   async function copyRecord(recordId: string, copyId: string) {
     await pg.query(
-      `INSERT INTO shared.records
+      `INSERT INTO common_data.records
          (user_id, id, type, created_at, updated_at, node_id, deleted_at, version,
           content_hash, object_storage_key, mime_type, size_bytes, original_filename,
           origin_app_id, parent_id, stand_in_role, fidelity, canonical_threshold,
@@ -1061,7 +1061,7 @@ describe("the no-cloud refusal through the broker", () => {
                 content_hash, object_storage_key, mime_type, size_bytes, 'copy.jpg',
                 origin_app_id, parent_id, stand_in_role, fidelity, canonical_threshold,
                 self_canonical, stand_in_slot
-         FROM shared.records WHERE user_id = $1 AND id = $3`,
+         FROM common_data.records WHERE user_id = $1 AND id = $3`,
       [A, copyId, recordId],
     );
   }
@@ -1091,11 +1091,10 @@ describe("the no-cloud refusal through the broker", () => {
     // Key 2: the marked record is tombstoned.
     const tombstoned = await aRegisters("2");
     await markNoCloud(tombstoned);
-    await pg.query(`UPDATE shared.records SET deleted_at = $2 WHERE user_id = $1 AND id = $3`, [
-      A,
-      LABEL_HLC,
-      tombstoned,
-    ]);
+    await pg.query(
+      `UPDATE common_data.records SET deleted_at = $2 WHERE user_id = $1 AND id = $3`,
+      [A, LABEL_HLC, tombstoned],
+    );
     // Key 3: the label is retracted.
     await markNoCloud(await aRegisters("3"), { retracted: true });
     // Key 4: no record at all, and an orphaned label elsewhere.
@@ -1114,7 +1113,7 @@ describe("the no-cloud refusal through the broker", () => {
 
   it("finds a marked record past the first page of no-cloud labels", async () => {
     await pg.query(
-      `INSERT INTO shared.record_labels
+      `INSERT INTO common_data.record_labels
          (user_id, record_id, app_id, key, value, record_type, created_at, updated_at, node_id)
        SELECT $1, 'orphan-' || lpad(n::text, 4, '0'), 'starkeep', 'no-cloud', '', 'image/jpeg', $2, $2, 'n'
        FROM generate_series(1, 600) AS n`,
@@ -1140,7 +1139,7 @@ describe("the no-cloud refusal through the broker", () => {
     // S3 holds none of the three, yet the walk passes all of them.
     const watermarks = res.body["responderByteWatermarks"] as Record<string, HLCTimestamp>;
     const { rows } = await pg.query<{ node_id: string; updated_at: string }>(
-      `SELECT node_id, max(updated_at) AS updated_at FROM shared.records
+      `SELECT node_id, max(updated_at) AS updated_at FROM common_data.records
        WHERE user_id = $1 GROUP BY node_id`,
       [A],
     );

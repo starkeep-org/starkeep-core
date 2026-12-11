@@ -72,7 +72,7 @@ export interface InProcessTransportOptions {
   readonly objectStorage: ObjectStorageAdapter;
   /**
    * Channel split (responder side). When true (default), this transport
-   * applies and scans common records (the `shared.records` table). The
+   * applies and scans common records (the `common_data.records` table). The
    * cloud-side Drive channel sets this true with no `appSyncableSource`; per-app
    * channels set it false and serve only that app's app-specific rows. Mirrors
    * `SyncEngineOptions.syncCommonRecords` on the requester side.

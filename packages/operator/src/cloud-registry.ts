@@ -1,5 +1,5 @@
 /**
- * The cloud's app registry, `shared.app_registry`, as admin-web's cloud
+ * The cloud's app registry, `platform.app_registry`, as admin-web's cloud
  * column and the CLI's `list` and `update` read it.
  *
  * The connection runs as `<stackPrefix>_installer`, the Postgres role the

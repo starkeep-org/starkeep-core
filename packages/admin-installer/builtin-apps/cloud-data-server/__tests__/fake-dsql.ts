@@ -133,14 +133,14 @@ export function fakeDsqlWithGrants(
    * A parameter for the same reason as `availabilityRows`: routes match in
    * registration order and this helper registers first, so a default here
    * would shadow any per-test `.on(...)` — and the dedup query's SQL is also
-   * matched by the broad `select * from "shared"."records"` pattern most
+   * matched by the broad `select * from "common_data"."records"` pattern most
    * registration tests use, which makes the shadowing silent rather than loud.
    */
   dedupRows: Rows = [],
 ): FakeDsql {
   return (
     new FakeDsql()
-      .on(/from "shared"\."access_grants"/, grantRows)
+      .on(/from "platform"\."access_grants"/, grantRows)
       // Every record listing now reads availability in one batched query. Empty
       // by default: no stored row means the default (instant), which is the
       // ordinary state of an object nothing has moved.
@@ -149,29 +149,29 @@ export function fakeDsqlWithGrants(
       // also swallow the restore rate limit's aggregate below and hand it a row
       // list where it expects a count — which would "work" by accident, since the
       // missing column reads as zero.
-      .on(/select \* from "shared"\."object_availability"/, availabilityRows)
+      .on(/select \* from "common_data"\."object_availability"/, availabilityRows)
       // The restore rate limit's in-flight aggregate. No rows = nothing in
       // flight, which is what every test that isn't about the limit wants.
-      .on(/count\(.*\) .*from "shared"\."object_availability"/, [])
+      .on(/count\(.*\) .*from "common_data"\."object_availability"/, [])
       // Issuing a restore records the new state.
-      .on(/insert into "shared"\."object_availability"/, [])
+      .on(/insert into "common_data"\."object_availability"/, [])
       // The cloud-clock seed, from the records' and labels' node watermarks.
-      .on(/from "shared"\."node_watermarks_(?:records|labels)" where "node_id" like/, [])
+      .on(/from "common_data"\."node_watermarks_(?:records|labels)" where "node_id" like/, [])
       // Record-level dedup runs on every registration now, not just for
       // children. Empty by default: no existing record for these bytes, which is
       // the ordinary case. Tests that exercise dedup override it.
-      .on(/from "shared"\."records" where "content_hash" =/, dedupRows)
-      .on(/from "shared"\."record_labels" order by "record_id"/, [])
+      .on(/from "common_data"\."records" where "content_hash" =/, dedupRows)
+      .on(/from "common_data"\."record_labels" order by "record_id"/, [])
       // DELETE /data/records/:id cascades to labels on every record delete,
       // since DSQL has no foreign keys to do it. Returns no rows; tests that
       // assert on the cascade read `db.calls(...)`, which logs every statement
       // regardless of which route answered it.
-      .on(/update "shared"\."record_labels" set "deleted_at"/, [])
+      .on(/update "common_data"\."record_labels" set "deleted_at"/, [])
       // A record delete tombstones the record's metadata row, and a restore lifts
       // the stamp again, in whichever category table holds it. No rows either way.
-      .on(/update "shared"\."record_\w+_metadata" set "deleted_at"/, [])
+      .on(/update "common_data"\."record_\w+_metadata" set "deleted_at"/, [])
       // The reaper's hard delete, at the end of the retention window.
-      .on(/delete from "shared"\."record_\w+_metadata"/, [])
+      .on(/delete from "common_data"\."record_\w+_metadata"/, [])
       // Every listing of originals in a stand-in category asks for the page's
       // stand-ins, to build each item's size summary. None by default; a test
       // about stand-ins answers with `on(STAND_INS_OF_PAGE, …)`, which wins.
@@ -196,15 +196,15 @@ export function fakeDsqlWithGrants(
 
 /** A node watermark raise, on the common-data tables or an app's. */
 export const NODE_WATERMARK_RAISE =
-  /^insert into "(?:shared"\."node_watermarks_(?:records|labels)|app_\w+"\."_starkeep_node_watermarks)" /;
+  /^insert into "(?:common_data"\."node_watermarks_(?:records|labels)|app_\w+"\."_starkeep_node_watermarks)" /;
 
 /** A coverage read of the node watermarks, on the common-data tables or an app's. */
 export const NODE_WATERMARK_READ =
-  /^select .* from "(?:shared"\."node_watermarks_(?:records|labels)|app_\w+"\."_starkeep_node_watermarks)"/;
+  /^select .* from "(?:common_data"\."node_watermarks_(?:records|labels)|app_\w+"\."_starkeep_node_watermarks)"/;
 
 /** The reverse label read that lists the user's `starkeep/no-cloud` records. */
 export const NO_CLOUD_LABELS =
-  /from "shared"\."record_labels" where "deleted_at" is null and "app_id" = \$1 and "key" = \$2/;
+  /from "common_data"\."record_labels" where "deleted_at" is null and "app_id" = \$1 and "key" = \$2/;
 
 /** A live `starkeep/no-cloud` label row on `recordId`. */
 export function noCloudLabelRow(recordId: string): Record<string, unknown> {
@@ -223,19 +223,19 @@ export function noCloudLabelRow(recordId: string): Record<string, unknown> {
 
 /** The page-wide stand-in lookup behind every listing's size summary. */
 export const STAND_INS_OF_PAGE =
-  /from "shared"\."records" where "parent_id" in \(.*\) and "stand_in_role" in/;
+  /from "common_data"\."records" where "parent_id" in \(.*\) and "stand_in_role" in/;
 
 /**
  * The children lookup a delete makes to find what cascades. Tests register it
- * ahead of any broader `select * from "shared"."records"` route, which would
+ * ahead of any broader `select * from "common_data"."records"` route, which would
  * otherwise answer it with the record itself.
  */
 export const CHILDREN_OF =
-  /from "shared"\."records" where "parent_id" = \$1 and "deleted_at" is null/;
+  /from "common_data"\."records" where "parent_id" = \$1 and "deleted_at" is null/;
 
 const TEST_HLC = serializeHLC({ wallTime: Date.UTC(2026, 0, 1), counter: 0, nodeId: "test" });
 
-/** A shared.records row in the adapter's PostgresRow shape. */
+/** A common_data.records row in the adapter's PostgresRow shape. */
 export function recordRow(
   partial: { id: string; type: string } & Partial<Record<string, unknown>>,
 ): Record<string, unknown> {

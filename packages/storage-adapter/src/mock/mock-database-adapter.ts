@@ -866,7 +866,7 @@ function pageByNode<T>(items: T[], hlcOf: (item: T) => HLCTimestamp, limit: numb
 }
 
 /**
- * A `DataRecord` as the columns of `shared.records`.
+ * A `DataRecord` as the columns of `common_data.records`.
  *
  * One mapping, used by both the common-plane query path and the record query's
  * grammar predicates: a `where` clause names a column, and the mock holds

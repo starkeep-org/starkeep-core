@@ -111,7 +111,7 @@ export function parseBrowserPublicKey(
 /**
  * Whether the app's installed manifest asks for an offline copy
  * (`infraRequirements.offline.replica`, ACCESS-258). The installer stores the
- * validated manifest in `shared.app_registry`, which every role may read, so
+ * validated manifest in `platform.app_registry`, which every role may read, so
  * the flag is the one the cloud operator approved, never the one a page
  * bundles. A missing row or an unreadable manifest counts as no.
  */

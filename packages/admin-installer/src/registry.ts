@@ -2,8 +2,8 @@
  * Cloud install registry — durable per-step ledger and app registry in DSQL.
  *
  * Mirrors the local installer's platform_app_install_steps / platform_app_registry
- * (see ./local/registry.ts) in `shared.app_install_steps` and
- * `shared.app_registry` on the DSQL cluster. The orchestrator uses this to
+ * (see ./local/registry.ts) in `platform.app_install_steps` and
+ * `platform.app_registry` on the DSQL cluster. The orchestrator uses this to
  * skip already-completed steps on retry and to record which apps are installed
  * so admin-web can answer "which cloud apps are installed?" without probing
  * AWS resources.
@@ -20,7 +20,7 @@ import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import { Kysely, PostgresDialect, sql } from "kysely";
 
 // Row types are validated by the live DSQL schema at runtime; the dynamic
-// record shape keeps the query builder usable across the shared.* tables.
+// record shape keeps the query builder usable across the common_data.* tables.
 type RegistryDb = Record<string, Record<string, unknown>>;
 import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import type { AppManifest } from "@starkeep/admin-manifest";
@@ -149,27 +149,26 @@ export interface Registry {
   storedManifest(appId: string): Promise<AppManifest | null>;
   /**
    * Data that cloud uninstalls kept, one entry per app with no install.
-   * Throws {@link RetainedDataTableMissingError} on a cluster whose shared
-   * schema predates the table, so an uninstall can refuse before it changes
-   * anything.
+   * An uninstall reads it first, so a cluster that predates the table refuses
+   * the uninstall before anything changes.
    */
   listRetainedAppData(): Promise<RetainedAppDataEntry[]>;
   close(): Promise<void>;
 }
 
 /**
- * The cluster's registry has no `source_commit` column, because the cloud
- * data server was last deployed from older code. Redeploying it adds the
- * column.
+ * The cloud database lacks a registry table, because the database is on an
+ * older upgrade than this checkout. Only `starkeep update --platform` runs
+ * the upgrade.
  */
-export class SourceColumnsMissingError extends Error {
-  constructor() {
+export class CloudDatabaseBehindError extends Error {
+  constructor(options?: ErrorOptions) {
     super(
-      "This cloud's app registry has no source_commit column, because the cloud data server " +
-        "runs older code than this checkout. Redeploy the cloud data server first " +
-        "(`starkeep update --platform --cloud`, or Redeploy in admin-web's cloud setup), then install again.",
+      "The cloud database needs an upgrade before this checkout can use it. " +
+        "Run `starkeep update --platform`.",
+      options,
     );
-    this.name = "SourceColumnsMissingError";
+    this.name = "CloudDatabaseBehindError";
   }
 }
 
@@ -178,21 +177,6 @@ export interface RetainedAppDataEntry {
   appId: string;
   name: string;
   retainedAt: string;
-}
-
-/**
- * The cluster has no `shared.retained_app_data`, because its shared schema
- * predates it. Redeploying the cloud data server creates it.
- */
-export class RetainedDataTableMissingError extends Error {
-  constructor() {
-    super(
-      `This cloud's database has no ${CLOUD_TABLES.retainedAppData} table, so an uninstall could not ` +
-        "record the data it keeps. Redeploy the cloud data server (cli:install-cloud-data-server), " +
-        "which creates the table, then run the uninstall again.",
-    );
-    this.name = "RetainedDataTableMissingError";
-  }
 }
 
 function addressChoiceOf(value: string | null | undefined): AddressChoice | null {
@@ -266,6 +250,8 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
         // when the next ledger write lands — so retry on the same connection.
         // All registry ops are reads or idempotent upserts, so replay is safe.
         const code = (err as { code?: string } | null)?.code;
+        // 42P01 = undefined_table.
+        if (code === "42P01") throw new CloudDatabaseBehindError({ cause: err });
         const authExpired = code === "28P01" || code === "28000";
         const socketDropped = isTransientConnectionError(err);
         const occConflict = isRetryableDsqlConflict(err);
@@ -330,80 +316,71 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
       const android = manifest.mobile?.android;
       const mobile = surfaces.includes("mobile");
       if (mobile && !android) throw new Error(`${appId}'s manifest declares no mobile build`);
-      try {
-        await withRetry(async (k) => {
-          await k.transaction().execute(async (trx) => {
+      await withRetry(async (k) => {
+        await k.transaction().execute(async (trx) => {
+          await trx
+            .insertInto(CLOUD_TABLES.appRegistry)
+            .values({
+              app_id: appId,
+              version: manifest.version,
+              name: manifest.name ?? null,
+              web_app: web,
+              mobile_app: mobile,
+              manifest: JSON.stringify(manifest),
+              web_source_hash: web ? webSourceHash : null,
+              source_commit: source?.commit ?? null,
+              source_dirty: source ? source.dirty : null,
+            })
+            .onConflict((oc) =>
+              oc.column("app_id").doUpdateSet((eb) => ({
+                version: eb.ref("excluded.version"),
+                name: eb.ref("excluded.name"),
+                manifest: eb.ref("excluded.manifest"),
+                source_commit: eb.ref("excluded.source_commit"),
+                source_dirty: eb.ref("excluded.source_dirty"),
+                updated_at: sql`now()`,
+                // Installing a surface never removes another one. Only a
+                // web install deploys the folder's code. A manifest that no
+                // longer offers a web app leaves none installed.
+                ...(web
+                  ? { web_app: true, web_source_hash: eb.ref("excluded.web_source_hash") }
+                  : offersWeb
+                    ? {}
+                    : { web_app: false, web_source_hash: null }),
+                // A manifest that no longer ships a mobile build leaves no
+                // mobile app installed.
+                ...(mobile ? { mobile_app: true } : android ? {} : { mobile_app: false }),
+              })),
+            )
+            .execute();
+          // The app's Android build, which a mobile key attests against. A
+          // reinstall whose manifest drops the build drops the row, so no key
+          // can register for a build the app no longer ships.
+          if (mobile && android) {
             await trx
-              .insertInto(CLOUD_TABLES.appRegistry)
+              .insertInto(CLOUD_TABLES.appMobileIdentities)
               .values({
                 app_id: appId,
-                version: manifest.version,
-                name: manifest.name ?? null,
-                web_app: web,
-                mobile_app: mobile,
-                manifest: JSON.stringify(manifest),
-                web_source_hash: web ? webSourceHash : null,
-                source_commit: source?.commit ?? null,
-                source_dirty: source ? source.dirty : null,
+                android_package: android.package,
+                android_cert_digests: JSON.stringify(android.signingCertSha256),
+                callback_scheme: android.callbackScheme,
               })
               .onConflict((oc) =>
                 oc.column("app_id").doUpdateSet((eb) => ({
-                  version: eb.ref("excluded.version"),
-                  name: eb.ref("excluded.name"),
-                  manifest: eb.ref("excluded.manifest"),
-                  source_commit: eb.ref("excluded.source_commit"),
-                  source_dirty: eb.ref("excluded.source_dirty"),
-                  updated_at: sql`now()`,
-                  // Installing a surface never removes another one. Only a
-                  // web install deploys the folder's code. A manifest that no
-                  // longer offers a web app leaves none installed.
-                  ...(web
-                    ? { web_app: true, web_source_hash: eb.ref("excluded.web_source_hash") }
-                    : offersWeb
-                      ? {}
-                      : { web_app: false, web_source_hash: null }),
-                  // A manifest that no longer ships a mobile build leaves no
-                  // mobile app installed.
-                  ...(mobile ? { mobile_app: true } : android ? {} : { mobile_app: false }),
+                  android_package: eb.ref("excluded.android_package"),
+                  android_cert_digests: eb.ref("excluded.android_cert_digests"),
+                  callback_scheme: eb.ref("excluded.callback_scheme"),
                 })),
               )
               .execute();
-            // The app's Android build, which a mobile key attests against. A
-            // reinstall whose manifest drops the build drops the row, so no key
-            // can register for a build the app no longer ships.
-            if (mobile && android) {
-              await trx
-                .insertInto(CLOUD_TABLES.appMobileIdentities)
-                .values({
-                  app_id: appId,
-                  android_package: android.package,
-                  android_cert_digests: JSON.stringify(android.signingCertSha256),
-                  callback_scheme: android.callbackScheme,
-                })
-                .onConflict((oc) =>
-                  oc.column("app_id").doUpdateSet((eb) => ({
-                    android_package: eb.ref("excluded.android_package"),
-                    android_cert_digests: eb.ref("excluded.android_cert_digests"),
-                    callback_scheme: eb.ref("excluded.callback_scheme"),
-                  })),
-                )
-                .execute();
-            } else if (!android) {
-              await trx
-                .deleteFrom(CLOUD_TABLES.appMobileIdentities)
-                .where("app_id", "=", appId)
-                .execute();
-            }
-          });
+          } else if (!android) {
+            await trx
+              .deleteFrom(CLOUD_TABLES.appMobileIdentities)
+              .where("app_id", "=", appId)
+              .execute();
+          }
         });
-      } catch (err) {
-        // A cluster whose shared schema predates the source columns. The
-        // cloud data server install adds them.
-        if ((err as { code?: string }).code === "42703" && /source_/.test(String(err))) {
-          throw new SourceColumnsMissingError();
-        }
-        throw err;
-      }
+      });
     },
 
     async removeSurfaces(appId, surfaces) {
@@ -544,26 +521,18 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
     },
 
     async listRetainedAppData() {
-      try {
-        return await withRetry(async (k) => {
-          const rows = await k
-            .selectFrom(CLOUD_TABLES.retainedAppData)
-            .select(["app_id", "name", "retained_at"])
-            .orderBy("retained_at", "asc")
-            .execute();
-          return rows.map((r) => ({
-            appId: String(r.app_id),
-            name: String(r.name),
-            retainedAt: String(r.retained_at),
-          }));
-        });
-      } catch (err) {
-        // 42P01 = undefined_table.
-        if ((err as { code?: string } | null)?.code === "42P01") {
-          throw new RetainedDataTableMissingError();
-        }
-        throw err;
-      }
+      return await withRetry(async (k) => {
+        const rows = await k
+          .selectFrom(CLOUD_TABLES.retainedAppData)
+          .select(["app_id", "name", "retained_at"])
+          .orderBy("retained_at", "asc")
+          .execute();
+        return rows.map((r) => ({
+          appId: String(r.app_id),
+          name: String(r.name),
+          retainedAt: String(r.retained_at),
+        }));
+      });
     },
 
     async deleteAppRegistryEntry(appId) {

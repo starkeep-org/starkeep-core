@@ -108,14 +108,14 @@ describe("put / get / delete", () => {
     const [begin, call, raise, commit] = client.calls;
     expect([begin.text, commit.text]).toEqual(["BEGIN", "COMMIT"]);
     // The node watermark rises in the write's own transaction, from the row.
-    expect(raise.text).toMatch(/^insert into "shared"\."node_watermarks_records" .* select /);
+    expect(raise.text).toMatch(/^insert into "common_data"\."node_watermarks_records" .* select /);
     expect(raise.values).toEqual([
       "user-a",
       record.updatedAt.nodeId,
       serializeHLC(record.updatedAt),
       "user-a",
     ]);
-    expect(call.text).toMatch(/^insert into "shared"\."records" \(/);
+    expect(call.text).toMatch(/^insert into "common_data"\."records" \(/);
     expect(call.text).toContain('on conflict ("user_id", "id") do update set');
     expect(call.text).toContain('"updated_at" = "excluded"."updated_at"');
     // id must never be in the update list (it's the conflict key)
@@ -127,7 +127,7 @@ describe("put / get / delete", () => {
   it("get round-trips a row and returns null on miss", async () => {
     const record = sampleRecord();
     client.responses.push({
-      match: /select \* from "shared"\."records" where "id"/,
+      match: /select \* from "common_data"\."records" where "id"/,
       rows: [recordToRow(record) as unknown as Record<string, unknown>],
     });
     expect(await adapter.get(record.id)).toEqual(record);
@@ -142,7 +142,7 @@ describe("put / get / delete", () => {
     const [, call, raise] = client.calls;
     expect(raise.values).toEqual(["user-a", hlc.nodeId, serializeHLC(hlc), "user-a"]);
     expect(call.text).toBe(
-      'update "shared"."records" set "deleted_at" = $1, "updated_at" = $2, "node_id" = $3, "stand_in_slot" = $4 where "id" = $5 and "shared"."records"."user_id" = $6',
+      'update "common_data"."records" set "deleted_at" = $1, "updated_at" = $2, "node_id" = $3, "stand_in_slot" = $4 where "id" = $5 and "common_data"."records"."user_id" = $6',
     );
     expect(call.values![0]).toBe(call.values![1]);
     expect(call.values![2]).toBe(hlc.nodeId);
@@ -182,7 +182,7 @@ describe("savepoint transactions (DSQL shape)", () => {
     });
     expect(client.texts()).toEqual([
       "SAVEPOINT starkeep_transaction",
-      expect.stringContaining('insert into "shared"."records"'),
+      expect.stringContaining('insert into "common_data"."records"'),
       "RELEASE SAVEPOINT starkeep_transaction",
     ]);
   });
@@ -211,14 +211,14 @@ describe("batch", () => {
     const texts = client.texts();
     expect(texts[0]).toBe("BEGIN");
     expect(texts[texts.length - 1]).toBe("COMMIT");
-    expect(texts.some((t) => t.startsWith('insert into "shared"."records"'))).toBe(true);
-    expect(texts.some((t) => t.startsWith('update "shared"."records" set "deleted_at"'))).toBe(
+    expect(texts.some((t) => t.startsWith('insert into "common_data"."records"'))).toBe(true);
+    expect(texts.some((t) => t.startsWith('update "common_data"."records" set "deleted_at"'))).toBe(
       true,
     );
   });
 
   it("rolls back when an operation fails", async () => {
-    client.failOn = /insert into "shared"\."records"/;
+    client.failOn = /insert into "common_data"\."records"/;
     await expect(adapter.batch([{ type: "put", record: sampleRecord() }])).rejects.toThrow(
       /injected failure/,
     );
@@ -229,17 +229,21 @@ describe("batch", () => {
 
 describe("OCC retry", () => {
   it("retries put past OCC conflicts until the upsert commits", async () => {
-    client.conflictOnce(/insert into "shared"\."records"/, 2);
+    client.conflictOnce(/insert into "common_data"\."records"/, 2);
     await adapter.put(sampleRecord());
-    const inserts = client.texts().filter((t) => t.startsWith('insert into "shared"."records"'));
+    const inserts = client
+      .texts()
+      .filter((t) => t.startsWith('insert into "common_data"."records"'));
     // Two conflicted attempts + one that committed.
     expect(inserts).toHaveLength(3);
   });
 
   it("does NOT retry a non-OCC failure — it propagates on the first attempt", async () => {
-    client.failOn = /insert into "shared"\."records"/;
+    client.failOn = /insert into "common_data"\."records"/;
     await expect(adapter.put(sampleRecord())).rejects.toThrow(/injected failure/);
-    const inserts = client.texts().filter((t) => t.startsWith('insert into "shared"."records"'));
+    const inserts = client
+      .texts()
+      .filter((t) => t.startsWith('insert into "common_data"."records"'));
     expect(inserts).toHaveLength(1);
   });
 
@@ -273,7 +277,7 @@ describe("metadata tables", () => {
     const record = sampleRecord();
     await adapter.putMetadata("image/jpeg", { recordId: record.id, width: 800, height: 600 });
     const [call] = client.calls;
-    expect(call.text).toContain('insert into "shared"."record_image_metadata"');
+    expect(call.text).toContain('insert into "common_data"."record_image_metadata"');
     expect(call.text).toContain('on conflict ("user_id", "record_id") do update set');
     expect(call.text).toContain('"width" = "excluded"."width"');
     // `record_type` rides after `record_id`: it is the grant discriminant
@@ -304,7 +308,7 @@ describe("metadata tables", () => {
   it("getMetadata round-trips and getMetadataByIds maps rows by record", async () => {
     const record = sampleRecord();
     client.responses.push({
-      match: /select \* from "shared"\."record_image_metadata"/,
+      match: /select \* from "common_data"\."record_image_metadata"/,
       rows: [{ record_id: record.id, width: 800 }],
     });
     expect(await adapter.getMetadata("image/jpeg", record.id)).toEqual({
@@ -320,7 +324,7 @@ describe("metadata tables", () => {
     const record = sampleRecord();
     await adapter.deleteMetadata("image/jpeg", record.id);
     expect(client.calls[0].text).toBe(
-      'delete from "shared"."record_image_metadata" where "record_id" = $1 and "shared"."record_image_metadata"."user_id" = $2',
+      'delete from "common_data"."record_image_metadata" where "record_id" = $1 and "common_data"."record_image_metadata"."user_id" = $2',
     );
   });
 
@@ -332,7 +336,7 @@ describe("metadata tables", () => {
       nodeId: "node-a",
     });
     expect(client.calls[0].text).toBe(
-      'update "shared"."record_image_metadata" set "deleted_at" = $1 where "record_id" = $2 and "shared"."record_image_metadata"."user_id" = $3',
+      'update "common_data"."record_image_metadata" set "deleted_at" = $1 where "record_id" = $2 and "common_data"."record_image_metadata"."user_id" = $3',
     );
     expect(client.calls[0].values[1]).toBe(record.id);
   });
@@ -341,7 +345,7 @@ describe("metadata tables", () => {
     const record = sampleRecord();
     await adapter.restoreMetadata("image/jpeg", record.id);
     expect(client.calls[0].text).toBe(
-      'update "shared"."record_image_metadata" set "deleted_at" = $1 where "record_id" = $2 and "shared"."record_image_metadata"."user_id" = $3',
+      'update "common_data"."record_image_metadata" set "deleted_at" = $1 where "record_id" = $2 and "common_data"."record_image_metadata"."user_id" = $3',
     );
     expect(client.calls[0].values).toEqual([null, record.id, "user-a"]);
   });

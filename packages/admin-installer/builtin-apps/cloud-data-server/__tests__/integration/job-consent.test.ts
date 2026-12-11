@@ -141,7 +141,7 @@ async function turnOn(
 
 async function installProbe(jobs: unknown[]) {
   await pg.query(
-    `INSERT INTO shared.app_registry (app_id, version, name, web_app, manifest) VALUES ('probe', '1', 'Probe', true, $1)
+    `INSERT INTO platform.app_registry (app_id, version, name, web_app, manifest) VALUES ('probe', '1', 'Probe', true, $1)
      ON CONFLICT (app_id) DO UPDATE SET manifest = excluded.manifest`,
     [
       JSON.stringify({

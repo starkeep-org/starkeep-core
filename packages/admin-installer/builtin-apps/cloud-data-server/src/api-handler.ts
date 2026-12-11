@@ -1208,7 +1208,7 @@ async function loadMobileIdentities(accountId: string, userId: string): Promise<
 
 /**
  * Whether `appId`'s mobile app is installed. The registry writes and deletes
- * the identity row in the same transaction as `shared.app_registry.mobile_app`,
+ * the identity row in the same transaction as `platform.app_registry.mobile_app`,
  * so the row exists exactly while the column is true. The broker reads the
  * row because every role may read it, and only the installer may read the
  * registry.
@@ -1514,8 +1514,8 @@ const cloudLibrarySettings = createLibrarySettings({
  * identity from a fresh instance, which is two clocks under one author however
  * many milliseconds apart they run.
  *
- * The DB seed does not rescue that, because it reads `shared.records` alone. A
- * request that writes only labels (`shared.record_labels`) or only app-syncable
+ * The DB seed does not rescue that, because it reads `common_data.records` alone. A
+ * request that writes only labels (`common_data.record_labels`) or only app-syncable
  * rows advances no record, so the next request seeds from a timestamp older
  * than what its predecessor already emitted and can re-mint a value already on
  * a row. A duplicated timestamp is the one thing a coverage watermark cannot
@@ -2863,7 +2863,7 @@ const NO_CLOUD_LABEL_PAGE = 500;
  *
  * Read from the labels side: the reverse label index finds the no-cloud
  * records with a seek, and there are usually none, so the whole batch costs
- * one statement. `shared.records` has no index on `object_storage_key`, so a
+ * one statement. `common_data.records` has no index on `object_storage_key`, so a
  * read from the records side scans every row the user owns, once per key.
  */
 async function cloudExcludedKeys(
@@ -4247,7 +4247,7 @@ async function handleEvent(
       cache: presentKeyCache,
     });
 
-    // Per-type read/write enforcement on shared.records. DSQL has no RLS and
+    // Per-type read/write enforcement on common_data.records. DSQL has no RLS and
     // the table is shared across every type, so we load the caller app's
     // grants once per request and gate both the records and sync paths below.
     // Also seed the cloud HLC clock from the highest cloud-stamped timestamp
@@ -4388,7 +4388,7 @@ async function handleEvent(
       );
     }
 
-    // GET /apps/{appId}/data/records — the query grammar over shared.records,
+    // GET /apps/{appId}/data/records — the query grammar over common_data.records,
     // plus the access paths and the hydration that are not grammar.
     //
     //   where={"type":"image/jpeg"}&order=captured_at.desc&limit=50
@@ -5940,7 +5940,7 @@ async function handleEvent(
     }
 
     // GET /apps/{appId}/data/labels — the query grammar over
-    // shared.record_labels.
+    // common_data.record_labels.
     //
     // `where` must pin `app_id` and `key`, which the schema enforces: the
     // reverse index is (app_id, key, deleted_at, value, record_id), so a query

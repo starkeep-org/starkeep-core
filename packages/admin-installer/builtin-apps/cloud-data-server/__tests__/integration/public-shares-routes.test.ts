@@ -98,12 +98,12 @@ beforeEach(async () => {
   await dropAllUserSchemas(pg);
   await createCloudSchema(pg);
   await pg.exec(`
-    INSERT INTO shared.access_grants (app_id, type_id, access, metadata_write) VALUES
+    INSERT INTO platform.access_grants (app_id, type_id, access, metadata_write) VALUES
       ('${PHOTOS}', 'image/jpeg', 'readwrite', true),
       ('${PHOTOS}', 'image/avif', 'readwrite', true),
       ('${PHOTOS}', 'video/mp4', 'readwrite', true),
       ('${PHOTOS}', 'video/webm', 'readwrite', true);
-    INSERT INTO shared.app_label_keys (app_id, key, description) VALUES
+    INSERT INTO platform.app_label_keys (app_id, key, description) VALUES
       ('${PHOTOS}', 'album', null),
       ('${PHOTOS}', 'derived', null);
     INSERT INTO public_sharing.app_capabilities (app_id) VALUES ('${PHOTOS}'), ('${DRIVE}');
@@ -325,7 +325,7 @@ function made(res: { status: number; body: Record<string, unknown> }) {
 
 async function markAvailability(key: string, state: "archived" | "restoring") {
   await pg.query(
-    `INSERT INTO shared.object_availability
+    `INSERT INTO common_data.object_availability
        (user_id, object_storage_key, state, tier, expected_latency_hours, observed_at_ms)
      VALUES ($1, $2, $3, 'DEEP_ARCHIVE', 12, 1)`,
     [A, key, state],

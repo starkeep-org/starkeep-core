@@ -1216,7 +1216,7 @@ export interface SyncEngineOptions {
   };
   /**
    * Channel split. When true (default), this engine ships and applies
-   * common records (SR — the `shared.records` table). The always-on Starkeep
+   * common records (SR — the `common_data.records` table). The always-on Starkeep
    * Drive channel sets this true and provides no `appSyncableSource`, so it is
    * the *only* channel that carries common records. Per-app channels set this
    * false and carry only their own app-specific (`appSyncableSource`) rows, so

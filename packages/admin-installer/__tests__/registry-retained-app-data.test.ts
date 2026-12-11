@@ -1,6 +1,6 @@
 /**
  * `listRetainedAppData` on the cloud registry, and the redeploy message an
- * operator sees when the cluster predates `shared.retained_app_data`.
+ * operator sees when the cluster predates `platform.retained_app_data`.
  *
  * A cloud uninstall calls it before it changes anything, so the error it
  * throws on a missing table is what stops an uninstall that could not record
@@ -27,8 +27,8 @@ vi.mock("@aws-sdk/dsql-signer", () => ({
 vi.mock("pg", () => {
   function handleQuery(text: string) {
     state.statements.push(text);
-    if (text.includes('"shared"."retained_app_data"') && state.tableMissing) {
-      throw Object.assign(new Error('relation "shared.retained_app_data" does not exist'), {
+    if (text.includes('"platform"."retained_app_data"') && state.tableMissing) {
+      throw Object.assign(new Error('relation "platform.retained_app_data" does not exist'), {
         code: "42P01",
       });
     }
@@ -50,7 +50,7 @@ vi.mock("pg", () => {
   return { default: { Pool: FakePool, Client: class {} }, Pool: FakePool };
 });
 
-import { RetainedDataTableMissingError, createDsqlRegistry } from "../src/registry";
+import { CloudDatabaseBehindError, createDsqlRegistry } from "../src/registry";
 
 function registry() {
   return createDsqlRegistry({
@@ -76,13 +76,13 @@ describe("listRetainedAppData", () => {
     expect(state.statements.at(-1)).toContain('order by "retained_at" asc');
   });
 
-  it("names the redeploy when the cluster has no kept-data table", async () => {
+  it("names the command when the cluster has no kept-data table", async () => {
     state.tableMissing = true;
     const err = await registry()
       .listRetainedAppData()
       .catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(RetainedDataTableMissingError);
-    expect((err as Error).message).toContain("cli:install-cloud-data-server");
+    expect(err).toBeInstanceOf(CloudDatabaseBehindError);
+    expect((err as Error).message).toContain("`starkeep update --platform`");
     // Not retried: a missing table does not appear on a second attempt.
     expect(state.statements).toHaveLength(1);
   });

@@ -1,8 +1,9 @@
 /**
  * The cloud's schemas, on Postgres, for tests that run real SQL.
  *
- * Written the way `admin-installer/src/dsql-schema-init.ts` creates it, minus
- * what only DSQL has (`CREATE INDEX ASYNC`, the IAM role mappings, the grants).
+ * `createReleaseOneSchema` writes migration `0001_baseline` the way
+ * `admin-installer/src/dsql-schema-init.ts` creates it, minus what only DSQL
+ * has (`CREATE INDEX ASYNC`, the IAM role mappings, the grants).
  * Every owned table leads with `user_id`, first in its primary key, and
  * `admin-installer/__tests__/dsql-schema-init.test.ts` holds the installer to
  * the same shape, so the two cannot drift apart without a test noticing on one
@@ -13,7 +14,22 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { CATEGORIES, hasMetadataTable, pgMetadataDdl } from "@starkeep/protocol-primitives";
 
+/** The cloud's schemas as the code reads them: the baseline, then `0002_common_data`'s renames. */
 export async function createCloudSchema(pg: PGlite): Promise<void> {
+  await createReleaseOneSchema(pg);
+  await pg.exec(`
+    ALTER SCHEMA shared RENAME TO common_data;
+    CREATE SCHEMA IF NOT EXISTS platform;
+    ALTER TABLE common_data.access_grants SET SCHEMA platform;
+    ALTER TABLE common_data.app_label_keys SET SCHEMA platform;
+    ALTER TABLE common_data.app_mobile_identities SET SCHEMA platform;
+    ALTER TABLE common_data.app_registry SET SCHEMA platform;
+    ALTER TABLE common_data.app_syncable_namespaces SET SCHEMA platform;
+  `);
+}
+
+/** Migration `0001_baseline`'s schemas, as release 1 left them. */
+export async function createReleaseOneSchema(pg: PGlite): Promise<void> {
   await pg.exec(`
     CREATE SCHEMA IF NOT EXISTS shared;
     CREATE TABLE shared.records (

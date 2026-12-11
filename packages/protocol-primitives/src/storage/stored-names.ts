@@ -6,22 +6,22 @@
  */
 
 /** The cloud schema that holds common records and what describes them. */
-export const COMMON_DATA_SCHEMA = "shared";
+export const COMMON_DATA_SCHEMA = "common_data";
 
-/** The cloud database's tables, each with its schema. */
+/** The cloud database's tables, each with its schema: common data, and the platform's own in `platform`. */
 export const CLOUD_TABLES = {
-  records: "shared.records",
-  recordLabels: "shared.record_labels",
-  objectAvailability: "shared.object_availability",
-  recordWatermarks: "shared.node_watermarks_records",
-  labelWatermarks: "shared.node_watermarks_labels",
-  appRegistry: "shared.app_registry",
-  accessGrants: "shared.access_grants",
-  appInstallSteps: "shared.app_install_steps",
-  appSyncableNamespaces: "shared.app_syncable_namespaces",
-  appLabelKeys: "shared.app_label_keys",
-  appMobileIdentities: "shared.app_mobile_identities",
-  retainedAppData: "shared.retained_app_data",
+  records: "common_data.records",
+  recordLabels: "common_data.record_labels",
+  objectAvailability: "common_data.object_availability",
+  recordWatermarks: "common_data.node_watermarks_records",
+  labelWatermarks: "common_data.node_watermarks_labels",
+  appRegistry: "platform.app_registry",
+  accessGrants: "platform.access_grants",
+  appInstallSteps: "platform.app_install_steps",
+  appSyncableNamespaces: "platform.app_syncable_namespaces",
+  appLabelKeys: "platform.app_label_keys",
+  appMobileIdentities: "platform.app_mobile_identities",
+  retainedAppData: "platform.retained_app_data",
 } as const;
 
 /** What a SQLite table of common data starts with; SQLite has no schemas. */

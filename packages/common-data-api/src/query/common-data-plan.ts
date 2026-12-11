@@ -101,7 +101,7 @@ export function planMetadataQuery(
 }
 
 /**
- * Plan a query over `shared.record_labels`.
+ * Plan a query over `common_data.record_labels`.
  *
  * `app_id` and `key` are required filters, enforced by the schema rather than
  * here — the reverse index is `(app_id, key, deleted_at, value, record_id)`, so

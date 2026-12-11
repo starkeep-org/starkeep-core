@@ -191,7 +191,7 @@ function columnOf(schema: QueryTableSchema, name: string): AppSyncableColumnInfo
 /**
  * Look an *ordering* key up, which is the one position `orderOnly` answers.
  *
- * `captured_at` is not a column of `shared.records`, and a query ordered by it
+ * `captured_at` is not a column of `common_data.records`, and a query ordered by it
  * is a join the records compiler builds rather than a column it reads.
  */
 function orderColumnOf(schema: QueryTableSchema, name: string): AppSyncableColumnInfo {

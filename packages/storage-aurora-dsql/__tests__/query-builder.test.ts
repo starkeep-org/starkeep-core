@@ -3,9 +3,9 @@ import type { Query } from "@starkeep/storage-adapter";
 import { buildPostgresQuery } from "../src/query-builder.js";
 
 describe("buildPostgresQuery (compile-only, no database)", () => {
-  it("selects everything from shared.records ordered by id by default", () => {
+  it("selects everything from common_data.records ordered by id by default", () => {
     const { text, values } = buildPostgresQuery({});
-    expect(text).toBe('select * from "shared"."records" order by "id" asc');
+    expect(text).toBe('select * from "common_data"."records" order by "id" asc');
     expect(values).toEqual([]);
   });
 
@@ -103,10 +103,10 @@ describe("buildPostgresQuery (compile-only, no database)", () => {
         excludeLabel: { appId: "photos", key: "rendition" },
       });
       expect(text).toContain("not exists");
-      expect(text).toContain('"shared"."record_labels"');
+      expect(text).toContain('"common_data"."record_labels"');
       // Correlated on the record id — an uncorrelated subquery would exclude
       // every record as soon as *any* record carried the label.
-      expect(text).toMatch(/"record_id" = "shared"\."records"\."id"/);
+      expect(text).toMatch(/"record_id" = "common_data"\."records"\."id"/);
       expect(values).toEqual(["photos", "rendition"]);
     });
 

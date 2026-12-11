@@ -40,7 +40,7 @@ import type { AppColumnInfo, ParsedQuery, QueryTableSchema, RowQuery } from "./a
  * Which common-data table a parsed query runs against.
  *
  * A tagged value rather than a table name, because the physical name differs
- * per engine (`shared.records` against `common_data_records`) and the per-category
+ * per engine (`common_data.records` against `common_data_records`) and the per-category
  * metadata tables are ten tables behind one schema shape. Naming the target
  * rather than the table keeps every caller — route handler, adapter, test —
  * from having to know which engine it is talking to.
@@ -61,7 +61,7 @@ const text = (name: string, notNull: boolean, primaryKey = false): AppColumnInfo
 });
 
 /**
- * `shared.records`, minus the columns no caller may address.
+ * `common_data.records`, minus the columns no caller may address.
  *
  * `deleted_at` is the server's. `created_at` and `updated_at` are serialized
  * HLCs rather than wall-clock times, so they are declared `text` and listed in
@@ -99,7 +99,7 @@ const COMMON_RECORD_COLUMNS: readonly AppColumnInfo[] = [
 ];
 
 /**
- * `shared.record_labels`.
+ * `common_data.record_labels`.
  *
  * `record_type` is declared and filterable here, unlike on the metadata tables:
  * "labels on images" is a question worth asking, and the server's own
@@ -127,7 +127,7 @@ const RECORD_LABEL_COLUMNS: readonly AppColumnInfo[] = [
 const COMMON_RECORD_PROJECTION_ONLY: readonly string[] = ["created_at"];
 
 /**
- * Ordering keys `shared.records` answers with a join rather than a column.
+ * Ordering keys `common_data.records` answers with a join rather than a column.
  *
  * `captured_at` lives in `record_image_metadata` and `record_video_metadata`,
  * one row per record in exactly one of them, and the records compiler orders by
@@ -265,7 +265,7 @@ export function commonDataQueryExcludesSoftDeleted(_target: CommonDataQueryTarge
 /**
  * The grant discriminant on the target's table.
  *
- * `type` on `shared.records` and `record_type` on the other two. The server's
+ * `type` on `common_data.records` and `record_type` on the other two. The server's
  * predicate is built over this column, and it is the reason each of the three
  * tables can carry the caller's grant inside its own access path rather than
  * filtering what a scan returned.

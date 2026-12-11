@@ -111,7 +111,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await dropAllUserSchemas(pg);
   await createCloudSchema(pg);
-  await pg.exec(`DELETE FROM delegation.grants; DELETE FROM shared.app_registry;`);
+  await pg.exec(`DELETE FROM delegation.grants; DELETE FROM platform.app_registry;`);
   const tables = [
     {
       name: "probe_notes",
@@ -139,7 +139,7 @@ beforeEach(async () => {
       hlc text NOT NULL,
       PRIMARY KEY (user_id, node_id)
     );
-    INSERT INTO shared.app_syncable_namespaces (app_id, tables_json, files_enabled)
+    INSERT INTO platform.app_syncable_namespaces (app_id, tables_json, files_enabled)
       VALUES ('${APP}', '${JSON.stringify(tables)}', false);
     INSERT INTO app_probe.probe_notes VALUES
       ('${B}', 'b-1', 'B''s note', '0000000000000-0000-n', 'n', null);
@@ -341,7 +341,7 @@ describe("the delegation store", () => {
         "''",
       );
     await pg.exec(`
-      INSERT INTO shared.app_registry (app_id, version, name, web_app, manifest) VALUES
+      INSERT INTO platform.app_registry (app_id, version, name, web_app, manifest) VALUES
         ('probe', '1', 'Probe', true, '${manifest(["GET /", { route: "POST /mcp", auth: "delegated" }])}'),
         ('photos', '1', 'Photos', true, '${manifest(["GET /"])}'),
         ('drive-only', '1', null, false, '${manifest([{ route: "POST /mcp", auth: "delegated" }])}');

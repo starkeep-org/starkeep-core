@@ -8,6 +8,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { CLOUD_MIGRATION_CATALOG } from "@starkeep/admin-installer/dsql-migrations/catalog";
+
+/** The migration files of a commit that knows every upgrade this checkout knows. */
+const KNOWN_FILES = CLOUD_MIGRATION_CATALOG.map(({ id }) => `${id}.ts`);
 
 const dataDir = mkdtempSync(join(tmpdir(), "cli-update-continues-"));
 process.env.STARKEEP_DIR = dataDir;
@@ -26,7 +30,8 @@ const continued = vi.hoisted(() => ({
   /** How many upstream commits the checkout lacks before the pull. */
   behind: 1,
   /** The cloud migration files the named commit holds. */
-  migrationFiles: ["0001_baseline.ts", "catalog.ts", "runner.ts"],
+  /** The migration files of the commit that a `--to` move names. */
+  migrationFiles: [] as string[],
 }));
 
 vi.mock("../src/git", async (original) => {
@@ -90,6 +95,7 @@ let fakeCloudDatabase: typeof import("./fake-cloud-database").fakeCloudDatabase;
 beforeAll(async () => {
   ({ main } = await import("../src/main"));
   ({ fakeCloudDatabase } = await import("./fake-cloud-database"));
+  continued.migrationFiles = KNOWN_FILES;
 });
 
 async function run(argv: string[]) {
@@ -296,7 +302,7 @@ describe("an update that continues in a new process", () => {
 });
 
 describe("a --to move of the platform past the cloud database's upgrades (STA-295)", () => {
-  const RENAME = "0002_rename_shared_tables";
+  const RENAME = "0900_rename_tables";
 
   function withCloud(body: () => Promise<void>) {
     return async () => {
@@ -321,7 +327,7 @@ describe("a --to move of the platform past the cloud database's upgrades (STA-29
         await body();
       } finally {
         rmSync(join(dataDir, "config.json"), { force: true });
-        continued.migrationFiles = ["0001_baseline.ts", "catalog.ts", "runner.ts"];
+        continued.migrationFiles = KNOWN_FILES;
       }
     };
   }

@@ -761,3 +761,19 @@ The plan's section "One PR or two" recommends two stacked PRs: PR C on this bran
 - Choice: Refuse, with the instruction to start the server once first. The migration keeps the category layout that the script moves, so nothing is lost by upgrading first, and one layout keeps the script small.
 - Cost to reverse: low.
 - Tags: scope
+
+### STA-295 · step 4 · 2026-12-11 16:59 — one refusal for a cloud database behind the checkout
+
+- Question: The registry had two errors for a database that lacks something: no `source_commit` column, and no `retained_app_data` table. After C-5 a release-1 cloud lacks every table that the registry names, so an app install, an uninstall or a listing would print "relation platform.app_install_steps does not exist". What does the operator read?
+- Alternatives: leave the database error until C-9; read the ledger before every registry call; turn a missing table into one refusal that names the command.
+- Choice: One refusal, `CloudDatabaseBehindError`, because an install and an uninstall read the registry before they change anything, so the refusal costs no extra read. The two older errors go, because no cloud on the new layout can lack the column or the table. MIGRATE-031 states the behaviour, and C-9 must read no registry table before the upgrade runs, or the update would tell the operator to run itself.
+- Cost to reverse: low.
+- Tags: cli, error text
+
+### STA-295 · step 4 · 2026-12-11 16:59 — the docs name the new tables with the tables
+
+- Question: Do the table names in `docs/` change in C-5 or in C-16?
+- Alternatives: C-16, as the plan lists it; C-5, with the code.
+- Choice: C-5, because a doc that names `shared.records` beside code that names `common_data.records` misleads the next reader. C-16 keeps the new policies, the boundaries and the reachability pass.
+- Cost to reverse: low.
+- Tags: docs

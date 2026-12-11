@@ -859,7 +859,7 @@ async function uninstallAppInner(input: UninstallInput, registry: Registry): Pro
     return;
   }
 
-  // Uninstall keeps the app's data and records it in shared.retained_app_data.
+  // Uninstall keeps the app's data and records it in platform.retained_app_data.
   // A cluster whose shared schema predates that table could not record it, so
   // the uninstall stops here, before it changes anything, and says how to fix
   // it. Skipping the record would leave kept data that nothing lists.

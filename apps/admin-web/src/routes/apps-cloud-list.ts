@@ -2,7 +2,7 @@
  * Cloud install registry read endpoint.
  *
  * POST with the user's STS credentials in the body; returns the list of
- * currently-installed cloud apps from `shared.app_registry`, each with the
+ * currently-installed cloud apps from `platform.app_registry`, each with the
  * surfaces installed on top of its data side: the web app and the mobile app.
  * This is the single source of truth for "which apps are installed in this
  * cloud stack" — the orchestrator's register_app step writes to it on install

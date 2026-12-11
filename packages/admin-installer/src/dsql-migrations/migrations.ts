@@ -5,5 +5,6 @@
  */
 import type { Migration } from "@starkeep/storage-adapter";
 import baseline from "./0001_baseline";
+import commonData from "./0002_common_data";
 
-export const CLOUD_MIGRATIONS: readonly Migration[] = [baseline];
+export const CLOUD_MIGRATIONS: readonly Migration[] = [baseline, commonData];

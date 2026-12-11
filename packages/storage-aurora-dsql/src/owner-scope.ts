@@ -23,9 +23,9 @@
  * see is a table named in raw SQL text; no code path does that today, and
  * {@link assertOwnerScoped} is the tripwire for one that starts to.
  *
- * Owned tables: `shared.records`, `shared.record_labels`,
- * `shared.object_availability`, the two `shared.node_watermarks_*` tables,
- * every `shared.record_<category>_metadata`, and every table in an app's
+ * Owned tables: `common_data.records`, `common_data.record_labels`,
+ * `common_data.object_availability`, the two `common_data.node_watermarks_*` tables,
+ * every `common_data.record_<category>_metadata`, and every table in an app's
  * `app_<appId>` schema. The registry, the grants, the label-key declarations
  * and the `public_sharing` and `delegation` schemas belong to the deployment
  * and stay unscoped. A public share is found by its link token, and a

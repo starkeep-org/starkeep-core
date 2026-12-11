@@ -51,7 +51,7 @@ import { runInstallStream } from "@/lib/install-stream-client";
 /** The warning the update dialog shows when an install stays behind. */
 export const SKEW_WARNING = "Running different app versions might affect syncing behavior.";
 
-/** One row of `shared.app_registry`, as POST /api/apps/cloud/list returns it. */
+/** One row of `platform.app_registry`, as POST /api/apps/cloud/list returns it. */
 export interface CloudRegistryRow {
   appId: string;
   name: string | null;

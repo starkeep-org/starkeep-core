@@ -1,12 +1,12 @@
 /**
- * Cloud-side loader for the per-type access gate on `shared.records`.
+ * Cloud-side loader for the per-type access gate on `common_data.records`.
  *
  * The grant model and the `can*` predicates live in `@starkeep/protocol-
  * primitives` (`access/grants.ts`) and are shared with the local-data-server —
- * this file supplies only the cloud's grant *source* (the `shared.access_grants`
+ * this file supplies only the cloud's grant *source* (the `platform.access_grants`
  * DSQL table) and the cloud's all-access policy (Starkeep Drive by app id). See
  * that module for why an application-layer gate is needed (DSQL has no RLS and
- * `shared.records` is one flat table for every type).
+ * `common_data.records` is one flat table for every type).
  */
 
 import { buildAccessGrants, type GrantAccess, CLOUD_TABLES } from "@starkeep/protocol-primitives";
@@ -26,7 +26,7 @@ import { postgresCompiler } from "@starkeep/storage-aurora-dsql";
 export const USER_DATA_OWNER_APP_ID = "starkeep-drive";
 
 /**
- * Load the caller app's per-type grants from `shared.access_grants`.
+ * Load the caller app's per-type grants from `platform.access_grants`.
  *
  * Every install (see dsql-ddl.ts) writes one row per declared type, so this
  * query needs no client-side expansion — the rows are concrete type ids. Drive
@@ -54,7 +54,7 @@ export async function loadAccessGrants(
 
 /**
  * Load the label keys the caller's manifest declared, from
- * `shared.app_label_keys`. The label write path rejects anything absent from
+ * `platform.app_label_keys`. The label write path rejects anything absent from
  * this set, which is what makes the per-app key-cardinality cap enforceable.
  *
  * A small per-request lookup on a table of tens of rows — the same shape and

@@ -159,13 +159,13 @@ beforeEach(async () => {
       hlc text NOT NULL,
       PRIMARY KEY (user_id, node_id)
     );
-    INSERT INTO shared.app_syncable_namespaces (app_id, tables_json, files_enabled)
+    INSERT INTO platform.app_syncable_namespaces (app_id, tables_json, files_enabled)
       VALUES ('${APP}', '${JSON.stringify(tables)}', false);
     INSERT INTO app_probe.probe_notes VALUES
       ('${B}', 'b-1', 'B''s note', '0000000000000-0000-n', 'n', null);
   `);
   await pg.query(
-    `INSERT INTO shared.app_registry (app_id, version, name, web_app, manifest) VALUES ($1, '1', 'Probe', true, $2)`,
+    `INSERT INTO platform.app_registry (app_id, version, name, web_app, manifest) VALUES ($1, '1', 'Probe', true, $2)`,
     [APP, MANIFEST],
   );
   await createAppNodeWatermarks(pg, "app_probe");
@@ -290,7 +290,7 @@ describe("GET /apps/<appId>/jobs", () => {
   });
 
   it("answers 404 for an app with no cloud web app", async () => {
-    await pg.query(`UPDATE shared.app_registry SET web_app = false`);
+    await pg.query(`UPDATE platform.app_registry SET web_app = false`);
     expect((await call("GET", "/jobs", { user: userToken })).status).toBe(404);
   });
 });

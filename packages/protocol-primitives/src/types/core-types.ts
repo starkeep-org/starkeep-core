@@ -55,7 +55,7 @@ import { COMMON_DATA_SCHEMA, LOCAL_COMMON_DATA_PREFIX } from "../storage/stored-
  * A surface built without one is unqueryable, and nothing says so at
  * schema-design time — which is how the per-category metadata tables came to
  * hold `record_id` and the category's columns and nothing else, while
- * `shared.record_labels` carries a denormalized `record_type` because somebody
+ * `common_data.record_labels` carries a denormalized `record_type` because somebody
  * hit this and solved it in one place without generalizing. Applying the rule
  * to the metadata tables is what made a metadata predicate expressible at all.
  * See METADATA_DISCRIMINANT_COLUMN.
@@ -784,13 +784,13 @@ export function isCategoryId(id: string): id is Category {
  * predicate at all, because the server's grant filter would have had to run
  * over whatever the scan returned rather than riding the access path.
  *
- * `shared.records` carries `type` and `shared.record_labels` carries
+ * `common_data.records` carries `type` and `common_data.record_labels` carries
  * `record_type` for exactly this reason. With the column here, a pinned-category
  * query puts `record_type IN (…the caller's granted types)` on a leading index
  * column, which is the property the whole authorization question is about.
  *
  * The column cannot go stale, because a record's type is declared at creation
- * and immutable — the same trade `shared.record_labels` already made and
+ * and immutable — the same trade `common_data.record_labels` already made and
  * documented (`dsql-schema-init.ts`).
  *
  * **It must never come from the wire.** Per-category metadata is a sync

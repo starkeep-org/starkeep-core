@@ -5,7 +5,7 @@
  *
  *   - **Filter, projection, order and page** — `where`, `order`, `limit`,
  *     `page_token` and `aggregate`, parsed by {@link parseQuery} against the
- *     `shared.records` schema. These replaced a hand-written parameter set —
+ *     `common_data.records` schema. These replaced a hand-written parameter set —
  *     `type`, `ids`, `parentId`, `cursor` and an unreachable `sort` — which was
  *     the third read grammar on the common plane and the last one left.
  *   - **Access path** — `label`, `labelValue`, `notLabel`, `updated_after` and
@@ -96,7 +96,7 @@ export interface RecordQueryPlan {
    * `?label=` selects through the reverse index instead of the records table.
    *
    * The parameters stay explicit — a reverse-index lookup is a join rather than
-   * a predicate on `shared.records` — and what they translate into is the same
+   * a predicate on `common_data.records` — and what they translate into is the same
    * parsed query `DatabaseAdapter.findByLabel` builds against the labels
    * schema, paged by the grammar's own token. See `label-find.ts`.
    *
@@ -238,7 +238,7 @@ export function planRecordQuery(
   // `select` is the `GROUP BY` list of an aggregate and a column projection
   // everywhere else, and this route has no projection to narrow: it answers a
   // rendered record — a category, an availability, a set of variants and a
-  // hydrated metadata row — rather than the columns of `shared.records`. A
+  // hydrated metadata row — rather than the columns of `common_data.records`. A
   // caller wanting columns has `/data/metadata/:category`.
   const selectParam = get("select");
   if (selectParam !== undefined && aggregateParam === undefined) {

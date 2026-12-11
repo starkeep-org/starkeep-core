@@ -352,7 +352,7 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
     return withOccRetry("getNodeWatermarks", () => this.getNodeWatermarksRaw());
   }
 
-  // From `shared.node_watermarks_records`, once per instance between writes.
+  // From `common_data.node_watermarks_records`, once per instance between writes.
   // The entries never decrease, so an author whose rows were all superseded
   // keeps its entry; see `node-watermarks.ts`.
   private async getNodeWatermarksRaw(): Promise<Record<string, HLCTimestamp>> {
@@ -881,7 +881,7 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
     return withOccRetry("getLabelNodeWatermarks", () => this.getLabelNodeWatermarksRaw());
   }
 
-  // From `shared.node_watermarks_labels`, as `getNodeWatermarksRaw` reads records.
+  // From `common_data.node_watermarks_labels`, as `getNodeWatermarksRaw` reads records.
   private async getLabelNodeWatermarksRaw(): Promise<Record<string, HLCTimestamp>> {
     this.labelWatermarks ??= await readCommonDataWatermarks(
       this.getClient(),

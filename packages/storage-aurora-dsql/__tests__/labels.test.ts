@@ -80,17 +80,17 @@ function labelRow(over: Record<string, unknown> = {}): Record<string, unknown> {
   };
 }
 
-const LABELS_INSERT = /insert into "shared"\."record_labels"/;
-const LABELS_UPDATE = /update "shared"\."record_labels"/;
+const LABELS_INSERT = /insert into "common_data"\."record_labels"/;
+const LABELS_UPDATE = /update "common_data"\."record_labels"/;
 /**
  * The reverse query, which is a parsed query over the labels schema now — so it
  * carries the ordering-key aliases the grammar's compiler selects.
  */
 const LABELS_SELECT =
-  /select \*, "value" as "__ok0", "record_id" as "__ok1" from "shared"\."record_labels"/;
+  /select \*, "value" as "__ok0", "record_id" as "__ok1" from "common_data"\."record_labels"/;
 /** The sync-facing selects — `getLabel` and `queryLabels` — which project the
  *  bare row and so no longer share a shape with the reverse query. */
-const LABELS_ROW_SELECT = /select \* from "shared"\."record_labels"/;
+const LABELS_ROW_SELECT = /select \* from "common_data"\."record_labels"/;
 
 let client: FakeClient;
 let adapter: AuroraDsqlDatabaseAdapter;
@@ -144,9 +144,9 @@ describe("upsertLabels", () => {
     expect(inserts[0].values).toEqual(inserts[1].values);
   });
 
-  it("never touches shared.records", async () => {
+  it("never touches common_data.records", async () => {
     await adapter.upsertLabels([upsert]);
-    expect(client.texts().some((t) => /"shared"\."records"/.test(t))).toBe(false);
+    expect(client.texts().some((t) => /"common_data"\."records"/.test(t))).toBe(false);
   });
 });
 
@@ -292,13 +292,13 @@ describe("the sync-facing surface", () => {
 
   it("putLabel replaces a row only with a strictly later updated_at, and says whether it wrote", async () => {
     client.responses.push({
-      match: /^insert into "shared"\."record_labels"/,
+      match: /^insert into "common_data"\."record_labels"/,
       rows: [{ updated_at: "x" }],
     });
     expect(await adapter.putLabel(snapshotLabel())).toBe(true);
     const upsert = client.calls[1]!;
     expect(upsert.text).toMatch(
-      /do update set .* where "excluded"\."updated_at" > "shared"\."record_labels"\."updated_at" returning "updated_at"$/,
+      /do update set .* where "excluded"\."updated_at" > "common_data"\."record_labels"\."updated_at" returning "updated_at"$/,
     );
   });
 
@@ -310,7 +310,7 @@ describe("the sync-facing surface", () => {
     expect(await adapter.putLabel(snapshotLabel())).toBe(false);
     const [begin, , raise, commit] = client.calls;
     expect([begin!.text, commit!.text]).toEqual(["BEGIN", "COMMIT"]);
-    expect(raise!.text).toMatch(/^insert into "shared"\."node_watermarks_labels" /);
+    expect(raise!.text).toMatch(/^insert into "common_data"\."node_watermarks_labels" /);
   });
 
   it("putSnapshot guards the record upsert the same way, and reports whether it wrote", async () => {
@@ -330,13 +330,16 @@ describe("the sync-facing surface", () => {
 
     expect(await adapter.putSnapshot(record)).toBe(false);
     expect(client.calls[1]!.text).toMatch(
-      /where "excluded"\."updated_at" > "shared"\."records"\."updated_at" returning "id"$/,
+      /where "excluded"\."updated_at" > "common_data"\."records"\."updated_at" returning "id"$/,
     );
     // Raised either way; see the putLabel case above.
     expect(client.texts()).toContainEqual(expect.stringMatching(/node_watermarks_records/));
 
     client.calls = [];
-    client.responses.push({ match: /^insert into "shared"\."records"/, rows: [{ id: "rec1" }] });
+    client.responses.push({
+      match: /^insert into "common_data"\."records"/,
+      rows: [{ id: "rec1" }],
+    });
     expect(await adapter.putSnapshot(record)).toBe(true);
     expect(client.texts()).toContainEqual(expect.stringMatching(/node_watermarks_records/));
   });
@@ -353,7 +356,7 @@ describe("the sync-facing surface", () => {
     await adapter.tombstoneLabelsForRecord(rid("rec1"), HLC);
     const [begin, call, raise, commit] = client.calls;
     expect([begin.text, commit.text]).toEqual(["BEGIN", "COMMIT"]);
-    expect(raise.text).toMatch(/^insert into "shared"\."node_watermarks_labels" /);
+    expect(raise.text).toMatch(/^insert into "common_data"\."node_watermarks_labels" /);
     expect(raise.values).toContain(serializeHLC(HLC));
     expect(call.text).toMatch(LABELS_UPDATE);
     expect(call.text).not.toMatch(/"app_id" = /);

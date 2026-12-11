@@ -364,7 +364,7 @@ describe("what an entry records", () => {
     expect(await entries(APP_WATERMARKS)).toEqual(cardModel);
     // And never below what the rows would say.
     const { rows } = await pg.query<{ node_id: string; m: string }>(
-      `SELECT node_id, max(updated_at) AS m FROM shared.records WHERE user_id = $1 GROUP BY node_id`,
+      `SELECT node_id, max(updated_at) AS m FROM common_data.records WHERE user_id = $1 GROUP BY node_id`,
       [A],
     );
     const coverage = await a.getNodeWatermarks();
@@ -421,7 +421,7 @@ describe("reads", () => {
     const a = await adapterFor(A);
     await a.put(record(at("first", 1)));
     const reads = () =>
-      statements.filter((t) => /^select .* from "shared"\."node_watermarks_records"/.test(t))
+      statements.filter((t) => /^select .* from "common_data"\."node_watermarks_records"/.test(t))
         .length;
     const before = reads();
     await a.getNodeWatermarks();
@@ -451,7 +451,7 @@ describe("the guard", () => {
   const put = () => {
     const r = record(at("g", 1));
     return qb
-      .insertInto("shared.records")
+      .insertInto("common_data.records")
       .values({
         id: r.id,
         type: r.type,
@@ -469,7 +469,7 @@ describe("the guard", () => {
   it("refuses a synced write outside a transaction", async () => {
     const q = put();
     await expect(client().query(q.sql, [...q.parameters])).rejects.toThrow(/outside a transaction/);
-    expect((await pg.query("SELECT 1 FROM shared.records")).rows).toEqual([]);
+    expect((await pg.query("SELECT 1 FROM common_data.records")).rows).toEqual([]);
   });
 
   it("refuses a COMMIT that skipped the raise, and rolls the write back", async () => {
@@ -478,7 +478,7 @@ describe("the guard", () => {
     await c.query("BEGIN");
     await c.query(q.sql, [...q.parameters]);
     await expect(c.query("COMMIT")).rejects.toThrow(/without raising/);
-    expect((await pg.query("SELECT 1 FROM shared.records")).rows).toEqual([]);
+    expect((await pg.query("SELECT 1 FROM common_data.records")).rows).toEqual([]);
   });
 
   it("refuses every non-canonical write to the three tables", async () => {
@@ -568,10 +568,10 @@ describe("sync exchanges over the entries", () => {
     // One watermark statement per source table on an idle Drive exchange.
     const idle = statements.slice(statementsBefore);
     expect(
-      idle.filter((t) => /^select .* from "shared"\."node_watermarks_records"/.test(t)),
+      idle.filter((t) => /^select .* from "common_data"\."node_watermarks_records"/.test(t)),
     ).toHaveLength(1);
     expect(
-      idle.filter((t) => /^select .* from "shared"\."node_watermarks_labels"/.test(t)),
+      idle.filter((t) => /^select .* from "common_data"\."node_watermarks_labels"/.test(t)),
     ).toHaveLength(1);
   });
 

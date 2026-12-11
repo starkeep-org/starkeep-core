@@ -34,7 +34,7 @@ let setDbFactory: HandlerModule["__setDatabaseClientFactoryForTests"];
 let keys: Map<string, Record<string, unknown>>;
 /** Statements past the gate: anything but `platform.browser_keys` and the registry. */
 let pastGate: string[];
-/** Each installed app's manifest in `shared.app_registry`, as the installer stores it. */
+/** Each installed app's manifest in `platform.app_registry`, as the installer stores it. */
 let registry: Map<string, string>;
 const OFFLINE_MANIFEST = JSON.stringify({ infraRequirements: { offline: { replica: true } } });
 
@@ -58,7 +58,7 @@ function browserKeysQuery(
   text: string,
   values: unknown[] = [],
 ): { rows: Record<string, unknown>[] } {
-  if (text.startsWith("select") && text.includes('"shared"."app_registry"')) {
+  if (text.startsWith("select") && text.includes('"platform"."app_registry"')) {
     const manifest = registry.get(String(values[0]));
     return { rows: manifest === undefined ? [] : [{ manifest }] };
   }

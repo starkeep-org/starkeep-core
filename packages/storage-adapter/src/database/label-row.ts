@@ -3,7 +3,7 @@
  * {@link RecordLabel}.
  *
  * Both backends store labels in the same nine all-text columns — SQLite in
- * `common_data_record_labels`, DSQL in `shared.record_labels` — so this lives once
+ * `common_data_record_labels`, DSQL in `common_data.record_labels` — so this lives once
  * here rather than once per adapter. The two copies it replaces were
  * character-identical, which is the failure mode worth avoiding: a change to
  * the HLC encoding or a new column applied to one and not the other would

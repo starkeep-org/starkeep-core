@@ -6,7 +6,7 @@
  * structural differences:
  *
  *   1. Idempotency uses existence checks (does the role exist? is the temp
- *      policy attached?) rather than the shared.app_install_steps cloud
+ *      policy attached?) rather than the platform.app_install_steps cloud
  *      ledger — because that table is created by the very schema init this
  *      install runs. Pulumi's own state handles compute-step idempotency.
  *
@@ -444,7 +444,7 @@ function assertCustomDomainPolicyFits(
  *
  * On a fresh AWS account the steps are: mint role → attach temp policy →
  * pulumi up (creates DSQL/S3/Lambda/APIGw) → initialize the cloud schema
- * (creates shared.records et al) → detach temp policy. On re-run: role
+ * (creates common_data.records et al) → detach temp policy. On re-run: role
  * exists (skip), temp policy reattaches (idempotent PutRolePolicy), pulumi
  * up no-ops, schema init re-applies idempotent DDL, detach succeeds.
  */

@@ -60,7 +60,7 @@ export const FILE_RECORDS_COLUMNS: readonly FileRecordsTableColumn[] = [
   { name: "content_hash", type: "text", notNull: true, primaryKey: false },
   { name: "mime_type", type: "text", notNull: false, primaryKey: false },
   // `bigint`, matching the column the DSQL installer has always created and
-  // matching `shared.records.size_bytes`, which holds the same quantity. It was
+  // matching `common_data.records.size_bytes`, which holds the same quantity. It was
   // declared `integer` while the Postgres DDL hard-coded `bigint`, so the
   // declaration was false — and the read path converts by *declared* type, so
   // the false declaration is what left this column returning a string from the

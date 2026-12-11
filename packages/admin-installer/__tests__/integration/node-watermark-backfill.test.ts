@@ -47,13 +47,13 @@ beforeAll(async () => {
 beforeEach(async () => {
   await dropAllUserSchemas(pg);
   await pg.exec(`
-    CREATE SCHEMA shared;
-    CREATE TABLE shared.records (
+    CREATE SCHEMA common_data;
+    CREATE TABLE common_data.records (
       user_id text NOT NULL, id text NOT NULL, type text NOT NULL,
       updated_at text NOT NULL, node_id text NOT NULL, deleted_at text,
       PRIMARY KEY (user_id, id)
     );
-    CREATE TABLE shared.record_labels (
+    CREATE TABLE common_data.record_labels (
       user_id text NOT NULL, record_id text NOT NULL, key text NOT NULL,
       record_type text NOT NULL, updated_at text NOT NULL, node_id text NOT NULL,
       PRIMARY KEY (user_id, record_id, key)
@@ -95,7 +95,7 @@ async function seedRecords(): Promise<void> {
   for (const [user, id, type, wall, node, tombstone] of rows) {
     const at = stamp(wall, node);
     await pg.query(
-      "INSERT INTO shared.records (user_id, id, type, updated_at, node_id, deleted_at) VALUES ($1, $2, $3, $4, $5, $6)",
+      "INSERT INTO common_data.records (user_id, id, type, updated_at, node_id, deleted_at) VALUES ($1, $2, $3, $4, $5, $6)",
       [user, id, type, at, node, tombstone ? at : null],
     );
   }
@@ -112,10 +112,12 @@ async function entries(table: string, key: string) {
 describe("the node watermark backfill", () => {
   it("matches the grouped read over the rows, tombstones included", async () => {
     await seedRecords();
-    await backfillNodeWatermarks(db, RECORD_WATERMARKS_TABLE, "shared.records", { column: "type" });
+    await backfillNodeWatermarks(db, RECORD_WATERMARKS_TABLE, "common_data.records", {
+      column: "type",
+    });
     const grouped = (
       await pg.query(
-        "SELECT user_id, type AS key, node_id, max(updated_at) AS updated_at FROM shared.records GROUP BY 1, 2, 3 ORDER BY 1, 2, 3",
+        "SELECT user_id, type AS key, node_id, max(updated_at) AS updated_at FROM common_data.records GROUP BY 1, 2, 3 ORDER BY 1, 2, 3",
       )
     ).rows;
     expect(await entries(RECORD_WATERMARKS_TABLE, "type")).toEqual(grouped);
@@ -124,9 +126,13 @@ describe("the node watermark backfill", () => {
 
   it("changes nothing when run twice", async () => {
     await seedRecords();
-    await backfillNodeWatermarks(db, RECORD_WATERMARKS_TABLE, "shared.records", { column: "type" });
+    await backfillNodeWatermarks(db, RECORD_WATERMARKS_TABLE, "common_data.records", {
+      column: "type",
+    });
     const once = await entries(RECORD_WATERMARKS_TABLE, "type");
-    await backfillNodeWatermarks(db, RECORD_WATERMARKS_TABLE, "shared.records", { column: "type" });
+    await backfillNodeWatermarks(db, RECORD_WATERMARKS_TABLE, "common_data.records", {
+      column: "type",
+    });
     expect(await entries(RECORD_WATERMARKS_TABLE, "type")).toEqual(once);
   });
 
@@ -138,7 +144,9 @@ describe("the node watermark backfill", () => {
       `INSERT INTO ${RECORD_WATERMARKS_TABLE} VALUES ('user-a', 'image/jpeg', 'laptop', $1), ('user-a', 'image/jpeg', 'phone', $2)`,
       [stamp(1, "laptop"), stamp(99, "phone")],
     );
-    await backfillNodeWatermarks(db, RECORD_WATERMARKS_TABLE, "shared.records", { column: "type" });
+    await backfillNodeWatermarks(db, RECORD_WATERMARKS_TABLE, "common_data.records", {
+      column: "type",
+    });
     const byAuthor = Object.fromEntries(
       (await entries(RECORD_WATERMARKS_TABLE, "type"))
         .filter((r) => r["user_id"] === "user-a" && r["key"] === "image/jpeg")
@@ -149,13 +157,13 @@ describe("the node watermark backfill", () => {
 
   it("keys labels by record type and app tables by the table's name", async () => {
     await pg.query(
-      "INSERT INTO shared.record_labels VALUES ('user-a', 'r1', 'k', 'image/jpeg', $1, 'laptop')",
+      "INSERT INTO common_data.record_labels VALUES ('user-a', 'r1', 'k', 'image/jpeg', $1, 'laptop')",
       [stamp(4, "laptop")],
     );
     await pg.query("INSERT INTO app_memo.cards VALUES ('user-a', 'c1', $1, 'cloud-1')", [
       stamp(6, "cloud-1"),
     ]);
-    await backfillNodeWatermarks(db, LABEL_WATERMARKS_TABLE, "shared.record_labels", {
+    await backfillNodeWatermarks(db, LABEL_WATERMARKS_TABLE, "common_data.record_labels", {
       column: "record_type",
     });
     await backfillNodeWatermarks(db, "app_memo._starkeep_node_watermarks", "app_memo.cards", {

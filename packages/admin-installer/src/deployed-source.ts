@@ -3,7 +3,7 @@
  * for the cloud data server, a fingerprint of the platform's code.
  *
  * Every cloud app install records its repository's commit in
- * `shared.app_registry` (`source_commit`, `source_dirty`). The cloud data
+ * `platform.app_registry` (`source_commit`, `source_dirty`). The cloud data
  * server has no registry row, so its install writes the record to the SSM
  * parameter `/<prefix>/platform/deployed/cloud-data-server`, through Manager,
  * which alone may write `platform/*`.

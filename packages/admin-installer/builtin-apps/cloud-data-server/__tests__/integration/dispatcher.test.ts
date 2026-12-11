@@ -74,7 +74,7 @@ const TICK = {
 
 async function install(jobs: unknown[] = [TICK], webApp = true) {
   await pg.query(
-    `INSERT INTO shared.app_registry (app_id, version, name, web_app, manifest) VALUES ($1, '1', 'Probe', $2, $3)
+    `INSERT INTO platform.app_registry (app_id, version, name, web_app, manifest) VALUES ($1, '1', 'Probe', $2, $3)
      ON CONFLICT (app_id) DO UPDATE SET manifest = excluded.manifest, web_app = excluded.web_app`,
     ["probe", webApp, manifest(jobs)],
   );
