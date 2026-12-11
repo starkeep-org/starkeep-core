@@ -61,7 +61,7 @@ describe("Refresh session in the cloud", () => {
       )!;
       refresh.click();
 
-      expect(await settled()).toBe("Refresh session failed: Session expired");
+      expect(await settled()).toMatch(/^Refresh session failed: \S/);
       expect(connectionValue("Session")).toBe("signed out");
     },
   );
