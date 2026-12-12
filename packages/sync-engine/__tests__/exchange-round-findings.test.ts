@@ -179,6 +179,7 @@ describe("exchange round: findings from the TLA+ model", () => {
   // for the whole call), and the responder writes it one row per transaction.
   // The first row lifts coverage to that HLC, so a round that dies mid-batch
   // hides the rest of it from the pull-first round. No record is involved.
+  // Expected to fail until STA-364 is fixed.
   it.fails("a round that dies mid-batch does not lose the rest of the batch", async () => {
     const { L, C } = await sides("L", "C");
     const id = await seedRecord(L);
@@ -216,6 +217,7 @@ describe("exchange round: findings from the TLA+ model", () => {
   // row instead of a crash. The reader receives the first row, advances its
   // watermark to the batch's HLC, and the rest of the batch sits at that HLC,
   // which no later scan above the watermark returns.
+  // Expected to fail until STA-364 is fixed.
   it.fails("a device reading mid-batch is not left without the rest of the batch", async () => {
     const { L, M, C } = await sides("L", "M", "C");
     const id = await seedRecord(L);
