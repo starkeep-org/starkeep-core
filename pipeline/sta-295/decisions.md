@@ -1584,3 +1584,21 @@ Author: coordinator, 2026-12-12.
 - Cost to reverse: low.
 - Tags: process
 - Review exemption: 44e6d95a510f — the owner's answers in scenario marks, no code
+
+### STA-295 · step 8 · 2026-12-12 08:37 — rebase onto main d1159664 (#286, PR C)
+
+Author: coordinator, 2026-12-12.
+
+- Question: How does PR D move onto main after PR C's merge, and does the move need a review?
+- Alternatives: a merge of main; a rebase, as the repository requires.
+- Choice: A rebase without PR C's commits and without the two merge commits, from fbdeac13 to 11c467d4. Both trees are equal, so the cloud runs, the local tiers and the three reviews cover the same code. `git range-diff` shows 23 commits unchanged and 6 changed, whose differences lie in `pipeline/sta-295/` and `scenarios/` alone. One new commit, 11c467d4, brings the records together. No code conflicted.
+- Entries and notes above name commits by their hashes before the rebase.
+- Cost to reverse: low.
+- Tags: process
+- Review exemption: f5cd610121f4 — the rebase removed the reviewed head from the branch; the tree equals the reviewed and tested tree, apart from the commits below
+- Review exemption: 74634853cad4 — one sentence of the upgrade output, exempt before the rebase as 58f733bb
+- Review exemption: 0776363d07c5 — records of the unit and integration runs, no code
+- Review exemption: 6ca2c0c31724 — records of a cloud run, no code
+- Review exemption: 88d1f566857c — a repository question and a run-log row, no code
+- Review exemption: ba6c862d2e08 — records of a cloud run, no code
+- Review exemption: 11c467d4773d — the records brought together after the rebase, no code
