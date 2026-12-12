@@ -79,7 +79,7 @@ export interface DigestBucket {
   readonly bucket: string;
   readonly count: number;
   /**
-   * Which data plane this count came from — `shared` for records and labels,
+   * Which data plane this count came from — `common-data` for records and labels,
    * `<appId>.<table>` for an app-syncable table. Absent on buckets produced
    * before scoping existed, and on the wire from a peer too old to send it.
    *

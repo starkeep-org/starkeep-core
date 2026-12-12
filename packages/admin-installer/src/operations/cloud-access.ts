@@ -87,7 +87,7 @@ export async function withInstallerSql<T>(
 export interface AdminSql {
   /** Record that nothing of the layout before `migrationId` remains. */
   recordCleanUp(migrationId: string): Promise<void>;
-  /** Those of `keys` that a live record of any member names. */
+  /** Those of `keys` that any member's record names, live or in the Trash. */
   commonDataKeysInUse(keys: readonly string[]): Promise<string[]>;
 }
 
