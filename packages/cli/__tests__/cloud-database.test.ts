@@ -1,7 +1,8 @@
 /**
  * How `starkeep update --platform` tells whether the cloud's code reads the
  * maintenance flag: from the sync version its health reports (STA-295,
- * CLOUD-SETUP-230). The cloud's health is stood in for.
+ * CLOUD-SETUP-230). The cloud's health is stood in for. Also what it asks the
+ * database before an upgrade, over a stand-in catalog.
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,7 +12,26 @@ const KEY = Symbol.for("starkeep.cli.cloud-database");
 const store = globalThis as Record<symbol, unknown>;
 let saved: unknown;
 
-const { cloudCodeReadsFlag, cloudCodeNeeds } = await import("../src/commands/cloud-database");
+/** The apps' schemas of the stand-in database, each with its tables. */
+const catalog = vi.hoisted(() => ({ schemas: {} as Record<string, string[]>, ended: 0 }));
+vi.mock("../src/cloud", async (original) => ({
+  ...(await original<typeof import("../src/cloud")>()),
+  adminCredentialsOrSignIn: async () => ({ region: "us-east-1", stsCredentials: {} }),
+}));
+vi.mock("@starkeep/operator/cloud-registry", async (original) => ({
+  ...(await original<typeof import("@starkeep/operator/cloud-registry")>()),
+  installerPool: async () => ({
+    query: async (text: string, values: string[] = []) => ({
+      rows: /FROM pg_class/.test(text)
+        ? (catalog.schemas[values[0]!] ?? []).map((name) => ({ name }))
+        : Object.keys(catalog.schemas).map((name) => ({ name, owner: `my_stack_${name}` })),
+    }),
+    end: async () => void catalog.ended++,
+  }),
+}));
+
+const { cloudCodeReadsFlag, cloudCodeNeeds, whyUpgradesCannotRun } =
+  await import("../src/commands/cloud-database");
 const { createIo } = await import("../src/io");
 
 const io = createIo({ json: false, cwd: process.cwd(), interactive: false, stdout: () => {} });
@@ -22,7 +42,11 @@ beforeAll(() => {
   delete store[KEY];
   writeFileSync(
     join(process.env.STARKEEP_DIR!, "config.json"),
-    JSON.stringify({ apiGatewayUrl: "https://cloud.example/" }),
+    JSON.stringify({
+      apiGatewayUrl: "https://cloud.example/",
+      auroraEndpoint: "db.example",
+      stackPrefix: "my-stack",
+    }),
   );
 });
 
@@ -82,5 +106,30 @@ describe("whether the cloud's code reads the maintenance flag", () => {
     expect(await cloudCodeReadsFlag(io)).toBe(false);
     health(async () => new Response("bad gateway", { status: 502 }));
     expect(await cloudCodeReadsFlag(io)).toBe(false);
+  });
+});
+
+describe("whether the database can take an upgrade (MIGRATE-035)", () => {
+  const ask = (...ids: string[]) => whyUpgradesCannotRun(io, ids);
+
+  it("names the table name that two apps would share", async () => {
+    catalog.schemas = { app_planner: ["daily__notes"], app_planner__daily: ["notes"] };
+    expect(await ask("0002_common_data", "0003_app_data")).toBe(
+      "Upgrade 0003_app_data cannot run: it would give two tables the name planner__daily__notes. Nothing was changed.",
+    );
+    // The upgrade that moves no app's table is free to run.
+    expect(await ask("0002_common_data")).toBeNull();
+    expect(catalog.ended).toBe(2);
+  });
+
+  it("finds nothing in the way of apps with names of their own", async () => {
+    // The app `data` has the new schema's name already.
+    catalog.schemas = { app_planner: ["notes"], app_data: ["notes"], common_data: ["records"] };
+    expect(await ask("0003_app_data")).toBeNull();
+  });
+
+  it("counts the tables of an app called data, whose schema has the new schema's name", async () => {
+    catalog.schemas = { app_data: ["x__notes"], app_data__x: ["notes"] };
+    expect(await ask("0003_app_data")).toContain("the name data__x__notes");
   });
 });
