@@ -801,7 +801,7 @@ Scenario Outline: [SYNC-082] An app developer whose phone app sends another sync
 Scenario: [SYNC-083] A member's computer from before sync versions keeps syncing with a cloud that runs sync version 1
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > counts a sync request without the header as version 1 (SYNC-083)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The test asks the cloud's gate as a cloud on version 1. This build's cloud runs version 2, so no tier of this build syncs such a computer end to end.
   # Note: Such a computer sends no sync version. The first build with sync versions changes nothing that devices and the cloud exchange.
   Given the cloud operator updated the cloud to the first build with sync versions
@@ -815,7 +815,7 @@ Scenario: [SYNC-083] A member's computer from before sync versions keeps syncing
 Scenario: [SYNC-084] A member's computer updated to sync version 1 keeps syncing with a cloud from before sync versions
   # Intent: confirmed
   # Test: packages/sync-engine/__tests__/sync-version.test.ts › "the sync version gate (F9) > lets rounds run against a cloud from before sync versions (SYNC-084)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The test opens the gate of a computer on version 1. This build's computer runs version 2, so no tier of this build syncs with such a cloud.
   # Note: Such a cloud reports no sync version on its health.
   Given the local operator updated a member's computer to the first build with sync versions
