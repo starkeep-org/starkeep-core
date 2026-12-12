@@ -65,5 +65,7 @@ export type {
   MoveObjectsInput,
   MoveObjectsResult,
   OldLayoutSurvey,
+  SurveyInput,
+  SurveyResult,
 } from "./old-layout";
 export type { RefreshAppRolesResult } from "./refresh-app-roles";

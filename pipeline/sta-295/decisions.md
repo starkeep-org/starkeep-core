@@ -1081,3 +1081,35 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.
 - A platform where one process at a time opens the store, such as a phone, may answer one fixed name after deleting it.
 - Cost to reverse: low, because no release holds `StoreCopies` yet.
 - Tags: copy, upgrade
+
+### STA-295 · step 4 · 2026-12-11 18:35 — a bootstrap update learns about the cleanup without a sign-in
+
+- Question: The boundaries drop `shared/` only after the cleanup, which the cloud database records. A bootstrap update runs with the terminal's AWS credentials. How does it read the record?
+- Alternatives: ask for the admin sign-in; store the cleanup in a stack parameter, which the cleanup's role may not write; read the ledger when an admin session is open, and otherwise keep the version that the stack reports.
+- Choice: The third. A reader without a session, or of another deployment than this computer's, keeps both prefixes, which breaks no app. The next bootstrap update with an open session drops the old one. The change fits `docs/data-roles-and-permissions.md`, because it only narrows what the boundaries allow.
+- Cost to reverse: low.
+- Tags: iam, upgrade
+
+### STA-295 · step 4 · 2026-12-11 18:35 — the cleanup goes alone
+
+- Question: May `starkeep update --cleanup` join another update in one command?
+- Alternatives: allow `--platform --cleanup`; refuse every combination.
+- Choice: Refuse. The originals are the way back while members' devices move, so the operator deletes them after seeing those devices work, never in the command that moves the files.
+- Cost to reverse: low.
+- Tags: cli, upgrade
+
+### STA-295 · step 4 · 2026-12-11 18:35 — a cleanup that finds no file left asks nothing
+
+- Question: A cleanup can stop after its last delete and before its record. The next run finds no file. Does it ask?
+- Alternatives: ask about 0 files; skip the question and write the record.
+- Choice: Skip. The run deletes nothing, and without the record the bootstrap boundaries would keep the old prefix.
+- Cost to reverse: low.
+- Tags: cli
+
+### STA-295 · step 4 · 2026-12-11 19:17 — the cleanup's answer on a cloud without the old layout
+
+- Question: The command said "the cloud holds no files under shared/". A new database beside a kept bucket records the cleanup from the start, while the bucket can still hold such files. What does the command say?
+- Alternatives: keep the sentence; use the operation's own refusal.
+- Choice: The operation's refusal, "Nothing to clean up: the cloud never held the old layout, or the cleanup already ran." Both callers read one constant, and MIGRATE-030 quotes it.
+- Cost to reverse: low.
+- Tags: cli, copy

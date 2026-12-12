@@ -25,6 +25,7 @@
 import { createHmac } from "node:crypto";
 import * as aws from "@pulumi/aws";
 import { appAssetsBucketName } from "../static-assets";
+import { OLD_COMMON_DATA_KEY_PREFIX } from "../temp-policies";
 import {
   FETCH_CONTEXT_HEADER,
   HOST_MODE_HEADER,
@@ -262,6 +263,9 @@ export type CloudDataServerCustomDomain = (
 const ARCHIVE_MIN_OBJECT_BYTES = ARCHIVE_SIZE_FLOOR_BYTES;
 
 const DEFAULT_ARCHIVE_HOLD_DAYS = 7;
+
+/** How long a file that `starkeep update --cleanup` deleted can be recovered. */
+const OLD_LAYOUT_RECOVERY_DAYS = 30;
 
 /**
  * Where inventory reports land.
@@ -540,6 +544,17 @@ export function buildCloudDataServerProgram(
             status: "Enabled",
             filter: {},
             abortIncompleteMultipartUpload: { daysAfterInitiation: 7 },
+          },
+          // `starkeep update --cleanup` deletes the files of the layout before
+          // common-data/. The bucket keeps each deleted version, so a mistake
+          // can be undone for 30 days, and this rule then frees the storage.
+          // S3 does it, so no role may delete a version (F52).
+          {
+            id: "starkeep-expire-old-layout",
+            status: "Enabled",
+            filter: { prefix: OLD_COMMON_DATA_KEY_PREFIX },
+            noncurrentVersionExpiration: { noncurrentDays: OLD_LAYOUT_RECOVERY_DAYS },
+            expiration: { expiredObjectDeleteMarker: true },
           },
         ],
       });

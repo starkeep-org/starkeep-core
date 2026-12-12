@@ -44,6 +44,7 @@ import {
   type CloudReadOptions,
 } from "../cloud";
 import { flag, stringFlag, type Command } from "../command";
+import { readCommonDataMove } from "./cloud-database";
 import { domainStatusLine } from "./domain-state";
 import { CliError, usageError } from "../errors";
 import type { Io } from "../io";
@@ -222,10 +223,21 @@ export async function runBootstrapUpdate(
   io.print(`Region:          ${target.region}`);
   io.print(`Deployment name: ${target.deploymentName}`);
   io.print();
+  const move = await readCommonDataMove(target.stackPrefix);
+  if (move?.finished && !move.cleanedUp) {
+    io.event({
+      type: "progress",
+      message: "The permission boundaries keep shared/ until `starkeep update --cleanup` runs.",
+    });
+  }
   io.event({ type: "progress", message: "Creating a change set…" });
   let preview: BootstrapPreview;
   try {
-    preview = await previewBootstrapUpdate(target, { verbose: options.verbose }, clients);
+    preview = await previewBootstrapUpdate(
+      target,
+      { verbose: options.verbose, cleanedUp: move?.cleanedUp },
+      clients,
+    );
   } catch (err) {
     throw new CliError(err instanceof Error ? err.message : String(err));
   }
@@ -351,7 +363,8 @@ export async function bootstrapState(
   const stack = await describeBootstrapStack(target.stackPrefix, target.region, clients);
   if (!stack)
     return { kind: "unknown", reason: `no stack named ${bootstrapStackName(target.stackPrefix)}` };
-  const preview = await previewBootstrapUpdate(target, {}, clients);
+  const move = await readCommonDataMove(target.stackPrefix);
+  const preview = await previewBootstrapUpdate(target, { cleanedUp: move?.cleanedUp }, clients);
   if (preview.kind === "changes") await deleteChangeSet(target, preview.changeSetName, clients);
   return {
     kind: "read",

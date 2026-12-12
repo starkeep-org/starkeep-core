@@ -44,6 +44,7 @@ import type { CloudApp } from "@starkeep/operator/cloud-registry";
 import { manifestDigest } from "@starkeep/admin-installer/manifest-approval";
 import type { AppSurface } from "@starkeep/admin-installer/operations";
 import { cloudInstalled, readCloudApps, runCloud } from "../cloud";
+import { cleanUpOldFiles } from "./cloud-cleanup";
 import { refuseMoveBeforeBreaking } from "./cloud-database";
 import { flag, stringFlag, type Command, type ParsedArgs } from "../command";
 import { consentAddress, MOVE_ADDRESS_FLAGS, moveAddressOf } from "./apps";
@@ -718,6 +719,8 @@ interface What {
   /** `--platform` or `--all`. */
   platform: boolean;
   bootstrap: boolean;
+  /** `--cleanup`, which goes alone. */
+  cleanup: boolean;
 }
 
 const CHOICES = [
@@ -727,6 +730,7 @@ const CHOICES = [
   "  --platform   this checkout, the data server and Drive, and the cloud data server and Drive",
   "  --all        the platform and every app",
   "  --bootstrap  the bootstrap stack, with this terminal's AWS credentials",
+  "  --cleanup    the cloud's old copies of the stored files, after the move to common-data/",
 ].join("\n");
 
 const TO_ONE_REPOSITORY =
@@ -739,7 +743,15 @@ function whatOf(args: ParsedArgs): What {
     apps: all || flag(args, "apps"),
     platform: all || flag(args, "platform"),
     bootstrap: flag(args, "bootstrap"),
+    cleanup: flag(args, "cleanup"),
   };
+  if (what.cleanup) {
+    const others = Object.keys(args.flags).filter((n) => !["cleanup", "yes", "json"].includes(n));
+    if (others.length > 0 || what.names.length > 0) {
+      throw usageError("--cleanup updates nothing, so it goes alone or with --yes.");
+    }
+    return what;
+  }
   if (!what.apps && !what.platform && !what.bootstrap && what.names.length === 0) {
     throw usageError(CHOICES);
   }
@@ -995,6 +1007,10 @@ export const updateCommand: Command = {
       type: "boolean",
       description: "Update the bootstrap stack, with this terminal's AWS credentials.",
     },
+    cleanup: {
+      type: "boolean",
+      description: "Delete the cloud's old copies of the stored files under shared/.",
+    },
     local: { type: "boolean", description: "Update only this computer." },
     cloud: { type: "boolean", description: "Update only the cloud." },
     to: {
@@ -1035,8 +1051,11 @@ export const updateCommand: Command = {
     "pending change holds back the cloud redeploys and the apps, and the update exits 1. Without\n" +
     "AWS credentials, the update warns, skips the preview and continues.\n" +
     "--bootstrap applies that update with this terminal's AWS credentials after confirmation.\n" +
-    "--all never includes --bootstrap. A redeploy that would remove commits the cloud runs needs\n" +
-    "--force.\n" +
+    "--all never includes --bootstrap or --cleanup. A redeploy that would remove commits the\n" +
+    "cloud runs needs --force.\n" +
+    "\n" +
+    "--cleanup deletes the files that the move to common-data/ left under shared/, after a\n" +
+    "question. Run it once members' devices work, then run --bootstrap.\n" +
     "\n" +
     "An app's update never adds a target: it redeploys the surfaces the app already has. A cloud\n" +
     "install whose manifest and web code match the folder is skipped, unless --redeploy-apps asks\n" +
@@ -1057,6 +1076,11 @@ export const updateCommand: Command = {
     "`starkeep install <app> --local` applies a folder as it is, without a pull.",
   async run(io, args) {
     const what = whatOf(args);
+    if (what.cleanup) {
+      const cleanup = await cleanUpOldFiles(io, { yes: flag(args, "yes") });
+      io.event({ type: "result", ok: true, data: { cleanup } });
+      return;
+    }
     const to = stringFlag(args, "to") ?? null;
     const only = { local: flag(args, "local"), cloud: flag(args, "cloud") };
     const scope: Scope = only.local || only.cloud ? only : { local: true, cloud: true };

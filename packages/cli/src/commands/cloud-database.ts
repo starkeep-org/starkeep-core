@@ -19,7 +19,12 @@ import {
   type SqlRunner,
 } from "@starkeep/admin-installer/dsql-migrations/state";
 import { SYNC_PROTOCOL_VERSION, CLOUD_TABLES } from "@starkeep/protocol-primitives";
-import { adminCredentialsOrSignIn } from "../cloud";
+import {
+  COMMON_DATA_MIGRATION_ID,
+  cleanupId,
+} from "@starkeep/admin-installer/dsql-migrations/catalog";
+import { adminCredentials, type AdminCredentials } from "@starkeep/operator/admin-session";
+import { adminCredentialsOrSignIn, cloudInstalled } from "../cloud";
 import { filesAt } from "../git";
 import { CliError } from "../errors";
 import type { Io } from "../io";
@@ -32,13 +37,20 @@ export interface CloudDatabaseState {
 }
 
 async function withInstaller<T>(io: Io, body: (run: SqlRunner) => Promise<T>): Promise<T> {
+  return withPool(() => adminCredentialsOrSignIn(io), body);
+}
+
+async function withPool<T>(
+  credentials: () => Promise<AdminCredentials>,
+  body: (run: SqlRunner) => Promise<T>,
+): Promise<T> {
   const config = readConfig() ?? {};
   const hostname = config.auroraEndpoint;
   const stackPrefix = config.stackPrefix;
   if (typeof hostname !== "string" || typeof stackPrefix !== "string") {
     throw new CliError("This computer has no cloud. Run `starkeep setup --cloud` first.");
   }
-  const admin = await adminCredentialsOrSignIn(io);
+  const admin = await credentials();
   const pool = await installerPool({
     hostname,
     region: admin.region,
@@ -72,13 +84,49 @@ function replacedAccess(): CloudDatabaseAccess | undefined {
   return (globalThis as Record<symbol, CloudDatabaseAccess | undefined>)[CLOUD_DATABASE_TEST_KEY];
 }
 
+/** Where the cloud stands in the move to the common data layout. */
+export interface CommonDataMove {
+  /** The upgrade that moved the files finished, and no update is under way. */
+  finished: boolean;
+  /** The cleanup of the originals under `shared/` ran, or none was ever needed. */
+  cleanedUp: boolean;
+}
+
+export function commonDataMove(state: CloudDatabaseState): CommonDataMove {
+  const done = (id: string) =>
+    state.ledger?.some((row) => row.id === id && row.finishedAt !== null) ?? false;
+  return {
+    finished: done(COMMON_DATA_MIGRATION_ID) && state.maintenance === null,
+    cleanedUp: done(cleanupId(COMMON_DATA_MIGRATION_ID)),
+  };
+}
+
+/**
+ * {@link commonDataMove} of the deployment `stackPrefix`, or null for a
+ * deployment other than this computer's, no open admin session, or a database
+ * that does not answer. A bootstrap update uses this terminal's AWS
+ * credentials, so it never asks for a sign-in.
+ */
+export async function readCommonDataMove(stackPrefix: string): Promise<CommonDataMove | null> {
+  if (!cloudInstalled() || readConfig()?.stackPrefix !== stackPrefix) return null;
+  try {
+    const replaced = replacedAccess();
+    if (replaced) return commonDataMove(await replaced.read(null as never));
+    return commonDataMove(await withPool(() => adminCredentials({ markUsed: false }), readState));
+  } catch {
+    return null;
+  }
+}
+
 export async function readCloudDatabase(io: Io): Promise<CloudDatabaseState> {
   const replaced = replacedAccess();
   if (replaced) return replaced.read(io);
-  return withInstaller(io, async (run) => {
-    const ledger = await readCloudLedger(run);
-    return { ledger, maintenance: ledger === null ? null : await readMaintenance(run) };
-  });
+  return withInstaller(io, readState);
+}
+
+async function readState(run: SqlRunner): Promise<CloudDatabaseState> {
+  const ledger = await readCloudLedger(run);
+  return { ledger, maintenance: ledger === null ? null : await readMaintenance(run) };
 }
 
 /** Hold the cloud upgrading: every route but health answers 503 once its cache expires. */

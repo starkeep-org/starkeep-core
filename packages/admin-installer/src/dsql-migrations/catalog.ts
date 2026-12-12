@@ -13,6 +13,18 @@ export interface CloudCatalogEntry {
 /** The upgrade that moves the stored files to `common-data/`. */
 export const COMMON_DATA_MIGRATION_ID = "0002_common_data";
 
+/** The cleanup's refusal before that upgrade finished (CLOUD-SETUP-225). */
+export const NOTHING_TO_CLEAN_UP =
+  "Nothing to clean up yet: the cloud has not finished the move to the common data layout.";
+
+/**
+ * The cleanup's refusal once the ledger holds it. A new database beside a
+ * kept bucket holds it from the start, and the files in that bucket can be
+ * the only copy, so the operation refuses whatever `shared/` holds.
+ */
+export const NO_OLD_LAYOUT =
+  "Nothing to clean up: the cloud never held the old layout, or the cleanup already ran.";
+
 export const CLOUD_MIGRATION_CATALOG: readonly CloudCatalogEntry[] = [
   { id: "0001_baseline", kind: "additive" },
   { id: COMMON_DATA_MIGRATION_ID, kind: "breaking" },

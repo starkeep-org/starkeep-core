@@ -395,11 +395,11 @@ Scenario: [MIGRATE-030] A cloud operator's new deployment starts on the common d
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a new cluster whose build holds upgrades that change stored data > runs every upgrade without a question and records that no old layout needs a cleanup (MIGRATE-030)"
   # Test: packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › "the cloud's move to the common data layout > runs on a new cloud with no question and no files to move (MIGRATE-030)"
-  # Result: passing since 2026-12-11 (integration, b6f08db1)
-  # Coverage: partial. The test reads the cleanup's record in the ledger; the cleanup's own line waits for the command.
+  # Test: packages/cli/__tests__/cloud-cleanup.test.ts › "starkeep update --cleanup > says that nothing is left on a cloud that never held the old layout (MIGRATE-030)"
+  # Result: not run yet
   # Note: A new database never held the old layout, so it has nothing to clean up either.
   Given the cloud operator has no cloud database yet
   When the cloud operator installs the cloud data server
   Then the output says "Cloud database: created at <newest upgrade>." and asks no question about stored data
-  And "starkeep update --cleanup" then says "Nothing to clean up: the cloud holds no files under shared/."
+  And "starkeep update --cleanup" then says "Nothing to clean up: the cloud never held the old layout, or the cleanup already ran."
 ```

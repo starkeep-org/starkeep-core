@@ -18,11 +18,15 @@ export type BootstrapVersion = (typeof BOOTSTRAP_VERSION)[keyof typeof BOOTSTRAP
 
 /**
  * The version an existing stack's template renders, from the version the stack
- * reports. An update never lowers it, and a stack that reports none may still
- * serve files under `shared/`.
+ * reports and whether the cloud's cleanup of `shared/` ran. An update never
+ * lowers it, and a stack that reports none may still serve files under
+ * `shared/`.
  */
-export function bootstrapVersionForUpdate(reported: string | undefined): BootstrapVersion {
-  return Number(reported) >= BOOTSTRAP_VERSION.commonDataOnly
+export function bootstrapVersionForUpdate(
+  reported: string | undefined,
+  cleanedUp = false,
+): BootstrapVersion {
+  return cleanedUp || Number(reported) >= BOOTSTRAP_VERSION.commonDataOnly
     ? BOOTSTRAP_VERSION.commonDataOnly
     : BOOTSTRAP_VERSION.bothPrefixes;
 }
