@@ -2006,6 +2006,7 @@ Scenario: [CLOUD-SETUP-235] A cloud operator whose held cloud cannot be backed u
   # Intent: unclear F54
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > finishes the upgrade of a cloud from before the ledger after a yes (CLOUD-SETUP-235)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > finishes the upgrade of a cloud that an earlier update left held after a yes (CLOUD-SETUP-235)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > offers the same when the cloud's backups cannot be set up either (CLOUD-SETUP-235)"
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "the backup that a resumed upgrade accepts > is none when AWS refuses the list, so the update tries a backup and its failure says why"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > offers nothing when the return to service gets no answer, because the cloud may serve again (CLOUD-SETUP-235)"
   # Result: not run yet
