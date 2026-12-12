@@ -45,11 +45,11 @@ Answer:
 
 ### F56. What should the cloud's upgrade do when two apps' tables would get one name? — STA-295, PR D step 4, Merge-safe
 
-Repository question: Q67 in `scenarios/questions.md`.
-
 Problem: An operator whose cloud holds an app with a double hyphen in its ID, such as "planner--daily", and a second app whose table holds a double underscore cannot give both tables their new names. The same happens to a table whose new name passes the database's 63 characters. The platform keeps tables of its own for every app, so any app whose ID is longer than 36 characters stops the upgrade too. No app of the Starkeep repositories has such a name.
 
 Release 2 moves every app's tables into one place and names each `<app>__<table>`. An install refuses such names before any change (R54), but an app installed before release 2 can already hold them.
+
+Repository question: Q67 in `scenarios/questions.md`.
 
 - Option 1: The update says which name two tables would share, changes nothing, and the cloud keeps running release 1. The operator deletes one app's data with release 1's checkout, or the app's developer renames the table.
 - Option 2: The upgrade gives such a table a shortened name with a suffix, and the platform keeps a list of these names. Every read and write of an app's table then looks its name up, and the list becomes one more thing that can be wrong.
