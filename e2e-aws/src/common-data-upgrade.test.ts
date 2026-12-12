@@ -65,6 +65,7 @@ import { chromium, signInWithBrowser, watchPageProblems } from "./browser.js";
 import { CliFailure, runCliProcess } from "./cli-process.js";
 import { cloudAppTokens } from "./cloud-app-session.js";
 import { AWS_TESTS_ENABLED, REGION, RELEASE_1_DIR, STACK_PREFIX, TEARDOWN } from "./env.js";
+import { stepFailedRun } from "./failure-record.js";
 import {
   pulumiLockNote,
   runInstallCli,
@@ -442,7 +443,7 @@ interface MadeFile {
     });
 
     afterEach((ctx) => {
-      if (ctx.task.result?.state === "fail") anyFailed = true;
+      if (stepFailedRun(ctx.task)) anyFailed = true;
     });
 
     afterAll(async () => {

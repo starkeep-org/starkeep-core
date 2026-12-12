@@ -1208,3 +1208,23 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.
 - Choice: `docs/upgrading-to-common-data.md`, with every step of the upgrade in order. The output stays as it is, by the coordinator's ruling.
 - Cost to reverse: low.
 - Tags: docs, upgrade
+
+### STA-295 · step 4 · 2026-12-11 20:16 — rebase onto main 05cefbdd (#287, STA-359)
+
+- Question: How did the branch move onto the main that holds #287?
+- Alternatives: a merge of main; a rebase, as the repository requires.
+- Choice: `git rebase --onto origin/main 391985a6`, from the pre-rebase head bd8e7527 with 41 commits. `git range-diff 391985a6..bd8e7527 05cefbdd..<rebased head>` reported 36 commits unchanged and 5 changed. Two of the five add rows to `scenarios/run-log.md`, two meet #287's lines in `e2e-aws/README.md` and `scenarios/test-states.json`, and one is C-7.
+- C-7 had the one conflict, in `packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts`. Both sides add test groups, and the result keeps both.
+- Two tests of #287 carried old stored names, which the guard of C-13 found: `apps/drive/__tests__/fake-lds.ts` and `apps/admin-web/__tests__/stand-ins-section.test.tsx`. They use the new names now, so their expected failures fail for the tickets' reasons.
+- The upgrade journey uses `stepFailedRun` of #287 for its teardown rule, as the journey does.
+- Cost to reverse: low.
+- Tags: git, tests
+
+### STA-295 · step 4 · 2026-12-11 20:16 — the upgrade journey refuses a backup through the vault's policy
+
+- Question: The journey needs an update whose backup fails, then one that finishes, without a second cold install. How does the first backup fail?
+- Alternatives: stop the backup's job while it runs, which AWS Backup refuses for several Aurora engines; hold the CLI's run slot, which shows no AWS refusal; a policy on the backup vault that denies `backup:StartBackupJob` for the length of one update.
+- Choice: The vault's policy. The refusal comes from AWS, arrives at once, and the test removes the policy in a `finally` block. The step proves CLOUD-SETUP-251 on real AWS. CLOUD-SETUP-229 and CLOUD-SETUP-233 keep their tests against stand-ins, because the second needs a cloud from before release 1.
+- The first run of the step found that the CLI printed "The upgrade did not start." behind the log file's path. The sentence now follows the reason, and the log keeps its own line.
+- Cost to reverse: low.
+- Tags: e2e, aws, backup
