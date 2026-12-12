@@ -197,7 +197,7 @@ A refusal answers before any read or write, so waiting changes stay on the devic
 
 ### D12. The app contract
 
-- `packages/protocol-primitives` exports `APP_NOT_ALLOWED = "APP_NOT_ALLOWED"`, `ACCOUNT_APPS_UNAVAILABLE`, `appNotAllowedMessage(appName)` and the `no-app-access` job attention, so the broker, app-client, the local data server and apps read one spelling.
+- `packages/protocol-primitives` exports `APP_NOT_ALLOWED = "APP_NOT_ALLOWED"`, `ACCOUNT_APPS_UNAVAILABLE` and `appNotAllowedMessage(appName)`, so the broker, app-client, the local data server and apps read one spelling.
 - The local data server's sync supervisor logs the refusal of one app's channel once per run of the condition, as it does for other errors, and keeps every other channel (A6). Its status line names the app. No UI change on the computer.
 - An app's job list (`GET /apps/<appId>/jobs`) can now show `no-app-access`; the app-facing type in app-client gains the value (minor version).
 
@@ -207,7 +207,7 @@ A refusal answers before any read or write, so waiting changes stay on the devic
 
 ## Modules touched
 
-- `packages/protocol-primitives`: the codes, the message, the job attention; the `CLOUD_TABLES` entries.
+- `packages/protocol-primitives`: the codes, the messages and the `CLOUD_TABLES` entries.
 - `packages/storage-adapter`: the `grant` step's placeholders in the step type's doc.
 - `packages/admin-installer`: `dsql-migrations/` (`0004_account_apps.ts`, `catalog.ts`, `migrations.ts`, `runner.ts`), `dsql-ddl.ts` (Drive's grant), `cloud-app-data.ts`, `builtin-programs/cloud-data-server-program.ts` (identity source, environment, memory).
 - `packages/admin-installer/builtin-apps/cloud-data-server`: new `account-apps.ts`; `api-handler.ts`, `session-authorizer.ts`, `sign-in-routes.ts`, `connect-routes.ts`, `connect-pages.ts`, `delegation-store.ts`, `oauth-authorize.ts`, `oauth-token.ts`, `job-consent.ts`, `job-store.ts`, `job-messages.ts`, `dispatcher.ts`, `public-shares.ts`, `delegation-user-check.ts`; `__tests__/fake-dsql.ts`.
@@ -300,12 +300,12 @@ Each step is one commit that passes the unit tier alone. The branch stacks on ST
 
 - S0. Done on 2026-12-11: the two DSQL probes and the HTTP API probe (section "Probes"). A8 was wrong, and section D4 changed.
 - S1. Done on 2026-12-12: move the staged scenarios into `scenarios/users-and-access.md`, `app-data.md`, `common-data.md`, `app-lifecycle.md` and `cloud-setup.md` in the v3 format (core #285), add the `# Note:` lines of section "Removed or narrowed behaviour", delete `scenarios.md`, run `pnpm check:scenarios`.
-- S2. `protocol-primitives`: the codes, the message, the job attention, with unit tests; changeset.
+- S2. Done on 2026-12-12: `protocol-primitives`: the codes and the messages, with unit tests; changeset. The job attention moved to S7, beside the stop that sets it.
 - S3. The runner's placeholders and `RunnerInput.drive`, with unit tests on both runners.
 - S4. `0004_account_apps`, the catalog, the stored names, Drive's grant in `dsql-ddl.ts`; PGlite tests.
 - S5. `account-apps.ts`, the cache, `fake-dsql.ts`'s tables; unit tests.
 - S6. The HMAC, mobile, browser-key and device branches and mobile key registration (P3 to P6, P10 to P13); tests.
-- S7. The delegated and job branches and the dispatcher's stop (P7 to P9); tests.
+- S7. The delegated and job branches and the dispatcher's stop (P7 to P9), with the attention value `no-app-access` in the broker's and app-client's `JobAttention`; tests.
 - S8. Sign-in callbacks (P1); tests.
 - S9. The session authorizer, the program's identity source, environment and memory, and app-client's refusal page (P2); tests; app-client changeset.
 - S10. The consent page's sign-in first, the filtered lists and "No access" (P14, P16), OAuth (P15), the job consent callback (P17); tests, including the updated cases of section "Removed or narrowed behaviour".
