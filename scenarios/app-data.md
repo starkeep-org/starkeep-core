@@ -96,7 +96,7 @@ Scenario: [APP-DATA-162] Another app, even Drive, cannot read an app's own rows 
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > every app's rows are in the one place, and each table answers its own app alone (MIGRATE-025, APP-DATA-162)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > an app's role, signed in through its IAM role, writes its own table and is refused another app's (APP-DATA-162)"
   # Test: e2e-aws/src/full-database.test.ts › "the move of the apps' tables on a database with no schema left, on a real AWS account > gives Drive's role its own table and no other app's (APP-DATA-162)"
-  # Result: not run yet
+  # Result: passing since 2026-12-12 (aws, 2f202d21)
   # Coverage: partial. The tests connect as the app's database role, the cloud ones through its IAM role, and no test signs a request to the cloud data server.
   # Note: [APP-DATA-005](app-data.md) states the same on a computer.
   Given an app developer's app keeps notes in its own table in the cloud
