@@ -1389,3 +1389,14 @@ Author: coordinator, 2026-12-12.
 - Choice: Start from that stack. The failed step reads an app's row after a reinstall, and every step that installs release 1 and fills it passed. The upgrade suite checks release 1's layout itself before it changes anything, and it passed.
 - Cost to reverse: low. Another run needs a teardown and release 1's journey.
 - Tags: process, upgrade
+
+### STA-295 · step 8 · 2026-12-12 04:46 — PR C waits for three answers alone
+
+Author: coordinator, 2026-12-12.
+
+- Question: What does PR C still need before its merge?
+- Alternatives: another cloud run on PR C's head; a merge with the questions open.
+- Choice: The answers to F53, F54 and F55, which move to "Needs an answer". The upgrade journey passed on PR C's code (17/0/0 on 427912e8), and the upgrade, full-database and extended runs passed on PR D's head, which holds PR C's code. PR C and PR D merge one right after the other.
+- Cost to reverse: low.
+- Tags: process
+- Review exemption: b1fcfb6c5dc3 — records of a cloud run, no code

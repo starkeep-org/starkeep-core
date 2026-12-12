@@ -2,18 +2,16 @@
 
 ## Needs an answer
 
-## Proceeding on a recommendation
+### F53. Should the cleanup keep an old file whose record sits in the Trash and whose copy is gone? — STA-295, step 5, Provisional
 
-### F55. Must an update stop at once when a second computer takes the same cloud upgrade over? — STA-295, step 6, Provisional
+Problem: A member deletes a photo, then restores it from the Trash after the cloud operator ran `starkeep update --cleanup`. If the photo's copy under `common-data/` had gone missing, the cleanup has deleted the last copy under `shared/`, and the restored photo opens no file. A member has 30 days by default to restore.
 
-Problem: An operator starts `starkeep update` on one computer, believes that it died, and starts the update again on a second computer. When the first update still runs, both go on until the first one reaches its end and stops there.
+A deletion in the cloud only marks the record, and no part of Starkeep deletes the cloud's file. Only an app that calls the file route itself can do so. No run has shown a missing copy, so the problem is a hypothesis. The cleanup's question names how many files it deletes without a copy.
 
-The guide says "Run the update on one computer at a time." On one computer, a lock already refuses the second update. The third review traced the case in the code and found no loss of a member's data, because each copy and each step of the upgrade can safely run twice. Four smaller harms remain: one update can stop with a database error or a refused file copy, the second update's backup can hold a database that the first one already changed, and members can meet "upgrading" for some seconds more. The first update's backup is sound. No run has shown the case.
-
-- Option 1: Release 2 keeps the code. The operator runs one of the two updates again when it stops with an error. The check below can follow in a ticket of its own.
-- Option 2: Release 2 waits for a check before each step and before the first change of the database. The update that lost the cloud then stops within seconds. The check changes the upgrade's code once more, so the code needs another review and another cloud run.
-- Recommendation: Option 1, because the case needs two computers and a mistaken restart, loses no data, and ends with one more run of the update. Each change of this code so far brought new findings.
-- Scope: Provisional. Option 2 adds one read of the hold to the steps of `applyPlatform` (`packages/cli/src/commands/platform.ts`) and one input to the install.
+- Option 1: The cleanup copies every old file that any record names, in the Trash or live. A file that an app deleted on purpose stays in the bucket, as every file in the Trash does today.
+- Option 2: The cleanup deletes such a file. The file can be recovered from the bucket's hidden versions for 30 days, with AWS credentials.
+- Recommendation: Option 1, because a spare copy costs some storage, and a wrong deletion costs a member's photo.
+- Scope: Provisional. The code holds option 1. Option 2 adds one condition to `commonDataKeysInUse` (`packages/admin-installer/src/old-layout-records.ts`) and changes one scenario, SHARED-219 in `scenarios/common-data.md`. A cleanup that already ran cannot be undone after 30 days.
 
 Answer:
 
@@ -30,18 +28,20 @@ The cloud cannot simply return to service, because its apps may already point at
 
 Answer:
 
-### F53. Should the cleanup keep an old file whose record sits in the Trash and whose copy is gone? — STA-295, step 5, Provisional
+### F55. Must an update stop at once when a second computer takes the same cloud upgrade over? — STA-295, step 6, Provisional
 
-Problem: A member deletes a photo, then restores it from the Trash after the cloud operator ran `starkeep update --cleanup`. If the photo's copy under `common-data/` had gone missing, the cleanup has deleted the last copy under `shared/`, and the restored photo opens no file. A member has 30 days by default to restore.
+Problem: An operator starts `starkeep update` on one computer, believes that it died, and starts the update again on a second computer. When the first update still runs, both go on until the first one reaches its end and stops there.
 
-A deletion in the cloud only marks the record, and no part of Starkeep deletes the cloud's file. Only an app that calls the file route itself can do so. No run has shown a missing copy, so the problem is a hypothesis. The cleanup's question names how many files it deletes without a copy.
+The guide says "Run the update on one computer at a time." On one computer, a lock already refuses the second update. The third review traced the case in the code and found no loss of a member's data, because each copy and each step of the upgrade can safely run twice. Four smaller harms remain: one update can stop with a database error or a refused file copy, the second update's backup can hold a database that the first one already changed, and members can meet "upgrading" for some seconds more. The first update's backup is sound. No run has shown the case.
 
-- Option 1: The cleanup copies every old file that any record names, in the Trash or live. A file that an app deleted on purpose stays in the bucket, as every file in the Trash does today.
-- Option 2: The cleanup deletes such a file. The file can be recovered from the bucket's hidden versions for 30 days, with AWS credentials.
-- Recommendation: Option 1, because a spare copy costs some storage, and a wrong deletion costs a member's photo.
-- Scope: Provisional. The code holds option 1. Option 2 adds one condition to `commonDataKeysInUse` (`packages/admin-installer/src/old-layout-records.ts`) and changes one scenario, SHARED-219 in `scenarios/common-data.md`. A cleanup that already ran cannot be undone after 30 days.
+- Option 1: Release 2 keeps the code. The operator runs one of the two updates again when it stops with an error. The check below can follow in a ticket of its own.
+- Option 2: Release 2 waits for a check before each step and before the first change of the database. The update that lost the cloud then stops within seconds. The check changes the upgrade's code once more, so the code needs another review and another cloud run.
+- Recommendation: Option 1, because the case needs two computers and a mistaken restart, loses no data, and ends with one more run of the update. Each change of this code so far brought new findings.
+- Scope: Provisional. Option 2 adds one read of the hold to the steps of `applyPlatform` (`packages/cli/src/commands/platform.ts`) and one input to the install.
 
 Answer:
+
+## Proceeding on a recommendation
 
 ## Answered
 
