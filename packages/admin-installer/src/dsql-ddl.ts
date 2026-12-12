@@ -49,7 +49,8 @@ import {
   quotedAppTable,
 } from "./cloud-app-tables";
 import { createDsqlPool, DSQL_CONNECT_TIMEOUT_MS } from "./dsql-pool";
-import { CloudDatabaseBehindError } from "./dsql-migrations/state";
+import { kyselyRunner } from "./dsql-migrations/runner";
+import { requireAppDataMoved } from "./dsql-migrations/state";
 import { retryOnAccessDenied, retryOnTransientDbError } from "./retry-on-access-denied";
 import {
   NODE_WATERMARKS_TABLE,
@@ -780,15 +781,9 @@ export async function countRetainedAppDataDsql(
   });
 }
 
-/**
- * Every app's tables. Throws on a cloud from before `0003_app_data`, whose app
- * tables sit elsewhere: an empty answer would report kept data as gone.
- */
+/** Every app's tables. Throws while some of them may sit elsewhere. */
 async function readAppTables(db: Kysely<DdlDb>) {
-  const schema = await sql`
-    SELECT 1 FROM pg_namespace WHERE nspname = ${APP_DATA_SCHEMA}
-  `.execute(db);
-  if (schema.rows.length === 0) throw new CloudDatabaseBehindError();
+  await requireAppDataMoved(kyselyRunner(db as never));
   const { rows } = await sql.raw<Record<string, unknown>>(APP_TABLES_SQL).execute(db);
   return cloudAppTablesFrom(rows);
 }

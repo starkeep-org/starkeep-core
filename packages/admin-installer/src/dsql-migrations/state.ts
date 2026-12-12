@@ -7,7 +7,7 @@
  * Grants (set by the runner before the first migration): `PUBLIC` reads both
  * tables; the installer role writes the flag; only `admin` writes the ledger.
  */
-import { CLOUD_LEDGER_TABLE, CLOUD_MAINTENANCE_TABLE } from "./catalog";
+import { APP_DATA_MIGRATION_ID, CLOUD_LEDGER_TABLE, CLOUD_MAINTENANCE_TABLE } from "./catalog";
 
 /** One parameterised statement against Postgres: `pg.Pool.query` fits. */
 export type SqlRunner = (
@@ -144,4 +144,16 @@ export class CloudDatabaseBehindError extends Error {
     );
     this.name = "CloudDatabaseBehindError";
   }
+}
+
+/**
+ * Throws until every app's tables are in `app_data` (MIGRATE-036). The schema
+ * alone says too little: while the move runs, or after one that stopped, it
+ * holds some of the tables. An install would then make the others, empty,
+ * under the names that the move still needs, and a count would miss their rows.
+ */
+export async function requireAppDataMoved(run: SqlRunner): Promise<void> {
+  const ledger = await readCloudLedger(run);
+  if (!ledger?.some((row) => row.id === APP_DATA_MIGRATION_ID && row.finishedAt !== null))
+    throw new CloudDatabaseBehindError();
 }

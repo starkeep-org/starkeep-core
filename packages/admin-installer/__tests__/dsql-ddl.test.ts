@@ -75,8 +75,12 @@ vi.mock("pg", () => {
     if (text.includes("FROM sys.iam_pg_role_mappings")) {
       return { rows: [{ exists: state.iamMappingExists }], rowCount: 1 };
     }
-    if (normalized.startsWith("SELECT 1 FROM pg_namespace")) {
-      return { rows: [{}], rowCount: 1 };
+    // The ledger of a cloud whose app tables moved.
+    if (normalized.includes("FROM information_schema.tables")) {
+      return { rows: [{ n: 1 }], rowCount: 1 };
+    }
+    if (normalized.includes("FROM platform.schema_migrations")) {
+      return { rows: [{ id: "0003_app_data", finished_at: "2026-12-12" }], rowCount: 1 };
     }
     if (/^select/i.test(normalized)) {
       const answer = state.answers.find((a) => normalized.includes(a.match));

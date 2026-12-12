@@ -310,10 +310,35 @@ describe("what an install checks in the cloud database", () => {
   });
 
   it("says so when the cloud is from before the move (CLOUD-SETUP-218)", async () => {
-    await state.pg.exec(`DROP SCHEMA app_data CASCADE`);
+    await state.pg.exec(
+      `DROP SCHEMA app_data CASCADE; DELETE FROM platform.schema_migrations WHERE id = '0003_app_data'`,
+    );
     const behind = "The cloud database needs an upgrade before this checkout can use it.";
     await expect(createDsqlRegistry(opts).cloudTables()).rejects.toThrow(behind);
     await expect(runAppDataDeleteDdl(opts, "planner")).rejects.toThrow(behind);
+  });
+
+  // The move's target exists before the last table is in it. An install would
+  // make the missing tables, empty, under the names that the move still needs,
+  // and a deletion would report kept rows as none and drop half of the tables.
+  it("says so while the move still runs, and changes no table (MIGRATE-036)", async () => {
+    await install("planner");
+    await insert("planner__notes");
+    await uninstall("planner");
+    await state.pg.exec(`
+      UPDATE platform.schema_migrations SET finished_at = NULL WHERE id = '0003_app_data';
+      ALTER TABLE app_data.planner__notes RENAME TO "planner$_notes";
+    `);
+    const before = await tables();
+    for (const call of [
+      () => createDsqlRegistry(opts).cloudTables(),
+      () => countRetainedAppDataDsql(opts, "planner"),
+      () => runAppDataDeleteDdl(opts, "planner"),
+    ])
+      await expect(call(), String(call)).rejects.toThrow(
+        "The cloud database needs an upgrade before this checkout can use it.",
+      );
+    expect(await tables()).toEqual(before);
   });
 });
 
