@@ -9,6 +9,8 @@ This release renames what Starkeep stores for every app. The cloud's files move 
 - A file link that a member saved before the upgrade no longer opens. The app gives a new link.
 - Public links keep working.
 
+No command returns a cloud, a computer or a phone to the earlier release.
+
 ## Steps
 
 ### 1. Update the platform
@@ -21,7 +23,20 @@ starkeep update --platform --bootstrap
 
 The update says how many files it copies, asks, backs up the cloud's database, and copies the files. The originals stay under `shared/`.
 
+When scheduled backups are off, the update asks "Backups are off. Back up first?". Answer yes, because a failed upgrade has no other copy of the old database.
+
+A cloud from before the previous release upgrades directly, with two redeploys instead of one. Members wait from the first redeploy on, so plan about an hour.
+
 An update that stops leaves one of two last lines. After "The cloud is back in service.", members work as before, and you can run the update again at any time. After "The cloud stays upgrading.", members' cloud apps wait, so run the update again soon.
+
+S3 cannot copy an archived file. When the cloud holds any, the update lists their keys and stops before it changes the cloud. Restore each file with AWS credentials for the account. `~/.starkeep/config.json` names the bucket as `s3Bucket`:
+
+```sh
+aws s3api restore-object --bucket <bucket> --key <key> \
+  --restore-request '{"Days":7,"GlacierJobParameters":{"Tier":"Standard"}}'
+```
+
+A restore takes up to 12 hours. Run the update again within the seven days. This computer has already updated, so it syncs again only after the cloud's upgrade.
 
 ### 2. Update each offline-ready web app
 
@@ -35,11 +50,17 @@ An app is offline-ready when its manifest sets `"offline": { "replica": true }`.
 
 ### 3. Update computers and phones
 
-Update Starkeep on each computer, and Photos on each phone. Each device moves its own files at its first start.
+Step 1 updated the computer you ran it on. On every other computer, run:
+
+```sh
+starkeep update --platform --local
+```
+
+Update Photos on each phone. Each device moves its own files at its first start.
 
 ### 4. Delete the originals
 
-Until the cleanup, the cloud stores every file twice, and the cleanup frees that storage after 30 days. Once members' devices work, run:
+Until the cleanup, the cloud stores every file twice, and the cleanup frees that storage after 30 days. Once members' devices work, run these commands. The second one needs AWS credentials for the deployment's account:
 
 ```sh
 starkeep update --cleanup
