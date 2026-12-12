@@ -16,7 +16,7 @@
  * to createDsqlRegistry; no manager role-chain is involved here.
  */
 
-import { APP_DATA_SCHEMA, CLOUD_TABLES } from "@starkeep/protocol-primitives";
+import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import type pg from "pg";
 import { Kysely, PostgresDialect, sql } from "kysely";
 
@@ -34,7 +34,8 @@ import {
   type CloudTableState,
 } from "./cloud-app-tables";
 import { createDsqlPool } from "./dsql-pool";
-import { CloudDatabaseBehindError } from "./dsql-migrations/state";
+import { kyselyRunner } from "./dsql-migrations/runner";
+import { CloudDatabaseBehindError, requireAppDataMoved } from "./dsql-migrations/state";
 import { installerPgUser } from "./dsql-schema-init";
 import { isRetryableDsqlConflict, isTransientConnectionError } from "./retry-on-access-denied";
 
@@ -538,10 +539,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
 
     async cloudTables() {
       return await withRetry(async (k) => {
-        const schema = await sql`
-          SELECT 1 FROM pg_namespace WHERE nspname = ${APP_DATA_SCHEMA}
-        `.execute(k);
-        if (schema.rows.length === 0) throw new CloudDatabaseBehindError();
+        await requireAppDataMoved(kyselyRunner(k as never));
         const count = await sql.raw<{ n: number }>(TABLE_COUNT_SQL).execute(k);
         const tables = await sql.raw<Record<string, unknown>>(APP_TABLES_SQL).execute(k);
         const ids = await k

@@ -10,7 +10,9 @@ import { afterAll, beforeEach, expect, it, vi } from "vitest";
 
 const USER = "11111111-2222-3333-4444-555555555555";
 const cloud = vi.hoisted(() => ({
-  schemas: [] as string[],
+  /** The upgrades that finished, and one that still runs. */
+  finished: [] as string[],
+  running: [] as string[],
   keys: [] as string[],
   deleted: [] as string[],
 }));
@@ -52,17 +54,18 @@ vi.mock("pg", () => ({
       async connect() {}
       async end() {}
       async query(text: string, values: unknown[] = []) {
-        if (/pg_namespace/.test(text)) {
+        if (/information_schema\.tables/.test(text)) return { rows: [{ n: 1 }] };
+        if (/schema_migrations/.test(text)) {
+          const row = (id: string, finished_at: string | null) => ({ id, finished_at });
           return {
-            rows: cloud.schemas.filter((s) => values.includes(s)).map(() => ({ found: 1 })),
+            rows: [
+              ...cloud.finished.map((id) => row(id, "2026-12-12T00:00:00Z")),
+              ...cloud.running.map((id) => row(id, null)),
+            ],
           };
         }
         if (/information_schema\.columns/.test(text)) {
-          return {
-            rows: cloud.schemas.includes("common_data")
-              ? [{ t: "common_data.records" }, { t: "app_data.2do__tasks" }]
-              : [],
-          };
+          return { rows: [{ t: "common_data.records" }, { t: "app_data.2do__tasks" }] };
         }
         if (/^SELECT count/.test(text)) return { rows: [{ n: 2 }] };
         return { rows: [], rowCount: 2 };
@@ -118,7 +121,8 @@ async function run(): Promise<{ out: string; status: number }> {
 }
 
 it("deletes the member's rows and files on an upgraded cloud", async () => {
-  cloud.schemas = ["common_data", "platform", "app_data"];
+  cloud.finished = ["0001_baseline", "0002_common_data", "0003_app_data"];
+  cloud.running = [];
   cloud.keys = [`common-data/${USER}/image/a`, `shared/${USER}/image/a`];
   const { out, status } = await run();
   expect(status).toBe(0);
@@ -128,10 +132,12 @@ it("deletes the member's rows and files on an upgraded cloud", async () => {
 });
 
 it.each([
-  ["both upgrades", ["shared", "platform"]],
-  ["the move of the apps' tables", ["common_data", "platform"]],
-])("deletes nothing on a cloud that awaits %s, and names the command", async (_, schemas) => {
-  cloud.schemas = schemas;
+  ["both upgrades", ["0001_baseline"], []],
+  ["the move of the apps' tables", ["0001_baseline", "0002_common_data"], []],
+  ["the rest of that move", ["0001_baseline", "0002_common_data"], ["0003_app_data"]],
+])("deletes nothing on a cloud that awaits %s, and names the command", async (_, done, running) => {
+  cloud.finished = done;
+  cloud.running = running;
   cloud.keys = [`shared/${USER}/image/a`];
   const { out, status } = await run();
   expect(out).toContain("Run `starkeep update --platform`.");
