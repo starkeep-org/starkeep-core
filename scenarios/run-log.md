@@ -176,3 +176,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-11 | 532a7bb7 | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=none pnpm turbo run test:aws --continue -- src/common-data-upgrade.test.ts` | no: The suite's own late upload used a URL that had expired: release 1 signed it with a cached session that had about a minute left. The update itself finished. | 4/1/12 |
 | 2026-12-11 | 0302c7e0 | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=none pnpm turbo run test:aws --continue -- src/common-data-upgrade.test.ts` | yes | 17/0/0 |
 | 2026-12-11 | f9ffef9f | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | yes | 6643/0/0 |
+| 2026-12-11 | 5af02bc5 | integration | `pnpm turbo run test:integration --continue --concurrency=2 -- --maxWorkers=2` | yes | 1123/0/0 |
