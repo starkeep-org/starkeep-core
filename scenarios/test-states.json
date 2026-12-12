@@ -8953,6 +8953,12 @@
     "commit": "c5a981ba",
     "date": "2026-12-11"
   },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the move to the common data layout > runs the install again after one that stopped behind its migration, because an earlier install of the same update may have recorded this code (CLOUD-SETUP-216, CLOUD-SETUP-228)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "f9ffef9f",
+    "date": "2026-12-11"
+  },
   "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the move to the common data layout > says what it copies before its question, and a no changes nothing (CLOUD-SETUP-220)": {
     "status": "passing",
     "tier": "unit",
