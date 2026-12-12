@@ -110,13 +110,14 @@ Grants in force after the migration, by R3 and PR D's rule "by table, never by s
 
 A new module `account-apps.ts` in `packages/admin-installer/builtin-apps/cloud-data-server/src/`:
 
-- `loadAccountApps(client, userId)` reads the two rows and returns `{ kind: "all" }` or `{ kind: "list", apps: Set<string> }`. A missing row returns `{ kind: "all" }`.
-- `mayUseApp(userId, appId, deps)` answers `"allowed"`, `"refused"` or throws `AccountAppsUnavailable`. It runs on `platformClient` (Drive's role on an untagged session), which every branch already opens for its platform tables.
+- `loadAccountApps(client, userId)` reads both tables in one statement (decision "one read per answer, and its failures") and returns `{ kind: "all" }` or `{ kind: "list", apps: Set<string> }`. A missing row returns `{ kind: "all" }`.
+- `mayUseApp(userId, appId, openClient)` answers `"allowed"`, `"refused"` or throws `AccountAppsUnavailable`. It opens `platformClient` (Drive's role on an untagged session) only when the container holds no fresh answer.
+- `refuseAccountApp(userId, appId, openClient)` turns that answer into a request's 403 or 503, or null.
 - A per-container cache keyed by `userId` keeps each answer for 120 seconds. Failures are never cached. The 120 seconds plus the gateway's 300-second authorizer cache bound a narrowed choice at about seven minutes on every path, inside R25's fifteen (assumption A5).
 - Alternatives for the time limit: no cache, which costs one platform read per request on every branch, against the Lambda concurrency cap of 10 through longer requests; 300 seconds, matching the authorizer; 120 seconds. 120 seconds wins: one read per container and account per two minutes, and tier 3 waits out one window per check (decision entry).
 - A failed read answers 503 with "The cloud could not check this account's apps. Try again." and the code `ACCOUNT_APPS_UNAVAILABLE` on every data branch (R24). The session authorizer lets the request pass instead, and the broker's check decides every data request (section D4).
 - The check always runs after the data group check, so it never admits a request the group check refuses.
-- Drive is never checked: `mayUseApp(_, "starkeep-drive")` returns `"allowed"` without a read (F90, R17), and so does the cloud data server's own ID.
+- Drive is never checked: `mayUseApp(_, "starkeep-drive")` returns `"allowed"` without a read (F90, R17).
 
 The refusal everywhere is a 403 with `{ "error": "This account cannot use <app name> on this cloud.", "code": "APP_NOT_ALLOWED" }`. The broker reads the app's name from `platform.app_registry`, which it already reads for each app; an app with no registry name shows its ID.
 
@@ -303,7 +304,7 @@ Each step is one commit that passes the unit tier alone. The branch stacks on ST
 - S2. Done on 2026-12-12: `protocol-primitives`: the codes and the messages, with unit tests; changeset. The job attention moved to S7, beside the stop that sets it.
 - S3. Done on 2026-12-12: the runner's placeholders, with tests on both runners.
 - S4. Done on 2026-12-12: `0004_account_apps`, the catalog, the stored names, Drive's grant in `dsql-ddl.ts`; PGlite tests.
-- S5. `account-apps.ts`, the cache, `fake-dsql.ts`'s tables; unit tests.
+- S5. Done on 2026-12-12: `account-apps.ts`, the cache, `fake-dsql.ts`'s tables; unit tests.
 - S6. The HMAC, mobile, browser-key and device branches and mobile key registration (P3 to P6, P10 to P13); tests.
 - S7. The delegated and job branches and the dispatcher's stop (P7 to P9), with the attention value `no-app-access` in the broker's and app-client's `JobAttention`; tests.
 - S8. Sign-in callbacks (P1); tests.

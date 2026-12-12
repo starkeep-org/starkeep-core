@@ -217,3 +217,16 @@
 - Evidence: `packages/admin-installer/__tests__/integration/cloud-account-apps.test.ts` and `cloud-app-data.test.ts` run every right and every refusal with the real roles on PGlite.
 - Cost to reverse: low before a release, one additive migration after it.
 - Tags: security, data
+
+### STA-351 · step 4 · 2026-12-12 07:50 — one read per answer, and its failures
+
+- Question: How does the broker read an account's apps, and what does each failure become?
+- Alternatives: two reads, one per table, as section D3 of the plan said; one statement that joins both tables.
+- Choice: One statement. An operator's save can land between two reads, and the broker would then see a limited account with no list, which means "No apps".
+  - A DSQL conflict (40001) retries at once through `withOccRetry`, the retry that every other broker read uses.
+  - Every other failure answers 503 with `ACCOUNT_APPS_UNAVAILABLE`: a refused connection, a throttled role assumption, a missing table, a missing grant, and a row without a choice. The container keeps no failure, so the next request asks again.
+  - The 120 seconds count from before the read, so a slow read never keeps an answer longer.
+  - The broker opens its platform connection only when the container holds no fresh answer.
+  - The cloud data server's own ID gets no exemption, which section D3 named. No request signs with that ID, because the server has no app credentials.
+- Cost to reverse: low, one module.
+- Tags: data, behaviour
