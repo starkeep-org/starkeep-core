@@ -1517,3 +1517,23 @@ Author: coordinator, 2026-12-12.
 - Choice: Merge. The marks, the run log and `review-d-1.md` cite PR D's commits by SHA. The rebase after PR C landed removes the merge commit.
 - Cost to reverse: low.
 - Tags: process
+
+### STA-295 · step 6 · 2026-12-12 03:53 — one check for each table, before its first rename, finds a second table
+
+- Question: Finding 1 of `review-d-3.md` asks for a check before each of the two renames of `gather-app-tables.ts`. Where does it stand, and does the third rename, `SET SCHEMA`, need it?
+- Alternatives: a check before every statement that gives a table a new name or schema; one check for each table and each start of its way, over every name that the table still needs.
+- Choice: One check, `refuseSecondTable`. It stands where a run takes up a table: in an app's schema, in `platform`, and under its name on the way in `app_data`. One catalog read shows both tables at one moment, so the table that a second update moves at the same time never counts twice. Only when two tables exist does the check read them, with `SELECT EXISTS`. The early check leaves both tables under the names that the message gives.
+- The third rename needs it. Observed on PGlite before the fix, with a run that stopped while `notes` waited in `platform`: `relation "a$_notes" already exists in schema "platform"`. The same happened to an app called `data`. A table that waits in `platform` can also meet its second one in `app_data`, after its last rename.
+- Observed: the key keeps the second state of the review rare. Release 1 names the key of a table, and Postgres refuses the second table while the first one, still in the app's schema, holds that name. The state needs a key that the move renamed already, as two apps with equal index names have. The test reaches it that way and by hand. Aurora DSQL was not asked.
+- Not covered: an install for an app called `data`, after the move replaced the schema `app_data`, makes an empty table `app_data.notes` that no rename meets. The update finishes and the table stays. No known app has that ID.
+- A normal run keeps its statements. A scratch test recorded every statement of the move on dec7ec38 and with the fix, for a cloud without apps, five apps with equal index names among them, an app called `data`, and ten schemas. Without the new catalog reads, the two lists are equal, statement by statement: 19, 145, 74 and 159 statements, plus 0, 21, 14 and 28 checks, and no `SELECT EXISTS`. Two moves at once ended whole in 60 of 60 random interleavings on PGlite, and none of them reported a second table. The catalog read has not run on Aurora DSQL yet. The upgrade journey on the final head will run it.
+- Cost to reverse: low.
+- Tags: data, upgrade
+
+### STA-295 · step 6 · 2026-12-12 03:53 — with rows in both tables, the message names no way out
+
+- Question: What does the operator read when both tables hold rows?
+- Alternatives: steps to merge the rows; a message that says to drop neither, and why.
+- Choice: The message alone. No known sequence fills the second table, because the cloud answers no writes while it is held. Steps for a merge would be untested instructions over stored rows.
+- Cost to reverse: low, one message and one sentence of the guide.
+- Tags: data, upgrade, copy

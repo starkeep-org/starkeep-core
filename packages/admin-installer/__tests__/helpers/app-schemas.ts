@@ -11,6 +11,35 @@ export const oldSchema = (appId: string) => `app_${appId.replace(/-/g, "_")}`;
 export const oldRole = (appId: string) => `sktest_app_${appId.replace(/-/g, "_")}`;
 
 /**
+ * One app table as release 1's install makes it: no row, and nothing at all
+ * when the table is there. It throws when only the key's name is taken.
+ */
+export async function createOldTable(
+  pg: PGlite,
+  appId: string,
+  table: string,
+  index: string[],
+): Promise<void> {
+  const schema = oldSchema(appId);
+  await pg.exec(`
+    CREATE TABLE IF NOT EXISTS "${schema}"."${table}" (
+      user_id text NOT NULL, id text NOT NULL, body text,
+      updated_at text NOT NULL, node_id text NOT NULL, deleted_at text,
+      CONSTRAINT "pk_${schema}_${table}" PRIMARY KEY (user_id, id)
+    );
+    CREATE INDEX IF NOT EXISTS "idx_${schema}_${table}_updated_at" ON "${schema}"."${table}" (user_id, updated_at);
+    CREATE INDEX IF NOT EXISTS "idx_${schema}_${table}_node_watermark"
+      ON "${schema}"."${table}" (user_id, node_id, updated_at);
+    GRANT SELECT, INSERT, UPDATE, DELETE ON "${schema}"."${table}" TO "${oldRole(appId)}";
+  `);
+  if (index.length > 0)
+    await pg.exec(`
+      CREATE INDEX IF NOT EXISTS "idx_${schema}_${table}_${index.join("_")}"
+        ON "${schema}"."${table}" (user_id, ${index.join(", ")});
+    `);
+}
+
+/**
  * An app's schema as release 1's install left it: owned by the app's role,
  * with default privileges, the names of release 1's keys and indexes (cut off
  * at 63 characters, as Postgres does), and one row of `u1` in every table.
@@ -27,23 +56,10 @@ export async function createOldAppSchema(pg: PGlite, app: OldApp): Promise<void>
   if (Object.keys(app.tables).length === 0) return;
   const tables = { ...app.tables, _starkeep_sync_records: [] };
   for (const [table, index] of Object.entries(tables)) {
-    await pg.exec(`
-      CREATE TABLE "${schema}"."${table}" (
-        user_id text NOT NULL, id text NOT NULL, body text,
-        updated_at text NOT NULL, node_id text NOT NULL, deleted_at text,
-        CONSTRAINT "pk_${schema}_${table}" PRIMARY KEY (user_id, id)
-      );
-      CREATE INDEX IF NOT EXISTS "idx_${schema}_${table}_updated_at" ON "${schema}"."${table}" (user_id, updated_at);
-      CREATE INDEX IF NOT EXISTS "idx_${schema}_${table}_node_watermark"
-        ON "${schema}"."${table}" (user_id, node_id, updated_at);
-      GRANT SELECT, INSERT, UPDATE, DELETE ON "${schema}"."${table}" TO "${role}";
-      INSERT INTO "${schema}"."${table}" VALUES ('u1', '1', '${app.id}.${table}', 't', 'n', NULL);
-    `);
-    if (index.length > 0)
-      await pg.exec(`
-        CREATE INDEX IF NOT EXISTS "idx_${schema}_${table}_${index.join("_")}"
-          ON "${schema}"."${table}" (user_id, ${index.join(", ")});
-      `);
+    await createOldTable(pg, app.id, table, index);
+    await pg.exec(
+      `INSERT INTO "${schema}"."${table}" VALUES ('u1', '1', '${app.id}.${table}', 't', 'n', NULL)`,
+    );
   }
   await pg.exec(`
     CREATE TABLE "${schema}"._starkeep_byte_coverage (

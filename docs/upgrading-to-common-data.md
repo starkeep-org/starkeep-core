@@ -31,6 +31,10 @@ Once the update has said "The cloud is upgrading.", an update that stops says on
 
 Run the update on one computer at a time. A second update takes the upgrade over from the first one. The first one then says "Another update holds the cloud, so the cloud stays upgrading until that update ends." If the second one has stopped, run the update again.
 
+Run no app install from another checkout during the update. An install from an older release can make an app's table again, empty, while the update moves the first one. The update then stops, and the next run says "two tables need the name", names both tables, and says which one to drop because it has no rows. Connect to the cloud's own database with the `psql` commands in [Restoring a backup](restoring-a-backup.md), section "3. Read the rows from the new cluster". Set `HOST` to the `auroraEndpoint` of `~/.starkeep/config.json` instead of the new cluster's. Drop the table with `DROP TABLE <name>;`, where the name is the one after "Drop" in the message, quotes included. Then run the update again.
+
+When both tables hold rows, the message says so. Drop neither, because each can hold rows that the other lacks.
+
 When AWS refuses the backup of a cloud that stays upgrading, the update asks "Continue without a backup?" at a terminal. Answer no if you can fix the cause, such as an account policy, and run the update again. After a yes, a failed upgrade has no copy of the old database. With `--yes`, the update never continues without a backup.
 
 S3 cannot copy an archived file. When the cloud holds any, the update lists their keys and stops before it changes the cloud. Restore each file with AWS credentials for the account. `~/.starkeep/config.json` names the bucket as `s3Bucket`:
