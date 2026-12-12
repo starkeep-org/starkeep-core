@@ -1254,3 +1254,19 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.
 - The product stays as it is. A device whose URL expired asks for another one after the move (SYNC-087).
 - Cost to reverse: low.
 - Tags: e2e, aws, uploads
+
+### STA-295 · step 5 · 2026-12-11 23:43 — a resumed upgrade always runs the install
+
+- Question: A cloud from before release 1 takes two installs, and the first one records this checkout's code. When the second install stops behind its migration, neither the record nor the ledger shows unfinished work, and the next update skipped the install. What tells the next update to finish it?
+- Alternatives: leave the record unwritten in an install that stops before a breaking upgrade, which lets an older checkout deploy over the new code; add a "complete" field to the record, which every reader must then know; run the install whenever the cloud is still held.
+- Choice: The last. It costs one more redeploy when only the second copy of the files was missing, and it needs no new state. The choice "a resumed move after the migration runs only the second copy" still holds for the files.
+- Cost to reverse: low.
+- Tags: upgrade, cli
+
+### STA-295 · step 5 · 2026-12-11 23:43 — the decision on files that members deleted becomes F53
+
+- Question: Does the entry "the cleanup's catch-up copy skips files that members deleted" of 2026-12-11 18:09 belong to the owner?
+- Alternatives: keep the entry; change the code now; ask the owner.
+- Choice: Ask the owner, because the answer decides which member data the cleanup deletes, and the entry's reason does not match the code. The code keeps its present behaviour until the implementer builds the recommendation.
+- Cost to reverse: low.
+- Tags: data, cleanup
