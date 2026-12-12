@@ -282,7 +282,7 @@
 - Cost to reverse: low.
 - Tags: security, auth, ui
 
-### STA-351 · step 4 · 2026-12-12 08:50 — the consent pages for an account with fewer apps
+### STA-351 · step 4 · 2026-12-12 08:26 — the consent pages for an account with fewer apps
 
 - Question: What do the consent pages show an account that may not use the app in question, and which refusals end something?
 - Alternatives for a link such as `/connect?app=planner` from an account without Planner: the form with the other apps; the sentence.
@@ -300,7 +300,7 @@
 - Cost to reverse: low.
 - Tags: security, auth, ui
 
-### STA-351 · step 4 · 2026-12-12 09:05 — what a visitor of a refused public link learns
+### STA-351 · step 4 · 2026-12-12 08:27 — what a visitor of a refused public link learns
 
 - Question: What does a visitor see on a public link while the owner may not use the app, and when the check fails?
 - Choice: A refused link answers exactly as a link that never existed, in status, headers and body, on the items page and on the direct link. The check runs before the expiry check, so an expired link of a refused app does not answer "expired" either.
