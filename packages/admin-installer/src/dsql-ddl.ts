@@ -676,7 +676,7 @@ export async function runAppUninstallDdl(
 
 /**
  * Delete the data a cloud uninstall kept: drop every table of the app, then
- * the PG role, then the kept-data record. Only
+ * the PG role, the accounts' choices of the app, and the kept-data record. Only
  * `cli:delete-app-data` calls it, and only for an app that is not installed.
  *
  * The record goes last, so a failure part-way leaves it and a rerun finishes.
@@ -702,6 +702,13 @@ export async function runAppDataDeleteDdl(opts: DsqlDdlOptions, appId: string): 
         // DROP ROLE also fails while the role holds a grant.
         await sql.raw(`REVOKE ALL ON SCHEMA ${APP_DATA_SCHEMA} FROM "${pgRole}"`).execute(db);
         await sql.raw(`DROP ROLE "${pgRole}"`).execute(db);
+      }
+      // The accounts limited to chosen apps lose this one, so the app never comes
+      // back to them by itself. An account whose list named this app alone
+      // keeps its row and may use no app. A cloud that awaits upgrade
+      // 0004_account_apps has no such table.
+      if (await platformTableExists(db, CLOUD_TABLES.appEntitlements)) {
+        await db.deleteFrom(CLOUD_TABLES.appEntitlements).where("app_id", "=", appId).execute();
       }
       await db.deleteFrom(CLOUD_TABLES.retainedAppData).where("app_id", "=", appId).execute();
     } finally {

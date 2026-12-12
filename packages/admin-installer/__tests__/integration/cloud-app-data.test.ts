@@ -288,6 +288,43 @@ describe("an app's data after its uninstall", () => {
   });
 });
 
+describe("the accounts limited to an app, when the app goes", () => {
+  const choices = async () =>
+    (
+      await state.pg.query(
+        `SELECT a.user_id, a.all_apps, e.app_id FROM platform.accounts a
+         LEFT JOIN platform.app_entitlements e ON e.user_id = a.user_id ORDER BY 1, 3`,
+      )
+    ).rows.map((r) => Object.values(r as object).join(" "));
+
+  beforeEach(async () => {
+    await install("planner");
+    await state.pg.exec(`
+      INSERT INTO platform.accounts VALUES ('both', false), ('every', true), ('only', false);
+      INSERT INTO platform.app_entitlements VALUES
+        ('both', 'photos'), ('both', 'planner'), ('only', 'planner');
+    `);
+  });
+
+  it("keep it through an uninstall that keeps the data, and lose it with the data (APP-LIFE-324)", async () => {
+    const before = await choices();
+    await uninstall("planner");
+    expect(await choices()).toEqual(before);
+    await runAppDataDeleteDdl(opts, "planner");
+    // An account that could use this app alone now has no app, never every app.
+    expect(await choices()).toEqual(["both false photos", "every true ", "only false "]);
+    await install("planner");
+    expect(await choices()).toEqual(["both false photos", "every true ", "only false "]);
+  });
+
+  it("do not stop the deletion on a cloud that has no such tables yet", async () => {
+    await uninstall("planner");
+    await state.pg.exec(`DROP TABLE platform.accounts; DROP TABLE platform.app_entitlements;`);
+    await runAppDataDeleteDdl(opts, "planner");
+    expect(await countRetainedAppDataDsql(opts, "planner")).toBeNull();
+  });
+});
+
 describe("what an install checks in the cloud database", () => {
   it("is every table, whose each app table is, and which apps have data", async () => {
     await install("planner");

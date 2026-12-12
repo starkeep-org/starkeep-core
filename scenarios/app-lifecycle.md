@@ -3772,7 +3772,9 @@ Scenario: [APP-LIFE-165] A member finds none of their old rows in a cloud app re
 @cloud
 Scenario: [APP-LIFE-323] A member keeps access to an app that a cloud operator reinstalls after an uninstall that kept its data
   # Intent: unclear F94
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the accounts limited to an app, when the app goes > keep it through an uninstall that keeps the data, and lose it with the data (APP-LIFE-324)"
+  # Result: not run yet
+  # Coverage: partial. The test reads the stored choice after the uninstall. No test installs the app again and signs in.
   Given a member's account may use Photos and Planner
   And a cloud operator uninstalled Planner from the cloud and kept its data
   When the cloud operator installs Planner again and the member signs in to Planner
@@ -3783,7 +3785,9 @@ Scenario: [APP-LIFE-323] A member keeps access to an app that a cloud operator r
 @cloud
 Scenario: [APP-LIFE-324] A member limited to chosen apps loses an app that a cloud operator reinstalls after an uninstall that deleted its data
   # Intent: unclear F94
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the accounts limited to an app, when the app goes > keep it through an uninstall that keeps the data, and lose it with the data (APP-LIFE-324)"
+  # Result: not run yet
+  # Coverage: partial. No test signs in to a deployed cloud.
   Given a member's account may use Photos and Planner
   And a cloud operator uninstalled Planner from the cloud and deleted its data
   When the cloud operator installs Planner again and the member signs in to Planner
