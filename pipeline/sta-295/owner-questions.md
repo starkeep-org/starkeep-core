@@ -4,6 +4,19 @@
 
 ## Proceeding on a recommendation
 
+### F55. Must an update stop at once when a second computer takes the same cloud upgrade over? — STA-295, step 6, Provisional
+
+Problem: An operator starts `starkeep update` on one computer, believes that it died, and starts the update again on a second computer. When the first update still runs, both go on until the first one reaches its end and stops there.
+
+The guide says "Run the update on one computer at a time." On one computer, a lock already refuses the second update. The third review traced the case in the code and found no loss of a member's data, because each copy and each step of the upgrade can safely run twice. Four smaller harms remain: one update can stop with a database error or a refused file copy, the second update's backup can hold a database that the first one already changed, and members can meet "upgrading" for some seconds more. The first update's backup is sound. No run has shown the case.
+
+- Option 1: Release 2 keeps the code. The operator runs one of the two updates again when it stops with an error. The check below can follow in a ticket of its own.
+- Option 2: Release 2 waits for a check before each step and before the first change of the database. The update that lost the cloud then stops within seconds. The check changes the upgrade's code once more, so the code needs another review and another cloud run.
+- Recommendation: Option 1, because the case needs two computers and a mistaken restart, loses no data, and ends with one more run of the update. Each change of this code so far brought new findings.
+- Scope: Provisional. Option 2 adds one read of the hold to the steps of `applyPlatform` (`packages/cli/src/commands/platform.ts`) and one input to the install.
+
+Answer:
+
 ### F54. May an upgrade go on without a backup when AWS refuses the backup of a cloud that is already down? — STA-295, step 5, Provisional
 
 Problem: A cloud operator's update stops after it took the cloud out of service, and an account policy refuses every backup. Each later update tries the backup first, fails, and leaves the cloud down. Members' cloud apps then answer no requests until somebody changes the policy.

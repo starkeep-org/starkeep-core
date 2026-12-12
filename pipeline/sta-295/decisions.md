@@ -1366,3 +1366,18 @@ Author: coordinator, 2026-12-12. The implementer added the parts under "How". Th
 - Choice: Read the flag again, and add "The cloud stays upgrading." only when the flag is there (CLOUD-SETUP-270). When the second read fails too, the error stands alone, as for a failed first install (MIGRATE-034). A repeated write would meet the update's own flag and report another update.
 - Cost to reverse: low.
 - Tags: copy, upgrade, cli
+
+### STA-295 · step 6 · 2026-12-12 01:05 — the end of PR C's reviews, and its cloud runs
+
+Author: coordinator, 2026-12-12.
+
+- Question: What happens with finding 3 of `review-c-3.md`, does PR C need a fourth review, and when does PR C meet the cloud?
+- Alternatives: fix finding 3 before the cloud runs; a fourth review of the last three fixes; tier 3 standard and extended on PR C's head alone.
+- Choice: Finding 3 goes to the owner as F55, with the recommendation to keep the code. The last fixes get no fourth review, because each is a few lines with a test that failed first, and the full unit and integration tiers passed after them. PR C runs the upgrade journey from release 1 on its own head, because the statements of the hold have not met Aurora DSQL. Tier 3 standard and extended run once on PR D's head, as the entry of 2026-12-11 14:35 says. PR C therefore stays a draft until those runs pass, and PR D starts now on a branch stacked on PR C.
+- Cost to reverse: low.
+- Tags: process, upgrade
+- Review exemption: 0512db54381a — a small fix of the third review with a test that failed first; the coordinator read the diff
+- Review exemption: 862dc30181c9 — a small fix of the third review with a test that failed first; the coordinator read the diff
+- Review exemption: 5ead61da84f0 — one sentence of the upgrade guide, no code
+- Review exemption: 95e01ebe7fcc — records of a run, no code
+- Review exemption: 6a40565a8c11 — the third review itself and its records, no code
