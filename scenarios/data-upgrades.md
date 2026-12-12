@@ -416,6 +416,47 @@ Scenario: [MIGRATE-034] A cloud operator whose update fails in the first of two 
   And members' cloud apps work as before
 ```
 
+## The move to one place for app tables
+
+One upgrade of the cloud's database moves every cloud app's own tables into one place. Before it, each app took one of the ten places that the database allows.
+
+```gherkin
+@cloud
+Scenario: [MIGRATE-025] A member finds every app's own rows after the cloud's upgrade moves app tables into one place
+  # Intent: confirmed
+  # Result: no test yet
+  Given a deployment whose cloud apps keep the member's rows in their own tables
+  And the data of an uninstalled app was kept
+  When the cloud operator runs the update that moves app tables into one place
+  Then each cloud app shows the member's rows as before
+  And a reinstall of the uninstalled app finds its kept rows
+```
+
+```gherkin
+@cloud
+Scenario: [MIGRATE-026] A cloud operator whose deployment reached the old app limit upgrades without deleting any app's data
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The upgrade creates no schema before it frees one, so it runs on a database that holds ten schemas.
+  Given the cloud's database holds ten schemas, the most it may hold
+  When the cloud operator runs "starkeep update --platform" and answers yes
+  Then the output ends with "The cloud is back in service."
+  And every app's rows and kept data are as they were
+```
+
+```gherkin
+@cloud
+Scenario: [MIGRATE-035] A cloud operator whose cloud apps hold tables that would meet in one place is told so before any change
+  # Intent: unclear F56
+  # Result: no test yet
+  # Note: Two app IDs meet only when one holds a double hyphen, such as "planner--daily", and the other app's table holds a double underscore.
+  Given the cloud holds an app "planner" with the table "daily__notes" and an app "planner--daily" with the table "notes"
+  When the cloud operator runs "starkeep update --platform"
+  Then the output says "Upgrade 0003_app_data cannot run: it would give two tables the name planner__daily__notes. Nothing was changed."
+  And every cloud app keeps working
+  And the command exits with status 1
+```
+
 ## The move to the common data layout
 
 ```gherkin
