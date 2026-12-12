@@ -1480,6 +1480,12 @@
     "commit": "0e63bd4a",
     "date": "2026-12-11"
   },
+  "apps/local-data-server/__tests__/integration/data-upgrades.test.ts › a device that updates after the cloud moved > sends the photos it took under the old layout, and another computer opens them (SYNC-088)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "b85b64cc",
+    "date": "2026-12-11"
+  },
   "apps/local-data-server/__tests__/integration/data-upgrades.test.ts › a first start > creates the store at the newest upgrade and reports the sync version (MIGRATE-002, SYNC-081)": {
     "status": "passing",
     "tier": "integration",
@@ -1525,7 +1531,7 @@
   "apps/local-data-server/__tests__/integration/data-upgrades.test.ts › the move to the common data layout > moves the stored files to objects/common-data and keeps the copy until the next start (MIGRATE-024)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "182ec6f2",
+    "commit": "b85b64cc",
     "date": "2026-12-11"
   },
   "apps/local-data-server/__tests__/integration/device-sign-in.test.ts › signing this machine in > takes no password": {
@@ -2142,6 +2148,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/local-data-server/__tests__/integration/supervisor-lifecycle.test.ts › a cloud that has never answered its health check > gets no round, and the failed check shows as the sync error until the cloud answers": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "b85b64cc",
+    "date": "2026-12-11"
+  },
   "apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › an original lost on the device that took it, before it uploaded > the other computer says the original is not available anywhere, not that it is in the cloud (BYTES-011)": {
     "status": "failing",
     "expected": true,
@@ -2173,6 +2185,12 @@
     "expected": true,
     "tier": "integration",
     "commit": "0e63bd4a",
+    "date": "2026-12-11"
+  },
+  "apps/local-data-server/__tests__/integration/sync-version.test.ts › a cloud from before sync versions > gets nothing from a newer computer, not even at its start, until the cloud updates (SYNC-075, SYNC-076)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "b85b64cc",
     "date": "2026-12-11"
   },
   "apps/local-data-server/__tests__/integration/sync-version.test.ts › a cloud on a newer sync version > holds the computer's changes, names this computer, and resumes once the versions match (SYNC-077, SYNC-076)": {
@@ -3807,13 +3825,19 @@
   "packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › the cloud's move to the common data layout > finishes at the next run wherever the first one stopped (CLOUD-SETUP-216)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "182ec6f2",
+    "commit": "b85b64cc",
+    "date": "2026-12-11"
+  },
+  "packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › the cloud's move to the common data layout > leaves the apps' recorded manifests readable to the installer on both sides (SHARED-218)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "b85b64cc",
     "date": "2026-12-11"
   },
   "packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › the cloud's move to the common data layout > runs on a new cloud with no question and no files to move (MIGRATE-030)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "182ec6f2",
+    "commit": "b85b64cc",
     "date": "2026-12-11"
   },
   "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a cluster from before the ledger > is refused before any change when it matches no layout (MIGRATE-006)": {
@@ -3843,7 +3867,7 @@
   "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a new cluster whose build holds upgrades that change stored data > runs every upgrade without a question and records that no old layout needs a cleanup (MIGRATE-030)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "b6f08db1",
+    "commit": "b85b64cc",
     "date": "2026-12-11"
   },
   "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › a pending upgrade that changes stored data > finishes at the next run after a run that stopped partway, with every row once (CLOUD-SETUP-216)": {
@@ -3861,7 +3885,7 @@
   "packages/admin-installer/__tests__/integration/registry-pglite.test.ts › a cloud database on release 1 > answers every registry call with the command, not a database error (MIGRATE-031)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "182ec6f2",
+    "commit": "b85b64cc",
     "date": "2026-12-11"
   },
   "packages/admin-installer/__tests__/integration/registry-pglite.test.ts › the recorded source commit > records each install's commit and whether it had changes, and reads it back": {
@@ -5176,6 +5200,12 @@
     "tier": "unit",
     "commit": "c8e5303e",
     "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/dispatcher.test.ts › while the cloud upgrades > starts no due job and writes nothing, and the first tick afterwards runs it (MIGRATE-032)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "b85b64cc",
+    "date": "2026-12-11"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › a record share > answers archived for an original that archived after its link was made": {
     "status": "passing",

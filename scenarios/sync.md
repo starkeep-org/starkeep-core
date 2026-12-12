@@ -680,7 +680,7 @@ Scenario: [SYNC-075] A local operator whose computer runs a newer sync version t
   # Test: packages/sync-engine/__tests__/sync-version.test.ts › "the sync version gate (F9) > holds every caller until the first answer, with one question to the cloud (SYNC-075)"
   # Test: apps/local-data-server/__tests__/integration/supervisor-lifecycle.test.ts › "a cloud that has never answered its health check > gets no round, and the failed check shows as the sync error until the cloud answers"
   # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud from before sync versions > gets nothing from a newer computer, not even at its start, until the cloud updates (SYNC-075, SYNC-076)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (integration, b85b64cc)
   # Coverage: partial. The tests run a computer against a cloud from before sync versions, and derive the card's sentence; the page's rendering waits for the owner's visual review.
   Given the cloud runs sync version 1
   And the local operator updated a member's computer to a build with sync version 2
@@ -697,7 +697,7 @@ Scenario: [SYNC-076] A member's changes made on a computer while sync waited for
   # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud on a newer sync version > holds the computer's changes, names this computer, and resumes once the versions match (SYNC-077, SYNC-076)"
   # Test: packages/sync-engine/__tests__/sync-version.test.ts › "the sync version gate (F9) > asks the cloud once a minute while closed, and opens without a restart once the versions match (SYNC-076)"
   # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud from before sync versions > gets nothing from a newer computer, not even at its start, until the cloud updates (SYNC-075, SYNC-076)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (integration, b85b64cc)
   # Coverage: partial. The tests show the computer's change reach the cloud without a restart; the member's other devices wait for tier 3.
   Given a member's computer stopped syncing because the cloud runs an older sync version
   And the member added documents on the computer since
@@ -873,7 +873,7 @@ Scenario: [SYNC-087] A member's video uploading while the cloud moves to the com
 Scenario: [SYNC-088] A member's photos taken on a phone that updates long after the move to the common data layout reach the member's computer
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "a device that updates after the cloud moved > sends the photos it took under the old layout, and another computer opens them (SYNC-088)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (integration, b85b64cc)
   # Coverage: partial. A computer's data server plays the phone, and no test opens Photos on a phone.
   Given the cloud moved to the common data layout
   And the member's phone kept an older Photos for weeks, showing "Update required", while the member took photos
