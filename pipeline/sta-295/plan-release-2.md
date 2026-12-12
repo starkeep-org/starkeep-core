@@ -249,6 +249,18 @@ PGlite stands in for Aurora DSQL in every test of `0003_app_data`. The upgrade j
 - Delete-data drops the app's tables and its role, although `admin` is no longer a member of that role.
 - Drive still reads and writes its bytes watermark, and every other app reads it.
 
+Reviewer A completed the list on 2026-12-12 with the statements that PGlite accepts and neither a probe nor AWS's documentation shows for Aurora DSQL:
+
+- `admin` renames a table, builds an index and drops one in a schema that an app's role owns. Postgres asks for `CREATE` on that schema, which `admin` has only as a member of the role. The role of an uninstalled app with kept data counts too.
+- `DROP SCHEMA … CASCADE` takes the schema's default privileges with it, so `pg_default_acl` is empty afterwards.
+- `pg_namespace.nspowner` of `app_data` is `admin`, and the installer's role reads `pg_roles`, `pg_class` and `pg_namespace` for schemas that it may not use.
+- `REVOKE ALL ON SCHEMA` and `DROP ROLE` work for a role from release 1, of which `admin` is still a member, and for a role from this release.
+- The count of tables leaves out every schema of Aurora DSQL's own, beside `sys`.
+- A name that starts with a digit works in quotes, such as `app_data."2do__tasks"`.
+- Two apps whose old index names are equal need `CREATE INDEX ASYNC`, `indisvalid` and `DROP INDEX` inside the move. No journey builds such a pair.
+
+The journey has no step for three points of the first list: an app's role that connects through its real IAM role and is refused another app's table, an install over moved tables that adds no index, and a reinstall that finds kept rows. Those points need steps of their own or a check by hand on the standing stack (finding 7 of `review-d-1.md`).
+
 Two points need a cloud of their own, because no journey builds them. A cloud with all ten schemas must show that `CREATE SCHEMA` fails with 54000, and that `0003_app_data` then goes through `platform`. A cloud that took `0002_common_data` alone must take `0003_app_data` later.
 
 ### Scenario tests
