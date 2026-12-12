@@ -178,7 +178,7 @@ describe("per-app permissions boundary (the per-app runtime ceiling)", () => {
     expect(JSON.stringify(after)).not.toContain("shared/");
   });
 
-  it("scopes ListBucket by s3:prefix to the user's own and shared prefixes (no cross-app or cross-user listing)", () => {
+  it("scopes ListBucket by s3:prefix to the user's own common-data and app prefixes (no cross-app or cross-user listing)", () => {
     const list = byId(statements, "AppS3ListOwnAndShared");
     expect(list.Condition!.StringLike["s3:prefix"]).toEqual([
       `apps/\${aws:PrincipalTag/starkeep:appId}/\${aws:PrincipalTag/starkeep:userId}/*`,
@@ -221,7 +221,7 @@ describe("user-data-owner boundary (Drive's layer-2 hard floor)", () => {
     ]);
   });
 
-  it("caps common-data custody at the session's own user's shared prefix", () => {
+  it("caps common-data custody at the session's own user's prefix", () => {
     const shared = byId(statements, "UserDataOwnerS3SharedData");
     expect(shared.Resource).toEqual([
       `arn:aws:s3:::${PREFIX}-files-*/common-data/\${aws:PrincipalTag/starkeep:userId}/*`,

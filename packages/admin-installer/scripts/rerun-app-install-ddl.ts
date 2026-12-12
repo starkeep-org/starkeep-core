@@ -1,6 +1,6 @@
 /**
- * Re-run one installed app's DSQL install DDL, to reissue grants a shared-table
- * recreate revoked or create a table added since the app was installed.
+ * Re-run one installed app's DSQL install DDL, to reissue grants a recreate of
+ * a common-data table revoked or create a table added since the app was installed.
  *
  * Since 2026-10-15 a redeploy does this too: `run_dsql_ddl` and its temp-policy
  * attach and detach carry `alwaysRun` in `orchestrator.ts`. This script remains

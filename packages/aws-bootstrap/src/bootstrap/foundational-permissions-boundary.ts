@@ -350,7 +350,7 @@ export function foundationalPermissionsBoundaryStatements(stackPrefix: string): 
     },
     {
       // Platform-owned CloudFront distribution (the CDS Pulumi program creates
-      // the distribution, its S3-origin OAC, the shared-files cache policy, and
+      // the distribution, its S3-origin OAC, the common-data-files cache policy, and
       // the URL-signing public key + key group). CloudFront is a global service
       // whose actions almost all authorize against Resource:"*" (public keys,
       // key groups, OAC, cache policies, and all List/Create calls have no

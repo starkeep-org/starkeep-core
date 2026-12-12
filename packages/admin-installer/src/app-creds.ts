@@ -245,7 +245,7 @@ export async function putCloudFrontSigningParameter(opts: {
     privateKey: opts.privateKey,
   });
   const description =
-    "CloudFront shared-file URL-signing config (keyPairId/domain/privateKey). " +
+    "CloudFront common-data URL-signing config (keyPairId/domain/privateKey). " +
     "Created by admin-installer.";
   try {
     await ssm.send(

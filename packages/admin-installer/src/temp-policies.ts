@@ -841,7 +841,7 @@ export function buildTempInstallCloudDataServerPolicy(
       {
         // Platform-owned CloudFront distribution + URL-signing key material
         // (Part A/B of the CloudFront plan). The CDS Pulumi program creates a
-        // distribution, an S3-origin Origin Access Control, a shared-files
+        // distribution, an S3-origin Origin Access Control, a common-data-files
         // cache policy, an RSA public key + key group, and the
         // signed-out-redirect and common-data-file-path viewer-request functions;
         // it also *reads* the
