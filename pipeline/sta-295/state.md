@@ -7,12 +7,12 @@
 - Order: 3
 - Operator: amkoller
 - Step: 7 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`); Reviewers B and C are done (`pipeline/sta-295/review-c-2.md`, `pipeline/sta-295/review-c-3.md`)
-- Next: the upgrade journey from release 1 passed on PR C's code (427912e8, `pipeline/sta-295/handoff/7.md`). PR D follows (`feat/sta-295-release-2-app-data`, stacked on this branch), then tier 3 standard and extended on PR D's head. F53, F54 and F55 wait for the owner, all Provisional.
+- Next: the owner answers F53, F54 and F55. The cloud runs of release 2 passed on PR D's head. Then PR C and PR D merge one right after the other.
 - Blocked by: nothing. Core #285 merged on 2026-12-11, and the branch sits on main 05cefbdd (#287) since the rebase of 2026-12-11.
 - PR: PR C is draft #286, https://github.com/starkeep-org/starkeep-core/pull/286; PR A was #282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239 and CLOUD-SETUP-270…279, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59. Release 2 uses MIGRATE-030 to MIGRATE-034, SYNC-089, CLOUD-SETUP-231 to CLOUD-SETUP-239 (the first range is full), CLOUD-SETUP-270, CLI-041, SHARED-218 and SHARED-219 so far.
-- Updated: 2026-12-12 02:42
+- Updated: 2026-12-12 04:46
 
 ## PR D
 
