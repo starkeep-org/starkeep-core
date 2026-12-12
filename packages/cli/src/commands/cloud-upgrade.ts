@@ -91,6 +91,9 @@ export async function wantsBackup(
   return io.confirm("Backups are off. Back up first?", { yes, defaultYes: true });
 }
 
+const OFFERS_AT_A_TERMINAL =
+  "At a terminal and without --yes, the update offers to continue without a backup.";
+
 /**
  * Back up the held cloud before `upgradeId` (CLOUD-SETUP-250). A failure
  * returns the cloud to service, since no stored data changed yet
@@ -100,11 +103,16 @@ export async function wantsBackup(
  * `mayRelease` is false when the update resumes an earlier one, which may
  * have gone further than this backup and pointed the apps at the new layout.
  * The cloud then stays held until the upgrade finishes.
+ *
+ * A cloud that stays held serves nobody for as long as AWS refuses the
+ * backup, so a person at a terminal may continue without one (CLOUD-SETUP-235).
+ * `--yes` approves no such step (CLOUD-SETUP-236). A backup that only waits
+ * for another one offers nothing, because a later update can take it.
  */
 export async function backUpHeldCloud(
   io: Io,
   upgradeId: string,
-  mayRelease: boolean,
+  options: { mayRelease: boolean; yes: boolean },
 ): Promise<void> {
   try {
     const taken = await backUpBeforeUpgrade(io, upgradeId);
@@ -121,15 +129,23 @@ export async function backUpHeldCloud(
       : [`${failed} The upgrade did not start.`, ...log];
     const held = `The cloud stays upgrading. Run \`${COMMAND}\` again.`;
     const released =
-      mayRelease &&
+      options.mayRelease &&
       (await cloudServesWithoutUpgrade(io)) &&
       (await clearCloudUpgrading(io).then(
         () => true,
         () => false,
       ));
-    if (!released) throw new CliError([reason[0], held, ...reason.slice(1)].join("\n"));
-    io.event({ type: "progress", message: "The cloud is back in service." });
-    throw new CliError(reason.join("\n"));
+    if (released) {
+      io.event({ type: "progress", message: "The cloud is back in service." });
+      throw new CliError(reason.join("\n"));
+    }
+    if (busy) throw new CliError([...reason, held].join("\n"));
+    if (options.yes || !io.interactive()) {
+      throw new CliError([reason[0], held, OFFERS_AT_A_TERMINAL, ...log].join("\n"));
+    }
+    io.warn(failed!);
+    if (await io.confirm("Continue without a backup?", { yes: false })) return;
+    throw new CliError([reason[0], held, ...log].join("\n"));
   }
 }
 

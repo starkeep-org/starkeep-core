@@ -316,7 +316,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     if (next && !started && !(await backupBeforeUpgradeExists(io, next, since))) {
       ensured = await setUpBackups(io);
       // That update may have gone further than its backup.
-      await backUpHeldCloud(io, next, false);
+      await backUpHeldCloud(io, next, { mayRelease: false, yes: options.yes });
     }
   } else if (breaking.length > 0) {
     if (moves) await announceMove(io);
@@ -363,7 +363,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
       setTimeout(resolve, options.upgradeWaitMs ?? PLATFORM_STATE_CACHE_MS),
     );
     holding = true;
-    if (backUp) await backUpHeldCloud(io, breaking[0]!, true);
+    if (backUp) await backUpHeldCloud(io, breaking[0]!, { mayRelease: true, yes: options.yes });
   }
   if (moves) {
     await moveObjects(io, {});

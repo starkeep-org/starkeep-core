@@ -439,4 +439,13 @@ describe("the backup that a resumed upgrade accepts", () => {
       ),
     ).toBe(false);
   });
+
+  it("is none when AWS refuses the list, so the update tries a backup and its failure says why", async () => {
+    state.world = fakeBackupWorld({ prefix: "sk", deny: true });
+    const { createIo } = await import("../src/io");
+    const handle = createIo({ json: false, cwd: dir, interactive: false, stdout: () => {} });
+    expect(
+      await backupBeforeUpgradeExists(handle, "0002_common_data", HELD_SINCE.toISOString()),
+    ).toBe(false);
+  });
 });
