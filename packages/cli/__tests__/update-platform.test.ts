@@ -1711,6 +1711,42 @@ describe("the cloud database's upgrade (STA-295)", () => {
       );
       expect(backupIds()).toEqual([MOVE.id]);
     });
+
+    it("goes on with the second upgrade alone when the first one finished, without another backup (CLOUD-SETUP-216)", async () => {
+      fakeCloudDatabase.ledger = currentLedger(catalog.list);
+      fakeCloudDatabase.codeCatalog = catalog.list;
+      fakeCloudDatabase.maintenance = {
+        upgradingSince: "2026-12-11T00:00:00Z",
+        migrationId: MOVE.id,
+        build: "abc",
+      };
+      catalog.list = [...catalog.list, { id: "0003_app_data", kind: "breaking" }];
+      const t = io();
+      await applyPlatform(t.handle, { ...upgrade, yes: false });
+      expect(t.out() + t.err()).toContain("Finishing upgrade 0003_app_data.");
+      expect(backupIds()).toEqual([]);
+      expect(deploys()[0]?.input).toEqual({ allowBreaking: true, redeployLine: REDEPLOY });
+      // The files that arrived during the first upgrade still follow it.
+      expect(state.runs.filter((r) => r.name === "move-objects").map((r) => r.input)).toEqual([
+        { catchUp: true },
+      ]);
+      expect(fakeCloudDatabase.flagWrites).toEqual(["cleared"]);
+    });
+
+    it("changes nothing when the database cannot take an upgrade (MIGRATE-035)", async () => {
+      const reason = "Upgrade 0003_app_data cannot run: two tables. Nothing was changed.";
+      catalog.list = [...catalog.list, { id: "0003_app_data", kind: "breaking" }];
+      fakeCloudDatabase.cannotRun = reason;
+      const t = io();
+      await expect(applyPlatform(t.handle, upgrade)).rejects.toMatchObject({
+        message: reason,
+        exitCode: 1,
+      });
+      expect(fakeCloudDatabase.checked).toEqual([[MOVE.id, "0003_app_data"]]);
+      expect(state.runs).toEqual([]);
+      expect(fakeCloudDatabase.flagWrites).toEqual([]);
+      expect(t.out() + t.err()).not.toContain("change stored data");
+    });
     const backupIds = () =>
       state.runs.filter((r) => r.name === "back-up-before-upgrade").map((r) => r.input.upgradeId);
   });

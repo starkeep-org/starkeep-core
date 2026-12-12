@@ -23,6 +23,10 @@ export const fakeCloudDatabase = {
   codeReadsFlag: true,
   /** The upgrades that the code the cloud runs knows. An install replaces them. */
   codeCatalog: [...CLOUD_MIGRATION_CATALOG] as readonly { id: string; kind: string }[],
+  /** Why the upgrades that change stored data cannot run on this database, or null. */
+  cannotRun: null as string | null,
+  /** The upgrades that each check asked about. */
+  checked: [] as string[][],
   /** The flag's writes, in order: the migration set, or "cleared". */
   flagWrites: [] as string[],
   /** Whether the connection drops before the flag is set. */
@@ -63,6 +67,8 @@ export function resetFakeCloudDatabase(): void {
   fakeCloudDatabase.serves = true;
   fakeCloudDatabase.codeReadsFlag = true;
   fakeCloudDatabase.codeCatalog = [...CLOUD_MIGRATION_CATALOG];
+  fakeCloudDatabase.cannotRun = null;
+  fakeCloudDatabase.checked = [];
   fakeCloudDatabase.flagWrites = [];
   fakeCloudDatabase.setFails = false;
   fakeCloudDatabase.setAnswerLost = false;
@@ -103,6 +109,10 @@ export const fakeCloudDatabaseAccess: CloudDatabaseAccess = {
     fakeCloudDatabase.maintenance = null;
     if (fakeCloudDatabase.clearAnswerLost) throw new Error("Connection terminated");
     return true;
+  },
+  async whyUpgradesCannotRun(_io, ids) {
+    fakeCloudDatabase.checked.push([...ids]);
+    return fakeCloudDatabase.cannotRun;
   },
   async serves() {
     return fakeCloudDatabase.serves;

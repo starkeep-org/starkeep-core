@@ -79,6 +79,7 @@ import {
   HELD_ELSEWHERE,
   setCloudUpgrading,
   takeOverCloudUpgrading,
+  whyUpgradesCannotRun,
 } from "./cloud-database";
 import {
   announceMove,
@@ -313,11 +314,15 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
   // the flag: the cloud then refuses its members without one (MIGRATE-033).
   const down =
     database.maintenance !== null || (breaking.length > 0 && (await cloudAwaitsUpgrade(io)));
+  if (breaking.length > 0) {
+    const refusal = await upgradeStep(down, () => whyUpgradesCannotRun(io, breaking));
+    if (refusal) await upgradeStep(down, () => Promise.reject(new CliError(refusal)));
+  }
   if (down) {
     // An earlier update stopped during an upgrade that changes stored data;
     // its question was answered then (CLOUD-SETUP-216).
-    const id =
-      database.maintenance?.migrationId ?? breaking[0] ?? migrations.pending[0]?.id ?? "unknown";
+    const flagged = database.maintenance?.migrationId;
+    const id = breaking[0] ?? flagged ?? migrations.pending[0]?.id ?? "unknown";
     io.event({
       type: "progress",
       message: `The cloud is still upgrading from an earlier update. Finishing upgrade ${id}.`,
@@ -328,8 +333,10 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     // That update may have stopped before its backup. A backup from before the
     // cloud was held lacks what members wrote in between, and one of a
     // migration that already started would not hold the data from before it.
+    // The flag names the first of one update's upgrades, so once that one
+    // started, its backup covers the ones after it: members wrote nothing since.
     const next = breaking[0];
-    const started = database.ledger?.some((row) => row.id === next);
+    const started = database.ledger?.some((row) => row.id === next || row.id === flagged);
     const since = left ?? hold;
     if (next && !started && !(await step(() => backupBeforeUpgradeExists(io, next, since)))) {
       ensured = await step(() => setUpHeldBackups(io));
