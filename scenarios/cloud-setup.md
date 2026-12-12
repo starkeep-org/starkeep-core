@@ -1592,11 +1592,14 @@ Scenario: [CLOUD-SETUP-233] A cloud operator whose pre-upgrade backup fails afte
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > keeps a cloud that an earlier update gave this checkout's code and no more held when the backup fails, because its new code needs the upgrade (CLOUD-SETUP-233)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when an earlier update stopped > keeps the cloud held when it fails, with scheduled backups on"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when an earlier update stopped > keeps the cloud held when it fails, with scheduled backups off"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > keeps the cloud held after Enter (CLOUD-SETUP-233)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > keeps the cloud held after n (CLOUD-SETUP-233)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > offers nothing while another backup runs, which a later update can follow (CLOUD-SETUP-233)"
   # Test: packages/cli/__tests__/cloud-database.test.ts › "the upgrade that the cloud's code needs > is the one its health names"
   # Test: packages/cli/__tests__/cloud-database.test.ts › "the upgrade that the cloud's code needs > is the baseline for release 1, whose health names a sync version alone"
   # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests stand in for the cloud, with the cloud's own rule for members' requests; no test runs two updates against a real cloud from before release 1.
-  # Note: The new code answers no member until the database holds the upgrade, so the update never says that such a cloud is back. The update takes the new code first on a cloud from before upgrades were recorded (CLOUD-SETUP-228). An update that resumes a stopped one also keeps the cloud held, because the stopped one may have moved the apps to the new layout.
+  # Note: The new code answers no member until the database holds the upgrade, so the update never says that such a cloud is back. The update takes the new code first on a cloud from before upgrades were recorded (CLOUD-SETUP-228). An update that resumes a stopped one also keeps the cloud held, because the stopped one may have moved the apps to the new layout. At a terminal, the update first asks whether to continue without a backup ([CLOUD-SETUP-235]), and this scenario holds after a no.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
   And the code that the cloud runs needs the upgrade, because this update or an earlier one that stopped deployed it
   And AWS refuses or fails the backup
@@ -1977,6 +1980,62 @@ Scenario: [CLOUD-SETUP-234] A cloud operator whose bootstrap update cannot read 
   When the cloud operator runs "starkeep update --bootstrap"
   Then the output says "Could not read the cloud's state, so the permission boundaries keep shared/. Run `starkeep login --admin`, then run this update again."
   And the change set leaves "shared/" in the permission boundaries
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-235] A cloud operator whose held cloud cannot be backed up continues without a backup, and members get the cloud back
+  # Intent: unclear F54
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > finishes the upgrade of a cloud from before the ledger after a yes (CLOUD-SETUP-235)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > finishes the upgrade of a cloud that an earlier update left held after a yes (CLOUD-SETUP-235)"
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "the backup that a resumed upgrade accepts > is none when AWS refuses the list, so the update tries a backup and its failure says why"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud; no real upgrade runs without a backup.
+  # Note: The update asks only when the cloud cannot return to service. When the cloud can, the update returns it and asks nothing ([CLOUD-SETUP-251]). A backup that waits for another one asks nothing either, because a later update can take it.
+  Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
+  And the cloud answers no requests, because an earlier update stopped during that upgrade
+  And AWS refuses or fails the backup
+  When the cloud operator runs "starkeep update --platform" at a terminal
+  Then the output says "Backup failed: <reason>."
+  And the update asks "Continue without a backup? [y/N]"
+  When the cloud operator answers "y"
+  Then the upgrade runs without a backup
+  And the output says "The cloud is back in service."
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-236] A cloud operator's update with "--yes" or without a terminal never continues without a backup that failed
+  # Intent: unclear F54
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > never continues without it with --yes at a terminal, and says what to do (CLOUD-SETUP-236)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > never continues without it with --yes and no terminal, and says what to do (CLOUD-SETUP-236)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > never continues without it without a terminal, and says what to do (CLOUD-SETUP-236)"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud.
+  Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
+  And the cloud answers no requests, because an earlier update stopped during that upgrade
+  And AWS refuses or fails the backup
+  When the cloud operator runs "starkeep update --platform --yes", or runs the update without a terminal
+  Then the output says "Backup failed: <reason>. The upgrade did not start."
+  And the output says "The cloud stays upgrading. Run `starkeep update --platform` again."
+  And the output says "At a terminal and without --yes, the update offers to continue without a backup."
+  And the cloud's database still lacks the upgrade
+  And the command exits with status 1
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-237] A cloud operator who declined to continue without a backup gets one from a later update, and the upgrade finishes
+  # Intent: unclear F54
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > takes the backup in a later update after a no, and finishes (CLOUD-SETUP-237)"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud.
+  Given a cloud operator's update could not back up the held cloud, and the cloud operator answered no to "Continue without a backup? [y/N]"
+  And AWS takes backups of the cloud database again
+  When the cloud operator runs "starkeep update --platform" again
+  Then the output says "Backup taken at <time>, kept until <date>." before the upgrade changes any stored data
+  And the update never asks "Continue without a backup?"
+  And the output says "The cloud is back in service."
 ```
 
 ```gherkin

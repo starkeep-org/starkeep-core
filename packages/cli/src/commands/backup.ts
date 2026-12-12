@@ -296,6 +296,8 @@ export async function backUpBeforeUpgrade(io: Io, upgradeId: string): Promise<Ba
  * An older one lacks what members wrote until then. `heldSince` comes from the
  * operator's clock and the backup's time from AWS. A wrong no costs one more
  * backup, and a wrong yes costs members' writes, so no margin widens the yes.
+ * A list that AWS refuses is a no as well: the backup that follows then fails
+ * with AWS's reason, where the update offers a way on (CLOUD-SETUP-235).
  */
 export async function backupBeforeUpgradeExists(
   io: Io,
@@ -305,7 +307,7 @@ export async function backupBeforeUpgradeExists(
   const aws = await backupAws(io);
   const { clusterId } = aws.target;
   const since = Date.parse(heldSince);
-  const kept = await listKeptBackups(aws, { kinds: true });
+  const kept = await listKeptBackups(aws, { kinds: true }).catch(() => []);
   return kept.some(
     (k) =>
       k.kind.kind === "before-upgrade" &&

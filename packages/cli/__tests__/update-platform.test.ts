@@ -1186,6 +1186,135 @@ describe("the cloud database's upgrade (STA-295)", () => {
         expect(fakeCloudDatabase.flagWrites).toEqual([]);
       });
     });
+
+    describe("when it fails and the cloud cannot serve without the upgrade", () => {
+      const QUESTION = "Continue without a backup? [y/N]";
+      const HELD = "The cloud stays upgrading. Run `starkeep update --platform` again.";
+      const OFFER =
+        "At a terminal and without --yes, the update offers to continue without a backup.";
+      const LOG = "The whole log: /runs/output.log";
+      const refused = () =>
+        new CliError(`Backup failed: AccessDenied.\n${LOG}`, 1, "BACKUP_FAILED");
+      const beforeRelease1 = () => {
+        fakeCloudDatabase.ledger = null;
+        fakeCloudDatabase.codeReadsFlag = false;
+      };
+      const stoppedEarlier = () => {
+        fakeCloudDatabase.maintenance = {
+          upgradingSince: "2026-12-09T00:00:00Z",
+          migrationId: BREAKING.id,
+          build: "abc",
+        };
+      };
+      /** A person at a terminal, who types `answers` in order. */
+      function terminal(...answers: string[]) {
+        let out = "";
+        const hear = (text: string) => void (out += text);
+        const handle = createIo({
+          json: false,
+          cwd: dir,
+          interactive: true,
+          answers,
+          stdout: hear,
+          stderr: hear,
+        });
+        return { handle, out: () => out };
+      }
+      beforeEach(() => {
+        state.failures["back-up-before-upgrade"] = refused();
+      });
+
+      it.each([
+        ["a cloud from before the ledger", beforeRelease1, ["y", "y"]],
+        ["a cloud that an earlier update left held", stoppedEarlier, ["y"]],
+      ])("finishes the upgrade of %s after a yes (CLOUD-SETUP-235)", async (_, start, answers) => {
+        start();
+        const t = terminal(...answers);
+        await applyPlatform(t.handle, { ...upgrade, yes: false });
+        expect(t.out()).toContain(`Backup failed: AccessDenied.\n${QUESTION}`);
+        expect(deploys().at(-1)?.input).toMatchObject({ allowBreaking: true });
+        expect(heldAtDeploys().at(-1)).toBe(true);
+        expect(t.out()).toContain("The cloud is back in service.");
+        expect(fakeCloudDatabase.maintenance).toBeNull();
+      });
+
+      it.each([
+        ["Enter", ""],
+        ["n", "n"],
+      ])("keeps the cloud held after %s (CLOUD-SETUP-233)", async (_, answer) => {
+        stoppedEarlier();
+        const t = terminal(answer);
+        await expect(applyPlatform(t.handle, { ...upgrade, yes: false })).rejects.toMatchObject({
+          message: `Backup failed: AccessDenied. The upgrade did not start.\n${HELD}\n${LOG}`,
+          exitCode: 1,
+        });
+        expect(t.out()).toContain(QUESTION);
+        expect(deploys()).toEqual([]);
+        expect(fakeCloudDatabase.maintenance?.migrationId).toBe(BREAKING.id);
+      });
+
+      it("takes the backup in a later update after a no, and finishes (CLOUD-SETUP-237)", async () => {
+        beforeRelease1();
+        await expect(
+          applyPlatform(terminal("y", "n").handle, { ...upgrade, yes: false }),
+        ).rejects.toThrow(HELD);
+        expect(fakeCloudDatabase.maintenance?.migrationId).toBe(BREAKING.id);
+
+        state.failures = {};
+        state.runs = [];
+        const t = terminal();
+        await applyPlatform(t.handle, { ...upgrade, yes: false });
+        expect(names()).toEqual([
+          "ensure-backups",
+          "back-up-before-upgrade",
+          "install-cloud-data-server",
+        ]);
+        expect(t.out()).toContain(line);
+        expect(t.out()).not.toContain(QUESTION);
+        expect(t.out()).toContain("The cloud is back in service.");
+        expect(fakeCloudDatabase.maintenance).toBeNull();
+      });
+
+      it.each([
+        ["with --yes at a terminal", true, true],
+        ["with --yes and no terminal", false, true],
+        ["without a terminal", false, false],
+      ])(
+        "never continues without it %s, and says what to do (CLOUD-SETUP-236)",
+        async (_, atTerminal, yes) => {
+          stoppedEarlier();
+          const t = atTerminal ? terminal("y", "y") : io();
+          await expect(applyPlatform(t.handle, { ...upgrade, yes })).rejects.toMatchObject({
+            message: `Backup failed: AccessDenied. The upgrade did not start.\n${HELD}\n${OFFER}\n${LOG}`,
+            exitCode: 1,
+          });
+          expect(t.out()).not.toContain(QUESTION);
+          expect(deploys()).toEqual([]);
+          expect(fakeCloudDatabase.maintenance?.migrationId).toBe(BREAKING.id);
+        },
+      );
+
+      it("offers nothing while another backup runs, which a later update can follow (CLOUD-SETUP-233)", async () => {
+        stoppedEarlier();
+        state.failures["back-up-before-upgrade"] = new CliError("Another run.", 1, "BUSY");
+        const t = terminal("y");
+        await expect(applyPlatform(t.handle, { ...upgrade, yes: false })).rejects.toThrow(
+          `Another backup is running. The upgrade did not start. Run the update again once it ends.\n${HELD}`,
+        );
+        expect(t.out()).not.toContain(QUESTION);
+        expect(deploys()).toEqual([]);
+      });
+
+      it("offers nothing when the cloud returns to service (CLOUD-SETUP-251)", async () => {
+        const t = terminal("y", "y");
+        await expect(applyPlatform(t.handle, { ...upgrade, yes: false })).rejects.toThrow(
+          "Backup failed: AccessDenied. The upgrade did not start.",
+        );
+        expect(t.out()).not.toContain(QUESTION);
+        expect(t.out()).toContain("The cloud is back in service.");
+        expect(deploys()).toEqual([]);
+      });
+    });
   });
 
   describe("the move to the common data layout", () => {
