@@ -7,7 +7,11 @@ import type {
   CloudLedgerRow,
   MaintenanceRow,
 } from "@starkeep/admin-installer/dsql-migrations/state";
-import { CLOUD_MIGRATION_CATALOG } from "@starkeep/admin-installer/dsql-migrations/catalog";
+import {
+  CLOUD_MIGRATION_CATALOG,
+  type CloudCatalogEntry,
+} from "@starkeep/admin-installer/dsql-migrations/catalog";
+import { platformRefusal } from "../../admin-installer/builtin-apps/cloud-data-server/src/platform-state";
 import type { CloudDatabaseAccess } from "../src/commands/cloud-database";
 
 export const fakeCloudDatabase = {
@@ -17,9 +21,22 @@ export const fakeCloudDatabase = {
   serves: true,
   /** Whether the code the cloud runs reads the maintenance flag. */
   codeReadsFlag: true,
+  /** The upgrades that the code the cloud runs knows. An install replaces them. */
+  codeCatalog: [...CLOUD_MIGRATION_CATALOG] as readonly { id: string; kind: string }[],
   /** The flag's writes, in order: the migration set, or "cleared". */
   flagWrites: [] as string[],
 };
+
+/**
+ * What a member's request gets now, by the cloud data server's own rule. Code
+ * from before the flag serves whatever the database says.
+ */
+export function memberAnswer(): number {
+  const { maintenance, ledger, codeCatalog, codeReadsFlag } = fakeCloudDatabase;
+  if (!codeReadsFlag) return 200;
+  const catalog = codeCatalog as readonly CloudCatalogEntry[];
+  return platformRefusal({ maintenance, ledger }, catalog)?.statusCode ?? 200;
+}
 
 /** The ledger of a cloud that holds `migrations`: by default, every one this checkout knows. */
 export function currentLedger(
@@ -39,6 +56,7 @@ export function resetFakeCloudDatabase(): void {
   fakeCloudDatabase.maintenance = null;
   fakeCloudDatabase.serves = true;
   fakeCloudDatabase.codeReadsFlag = true;
+  fakeCloudDatabase.codeCatalog = [...CLOUD_MIGRATION_CATALOG];
   fakeCloudDatabase.flagWrites = [];
 }
 
@@ -70,5 +88,9 @@ export const fakeCloudDatabaseAccess: CloudDatabaseAccess = {
   },
   async codeReadsFlag() {
     return fakeCloudDatabase.codeReadsFlag;
+  },
+  async codeNeeds() {
+    const { codeReadsFlag, codeCatalog } = fakeCloudDatabase;
+    return codeReadsFlag ? (codeCatalog.at(-1)?.id ?? null) : null;
   },
 };

@@ -6,16 +6,19 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: 4 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`, section "Steps"); C-0 to C-14 done, with the fixes of the early review (`pipeline/sta-295/early-review-c.md`)
-- Next: C-15's first run on sktest95. The suite `e2e-aws/src/common-data-upgrade.test.ts` is written and has not run against AWS yet.
+- Step: 4 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`, section "Steps"); C-0 to C-14 and C-17 done, with the fixes of both early reviews
+- Next: C-15's third run on sktest95 (`e2e-aws/README.md`, section "The upgrade from release 1"). Two runs stopped in the suite's seed, before the update started. Then the marks of the local tiers and the PR body.
 - Blocked by: nothing. Core #285 merged on 2026-12-11, and the branch sits on main 391985a6 since.
 - PR: PR C is draft #286, https://github.com/starkeep-org/starkeep-core/pull/286; PR A was #282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
-- IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59. Release 2 uses MIGRATE-030, MIGRATE-031, MIGRATE-032, SYNC-089, CLOUD-SETUP-231, CLOUD-SETUP-232 and SHARED-218 so far.
-- Updated: 2026-12-11 19:44
+- IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59. Release 2 uses MIGRATE-030, MIGRATE-031, MIGRATE-032, SYNC-089, CLOUD-SETUP-231 to CLOUD-SETUP-234 and SHARED-218 so far.
+- Updated: 2026-12-11 20:02
 
 ## Release 2 notes
 
+- 2026-12-11 step 4, fixes of the second early review (`impl-295c4`): `coord/evidence-295c/lens-trial-1.md`, findings 1 to 4 in code and finding 5 in `docs/upgrading-to-common-data.md`. Every finding's test failed first. The cloud's health gained `databaseUpgrade`. Unit, 2 workers, on this commit's sources: cli 460/0/0, operator 162/0/0, admin-installer 1279/0/0, cloud data server 842/0/0.
+- 2026-12-11 step 4, C-15 (`impl-295c4`): the suite has run twice on sktest95. Run 1 (2ea51151) seeded an unknown file type, and run 2 (32b44049) created a public link as an app without approval. Both defects were the suite's own. The stack stays on release 1's layout.
+- 2026-12-11 step 4 (`impl-295c4`): S3 accepted the rule `starkeep-expire-old-layout` on a throwaway versioned bucket in us-west-2, and a deleted file came back by its version ID. The bucket is gone.
 - 2026-12-11 step 4, C-14 (`impl-295c3`): earlier steps updated every test of `release-2-inventory.md`, which the guard of C-13 shows, so this step changes wording alone.
 - 2026-12-11 step 4, C-13 (`impl-295c3`): the stored-names guard, and the two scripts are gone. protocol-primitives unit 429/0/0. An old name put into a source file made the guard fail.
 - 2026-12-11 step 4, C-12 (`impl-295c3`): the job dispatcher starts nothing while the cloud is held. Tests on C-12's tree with 2 workers: cloud data server unit 842/0/0, integration 168/0/0.

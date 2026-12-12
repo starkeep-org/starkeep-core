@@ -6,7 +6,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const dir = mkdtempSync(join(tmpdir(), "cli-update-platform-"));
 process.env.STARKEEP_DIR = dir;
@@ -27,8 +27,10 @@ const state = vi.hoisted(() => ({
   bootstrapRerunHint: undefined as boolean | undefined,
   bootstrapRecordOutputs: undefined as boolean | undefined,
   cloud: null as { platform: unknown; drive: boolean | null; apps: unknown[] } | null,
-  /** The upgrades that the cloud keeps a backup from before. */
-  keptBackups: [] as string[],
+  /** The upgrades that the cloud keeps a backup from before, and each backup's time. */
+  keptBackups: [] as { id: string; takenAt: string }[],
+  /** What a member's request got each time the update said that the cloud is back. */
+  answersInService: [] as number[],
   /** A cloud run that fails, by its name. */
   failures: {} as Record<string, Error>,
   /** Each read of the cloud's registry and records. */
@@ -88,6 +90,7 @@ vi.mock("../src/cloud", async (original) => ({
         throw new Error("pulumi up failed");
       }
       db.codeReadsFlag = true;
+      db.codeCatalog = catalog.list;
       if (!run.input.stopBeforeBreaking) db.ledger = currentLedger(catalog.list);
     }
     state.locks[run.name] = run.lock;
@@ -123,7 +126,8 @@ vi.mock("../src/commands/cloud", async (original) => ({
 }));
 vi.mock("../src/commands/backup", async (original) => ({
   ...(await original<typeof import("../src/commands/backup")>()),
-  backupBeforeUpgradeExists: async (_io: unknown, id: string) => state.keptBackups.includes(id),
+  backupBeforeUpgradeExists: async (_io: unknown, id: string, since: string) =>
+    state.keptBackups.some((kept) => kept.id === id && kept.takenAt >= since),
 }));
 vi.mock("@starkeep/operator/service-control", async (original) => ({
   ...(await original<typeof import("@starkeep/operator/service-control")>()),
@@ -145,7 +149,7 @@ vi.mock("../src/commands/services", async (original) => ({
 }));
 
 const { applyPlatform } = await import("../src/commands/platform");
-const { fakeCloudDatabase, currentLedger } = await import("./fake-cloud-database");
+const { fakeCloudDatabase, currentLedger, memberAnswer } = await import("./fake-cloud-database");
 const { createIo } = await import("../src/io");
 const { CliError } = await import("../src/errors");
 
@@ -154,13 +158,17 @@ const RECORD = { commit: "abc", dirty: false, branch: "main", fingerprint: "f", 
 function io() {
   let out = "";
   let err = "";
+  const heard = (text: string) => {
+    if (text.includes("The cloud is back in service.")) state.answersInService.push(memberAnswer());
+    return text;
+  };
   return {
     handle: createIo({
       json: false,
       cwd: dir,
       interactive: false,
-      stdout: (t) => void (out += t),
-      stderr: (t) => void (err += t),
+      stdout: (t) => void (out += heard(t)),
+      stderr: (t) => void (err += heard(t)),
     }),
     out: () => out,
     err: () => err,
@@ -186,9 +194,17 @@ const deploys = () => state.runs.filter((r) => r.name.startsWith("install-"));
 const heldAtDeploys = () =>
   state.heldAtRun.filter((_, i) => state.runs[i]!.name.startsWith("install-"));
 
+// Whatever a test is about, the update never calls a cloud back in service
+// that refuses members' requests.
+afterEach(() => {
+  expect(state.answersInService.filter((status) => status !== 200)).toEqual([]);
+});
+
 beforeEach(() => {
   catalog.list = [catalog.baseline];
   fakeCloudDatabase.ledger = currentLedger(catalog.list);
+  fakeCloudDatabase.codeCatalog = [catalog.baseline];
+  state.answersInService = [];
   bootstrapStack.version = 2;
   bootstrapStack.reads = 0;
   state.cloudReads = 0;
@@ -1044,6 +1060,47 @@ describe("the cloud database's upgrade (STA-295)", () => {
     });
 
     it.each([
+      [
+        "a cloud from before the ledger",
+        () => {
+          fakeCloudDatabase.ledger = null;
+          fakeCloudDatabase.codeReadsFlag = false;
+        },
+        1,
+      ],
+      [
+        "a cloud whose code never reads the flag",
+        () => {
+          fakeCloudDatabase.codeReadsFlag = false;
+        },
+        1,
+      ],
+      [
+        "a cloud that an earlier update gave this checkout's code and no more",
+        () => {
+          fakeCloudDatabase.codeCatalog = catalog.list;
+        },
+        0,
+      ],
+    ])(
+      "keeps %s held when the backup fails, because its new code needs the upgrade (CLOUD-SETUP-233)",
+      async (_, start, installs) => {
+        start();
+        state.failures["back-up-before-upgrade"] = new CliError("Another run.", 1, "BUSY");
+        const t = io();
+        await expect(applyPlatform(t.handle, upgrade)).rejects.toMatchObject({
+          message:
+            "Another backup is running. The upgrade did not start. Run the update again once it ends.\n" +
+            "The cloud stays upgrading. Run `starkeep update --platform` again.",
+          exitCode: 1,
+        });
+        expect(deploys()).toHaveLength(installs);
+        expect(t.out() + t.err()).not.toContain("The cloud is back in service.");
+        expect(fakeCloudDatabase.maintenance?.migrationId).toBe(BREAKING.id);
+      },
+    );
+
+    it.each([
       ["Enter", "", true],
       ["y", "y", true],
       ["n", "n", false],
@@ -1087,8 +1144,14 @@ describe("the cloud database's upgrade (STA-295)", () => {
         expect(names()).toContain("back-up-before-upgrade");
       });
 
+      it("is taken again when the kept one is from before the cloud was held", async () => {
+        state.keptBackups = [{ id: BREAKING.id, takenAt: "2026-12-08T23:59:59Z" }];
+        await applyPlatform(io().handle, { ...upgrade, yes: false });
+        expect(names()).toContain("back-up-before-upgrade");
+      });
+
       it("is not taken again", async () => {
-        state.keptBackups = [BREAKING.id];
+        state.keptBackups = [{ id: BREAKING.id, takenAt: "2026-12-09T00:01:00Z" }];
         await applyPlatform(io().handle, { ...upgrade, yes: false });
         expect(names()).not.toContain("back-up-before-upgrade");
       });
@@ -1102,8 +1165,13 @@ describe("the cloud database's upgrade (STA-295)", () => {
         expect(deploys()).toHaveLength(1);
       });
 
-      it("keeps the cloud held when it fails and that update may have gone past a declined backup", async () => {
-        state.results["ensure-backups"] = { created: false, state: "off", line: "Backups: off." };
+      it.each([
+        ["on", "on since"],
+        ["off", "still off"],
+      ])("keeps the cloud held when it fails, with scheduled backups %s", async (setting) => {
+        // That update may have pointed the apps at the new layout after a
+        // declined backup, whatever the setting says now.
+        state.results["ensure-backups"] = { created: false, state: setting, line: "Backups." };
         state.failures["back-up-before-upgrade"] = new CliError("Backup failed: AccessDenied.");
         await expect(applyPlatform(io().handle, upgrade)).rejects.toThrow(
           "Backup failed: AccessDenied. The upgrade did not start.\n" +
@@ -1185,6 +1253,7 @@ describe("the cloud database's upgrade (STA-295)", () => {
 
     it("finishes a move that stopped after the migration with the second copy alone", async () => {
       fakeCloudDatabase.ledger = currentLedger(catalog.list);
+      fakeCloudDatabase.codeCatalog = catalog.list;
       fakeCloudDatabase.maintenance = {
         upgradingSince: "2026-12-11T00:00:00Z",
         migrationId: MOVE.id,
@@ -1206,7 +1275,7 @@ describe("the cloud database's upgrade (STA-295)", () => {
       expect(deploys()).toEqual([]);
 
       state.failures = {};
-      state.keptBackups = [MOVE.id];
+      state.keptBackups = [{ id: MOVE.id, takenAt: new Date().toISOString() }];
       state.runs = [];
       await applyPlatform(io().handle, { ...upgrade, yes: false });
       expect(state.runs.map((r) => r.name)).toEqual([

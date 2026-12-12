@@ -1552,9 +1552,13 @@ Scenario: [CLOUD-SETUP-250] A cloud operator's update backs up the cloud databas
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > runs while the cloud is held, before the upgrade, and says when it was taken (CLOUD-SETUP-250)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the update backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-220, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-250)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when an earlier update stopped > is taken again when the kept one is from before the cloud was held"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when an earlier update stopped > is not taken again"
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "the backup that a resumed upgrade accepts > is none from before the cloud was held, after which members wrote"
+  # Test: packages/cli/__tests__/cloud-backup.test.ts › "the backup that a resumed upgrade accepts > is none of another cluster, another upgrade or another kind"
   # Result: not run yet
   # Coverage: partial. No test lists the backup after a real upgrade.
-  # Note: The backup runs while the cloud answers no requests, so the backup holds the exact state before the upgrade.
+  # Note: The backup runs while the cloud answers no requests, so the backup holds the exact state before the upgrade. An update that resumes a stopped one takes a new backup unless one exists from the time the cloud has been held.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
   When the cloud operator runs "starkeep update --platform" and answers yes
   Then the output says "The cloud is upgrading." and then "Backing up the cloud database."
@@ -1567,14 +1571,40 @@ Scenario: [CLOUD-SETUP-250] A cloud operator's update backs up the cloud databas
 Scenario: [CLOUD-SETUP-251] A cloud operator whose pre-upgrade backup fails finds the cloud back in service with its data unchanged
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > returns the cloud to service after a failed backup (CLOUD-SETUP-251), and exits 1"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > an update whose backup AWS refuses returns the cloud to service and changes no stored data (CLOUD-SETUP-251)"
   # Result: not run yet
-  # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
+  And the code that the cloud runs serves members without the upgrade
   And AWS refuses or fails the backup
   When the cloud operator runs "starkeep update --platform" and answers yes
   Then the output says "Backup failed: <reason>. The upgrade did not start."
   And the output says "The cloud is back in service."
   And the cloud's database still lacks the upgrade, and members' records read as before
+  And the command exits with status 1
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-233] A cloud operator whose pre-upgrade backup fails after the cloud took the new code finds the cloud held until the next update finishes
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > keeps a cloud from before the ledger held when the backup fails, because its new code needs the upgrade (CLOUD-SETUP-233)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > keeps a cloud whose code never reads the flag held when the backup fails, because its new code needs the upgrade (CLOUD-SETUP-233)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > keeps a cloud that an earlier update gave this checkout's code and no more held when the backup fails, because its new code needs the upgrade (CLOUD-SETUP-233)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when an earlier update stopped > keeps the cloud held when it fails, with scheduled backups on"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when an earlier update stopped > keeps the cloud held when it fails, with scheduled backups off"
+  # Test: packages/cli/__tests__/cloud-database.test.ts › "the upgrade that the cloud's code needs > is the one its health names"
+  # Test: packages/cli/__tests__/cloud-database.test.ts › "the upgrade that the cloud's code needs > is the baseline for release 1, whose health names a sync version alone"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud, with the cloud's own rule for members' requests; no test runs two updates against a real cloud from before release 1.
+  # Note: The new code answers no member until the database holds the upgrade, so the update never says that such a cloud is back. The update takes the new code first on a cloud from before upgrades were recorded (CLOUD-SETUP-228). An update that resumes a stopped one also keeps the cloud held, because the stopped one may have moved the apps to the new layout.
+  Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
+  And the code that the cloud runs needs the upgrade, because this update or an earlier one that stopped deployed it
+  And AWS refuses or fails the backup
+  When the cloud operator runs "starkeep update --platform" and answers yes
+  Then the output says "Backup failed: <reason>. The upgrade did not start."
+  And the output says "The cloud stays upgrading. Run `starkeep update --platform` again."
+  And the output never says "The cloud is back in service."
+  And members' cloud apps answer no requests until a later update finishes
   And the command exits with status 1
 ```
 
@@ -1612,6 +1642,7 @@ Scenario: [CLOUD-SETUP-229] A cloud operator whose pre-upgrade backup cannot sta
   # Note: STA-309 review 3 item C1. The update tells this refusal apart from a failed backup (CLOUD-SETUP-251), because the same update succeeds once the other backup ends.
   Given a backup on demand of the cloud database is running
   And the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
+  And the code that the cloud runs serves members without the upgrade
   When the cloud operator runs "starkeep update --platform" and answers yes
   Then the output says "Another backup is running. The upgrade did not start. Run the update again once it ends."
   And the output says "The cloud is back in service."
@@ -1930,6 +1961,20 @@ Scenario: [CLOUD-SETUP-226] A cloud operator's bootstrap update keeps the old pr
   Given the cloud moved to the common data layout, and the cloud operator has not run the cleanup
   When the cloud operator runs "starkeep update --bootstrap"
   Then the output says "The permission boundaries keep shared/ until `starkeep update --cleanup` runs."
+  And the change set leaves "shared/" in the permission boundaries
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-234] A cloud operator whose bootstrap update cannot read the cloud's state learns that the old prefix stays allowed
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/bootstrap-update.test.ts › "the old prefix in the permission boundaries (STA-295) > stays when the cloud's state cannot be read, and the update says so"
+  # Test: packages/cli/__tests__/bootstrap-update.test.ts › "the old prefix in the permission boundaries (STA-295) > says nothing of an unread state once the stack dropped shared/"
+  # Result: not run yet
+  # Note: The bootstrap update uses the terminal's AWS credentials and reads the cloud's state with the admin's sign-in, which may have ended.
+  Given the cloud operator ran "starkeep update --cleanup", and the admin's sign-in on this computer ended
+  When the cloud operator runs "starkeep update --bootstrap"
+  Then the output says "Could not read the cloud's state, so the permission boundaries keep shared/. Run `starkeep login --admin`, then run this update again."
   And the change set leaves "shared/" in the permission boundaries
 ```
 

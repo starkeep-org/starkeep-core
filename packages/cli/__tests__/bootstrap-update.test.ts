@@ -6,7 +6,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CreateChangeSetCommand,
   DeleteChangeSetCommand,
@@ -22,7 +22,8 @@ process.env.STARKEEP_DIR = dir;
 const { runBootstrapUpdate, updateTarget } = await import("../src/commands/cloud");
 const { createIo } = await import("../src/io");
 const { CliError } = await import("../src/errors");
-const { currentLedger, fakeCloudDatabase } = await import("./fake-cloud-database");
+const { currentLedger, fakeCloudDatabase, fakeCloudDatabaseAccess } =
+  await import("./fake-cloud-database");
 const { CLOUD_MIGRATION_CATALOG } =
   await import("@starkeep/admin-installer/dsql-migrations/catalog");
 
@@ -125,6 +126,9 @@ beforeEach(() => writeConfig(CONFIG));
 
 describe("the old prefix in the permission boundaries (STA-295)", () => {
   const KEEPS = "The permission boundaries keep shared/ until `starkeep update --cleanup` runs.";
+  const UNREAD =
+    "Could not read the cloud's state, so the permission boundaries keep shared/. " +
+    "Run `starkeep login --admin`, then run this update again.";
   const CLOUD = { ...CONFIG, auroraEndpoint: "abc.dsql.us-east-2.on.aws" };
   const apply = () => options({ apply: true, yes: true });
   const cleanedUp = () =>
@@ -159,6 +163,33 @@ describe("the old prefix in the permission boundaries (STA-295)", () => {
     await runBootstrapUpdate(t.handle, apply(), clients);
     expect(t.out()).not.toContain(KEEPS);
     expect(template()).toContain("/shared/");
+  });
+
+  it("stays when the cloud's state cannot be read, and the update says so", async () => {
+    fakeCloudDatabase.ledger = cleanedUp();
+    const read = vi.spyOn(fakeCloudDatabaseAccess, "read").mockRejectedValue(new Error("expired"));
+    try {
+      const { clients, template } = aws({ outputs: { BootstrapVersion: "1" } });
+      const t = io();
+      await runBootstrapUpdate(t.handle, apply(), clients);
+      expect(t.out()).toContain(UNREAD);
+      expect(template()).toContain("/shared/");
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it("says nothing of an unread state once the stack dropped shared/", async () => {
+    const read = vi.spyOn(fakeCloudDatabaseAccess, "read").mockRejectedValue(new Error("expired"));
+    try {
+      const { clients, template } = aws({ outputs: { BootstrapVersion: "2" } });
+      const t = io();
+      await runBootstrapUpdate(t.handle, apply(), clients);
+      expect(t.out()).not.toContain(UNREAD);
+      expect(template()).not.toContain("/shared/");
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it("stays in the stack of a deployment other than this computer's, whose database nobody read", async () => {

@@ -24,6 +24,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import {
+  BackupClient,
+  DeleteBackupVaultAccessPolicyCommand,
+  PutBackupVaultAccessPolicyCommand,
+} from "@aws-sdk/client-backup";
+import {
   CreateFunctionCommand,
   DeleteFunctionCommand,
   InvokeCommand,
@@ -52,11 +57,12 @@ import {
 import { COMMON_DATA_KEY_PREFIX, SYNC_PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
 import { startLocalDataServer, type LocalDataServer } from "@starkeep/testkit";
 import { withOldLayoutAccess } from "../../packages/admin-installer/src/old-layout-access.js";
+import { backupNames } from "../../packages/admin-installer/src/backups.js";
 import { roleChain } from "../../packages/admin-installer/src/session.js";
 import { signInTestAdmin } from "./admin-user.js";
 import { readBootstrapStack, stackConfigFrom } from "./bootstrap-stack.js";
 import { chromium, signInWithBrowser, watchPageProblems } from "./browser.js";
-import { runCliProcess } from "./cli-process.js";
+import { CliFailure, runCliProcess } from "./cli-process.js";
 import { cloudAppTokens } from "./cloud-app-session.js";
 import { AWS_TESTS_ENABLED, REGION, RELEASE_1_DIR, STACK_PREFIX, TEARDOWN } from "./env.js";
 import {
@@ -395,6 +401,18 @@ interface MadeFile {
       );
     }
 
+    /** The operator's update of the platform and the bootstrap stack. */
+    function updatePlatform(onOutput?: (text: string) => void): Promise<string> {
+      return runCliProcess("pnpm", ["tsx", "src/update-platform.ts"], {
+        label: "starkeep update --platform --bootstrap",
+        timeoutMs: 70 * MINUTE,
+        stoppedNote: pulumiLockNote(config.pulumiStateBucket),
+        cwd: join(REPO_ROOT, "e2e-aws"),
+        env: { ...process.env, STARKEEP_DIR: paths.dataDir },
+        onOutput,
+      });
+    }
+
     async function signIn(): Promise<void> {
       ({ admin, session } = await signInTestAdmin(paths, config));
     }
@@ -618,14 +636,16 @@ interface MadeFile {
       // A photo that the app's server in the cloud saves.
       await register((path, init) => cloud(probeId, path, init), freshPng(45), "image/png");
 
-      shared = local[1]!;
+      // Only an app approved to publish may create a public link, for photos
+      // alone. The link names the original, and the page shows its stand-in.
+      shared = archived;
       const { publicShare } = await cloudJson<{ publicShare: { linkToken: string } }>(
-        DRIVE,
+        probeId,
         "/data/public-shares",
         {
           source: { kind: "record", recordId: shared.id },
           serves: "original",
-          title: "Upgrade notes",
+          title: "Upgrade photo",
           lifetime: "never",
         },
       );
@@ -704,6 +724,52 @@ interface MadeFile {
 
     // ── The update ───────────────────────────────────────────────────────────
 
+    it("an update whose backup AWS refuses returns the cloud to service and changes no stored data (CLOUD-SETUP-251)", async () => {
+      await signIn();
+      const backup = new BackupClient({ region: REGION });
+      const { vault } = backupNames(STACK_PREFIX);
+      await backup.send(
+        new PutBackupVaultAccessPolicyCommand({
+          BackupVaultName: vault,
+          Policy: JSON.stringify({
+            Version: "2012-10-17",
+            Statement: [
+              {
+                Effect: "Deny",
+                Principal: "*",
+                Action: "backup:StartBackupJob",
+                Resource: "*",
+              },
+            ],
+          }),
+        }),
+      );
+      let failure: unknown;
+      try {
+        await updatePlatform();
+      } catch (err) {
+        failure = err;
+      } finally {
+        await backup.send(new DeleteBackupVaultAccessPolicyCommand({ BackupVaultName: vault }));
+      }
+      if (!(failure instanceof CliFailure)) throw failure ?? new Error("The update passed.");
+      expect(failure.exitCode, failure.output).toBe(1);
+      expectInOrder(failure.output, [
+        "The stack reached UPDATE_COMPLETE.",
+        "The cloud is upgrading.",
+        "The cloud is back in service.",
+        /Backup failed: .+ The upgrade did not start\./,
+      ]);
+      expect(await sql("SELECT upgrading_since FROM platform.maintenance")).toEqual([]);
+      // The running code caches the flag for a moment.
+      await eventually(
+        async () => expect((await cloud(DRIVE, "/data/records?limit=1")).status).toBe(200),
+        { timeoutMs: MINUTE, intervalMs: 3_000 },
+      );
+      expect(await objectsUnder(OLD_PREFIX)).toEqual(objectsBefore);
+      expect((await objectsUnder(NEW_PREFIX)).size).toBe(0);
+    });
+
     it(
       "the update backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-220, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-250)",
       async () => {
@@ -711,27 +777,19 @@ interface MadeFile {
         let seen = "";
         let refusal: Promise<number> | undefined;
         let lateAnswer: Promise<number> | undefined;
-        updateOutput = await runCliProcess("pnpm", ["tsx", "src/update-platform.ts"], {
-          label: "starkeep update --platform --bootstrap",
-          timeoutMs: 70 * MINUTE,
-          stoppedNote: pulumiLockNote(config.pulumiStateBucket),
-          cwd: join(REPO_ROOT, "e2e-aws"),
-          env: { ...process.env, STARKEEP_DIR: paths.dataDir },
-          onOutput: (text) => {
-            seen += text;
-            // The cloud's cached flag has expired once the backup starts.
-            if (!refusal && seen.includes("Backing up the cloud database.")) {
-              refusal = cloud(DRIVE, "/data/records?limit=1").then((res) => res.status);
-              refusal.catch(() => {});
-            }
-            if (!lateAnswer && /Copied [\d,]+ files to common-data\/\./.test(seen)) {
-              lateAnswer = lateUpload.put().then((res) => res.status);
-              lateAnswer.catch(() => {});
-            }
-          },
+        updateOutput = await updatePlatform((text) => {
+          seen += text;
+          // The cloud's cached flag has expired once the backup starts.
+          if (!refusal && seen.includes("Backing up the cloud database.")) {
+            refusal = cloud(DRIVE, "/data/records?limit=1").then((res) => res.status);
+            refusal.catch(() => {});
+          }
+          if (!lateAnswer && /Copied [\d,]+ files to common-data\/\./.test(seen)) {
+            lateAnswer = lateUpload.put().then((res) => res.status);
+            lateAnswer.catch(() => {});
+          }
         });
         expectInOrder(updateOutput, [
-          "The stack reached UPDATE_COMPLETE.",
           `The upgrade copies ${objectsBefore.size.toLocaleString("en-US")} files (`,
           "Upgrade 0002_common_data changes stored data. The cloud answers no requests while it runs.",
           "The cloud is upgrading.",
@@ -854,7 +912,7 @@ interface MadeFile {
       expect(items.status, await items.clone().text()).toBe(200);
       const { items: shown } = (await items.json()) as { items: unknown[] };
       expect(shown).toHaveLength(1);
-      const file = await fetch(`${base}/file/upgrade-notes.txt`);
+      const file = await fetch(`${base}/file/upgrade-photo.jpg`);
       expect(file.status).toBe(200);
       expect(Buffer.from(await file.arrayBuffer()).equals(shared.bytes)).toBe(true);
     });

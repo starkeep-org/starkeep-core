@@ -83,7 +83,7 @@ vi.mock("@starkeep/admin-installer/backups", async (original) => {
 
 const { fakeBackupWorld } = await import("@starkeep/admin-installer/testing/fake-backup-client");
 const { main } = await import("../src/main");
-const { backUpBeforeUpgrade } = await import("../src/commands/backup");
+const { backUpBeforeUpgrade, backupBeforeUpgradeExists } = await import("../src/commands/backup");
 const { RUN_SLOTS } = await import("@starkeep/operator/operation-runs");
 
 const point = (n: number, at: Date, extra: Partial<FakeBackupWorld["recoveryPoints"][0]> = {}) => ({
@@ -404,5 +404,39 @@ describe("a backup before an upgrade (STA-295's interface, plan D5)", () => {
       RecoveryPointTags: { "starkeep:backupKind": "before-upgrade" },
     });
     expect(out).toContain("Backing up the cloud database.");
+  });
+});
+
+describe("the backup that a resumed upgrade accepts", () => {
+  const HELD_SINCE = ago(HOUR);
+  const before = (n: number, at: Date, upgradeId: string, clusterId?: string) =>
+    point(n, at, {
+      scheduled: false,
+      tags: { "starkeep:backupKind": "before-upgrade", "starkeep:upgradeId": upgradeId },
+      ...(clusterId ? { clusterId } : {}),
+    });
+  const accepts = async (...points: ReturnType<typeof point>[]) => {
+    const { createIo } = await import("../src/io");
+    state.world = fakeBackupWorld({ prefix: "sk", recoveryPoints: points });
+    const handle = createIo({ json: false, cwd: dir, interactive: false, stdout: () => {} });
+    return backupBeforeUpgradeExists(handle, "0002_common_data", HELD_SINCE.toISOString());
+  };
+
+  it("is one taken for this upgrade since the cloud was held", async () => {
+    expect(await accepts(before(1, HELD_SINCE, "0002_common_data"))).toBe(true);
+  });
+
+  it("is none from before the cloud was held, after which members wrote", async () => {
+    expect(await accepts(before(1, ago(HOUR + 1), "0002_common_data"))).toBe(false);
+  });
+
+  it("is none of another cluster, another upgrade or another kind", async () => {
+    expect(
+      await accepts(
+        before(1, NOW, "0002_common_data", "earlier-cluster"),
+        before(2, NOW, "0003_app_data"),
+        point(3, NOW),
+      ),
+    ).toBe(false);
   });
 });

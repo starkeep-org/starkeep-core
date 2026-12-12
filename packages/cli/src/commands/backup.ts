@@ -290,10 +290,30 @@ export async function backUpBeforeUpgrade(io: Io, upgradeId: string): Promise<Ba
   })) as BackUpResult;
 }
 
-/** Whether the cloud keeps a backup that an update took before `upgradeId`. */
-export async function backupBeforeUpgradeExists(io: Io, upgradeId: string): Promise<boolean> {
-  const kept = await listKeptBackups(await backupAws(io), { kinds: true });
-  return kept.some((k) => k.kind.kind === "before-upgrade" && k.kind.upgradeId === upgradeId);
+/**
+ * Whether the cloud keeps a backup of its current cluster that an update took
+ * before `upgradeId`, at or after `heldSince`, when the cloud stopped serving.
+ * An older one lacks what members wrote until then. `heldSince` comes from the
+ * operator's clock and the backup's time from AWS. A wrong no costs one more
+ * backup, and a wrong yes costs members' writes, so no margin widens the yes.
+ */
+export async function backupBeforeUpgradeExists(
+  io: Io,
+  upgradeId: string,
+  heldSince: string,
+): Promise<boolean> {
+  const aws = await backupAws(io);
+  const { clusterId } = aws.target;
+  const since = Date.parse(heldSince);
+  const kept = await listKeptBackups(aws, { kinds: true });
+  return kept.some(
+    (k) =>
+      k.kind.kind === "before-upgrade" &&
+      k.kind.upgradeId === upgradeId &&
+      clusterId !== null &&
+      k.clusterId === clusterId &&
+      k.takenAt.getTime() >= since,
+  );
 }
 
 export const cloudBackupSetCommand: Command = {

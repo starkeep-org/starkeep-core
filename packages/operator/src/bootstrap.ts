@@ -258,7 +258,10 @@ export interface ResourceChangeRow {
   scope: string;
 }
 
-export type BootstrapPreview =
+export type BootstrapPreview = {
+  /** The previewed template's boundaries still allow `shared/`. */
+  keepsOldPrefix: boolean;
+} & (
   | { kind: "no-changes" }
   | {
       kind: "changes";
@@ -268,7 +271,8 @@ export type BootstrapPreview =
       risky: number;
       /** With `verbose`: each changed property and the template diff. */
       details?: string[];
-    };
+    }
+);
 
 export interface UpdateClients extends OwnerClients {
   waitForChangeSet?: (stackName: string, changeSetName: string) => Promise<void>;
@@ -311,10 +315,9 @@ export async function previewBootstrapUpdate(
   });
   if (!stack) throw new Error(`No stack named ${stackName} exists in ${target.region}.`);
   const reported = stack.Outputs?.find((o) => o.OutputKey === "BootstrapVersion")?.OutputValue;
-  const template = renderUpdateTemplate(
-    target,
-    bootstrapVersionForUpdate(reported, options.cleanedUp),
-  );
+  const version = bootstrapVersionForUpdate(reported, options.cleanedUp);
+  const keepsOldPrefix = version === BOOTSTRAP_VERSION.bothPrefixes;
+  const template = renderUpdateTemplate(target, version);
   const changeSetName = clients.changeSetName ?? `update-bootstrap-${stamp()}`;
   await cf.send(
     new CreateChangeSetCommand({
@@ -346,7 +349,7 @@ export async function previewBootstrapUpdate(
       reason.includes("didn't contain changes") ||
       reason.includes("No updates are to be performed")
     )
-      return { kind: "no-changes" };
+      return { kind: "no-changes", keepsOldPrefix };
     throw new Error(`Error: the change set failed: ${reason}`);
   }
   const changes = await allChanges(cf, stackName, changeSetName, false);
@@ -363,7 +366,13 @@ export async function previewBootstrapUpdate(
   const risky = rows.filter(
     (r) => r.action === "Remove" || r.replacement === "True" || r.replacement === "Conditional",
   ).length;
-  const preview: BootstrapPreview = { kind: "changes", changeSetName, changes: rows, risky };
+  const preview: BootstrapPreview = {
+    kind: "changes",
+    keepsOldPrefix,
+    changeSetName,
+    changes: rows,
+    risky,
+  };
   if (options.verbose) {
     const withValues = await allChanges(cf, stackName, changeSetName, true);
     const live = await cf.send(

@@ -241,6 +241,16 @@ export async function runBootstrapUpdate(
   } catch (err) {
     throw new CliError(err instanceof Error ? err.message : String(err));
   }
+  if (move === null && preview.keepsOldPrefix) {
+    // The wide boundary is the safe choice, and nobody knows whether the
+    // cleanup ran, so "nothing to do" alone would claim too much.
+    io.event({
+      type: "progress",
+      message:
+        "Could not read the cloud's state, so the permission boundaries keep shared/. " +
+        "Run `starkeep login --admin`, then run this update again.",
+    });
+  }
   if (preview.kind === "no-changes") {
     io.event({
       type: "progress",

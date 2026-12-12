@@ -11,7 +11,7 @@ const KEY = Symbol.for("starkeep.cli.cloud-database");
 const store = globalThis as Record<symbol, unknown>;
 let saved: unknown;
 
-const { cloudCodeReadsFlag } = await import("../src/commands/cloud-database");
+const { cloudCodeReadsFlag, cloudCodeNeeds } = await import("../src/commands/cloud-database");
 const { createIo } = await import("../src/io");
 
 const io = createIo({ json: false, cwd: process.cwd(), interactive: false, stdout: () => {} });
@@ -39,6 +39,29 @@ function health(answer: () => Promise<Response>) {
   });
   return seen;
 }
+
+describe("the upgrade that the cloud's code needs", () => {
+  it("is the one its health names", async () => {
+    health(async () =>
+      Response.json({ syncProtocolVersion: 2, databaseUpgrade: "0002_common_data" }),
+    );
+    expect(await cloudCodeNeeds(io)).toBe("0002_common_data");
+  });
+
+  it("is the baseline for release 1, whose health names a sync version alone", async () => {
+    health(async () => Response.json({ status: "ok", syncProtocolVersion: 1 }));
+    expect(await cloudCodeNeeds(io)).toBe("0001_baseline");
+  });
+
+  it("is unknown for later code that names none, for older code, and without an answer", async () => {
+    health(async () => Response.json({ status: "ok", syncProtocolVersion: 2 }));
+    expect(await cloudCodeNeeds(io)).toBeNull();
+    health(async () => Response.json({ status: "ok", protocolVersion: "1.2.0" }));
+    expect(await cloudCodeNeeds(io)).toBeNull();
+    health(async () => new Response("bad gateway", { status: 502 }));
+    expect(await cloudCodeNeeds(io)).toBeNull();
+  });
+});
 
 describe("whether the cloud's code reads the maintenance flag", () => {
   it("says yes when the cloud's health reports its sync version", async () => {

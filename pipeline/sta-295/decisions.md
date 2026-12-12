@@ -1174,3 +1174,37 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.
 - `.changeset/common-data-storage-names.md` said that stored names keep `shared`. Both changes ship in one release, so it states the new prefix and the new digest scope now.
 - Cost to reverse: low until the release.
 - Tags: release, packages
+
+### STA-295 · step 4 · 2026-12-11 20:00 — the running code says which upgrade it needs
+
+- Question: After a failed backup, the update may call the cloud back in service only when the deployed code serves without the pending upgrade (`coord/evidence-295c/lens-trial-1.md`, finding 1; the coordinator's ruling). How does the update learn what the deployed code needs?
+- Alternatives: this run's history, which forgets an install that an earlier run made; the deploy record's commit, which a deploy that stopped partway leaves behind and which a dirty checkout does not describe; the sync version, which need not change with an upgrade; a field of the public health check.
+- Choice: `/health` reports `databaseUpgrade`, the newest migration of the running build's catalog. The update reads the ledger again and releases the flag only when the ledger holds that migration. Release 1 has no such field and reports sync version 1, so it counts as code that needs the baseline alone. Every other answer without the field, and no answer, keeps the cloud held.
+- The migration's ID is public source, so the open health check reveals no secret.
+- CLOUD-SETUP-233 states what the operator and the members see. The CLI's stand-in cloud now answers members by `platformRefusal`, and every test of `update-platform.test.ts` fails when the update calls a refusing cloud back in service.
+- Cost to reverse: low. A later release can drop the field once no update reads it.
+- Tags: cli, cloud, upgrade
+
+### STA-295 · step 4 · 2026-12-11 20:00 — which backup a resumed upgrade accepts, and when a resume releases the cloud
+
+- Question: A resumed update accepted any kept backup of the same upgrade, and released the cloud after a failed backup when scheduled backups were on (findings 2 and 3; the coordinator's rulings).
+- Alternatives: a clock margin of some minutes on the backup's time; no margin. For the release: today's backup setting; never on a resume.
+- Choice: The backup must hold the current cluster and must date from `maintenance.upgradingSince` or later, without a margin. A resumed update never releases the cloud. A wrong refusal costs one more backup, and a wrong acceptance costs members' writes.
+- Cost to reverse: low.
+- Tags: cli, backup, upgrade
+
+### STA-295 · step 4 · 2026-12-11 20:00 — the bootstrap update names a state it could not read
+
+- Question: `starkeep update --bootstrap` said "Nothing to do." when it could not read whether the cleanup ran (finding 4). When does it say so?
+- Alternatives: only after a failed read; whenever nobody read the state and the previewed template keeps `shared/`.
+- Choice: The second, which also covers a deployment that this computer does not hold. A stack that already dropped `shared/` gets no line, because no read could change its template. CLOUD-SETUP-234 states the line.
+- Cost to reverse: low.
+- Tags: cli, copy
+
+### STA-295 · step 4 · 2026-12-11 20:00 — where the operator reads the steps of release 2
+
+- Question: Offline-ready web apps need their own update before their members sync (finding 5). Where does the operator read that?
+- Alternatives: the update's output; a changeset; a document like `docs/upgrading-to-own-addresses.md`.
+- Choice: `docs/upgrading-to-common-data.md`, with every step of the upgrade in order. The output stays as it is, by the coordinator's ruling.
+- Cost to reverse: low.
+- Tags: docs, upgrade

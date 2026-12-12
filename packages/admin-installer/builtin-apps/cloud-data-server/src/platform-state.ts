@@ -126,6 +126,16 @@ export function syncHealthFields(): { syncProtocolVersion: number } {
   return { syncProtocolVersion: SYNC_PROTOCOL_VERSION };
 }
 
+/**
+ * The newest upgrade this build needs the database to hold, which the public
+ * health check reports. The operator's update reads it to tell whether the
+ * running code can serve before an upgrade that did not run
+ * (CLOUD-SETUP-233): {@link platformRefusal} refuses members without it.
+ */
+export function databaseUpgradeField(): { databaseUpgrade: string } {
+  return { databaseUpgrade: CLOUD_MIGRATION_CATALOG.at(-1)?.id ?? BASELINE_ID };
+}
+
 const loggedOnce = new Set<string>();
 
 /** Test seam: forget which lines this container logged. */

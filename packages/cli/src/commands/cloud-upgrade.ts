@@ -15,7 +15,7 @@ import { BUSY, runCloud } from "../cloud";
 import { CliError } from "../errors";
 import type { Io } from "../io";
 import { backUpBeforeUpgrade } from "./backup";
-import { clearCloudUpgrading } from "./cloud-database";
+import { clearCloudUpgrading, cloudServesWithoutUpgrade } from "./cloud-database";
 
 const COMMAND = "starkeep update --platform";
 
@@ -94,11 +94,12 @@ export async function wantsBackup(
 /**
  * Back up the held cloud before `upgradeId` (CLOUD-SETUP-250). A failure
  * returns the cloud to service, since no stored data changed yet
- * (CLOUD-SETUP-229, CLOUD-SETUP-251).
+ * (CLOUD-SETUP-229, CLOUD-SETUP-251), but only when the code that the cloud
+ * runs serves members without the upgrade (CLOUD-SETUP-233).
  *
- * `mayRelease` is false when an earlier update may already have gone further
- * than this backup: that update may have pointed the apps at the new layout,
- * so the cloud stays held until the upgrade finishes.
+ * `mayRelease` is false when the update resumes an earlier one, which may
+ * have gone further than this backup and pointed the apps at the new layout.
+ * The cloud then stays held until the upgrade finishes.
  */
 export async function backUpHeldCloud(
   io: Io,
@@ -119,6 +120,7 @@ export async function backUpHeldCloud(
     const held = `The cloud stays upgrading. Run \`${COMMAND}\` again.`;
     const released =
       mayRelease &&
+      (await cloudServesWithoutUpgrade(io)) &&
       (await clearCloudUpgrading(io).then(
         () => true,
         () => false,
