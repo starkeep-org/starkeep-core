@@ -39,7 +39,8 @@ import {
 } from "@aws-sdk/client-cognito-identity-provider";
 import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import pg from "pg";
-import { DATA_GROUP } from "@starkeep/protocol-primitives";
+import { COMMON_DATA_SCHEMA, DATA_GROUP } from "@starkeep/protocol-primitives";
+import { CloudDatabaseBehindError } from "../src/dsql-migrations/state.js";
 
 const args = process.argv.slice(2);
 const APPLY = args.includes("--yes");
@@ -146,10 +147,17 @@ async function main(): Promise<void> {
     });
     await client.connect();
     try {
+      // Before the upgrade the rows have other names, so the count below would
+      // miss them and the files alone would go.
+      const { rows: upgraded } = await client.query(
+        `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
+        [COMMON_DATA_SCHEMA],
+      );
+      if (upgraded.length === 0) throw new CloudDatabaseBehindError();
       const owned = (
         await client.query(
           `SELECT table_schema || '.' || table_name AS t FROM information_schema.columns
-            WHERE column_name = 'user_id' AND (table_schema = 'common_data' OR table_schema LIKE 'app\\_%')
+            WHERE column_name = 'user_id' AND (table_schema = '${COMMON_DATA_SCHEMA}' OR table_schema LIKE 'app\\_%')
             ORDER BY 1`,
         )
       ).rows.map((r) => r.t as string);
