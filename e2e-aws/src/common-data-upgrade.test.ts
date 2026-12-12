@@ -383,7 +383,8 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
       for (let i = 0; i < ids.length; i += 100) {
         const chunk = ids.slice(i, i + 100);
         const { urls } = await cloudJson<{
-          urls: Record<string, { url: string; sizeBytes?: number }>;
+          // The cloud answers its bigint column as text.
+          urls: Record<string, { url: string; sizeBytes?: number | string }>;
         }>(DRIVE, "/data/records/file-urls", { ids: chunk });
         for (let j = 0; j < chunk.length; j += 10) {
           await Promise.all(
@@ -393,7 +394,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
               const res = await fetchFile(entry.url, { headers: { Range: "bytes=0-0" } });
               await res.arrayBuffer();
               const total = Number(res.headers.get("content-range")?.split("/")[1]);
-              if (res.status !== 206 || total !== entry.sizeBytes) {
+              if (res.status !== 206 || total !== Number(entry.sizeBytes)) {
                 unreadable.push(`${id}: ${res.status}, ${total} of ${entry.sizeBytes} bytes`);
               }
             }),
