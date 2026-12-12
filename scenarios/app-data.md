@@ -51,7 +51,7 @@ Scenario: [APP-DATA-003] An app cannot reach the platform's own bookkeeping tabl
 @local @cloud
 Scenario: [APP-DATA-004] Two apps that declare a table with the same name keep separate rows
   # Intent: confirmed
-  # Note: Each app's tables live under the app's own name: `app_<appId>.<table>` in the cloud, `<appId>_syncable_<table>` on a computer.
+  # Note: Each app's tables live under the app's own name: `app_data.<appId>__<table>` in the cloud, `<appId>_syncable_<table>` on a computer.
   Given an app developer's two apps each declare a table called "notes"
   When the first app writes a note
   Then the second app's "notes" table does not hold the note
@@ -77,7 +77,9 @@ In the cloud, every app's own tables live in one place in the cloud's database, 
 @cloud
 Scenario: [APP-DATA-161] A cloud operator installs more apps than one deployment held before, and each app keeps its own rows
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "a cloud with more apps than its database holds schemas > installs eleven apps, and each reads its own rows alone (APP-DATA-161)"
+  # Result: not run yet
+  # Coverage: partial. The test installs the apps' tables and roles alone, with no app code.
   # Note: Before the move, the cloud's database held at most ten schemas, which capped a deployment at about six apps with their kept data (STA-296).
   Given a deployment that holds ten apps in the cloud, each keeping rows in its own tables
   When the cloud operator installs another app that keeps rows in its own tables
@@ -89,7 +91,11 @@ Scenario: [APP-DATA-161] A cloud operator installs more apps than one deployment
 @cloud
 Scenario: [APP-DATA-162] Another app, even Drive, cannot read an app's own rows in the cloud
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "what an app's database role reaches in app_data > gives starkeep_drive no right on any table of planner (APP-DATA-162)"
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › "the move of every app's tables into app_data > leaves each app's role its own tables alone, and no right on a later one (APP-DATA-162)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > every app's rows are in the one place, and each table answers its own app alone (MIGRATE-025, APP-DATA-162)"
+  # Result: not run yet
+  # Coverage: partial. The tests try the app's database role, and no test signs a request.
   # Note: [APP-DATA-005](app-data.md) states the same on a computer.
   Given an app developer's app keeps notes in its own table in the cloud
   When the app developer signs a request for the app's notes table with Drive's credentials
@@ -101,7 +107,9 @@ Scenario: [APP-DATA-162] Another app, even Drive, cannot read an app's own rows 
 @cloud
 Scenario: [APP-DATA-163] A cloud operator whose cloud database has no room for an app's tables is refused before any change
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/cloud-app-tables.test.ts › "an install that the cloud database cannot hold (R54) > names the room that is left and what the app needs (APP-DATA-163)"
+  # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > changes nothing when the cloud database has too little room for the app's tables (APP-DATA-163)"
+  # Result: not run yet
   # Note: The cloud's database holds at most 1,000 tables. Each app takes its own tables plus two or three that the platform keeps for it.
   Given the cloud's database has room for 5 more tables
   When the cloud operator runs "starkeep install <app> --cloud" for an app that needs 10 tables
@@ -114,7 +122,8 @@ Scenario: [APP-DATA-163] A cloud operator whose cloud database has no room for a
 @cloud
 Scenario Outline: [APP-DATA-164] A cloud operator whose app has a table that the cloud cannot name is refused before any change
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/cloud-app-tables.test.ts › "an install that the cloud database cannot hold (R54) > names a table that the cloud cannot name (APP-DATA-164)"
+  # Result: not run yet
   # Note: The cloud names a table `<app>__<table>`, with each hyphen of the app's ID as an underscore, and a name holds at most 63 characters (R54).
   Given an app developer's app "planner" declares the table "<table>"
   And <state of the cloud>

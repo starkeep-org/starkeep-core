@@ -236,6 +236,21 @@ The revoke in step 1 keeps D2's invariant on the renamed schema. Assumption A2 c
 
 ## Test plan
 
+### What the cloud run of PR D must check
+
+PGlite stands in for Aurora DSQL in every test of `0003_app_data`. The upgrade journey from release 1 (`e2e-aws/src/common-data-upgrade.test.ts`) must show the points below on the real database:
+
+- Both migrations run in one window, and the output names both and ends at `0003_app_data`.
+- `ALTER TABLE … RENAME TO`, `SET SCHEMA` by `admin` out of a schema that an app's role owns, and `RENAME CONSTRAINT` work, with names that hold a `$`.
+- `relacl::text` and `indkey::text` read as PGlite prints them, for `admin` and for the installer's role. The install's check and the CLI's check before the question depend on them.
+- Every app's rows are under `app_data`, no `app_<id>` schema remains, and each table's grants name its own app alone.
+- An app's role is refused another app's table, and can write its own, through its real IAM role.
+- An install over moved tables adds no index, and a reinstall finds kept rows.
+- Delete-data drops the app's tables and its role, although `admin` is no longer a member of that role.
+- Drive still reads and writes its bytes watermark, and every other app reads it.
+
+Two points need a cloud of their own, because no journey builds them. A cloud with all ten schemas must show that `CREATE SCHEMA` fails with 54000, and that `0003_app_data` then goes through `platform`. A cloud that took `0002_common_data` alone must take `0003_app_data` later.
+
 ### Scenario tests
 
 | Scenario                       | Tier                                                                                    | Test                                                                                                                                                                                                                                                                                                                                                                                                                 |
