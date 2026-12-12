@@ -1228,3 +1228,12 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.
 - The first run of the step found that the CLI printed "The upgrade did not start." behind the log file's path. The sentence now follows the reason, and the log keeps its own line.
 - Cost to reverse: low.
 - Tags: e2e, aws, backup
+
+### STA-295 · step 4 · 2026-12-11 20:31 — the upgrade journey can continue on its stack
+
+- Question: A stop after the update costs a teardown and a cold install of release 1 before the next run. Run 5 upgraded sktest95 without an error, then stopped on a DNS lookup that failed once on the test machine. How does a run survive that?
+- Alternatives: a full reset after every stop; retries of every request, answers included; a saved journey that continues, with retries only for requests that got no answer.
+- Choice: The last. The suite saves what it made and the names of the steps that passed, and `STARKEEP_AWS_UPGRADE_CONTINUE=1` skips those steps. A file request that gets no answer has two more tries, and an answer of any status counts as the result.
+- A continued run is evidence for its own steps alone. The run that the PR cites as green starts on release 1.
+- Cost to reverse: low.
+- Tags: e2e, aws
