@@ -78,7 +78,7 @@ In the cloud, every app's own tables live in one place in the cloud's database, 
 Scenario: [APP-DATA-161] A cloud operator installs more apps than one deployment held before, and each app keeps its own rows
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "a cloud with more apps than its database holds schemas > installs eleven apps, and each reads its own rows alone (APP-DATA-161)"
-  # Result: not run yet
+  # Result: passing since 2026-12-12 (integration, 968e7c08)
   # Coverage: partial. The test installs the apps' tables and roles alone, with no app code.
   # Note: Before the move, the cloud's database held at most ten schemas, which capped a deployment at about six apps with their kept data (STA-296).
   Given a deployment that holds ten apps in the cloud, each keeping rows in its own tables
@@ -109,7 +109,7 @@ Scenario: [APP-DATA-163] A cloud operator whose cloud database has no room for a
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/cloud-app-tables.test.ts › "an install that the cloud database cannot hold (R54) > names the room that is left and what the app needs (APP-DATA-163)"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > changes nothing when the cloud database has too little room for the app's tables (APP-DATA-163)"
-  # Result: not run yet
+  # Result: passing since 2026-12-12 (unit, 968e7c08)
   # Note: The cloud's database holds at most 1,000 tables. Each app takes its own tables plus two or three that the platform keeps for it.
   Given the cloud's database has room for 5 more tables
   When the cloud operator runs "starkeep install <app> --cloud" for an app that needs 10 tables
@@ -123,7 +123,7 @@ Scenario: [APP-DATA-163] A cloud operator whose cloud database has no room for a
 Scenario Outline: [APP-DATA-164] A cloud operator whose app has a table that the cloud cannot name is refused before any change
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/cloud-app-tables.test.ts › "an install that the cloud database cannot hold (R54) > names a table that the cloud cannot name (APP-DATA-164)"
-  # Result: not run yet
+  # Result: passing since 2026-12-12 (unit, 968e7c08)
   # Note: The cloud names a table `<app>__<table>`, with each hyphen of the app's ID as an underscore, and a name holds at most 63 characters (R54).
   Given an app developer's app "planner" declares the table "<table>"
   And <state of the cloud>
