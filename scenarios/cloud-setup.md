@@ -1551,8 +1551,9 @@ Scenario: [CLOUD-SETUP-242] A cloud operator finds the backup settings as saved 
 Scenario: [CLOUD-SETUP-250] A cloud operator's update backs up the cloud database before an upgrade that changes stored data
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > runs while the cloud is held, before the upgrade, and says when it was taken (CLOUD-SETUP-250)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the update backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-220, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-250)"
   # Result: not run yet
-  # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
+  # Coverage: partial. No test lists the backup after a real upgrade.
   # Note: The backup runs while the cloud answers no requests, so the backup holds the exact state before the upgrade.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
   When the cloud operator runs "starkeep update --platform" and answers yes
@@ -1684,8 +1685,8 @@ Scenario: [CLOUD-SETUP-214] A cloud operator's update sets the cloud to upgradin
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the maintenance flag > answers every route but health with 503 upgrading and Retry-After 30 (CLOUD-SETUP-214)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > asks before an upgrade that changes stored data, holds the cloud through it, and serves again before Drive (CLOUD-SETUP-213, CLOUD-SETUP-214)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the update backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-220, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-250)"
   # Result: passing since 2026-12-10 (unit, 88f30e0b)
-  # Coverage: partial. The tests cover the cloud data server's answer while the flag is set and the command's lines with a stand-in database; a release has no upgrade that changes stored data before PR B, so the whole run waits for tier 3.
   Given the checkout holds an upgrade that renames or moves stored data
   When the cloud operator runs "starkeep update --platform" and answers yes
   Then the output says "The cloud is upgrading." before the upgrade starts
@@ -1828,8 +1829,9 @@ The update that moves a deployment to the common data layout copies every stored
 Scenario: [CLOUD-SETUP-220] A cloud operator sees what the move to the common data layout copies before it starts
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > says what it copies before its question, and a no changes nothing (CLOUD-SETUP-220)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the update backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-220, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-250)"
   # Result: not run yet
-  # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
+  # Coverage: partial. The real upgrade runs with its answer given beforehand, so the question has a test with a stand-in cloud only.
   Given the cloud holds members' files under "shared/", none of them archived
   And the bootstrap stack allows both "shared/" and "common-data/"
   When the cloud operator runs "starkeep update --platform"
@@ -1859,8 +1861,10 @@ Scenario: [CLOUD-SETUP-222] A cloud operator finds every file copied to the comm
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > copies the files and refreshes the roles in the window, copies once more after the deploy, and keeps the originals (CLOUD-SETUP-222)"
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "move-objects > cancels the uploads in progress, copies the files, and says both (CLOUD-SETUP-223)"
   # Test: packages/admin-installer/__tests__/old-layout-objects.test.ts › "copyToCommonData > gives a restored archive file a copy that stays readable"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the update backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-220, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-250)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > every file has its copy beside the original, with its size, class and tags (CLOUD-SETUP-222, SYNC-089)"
   # Result: not run yet
-  # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
+  # Coverage: partial. No real upgrade copies a file that an archive class held.
   # Note: A file that the cloud operator restored from an archive class gets its copy in the class of a new upload, so the copy opens without another restore.
   Given the cloud operator answered yes to the move to the common data layout
   When the update ends
@@ -1874,8 +1878,9 @@ Scenario: [CLOUD-SETUP-222] A cloud operator finds every file copied to the comm
 Scenario: [CLOUD-SETUP-223] A cloud operator sees the move cancel uploads in progress, which devices send again
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "move-objects > cancels the uploads in progress, copies the files, and says both (CLOUD-SETUP-223)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the update backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-220, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-250)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > every file has its copy beside the original, with its size, class and tags (CLOUD-SETUP-222, SYNC-089)"
   # Result: not run yet
-  # Coverage: partial. The test runs over an in-memory bucket; tier 3 covers a real upload in progress.
   # Note: [SYNC-087](sync.md) states what the member sees.
   Given a member's phone was uploading a long video when the cloud operator answered yes to the move
   When the update sets the cloud to upgrading
@@ -1889,8 +1894,9 @@ Scenario: [CLOUD-SETUP-224] A cloud operator deletes the originals of the old la
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-cleanup.test.ts › "starkeep update --cleanup > says what it deletes, deletes after a yes, and names the bootstrap update (CLOUD-SETUP-224)"
   # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the archive lifecycle rule (media plan item 18) > removes deleted files of the old layout after 30 days, and no other version (F52)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the cleanup deletes the originals, after a copy of a file that arrived since (CLOUD-SETUP-224, SYNC-089)"
   # Result: not run yet
-  # Coverage: partial. The tests stand in for the cloud; tier 3 will look in the bucket.
+  # Coverage: partial. The real cleanup runs with its answer given beforehand. A test stack keeps no deleted versions, so the recovery has no test.
   Given the update moved the cloud to the common data layout, and members' devices work
   When the cloud operator runs "starkeep update --cleanup" and answers yes to "Delete them? They can be recovered for 30 days. [y/N]"
   Then the output first says "The cleanup deletes <count> files (<size>) under shared/."
@@ -1919,6 +1925,7 @@ Scenario: [CLOUD-SETUP-225] A cloud operator cannot run the cleanup before the m
 Scenario: [CLOUD-SETUP-226] A cloud operator's bootstrap update keeps the old prefix allowed until the cleanup ran
   # Intent: confirmed
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "the old prefix in the permission boundaries (STA-295) > stays until the cleanup ran, and the update says so (CLOUD-SETUP-226)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > a bootstrap update before the cleanup keeps shared/ in the boundaries (CLOUD-SETUP-226)"
   # Result: not run yet
   Given the cloud moved to the common data layout, and the cloud operator has not run the cleanup
   When the cloud operator runs "starkeep update --bootstrap"
@@ -1931,8 +1938,8 @@ Scenario: [CLOUD-SETUP-226] A cloud operator's bootstrap update keeps the old pr
 Scenario: [CLOUD-SETUP-227] A cloud operator's bootstrap update after the cleanup removes the old prefix from the permission boundaries
   # Intent: confirmed
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "the old prefix in the permission boundaries (STA-295) > goes once the cleanup ran (CLOUD-SETUP-227)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the bootstrap update after the cleanup removes shared/, and apps still open and save files (CLOUD-SETUP-227)"
   # Result: not run yet
-  # Coverage: partial. The test reads the template; tier 3 will open a file in the cloud afterwards.
   Given the cloud operator ran "starkeep update --cleanup"
   When the cloud operator runs "starkeep update --bootstrap" and answers yes to "Apply this change set to <prefix>-bootstrap?"
   Then the change set removes "shared/" from the permission boundaries

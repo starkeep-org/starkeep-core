@@ -1,5 +1,7 @@
 # STA-295 PR B review 2 (Reviewer B, step 6)
 
+Reviewed head: d654b361 (starkeep-core, PR #283, on main fc48a6a5)
+
 Reviewer B, autonomous mode, 2026-12-10. Core PR #283, branch `feat/sta-295-common-data-rename`, head d654b361 on main fc48a6a5. Inputs: `git diff origin/main...HEAD`, `requirements.md` R32 to R37, `plan-pr-b.md`, the PR B entries of `decisions.md`, and then `review-b-1.md` to avoid duplicates. This review covers the semantics of the renamed identifiers in the servers, admin-installer, sync-engine and the storage and client packages, the docs, the user-visible copy, and the tier-3 `# Test:` lines.
 
 ## Problems found
