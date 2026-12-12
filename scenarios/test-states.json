@@ -2614,6 +2614,30 @@
     "commit": "0302c7e0",
     "date": "2026-12-11"
   },
+  "e2e-aws/src/full-database.test.ts › the move of the apps' tables on a database with no schema left, on a real AWS account > finishes the upgrade with the next update, which takes the hold over (CLOUD-SETUP-216, CLOUD-SETUP-239)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "3f231189",
+    "date": "2026-12-12"
+  },
+  "e2e-aws/src/full-database.test.ts › the move of the apps' tables on a database with no schema left, on a real AWS account > gives Drive's role its own table and no other app's (APP-DATA-162)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "3f231189",
+    "date": "2026-12-12"
+  },
+  "e2e-aws/src/full-database.test.ts › the move of the apps' tables on a database with no schema left, on a real AWS account > holds every app's rows in app_data, with nothing left behind but the suite's schemas (MIGRATE-026)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "3f231189",
+    "date": "2026-12-12"
+  },
+  "e2e-aws/src/full-database.test.ts › the move of the apps' tables on a database with no schema left, on a real AWS account > keeps the cloud upgrading when the update dies while tables move (CLOUD-SETUP-216)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "3f231189",
+    "date": "2026-12-12"
+  },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated": {
     "status": "passing",
     "tier": "aws",
