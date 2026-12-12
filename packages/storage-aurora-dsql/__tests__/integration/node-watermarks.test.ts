@@ -501,12 +501,13 @@ describe("the guard", () => {
           '"app_data"."memo___starkeep_byte_coverage"',
         ),
       },
-      // One app's entries raised from another app's rows.
+      // One app's entries raised from another app's rows. The two IDs have one
+      // length, so the rest of the table's name is what the entry would name.
       {
         ...buildWatermarkRaise(qb, appSource(MEMO, "cards"), "n", [stamp]),
-        sql: buildWatermarkRaise(qb, appSource(MEMO, "cards"), "n", [stamp]).sql.replace(
-          'from "app_data"."memo__cards"',
-          'from "app_data"."planner__cards"',
+        sql: buildWatermarkRaise(qb, appSource(MEMO, "cards"), "n", [stamp]).sql.replaceAll(
+          '"app_data"."memo__cards"',
+          '"app_data"."demo__cards"',
         ),
       },
     ];
