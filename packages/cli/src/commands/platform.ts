@@ -82,6 +82,7 @@ import {
   moveObjects,
   ORIGINALS_KEPT,
   refreshAppRoles,
+  upgradeStep,
   wantsBackup,
 } from "./cloud-upgrade";
 import { startOne } from "./services";
@@ -296,6 +297,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
   const catchesUp = moves || database.maintenance?.migrationId === COMMON_DATA_MIGRATION_ID;
   let ensured: Partial<EnsureBackupsOpResult> | null = null;
   let holding = false;
+  const step = <T>(run: () => Promise<T>) => upgradeStep(holding, run);
   // The two-install path announces its redeploy once, at the first install.
   let announced = false;
   if (database.maintenance) {
@@ -313,8 +315,8 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     const next = breaking[0];
     const started = database.ledger?.some((row) => row.id === next);
     const since = database.maintenance.upgradingSince;
-    if (next && !started && !(await backupBeforeUpgradeExists(io, next, since))) {
-      ensured = await setUpBackups(io);
+    if (next && !started && !(await step(() => backupBeforeUpgradeExists(io, next, since)))) {
+      ensured = await step(() => setUpBackups(io));
       // That update may have gone further than its backup.
       await backUpHeldCloud(io, next, { mayRelease: false, yes: options.yes });
     }
@@ -366,26 +368,28 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     if (backUp) await backUpHeldCloud(io, breaking[0]!, { mayRelease: true, yes: options.yes });
   }
   if (moves) {
-    await moveObjects(io, {});
-    await refreshAppRoles(io);
+    await step(() => moveObjects(io, {}));
+    await step(() => refreshAppRoles(io));
   }
 
   let installed: { backups?: EnsureBackupsOpResult } | null = null;
   if (needsDeploy) {
-    installed = (await runCloud(io, {
-      name: "install-cloud-data-server",
-      input: {
-        ...(options.force ? { allowBackward: true } : {}),
-        ...(options.held ? { heldCommits: options.held } : {}),
-        ...(options.ephemeral ? { ephemeral: true } : {}),
-        ...(holding ? { allowBreaking: true } : {}),
-        ...(moves ? { objectsMoved: [COMMON_DATA_MIGRATION_ID] } : {}),
-        ...(announced ? {} : { redeployLine: REDEPLOY_LINE }),
-      },
-      owner: PLATFORM_RUN_OWNERS.installCloudDataServer,
-      lock: "platform",
-      command: "starkeep update --platform",
-    })) as { backups?: EnsureBackupsOpResult } | null;
+    installed = (await step(() =>
+      runCloud(io, {
+        name: "install-cloud-data-server",
+        input: {
+          ...(options.force ? { allowBackward: true } : {}),
+          ...(options.held ? { heldCommits: options.held } : {}),
+          ...(options.ephemeral ? { ephemeral: true } : {}),
+          ...(holding ? { allowBreaking: true } : {}),
+          ...(moves ? { objectsMoved: [COMMON_DATA_MIGRATION_ID] } : {}),
+          ...(announced ? {} : { redeployLine: REDEPLOY_LINE }),
+        },
+        owner: PLATFORM_RUN_OWNERS.installCloudDataServer,
+        lock: "platform",
+        command: "starkeep update --platform",
+      }),
+    )) as { backups?: EnsureBackupsOpResult } | null;
     outcome.cloudDataServer = "redeployed";
   } else {
     // Nothing to run: say so, as the install's migrations would (CLOUD-SETUP-212).
@@ -395,7 +399,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     });
     outcome.cloudDataServer = "up to date";
   }
-  if (catchesUp) await moveObjects(io, { catchUp: true });
+  if (catchesUp) await step(() => moveObjects(io, { catchUp: true }));
   if (holding) {
     // The cloud serves again once it answers; Drive and the backups need no
     // window, so the flag clears before them (CLOUD-SETUP-214).
@@ -404,7 +408,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
         "The cloud did not answer after the upgrade, so it stays upgrading. Run `starkeep update --platform` again.",
       );
     }
-    await clearCloudUpgrading(io);
+    await step(() => clearCloudUpgrading(io));
     io.event({ type: "progress", message: "The cloud is back in service." });
     if (catchesUp) io.event({ type: "progress", message: ORIGINALS_KEPT });
   }

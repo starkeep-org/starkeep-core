@@ -1763,6 +1763,24 @@ Scenario: [CLOUD-SETUP-216] A cloud operator whose update stopped during an upgr
 
 ```gherkin
 @cloud
+Scenario: [CLOUD-SETUP-238] A cloud operator whose upgrade stops on an error reads that the cloud stays upgrading and which command to run
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > says that the cloud stays upgrading when the copy of the files stops (CLOUD-SETUP-238)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > says that the cloud stays upgrading when the refresh of the apps' roles stops (CLOUD-SETUP-238)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > says that the cloud stays upgrading when the redeploy stops (CLOUD-SETUP-238)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > says that the cloud stays upgrading when the second copy stops (CLOUD-SETUP-238)"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud.
+  # Note: The next update finishes the upgrade ([CLOUD-SETUP-216]). A backup that fails has its own outcomes ([CLOUD-SETUP-251], [CLOUD-SETUP-233]).
+  Given "starkeep update --platform" said "The cloud is upgrading."
+  When AWS stops answering before the upgrade finishes
+  Then the output names the error
+  And the output says "The cloud stays upgrading. Run `starkeep update --platform` again."
+  And the command exits with a status other than 0
+```
+
+```gherkin
+@cloud
 Scenario: [CLOUD-SETUP-217] A cloud operator whose bootstrap stack is older than the checkout needs is stopped before the cloud's database and the cloud data server
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > stops before the cloud when the bootstrap stack is older than the checkout needs (CLOUD-SETUP-217)"
@@ -1990,7 +2008,7 @@ Scenario: [CLOUD-SETUP-235] A cloud operator whose held cloud cannot be backed u
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > finishes the upgrade of a cloud that an earlier update left held after a yes (CLOUD-SETUP-235)"
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "the backup that a resumed upgrade accepts > is none when AWS refuses the list, so the update tries a backup and its failure says why"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > offers nothing when the return to service gets no answer, because the cloud may serve again (CLOUD-SETUP-235)"
-  # Result: passing since 2026-12-11 (unit, f36d4442)
+  # Result: not run yet
   # Coverage: partial. The tests stand in for the cloud; no real upgrade runs without a backup.
   # Note: The update asks only when the cloud cannot return to service. When the cloud can, the update returns it and asks nothing ([CLOUD-SETUP-251]), even when the return gets no answer. A backup that waits for another one asks nothing either, because a later update can take it.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it

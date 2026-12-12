@@ -18,6 +18,8 @@ import { backUpBeforeUpgrade } from "./backup";
 import { clearCloudUpgrading, cloudServesWithoutUpgrade } from "./cloud-database";
 
 const COMMAND = "starkeep update --platform";
+/** What a stopped update says of a cloud that answers no requests. */
+const HELD = `The cloud stays upgrading. Run \`${COMMAND}\` again.`;
 
 /** "1 file", "12,345 files". */
 export function fileCount(n: number): string {
@@ -127,7 +129,6 @@ export async function backUpHeldCloud(
     const reason = busy
       ? ["Another backup is running. The upgrade did not start. Run the update again once it ends."]
       : [`${failed} The upgrade did not start.`, ...log];
-    const held = `The cloud stays upgrading. Run \`${COMMAND}\` again.`;
     if (options.mayRelease && (await cloudServesWithoutUpgrade(io))) {
       const released = await clearCloudUpgrading(io).then(
         () => true,
@@ -135,17 +136,39 @@ export async function backUpHeldCloud(
       );
       // A lost answer may follow a clear that worked. The cloud may then serve
       // members, and an upgrade that went on would change the data under them.
-      if (!released) throw new CliError([reason[0], held, ...reason.slice(1)].join("\n"));
+      if (!released) throw new CliError([reason[0], HELD, ...reason.slice(1)].join("\n"));
       io.event({ type: "progress", message: "The cloud is back in service." });
       throw new CliError(reason.join("\n"));
     }
-    if (busy) throw new CliError([...reason, held].join("\n"));
+    if (busy) throw new CliError([...reason, HELD].join("\n"));
     if (options.yes || !io.interactive()) {
-      throw new CliError([reason[0], held, OFFERS_AT_A_TERMINAL, ...log].join("\n"));
+      throw new CliError([reason[0], HELD, OFFERS_AT_A_TERMINAL, ...log].join("\n"));
     }
     io.warn(failed!);
     if (await io.confirm("Continue without a backup?", { yes: false })) return;
-    throw new CliError([reason[0], held, ...log].join("\n"));
+    throw new CliError([reason[0], HELD, ...log].join("\n"));
+  }
+}
+
+/**
+ * Run one step of an upgrade. While the cloud is held, a failure also says
+ * that members still wait, before the line that names the log.
+ */
+export async function upgradeStep<T>(holding: boolean, step: () => Promise<T>): Promise<T> {
+  try {
+    return await step();
+  } catch (err) {
+    if (!holding) throw err;
+    const lines = (err instanceof Error ? err.message : String(err)).split("\n");
+    const failure = err instanceof CliError ? err : null;
+    lines.splice(failure?.logPath ? -1 : lines.length, 0, HELD);
+    throw new CliError(
+      lines.join("\n"),
+      failure?.exitCode,
+      failure?.code,
+      failure?.logPath,
+      failure?.data,
+    );
   }
 }
 
