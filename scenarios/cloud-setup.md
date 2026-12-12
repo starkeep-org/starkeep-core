@@ -1806,7 +1806,7 @@ Scenario: [CLOUD-SETUP-270] A cloud operator whose connection drops while the up
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the connection that drops while the update takes a serving cloud out of service > says that the cloud stays upgrading when the cloud is out of service, and the next update finishes (CLOUD-SETUP-270)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the connection that drops while the update takes a serving cloud out of service > names the error alone when the cloud still serves (CLOUD-SETUP-270)"
-  # Result: not run yet
+  # Result: passing since 2026-12-12 (unit, 5ead61da)
   # Coverage: partial. The tests stand in for the cloud.
   # Note: The update asks the cloud's database again. When the database gives no answer, the update prints the error alone.
   Given the cloud operator approved an upgrade that renames or moves stored data

@@ -8257,6 +8257,12 @@
     "commit": "c21a5a7f",
     "date": "2026-12-12"
   },
+  "packages/cli/__tests__/integration/typed-ahead.test.ts › counts no answer that a person typed behind a Ctrl+D either (CLI-041)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "5ead61da",
+    "date": "2026-12-12"
+  },
   "packages/cli/__tests__/login.test.ts › starkeep login --admin > asks for the stack outputs when the configuration names no sign-in page (ACCESS-210)": {
     "status": "passing",
     "tier": "unit",
@@ -9060,6 +9066,18 @@
     "tier": "unit",
     "commit": "f36d4442",
     "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the connection that drops while the update takes a serving cloud out of service > names the error alone when the cloud still serves (CLOUD-SETUP-270)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "5ead61da",
+    "date": "2026-12-12"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the connection that drops while the update takes a serving cloud out of service > says that the cloud stays upgrading when the cloud is out of service, and the next update finishes (CLOUD-SETUP-270)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "5ead61da",
+    "date": "2026-12-12"
   },
   "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the move to the common data layout > copies the files and refreshes the roles in the window, copies once more after the deploy, and keeps the originals (CLOUD-SETUP-222)": {
     "status": "passing",
