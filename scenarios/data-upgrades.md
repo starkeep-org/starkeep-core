@@ -457,7 +457,7 @@ Scenario: [MIGRATE-026] A cloud operator whose deployment reached the old app li
 ```gherkin
 @cloud
 Scenario: [MIGRATE-035] A cloud operator whose cloud apps hold tables that would meet in one place is told so before any change
-  # Intent: unclear F56
+  # Intent: unclear Q67
   # Test: packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › "a cloud whose tables cannot all have their new names > is refused before any change: two tables with one name (MIGRATE-035)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > changes nothing when the database cannot take an upgrade (MIGRATE-035)"
   # Result: passing since 2026-12-12 (integration, 968e7c08)

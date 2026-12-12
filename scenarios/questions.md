@@ -346,6 +346,12 @@ Scenarios: [RESIDENCY-145] in [residency-and-stand-ins.md](residency-and-stand-i
 
 Recommendation: The original leaves once the smaller copy is made, and stays only when a member opened it. The answer also settles starkeep-apps Q13.
 
+### Q67. What should the cloud's upgrade do when two apps' tables would get one name?
+
+Scenarios: [MIGRATE-035] in [data-upgrades.md](data-upgrades.md)
+
+Recommendation: The update says which name two tables would share, changes nothing, and the cloud keeps running the old release.
+
 ## Answered
 
 ### Q59. Should admin-web's cost report dialog say that the update also deploys this computer's newer cloud data server code?

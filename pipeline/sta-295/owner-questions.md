@@ -45,6 +45,8 @@ Answer:
 
 ### F56. What should the cloud's upgrade do when two apps' tables would get one name? — STA-295, PR D step 4, Merge-safe
 
+Repository question: Q67 in `scenarios/questions.md`.
+
 Problem: An operator whose cloud holds an app with a double hyphen in its ID, such as "planner--daily", and a second app whose table holds a double underscore cannot give both tables their new names. The same happens to a table whose new name passes the database's 63 characters. The platform keeps tables of its own for every app, so any app whose ID is longer than 36 characters stops the upgrade too. No app of the Starkeep repositories has such a name.
 
 Release 2 moves every app's tables into one place and names each `<app>__<table>`. An install refuses such names before any change (R54), but an app installed before release 2 can already hold them.
@@ -56,7 +58,7 @@ Release 2 moves every app's tables into one place and names each `<app>__<table>
 
 ```gherkin
 Scenario: [MIGRATE-035] A cloud operator whose cloud apps hold tables that would meet in one place is told so before any change
-  # Intent: unclear F56
+  # Intent: unclear Q67
   # Result: no test yet
   # Note: Two app IDs meet only when one holds a double hyphen, such as "planner--daily", and the other app's table holds a double underscore.
   Given the cloud holds an app "planner" with the table "daily__notes" and an app "planner--daily" with the table "notes"
