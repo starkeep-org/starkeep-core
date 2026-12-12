@@ -188,3 +188,6 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-12 | 5ead61da | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | yes | 6675/0/0 |
 | 2026-12-12 | 5ead61da | integration | `pnpm turbo run test:integration --continue --concurrency=2 -- --maxWorkers=2` | yes | 1126/0/0 |
 | 2026-12-12 | 427912e8 | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=none pnpm turbo run test:aws --continue -- src/common-data-upgrade.test.ts` | yes | 17/0/0 |
+| 2026-12-12 | 968e7c08 | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | yes | 6690/0/0 |
+| 2026-12-12 | 968e7c08 | integration | `pnpm turbo run test:integration --continue --concurrency=2 -- --maxWorkers=2` | yes | 1159/0/0 |
+| 2026-12-12 | 968e7c08 | e2e | `pnpm turbo run test:e2e --continue --env-mode=loose -- --workers=2` | yes | 45/0/0 |

@@ -442,7 +442,7 @@ Scenario: [MIGRATE-025] A member finds every app's own rows after the cloud's up
 Scenario: [MIGRATE-026] A cloud operator whose deployment reached the old app limit upgrades without deleting any app's data
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › "the move of every app's tables into app_data > moves a cloud that holds all 10 schemas of the database (MIGRATE-026)"
-  # Result: not run yet
+  # Result: passing since 2026-12-12 (integration, 968e7c08)
   # Coverage: partial. The test runs the upgrade on a stand-in database that refuses an eleventh schema. No test runs the command on such a cloud.
   # Note: The upgrade creates no schema before it frees one, so it runs on a database that holds ten schemas.
   Given the cloud's database holds ten schemas, the most it may hold
@@ -457,7 +457,7 @@ Scenario: [MIGRATE-035] A cloud operator whose cloud apps hold tables that would
   # Intent: unclear F56
   # Test: packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › "a cloud whose tables cannot all have their new names > is refused before any change: two tables with one name (MIGRATE-035)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > changes nothing when the database cannot take an upgrade (MIGRATE-035)"
-  # Result: not run yet
+  # Result: passing since 2026-12-12 (integration, 968e7c08)
   # Note: Two app IDs meet only when one holds a double hyphen, such as "planner--daily", and the other app's table holds a double underscore.
   Given the cloud holds an app "planner" with the table "daily__notes" and an app "planner--daily" with the table "notes"
   When the cloud operator runs "starkeep update --platform"
