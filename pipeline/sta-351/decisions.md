@@ -246,3 +246,15 @@
 - A signed file link that an app fetched before the removal opens until the link expires, up to six hours for a display size. R25 does not mention such links, and owner question F97 asks about them. The code keeps them as they are.
 - Cost to reverse: low, one call per branch.
 - Tags: security, behaviour
+
+### STA-351 · step 4 · 2026-12-12 08:12 — when a refusal ends a job
+
+- Question: When may the check of an account's apps stop a scheduled job, which starts again only when the member turns it on?
+- Alternatives: stop the job on the answer that the container remembers for 120 seconds; read the choice again before a stop; keep the job on and skip each run while the app is gone.
+- Choice: Read the choice again before a stop. A remembered refusal can be up to two minutes older than the operator's decision to give the app back, and a stop on it would cost the member a visit to the connections page for nothing. `mayUseApp` takes `confirmRefusal` for a caller whose refusal ends something.
+  - A failed read defers the run, as a throttle does, and the job stays due for the next tick.
+  - The job branch answers 403 to a run that is under way and stops nothing. The dispatcher stops the job at its next time.
+  - Skipping each run without a stop would bring the job back on its own, against the recommendation of F91. One change in `dispatcher.ts` turns the stop into a skip.
+- What returns when the operator gives the app back (F91, built as recommended): a pasted token works again on its own; a stopped job waits for "Turn it on again".
+- Cost to reverse: low.
+- Tags: behaviour, robustness

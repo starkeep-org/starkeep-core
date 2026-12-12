@@ -87,7 +87,12 @@ export function jobRefusal(): Response {
 }
 
 /** Why a job needs the user, or null when it is healthy. */
-export type JobAttention = "failed" | "signed-out" | "no-library" | "needs-consent";
+export type JobAttention =
+  | "failed"
+  | "signed-out"
+  | "no-library"
+  | "no-app-access"
+  | "needs-consent";
 
 /** One of the app's jobs, with the signed-in user's enrollment in it. */
 export interface JobState {
@@ -129,7 +134,10 @@ export type RunNowResult =
       ok: false;
       cloudRequired: false;
       status: number;
-      /** `not-enabled`, `running`, `needs-consent`, `signed-out` or `no-library`, when known. */
+      /**
+       * `not-enabled`, `running`, or the job's {@link JobAttention} once it stopped, when known.
+       * `APP_NOT_ALLOWED` while the user's account may not use the app.
+       */
       code: string | null;
       error: string;
     };

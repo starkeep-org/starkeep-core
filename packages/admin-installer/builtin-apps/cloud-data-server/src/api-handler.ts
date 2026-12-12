@@ -3392,6 +3392,7 @@ async function admitBrowserKey(req: {
  *    code, which signs every call.
  * 4. The stored refresh token mints an ID token whose groups may use data.
  * 5. The route sits on the mode's allowlist.
+ * 6. The user's account may use the app.
  *
  * On the `job` channel, the row is a job enrollment in `delegation.jobs`
  * rather than a delegation, and it must also name the token's job and hold a
@@ -3410,7 +3411,9 @@ async function admitDelegation(req: {
   body: Buffer;
   accountId: string;
   toClose: Array<() => Promise<void>>;
-}): Promise<{ userId: string; channel: "app" | "job" } | { status: number; message: string }> {
+}): Promise<
+  { userId: string; channel: "app" | "job" } | { status: number; message: string; code?: string }
+> {
   const key = await loadDelegationSigningKey();
   const pool = connectorsPoolConfig();
   const cognitoDomain = process.env.STARKEEP_COGNITO_DOMAIN;
@@ -3507,6 +3510,9 @@ async function admitDelegation(req: {
       }
       return { status: 503, message: "Sign-in is unavailable right now. Try again." };
     }
+    // The run ends here. The dispatcher stops the job itself at its next time.
+    const refusal = await refuseAccountApp(row.user_id, row.app_id, db);
+    if (refusal) return refusal;
     return { userId: row.user_id, channel: "job" };
   }
 
@@ -3550,6 +3556,11 @@ async function admitDelegation(req: {
     }
     return { status: 503, message: "Sign-in is unavailable right now. Try again." };
   }
+
+  // The row stays, so the token works again once the cloud operator gives the
+  // app back (F91).
+  const refusal = await refuseAccountApp(row.user_id, row.app_id, db);
+  if (refusal) return refusal;
 
   // Bounded to one write an hour per column, and never fatal: a missed
   // "last used" stamp must not refuse a call that passed every check.
@@ -3934,7 +3945,7 @@ async function handleEvent(
         accountId: getAccountId(context.invokedFunctionArn),
         toClose,
       });
-      if ("status" in refusal) return clientErr(refusal.message, refusal.status);
+      if ("status" in refusal) return clientErr(refusal.message, refusal.status, refusal.code);
       subjectUserId = refusal.userId;
       jobRun = refusal.channel === "job";
     } else if (mobileKeyId) {

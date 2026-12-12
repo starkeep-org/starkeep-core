@@ -25,7 +25,7 @@ import { resetUserCheckCache } from "../src/delegation-user-check.js";
 import { resetKeySetCache } from "../src/verify-user-token.js";
 import type { DelegationRow } from "../src/delegation-store.js";
 import type { JobRow } from "../src/job-store.js";
-import { FakeDsql } from "./fake-dsql.js";
+import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
 import { installUserTokenFixture, mintTestUserToken, TEST_USER_ID } from "./user-token.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
@@ -427,6 +427,48 @@ describe("refuses", () => {
   });
 });
 
+describe("a delegation for an app that its member may not use", () => {
+  const read = () =>
+    call({ method: "GET", subPath: "/app-data/db/probe_notes", delegation: token() });
+  const wroteRow = () => db.calls(/^update "delegation"\."grants"/);
+
+  beforeEach(() => {
+    db = new FakeDsql()
+      .on(/from "delegation"\."grants"/, [
+        row({ last_used_at_ms: null }) as unknown as Record<string, unknown>,
+      ])
+      .on(/update "delegation"\."grants"/, [])
+      .on(/"app_registry"/, [{ name: "Probe" }]);
+    setDbFactory(db);
+  });
+
+  it("is refused with the app's name and the code, and the row stays untouched", async () => {
+    db.on(ACCOUNT_APPS, onlyApps("photos"));
+    const res = await read();
+    expect(res.statusCode).toBe(403);
+    expect(JSON.parse(res.body)).toEqual({
+      error: "This account cannot use Probe on this cloud.",
+      code: "APP_NOT_ALLOWED",
+    });
+    // Neither revoked nor counted as used: the cloud operator may give the app back.
+    expect(wroteRow()).toEqual([]);
+  });
+
+  it("is neither served nor ended while the cloud cannot read the account's apps", async () => {
+    let broken = true;
+    db.on(ACCOUNT_APPS, () => {
+      if (broken) throw new Error("the database is busy");
+      return [];
+    });
+    const res = await read();
+    expect(res.statusCode).toBe(503);
+    expect(JSON.parse(res.body).code).toBe("ACCOUNT_APPS_UNAVAILABLE");
+    expect(wroteRow()).toEqual([]);
+    broken = false;
+    expect(passedGate(await read())).toBe(true);
+  });
+});
+
 describe("the connectors client", () => {
   it("is accepted on no data branch", async () => {
     const connectorsToken = await mintTestUserToken({
@@ -624,6 +666,26 @@ describe("the job channel", () => {
     expect(stop).toHaveLength(1);
     expect(stop[0]!.values).toContain("signed-out");
     expect(db.calls(/"revoked_at_ms" =/)).toHaveLength(0);
+  });
+
+  it("refuses a run whose member may not use the app, and leaves the stop to the dispatcher", async () => {
+    enrolled();
+    db.on(ACCOUNT_APPS, onlyApps("photos")).on(/"app_registry"/, [{ name: "Probe" }]);
+    const res = await read(jobToken());
+    expect(res.statusCode).toBe(403);
+    expect(JSON.parse(res.body).code).toBe("APP_NOT_ALLOWED");
+    expect(db.calls(/update "delegation"\."jobs"/)).toEqual([]);
+  });
+
+  it("answers 503 to a run while the cloud cannot read the account's apps, and stops nothing", async () => {
+    enrolled();
+    db.on(ACCOUNT_APPS, () => {
+      throw new Error("the database is busy");
+    });
+    const res = await read(jobToken());
+    expect(res.statusCode).toBe(503);
+    expect(JSON.parse(res.body).code).toBe("ACCOUNT_APPS_UNAVAILABLE");
+    expect(db.calls(/update "delegation"\."jobs"/)).toEqual([]);
   });
 
   it("refuses a job token without the app's signature", async () => {

@@ -2924,7 +2924,9 @@ Scenario: [ACCESS-148] A member keeps an outside client's token through an outag
 @cloud
 Scenario: [ACCESS-272] A member's token for an app the member lost stops working within fifteen minutes and stays on the connections page
   # Intent: unclear F91
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/delegation-routes.test.ts › "the delegated branch, on real SQL > stops while the member may not use the app, and works again with the same token (ACCESS-272)"
+  # Result: not run yet
+  # Coverage: partial. No test asks a deployed cloud.
   Given a member created a token for Planner on the consent page
   And a cloud operator removed Planner from the member's apps
   When the member's outside program uses the token fifteen minutes later

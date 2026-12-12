@@ -1780,7 +1780,10 @@ Scenario: [APP-DATA-139] A computer's sign-in and an outside client's token cann
 @cloud
 Scenario: [APP-DATA-180] A member's scheduled job of an app the member lost stops, and the connections page says why
   # Intent: unclear F91
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/dispatcher.test.ts › "a tick > stops the job of an app that the member may not use before it starts, and says why (APP-DATA-180)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "the connections page's background jobs > names the app of a job that stopped because the member may not use it (APP-DATA-180)"
+  # Result: not run yet
+  # Coverage: partial. No test asks a deployed cloud.
   Given a member's Planner job "fetch-workouts" is on
   And a cloud operator removed Planner from the member's apps before the job's time
   When the member opens the connections page after the job's time
