@@ -1749,7 +1749,7 @@ Scenario: [CLOUD-SETUP-216] A cloud operator whose update stopped during an upgr
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > keeps the cloud held when the copy stops, and the next update goes on (CLOUD-SETUP-216)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > runs the install again after one that stopped behind its migration, because an earlier install of the same update may have recorded this code (CLOUD-SETUP-216, CLOUD-SETUP-228)"
   # Result: passing since 2026-12-11 (unit, c5a981ba)
-  # Coverage: partial. The tests rerun the runner after a stopped migration and the command against a stand-in flag; Drive listing every file once waits for PR B's upgrade and tier 3.
+  # Coverage: partial. The tests rerun the runner after a stopped migration and the command against a stand-in flag; no test stops a real upgrade partway, and none lists Drive's files after a resumed one.
   # Note: Every upgrade step can run again safely, so the next update finishes from where the last one stopped.
   Given the cloud operator's terminal closed while "starkeep update --platform" ran an upgrade that changes stored data
   When the cloud operator runs "starkeep update --platform" again
@@ -1826,7 +1826,7 @@ Scenario: [CLOUD-SETUP-228] A cloud operator whose cloud skipped the release tha
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a cluster from before the ledger > is stamped, and stops before the upgrade that changes stored data, when told to, then finishes in a second run (CLOUD-SETUP-228)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > leaves the addresses to the install after the upgrade, which finds the registry under its new name (CLOUD-SETUP-228)"
   # Result: passing since 2026-12-11 (unit, c5a981ba)
-  # Coverage: partial. The tests run the runner with a test upgrade that changes stored data and the command against a stand-in ledger with the same upgrade; one live run of both installs waits for tier 3.
+  # Coverage: partial. The tests run the runner with a test upgrade that changes stored data and the command against a stand-in ledger with the same upgrade; no test runs both installs against a real cloud from before release 1.
   # Note: The owner's question on F49 (2026-12-08): an operator who skipped releases updates once, not once per release missed. A release whose code needs a newer bootstrap stack takes "--bootstrap" in the same command (CLOUD-SETUP-217).
   Given a deployment installed before the cloud's database recorded upgrades
   And the checkout holds a later upgrade that renames or moves stored data
@@ -1842,7 +1842,7 @@ Scenario: [CLOUD-SETUP-230] A cloud operator whose first update stopped before t
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > deploys first again when an earlier first install stopped before its deploy, so the cloud is held (CLOUD-SETUP-230)"
   # Test: packages/cli/__tests__/cloud-database.test.ts › "whether the cloud's code reads the maintenance flag > says no for code from before the flag, whose health reports no sync version"
   # Result: passing since 2026-12-10 (unit, aa081ddf)
-  # Coverage: partial. The tests run the command against a stand-in cloud and the health check against a stand-in answer; a live run with a failed deploy waits for the first release with an upgrade that changes stored data.
+  # Coverage: partial. The tests run the command against a stand-in cloud and the health check against a stand-in answer; no test fails the deploy of a real cloud.
   # Note: The update deploys this checkout's code before such an upgrade whenever the cloud's code does not report a sync version, so a deploy that failed after the database was recorded is repeated.
   Given a deployment installed before the cloud's database recorded upgrades
   And the checkout holds a later upgrade that renames or moves stored data
