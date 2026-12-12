@@ -1358,3 +1358,11 @@ Author: coordinator, 2026-12-12. The implementer added the parts under "How". Th
 - What stays: "Backup failed: <reason>. The upgrade did not start." still opens the message of a cloud that stays held, because CLOUD-SETUP-233 states it. The next line always says that the cloud stays upgrading.
 - Cost to reverse: low. The flag's table keeps its columns.
 - Tags: upgrade, backup, cli
+
+### STA-295 · step 6 · 2026-12-12 01:05 — a hold whose answer got lost
+
+- Question: The connection drops while an update takes a serving cloud out of service. What does the update say of the cloud?
+- Alternatives: the error alone, as before; always "The cloud stays upgrading."; read the flag again; repeat the write.
+- Choice: Read the flag again, and add "The cloud stays upgrading." only when the flag is there (CLOUD-SETUP-270). When the second read fails too, the error stands alone, as for a failed first install (MIGRATE-034). A repeated write would meet the update's own flag and report another update.
+- Cost to reverse: low.
+- Tags: copy, upgrade, cli
