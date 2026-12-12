@@ -26,8 +26,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import pg from "pg";
-import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import {
   BackupClient,
   DeleteBackupVaultAccessPolicyCommand,
@@ -69,6 +67,21 @@ import { readBootstrapStack, stackConfigFrom } from "./bootstrap-stack.js";
 import { chromium, signInWithBrowser, watchPageProblems } from "./browser.js";
 import { CliFailure, runCliProcess } from "./cli-process.js";
 import { cloudAppTokens } from "./cloud-app-session.js";
+import {
+  DRIVE_COVERAGE,
+  INSUFFICIENT_PRIVILEGE,
+  adminSql,
+  appSchemas,
+  appTableIndexes,
+  appTableRights,
+  asAppRole,
+  asInstaller,
+  installerFacts,
+  ownSchemas,
+  refusalOf,
+  rightsByDefault,
+  type Sql,
+} from "./cloud-database.js";
 import {
   AWS_TESTS_ENABLED,
   REGION,
@@ -221,27 +234,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
 
     // ── The stack, read with the operator's AWS credentials ──────────────────
 
-    async function sql<T = Record<string, unknown>>(
-      text: string,
-      values: unknown[] = [],
-    ): Promise<T[]> {
-      const host = config.auroraEndpoint!;
-      const signer = new DsqlSigner({ hostname: host, region: REGION });
-      const client = new pg.Client({
-        host,
-        user: "admin",
-        database: "postgres",
-        ssl: { rejectUnauthorized: true },
-        password: await signer.getDbConnectAdminAuthToken(),
-      });
-      client.on("error", () => {});
-      await client.connect();
-      try {
-        return (await client.query(text, values)).rows as T[];
-      } finally {
-        await client.end().catch(() => {});
-      }
-    }
+    const sql: Sql = (text, values) => adminSql(config.auroraEndpoint!, REGION)(text, values);
 
     async function objectsUnder(prefix: string): Promise<Map<string, StoredObject>> {
       const found = new Map<string, StoredObject>();
@@ -291,15 +284,6 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
         counts[table] = Number(row!.n);
       }
       return counts;
-    }
-
-    /** Each app's own schema, which release 1 gives an app and the upgrade removes. */
-    async function appSchemas(): Promise<string[]> {
-      const rows = await sql<{ name: string }>(
-        `SELECT nspname AS name FROM pg_namespace
-         WHERE starts_with(nspname, 'app_') AND nspname <> 'app_data' ORDER BY 1`,
-      );
-      return rows.map((r) => r.name);
     }
 
     async function liveRecordKeys(table: string): Promise<Map<string, string>> {
@@ -435,6 +419,17 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
         expect(new URL(file.url).pathname).toMatch(path);
         expect(bytes.equals(sharedStandIn.bytes)).toBe(true);
       }
+    }
+
+    /** The note that the member wrote on release 1 answers the app in the cloud. */
+    async function expectNoteInCloud(): Promise<void> {
+      // An install writes the app a new secret and binds its database role again.
+      secrets.delete(probeId);
+      const rows = await eventually(
+        () => cloudJson<unknown>(probeId, `/app-data/db/${probeApp.appTable.name}`),
+        { timeoutMs: 5 * MINUTE, intervalMs: 5_000 },
+      );
+      expect(JSON.stringify(rows)).toContain(noteId);
     }
 
     /** An app's server adds a photo to the member's library, and Drive opens it. */
@@ -872,7 +867,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
       objectsBefore = await objectsUnder(OLD_PREFIX);
       rowsBefore = await rowCounts(["shared"]);
       appRowsBefore = {};
-      for (const schema of await appSchemas()) {
+      for (const schema of await appSchemas(sql)) {
         for (const [table, n] of Object.entries(await rowCounts([schema]))) {
           appRowsBefore[`${schema.slice("app_".length)}__${table}`] = n;
         }
@@ -1046,35 +1041,78 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
     });
 
     it("every app's rows are in the one place, and each table answers its own app alone (MIGRATE-025, APP-DATA-162)", async () => {
-      expect(await appSchemas()).toEqual([]);
+      expect(await appSchemas(sql)).toEqual([]);
       const after = await rowCounts(["app_data"]);
       expect(Object.keys(after).sort()).toEqual(Object.keys(appRowsBefore).sort());
       for (const [table, n] of Object.entries(appRowsBefore)) {
         expect(after[table], table).toBeGreaterThanOrEqual(n);
       }
-      const grants = await sql<{ name: string; grantee: string; right: string }>(
-        `SELECT table_name AS name, grantee, privilege_type AS right
-         FROM information_schema.table_privileges
-         WHERE table_schema = 'app_data' AND grantee <> 'admin'`,
-      );
-      for (const table of Object.keys(after)) {
-        const role = `${STACK_PREFIX}_app_${table.split("__")[0]}`;
-        const others = grants.filter((g) => g.name === table && g.grantee !== role);
-        const own = grants.filter((g) => g.name === table && g.grantee === role);
-        expect(own.map((g) => g.right)).toEqual(
-          expect.arrayContaining(["SELECT", "INSERT", "UPDATE"]),
-        );
-        // Every app asks Drive's table which devices hold a file.
-        expect(others.map((g) => `${g.grantee} ${g.right}`)).toEqual(
-          table === "starkeep_drive___starkeep_byte_coverage" ? ["PUBLIC SELECT"] : [],
-        );
+      // Every app asks Drive's table which devices hold a file.
+      expect(await appTableRights(sql, STACK_PREFIX)).toEqual({
+        missing: [],
+        foreign: [`${DRIVE_COVERAGE} PUBLIC SELECT`],
+      });
+      expect(await rightsByDefault(sql)).toEqual({ owner: "admin", schemas: ["common_data"] });
+    });
+
+    it("the installer's role reads the same tables, rights and count as admin, so an install can check them", async () => {
+      await signIn();
+      const facts = await installerFacts(sql);
+      expect(await asInstaller({ config, region: REGION, session }, installerFacts)).toEqual(facts);
+      for (const { name, writers } of facts.appTables) {
+        const role = `${STACK_PREFIX}_app_${name.split("__")[0]}`;
+        expect(
+          writers.filter((w) => w !== "admin"),
+          name,
+        ).toEqual([role]);
       }
+      // The count holds every table of Starkeep, and none of Aurora DSQL's own.
+      const [all] = await sql<{ n: number }>(
+        `SELECT count(*)::int AS n FROM information_schema.tables
+         WHERE table_schema = ANY($1) AND table_type = 'BASE TABLE'`,
+        [await ownSchemas(sql)],
+      );
+      expect(facts.tableCount).toBe(Number(all!.n));
+    });
+
+    it("an app's role, signed in through its IAM role, writes its own table and is refused another app's (APP-DATA-162)", async () => {
+      await signIn();
+      const access = { config, region: REGION, session };
+      const notes = `app_data."${probeId}__${probeApp.appTable.name}"`;
+      const coverage = `app_data."${DRIVE_COVERAGE}"`;
+      const refused = async (as: Sql, statements: string[]) => {
+        for (const statement of statements)
+          expect(await refusalOf(as, statement), statement).toBe(INSUFFICIENT_PRIVILEGE);
+      };
+      /** Write, read and delete one made-up row of `table`. */
+      const uses = async (as: Sql, table: string, columns: string, values: string) => {
+        await as(`INSERT INTO ${table} (user_id, ${columns}) VALUES ('e2e-role-check', ${values})`);
+        const mine = `FROM ${table} WHERE user_id = 'e2e-role-check'`;
+        expect(await as(`SELECT 1 AS one ${mine}`)).toHaveLength(1);
+        await as(`DELETE ${mine}`);
+        expect(await as(`SELECT 1 AS one ${mine}`)).toHaveLength(0);
+      };
+      await asAppRole(access, DRIVE, async (as) => {
+        await refused(as, [
+          `SELECT 1 FROM ${notes}`,
+          `DELETE FROM ${notes}`,
+          `CREATE TABLE app_data.e2e_role_check (id text)`,
+        ]);
+        await uses(as, coverage, "node_id, hlc", "'n', 'h'");
+      });
+      await asAppRole(access, probeId, async (as) => {
+        await uses(as, notes, "record_id, updated_at, node_id", "'r', 't', 'n'");
+        await as(`SELECT 1 FROM ${coverage}`);
+        await refused(as, [
+          `INSERT INTO ${coverage} (user_id, node_id, hlc) VALUES ('e2e-role-check', 'n', 'h')`,
+          `SELECT 1 FROM app_data.starkeep_drive___starkeep_node_watermarks`,
+        ]);
+      });
     });
 
     it("the member opens every record's file through Drive in the cloud (MIGRATE-023, SHARED-215)", async () => {
       await expectEveryRecordOpens();
-      const rows = await cloudJson<unknown>(probeId, `/app-data/db/${probeApp.appTable.name}`);
-      expect(JSON.stringify(rows)).toContain(noteId);
+      await expectNoteInCloud();
       const where = encodeURIComponent(
         JSON.stringify({ app_id: probeId, key: probeApp.labelKeys.valued, value: noteId }),
       );
@@ -1313,7 +1351,8 @@ export const handler = async ({ Bucket, Key }) => {
       await expectAppSavesPhoto();
     });
 
-    it("this checkout uninstalls the app that release 1 installed and deletes its data, and the member's files stay", async () => {
+    it("an install over an app's moved tables keeps their rows and adds no index (MIGRATE-025)", async () => {
+      await signIn();
       config = stackConfigFrom(
         readConfig(paths),
         STACK_PREFIX,
@@ -1321,6 +1360,23 @@ export const handler = async ({ Bucket, Key }) => {
         probeApp.appDir,
       );
       writeConfig(paths, config);
+      const before = await appTableIndexes(sql);
+      const tables = Object.keys(await rowCounts(["app_data"])).sort();
+      await runInstallCli("cli-install-app", [probeId], paths, session);
+      expect(Object.keys(await rowCounts(["app_data"])).sort()).toEqual(tables);
+      expect(await appTableIndexes(sql)).toEqual({ names: before.names, notReady: [] });
+      await expectNoteInCloud();
+    });
+
+    it("a reinstall finds the rows that the uninstall kept (MIGRATE-025)", async () => {
+      await signIn();
+      await runInstallCli("cli-uninstall-app", [probeId], paths, session);
+      await runInstallCli("cli-install-app", [probeId], paths, session);
+      await expectNoteInCloud();
+    });
+
+    it("this checkout uninstalls the app that release 1 installed and deletes its data, and the member's files stay", async () => {
+      await signIn();
       await runInstallCli("cli-uninstall-app", [probeId], paths, session);
       const probeTables = async () =>
         Object.keys(await rowCounts(["app_data"])).filter((t) => t.startsWith(`${probeId}__`));
@@ -1328,6 +1384,9 @@ export const handler = async ({ Bucket, Key }) => {
       const confirmed = [probeId, "--confirm", probeId];
       await runInstallCli("cli-delete-app-data", confirmed, paths, session);
       expect(await probeTables()).toEqual([]);
+      // Release 1 made the role and `admin` a member of it.
+      const role = probeRole.replaceAll('"', "");
+      expect(await sql("SELECT 1 FROM pg_roles WHERE rolname = $1", [role])).toEqual([]);
       await sql("DELETE FROM common_data.object_availability WHERE user_id = $1", [
         AVAILABILITY_USER,
       ]);
