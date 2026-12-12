@@ -8803,6 +8803,36 @@
     "commit": "ee063cf8",
     "date": "2026-12-09"
   },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > a first install that left the cloud on code which needs the upgrade > finishes in the next update without asking again (MIGRATE-033)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "68d1539f",
+    "date": "2026-12-12"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > a first install that left the cloud on code which needs the upgrade > says nothing of an upgrade when that install fails before its deploy, because the old code serves (MIGRATE-034)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "68d1539f",
+    "date": "2026-12-12"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > a first install that left the cloud on code which needs the upgrade > says one sentence when an update elsewhere took the cloud first (CLOUD-SETUP-239)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "68d1539f",
+    "date": "2026-12-12"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > a first install that left the cloud on code which needs the upgrade > says that the cloud stays upgrading when that install itself fails behind its deploy (MIGRATE-034)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "68d1539f",
+    "date": "2026-12-12"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > a first install that left the cloud on code which needs the upgrade > stays held when the next update cannot back it up either, and the update says so (MIGRATE-033)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "68d1539f",
+    "date": "2026-12-12"
+  },
   "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > asks at a terminal, and a no changes nothing and exits 1 (CLOUD-SETUP-215)": {
     "status": "passing",
     "tier": "unit",
@@ -9078,6 +9108,30 @@
     "tier": "unit",
     "commit": "c5a981ba",
     "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > updates from two computers at once > ends as usual when the other update finished the upgrade first (CLOUD-SETUP-239)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "68d1539f",
+    "date": "2026-12-12"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > updates from two computers at once > leaves the cloud held at its end while the other update goes on (CLOUD-SETUP-239)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "68d1539f",
+    "date": "2026-12-12"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > updates from two computers at once > leaves the cloud held when its backup fails after the other update went on (CLOUD-SETUP-239)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "68d1539f",
+    "date": "2026-12-12"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > updates from two computers at once > stops before any change when the other update took the cloud out of service first (CLOUD-SETUP-239)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "68d1539f",
+    "date": "2026-12-12"
   },
   "packages/cli/__tests__/update-platform.test.ts › update --bootstrap > updates the bootstrap stack alone, and leaves the checkout and the cloud data server (CLOUD-SETUP-172)": {
     "status": "passing",
