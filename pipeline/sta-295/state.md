@@ -6,18 +6,20 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: 4 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`, section "Steps"); C-0 to C-14 and C-17 done, with the fixes of both early reviews
-- Next: C-15's fifth run on sktest95 (`e2e-aws/README.md`, section "The upgrade from release 1"), on the rebased branch. Then the marks of the local tiers and the PR body.
+- Step: 4 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`, section "Steps"); C-0 to C-14, C-16 and C-17 done, with the fixes of both early reviews
+- Next: C-15's whole run from release 1 on sktest95 (`e2e-aws/README.md`, section "The upgrade from release 1"). sktest95 stands on a fresh release 1 since 21:30. Then step 5.
 - Blocked by: nothing. Core #285 merged on 2026-12-11, and the branch sits on main 05cefbdd (#287) since the rebase of 2026-12-11.
 - PR: PR C is draft #286, https://github.com/starkeep-org/starkeep-core/pull/286; PR A was #282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59. Release 2 uses MIGRATE-030, MIGRATE-031, MIGRATE-032, SYNC-089, CLOUD-SETUP-231 to CLOUD-SETUP-234 and SHARED-218 so far.
-- Updated: 2026-12-11 20:16
+- Updated: 2026-12-11 21:28
 
 ## Release 2 notes
 
 - 2026-12-11 step 4, fixes of the second early review (`impl-295c4`): `coord/evidence-295c/lens-trial-1.md`, findings 1 to 4 in code and finding 5 in `docs/upgrading-to-common-data.md`. Every finding's test failed first. The cloud's health gained `databaseUpgrade`. Unit, 2 workers, on this commit's sources: cli 460/0/0, operator 162/0/0, admin-installer 1279/0/0, cloud data server 842/0/0.
-- 2026-12-11 step 4, C-15 (`impl-295c4`): four runs on sktest95 stopped before the migration. Runs 1 (2ea51151), 2 (32b44049) and 3 (fc859fc8) stopped in the suite's seed, by the suite's own defects: an unknown file type, a public link by an app without approval, and a link to an original. Run 4 (18d38557) passed the seed and stopped at the refused backup: the cloud returned to service, and the CLI's message ran into the log's path (fixed in the next commit). The stack stays on release 1's layout.
+- 2026-12-11 step 4, C-15 (`impl-295c4`): four runs on sktest95 stopped before the migration. Runs 1 (2ea51151), 2 (32b44049) and 3 (fc859fc8) stopped in the suite's seed, by the suite's own defects: an unknown file type, a public link by an app without approval, and a link to an original. Run 4 (18d38557) passed the seed and stopped at the refused backup: the cloud returned to service, and the CLI's message ran into the log's path (fixed in the next commit).
+- 2026-12-11 step 4, C-15 (`impl-295c4`): run 5 (c205e064) upgraded the stack without an error and stopped on a DNS lookup that failed on the test machine. Continued runs on the same stack passed every later step but SHARED-216, whose link run 5 took with it: 324 records opened after the update and again after the cleanup. Two runs between them stopped on defects that are older than this feature (`handoff/4.md`). The stack then went down, and release 1's journey installed it again, 89/0/1.
+- 2026-12-11 step 4 (`impl-295c4`): local tiers with `pnpm scenario-marks`: unit 6642/0/0 on c5a981ba, integration 1123/0/0 on b85b64cc, browser 386/0/1 on 873b7c4e, tier 2 45/0/0 on c72a4105. Only tests, docs and process files changed after c205e064.
 - 2026-12-11 step 4 (`impl-295c4`): S3 accepted the rule `starkeep-expire-old-layout` on a throwaway versioned bucket in us-west-2, and a deleted file came back by its version ID. The bucket is gone.
 - 2026-12-11 step 4, C-14 (`impl-295c3`): earlier steps updated every test of `release-2-inventory.md`, which the guard of C-13 shows, so this step changes wording alone.
 - 2026-12-11 step 4, C-13 (`impl-295c3`): the stored-names guard, and the two scripts are gone. protocol-primitives unit 429/0/0. An old name put into a source file made the guard fail.
@@ -29,7 +31,7 @@
 - 2026-12-11 step 4, C-8 (`impl-295c3`): the operations `survey-old-layout`, `move-objects`, `clean-up-old-layout` and `refresh-app-roles`. Tests on C-8's tree with 2 workers, unit: admin-installer 1269/0/0, operator 160/0/0, iam-permission-tests 149/0/0. Integration: admin-installer 59/0/0.
 - Hosted run 48894838200 on d1b3b04f: the unit job failed with all 682 admin-web tests passed, because `pinned-app-card.test.tsx` ended before its app's status poll. The test now waits for the app to run.
 - 2026-12-11 step 4, third part (`impl-295c3`): C-7, with the index rename before it. The worst-case bootstrap template is 49,098 of 51,200 bytes. Tests on C-7's tree with 2 workers, unit: aws-bootstrap 100/0/0, admin-installer 1238/0/0, operator 160/0/0, cli 412/0/0, iam-permission-tests 149/0/0, e2e-aws 78/0/0; admin-web 681/1/0, and its failing file passed 38/0/0 after a fix to the new test. Integration: admin-installer 57/0/0, cli 150/0/0, admin-web 89/0/0.
-- Owner question F52 is open (Provisional): C-10 builds its recommendation. The next free number is F53.
+- The owner answered F52 on 2026-12-11 with option 3, which C-10 built. The next free number is F53.
 - 2026-12-11 step 4, second part (`impl-295c2`): C-4 (ff547892), C-5 (f840d3a5) and C-6 (182ec6f2) are pushed. The next agent starts C-7 with `handoff/4.md`.
 - Tests on 182ec6f2 with 2 workers: `pnpm scenario-marks unit --workers 2` 6439/0/0 and `pnpm scenario-marks integration --workers 2` 1097/0/0. SHARED-215, SHARED-216, MIGRATE-024 and MIGRATE-031 pass. No local browser, tier 2, model or tier 3 run.
 - 2026-12-11 step 4, first part (`impl-295c`): C-0 to C-3 are pushed on core #285's head 56fac5ba, and draft PR #286 is open. Decisions: 8 entries. Owner questions: none. The next agent starts with `handoff/4.md`.
