@@ -428,8 +428,10 @@ Scenario: [MIGRATE-025] A member finds every app's own rows after the cloud's up
   # Test: packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › "a cloud of release 1 > takes both moves in one run, the second over what the first left (MIGRATE-025)"
   # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "an app from before the move to app_data > updates in place, with its rows, its rights and no second index (MIGRATE-025)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > every app's rows are in the one place, and each table answers its own app alone (MIGRATE-025, APP-DATA-162)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > an install over an app's moved tables keeps their rows and adds no index (MIGRATE-025)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > a reinstall finds the rows that the uninstall kept (MIGRATE-025)"
   # Result: not run yet
-  # Coverage: partial. The tests read the rows from the database; none opens an app's page after the upgrade.
+  # Coverage: partial. The tests read the rows from the database and from the cloud data server; none opens an app's page after the upgrade. The cloud journey uninstalls the app after the upgrade, not before it.
   Given a deployment whose cloud apps keep the member's rows in their own tables
   And the data of an uninstalled app was kept
   When the cloud operator runs the update that moves app tables into one place
@@ -442,8 +444,9 @@ Scenario: [MIGRATE-025] A member finds every app's own rows after the cloud's up
 Scenario: [MIGRATE-026] A cloud operator whose deployment reached the old app limit upgrades without deleting any app's data
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › "the move of every app's tables into app_data > moves a cloud that holds all 10 schemas of the database (MIGRATE-026)"
-  # Result: passing since 2026-12-12 (integration, 968e7c08)
-  # Coverage: partial. The test runs the upgrade on a stand-in database that refuses an eleventh schema. No test runs the command on such a cloud.
+  # Test: e2e-aws/src/full-database.test.ts › "the move of the apps' tables on a database with no schema left, on a real AWS account > holds every app's rows in app_data, with nothing left behind but the suite's schemas (MIGRATE-026)"
+  # Result: not run yet
+  # Coverage: partial. The cloud suite calls the update's code through the harness and answers no question, and empty schemas fill its database.
   # Note: The upgrade creates no schema before it frees one, so it runs on a database that holds ten schemas.
   Given the cloud's database holds ten schemas, the most it may hold
   When the cloud operator runs "starkeep update --platform" and answers yes

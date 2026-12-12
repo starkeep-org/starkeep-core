@@ -259,9 +259,29 @@ Reviewer A completed the list on 2026-12-12 with the statements that PGlite acce
 - A name that starts with a digit works in quotes, such as `app_data."2do__tasks"`.
 - Two apps whose old index names are equal need `CREATE INDEX ASYNC`, `indisvalid` and `DROP INDEX` inside the move. No journey builds such a pair.
 
-The journey has no step for three points of the first list: an app's role that connects through its real IAM role and is refused another app's table, an install over moved tables that adds no index, and a reinstall that finds kept rows. Those points need steps of their own or a check by hand on the standing stack (finding 7 of `review-d-1.md`).
+Two suites check the points since 2026-12-12 (`impl-295d`, finding 7 of `review-d-1.md`). Neither has run on Aurora DSQL yet.
 
-Two points need a cloud of their own, because no journey builds them. A cloud with all ten schemas must show that `CREATE SCHEMA` fails with 54000, and that `0003_app_data` then goes through `platform`. A cloud that took `0002_common_data` alone must take `0003_app_data` later.
+- The upgrade journey shows the whole first list. Its new steps connect as an app's role through the real IAM role, install over moved tables, and reinstall over kept rows. The journey also shows the default privileges, the owner of `app_data`, the installer's catalog reads, the count of tables, and the deletion of a role from release 1.
+- The suite `e2e-aws/src/full-database.test.ts` shows the two points that need a cloud of their own: the 54000 and the way through `platform`, and a cloud that took `0002_common_data` alone. Two made-up apps in that cloud, `2do` and `2do-list`, show names that start with a digit and a pair with equal index names.
+
+No step covers three points:
+
+- The release-2 journey uninstalls no app before the upgrade, so the move meets no real uninstalled app with kept data. The made-up apps come close: each has a role and a schema, and no registration.
+- No step deletes the data of an app that this release installed first. Tier 3 standard covers the point, because its journey runs delete-data on a fresh install.
+- No step compares the text of `relacl` and `indkey` with PGlite's. The steps show that the code which reads both finds the right roles and columns.
+
+#### How the shipper runs them
+
+1. Wait until PR C's run on `sktest95` ended and its agent released the stack. The stack must be up, on PR C's head.
+2. In PR D's worktree, build once (`pnpm turbo run build`), and run the full-database suite first, because it needs a cloud without `0003_app_data`:
+
+   ```bash
+   STARKEEP_AWS_TESTS=1 STARKEEP_AWS_FULL_DATABASE=1 STARKEEP_AWS_TEARDOWN=none \
+   STARKEEP_AWS_STACK_PREFIX=sktest95 pnpm scenario-marks aws -- src/full-database.test.ts
+   ```
+
+3. When a step fails, find the cause and run the same command again. It continues. Only the last step may fail without a defect (`e2e-aws/README.md`, section "The upgrade of a full database").
+4. Tear `sktest95` down, put it on release 1 again, and run the upgrade journey from PR D's worktree (`e2e-aws/README.md`, section "The upgrade from release 1"). Then run tier 3.
 
 ### Scenario tests
 

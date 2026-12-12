@@ -1461,3 +1461,27 @@ Author: coordinator, 2026-12-12.
 - Choice: The ledger. A lock holds on one computer alone, and the flag can be absent on a cloud that a stopped update left behind (MIGRATE-033). The operator reads the same message as on a cloud from before the move.
 - Cost to reverse: low.
 - Tags: data, upgrade
+
+### STA-295 · step 4 · 2026-12-12 02:38 — the upgrade of a full cloud database gets a suite of its own
+
+- Question: Two points of PR D need a cloud that no journey builds: one with ten schemas, and one that took `0002_common_data` alone. How does the shipper check them?
+- Alternatives: steps in the upgrade journey; a script with statements to run by hand; a suite of its own behind `STARKEEP_AWS_FULL_DATABASE=1`.
+- Choice: A suite of its own, `e2e-aws/src/full-database.test.ts`. The journey starts from release 1 and cannot hold the second state. A suite records its result in the scenario marks, and the same command continues a run that stopped. Its SQL runs in a unit test on PGlite with DSQL's schema limit.
+- Cost to reverse: low.
+- Tags: test
+
+### STA-295 · step 4 · 2026-12-12 02:38 — the full-database suite brings the harness's first coded guard for disposable stacks
+
+- Question: The follow-up asks for the harness's existing guard. The harness has none in its TypeScript code: the rule "a prefix that starts with `sktest` is disposable" stands in `skill-profiles/test-changes.md`, and the teardown script goes by the cluster's deletion protection. What refuses a real stack?
+- Alternatives: the prefix rule alone; the prefix rule, the live deployments on this computer, and the cluster's tag and deletion protection.
+- Choice: All four, in `whyNotDisposable` of `e2e-aws/src/full-database.ts`. The prefix and the live deployments are checked before any request to AWS, and the cluster before any statement. The journeys keep their behaviour.
+- Cost to reverse: low.
+- Tags: test, security
+
+### STA-295 · step 4 · 2026-12-12 02:38 — a missed sighting in the platform schema fails the last step alone
+
+- Question: The tables wait in `platform` for seconds. The check that they went through it can miss them on a correct upgrade. Is the sighting a check or a log line?
+- Alternatives: a log line; a check in the middle of the suite; a check as the last step, after the cleanup.
+- Choice: The last step. The stack is clean by then, every other result is recorded, and a red step asks the shipper to look. The refused schema and the new `app_data` show the way indirectly.
+- Cost to reverse: low.
+- Tags: test

@@ -22,6 +22,9 @@
  *                                   built, for the upgrade suite
  *                                   (common-data-upgrade.test.ts). Unset skips
  *                                   that suite.
+ *   STARKEEP_AWS_FULL_DATABASE=1    run the suite that upgrades a database with
+ *                                   no schema left (full-database.test.ts), on a
+ *                                   stack that holds 0002_common_data alone.
  *   STARKEEP_AWS_TEARDOWN           what to tear down after a SUCCESSFUL run:
  *                                   "all" (default) → teardown-bootstrap.sh,
  *                                   "apps" → teardown-cloud-data-server.sh,
@@ -91,3 +94,6 @@ export const RELEASE_1_DIR = process.env.STARKEEP_AWS_RELEASE_1_DIR;
 
 /** Continue the upgrade suite that stopped on this stack, without its passed steps. */
 export const UPGRADE_CONTINUE = process.env.STARKEEP_AWS_UPGRADE_CONTINUE === "1";
+
+/** Fill the test stack's database with schemas, and upgrade it. */
+export const FULL_DATABASE = process.env.STARKEEP_AWS_FULL_DATABASE === "1";
