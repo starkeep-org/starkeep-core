@@ -31,6 +31,8 @@ Scenario: [MIGRATE-035] A cloud operator whose cloud apps hold tables that would
 
 Answer:
 
+## Answered
+
 ### F55. Must an update stop at once when a second computer takes the same cloud upgrade over? — STA-295, step 6, Provisional
 
 Problem: An operator starts `starkeep update` on one computer, believes that it died, and starts the update again on a second computer. When the first update still runs, both go on until the first one reaches its end and stops there.
@@ -42,7 +44,7 @@ The guide says "Run the update on one computer at a time." On one computer, a lo
 - Recommendation: Option 1, because the case needs two computers and a mistaken restart, loses no data, and ends with one more run of the update. Each change of this code so far brought new findings.
 - Scope: Provisional. Option 2 adds one read of the hold to the steps of `applyPlatform` (`packages/cli/src/commands/platform.ts`) and one input to the install.
 
-Answer:
+Answer: Option 1 (owner, 2026-12-12).
 
 ### F54. May an upgrade go on without a backup when AWS refuses the backup of a cloud that is already down? — STA-295, step 5, Provisional
 
@@ -55,7 +57,7 @@ The cloud cannot simply return to service, because its apps may already point at
 - Recommendation: Option 1, because a person decides each time, and option 2 can leave members without a cloud for good.
 - Scope: Provisional. The code holds option 1. Option 2 removes one question from `backUpHeldCloud` (`packages/cli/src/commands/cloud-upgrade.ts`) and the scenarios CLOUD-SETUP-235 to CLOUD-SETUP-237 in `scenarios/cloud-setup.md`.
 
-Answer:
+Answer: Option 1 (owner, 2026-12-12).
 
 ### F53. Should the cleanup keep an old file whose record sits in the Trash and whose copy is gone? — STA-295, step 5, Provisional
 
@@ -68,9 +70,7 @@ A deletion in the cloud only marks the record, and no part of Starkeep deletes t
 - Recommendation: Option 1, because a spare copy costs some storage, and a wrong deletion costs a member's photo.
 - Scope: Provisional. The code holds option 1. Option 2 adds one condition to `commonDataKeysInUse` (`packages/admin-installer/src/old-layout-records.ts`) and changes one scenario, SHARED-219 in `scenarios/common-data.md`. A cleanup that already ran cannot be undone after 30 days.
 
-Answer:
-
-## Answered
+Answer: Option 1 (owner, 2026-12-12).
 
 ### F52. Should the cleanup free the cloud storage that the old files take? — STA-295, Provisional
 

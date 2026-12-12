@@ -1573,3 +1573,14 @@ Author: coordinator, 2026-12-12.
 - Cost to reverse: low.
 - Tags: process
 - Review exemption: 7d35365d2a58 — marks and records of a run, no code
+
+### STA-295 · step 8 · 2026-12-12 08:24 — the owner's answers match the code
+
+Author: coordinator, 2026-12-12.
+
+- Question: What do the owner's answers to F53, F54 and F55 change?
+- Alternatives: none. The owner chose option 1 three times, and the code holds option 1.
+- Choice: SHARED-219 and CLOUD-SETUP-235 to CLOUD-SETUP-237 become confirmed. No code changes.
+- Cost to reverse: low.
+- Tags: process
+- Review exemption: 44e6d95a510f — the owner's answers in scenario marks, no code
