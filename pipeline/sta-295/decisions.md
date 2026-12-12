@@ -1382,6 +1382,14 @@ Author: coordinator, 2026-12-12.
 - Review exemption: 95e01ebe7fcc — records of a run, no code
 - Review exemption: 6a40565a8c11 — the third review itself and its records, no code
 
+### STA-295 · step 7 · 2026-12-12 02:42 — the upgrade journey starts from a release 1 run with one failed step
+
+- Question: Release 1's own journey failed one step near its end, on the known STA-337. Does the upgrade journey start from that stack?
+- Alternatives: tear the stack down and install release 1 again, about 40 minutes; run release 1's journey again on the kept stack.
+- Choice: Start from that stack. The failed step reads an app's row after a reinstall, and every step that installs release 1 and fills it passed. The upgrade suite checks release 1's layout itself before it changes anything, and it passed.
+- Cost to reverse: low. Another run needs a teardown and release 1's journey.
+- Tags: process, upgrade
+
 ### STA-295 · step 4 · 2026-12-12 01:40 — how PR D's grants fit the roles document
 
 - Question: Every app's role now reaches the one schema `app_data`. How does one app stay out of another's tables, as principle 1 of `docs/data-roles-and-permissions.md` asks?
@@ -1529,3 +1537,28 @@ Author: coordinator, 2026-12-12.
 - Choice: The message alone. No known sequence fills the second table, because the cloud answers no writes while it is held. Steps for a merge would be untested instructions over stored rows.
 - Cost to reverse: low, one message and one sentence of the guide.
 - Tags: data, upgrade, copy
+
+### STA-295 · step 8 · 2026-12-12 04:46 — PR C waits for three answers alone
+
+Author: coordinator, 2026-12-12.
+
+- Question: What does PR C still need before its merge?
+- Alternatives: another cloud run on PR C's head; a merge with the questions open.
+- Choice: The answers to F53, F54 and F55, which move to "Needs an answer". The upgrade journey passed on PR C's code (17/0/0 on 427912e8), and the upgrade, full-database and extended runs passed on PR D's head, which holds PR C's code. PR C and PR D merge one right after the other.
+- Cost to reverse: low.
+- Tags: process
+- Review exemption: b1fcfb6c5dc3 — records of a cloud run, no code
+
+### STA-295 · step 8 · 2026-12-12 04:47 — PR D's last fix gets no fourth review, and the custom-domain tier runs
+
+Author: coordinator, 2026-12-12.
+
+- Question: Does the fix of finding 1 of `review-d-3.md` need a fourth review, do the cloud runs on earlier commits count, and which tier still has to run?
+- Alternatives: a fourth review; a second extended run on the last head; leave CLOUD-RUN-080 without a run.
+- Choice: No fourth review. The fix is small, its tests failed first, one of them stops the move at every statement, the coordinator read the diff, and the full unit and integration tiers passed on it. The upgrade journey ran on this code. The extended run on 50cba65b counts, because a fresh cloud has no old tables to move, and the fix changes the move alone. The custom-domain tier runs once, because PR C changed the edge function that answers file links, and CLOUD-RUN-080 has had no run since.
+- Cost to reverse: low.
+- Tags: process, test
+- Review exemption: 58f733bb560c — a small fix of the third review with tests that failed first; the full unit and integration tiers passed on it, and the coordinator read the diff
+- Review exemption: 2f202d21bdef — marks and records of a run, no code
+- Review exemption: 68ff2d24de87 — marks and records of a run, no code
+- Review exemption: b21bd8b90c3a — a repository question and a run-log row, no code
