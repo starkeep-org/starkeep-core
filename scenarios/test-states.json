@@ -2530,12 +2530,42 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > a bootstrap update before the cleanup keeps shared/ in the boundaries (CLOUD-SETUP-226)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "84d65a83",
+    "date": "2026-12-11"
+  },
+  "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > a public link from before the move still shows its file (SHARED-217)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "84d65a83",
+    "date": "2026-12-11"
+  },
   "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > an update whose backup AWS refuses returns the cloud to service and changes no stored data (CLOUD-SETUP-251)": {
     "status": "failing",
     "tier": "aws",
     "commit": "18d38557",
     "date": "2026-12-11",
     "message": "AssertionError: \"/Backup failed: .+ The upgrade did not start\\./\" is missing after:"
+  },
+  "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > the bootstrap update after the cleanup removes shared/, and apps still open and save files (CLOUD-SETUP-227)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "84d65a83",
+    "date": "2026-12-11"
+  },
+  "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > the cleanup deletes the originals, after a copy of a file that arrived since (CLOUD-SETUP-224, SYNC-089)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "84d65a83",
+    "date": "2026-12-11"
+  },
+  "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > the computer that held release 1's store updates, and its waiting photos reach the cloud (MIGRATE-023, SYNC-087, SYNC-088)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "84d65a83",
+    "date": "2026-12-11"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated": {
     "status": "passing",

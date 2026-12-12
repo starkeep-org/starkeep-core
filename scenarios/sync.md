@@ -860,7 +860,7 @@ Scenario: [SYNC-086] A member's computer and phone keep working while the cloud 
 Scenario: [SYNC-087] A member's video uploading while the cloud moves to the common data layout reaches the cloud after the move
   # Intent: confirmed
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the computer that held release 1's store updates, and its waiting photos reach the cloud (MIGRATE-023, SYNC-087, SYNC-088)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (aws, 84d65a83)
   # Coverage: partial. A photo whose upload stopped after one part stands in for the video, and a computer plays the phone.
   # Note: The update cancels uploads in progress before it moves stored files. The phone sends the video again once the phone runs the cloud's sync version.
   Given a member's phone was uploading a long video when the cloud operator's update started the move to the common data layout
