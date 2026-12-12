@@ -314,7 +314,7 @@ Scenario: [MIGRATE-019] A cloud operator whose checkout needs a newer cloud data
 Scenario: [MIGRATE-031] A cloud operator who installs an app from a checkout that needs a newer cloud database is told the command, not a database error
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/registry-pglite.test.ts › "a cloud database on release 1 > answers every registry call with the command, not a database error (MIGRATE-031)"
-  # Result: passing since 2026-12-11 (integration, 182ec6f2)
+  # Result: passing since 2026-12-11 (integration, b85b64cc)
   # Coverage: partial. The test calls the app registry that an install and an uninstall read first, not the CLI.
   Given this computer's checkout holds an upgrade that the cloud's database lacks
   When the cloud operator installs or uninstalls a cloud app from this computer
@@ -369,7 +369,7 @@ Scenario: [MIGRATE-022] A member using a cloud app while the cloud upgrades find
 Scenario: [MIGRATE-032] A member whose background job comes due while the cloud upgrades gets its run after the upgrade
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/dispatcher.test.ts › "while the cloud upgrades > starts no due job and writes nothing, and the first tick afterwards runs it (MIGRATE-032)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (integration, b85b64cc)
   # Coverage: partial. The test hands the dispatcher the cloud's state; no test runs a job around a real upgrade.
   # Note: An upgrade runs with the cloud's code from before it, so this holds from the first upgrade after release 2 on.
   Given a member turned on an app's daily job
@@ -402,7 +402,7 @@ Scenario: [MIGRATE-023] A member finds every photo and document on every device 
 Scenario: [MIGRATE-024] A local operator finds the computer's stored files in the common data folder after the update
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "the move to the common data layout > moves the stored files to objects/common-data and keeps the copy until the next start (MIGRATE-024)"
-  # Result: passing since 2026-12-11 (integration, 182ec6f2)
+  # Result: passing since 2026-12-11 (integration, b85b64cc)
   Given the local operator updated the computer to the build that moves to the common data layout
   When the local operator starts the data server
   Then the local operator finds the member's stored files under "objects/common-data/" in the data folder, and no "objects/shared/" folder
