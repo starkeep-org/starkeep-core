@@ -143,7 +143,7 @@ Scenario Outline: [APP-DATA-164] A cloud operator whose app has a table that the
 Scenario: [APP-DATA-165] A cloud operator whose app has an ID that is too long for the cloud is refused before any change
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/cloud-app-tables.test.ts › "an install that the cloud database cannot hold (R54) > names the app's ID when no table of the app can fit (APP-DATA-165)"
-  # Result: not run yet
+  # Result: passing since 2026-12-12 (unit, fd8ac735)
   # Note: The platform keeps tables of its own for every app, under the app's ID. The longest of their names leaves 36 characters for the ID.
   Given an app developer's app has an ID of 37 characters
   When the cloud operator runs "starkeep install <app> --cloud"

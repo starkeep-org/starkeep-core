@@ -1445,3 +1445,19 @@ Author: coordinator, 2026-12-12.
 - Choice: The first backup alone. The flag names the first upgrade of the update, and once that upgrade started, its backup holds everything that members wrote, because the cloud is held since. The output names the upgrade that still has to run.
 - Cost to reverse: low.
 - Tags: upgrade
+
+### STA-295 · step 5 · 2026-12-12 02:27 — the coordinator accepts three choices of PR D
+
+- Question: Do three choices of step 4 stand: an install refuses an app whose ID differs from another app's only by `-` or `_`, one app's tables pass through `platform` on a database with ten schemas, and a resumed update takes no second backup between `0002_common_data` and `0003_app_data`?
+- Alternatives: the choices as built; the other options of their entries of step 4.
+- Choice: As built (coordinator, 2026-12-12). Reviewer A looked for a reason against each and found none. Two such IDs share one Postgres role, so no grant keeps the apps apart. The tables keep their own grants in `platform`, which has no default privileges, and the move passes as a role that is no superuser. The flag names the first upgrade, and members wrote nothing since, so the first backup covers both.
+- Cost to reverse: low, until the release.
+- Tags: security, data, upgrade
+
+### STA-295 · step 5 · 2026-12-12 02:27 — an install and a data deletion ask the ledger whether the move ended
+
+- Question: `app_data` exists from the move's first statement on. What keeps an install or a data deletion away until the last table is in it?
+- Alternatives: the update takes every app's lock; the install reads the maintenance flag; both ask the ledger for a finished `0003_app_data`.
+- Choice: The ledger. A lock holds on one computer alone, and the flag can be absent on a cloud that a stopped update left behind (MIGRATE-033). The operator reads the same message as on a cloud from before the move.
+- Cost to reverse: low.
+- Tags: data, upgrade

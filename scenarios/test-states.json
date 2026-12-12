@@ -3161,6 +3161,12 @@
     "commit": "968e7c08",
     "date": "2026-12-12"
   },
+  "packages/admin-installer/__tests__/cloud-app-tables.test.ts › an install that the cloud database cannot hold (R54) > names the app's ID when no table of the app can fit (APP-DATA-165)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "fd8ac735",
+    "date": "2026-12-12"
+  },
   "packages/admin-installer/__tests__/cloud-app-tables.test.ts › an install that the cloud database cannot hold (R54) > names the room that is left and what the app needs (APP-DATA-163)": {
     "status": "passing",
     "tier": "unit",
@@ -3915,6 +3921,12 @@
     "status": "passing",
     "tier": "integration",
     "commit": "968e7c08",
+    "date": "2026-12-12"
+  },
+  "packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › what an install checks in the cloud database > says so while the move still runs, and changes no table (MIGRATE-036)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "fd8ac735",
     "date": "2026-12-12"
   },
   "packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › commonDataKeysInUse > answers the keys that any member's record names, live or in the Trash (SHARED-219)": {
