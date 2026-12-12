@@ -237,7 +237,7 @@ function applyStep(db: RawDatabase, step: MigrationStep, adopt: boolean): void {
       // SQLite has no roles.
       return;
     case "moveObjects":
-      // `runMigration` moved the files before the transaction.
+      // `runMigration` moved the files before the first step.
       return;
     case "renameSchema":
       throw new Error("SQLite has no schemas.");

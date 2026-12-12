@@ -63,7 +63,8 @@ export type MigrationStep =
   /**
    * Move every stored file whose key starts with `from` to the same key
    * under `to`. A SQLite store's runner moves them through the caller's
-   * {@link ObjectMover} before the migration's transaction. The cloud's
+   * {@link ObjectMover} inside the migration's transaction, before any
+   * other step. A rollback leaves the files moved. The cloud's
    * runner only checks that its caller copied them.
    */
   | { kind: "moveObjects"; from: string; to: string };
