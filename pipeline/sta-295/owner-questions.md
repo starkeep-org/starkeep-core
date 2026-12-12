@@ -20,7 +20,7 @@ Answer:
 
 ## Answered
 
-### F51. Should the cloud's maintenance flag live in a table of the cloud database? — STA-295, Provisional (answered)
+### F51. Should the cloud's maintenance flag live in a table of the cloud database? — STA-295, Provisional
 
 During an upgrade that changes stored data, the cloud answers every request except its health checks with 503 "upgrading" (R27). The flag needs a place that the update can write and the cloud data server can read. A new database table is an architecture question.
 
@@ -31,7 +31,7 @@ During an upgrade that changes stored data, the cloud answers every request exce
 
 Answer: Option 1 (owner, 2026-12-08).
 
-### F50. Should the cloud update take an AWS Backup of the database before an upgrade that changes stored data? — STA-295, Provisional (answered)
+### F50. Should the cloud update take an AWS Backup of the database before an upgrade that changes stored data? — STA-295, Provisional
 
 The step-3 probe showed that AWS Backup takes on-demand backups of a DSQL cluster (3.6 minutes for a small one) and restores only into a new cluster. Release 2's upgrade rewrites every stored key in place, and the cloud keeps the `shared/` files but not the old rows. The account holds no backup vault or backup role today.
 
@@ -42,7 +42,7 @@ The step-3 probe showed that AWS Backup takes on-demand backups of a DSQL cluste
 
 Answer: Option 1, amended (owner, 2026-12-08). Owner, verbatim: "Option 1, however instead of a one-off we should add a platform level database backup feature as a preliminary, and then use it. The feature could default to a daily backup with 30 days retention and support backup on demand; the admin could change the backup frequency and retention or turn off the feature completely." Coordinator's reading: a platform database backup feature becomes its own feature ahead of PR C (ticket STA-309). PR C's pre-upgrade backup uses that feature's backup on demand in place of a one-off step. Open for that feature's spec: whether an upgrade still takes a backup when the operator turned the feature off.
 
-### F49. Should the move of app tables ship in release 2 with the rename, in one maintenance window? — STA-296 folded into STA-295, Provisional (answered)
+### F49. Should the move of app tables ship in release 2 with the rename, in one maintenance window? — STA-296 folded into STA-295, Provisional
 
 The move of app tables changes stored data, so it needs release 1's ledger and maintenance window. Release 2 already holds one such change, the rename to common data. Until the move ships, a deployment stays limited to about six apps.
 
@@ -53,7 +53,7 @@ The move of app tables changes stored data, so it needs release 1's ledger and m
 
 Answer: Option 1, with a question (owner, 2026-12-08). Owner, verbatim: "\"operators update the cloud twice in total\" -> will operators actually need to perform 2 updates, even after release 2 is ready?" Coordinator's answer, sent in chat: "twice in total" counts one update per release for an operator who updates at each release. The plan does not yet say that a cloud still on a pre-release-1 version reaches release 2 in one update. The next STA-295 agent adds that requirement (one `starkeep update --platform` runs release 1's stamp and release 2's migrations in order) with a scenario, unless the owner says otherwise.
 
-### F48. Should one `app_data` schema hold every app's own tables in the cloud, in place of one schema per app? — STA-296 folded into STA-295, Provisional (answered)
+### F48. Should one `app_data` schema hold every app's own tables in the cloud, in place of one schema per app? — STA-296 folded into STA-295, Provisional
 
 Aurora DSQL allows at most 10 schemas per database besides `public`, and AWS does not raise the limit. Every cloud install creates a schema, and uninstall keeps it with the app's data, so a deployment holds about six apps, counting kept data, and the `sktest` cluster already hit the limit. The step-3 probe confirmed that DSQL enforces table-level grants, so apps can share a schema and still reach only their own rows. Plan section "One schema for app tables (STA-296)" holds the details.
 
@@ -65,7 +65,7 @@ Aurora DSQL allows at most 10 schemas per database besides `public`, and AWS doe
 
 Answer: Option 1 (owner, 2026-12-08).
 
-### F47. How should a cloud operator recover from an upgrade that changed stored data, and may `--to` return past it? — STA-295, Provisional (answered)
+### F47. How should a cloud operator recover from an upgrade that changed stored data, and may `--to` return past it? — STA-295, Provisional
 
 The plan keeps the cloud's `shared/` originals until the cleanup, "so a failed upgrade can roll back until then", but names no rollback step, and the plan's steps have no reverse. Every step can run again, so a failed upgrade can always finish forward. A return to the old code also has to deal with members' computers and phones, which upgrade on their own at start and would then hold data that the old cloud cannot read. `starkeep update --platform --to <commit>` today returns the cloud to older code, and would deploy code that cannot read the upgraded database.
 
@@ -90,7 +90,7 @@ Scenario: [CLOUD-SETUP-219] A cloud operator cannot return the cloud to code fro
 
 Answer: Option 1 (owner, 2026-12-08).
 
-### F46. What should a member see in a cloud app while the cloud upgrades? — STA-295, Provisional (answered)
+### F46. What should a member see in a cloud app while the cloud upgrades? — STA-295, Provisional
 
 During an upgrade that changes stored data, the cloud answers every request except its health check with 503 "upgrading" for a few minutes. The plan covers devices, which wait and retry, but not a member who has a cloud app open in a browser. The app's page loads, but the app's data requests fail until the upgrade ends.
 
@@ -115,7 +115,7 @@ Scenario: [MIGRATE-022] A member using a cloud app while the cloud upgrades find
 
 Answer: Option 1 (owner, 2026-12-08).
 
-### F45. How should a browser's offline copy of an app take part in sync versions and upgrades? — STA-295, Provisional (answered)
+### F45. How should a browser's offline copy of an app take part in sync versions and upgrades? — STA-295, Provisional
 
 The plan versions three stores: the cloud, each computer and each phone. An offline-ready cloud app keeps a fourth kind of store, a copy of the member's data in each browser, which syncs with the cloud like a phone (SYNC-064 to SYNC-066) and holds records with their stored file paths. The plan does not say whether the browser copy records upgrades, sends the sync version, or moves to the common data layout in release 2. The browser loads the app's code from the cloud, so a browser usually runs the cloud's version, except for a page left open, or opened offline, across a cloud update.
 
@@ -141,7 +141,7 @@ Scenario: [SYNC-085] A member whose open offline-ready app meets a cloud with a 
 
 Answer: Option 1, with a note (owner, 2026-12-08). Owner, verbatim: "Regarding \"offline changes survive and sync after the reload\", it seems that would be a responsibility of the migration done as part of the change, not something we can guarantee generally, I believe". Coordinator's reading: the platform runs the browser copy's upgrades as it runs a phone's, and each upgrade's migration must carry the copy's offline changes; the platform makes no general promise that offline changes survive every upgrade. The next STA-295 agent records this in the requirements and rewords SYNC-085 so its outcome rests on the migration. Follow-up agreed with the owner in chat (2026-12-08): the platform still promises three things that no migration can give. (1) The upgrade never discards the copy's pending changes on its own; the runner hands them to the migration with the stored records. (2) A failed migration leaves the old copy and its pending changes untouched, so the upgrade can be retried. (3) Each breaking migration states what it does with pending changes (carries them, or drops named ones), and a migration test covers that. The same holds for phones. SYNC-085 becomes "after Reload, the offline changes reach the cloud when the upgrade's migration carries them", and a second scenario covers a migration that drops some pending changes and what the member is told.
 
-### F44. Should a missing sync version count as version 1, so the first release with sync versions refuses no device and no cloud? — STA-295, Provisional (answered)
+### F44. Should a missing sync version count as version 1, so the first release with sync versions refuses no device and no cloud? — STA-295, Provisional
 
 The plan says "A missing header counts as version 0", and decision 2 requires an exact match. Release 1 sets the sync version to 1 and changes nothing that devices and the cloud exchange. Read literally, a release-1 cloud refuses every computer and phone that has not updated yet, and those devices do not understand the refusal, so they show raw errors. A release-1 phone, updated from the app store, likewise stops syncing against every cloud whose operator has not updated yet. Release 1 exists so that devices understand "Update required" before release 2; refusing old devices in release 1 brings forward the breakage that release 1 is meant to soften.
 

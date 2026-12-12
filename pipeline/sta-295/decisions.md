@@ -546,9 +546,13 @@
 - Cost to reverse: low, a review can run before the merge.
 - Tags: process
 
-### STA-295 · coordinator (release 2) · 2026-12-11 13:32 — one branch for planning PR C and PR D
+### STA-295 · step 3 (release 2) · 2026-12-11 13:32 — one branch for planning PR C and PR D
 
-PR C and PR D release together in release 2, both change the DSQL schema layout, and the owner asked the coordinator to decide on combining once work starts. Alternatives: two branches planned separately (each plan would assume the other's result, and every merge forces a rebase of the other); one branch with one plan (chosen for planning). The PR split is decided after the plan, from its risk and size. Cost to reverse: low, a branch can still split into stacked PRs.
+- Question: Do PR C and PR D take one branch or two while they are planned? They release together in release 2, both change the DSQL schema layout, and the owner asked the coordinator to decide on combining once work starts.
+- Alternatives: two branches planned separately, where each plan would assume the other's result and every merge forces a rebase of the other; one branch with one plan.
+- Choice: One branch with one plan, for planning. The coordinator decides the PR split after the plan, from its risk and size.
+- Cost to reverse: low, a branch can still split into stacked PRs.
+- Tags: process
 
 ### STA-295 · step 3 (release 2) · 2026-12-11 13:46 — two step kinds more: `renameSchema` and `renameIndex` (R4)
 
@@ -662,9 +666,13 @@ PR C and PR D release together in release 2, both change the DSQL schema layout,
 - Cost to reverse: low.
 - Tags: data, install
 
-### STA-295 · coordinator (release 2) · 2026-12-11 14:35 — PR C and PR D ship as two stacked PRs
+### STA-295 · step 3 (release 2) · 2026-12-11 14:35 — PR C and PR D ship as two stacked PRs
 
-The plan's section "One PR or two" recommends two stacked PRs: PR C on this branch, PR D on a branch stacked on it, merged back to back and released together, with tier 3 once on PR D's head. Alternative: one PR of about 300 files, which saves one rebase and one review cycle but splits a reviewer's attention between two security arguments (IAM and edge vs database confinement). The owner's preference for fewer PRs applies to slices that cannot merge alone, and PR C can. Chosen: two PRs. Cost to reverse: low until PR D's branch exists.
+- Question: Do PR C and PR D ship as one PR or two?
+- Alternatives: one PR of about 300 files, which saves one rebase and one review cycle but splits a reviewer's attention between two security arguments (IAM and edge vs database confinement); two stacked PRs, as the plan's section "One PR or two" recommends.
+- Choice: Two PRs. PR C is on this branch, and PR D is on a branch stacked on it. They merge back to back and release together, with tier 3 once on PR D's head. The owner's preference for fewer PRs applies to slices that cannot merge alone, and PR C can.
+- Cost to reverse: low until PR D's branch exists.
+- Tags: process
 
 ### STA-295 · step 4 · 2026-12-11 15:48 — the release 2 branch sits on core #285's head
 
