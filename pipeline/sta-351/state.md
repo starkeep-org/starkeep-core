@@ -6,12 +6,13 @@
 - Size: large (platform table, ledger migration, broker checks on six branches, admin-web, consent pages)
 - Order: 2 (after STA-295 PR C and PR D; its code stacks on PR D)
 - Operator: amkoller
+- Status: Paused by the owner on 2026-12-12; STA-295 comes first
 - Step: 4, steps S1 to S12 of S20 done
-- Next: step S13 (plan.md, section "Steps"). Read handoff/4.md first
-- Blocked by: nothing for the code, which stacks on STA-295 PR D (#288); the merge waits for #286 and #288
+- Next: after #288 merges, move the branch from PR D (4849557b) onto main, run the unit, integration and tier 2 tiers, then start step S13 (plan.md, section "Steps"). Read handoff/4.md first
+- Blocked by: the owner's pause, until the STA-295 PRs (#286 and #288) merge
 - PR: #289, draft, based on #288
 - IDs: ACCESS-260…279, APP-DATA-180…189, SHARED-240…249, APP-LIFE-320…339, CLOUD-SETUP-260…269, CLI-070…079, F90…99, A90…99, core Q72…74, apps Q106…110
-- Updated: 2026-12-12 09:20
+- Updated: 2026-12-12 08:31
 
 ## Request
 
