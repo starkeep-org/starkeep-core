@@ -3905,6 +3905,18 @@
     "commit": "968e7c08",
     "date": "2026-12-12"
   },
+  "packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › a table that an older install makes again during the move > is never named for a drop once it holds rows too (MIGRATE-037)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "58f733bb",
+    "date": "2026-12-12"
+  },
+  "packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › a table that an older install makes again during the move > is the one that the update says to drop, wherever the two tables are (MIGRATE-037)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "58f733bb",
+    "date": "2026-12-12"
+  },
   "packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › the move of every app's tables into app_data > keeps each table's rows, keys, indexes and rights, and leaves one schema (MIGRATE-025)": {
     "status": "passing",
     "tier": "integration",
