@@ -4,6 +4,31 @@
 
 ## Proceeding on a recommendation
 
+### F56. What should the cloud's upgrade do when two apps' tables would get one name? — STA-295, PR D step 4, Merge-safe
+
+Problem: An operator whose cloud holds an app with a double hyphen in its ID, such as "planner--daily", and a second app whose table holds a double underscore cannot give both tables their new names. The same happens to a table whose new name passes the database's 63 characters. No app of the Starkeep repositories has such a name.
+
+Release 2 moves every app's tables into one place and names each `<app>__<table>`. An install refuses such names before any change (R54), but an app installed before release 2 can already hold them.
+
+- Option 1: The update says which name two tables would share, changes nothing, and the cloud keeps running release 1. The operator deletes one app's data with release 1's checkout, or the app's developer renames the table.
+- Option 2: The upgrade gives such a table a shortened name with a suffix, and the platform keeps a list of these names. Every read and write of an app's table then looks its name up, and the list becomes one more thing that can be wrong.
+- Recommendation: Option 1, because no known app meets the case, and option 2 adds a lookup to every app's data path for it.
+- Scope: Merge-safe. Option 2 is a later addition that changes no stored name that option 1 wrote.
+
+```gherkin
+Scenario: [MIGRATE-035] A cloud operator whose cloud apps hold tables that would meet in one place is told so before any change
+  # Intent: unclear F56
+  # Result: no test yet
+  # Note: Two app IDs meet only when one holds a double hyphen, such as "planner--daily", and the other app's table holds a double underscore.
+  Given the cloud holds an app "planner" with the table "daily__notes" and an app "planner--daily" with the table "notes"
+  When the cloud operator runs "starkeep update --platform"
+  Then the output says "Upgrade 0003_app_data cannot run: it would give two tables the name planner__daily__notes. Nothing was changed."
+  And every cloud app keeps working
+  And the command exits with status 1
+```
+
+Answer:
+
 ### F55. Must an update stop at once when a second computer takes the same cloud upgrade over? — STA-295, step 6, Provisional
 
 Problem: An operator starts `starkeep update` on one computer, believes that it died, and starts the update again on a second computer. When the first update still runs, both go on until the first one reaches its end and stops there.

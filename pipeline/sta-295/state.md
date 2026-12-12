@@ -14,6 +14,13 @@
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239 and CLOUD-SETUP-270…279, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59. Release 2 uses MIGRATE-030 to MIGRATE-034, SYNC-089, CLOUD-SETUP-231 to CLOUD-SETUP-239 (the first range is full), CLOUD-SETUP-270, CLI-041, SHARED-218 and SHARED-219 so far.
 - Updated: 2026-12-12 01:05
 
+## PR D
+
+- Branch `feat/sta-295-release-2-app-data`, worktree `starkeep-core-sta-295-d`, stacked on PR C's 427912e8. Plan: `plan-release-2.md`, section "PR D: one schema for app tables (R51 to R57)", steps D-0 to D-5.
+- Step: 4 (`impl-295d`). Updated: 2026-12-12 01:20.
+- IDs used: APP-DATA-161 to APP-DATA-164, MIGRATE-025, MIGRATE-026, MIGRATE-035, F56. The next free owner question is F57.
+- 2026-12-12 D-0: the scenarios sit in `scenarios/app-data.md` and `scenarios/data-upgrades.md`.
+
 ## Release 2 notes
 
 - 2026-12-12 step 6 (`revC-295c`): review of cdae970f..77413a43, three findings, two fixed and one design finding. Changes of logic: 0512db54 and 862dc301. New: CLOUD-SETUP-270. Unit 6675/0/0 and integration 1126/0/0 on 5ead61da. Owner questions: none, so the next free number stays F55.

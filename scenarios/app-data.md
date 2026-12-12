@@ -69,6 +69,66 @@ Scenario: [APP-DATA-005] Another app, even Drive, cannot read an app's own rows
   And Drive receives none of the app's notes, although Drive reads every type of common record
 ```
 
+### App tables in the cloud
+
+In the cloud, every app's own tables live in one place in the cloud's database, and each app reaches only its own. A deployment holds any number of apps, up to the database's 1,000 tables.
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-161] A cloud operator installs more apps than one deployment held before, and each app keeps its own rows
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Before the move, the cloud's database held at most ten schemas, which capped a deployment at about six apps with their kept data (STA-296).
+  Given a deployment that holds ten apps in the cloud, each keeping rows in its own tables
+  When the cloud operator installs another app that keeps rows in its own tables
+  Then the install finishes
+  And each of the eleven apps reads its own rows as before
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-162] Another app, even Drive, cannot read an app's own rows in the cloud
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: [APP-DATA-005](app-data.md) states the same on a computer.
+  Given an app developer's app keeps notes in its own table in the cloud
+  When the app developer signs a request for the app's notes table with Drive's credentials
+  Then the request fails
+  And Drive receives none of the app's notes, although Drive reads every shared type
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-163] A cloud operator whose cloud database has no room for an app's tables is refused before any change
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The cloud's database holds at most 1,000 tables. Each app takes its own tables plus two or three that the platform keeps for it.
+  Given the cloud's database has room for 5 more tables
+  When the cloud operator runs "starkeep install <app> --cloud" for an app that needs 10 tables
+  Then the output says "The cloud database has room for 5 more tables, and <app> needs 10. Delete an uninstalled app's data first."
+  And the cloud operator finds the cloud's database and the cloud's apps as they were
+  And the command exits with status 1
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-164] A cloud operator whose app has a table that the cloud cannot name is refused before any change
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The cloud names a table `<app>__<table>`, with each hyphen of the app's ID as an underscore, and a name holds at most 63 characters (R54).
+  Given an app developer's app "planner" declares the table "<table>"
+  And <state of the cloud>
+  When the cloud operator runs "starkeep install planner --cloud"
+  Then the output says "<message>"
+  And the cloud operator finds the cloud's database and the cloud's apps as they were
+  And the command exits with status 1
+
+  Examples:
+    | table                              | state of the cloud                                               | message                                                                        |
+    | a name of 60 characters            | the cloud holds no other app                                     | planner's table <table> has a name too long for the cloud database.            |
+    | daily__notes                       | the cloud holds an app "planner--daily" with the table "notes"   | planner's table daily__notes has the same name as another app's in the cloud.  |
+```
+
 ### Writing rows
 
 Three routes write to `/app-data/db/<table>`. `POST` upserts a row, `PATCH` changes named columns of one row, and `DELETE` records a deletion. Each answer says what the write did.
