@@ -386,7 +386,7 @@ export interface SyncExchangeResponse {
   readonly records: SyncRecordItem[];
   /** Labels the caller hasn't seen, by the same per-nodeId delta rule. */
   readonly labels: RecordLabel[];
-  /** Same delta logic per app schema. */
+  /** Same delta logic per app table. */
   readonly appSyncableRows: AppSyncableRowEntry[];
   /**
    * The responder's **coverage watermark** per nodeId, computed over its full

@@ -48,7 +48,7 @@ const A = "user-a";
 const B = "user-b";
 const MEMO = "memo";
 const DRIVE = "starkeep-drive";
-const APP_WATERMARKS = "app_memo._starkeep_node_watermarks";
+const APP_WATERMARKS = "app_data.memo___starkeep_node_watermarks";
 
 let pg: PGlite;
 /** Every statement any client sent, in order. */
@@ -103,8 +103,8 @@ function applierFor(userId: string): DsqlAppSyncableApplier {
 
 async function installMemo(): Promise<void> {
   await pg.exec(`
-    CREATE SCHEMA app_memo;
-    CREATE TABLE app_memo.cards (
+    CREATE SCHEMA IF NOT EXISTS app_data;
+    CREATE TABLE app_data.memo__cards (
       user_id text NOT NULL,
       id text NOT NULL,
       front text,
@@ -114,12 +114,14 @@ async function installMemo(): Promise<void> {
       PRIMARY KEY (user_id, id)
     );
   `);
-  await createAppNodeWatermarks(pg, "app_memo");
+  await createAppNodeWatermarks(pg, "app_data.memo__");
   memoInstalled = true;
 }
 
 async function uninstallMemo(): Promise<void> {
-  await pg.exec(`DROP SCHEMA app_memo CASCADE`);
+  await pg.exec(
+    `DROP TABLE IF EXISTS app_data.memo__cards, app_data.memo___starkeep_node_watermarks`,
+  );
   memoInstalled = false;
 }
 
@@ -138,15 +140,15 @@ beforeEach(async () => {
   statements = [];
   await createCloudSchema(pg);
   await pg.exec(`
-    CREATE SCHEMA app_starkeep_drive;
-    CREATE TABLE app_starkeep_drive._starkeep_byte_coverage (
+    CREATE SCHEMA IF NOT EXISTS app_data;
+    CREATE TABLE app_data.starkeep_drive___starkeep_byte_coverage (
       user_id text NOT NULL,
       node_id text NOT NULL,
       hlc text NOT NULL,
       PRIMARY KEY (user_id, node_id)
     );
   `);
-  await createAppNodeWatermarks(pg, "app_starkeep_drive");
+  await createAppNodeWatermarks(pg, "app_data.starkeep_drive__");
   await installMemo();
 });
 
@@ -434,8 +436,9 @@ describe("reads", () => {
 
     const applier = applierFor(A);
     const appReads = () =>
-      statements.filter((t) => /^select .* from "app_memo"\."_starkeep_node_watermarks"/.test(t))
-        .length;
+      statements.filter((t) =>
+        /^select .* from "app_data"\."memo___starkeep_node_watermarks"/.test(t),
+      ).length;
     const appBefore = appReads();
     await applier.getNodeWatermarks(MEMO, "cards");
     await applier.scanSince(MEMO, "cards", {}, 10);
@@ -494,8 +497,16 @@ describe("the guard", () => {
       {
         ...buildWatermarkRaise(qb, appSource(MEMO, "cards"), "n", [stamp]),
         sql: buildWatermarkRaise(qb, appSource(MEMO, "cards"), "n", [stamp]).sql.replace(
-          '"app_memo"."cards"',
-          '"app_memo"."_starkeep_byte_coverage"',
+          '"app_data"."memo__cards"',
+          '"app_data"."memo___starkeep_byte_coverage"',
+        ),
+      },
+      // One app's entries raised from another app's rows.
+      {
+        ...buildWatermarkRaise(qb, appSource(MEMO, "cards"), "n", [stamp]),
+        sql: buildWatermarkRaise(qb, appSource(MEMO, "cards"), "n", [stamp]).sql.replace(
+          'from "app_data"."memo__cards"',
+          'from "app_data"."planner__cards"',
         ),
       },
     ];
@@ -581,7 +592,7 @@ describe("sync exchanges over the entries", () => {
     const r = record(at("kept", 1));
     await driveExchange({ watermarks: {}, records: [r] });
     await pg.query(
-      "INSERT INTO app_starkeep_drive._starkeep_byte_coverage VALUES ($1, 'gone', $2)",
+      "INSERT INTO app_data.starkeep_drive___starkeep_byte_coverage VALUES ($1, 'gone', $2)",
       [A, s(at("gone", 0))],
     );
     const held = { kept: at("kept", 1) };

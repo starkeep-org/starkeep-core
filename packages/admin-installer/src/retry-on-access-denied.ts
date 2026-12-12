@@ -294,3 +294,16 @@ export async function retryOnTransientDbError<T>(
     },
   );
 }
+
+/**
+ * Retry one statement that DSQL refused with a conflict (40001), on the same
+ * connection: the refused statement changed nothing. For a long run of
+ * statements, whose enclosing {@link retryOnTransientDbError} would otherwise
+ * spend one of its few attempts on each conflict.
+ */
+export async function retryOnDsqlConflict<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  return retryWhile(label, () => "dsql-conflict", isRetryableDsqlConflict, fn, {
+    maxAttempts: 5,
+    maxDelayMs: 5_000,
+  });
+}

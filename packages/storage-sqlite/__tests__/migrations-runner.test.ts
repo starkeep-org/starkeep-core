@@ -222,18 +222,18 @@ describe("an upgrade that moves stored files", () => {
 });
 
 describe("a step only the cloud runs", () => {
-  it("is refused before any change", () => {
+  it.each([
+    { kind: "renameSchema", from: "shared", to: "common_data" },
+    { kind: "gatherAppTables", from: "app_", to: "app_data", via: "platform" },
+  ] as const)("is refused before any change: $kind", (step) => {
     const db = preLedgerStore();
     const schema = defineMigration({
       id: "0002_schema",
       pendingChanges: "carried",
-      steps: [
-        { kind: "addColumn", table: "shared_records", column: "note", type: "TEXT" },
-        { kind: "renameSchema", from: "shared", to: "common_data" },
-      ],
+      steps: [{ kind: "addColumn", table: "shared_records", column: "note", type: "TEXT" }, step],
     });
     expect(() => migrateLocalStore(db as never, { migrations: [...RELEASE_1, schema] })).toThrow(
-      "0002_schema holds a renameSchema step, which only the cloud database runs.",
+      `0002_schema holds a ${step.kind} step, which only the cloud database runs.`,
     );
     expect(readLocalLedger(db as never)).toBeNull();
   });

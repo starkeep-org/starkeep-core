@@ -13,7 +13,7 @@
  * | ------------------------------------ | --------------------------------- | ---------------------- |
  * | `common_data.node_watermarks_records`     | `(user_id, type, node_id)`        | `common_data.records`       |
  * | `common_data.node_watermarks_labels`      | `(user_id, record_type, node_id)` | `common_data.record_labels` |
- * | `app_<id>._starkeep_node_watermarks` | `(user_id, table_name, node_id)`  | each synced app table  |
+ * | an app's `_starkeep_node_watermarks` | `(user_id, table_name, node_id)`  | each of its synced tables |
  *
  * Each entry is the highest `updated_at` among the rows that have landed in
  * its source table for that key. It never decreases, so it can exceed every
@@ -34,7 +34,7 @@
  * ## Hard deletes
  *
  * Only two paths delete synced rows outright, and both take the entries with
- * them: `cli:delete-app-data` drops the app's schema, and `clear-user-cloud-data.ts`
+ * them: `cli:delete-app-data` drops the app's tables, and `clear-user-cloud-data.ts`
  * deletes every owned table's rows for the user. A new hard delete of a synced
  * row must clear the matching entries too. Otherwise the cloud would report
  * coverage it no longer has, and requesters would stop pushing those rows.
@@ -44,6 +44,8 @@
 
 import { sql, type CompiledQuery } from "kysely";
 import {
+  APP_DATA_SCHEMA,
+  cloudAppTable,
   deserializeHLC,
   serializeHLC,
   type HLCTimestamp,
@@ -51,7 +53,6 @@ import {
   COMMON_DATA_SCHEMA,
 } from "@starkeep/protocol-primitives";
 import { BYTE_COVERAGE_TABLE, NODE_WATERMARKS_TABLE } from "@starkeep/common-data-api";
-import { appSchemaName } from "./byte-coverage.js";
 import { OWNER_COLUMN } from "./owner-scope.js";
 import { ownerScopedCompiler, type PostgresCompiler } from "./query-builder.js";
 import type { DatabaseClient } from "./types.js";
@@ -65,14 +66,27 @@ export const LABEL_WATERMARKS_TABLE = CLOUD_TABLES.labelWatermarks;
 export type WatermarkSource =
   | { readonly kind: "records" }
   | { readonly kind: "labels" }
-  | { readonly kind: "app"; readonly schema: string; readonly table: string };
+  | {
+      readonly kind: "app";
+      /** The table with its schema, as the statement names it. */
+      readonly rows: string;
+      /** The app's `_starkeep_node_watermarks`, with its schema. */
+      readonly entries: string;
+      /** The table's name in the manifest, which keys its entries. */
+      readonly table: string;
+    };
 
 export const RECORDS_SOURCE = { kind: "records" } as const satisfies WatermarkSource;
 export const LABELS_SOURCE = { kind: "labels" } as const satisfies WatermarkSource;
 
-/** A synced table in an app's schema. */
+/** One of an app's synced tables. */
 export function appSource(appId: string, table: string): WatermarkSource {
-  return { kind: "app", schema: appSchemaName(appId), table };
+  return {
+    kind: "app",
+    rows: cloudAppTable(appId, table),
+    entries: cloudAppTable(appId, NODE_WATERMARKS_TABLE),
+    table,
+  };
 }
 
 /** One row a write landed: its author and its serialized stamp. */
@@ -102,11 +116,7 @@ function layout(source: WatermarkSource): {
         keyColumn: "record_type",
       };
     case "app":
-      return {
-        rows: `${source.schema}.${source.table}`,
-        entries: `${source.schema}.${NODE_WATERMARKS_TABLE}`,
-        keyColumn: "table_name",
-      };
+      return { rows: source.rows, entries: source.entries, keyColumn: "table_name" };
   }
 }
 
@@ -212,7 +222,7 @@ export async function readAppWatermarks(
   appId: string,
 ): Promise<Map<string, Record<string, HLCTimestamp>>> {
   const q = qb
-    .selectFrom(`${appSchemaName(appId)}.${NODE_WATERMARKS_TABLE}`)
+    .selectFrom(cloudAppTable(appId, NODE_WATERMARKS_TABLE))
     .select(["table_name", "node_id", "updated_at"])
     .compile();
   const { rows } = await client.query(q.sql, [...q.parameters]);
@@ -234,28 +244,35 @@ const WRITE =
 /** The source a canonical raise selects from. */
 const RAISE_SOURCE = /\bfrom "([A-Za-z0-9_]+)"\."([A-Za-z0-9_]+)" where /;
 const NAMES_WATERMARKS = new RegExp(
-  `"?${COMMON_DATA_SCHEMA}"?\\."?node_watermarks_(?:records|labels)"?|"?app_[A-Za-z0-9_]+"?\\."?${NODE_WATERMARKS_TABLE}"?`,
+  `"?${COMMON_DATA_SCHEMA}"?\\."?node_watermarks_(?:records|labels)"?|"?${APP_DATA_SCHEMA}"?\\."?[A-Za-z0-9_]+__${NODE_WATERMARKS_TABLE}"?`,
 );
 
-/** The app tables that are a node's own bookkeeping and never sync. */
-const UNSYNCED_APP_TABLES = new Set([BYTE_COVERAGE_TABLE, NODE_WATERMARKS_TABLE]);
+/** How the names of the app tables end that are a node's own bookkeeping and never sync. */
+const UNSYNCED_APP_TABLES = [BYTE_COVERAGE_TABLE, NODE_WATERMARKS_TABLE].map((t) => `__${t}`);
 
 /**
- * The source `schema.table` names, when writes to it must raise entries:
- * records, labels, and every synced table in an app's schema.
+ * `schema.table`, when writes to it must raise entries: records, labels, and
+ * every synced app table.
  */
-function sourceOf(schema: string, table: string): WatermarkSource | null {
-  if (schema === COMMON_DATA_SCHEMA) {
-    if (table === "records") return RECORDS_SOURCE;
-    if (table === "record_labels") return LABELS_SOURCE;
+function syncedTable(schema: string, table: string): string | null {
+  const name = `${schema}.${table}`;
+  if (schema === COMMON_DATA_SCHEMA)
+    return name === CLOUD_TABLES.records || name === CLOUD_TABLES.recordLabels ? name : null;
+  if (schema !== APP_DATA_SCHEMA || UNSYNCED_APP_TABLES.some((end) => table.endsWith(end)))
     return null;
-  }
-  if (!schema.startsWith("app_") || UNSYNCED_APP_TABLES.has(table)) return null;
-  return { kind: "app", schema, table };
+  return name;
 }
 
-function sourceKey(source: WatermarkSource): string {
-  return layout(source).rows;
+/**
+ * The source of a raise that writes `entries` from the rows of `rows`. An
+ * app's table belongs to the entries whose name starts as its own does.
+ */
+function raisedSource(entries: string, rows: string): WatermarkSource | null {
+  if (rows === CLOUD_TABLES.records) return RECORDS_SOURCE;
+  if (rows === CLOUD_TABLES.recordLabels) return LABELS_SOURCE;
+  const appTables = entries.slice(0, -NODE_WATERMARKS_TABLE.length);
+  if (!entries.endsWith(`__${NODE_WATERMARKS_TABLE}`) || !rows.startsWith(appTables)) return null;
+  return { kind: "app", rows, entries, table: rows.slice(appTables.length) };
 }
 
 /** A user id the canonical forms are compiled with; the guard ignores its value. */
@@ -268,9 +285,11 @@ const canonicalQb = ownerScopedCompiler(CANONICAL_USER);
  * canonical text for a statement with this many parameters is fixed.
  */
 function canonicalRaiseSource(text: string, values: readonly unknown[]): WatermarkSource | null {
+  const target = WRITE.exec(text);
   const named = RAISE_SOURCE.exec(text);
-  if (!named) return null;
-  const source = sourceOf(named[1]!, named[2]!);
+  if (!target || !named) return null;
+  const rows = syncedTable(named[1]!, named[2]!);
+  const source = rows && raisedSource(`${target[1]}.${target[2]}`, rows);
   if (!source) return null;
   const fixed = buildWatermarkRaise(canonicalQb, source, "n", ["s"]).parameters.length - 1;
   const stamps = values.length - fixed;
@@ -348,19 +367,19 @@ export function guardNodeWatermarks(client: DatabaseClient): DatabaseClient {
         if (!source) {
           throw new Error(`refused a write to the node watermarks: ${text.slice(0, 200)}`);
         }
-        if (inTransaction) raised.add(sourceKey(source));
+        if (inTransaction) raised.add(layout(source).rows);
         return client.query(text, values);
       }
 
       const write = WRITE.exec(text);
-      const source = write ? sourceOf(write[1]!, write[2]!) : null;
-      if (source !== null) {
+      const table = write ? syncedTable(write[1]!, write[2]!) : null;
+      if (table !== null) {
         if (!inTransaction) {
           throw new Error(
             `refused a write to a synced table outside a transaction, where nothing raises its node watermarks: ${text.slice(0, 200)}`,
           );
         }
-        written.add(sourceKey(source));
+        written.add(table);
       }
       return client.query(text, values);
     },

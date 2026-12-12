@@ -55,6 +55,11 @@ const fakeRegistry = {
   // The manifest the last install recorded; null means never installed.
   storedManifest: vi.fn(async (): Promise<AppManifest | null> => null),
   listRetainedAppData: vi.fn(async (): Promise<unknown[]> => []),
+  cloudTables: vi.fn(async () => ({
+    tableCount: 40,
+    appTables: [] as Array<{ name: string; writers: string[] }>,
+    appIds: [] as string[],
+  })),
   recordAddressChoice: vi.fn(async () => {}),
   recordOwnAddress: vi.fn(async () => {}),
   close: vi.fn(async () => {}),
@@ -340,6 +345,27 @@ const INSTALL_STEPS_WITH_COMPUTE = [
 ];
 
 describe("install", () => {
+  it("changes nothing when the cloud database has too little room for the app's tables (APP-DATA-163)", async () => {
+    fakeRegistry.cloudTables.mockResolvedValueOnce({
+      tableCount: 999,
+      appTables: [],
+      appIds: ["photos"],
+    });
+    await expect(
+      installApp({
+        appId: "photos",
+        manifest: photosManifest,
+        zipBuffer: Buffer.from(zipSync({ "index.mjs": new Uint8Array([1]) })),
+        version: "0.1.0",
+        config,
+        registryCredentials,
+      }),
+    ).rejects.toThrow(/^The cloud database has room for 1 more table, and photos needs \d+\. /);
+    expect(history).toEqual([]);
+    expect(fakeRegistry.clearSteps).not.toHaveBeenCalled();
+    expect(runAppInstallDdl).not.toHaveBeenCalled();
+  });
+
   it("drives every step pending→done in order and returns the role + receipt", async () => {
     const result = await installApp({
       appId: "photos",

@@ -49,6 +49,7 @@ describe("isBreaking", () => {
       { kind: "renameTable", from: "a", to: "b" },
       { kind: "rewriteKeyPrefix", table: "t", column: "k", key: "id", from: "a/", to: "b/" },
       { kind: "renameSchema", from: "a", to: "b" },
+      { kind: "gatherAppTables", from: "a_", to: "a", via: "b" },
       { kind: "renameIndex", from: "a", to: "b" },
       { kind: "moveObjects", from: "a/", to: "b/" },
     ] as const) {

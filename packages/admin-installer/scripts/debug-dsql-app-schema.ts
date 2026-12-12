@@ -4,7 +4,7 @@
  * Read-only. Answers the questions a schema change needs verified, which
  * `debug-dsql-inspect.ts` does not cover:
  *
- *   - which app schemas exist, and what tables each holds
+ *   - which tables each app has in `app_data`
  *   - the **physical column type** of every column, which is the thing a
  *     declared-type change is trying to move and the thing `IF NOT EXISTS`
  *     silently refuses to move
@@ -28,6 +28,7 @@
 
 import "@starkeep/app-client/load-env";
 import { readFileSync } from "node:fs";
+import { APP_DATA_SCHEMA, cloudAppTableName } from "@starkeep/protocol-primitives";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { STSClient, AssumeRoleCommand } from "@aws-sdk/client-sts";
@@ -102,11 +103,6 @@ async function connectAsAdminWithRetry(
 }
 
 async function report(client: pg.Client, only: string | undefined): Promise<void> {
-  const schemas = await client.query<{ nspname: string }>(
-    `SELECT nspname FROM pg_namespace
-      WHERE nspname LIKE 'app\\_%' ORDER BY nspname`,
-  );
-
   console.log("\n=== namespace registry (typed columns are required) ===");
   const ns = await client.query<{ app_id: string; tables_json: string }>(
     `SELECT app_id, tables_json FROM platform.app_syncable_namespaces ORDER BY app_id`,
@@ -142,31 +138,27 @@ async function report(client: pg.Client, only: string | undefined): Promise<void
     );
   }
 
-  for (const { nspname } of schemas.rows) {
-    if (only && nspname !== `app_${only.replace(/-/g, "_")}`) continue;
-    console.log(`\n=== ${nspname} ===`);
-    const tables = await client.query<{ table_name: string }>(
-      `SELECT table_name FROM information_schema.tables
-        WHERE table_schema = $1 ORDER BY table_name`,
-      [nspname],
+  console.log(`\n=== ${APP_DATA_SCHEMA} ===`);
+  const tables = await client.query<{ table_name: string }>(
+    `SELECT table_name FROM information_schema.tables
+      WHERE table_schema = $1 AND left(table_name, length($2)) = $2 ORDER BY table_name`,
+    [APP_DATA_SCHEMA, only ? cloudAppTableName(only, "") : ""],
+  );
+  if (tables.rows.length === 0) {
+    console.log("  (no tables — the app's install DDL or the cloud's upgrade has not run)");
+  }
+  for (const { table_name } of tables.rows) {
+    const count = await client.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM ${APP_DATA_SCHEMA}."${table_name}"`,
     );
-    if (tables.rows.length === 0) {
-      console.log("  (no tables — the schema exists but the DDL has not run)");
-      continue;
-    }
-    for (const { table_name } of tables.rows) {
-      const count = await client.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM ${nspname}.${table_name}`,
-      );
-      const cols = await client.query<{ data_type: string; n: number }>(
-        `SELECT data_type, count(*)::int AS n FROM information_schema.columns
-          WHERE table_schema = $1 AND table_name = $2
-          GROUP BY data_type ORDER BY data_type`,
-        [nspname, table_name],
-      );
-      const shape = cols.rows.map((c) => `${c.data_type}×${c.n}`).join("  ");
-      console.log(`  ${table_name.padEnd(26)} rows=${String(count.rows[0].n).padEnd(7)} ${shape}`);
-    }
+    const cols = await client.query<{ data_type: string; n: number }>(
+      `SELECT data_type, count(*)::int AS n FROM information_schema.columns
+        WHERE table_schema = $1 AND table_name = $2
+        GROUP BY data_type ORDER BY data_type`,
+      [APP_DATA_SCHEMA, table_name],
+    );
+    const shape = cols.rows.map((c) => `${c.data_type}×${c.n}`).join("  ");
+    console.log(`  ${table_name.padEnd(42)} rows=${String(count.rows[0].n).padEnd(7)} ${shape}`);
   }
 }
 

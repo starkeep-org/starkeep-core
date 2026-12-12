@@ -16,7 +16,7 @@
  * to createDsqlRegistry; no manager role-chain is involved here.
  */
 
-import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
+import { APP_DATA_SCHEMA, CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import type pg from "pg";
 import { Kysely, PostgresDialect, sql } from "kysely";
 
@@ -27,6 +27,12 @@ import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import type { AppManifest } from "@starkeep/admin-manifest";
 import type { SourceCommit } from "./deployed-source";
 import type { AddressChoice } from "./own-address-sync";
+import {
+  APP_TABLES_SQL,
+  TABLE_COUNT_SQL,
+  cloudAppTablesFrom,
+  type CloudTableState,
+} from "./cloud-app-tables";
 import { createDsqlPool } from "./dsql-pool";
 import { CloudDatabaseBehindError } from "./dsql-migrations/state";
 import { installerPgUser } from "./dsql-schema-init";
@@ -155,6 +161,8 @@ export interface Registry {
    * the uninstall before anything changes.
    */
   listRetainedAppData(): Promise<RetainedAppDataEntry[]>;
+  /** What an install checks before its first change (`appTablesRefusal`). */
+  cloudTables(): Promise<CloudTableState>;
   close(): Promise<void>;
 }
 
@@ -525,6 +533,27 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
           name: String(r.name),
           retainedAt: String(r.retained_at),
         }));
+      });
+    },
+
+    async cloudTables() {
+      return await withRetry(async (k) => {
+        const schema = await sql`
+          SELECT 1 FROM pg_namespace WHERE nspname = ${APP_DATA_SCHEMA}
+        `.execute(k);
+        if (schema.rows.length === 0) throw new CloudDatabaseBehindError();
+        const count = await sql.raw<{ n: number }>(TABLE_COUNT_SQL).execute(k);
+        const tables = await sql.raw<Record<string, unknown>>(APP_TABLES_SQL).execute(k);
+        const ids = await k
+          .selectFrom(CLOUD_TABLES.appRegistry)
+          .select("app_id")
+          .union(k.selectFrom(CLOUD_TABLES.retainedAppData).select("app_id"))
+          .execute();
+        return {
+          tableCount: Number(count.rows[0]!.n),
+          appTables: cloudAppTablesFrom(tables.rows),
+          appIds: ids.map((r) => String(r.app_id)),
+        };
       });
     },
 

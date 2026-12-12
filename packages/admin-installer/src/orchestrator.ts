@@ -46,6 +46,7 @@ import {
   deleteAppVault,
   ensureAppCredsParameter,
 } from "./app-creds";
+import { appTablesRefusal, tablesOfApp } from "./cloud-app-tables";
 import { runAppInstallDdl, runAppUninstallDdl, type DsqlDdlOptions } from "./dsql-ddl";
 import { putAppKeepFile, uploadAppBundle, deleteAppArtifactsObjects } from "./s3";
 import {
@@ -340,6 +341,13 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   // recorded a manifest without deleting anything. A deployment whose
   // bootstrap stack predates the bucket reads as holding nothing.
   const usesAssetsBucket = web && manifestUsesAppAssetsBucket(manifest);
+  // Before the first change: an install that the cloud's database cannot hold
+  // would stop halfway through its tables (R54).
+  const refusal = appTablesRefusal(
+    { appId, stackPrefix: config.stackPrefix, tables: tablesOfApp(ir.appSpecificSyncable) },
+    await registry.cloudTables(),
+  );
+  if (refusal) throw new Error(refusal);
   // The install brings the app back, so an earlier uninstall's recorded
   // progress describes resources this install may make again. Left in place,
   // those records would make the next uninstall skip their teardown and leave

@@ -1,7 +1,7 @@
 /**
  * The cloud's per-channel bytes-watermark store, against a recording client.
  *
- * What matters is where it reads and writes — the channel's own schema, never
+ * What matters is where it reads and writes — the channel's own table, never
  * `shared` — that values survive the round trip as HLCs, and that a missing
  * table fails loudly rather than reading as "nothing held".
  */
@@ -28,13 +28,13 @@ function recordingClient(answer: (text: string) => Record<string, unknown>[] | E
 const hlc = (nodeId: string, wallTime: number): HLCTimestamp => ({ wallTime, counter: 0, nodeId });
 
 describe("createDsqlByteCoverageStore", () => {
-  it("reads the channel's table in the channel's own schema", async () => {
+  it("reads the channel's own table", async () => {
     const { client, calls } = recordingClient(() => [
       { node_id: "phone", hlc: serializeHLC(hlc("phone", 1_700_000_000_000)) },
     ]);
     const loaded = await createDsqlByteCoverageStore(client, "starkeep-drive", "user-a").load();
 
-    expect(calls[0]!.text).toContain('from "app_starkeep_drive"."_starkeep_byte_coverage"');
+    expect(calls[0]!.text).toContain('from "app_data"."starkeep_drive___starkeep_byte_coverage"');
     expect(loaded).toEqual({ phone: hlc("phone", 1_700_000_000_000) });
   });
 
@@ -46,10 +46,10 @@ describe("createDsqlByteCoverageStore", () => {
     });
 
     expect(calls).toHaveLength(2);
-    expect(calls[0]!.text).toContain('insert into "app_photos"."_starkeep_byte_coverage"');
+    expect(calls[0]!.text).toContain('insert into "app_data"."photos___starkeep_byte_coverage"');
     // An author the map omits has no rows left, so its stored value goes.
     expect(calls[1]!.text).toBe(
-      'delete from "app_photos"."_starkeep_byte_coverage" where "node_id" not in ($1, $2) and "app_photos"."_starkeep_byte_coverage"."user_id" = $3',
+      'delete from "app_data"."photos___starkeep_byte_coverage" where "node_id" not in ($1, $2) and "app_data"."photos___starkeep_byte_coverage"."user_id" = $3',
     );
     expect(calls[1]!.values).toEqual(["a", "b", "user-a"]);
     expect(calls[0]!.text).toContain(
@@ -69,15 +69,18 @@ describe("createDsqlByteCoverageStore", () => {
     const { client, calls } = recordingClient(() => []);
     await createDsqlByteCoverageStore(client, "photos", "user-a").save({});
     expect(calls.map((c) => c.text)).toEqual([
-      'delete from "app_photos"."_starkeep_byte_coverage" where "app_photos"."_starkeep_byte_coverage"."user_id" = $1',
+      'delete from "app_data"."photos___starkeep_byte_coverage" where "app_data"."photos___starkeep_byte_coverage"."user_id" = $1',
     ]);
   });
 
   it("lets a missing table throw, so the responder omits its watermark", async () => {
     const { client } = recordingClient(() =>
-      Object.assign(new Error('relation "app_photos._starkeep_byte_coverage" does not exist'), {
-        code: "42P01",
-      }),
+      Object.assign(
+        new Error('relation "app_data.photos___starkeep_byte_coverage" does not exist'),
+        {
+          code: "42P01",
+        },
+      ),
     );
     await expect(createDsqlByteCoverageStore(client, "photos", "user-a").load()).rejects.toThrow(
       /does not exist/,

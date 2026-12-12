@@ -39,7 +39,7 @@ import {
 } from "@aws-sdk/client-cognito-identity-provider";
 import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import pg from "pg";
-import { COMMON_DATA_SCHEMA, DATA_GROUP } from "@starkeep/protocol-primitives";
+import { APP_DATA_SCHEMA, COMMON_DATA_SCHEMA, DATA_GROUP } from "@starkeep/protocol-primitives";
 import { CloudDatabaseBehindError } from "../src/dsql-migrations/state.js";
 
 const args = process.argv.slice(2);
@@ -147,24 +147,27 @@ async function main(): Promise<void> {
     });
     await client.connect();
     try {
-      // Before the upgrade the rows have other names, so the count below would
+      // Before an upgrade the rows have other names, so the count below would
       // miss them and the files alone would go.
       const { rows: upgraded } = await client.query(
-        `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
-        [COMMON_DATA_SCHEMA],
+        `SELECT 1 FROM pg_namespace WHERE nspname IN ($1, $2)`,
+        [COMMON_DATA_SCHEMA, APP_DATA_SCHEMA],
       );
-      if (upgraded.length === 0) throw new CloudDatabaseBehindError();
+      if (upgraded.length < 2) throw new CloudDatabaseBehindError();
+      // An app's table can start with a digit.
+      const quoted = (table: string) => table.replace(/^(.*?)\.(.*)$/, '"$1"."$2"');
       const owned = (
         await client.query(
           `SELECT table_schema || '.' || table_name AS t FROM information_schema.columns
-            WHERE column_name = 'user_id' AND (table_schema = '${COMMON_DATA_SCHEMA}' OR table_schema LIKE 'app\\_%')
+            WHERE column_name = 'user_id' AND (table_schema = '${COMMON_DATA_SCHEMA}' OR table_schema = '${APP_DATA_SCHEMA}')
             ORDER BY 1`,
         )
       ).rows.map((r) => r.t as string);
       for (const table of owned) {
-        const n = await client.query(`SELECT count(*)::int AS n FROM ${table} WHERE user_id = $1`, [
-          userId,
-        ]);
+        const n = await client.query(
+          `SELECT count(*)::int AS n FROM ${quoted(table)} WHERE user_id = $1`,
+          [userId],
+        );
         const rows = n.rows[0]?.n as number;
         if (rows > 0) tables.push({ table, rows });
       }
@@ -181,7 +184,7 @@ async function main(): Promise<void> {
       }
       if (inDataGroup) throw new Error(`Remove ${email} from ${DATA_GROUP} first.`);
       for (const { table } of tables) {
-        const out = await client.query(`DELETE FROM ${table} WHERE user_id = $1`, [userId]);
+        const out = await client.query(`DELETE FROM ${quoted(table)} WHERE user_id = $1`, [userId]);
         console.log(`deleted ${out.rowCount} rows from ${table}`);
       }
     } finally {

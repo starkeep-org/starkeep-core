@@ -25,8 +25,8 @@
  *
  * Owned tables: `common_data.records`, `common_data.record_labels`,
  * `common_data.object_availability`, the two `common_data.node_watermarks_*` tables,
- * every `common_data.record_<category>_metadata`, and every table in an app's
- * `app_<appId>` schema. The registry, the grants, the label-key declarations
+ * every `common_data.record_<category>_metadata`, and every app table in
+ * `app_data`. The registry, the grants, the label-key declarations
  * and the `public_sharing` and `delegation` schemas belong to the deployment
  * and stay unscoped. A public share is found by its link token, and a
  * delegation by the id its token names, before the owner is known, so the
@@ -69,6 +69,7 @@ import {
   type UpdateQueryNode,
 } from "kysely";
 import {
+  APP_DATA_SCHEMA,
   OWNER_COLUMN,
   USER_SEGMENT_PATTERN,
   COMMON_DATA_SCHEMA,
@@ -88,7 +89,7 @@ const OWNED_COMMON_DATA_TABLES = new Set([
 export function isOwnedTable(schema: string | undefined, table: string): boolean {
   if (schema === COMMON_DATA_SCHEMA)
     return OWNED_COMMON_DATA_TABLES.has(table) || /^record_[a-z0-9_]+_metadata$/.test(table);
-  return schema !== undefined && schema.startsWith("app_");
+  return schema === APP_DATA_SCHEMA;
 }
 
 /** An owned table as a statement names it: the table, and the name its columns are qualified by. */
@@ -388,7 +389,7 @@ export class OwnerScopePlugin implements KyselyPlugin {
 
 /** Matches an owned table as compiled SQL names it, quoted. */
 const OWNED_TABLE_SQL = new RegExp(
-  `"${COMMON_DATA_SCHEMA}"\\."(${[...OWNED_COMMON_DATA_TABLES].join("|")}|record_[a-z0-9_]+_metadata)"|"app_[a-z0-9_]+"\\."[^"]+"`,
+  `"${COMMON_DATA_SCHEMA}"\\."(${[...OWNED_COMMON_DATA_TABLES].join("|")}|record_[a-z0-9_]+_metadata)"|"${APP_DATA_SCHEMA}"\\."[^"]+"`,
 );
 
 /**

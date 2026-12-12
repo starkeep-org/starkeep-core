@@ -1,7 +1,7 @@
 /**
  * Deleting the app data a cloud uninstall kept.
  *
- * Uninstall removes an app and keeps its `app_<appId>` schema, its Postgres
+ * Uninstall removes an app and keeps its tables in `app_data`, its Postgres
  * role and its files under `apps/<appId>/` in the files bucket. Deleting them
  * is this separate action, which `cli:delete-app-data` runs. It refuses an app
  * that is still installed, and it touches only the cloud's copy: every node
@@ -58,7 +58,7 @@ export interface DeleteAppDataCloudInput {
 }
 
 /**
- * Delete one app's kept cloud data: its files, then its schema and Postgres
+ * Delete one app's kept cloud data: its files, then its tables and Postgres
  * role, then the kept-data record. The record goes last, so a failure
  * part-way leaves it and a rerun finishes the job.
  *
