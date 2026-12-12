@@ -4,16 +4,29 @@
 
 ## Proceeding on a recommendation
 
+### F54. May an upgrade go on without a backup when AWS refuses the backup of a cloud that is already down? — STA-295, step 5, Provisional
+
+Problem: A cloud operator's update stops after it took the cloud out of service, and an account policy refuses every backup. Each later update tries the backup first, fails, and leaves the cloud down. Members' cloud apps then answer no requests until somebody changes the policy.
+
+The cloud cannot simply return to service, because its apps may already point at files that only the finished upgrade provides. A cloud that can still return does so after a failed backup, and its update asks nothing new.
+
+- Option 1: At a terminal, the update asks "Continue without a backup?", with no as the default. With `--yes` or without a terminal, the update never continues without a backup and says what to do. After a yes, a failed upgrade has no copy of the old database from after the cloud went down.
+- Option 2: The update never continues without a backup, and the guide names the account policy. An operator who cannot change the policy has no cloud.
+- Recommendation: Option 1, because a person decides each time, and option 2 can leave members without a cloud for good.
+- Scope: Provisional. The code holds option 1. Option 2 removes one question from `backUpHeldCloud` (`packages/cli/src/commands/cloud-upgrade.ts`) and the scenarios CLOUD-SETUP-235 to CLOUD-SETUP-237 in `scenarios/cloud-setup.md`.
+
+Answer:
+
 ### F53. Should the cleanup keep an old file whose record sits in the Trash and whose copy is gone? — STA-295, step 5, Provisional
 
 Problem: A member deletes a photo, then restores it from the Trash after the cloud operator ran `starkeep update --cleanup`. If the photo's copy under `common-data/` had gone missing, the cleanup has deleted the last copy under `shared/`, and the restored photo opens no file. A member has 30 days by default to restore.
 
-The cleanup copies an old file that lacks its copy when a live record names the file. It deletes the file without a copy when only a record in the Trash, or no record, names it. The decision entry of 2026-12-11 18:09 gave the reason that a member's deletion also deletes the copy. The code shows otherwise: a deletion in the cloud only marks the record, and no part of Starkeep deletes the cloud's file. Only an app that calls the file route itself can do so. No run has shown a missing copy, so the problem is a hypothesis. The cleanup's question already names how many files have no copy.
+A deletion in the cloud only marks the record, and no part of Starkeep deletes the cloud's file. Only an app that calls the file route itself can do so. No run has shown a missing copy, so the problem is a hypothesis. The cleanup's question names how many files it deletes without a copy.
 
 - Option 1: The cleanup copies every old file that any record names, in the Trash or live. A file that an app deleted on purpose stays in the bucket, as every file in the Trash does today.
-- Option 2: The cleanup deletes such a file, as the code does now. The file can be recovered from the bucket's hidden versions for 30 days, with AWS credentials.
+- Option 2: The cleanup deletes such a file. The file can be recovered from the bucket's hidden versions for 30 days, with AWS credentials.
 - Recommendation: Option 1, because a spare copy costs some storage, and a wrong deletion costs a member's photo.
-- Scope: Provisional. Option 1 changes one condition in `commonDataKeysInUse` (`packages/admin-installer/src/old-layout-records.ts`) and its integration test. A cleanup that already ran cannot be undone after 30 days.
+- Scope: Provisional. The code holds option 1. Option 2 adds one condition to `commonDataKeysInUse` (`packages/admin-installer/src/old-layout-records.ts`) and changes one scenario, SHARED-219 in `scenarios/common-data.md`. A cleanup that already ran cannot be undone after 30 days.
 
 Answer:
 
