@@ -7,7 +7,7 @@
 - Order: 3
 - Operator: amkoller
 - Step: 6 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`); Reviewers B and C are done (`pipeline/sta-295/review-c-2.md`, `pipeline/sta-295/review-c-3.md`)
-- Next: the coordinator rules on finding 3 of `review-c-3.md` (an update that lost the cloud goes on), then tier 3 standard and extended. F53 and F54 wait for the owner, both Provisional.
+- Next: the upgrade journey from release 1 on PR C's head, then PR D (`feat/sta-295-release-2-app-data`, stacked on this branch), then tier 3 standard and extended on PR D's head. F53, F54 and F55 wait for the owner, all Provisional.
 - Blocked by: nothing. Core #285 merged on 2026-12-11, and the branch sits on main 05cefbdd (#287) since the rebase of 2026-12-11.
 - PR: PR C is draft #286, https://github.com/starkeep-org/starkeep-core/pull/286; PR A was #282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
