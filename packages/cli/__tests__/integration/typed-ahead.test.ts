@@ -28,13 +28,13 @@ console.log("SECOND " + (await io.confirm("Delete?", { yes: false })));
 process.exit(0);
 `;
 
-/** Answers "Start?", types "y" during the work, and answers "Delete?" with "n". */
+/** Answers "Start?", types its first argument during the work, and answers "Delete?" with "n". */
 const PERSON = `
 import os, pty, select, sys, time
 child, terminal = pty.fork()
 if child == 0:
-    os.execvp(sys.argv[1], sys.argv[1:])
-steps = [(b"Start?", b"y\\n", 0), (b"WORKING", b"y\\n", 0), (b"Delete?", b"n\\n", 1)]
+    os.execvp(sys.argv[2], sys.argv[2:])
+steps = [(b"Start?", b"y\\n", 0), (b"WORKING", sys.argv[1].encode(), 0), (b"Delete?", b"n\\n", 1)]
 heard, end = b"", time.time() + 60
 while time.time() < end:
     if select.select([terminal], [], [], 0.1)[0]:
@@ -55,14 +55,23 @@ while time.time() < end:
 sys.stdout.buffer.write(heard)
 `;
 
-it("counts no answer that a person typed before the question (CLI-041)", () => {
+function run(typedDuringWork: string) {
   const command = join(dir, "command.mts");
   writeFileSync(command, COMMAND);
-  const run = spawnSync("python3", ["-c", PERSON, process.execPath, "--import", TSX, command], {
-    encoding: "utf8",
-    timeout: 90_000,
-  });
-  expect(run.stderr).toBe("");
-  expect(run.stdout).toContain("FIRST true");
-  expect(run.stdout).toContain("SECOND false");
+  const args = [typedDuringWork, process.execPath, "--import", TSX, command];
+  return spawnSync("python3", ["-c", PERSON, ...args], { encoding: "utf8", timeout: 90_000 });
+}
+
+it("counts no answer that a person typed before the question (CLI-041)", () => {
+  const { stdout, stderr } = run("y\n");
+  expect(stderr).toBe("");
+  expect(stdout).toContain("FIRST true");
+  expect(stdout).toContain("SECOND false");
+});
+
+it("counts no answer that a person typed behind a Ctrl+D either (CLI-041)", () => {
+  const { stdout, stderr } = run("\u0004y\n");
+  expect(stderr).toBe("");
+  expect(stdout).toContain("FIRST true");
+  expect(stdout).toContain("SECOND false");
 });

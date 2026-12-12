@@ -70,7 +70,10 @@ function dropEarlierLines(): void {
   }
   const line = Buffer.alloc(4096);
   try {
-    while (readSync(terminal, line) > 0);
+    // A Ctrl+D reads as an end, and more lines may follow it. A closed terminal
+    // reads as nothing but ends, so a few of them stop the loop.
+    let ends = 0;
+    while (ends < 100) if (readSync(terminal, line) === 0) ends += 1;
   } catch {
     // EAGAIN: the terminal holds no more lines.
   } finally {
