@@ -15,11 +15,12 @@ export const TOO_MANY_SCHEMAS = "54000";
 const FILLER = "e2e_filler_";
 
 /**
- * Why a stack may not take made-up schemas, or null for a disposable test
+ * Why a suite may not change a stack for good, or null for a disposable test
  * stack. A stack is disposable when its prefix starts with `sktest`, no
  * deployment on this computer has the prefix, and its database has no deletion
  * protection, which the cloud data server's install gives to every real one
- * (`scripts/teardown-cloud-data-server.sh` goes by the same rule).
+ * (`scripts/teardown-cloud-data-server.sh` goes by the same rule). Without
+ * `cluster`, the check reads the prefix alone and needs no request to AWS.
  */
 export function whyNotDisposable(
   prefix: string,
