@@ -1769,7 +1769,7 @@ Scenario: [CLOUD-SETUP-238] A cloud operator whose upgrade stops on an error rea
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > says that the cloud stays upgrading when the refresh of the apps' roles stops (CLOUD-SETUP-238)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > says that the cloud stays upgrading when the redeploy stops (CLOUD-SETUP-238)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > says that the cloud stays upgrading when the second copy stops (CLOUD-SETUP-238)"
-  # Result: not run yet
+  # Result: passing since 2026-12-12 (unit, 9d056f8b)
   # Coverage: partial. The tests stand in for the cloud.
   # Note: The next update finishes the upgrade ([CLOUD-SETUP-216]). A backup that fails has its own outcomes ([CLOUD-SETUP-251], [CLOUD-SETUP-233]).
   Given "starkeep update --platform" said "The cloud is upgrading."
@@ -2009,7 +2009,7 @@ Scenario: [CLOUD-SETUP-235] A cloud operator whose held cloud cannot be backed u
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > offers the same when the cloud's backups cannot be set up either (CLOUD-SETUP-235)"
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "the backup that a resumed upgrade accepts > is none when AWS refuses the list, so the update tries a backup and its failure says why"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > offers nothing when the return to service gets no answer, because the cloud may serve again (CLOUD-SETUP-235)"
-  # Result: not run yet
+  # Result: passing since 2026-12-12 (unit, 9d056f8b)
   # Coverage: partial. The tests stand in for the cloud; no real upgrade runs without a backup.
   # Note: The update asks only when the cloud cannot return to service. When the cloud can, the update returns it and asks nothing ([CLOUD-SETUP-251]), even when the return gets no answer. A backup that waits for another one asks nothing either, because a later update can take it.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it

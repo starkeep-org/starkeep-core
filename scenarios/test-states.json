@@ -8995,11 +8995,23 @@
     "commit": "f36d4442",
     "date": "2026-12-11"
   },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > offers nothing when the return to service gets no answer, because the cloud may serve again (CLOUD-SETUP-235)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "9d056f8b",
+    "date": "2026-12-12"
+  },
   "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > offers nothing while another backup runs, which a later update can follow (CLOUD-SETUP-233)": {
     "status": "passing",
     "tier": "unit",
     "commit": "f36d4442",
     "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > offers the same when the cloud's backups cannot be set up either (CLOUD-SETUP-235)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "9d056f8b",
+    "date": "2026-12-12"
   },
   "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > takes the backup in a later update after a no, and finishes (CLOUD-SETUP-237)": {
     "status": "passing",
@@ -9030,6 +9042,30 @@
     "tier": "unit",
     "commit": "f9ffef9f",
     "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the move to the common data layout > says that the cloud stays upgrading when the copy of the files stops (CLOUD-SETUP-238)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "9d056f8b",
+    "date": "2026-12-12"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the move to the common data layout > says that the cloud stays upgrading when the redeploy stops (CLOUD-SETUP-238)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "9d056f8b",
+    "date": "2026-12-12"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the move to the common data layout > says that the cloud stays upgrading when the refresh of the apps' roles stops (CLOUD-SETUP-238)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "9d056f8b",
+    "date": "2026-12-12"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the move to the common data layout > says that the cloud stays upgrading when the second copy stops (CLOUD-SETUP-238)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "9d056f8b",
+    "date": "2026-12-12"
   },
   "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the move to the common data layout > says what it copies before its question, and a no changes nothing (CLOUD-SETUP-220)": {
     "status": "passing",
