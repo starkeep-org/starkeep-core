@@ -1556,7 +1556,7 @@ Scenario: [CLOUD-SETUP-250] A cloud operator's update backs up the cloud databas
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when an earlier update stopped > is not taken again"
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "the backup that a resumed upgrade accepts > is none from before the cloud was held, after which members wrote"
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "the backup that a resumed upgrade accepts > is none of another cluster, another upgrade or another kind"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (aws, 0302c7e0)
   # Coverage: partial. No test lists the backup after a real upgrade.
   # Note: The backup runs while the cloud answers no requests, so the backup holds the exact state before the upgrade. An update that resumes a stopped one takes a new backup unless one exists from the time the cloud has been held.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
@@ -1572,7 +1572,7 @@ Scenario: [CLOUD-SETUP-251] A cloud operator whose pre-upgrade backup fails find
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > returns the cloud to service after a failed backup (CLOUD-SETUP-251), and exits 1"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > an update whose backup AWS refuses returns the cloud to service and changes no stored data (CLOUD-SETUP-251)"
-  # Result: failing since 2026-12-11 (aws, 18d38557): test 2 fails: AssertionError: "/Backup failed: .+ The upgrade did not start\./" is missing after:
+  # Result: passing since 2026-12-11 (aws, 0302c7e0)
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
   And the code that the cloud runs serves members without the upgrade
   And AWS refuses or fails the backup
@@ -1861,7 +1861,7 @@ Scenario: [CLOUD-SETUP-220] A cloud operator sees what the move to the common da
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > says what it copies before its question, and a no changes nothing (CLOUD-SETUP-220)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the update backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-220, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-250)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (aws, 0302c7e0)
   # Coverage: partial. The real upgrade runs with its answer given beforehand, so the question has a test with a stand-in cloud only.
   Given the cloud holds members' files under "shared/", none of them archived
   And the bootstrap stack allows both "shared/" and "common-data/"
@@ -1894,7 +1894,7 @@ Scenario: [CLOUD-SETUP-222] A cloud operator finds every file copied to the comm
   # Test: packages/admin-installer/__tests__/old-layout-objects.test.ts › "copyToCommonData > gives a restored archive file a copy that stays readable"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the update backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-220, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-250)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > every file has its copy beside the original, with its size, class and tags (CLOUD-SETUP-222, SYNC-089)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (aws, 0302c7e0)
   # Coverage: partial. No real upgrade copies a file that an archive class held.
   # Note: A file that the cloud operator restored from an archive class gets its copy in the class of a new upload, so the copy opens without another restore.
   Given the cloud operator answered yes to the move to the common data layout
@@ -1911,7 +1911,7 @@ Scenario: [CLOUD-SETUP-223] A cloud operator sees the move cancel uploads in pro
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "move-objects > cancels the uploads in progress, copies the files, and says both (CLOUD-SETUP-223)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the update backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-220, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-250)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > every file has its copy beside the original, with its size, class and tags (CLOUD-SETUP-222, SYNC-089)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (aws, 0302c7e0)
   # Note: [SYNC-087](sync.md) states what the member sees.
   Given a member's phone was uploading a long video when the cloud operator answered yes to the move
   When the update sets the cloud to upgrading

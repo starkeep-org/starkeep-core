@@ -389,7 +389,7 @@ Scenario: [MIGRATE-023] A member finds every photo and document on every device 
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the member opens every record's file through Drive in the cloud (MIGRATE-023, SHARED-215)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the computer that held release 1's store updates, and its waiting photos reach the cloud (MIGRATE-023, SYNC-087, SYNC-088)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the cleanup deletes the originals, after a copy of a file that arrived since (CLOUD-SETUP-224, SYNC-089)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (aws, 0302c7e0)
   # Coverage: partial. Drive in the cloud and a computer open every file; no test opens Photos on a phone.
   Given the cloud operator ran the update that moves the deployment to the common data layout
   And the member's computer and phone then updated
