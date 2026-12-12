@@ -8,7 +8,7 @@
 - Operator: amkoller
 - Step: 4 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`, section "Steps"); C-0 to C-11 done, with the fixes of the early review (`pipeline/sta-295/early-review-c.md`)
 - Next: C-12 (the dispatcher skips its tick while the cloud is held).
-- Blocked by: core #285 (STA-356) merges before PR C. The branch sits on its head 56fac5ba until then.
+- Blocked by: nothing. Core #285 merged on 2026-12-11, and the branch sits on main 391985a6 since.
 - PR: PR C is draft #286, https://github.com/starkeep-org/starkeep-core/pull/286; PR A was #282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59. Release 2 uses MIGRATE-030, MIGRATE-031, SYNC-089, CLOUD-SETUP-231, CLOUD-SETUP-232 and SHARED-218 so far.

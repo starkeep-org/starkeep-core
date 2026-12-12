@@ -1113,3 +1113,12 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.
 - Choice: The operation's refusal, "Nothing to clean up: the cloud never held the old layout, or the cleanup already ran." Both callers read one constant, and MIGRATE-030 quotes it.
 - Cost to reverse: low.
 - Tags: cli, copy
+
+### STA-295 · step 4 · 2026-12-11 19:17 — the branch sits on main after core #285 merged
+
+- Question: How does PR C move from the head of #285 to main?
+- Alternatives: `git rebase --onto origin/main 56fac5ba`; a merge of main.
+- Choice: The rebase, from 56fac5ba to 391985a6. Both trees are equal, so no commit conflicted. `git range-diff` shows all 29 commits as unchanged (`=`), and the tree equals the one of the old head 869f02a3. The scenario ID check finds every ID of main in each file of the branch (STA-360).
+- Entries and notes above name commits by their hashes before the rebase.
+- Cost to reverse: low.
+- Tags: process
