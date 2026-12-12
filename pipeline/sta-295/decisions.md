@@ -1157,3 +1157,12 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.
 - The rule `starkeep-expire-old-layout` is not part of the suite. A test stack's bucket has neither versions nor lifecycle rules.
 - Cost to reverse: low.
 - Tags: tests, cloud
+
+### STA-295 · step 4 · 2026-12-11 19:46 — the release bumps of release 2
+
+- Question: The plan gives the packages whose exported values change a major bump (C-17). Every public package is below 1.0.0. Which bump do the changesets name?
+- Alternatives: major, which releases 1.0.0 of seven packages; minor, which semver reads as the breaking bump below 1.0.0.
+- Choice: Minor. Earlier renames without aliases took minor bumps, and a first 1.0.0 says more than this change means. Consumers pin `^0.x`, so no consumer takes the new version by itself.
+- `.changeset/common-data-storage-names.md` said that stored names keep `shared`. Both changes ship in one release, so it states the new prefix and the new digest scope now.
+- Cost to reverse: low until the release.
+- Tags: release, packages

@@ -13,6 +13,8 @@ Try these first, because they put records back on every member's device:
 
 Never write rows from the restored cluster into the cloud's own database by hand. Sync compares each row's clock, so a row written with its old clock loses to the newer deletion on every device, and devices may never receive it. `starkeep cloud backup recover` (STA-339) will write chosen rows back as new changes that sync carries to every device.
 
+A backup from before an upgrade holds the tables under the names of that time. Upgrade `0002_common_data` renamed the schema of the common records and moved the platform's own tables into the schema `platform`, so list the schemas of the restored cluster before you query it.
+
 ## 1. Find the backup
 
 Run `starkeep cloud backup list`. It lists every kept backup, newest first, with its time, its kind, its expiry and its ID. The ID is the backup's recovery point ARN. Copy the ID of the backup you want.
