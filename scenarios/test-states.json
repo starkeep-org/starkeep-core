@@ -2614,12 +2614,6 @@
     "commit": "0302c7e0",
     "date": "2026-12-11"
   },
-  "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > the update backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-220, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-250)": {
-    "status": "passing",
-    "tier": "aws",
-    "commit": "0302c7e0",
-    "date": "2026-12-11"
-  },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated": {
     "status": "passing",
     "tier": "aws",
