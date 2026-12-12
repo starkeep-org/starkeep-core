@@ -8245,6 +8245,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/cli/__tests__/integration/typed-ahead.test.ts › counts no answer that a person typed before the question (CLI-041)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "c21a5a7f",
+    "date": "2026-12-12"
+  },
   "packages/cli/__tests__/login.test.ts › starkeep login --admin > asks for the stack outputs when the configuration names no sign-in page (ACCESS-210)": {
     "status": "passing",
     "tier": "unit",
