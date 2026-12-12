@@ -521,6 +521,19 @@ Scenario: [CLI-030] A local operator's script that asks for a log as JSON is tol
   And the command exits with status 2
 ```
 
+```gherkin
+@cloud
+Scenario: [CLI-041] An operator's earlier typing never answers a later question
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/typed-ahead.test.ts › "counts no answer that a person typed before the question (CLI-041)"
+  # Result: not run yet
+  # Note: A long command may ask more than once, such as before and during an upgrade. A second "y" typed while the command works must not approve a deletion, or an upgrade without a backup ([CLOUD-SETUP-235]).
+  Given a command at a terminal asked a question, and the operator answered "y" and Enter
+  And the operator typed "y" and Enter again while the command worked
+  When the command asks its next question
+  Then the question waits for a new answer
+```
+
 ## Checking a computer's setup
 
 `starkeep doctor` checks the tools, the install, the ports, and `config.json`, and on a computer with a cloud, the admin session, the terminal's AWS credentials, the bootstrap stack, and the cloud data server. Each line starts "ok", "warn", or "FAIL".

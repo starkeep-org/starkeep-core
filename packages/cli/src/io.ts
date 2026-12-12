@@ -7,7 +7,7 @@
  * the shape `@starkeep/operator/events` defines. Progress then never reaches
  * standard output as plain text.
  */
-import { appendFileSync, mkdirSync, openSync, closeSync } from "node:fs";
+import { appendFileSync, closeSync, constants, mkdirSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { ReadStream, WriteStream } from "node:tty";
@@ -56,6 +56,28 @@ function openTty(): { input: ReadStream; output: WriteStream } | null {
   }
 }
 
+/**
+ * Drop the lines a person typed before a question, during a command's long
+ * work. The terminal holds them, and the question would read the first one as
+ * its answer, such as a yes to a deletion that nobody had seen.
+ */
+function dropEarlierLines(): void {
+  let terminal: number;
+  try {
+    terminal = openSync("/dev/tty", constants.O_RDONLY | constants.O_NONBLOCK);
+  } catch {
+    return; // No terminal, so nobody typed.
+  }
+  const line = Buffer.alloc(4096);
+  try {
+    while (readSync(terminal, line) > 0);
+  } catch {
+    // EAGAIN: the terminal holds no more lines.
+  } finally {
+    closeSync(terminal);
+  }
+}
+
 export interface IoOptions {
   json: boolean;
   /** Print `log` events, such as a dependency install's output, in a terminal. */
@@ -91,6 +113,7 @@ export function createIo(options: IoOptions): Io {
       stderr(`${answer}\n`);
       return answer;
     }
+    dropEarlierLines();
     const tty = process.stdin.isTTY ? null : openTty();
     const rl = createInterface({
       input: tty?.input ?? process.stdin,
