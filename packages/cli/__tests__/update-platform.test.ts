@@ -1449,6 +1449,39 @@ describe("the cloud database's upgrade (STA-295)", () => {
       expect(fakeCloudDatabase.flagWrites).toEqual([MOVE.id, "cleared"]);
     });
 
+    it.each([
+      ["the copy of the files", "move-objects", true],
+      ["the refresh of the apps' roles", "refresh-app-roles", true],
+      ["the redeploy", "install-cloud-data-server", true],
+      ["the second copy", "move-objects", false],
+    ])(
+      "says that the cloud stays upgrading when %s stops (CLOUD-SETUP-238)",
+      async (_, step, before) => {
+        if (!before) {
+          fakeCloudDatabase.ledger = currentLedger(catalog.list);
+          fakeCloudDatabase.maintenance = {
+            upgradingSince: "2026-12-11T00:00:00Z",
+            migrationId: MOVE.id,
+            build: "abc",
+          };
+        }
+        const log = "The whole log: /runs/output.log";
+        state.failures[step] = new CliError(
+          `AWS stopped answering.\n${log}`,
+          3,
+          "NOT_SIGNED_IN",
+          "/runs/output.log",
+        );
+        await expect(applyPlatform(io().handle, upgrade)).rejects.toMatchObject({
+          message: `AWS stopped answering.\nThe cloud stays upgrading. Run \`starkeep update --platform\` again.\n${log}`,
+          exitCode: 3,
+          code: "NOT_SIGNED_IN",
+          logPath: "/runs/output.log",
+        });
+        expect(fakeCloudDatabase.maintenance?.migrationId).toBe(MOVE.id);
+      },
+    );
+
     it("names every upgrade that changes stored data", async () => {
       catalog.list = [...catalog.list, { id: "0003_app_data", kind: "breaking" }];
       const t = io();
