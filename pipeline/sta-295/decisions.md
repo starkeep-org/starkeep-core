@@ -1562,3 +1562,14 @@ Author: coordinator, 2026-12-12.
 - Review exemption: 2f202d21bdef — marks and records of a run, no code
 - Review exemption: 68ff2d24de87 — marks and records of a run, no code
 - Review exemption: b21bd8b90c3a — a repository question and a run-log row, no code
+
+### STA-295 · step 8 · 2026-12-12 05:38 — the marks of the custom-domain run need no review
+
+Author: coordinator, 2026-12-12.
+
+- Question: Does the commit with the marks of the custom-domain run need a review?
+- Alternatives: a review of three changed record files.
+- Choice: No. It changes `state.md`, one mark and one run-log row. The run passed 40/0/0 on 11f02027.
+- Cost to reverse: low.
+- Tags: process
+- Review exemption: 7d35365d2a58 — marks and records of a run, no code
