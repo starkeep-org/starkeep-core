@@ -164,6 +164,15 @@ Every finding is resolved, confirmed in the code and its tests at cdae970f.
 
 - **Old names that stay on purpose.** The teardown's old names remove old stacks, and the signing key's comments in Pulumi are properties of live cloud resources that no operator reads in Starkeep.
 
+## Resolution of findings 7 to 10
+
+The coordinator ruled on 2026-12-12, and `pipeline/sta-295/decisions.md` holds the rulings in the entry "the coordinator's rulings on findings 7 to 10 of review C-2". The implementer (`impl-295c4`) fixed all four, and no ticket was needed.
+
+- Finding 7: CLOUD-SETUP-239.
+- Finding 8: MIGRATE-033.
+- Finding 9: MIGRATE-034. The message names the state when the cloud's health names a missing upgrade.
+- Finding 10: CLOUD-SETUP-235.
+
 ## For the user
 
 Nothing needs the owner. Findings 7 to 10 wait for the coordinator's ruling. I recommend a fix of finding 7 before release 2, because the check is small, and tickets for the others.

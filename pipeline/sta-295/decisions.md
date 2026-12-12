@@ -1340,3 +1340,21 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/review-c-1.md`,
 - Choice: Refuse, and name `starkeep update --platform`. The script serves maintenance, and support for both layouts would outlive its use.
 - Cost to reverse: low.
 - Tags: data, scripts
+
+### STA-295 · step 6 · 2026-12-12 00:36 — the coordinator's rulings on findings 7 to 10 of review C-2
+
+Author: coordinator, 2026-12-12. The implementer added the parts under "How". The review is `pipeline/sta-295/review-c-2.md`, and the numbers are its own.
+
+- Question: Which of the four design findings does PR C fix, and how?
+- Alternatives: for each finding, the review's fix, a smaller one, or a ticket.
+- Choice:
+  1. Finding 7: an update clears the "upgrading" flag only while the flag carries the time that this update set. One statement checks and clears. The end of an upgrade follows the same rule. Otherwise the update says that another update holds the cloud, and exits 1.
+  2. Finding 8: an update takes the resume path on a cloud that cannot serve without the upgrade, also without a flag.
+  3. Finding 10: a yes to "Continue without a backup?" also prints the failed backup's log path.
+  4. Finding 9: the message of a failed first install names the cloud's state where the code can tell. No ticket was needed.
+- How, finding 7: the check alone does not stop the review's sequence, because the second update left the first one's time in the flag. An update that resumes another one now takes the flag over and adds one millisecond to its time. The time still tells a backup from before the hold from one after it, so no valid backup is taken twice. An update that finds a flag where it wanted to set one stops before any change.
+- How, finding 8: only a cloud that names a missing upgrade in its health counts as down. Without an answer, the update asks "Continue?" as before, because the resume path asks nothing.
+- How, finding 9: the update says "The cloud stays upgrading." when the cloud names the missing upgrade. Without an answer, or with the old code still running, the error stands alone.
+- What stays: "Backup failed: <reason>. The upgrade did not start." still opens the message of a cloud that stays held, because CLOUD-SETUP-233 states it. The next line always says that the cloud stays upgrading.
+- Cost to reverse: low. The flag's table keeps its columns.
+- Tags: upgrade, backup, cli
