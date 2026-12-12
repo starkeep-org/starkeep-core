@@ -175,3 +175,22 @@
 - Choice: Pass the request and log the error, with a time limit on the read one second under the authorizer's timeout. The broker checks every data request itself and never caches a failed read, so no member data passes. A refused account can open an app's pages without data for up to 300 seconds after a failed read, which F96's option 1 already accepts for an older app client. R24 is amended: a failed read never admits a request for member data. This entry replaces step 3's entry "the session authorizer on a failed read".
 - Cost to reverse: low, one branch of the authorizer.
 - Tags: security, robustness
+
+### STA-351 · step 4 · 2026-12-12 07:35 — the branch stacks on PR D
+
+- Question: Does the code wait until STA-295 PR D (#288) merges?
+- Alternatives: wait; stack the branch on PR D's branch and move it to main later.
+- Choice: Stack it. PR D is final at 4849557b and waits for owner answers alone, and PR C (#286) is below it. The branch was rebased with `git rebase --onto origin/feat/sta-295-release-2-app-data abc29f21`. Once #288 is on main, `git rebase --onto origin/main 4849557b` moves it. If #288 changes before it merges, `git rebase --onto origin/feat/sta-295-release-2-app-data 4849557b` follows it.
+- Cost to reverse: low, one rebase.
+- Tags: process, release
+
+### STA-351 · step 4 · 2026-12-12 07:35 — where the plan and PR D's code differ
+
+- Question: Which statements of the plan does the code of PR C and PR D change?
+- Alternatives: follow the plan's text; follow the code and correct the plan.
+- Choice: Follow the code.
+  - The table names live in `CLOUD_TABLES` of `packages/protocol-primitives/src/storage/stored-names.ts`, not in `packages/storage-adapter`.
+  - `platformRefusal` in `platform-state.ts` already answers 503 on every route while the database lacks a migration of the build. A cloud without `0004_account_apps` therefore refuses as release 2 does, and the new lookup never runs there. When the platform's state itself cannot be read, the lookup meets the missing table and answers 503, never "no access".
+  - The `gatherAppTables` step moves only tables whose name holds `$_` out of `platform`, so it never takes the two new tables.
+- Cost to reverse: none, the plan follows the code.
+- Tags: process, data

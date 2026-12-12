@@ -59,7 +59,7 @@ Three paths need no new check, and the decision log records why:
 
 ## Requirements
 
-Scenario IDs follow each requirement where a scenario states the behaviour. The scenarios live in the staging file `scenarios.md` in this folder.
+Scenario IDs follow each requirement where a scenario states the behaviour. The scenarios live in `scenarios/` since step S1.
 
 ### The record
 

@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS platform.app_entitlements (
 - Alternatives: one table with marker rows (`*` for all apps, the empty ID for none); two tables. Two tables win, because "no apps" and "no stored choice" need different stored states, and Features 1 and 3 each add one plain column later (owner question A90).
 - No column that this feature does not read (step 1's decision "columns for later features", and the repository's rule against building for expected needs). An audit time or a source column waits for the feature that reads it, through an additive `addColumn` migration.
 - No SQLite table. A computer runs every app with no limit (non-goal "No limit on a computer's local surfaces"), so local `0003_*` stays free for another feature (decision entry).
-- The table names join `packages/storage-adapter/src/database/stored-names.ts` (STA-295 C12), so STA-295's stored-names guard keeps them consistent.
+- The table names join `CLOUD_TABLES` in `packages/protocol-primitives/src/storage/stored-names.ts` (STA-295 C12).
 
 ### D2. The migration and its grants
 
@@ -207,8 +207,8 @@ A refusal answers before any read or write, so waiting changes stay on the devic
 
 ## Modules touched
 
-- `packages/protocol-primitives`: the codes, the message, the job attention.
-- `packages/storage-adapter`: the `grant` step's placeholders in the step type's doc; `stored-names.ts` entries.
+- `packages/protocol-primitives`: the codes, the message, the job attention; the `CLOUD_TABLES` entries.
+- `packages/storage-adapter`: the `grant` step's placeholders in the step type's doc.
 - `packages/admin-installer`: `dsql-migrations/` (`0004_account_apps.ts`, `catalog.ts`, `migrations.ts`, `runner.ts`), `dsql-ddl.ts` (Drive's grant), `cloud-app-data.ts`, `builtin-programs/cloud-data-server-program.ts` (identity source, environment, memory).
 - `packages/admin-installer/builtin-apps/cloud-data-server`: new `account-apps.ts`; `api-handler.ts`, `session-authorizer.ts`, `sign-in-routes.ts`, `connect-routes.ts`, `connect-pages.ts`, `delegation-store.ts`, `oauth-authorize.ts`, `oauth-token.ts`, `job-consent.ts`, `job-store.ts`, `job-messages.ts`, `dispatcher.ts`, `public-shares.ts`, `delegation-user-check.ts`; `__tests__/fake-dsql.ts`.
 - `packages/app-client`: `lambda.ts` and the refusal page.
@@ -296,10 +296,10 @@ No existing scenario asserts that a member may use an app the account may not us
 
 ## Steps
 
-Each step is one commit that passes the unit tier alone. Steps S1 onward start after STA-295 PR D merges and the branch rebases onto main.
+Each step is one commit that passes the unit tier alone. The branch stacks on STA-295 PR D since 2026-12-12 (decision "the branch stacks on PR D").
 
 - S0. Done on 2026-12-11: the two DSQL probes and the HTTP API probe (section "Probes"). A8 was wrong, and section D4 changed.
-- S1. Move the staged scenarios into `scenarios/users-and-access.md`, `app-data.md`, `common-data.md`, `app-lifecycle.md` and `cloud-setup.md` in the v3 format (core #285), add the `# Note:` lines of section "Removed or narrowed behaviour", delete `scenarios.md`, run `pnpm check:scenarios`.
+- S1. Done on 2026-12-12: move the staged scenarios into `scenarios/users-and-access.md`, `app-data.md`, `common-data.md`, `app-lifecycle.md` and `cloud-setup.md` in the v3 format (core #285), add the `# Note:` lines of section "Removed or narrowed behaviour", delete `scenarios.md`, run `pnpm check:scenarios`.
 - S2. `protocol-primitives`: the codes, the message, the job attention, with unit tests; changeset.
 - S3. The runner's placeholders and `RunnerInput.drive`, with unit tests on both runners.
 - S4. `0004_account_apps`, the catalog, the stored names, Drive's grant in `dsql-ddl.ts`; PGlite tests.

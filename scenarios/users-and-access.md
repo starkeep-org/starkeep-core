@@ -20,10 +20,11 @@ An account can hold cloud operator rights, belong to the data group, or both. Cl
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-001] A member uses every cloud app installed on the deployment
+Scenario: [ACCESS-001] A member whose account may use all apps uses every cloud app installed on the deployment
   # Intent: confirmed
+  # Result: no test yet
   Given a cloud operator installed Photos and Probe in the cloud
-  And a member belongs to the data group only
+  And a member belongs to the data group only, and the member's account may use all apps
   When the member signs in to each app in a browser
   Then the member sees each app's pages with the member's own data
 ```
@@ -244,6 +245,73 @@ Scenario: [ACCESS-016] A cloud operator can remove cloud operator rights from a 
   Then admin-web shows "This is the last admin. Make someone else an admin first."
   When the cloud operator clears the disabled account's Admin box instead
   Then admin-web shows "Updated <email>." and the disabled account loses its cloud operator rights
+```
+
+### Choosing an account's apps
+
+An account may use all cloud apps or a list of apps that a cloud operator chose. An account that no cloud operator limited may use all apps. The choice limits what the cloud serves and syncs, and never what a computer runs. A change takes effect everywhere within fifteen minutes.
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-260] A cloud operator limits a member to chosen apps in admin-web
+  # Intent: confirmed
+  # Result: no test yet
+  Given Photos, Planner and Probe are installed in the cloud
+  And a member's row in the Cloud Users section shows "All apps"
+  When the cloud operator chooses "Edit apps" on the member's row
+  Then the dialog "Apps for <email>" lists Photos, Planner and Probe by name, and neither Drive nor the cloud data server
+  When the cloud operator clears "All apps", ticks Photos and Probe, and chooses "Save"
+  Then admin-web shows "Updated <email>."
+  And the member's row shows "2 apps"
+  And the dialog shows Photos and Probe ticked and Planner clear when the cloud operator opens it again
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-261] A cloud operator gives a limited member every app again
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member's row in the Cloud Users section shows "2 apps"
+  When the cloud operator ticks "All apps" in the member's "Edit apps" dialog and chooses "Save"
+  Then admin-web shows "Updated <email>."
+  And the member's row shows "All apps"
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-262] A cloud operator invites a person who may use only the apps chosen in the add form
+  # Intent: unclear F93
+  # Result: no test yet
+  # Note: ACCESS-180 states what the invited person receives.
+  Given Photos, Planner and Probe are installed in the cloud
+  When the cloud operator enters an email in the Cloud Users section's add form
+  Then the form's "Apps" control shows "All apps"
+  When the cloud operator opens "Apps", clears "All apps", ticks Photos, and chooses "Add user"
+  Then the new account's row shows "1 app"
+  And the invited person can sign in to Photos and to no other cloud app
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-263] A member whom a cloud operator gave an app again uses it within fifteen minutes
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member's account may use Photos only
+  And a cloud operator added Planner to the member's apps
+  When the member signs in to Planner fifteen minutes later
+  Then Planner shows the member's own data
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-278] A member whose account a cloud operator created outside admin-web and the terminal uses every cloud app
+  # Intent: unclear F95
+  # Result: no test yet
+  # Note: The account comes from the AWS console's Cognito pages, the recovery path that "Accounts and groups" in docs/data-roles-and-permissions.md names.
+  Given a cloud operator created a member's account and gave it a data library in the AWS console, outside admin-web and the terminal
+  When the member signs in to Photos and to Probe in a browser
+  Then each app shows the member's own data
+  And the member's row in the Cloud Users section shows "All apps"
 ```
 
 ### Disabling and enabling
@@ -601,6 +669,33 @@ Scenario: [ACCESS-226] A cloud operator who names an email no account has is tol
   And the command exits with status 1, with no usage text
 ```
 
+```gherkin
+@local @cloud
+Scenario: [ACCESS-276] A cloud operator sets and reads an account's apps from the terminal
+  # Intent: confirmed
+  # Result: no test yet
+  Given Photos, Planner and Probe are installed in the cloud
+  When the cloud operator runs "starkeep user apps lee@example.com --only photos,probe"
+  Then the output says "Updated lee@example.com."
+  And "starkeep user apps lee@example.com" prints "photos" and "probe", one per line
+  And "starkeep user list" shows "2" under APPS for lee@example.com
+  When the cloud operator runs "starkeep user apps lee@example.com --all"
+  Then "starkeep user apps lee@example.com" prints "all"
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-277] A cloud operator who names an app that is not installed in the cloud is told so, and nothing changes
+  # Intent: confirmed
+  # Result: no test yet
+  Given no app called "notes" is installed in the cloud
+  And lee@example.com may use all apps
+  When the cloud operator runs "starkeep user apps lee@example.com --only photos,notes"
+  Then the output says "No app called notes is installed in the cloud."
+  And the command exits with status 2
+  And "starkeep user apps lee@example.com" still prints "all"
+```
+
 ## Signing in to cloud apps
 
 A member signs in to a cloud app on the deployment's managed login page. The platform's sign-in routes start and finish the sign-in, and each app keeps its session in cookies scoped to the app.
@@ -741,6 +836,19 @@ Scenario: [ACCESS-041] A member sees that sign-in is not set up on a deployment 
   Given a deployment has no managed login domain configured
   When a member opens a sign-in link for an installed app
   Then the browser shows "Sign-in is not set up on this cloud yet."
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-264] A member who signs in to an app the account may not use sees a refusal and stays signed out
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The refusal is the same on the deployment's address and on an app's own address.
+  Given a member's account may use Photos only
+  When the member opens Planner and signs in on the managed login page
+  Then the browser shows "This account cannot use Planner on this cloud."
+  And the member stays signed out of Planner
+  And Photos still opens for the member
 ```
 
 ### Staying signed in
@@ -885,6 +993,32 @@ Scenario: [ACCESS-051] A visitor with an expired, forged, or wrong-pool token se
   When the visitor asks a cloud app for a page or for data
   Then the visitor receives a not-authenticated or forbidden answer
   And the visitor never receives a server error
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-265] A member using an app that a cloud operator removed from the member's apps loses it within fifteen minutes
+  # Intent: unclear F96
+  # Result: no test yet
+  # Note: Planner is built on the app client of the release that adds app choices.
+  Given a member has Planner open in a browser
+  And a cloud operator removed Planner from the member's apps
+  When the member reloads Planner fifteen minutes later
+  Then the browser shows "This account cannot use Planner on this cloud."
+  And the browser shows none of the member's Planner data
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-266] An app developer gets a forbidden answer that names the missing app access for a member who may not use the app
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: ACCESS-179 states the different answer for an account with no data library.
+  Given a member signed in to an app developer's cloud app
+  And a cloud operator then removed the app from the member's apps
+  When the app's server asks the data server for the member's records fifteen minutes later
+  Then the app receives a forbidden answer with the code "APP_NOT_ALLOWED"
+  And the app receives no records
 ```
 
 ### An app's own address
@@ -1753,6 +1887,32 @@ Scenario: [ACCESS-083] A member cannot change the platform's own files with a co
   And the deployment's settings files stay as they were
 ```
 
+```gherkin
+@local @cloud
+Scenario: [ACCESS-267] A member's computer keeps an app's changes while the member may not use the app, and syncs them once the app is back
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member's computer is signed in and syncs Planner's tasks and the member's photos
+  And a cloud operator removed Planner from the member's apps
+  When the member adds a task in Planner on the computer fifteen minutes later
+  Then Planner on the computer shows the new task
+  And the task reaches none of the member's other devices
+  And photos the member adds on the computer still reach the member's other devices
+  When the cloud operator adds Planner to the member's apps again
+  Then the task reaches the member's other computer within fifteen minutes, with no new sign-in
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-279] A member who may use only Photos keeps syncing every file of the library on a computer
+  # Intent: unclear F90
+  # Result: no test yet
+  Given a member's account may use Photos only
+  And the member's computer is signed in and syncs the member's library
+  When the member adds a document to the library on the computer
+  Then the document reaches the member's other computer
+```
+
 ## Signing in on a phone
 
 A member signs in to a phone app on the managed login page. After each sign-in the phone registers a hardware key that the platform ties to one app's declared build, and the phone signs every later request with that key. Phone apps sync without their cloud app: an app registered for its mobile surface alone still syncs.
@@ -1973,6 +2133,21 @@ Scenario: [ACCESS-101] An app developer finds a phone app stopped at once when a
   And the key registration fails
 ```
 
+```gherkin
+@cloud @mobile
+Scenario: [ACCESS-268] A member's phone keeps photos taken while the member may not use Photos, and syncs them once Photos is back
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: What Photos shows while the cloud refuses its sync is Photos' own message.
+  Given a member uses Photos on a phone
+  And a cloud operator removed Photos from the member's apps
+  When the member takes a photo in Photos on the phone fifteen minutes later
+  Then Photos on the phone shows the photo
+  And the photo reaches none of the member's other devices
+  When the cloud operator adds Photos to the member's apps again
+  Then the photo reaches the member's computer within fifteen minutes, with no new sign-in on the phone
+```
+
 ## A browser's offline copy
 
 An offline-ready app's copy in a browser syncs on the app's behalf with a key that the browser makes and the app registers. The key never leaves the browser. Each sync needs the member's live session for the app as well as the key.
@@ -2175,6 +2350,21 @@ Scenario: [ACCESS-253] A member's offline-ready app refuses further changes that
   When the browser's copy learns the narrowed access, within fifteen minutes or at the next open
   Then the app refuses further labels that the narrowed access forbids
   And the copy keeps the earlier label, and the member still sees it
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-269] A member's browser keeps changes an offline-ready app made while the member may not use the app, and syncs them once the app is back
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member uses an offline-ready Planner in a browser
+  And the browser went offline, and the member added a task there
+  And a cloud operator removed Planner from the member's apps before the browser came back online
+  When the browser comes back online
+  Then the task reaches none of the member's other devices
+  And the task stays in the browser's copy
+  When the cloud operator adds Planner to the member's apps again and the member signs in to Planner again
+  Then the task reaches the member's computer
 ```
 
 ## Keeping members' data apart
@@ -2488,6 +2678,7 @@ A member lets an outside client, such as a script or an MCP client, act for the 
 @cloud
 Scenario: [ACCESS-128] A member creates a read token for one app, with a 90-day expiry by default
   # Intent: confirmed
+  # Note: The member signs in before the consent page shows its form, which offers only the apps the member's account may use (ACCESS-270).
   Given a member opens the consent page for an outside client
   When the member names the program, picks Probe, and accepts the preselected choices
   Then the member receives a token that reads through Probe for the member
@@ -2509,6 +2700,7 @@ Scenario: [ACCESS-129] A member sees the new token once, after a fresh sign-in o
 @cloud
 Scenario: [ACCESS-130] A member can pick only installed web apps that declare an outside-client route
   # Intent: confirmed
+  # Note: The member signs in before the consent page shows its form, which offers only the apps the member's account may use (ACCESS-270).
   Given the deployment runs Probe, which declares an outside-client route, and Photos, which declares none
   When a member opens the consent page
   Then the page offers Probe and not Photos
@@ -2540,6 +2732,7 @@ Scenario: [ACCESS-132] A member whose account has cloud operator rights and no d
 Scenario: [ACCESS-133] A member gets no token for an app uninstalled while the member signed in
   # Intent: confirmed
   # Note: A callback whose state does not match the browser's creates nothing either.
+  # Note: The member signs in before the consent page shows its form, which offers only the apps the member's account may use (ACCESS-270).
   Given a member filled in the consent form for Probe
   And a cloud operator uninstalled Probe before the member finished signing in
   When the member finishes signing in and returns to the consent page
@@ -2556,6 +2749,18 @@ Scenario: [ACCESS-134] A member opens the consent and connections pages only on 
   Then the member receives a not-found page
   And the same page opens on the gateway's own hostname
   And the page refuses to show inside a frame
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-270] A member creating a token on the consent page chooses only among the apps the account may use
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The member signs in before choosing the app.
+  Given Photos, Planner and Probe serve outside clients
+  And a member's account may use Photos and Probe
+  When the member opens the consent page and signs in
+  Then the page's app list offers Photos and Probe only
 ```
 
 ### What a token reaches
@@ -2702,6 +2907,20 @@ Scenario: [ACCESS-148] A member keeps an outside client's token through an outag
   Then the client's calls fail while the outage lasts
   And the token works again once the pool answers
   And the connections page still shows the token as active
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-272] A member's token for an app the member lost stops working within fifteen minutes and stays on the connections page
+  # Intent: unclear F91
+  # Result: no test yet
+  Given a member created a token for Planner on the consent page
+  And a cloud operator removed Planner from the member's apps
+  When the member's outside program uses the token fifteen minutes later
+  Then the program receives a refusal and none of the member's Planner data
+  And the connections page lists the token with the status "No access" and "Revoke"
+  When the cloud operator adds Planner to the member's apps again
+  Then the program reaches the member's Planner data again with the same token within fifteen minutes
 ```
 
 ### OAuth for MCP clients
@@ -2888,6 +3107,18 @@ Scenario: [ACCESS-193] A cloud operator finds a flood of anonymous OAuth calls t
   Given anonymous callers flood the deployment's OAuth endpoints
   When the cloud operator checks the answers that the flood receives
   Then the flood meets throttling at the OAuth endpoints first
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-271] A member who approves an MCP client for an app the account may not use sees a refusal, and the client gets no token
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member's account may use Photos only
+  And an MCP client asks for access to Planner's delegated route
+  When the member signs in on the page the client opened
+  Then the browser shows "This account cannot use Planner on this cloud."
+  And the client receives no token
 ```
 
 ### Outside clients on the local surface

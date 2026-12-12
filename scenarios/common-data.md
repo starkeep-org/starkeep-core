@@ -3093,6 +3093,21 @@ Scenario: [SHARED-177] A visitor may still see a stopped link's album for up to 
   And the visitor sees nothing on a visit after those limits
 ```
 
+### Public links and the account's apps
+
+```gherkin
+@cloud
+Scenario: [SHARED-240] A visitor finds a member's public link gone while the member may not use the app that made it
+  # Intent: unclear F92
+  # Result: no test yet
+  Given a member published a Photos album through a public link
+  And a cloud operator removed Photos from the member's apps
+  When a visitor opens the link fifteen minutes later
+  Then the visitor sees the same page as for a link that no longer exists
+  When the cloud operator adds Photos to the member's apps again
+  Then the visitor sees the album again through the same link within fifteen minutes
+```
+
 ### Public Links in admin-web
 
 ```gherkin

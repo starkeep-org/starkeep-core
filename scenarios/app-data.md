@@ -1774,6 +1774,31 @@ Scenario: [APP-DATA-139] A computer's sign-in and an outside client's token cann
   And no run starts
 ```
 
+### Jobs and the account's apps
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-180] A member's scheduled job of an app the member lost stops, and the connections page says why
+  # Intent: unclear F91
+  # Result: no test yet
+  Given a member's Planner job "fetch-workouts" is on
+  And a cloud operator removed Planner from the member's apps before the job's time
+  When the member opens the connections page after the job's time
+  Then the job's row reads "Your account cannot use Planner on this cloud, so the job cannot run." with "Turn it on again"
+  And the job does not run again until the member turns it on again
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-181] A member who turns on a job of an app the account may not use sees a refusal
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member's account may use Photos only
+  When the member opens Planner's job consent page for "fetch-workouts", chooses a time and signs in
+  Then the browser shows "This account cannot use Planner on this cloud."
+  And the connections page lists no Planner job for the member
+```
+
 ### Jobs on a computer
 
 ```gherkin

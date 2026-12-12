@@ -796,6 +796,17 @@ Scenario Outline: [CLOUD-SETUP-200] A cloud operator deploys a new cloud, in an 
     | an AWS account made any other way                                        | a region                     |
 ```
 
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-262] The first cloud operator of a new deployment uses every cloud app
+  # Intent: confirmed
+  # Result: no test yet
+  Given the bootstrap created the cloud operator's first account
+  And the cloud operator installed Photos in the cloud
+  When the cloud operator signs in to Photos in a browser
+  Then Photos shows the cloud operator's own data
+```
+
 ## Resuming the wizard
 
 ```gherkin
@@ -1917,6 +1928,26 @@ Scenario: [CLOUD-SETUP-230] A cloud operator whose first update stopped before t
   When the cloud operator runs "starkeep update --platform" again and answers yes
   Then members' cloud apps answer no requests while the upgrade runs
   And the output then says "The cloud is back in service." before the update redeploys Drive
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-260] A member keeps every cloud app after the cloud operator's update adds app choices
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member used Photos and Probe in the cloud before the update that adds app choices
+  When the cloud operator runs "starkeep update --platform" and the member opens Photos and Probe again
+  Then each app shows the member's own data, with no new sign-in
+```
+
+```gherkin
+@local @cloud
+Scenario: [CLOUD-SETUP-261] A cloud operator finds every existing account on all apps after the update that adds app choices
+  # Intent: confirmed
+  # Result: no test yet
+  Given the deployment has a cloud operator's account and two members' accounts from before the update that adds app choices
+  When the cloud operator runs "starkeep update --platform" and opens the Cloud Users section
+  Then every account's row shows "All apps"
 ```
 
 ### Moving to the common data layout
