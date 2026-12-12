@@ -93,6 +93,7 @@ import {
   UPGRADE_CONTINUE,
 } from "./env.js";
 import { stepFailedRun } from "./failure-record.js";
+import { whyNotDisposable } from "./full-database.js";
 import {
   updatePlatform,
   runInstallCli,
@@ -103,6 +104,7 @@ import {
   type AdminSession,
 } from "./installers.js";
 import { probeApp } from "./probe-app.js";
+import { liveDeployments } from "./region.js";
 import {
   acquireRunLock,
   readConfig,
@@ -548,6 +550,8 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
       if (!existsSync(server)) {
         throw new Error(`STARKEEP_AWS_RELEASE_1_DIR=${RELEASE_1_DIR} holds no Starkeep checkout.`);
       }
+      const reason = whyNotDisposable(STACK_PREFIX, liveDeployments());
+      if (reason) throw new Error(`This suite changes a disposable test stack alone. ${reason}`);
       const takeover = acquireRunLock(paths, REPO_ROOT);
       holdsPrefix = true;
       if (takeover) console.log(takeover);
