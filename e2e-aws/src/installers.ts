@@ -34,7 +34,8 @@ import { CliFailure, runCliProcess } from "./cli-process.js";
 export { CliFailure, CliTimeout, stopLiveCliProcesses } from "./cli-process.js";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const INSTALLER_DIR = resolve(REPO_ROOT, "packages/admin-installer");
+const INSTALLER_FOLDER = "packages/admin-installer";
+const INSTALLER_DIR = resolve(REPO_ROOT, INSTALLER_FOLDER);
 
 export interface AdminSession {
   accessToken: string;
@@ -153,7 +154,11 @@ export async function runInstallCli(
   args: string[],
   paths: RunPaths,
   session: AdminSession,
-  options: { readonly timeoutMs?: number } = {},
+  options: {
+    readonly timeoutMs?: number;
+    /** The checkout whose installer runs. Defaults to this one. */
+    readonly checkout?: string;
+  } = {},
 ): Promise<string> {
   const pnpmArgs = [
     "tsx",
@@ -169,7 +174,7 @@ export async function runInstallCli(
     label,
     timeoutMs: options.timeoutMs ?? INSTALLER_TIMEOUT_MS[script],
     stoppedNote: pulumiLockNote(readConfig(paths)?.pulumiStateBucket),
-    cwd: INSTALLER_DIR,
+    cwd: options.checkout ? join(options.checkout, INSTALLER_FOLDER) : INSTALLER_DIR,
     env: {
       ...process.env,
       STARKEEP_DIR: paths.dataDir,

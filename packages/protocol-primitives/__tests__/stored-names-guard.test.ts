@@ -55,6 +55,7 @@ const ALLOWED = [
   // Tests of the move, the cleanup and the two bootstrap versions.
   "apps/local-data-server/__tests__/integration/data-upgrades.test.ts",
   "apps/local-data-server/__tests__/library-binding.test.ts",
+  "e2e-aws/src/common-data-upgrade.test.ts",
   "packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts",
   "packages/admin-installer/__tests__/integration/cloud-common-data.test.ts",
   "packages/admin-installer/__tests__/old-layout-objects.test.ts",

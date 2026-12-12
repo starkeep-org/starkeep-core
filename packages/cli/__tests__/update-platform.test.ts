@@ -320,6 +320,29 @@ describe("applyPlatform", () => {
     ]);
   });
 
+  it("passes on that the cloud is a disposable test stack, and otherwise never says so", async () => {
+    const inputs = async (ephemeral?: boolean) => {
+      state.runs = [];
+      state.cloud = {
+        platform: { kind: "ahead", record: RECORD, checkoutLacks: [{ commit: "x", subject: "s" }] },
+        drive: true,
+        apps: [],
+      };
+      await applyPlatform(io().handle, {
+        scope: both,
+        yes: true,
+        force: true,
+        pulled: false,
+        bootstrap: true,
+        held: null,
+        ...(ephemeral === undefined ? {} : { ephemeral }),
+      });
+      return deploys().map((run) => run.input);
+    };
+    expect(await inputs(true)).toEqual([expect.objectContaining({ ephemeral: true })]);
+    expect(await inputs()).toEqual([expect.not.objectContaining({ ephemeral: expect.anything() })]);
+  });
+
   it("goes on without the bootstrap step when the terminal has no AWS credentials, and says how to run it", async () => {
     state.bootstrap = new Error(
       "This terminal has no working AWS credentials (no profile). Sign in to the AWS account with `aws sso login`.",

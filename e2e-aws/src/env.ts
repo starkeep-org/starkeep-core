@@ -18,6 +18,10 @@
  *                                   than skipping it — asking for an app and
  *                                   silently getting a different one is the
  *                                   failure this option exists to prevent.
+ *   STARKEEP_AWS_RELEASE_1_DIR      a checkout of release 1, installed and
+ *                                   built, for the upgrade suite
+ *                                   (common-data-upgrade.test.ts). Unset skips
+ *                                   that suite.
  *   STARKEEP_AWS_TEARDOWN           what to tear down after a SUCCESSFUL run:
  *                                   "all" (default) → teardown-bootstrap.sh,
  *                                   "apps" → teardown-cloud-data-server.sh,
@@ -81,3 +85,6 @@ export const TEARDOWN: TeardownMode =
  * started the run.
  */
 export const APP_DIR = process.env.STARKEEP_AWS_APP_DIR;
+
+/** The checkout of release 1 that fills the test stack before the upgrade suite upgrades it. */
+export const RELEASE_1_DIR = process.env.STARKEEP_AWS_RELEASE_1_DIR;

@@ -75,6 +75,25 @@ describe("runCliProcess", () => {
     expect(output).toContain("err");
   });
 
+  it("hands over the output while the command still runs", async () => {
+    dir = mkdtempSync(join(tmpdir(), "cli-process-"));
+    const answer = join(dir, "answer");
+    // The command waits for a file that only the output callback writes.
+    const output = await runCliProcess(
+      "sh",
+      ["-c", 'echo ready; until [ -e "$1" ]; do sleep 0.05; done; echo answered', "sh", answer],
+      {
+        label: "wait for an answer",
+        timeoutMs: 10_000,
+        echo: false,
+        onOutput: (text) => {
+          if (text.includes("ready")) writeFileSync(answer, "");
+        },
+      },
+    );
+    expect(output).toContain("answered");
+  });
+
   it("rejects a non-zero exit with the command's output", async () => {
     const run = runCliProcess("sh", ["-c", "echo refused; exit 3"], {
       label: "refuse",
