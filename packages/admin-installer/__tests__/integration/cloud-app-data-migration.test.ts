@@ -34,19 +34,19 @@ beforeEach(async () => {
   await dropAllUserSchemas(pg);
 });
 
-const run = (options: CloudMigrateOptions = {}) =>
-  migrateCloudDatabase(cluster.db, {
+const run = (options: CloudMigrateOptions = {}, { db } = cluster) =>
+  migrateCloudDatabase(db, {
     installer: INSTALLER,
-    baseline: () => applyBaselineDdl(cluster.db as never, INSTALLER),
+    baseline: () => applyBaselineDdl(db as never, INSTALLER),
     allowBreaking: true,
     objectsMoved: ["0002_common_data"],
     ...options,
   });
 
 /** A cloud with 0002_common_data and `apps`, without the tables that 0003_app_data never reads. */
-async function cloudWith(apps: readonly OldApp[]): Promise<void> {
-  await dropAllUserSchemas(pg);
-  await pg.exec(`
+async function cloudWith(apps: readonly OldApp[], database = pg): Promise<void> {
+  await dropAllUserSchemas(database);
+  await database.exec(`
     CREATE SCHEMA common_data; CREATE SCHEMA platform;
     CREATE SCHEMA public_sharing; CREATE SCHEMA delegation;
     CREATE TABLE platform.schema_migrations (id text PRIMARY KEY, kind text NOT NULL,
@@ -54,7 +54,7 @@ async function cloudWith(apps: readonly OldApp[]): Promise<void> {
     INSERT INTO platform.schema_migrations VALUES
       ('0001_baseline', 'additive', 's', 'f', 'b'), ('0002_common_data', 'breaking', 's', 'f', 'b');
   `);
-  for (const app of apps) await createOldAppSchema(pg, app);
+  for (const app of apps) await createOldAppSchema(database, app);
 }
 
 const rowsOf = async <T>(text: string) => (await pg.query<T>(text)).rows;
@@ -114,6 +114,8 @@ const SAME_INDEX_NAMES: OldApp[] = [
   { id: "a", tables: { b_c: ["body"] } },
   { id: "a-b", tables: { c: ["body"] } },
 ];
+
+const small = (id: string): OldApp => ({ id, tables: { notes: [] } });
 
 describe("the move of every app's tables into app_data", () => {
   it("keeps each table's rows, keys, indexes and rights, and leaves one schema (MIGRATE-025)", async () => {
@@ -240,7 +242,6 @@ describe("a cloud whose tables cannot all have their new names", () => {
 });
 
 describe("a move that stops", () => {
-  const small = (id: string): OldApp => ({ id, tables: { notes: [] } });
   it.each([
     ["some apps", [small("photos"), small("day-x"), { id: "empty", tables: {} }]],
     [
@@ -324,5 +325,39 @@ describe("a cloud of release 1", () => {
     expect(await texts(`SELECT nspname AS v FROM pg_namespace WHERE nspname = 'shared'`)).toEqual([
       "shared",
     ]);
+  });
+});
+
+describe("the database's own admin, which is no superuser", () => {
+  // PGlite's own user may do anything. On DSQL `admin` owns the tables, and it
+  // reaches an app's schema only as a member of the app's role.
+  it.each([
+    ["a cloud with room", [SAME_INDEX_NAMES, [{ id: "data", tables: { notes: [] } }]].flat()],
+    ["all 10 schemas", ["c", "d", "e", "f"].map(small).concat(SAME_INDEX_NAMES)],
+  ] as [string, OldApp[]][])("moves every table, and owns the result: %s", async (_, apps) => {
+    const own = await openDsqlOnPglite();
+    try {
+      await own.pg.exec(`
+        CREATE ROLE admin LOGIN CREATEROLE;
+        GRANT CREATE ON DATABASE postgres TO admin;
+        SET SESSION AUTHORIZATION admin;
+        CREATE ROLE ${INSTALLER};
+      `);
+      for (const { id } of apps)
+        await own.pg.exec(`CREATE ROLE "${oldRole(id)}" LOGIN; GRANT "${oldRole(id)}" TO admin`);
+      await cloudWith(apps, own.pg);
+      await run({}, own);
+      const { rows } = await own.pg.query(
+        `SELECT tableowner AS o, count(*)::int AS n FROM pg_tables WHERE schemaname LIKE 'app\\_%' GROUP BY 1`,
+      );
+      expect(rows).toEqual([{ o: "admin", n: apps.length * 4 }]);
+      expect((await own.pg.query(`SELECT 1 FROM pg_default_acl`)).rows).toEqual([]);
+      const { rows: owner } = await own.pg.query(
+        `SELECT pg_get_userbyid(nspowner) AS o FROM pg_namespace WHERE nspname LIKE 'app\\_%'`,
+      );
+      expect(owner).toEqual([{ o: "admin" }]);
+    } finally {
+      await own.close();
+    }
   });
 });
