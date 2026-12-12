@@ -178,7 +178,7 @@ export async function appTableRights(
   for (const { name } of tables) {
     const role = `${stackPrefix}_app_${name.split("__")[0]}`.toLowerCase().replace(/-/g, "_");
     const rights = grants.filter((g) => g.name === name);
-    for (const right of ["SELECT", "INSERT", "UPDATE"])
+    for (const right of ["SELECT", "INSERT", "UPDATE", "DELETE"])
       if (!rights.some((g) => g.grantee === role && g.right === right))
         missing.push(`${name} ${right}`);
     for (const g of rights) if (g.grantee !== role) foreign.push(`${name} ${g.grantee} ${g.right}`);
