@@ -471,7 +471,7 @@ Scenario: [MIGRATE-035] A cloud operator whose cloud apps hold tables that would
 Scenario: [MIGRATE-036] A cloud operator who installs an app while the cloud's upgrade moves app tables is refused before any change
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "what an install checks in the cloud database > says so while the move still runs, and changes no table (MIGRATE-036)"
-  # Result: not run yet
+  # Result: passing since 2026-12-12 (integration, fd8ac735)
   # Coverage: partial. The test asks the database's check that every install and data deletion makes first, with the move marked as running. No test runs an install beside an upgrade.
   # Note: The same holds after an upgrade that stopped partway, and for the deletion of an uninstalled app's data. An install in the middle of the move would make an app's tables empty, under the names that the move still needs.
   Given an update moves the cloud apps' tables into one place, and has not finished

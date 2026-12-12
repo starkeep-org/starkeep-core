@@ -17,8 +17,9 @@
 ## PR D
 
 - Branch `feat/sta-295-release-2-app-data`, worktree `starkeep-core-sta-295-d`, stacked on PR C's 427912e8. Plan: `plan-release-2.md`, section "PR D: one schema for app tables (R51 to R57)", steps D-0 to D-5.
-- Step: 4 (`impl-295d`). Next: the reviews of step 5. The cloud run follows the list "What the cloud run of PR D must check" in `plan-release-2.md`. Updated: 2026-12-12 01:45.
-- IDs used: APP-DATA-161 to APP-DATA-164, MIGRATE-025, MIGRATE-026, MIGRATE-035, F56. The next free owner question is F57.
+- Step: 5 done (`revA-295d`, `review-d-1.md`). Next: Reviewer B, then Reviewer C when B changes anything. The cloud run follows the list "What the cloud run of PR D must check" in `plan-release-2.md`. Updated: 2026-12-12 02:27.
+- IDs used: APP-DATA-161 to APP-DATA-165, MIGRATE-025, MIGRATE-026, MIGRATE-035, MIGRATE-036, F56. The next free owner question is F57.
+- 2026-12-12 step 5 (`revA-295d`): review of 73964bc1, ten findings, six fixed, two for the coordinator, two declined. Changes of logic: 02d44387 and d081e57a. Unit 6695/0/0 and integration 1162/0/0 on fd8ac735. Nothing ran on Aurora DSQL.
 - 2026-12-12 D-0: the scenarios sit in `scenarios/app-data.md` and `scenarios/data-upgrades.md`.
 - 2026-12-12 D-1 to D-5: the names, the grants, the migration `0003_app_data`, the install's and the update's refusals, the docs and the cloud test. No run has met Aurora DSQL yet.
 - 2026-12-12 local tiers on 968e7c08 with `pnpm scenario-marks`: unit 6690/0/0, integration 1159/0/0, e2e (tier 2) 45/0/0. Draft PR #288, https://github.com/starkeep-org/starkeep-core/pull/288. No browser or AWS run followed this change.
