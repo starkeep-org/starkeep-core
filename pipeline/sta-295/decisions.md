@@ -1382,6 +1382,14 @@ Author: coordinator, 2026-12-12.
 - Review exemption: 95e01ebe7fcc — records of a run, no code
 - Review exemption: 6a40565a8c11 — the third review itself and its records, no code
 
+### STA-295 · step 7 · 2026-12-12 02:42 — the upgrade journey starts from a release 1 run with one failed step
+
+- Question: Release 1's own journey failed one step near its end, on the known STA-337. Does the upgrade journey start from that stack?
+- Alternatives: tear the stack down and install release 1 again, about 40 minutes; run release 1's journey again on the kept stack.
+- Choice: Start from that stack. The failed step reads an app's row after a reinstall, and every step that installs release 1 and fills it passed. The upgrade suite checks release 1's layout itself before it changes anything, and it passed.
+- Cost to reverse: low. Another run needs a teardown and release 1's journey.
+- Tags: process, upgrade
+
 ### STA-295 · step 4 · 2026-12-12 01:40 — how PR D's grants fit the roles document
 
 - Question: Every app's role now reaches the one schema `app_data`. How does one app stay out of another's tables, as principle 1 of `docs/data-roles-and-permissions.md` asks?

@@ -6,13 +6,13 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: 6 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`); Reviewers B and C are done (`pipeline/sta-295/review-c-2.md`, `pipeline/sta-295/review-c-3.md`)
-- Next: the upgrade journey from release 1 on PR C's head, then PR D (`feat/sta-295-release-2-app-data`, stacked on this branch), then tier 3 standard and extended on PR D's head. F53, F54 and F55 wait for the owner, all Provisional.
+- Step: 7 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`); Reviewers B and C are done (`pipeline/sta-295/review-c-2.md`, `pipeline/sta-295/review-c-3.md`)
+- Next: the upgrade journey from release 1 passed on PR C's code (427912e8, `pipeline/sta-295/handoff/7.md`). PR D follows (`feat/sta-295-release-2-app-data`, stacked on this branch), then tier 3 standard and extended on PR D's head. F53, F54 and F55 wait for the owner, all Provisional.
 - Blocked by: nothing. Core #285 merged on 2026-12-11, and the branch sits on main 05cefbdd (#287) since the rebase of 2026-12-11.
 - PR: PR C is draft #286, https://github.com/starkeep-org/starkeep-core/pull/286; PR A was #282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239 and CLOUD-SETUP-270…279, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59. Release 2 uses MIGRATE-030 to MIGRATE-034, SYNC-089, CLOUD-SETUP-231 to CLOUD-SETUP-239 (the first range is full), CLOUD-SETUP-270, CLI-041, SHARED-218 and SHARED-219 so far.
-- Updated: 2026-12-12 01:05
+- Updated: 2026-12-12 02:42
 
 ## PR D
 
@@ -27,6 +27,7 @@
 
 ## Release 2 notes
 
+- 2026-12-12 step 7 (`ship-295c`): the upgrade journey from a fresh release 1 on sktest95 passed on 427912e8, 17/0/0 in 17 minutes. Release 1's own journey before it ended 126/1/1 on the known STA-337, and the stack was a whole release 1. Setting and clearing the maintenance flag ran on Aurora DSQL; taking it over did not, because the suite offers no way to stop an upgrade. `pipeline/sta-295/handoff/7.md` holds the runs and what such a test needs. sktest95 stays up on release 2, and sktest is torn down.
 - 2026-12-12 step 6 (`revC-295c`): review of cdae970f..77413a43, three findings, two fixed and one design finding. Changes of logic: 0512db54 and 862dc301. New: CLOUD-SETUP-270. Unit 6675/0/0 and integration 1126/0/0 on 5ead61da. Owner questions: none, so the next free number stays F55.
 - 2026-12-12 step 6 (`impl-295c4`): findings 7 to 10 of `review-c-2.md`, in 0ae6562c. An update ends only its own hold (CLOUD-SETUP-239), resumes a cloud that is down without a flag (MIGRATE-033), says when a failed first install leaves the cloud upgrading (MIGRATE-034), and names the log after a yes (CLOUD-SETUP-235). Unit 6673/0/0 on 68d1539f, integration 1125/0/0 on 81d12eb8, the same code. The flag's new statements ran on PGlite, not yet on Aurora DSQL. No browser, tier 2 or AWS run followed this change locally.
 - 2026-12-12 step 6 (`revB-295c`): review of cdae970f, ten findings, six fixed and four design findings. Changes of logic: 95feae6f, 9e53e574, a2ebe02b and 9d056f8b. New: CLOUD-SETUP-238 and CLI-041. Unit 6663/0/0 on 9d056f8b, and on the same code integration 1124/0/0, browser 386/0/1 and tier 2 45/0/0. Owner questions: none, so the next free number stays F55.
