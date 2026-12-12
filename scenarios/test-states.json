@@ -3078,6 +3078,18 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/bootstrap-version.test.ts › the stack's version > comes from the parameter the stack owns": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/admin-installer/__tests__/bootstrap-version.test.ts › the version this checkout needs > is the first one whose boundaries allow common-data/": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
   "packages/admin-installer/__tests__/cli-install-app-local.test.ts › cli:install-app-local > shows no cloud-only line for an app with a site, jobs and an offline copy, and publishes nothing": {
     "status": "passing",
     "tier": "unit",
@@ -3113,6 +3125,12 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › the archive lifecycle rule (media plan item 18) > removes deleted files of the old layout after 30 days, and no other version (F52)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
   },
   "packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › the cost report switch (STA-148) > declares no report, no billing bucket and no bucket policy when the report is off and no bucket is kept": {
     "status": "passing",
@@ -3231,7 +3249,7 @@
   "packages/admin-installer/__tests__/cloudfront-distribution.test.ts › common-data/* — Part B signed common-data bytes > is the ONLY path that routes to the S3 files origin": {
     "status": "passing",
     "tier": "unit",
-    "commit": "182ec6f2",
+    "commit": "c5a981ba",
     "date": "2026-12-11"
   },
   "packages/admin-installer/__tests__/cloudfront-distribution.test.ts › the frame header (ACCESS-247) > sets it on every behavior that can answer a page, and not on the signed file bytes": {
@@ -3858,6 +3876,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/old-layout-objects.test.ts › copyToCommonData > gives a restored archive file a copy that stays readable": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
   "packages/admin-installer/__tests__/operations/backups.test.ts › back-up-database > backs up the cluster the config names, and returns the backup's id, time and expiry (BACKUP-005)": {
     "status": "passing",
     "tier": "unit",
@@ -4028,6 +4052,12 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > leaves the addresses to the install after the upgrade, which finds the registry under its new name (CLOUD-SETUP-228)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default onto own addresses once the domain is active, and names them": {
     "status": "passing",
     "tier": "unit",
@@ -4148,6 +4178,54 @@
     "tier": "unit",
     "commit": "3a919e44",
     "date": "2026-12-09"
+  },
+  "packages/admin-installer/__tests__/operations/old-layout.test.ts › clean-up-old-layout > copies what arrived late, deletes the originals, then records the cleanup": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/admin-installer/__tests__/operations/old-layout.test.ts › clean-up-old-layout > refuses while the update has not finished, and deletes nothing (CLOUD-SETUP-225)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/admin-installer/__tests__/operations/old-layout.test.ts › clean-up-old-layout > refuses while the upgrade has not run, and deletes nothing (CLOUD-SETUP-225)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/admin-installer/__tests__/operations/old-layout.test.ts › move-objects > as the catch-up copy, speaks only when it copied something": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/admin-installer/__tests__/operations/old-layout.test.ts › move-objects > cancels the uploads in progress, copies the files, and says both (CLOUD-SETUP-223)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/admin-installer/__tests__/operations/old-layout.test.ts › refresh-app-roles > puts each app's policy again from the registry in platform, Drive's included (SHARED-218)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/admin-installer/__tests__/operations/old-layout.test.ts › refresh-app-roles > puts each app's policy again from the registry in shared, Drive's included (SHARED-218)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/admin-installer/__tests__/operations/old-layout.test.ts › survey-old-layout > answers what shared/ holds, as the cloud data server's role, and leaves no grant": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
   },
   "packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › setCloudAppAddressOp > refuses a move to an own address that a Route53 record at <appId>.<domain> hides": {
     "status": "passing",
@@ -4879,7 +4957,7 @@
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/cloudfront-signing.test.ts › signCommonDataCloudFrontUrl — happy path > signs the shard-less URL of a well-formed common-data key the caller can read": {
     "status": "passing",
     "tier": "unit",
-    "commit": "182ec6f2",
+    "commit": "c5a981ba",
     "date": "2026-12-11"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/cloudfront-signing.test.ts › signCommonDataCloudFrontUrl — no shard in the URL > signs a path with no shard segment for all 256 shards": {
@@ -5038,6 +5116,18 @@
     "tier": "unit",
     "commit": "88f30e0b",
     "date": "2026-12-10"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › the sync version gate > counts a sync request without the header as version 1 (SYNC-083)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › the sync version gate > lets an app's own upload through, which names no sync version (SHARED-007)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › the sync version gate > refuses an exchange on another version before the signature check or any read": {
     "status": "passing",
@@ -5426,7 +5516,7 @@
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › POST /data/labels > never touches common_data.records — a label write must not re-ship the record": {
     "status": "passing",
     "tier": "unit",
-    "commit": "182ec6f2",
+    "commit": "c5a981ba",
     "date": "2026-12-11"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › POST /data/labels > writes a flag and a valued label with only a read grant": {
@@ -6721,6 +6811,30 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/cli/__tests__/bootstrap-update.test.ts › the old prefix in the permission boundaries (STA-295) > goes once the cleanup ran (CLOUD-SETUP-227)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/bootstrap-update.test.ts › the old prefix in the permission boundaries (STA-295) > says nothing of an unread state once the stack dropped shared/": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/bootstrap-update.test.ts › the old prefix in the permission boundaries (STA-295) > stays until the cleanup ran, and the update says so (CLOUD-SETUP-226)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/bootstrap-update.test.ts › the old prefix in the permission boundaries (STA-295) > stays when the cloud's state cannot be read, and the update says so": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
   "packages/cli/__tests__/cloud-backup.test.ts › starkeep cloud backup > says backups are not set up with the update command, and exits 0 (BACKUP-004)": {
     "status": "passing",
     "tier": "unit",
@@ -6810,6 +6924,54 @@
     "tier": "unit",
     "commit": "ee063cf8",
     "date": "2026-12-09"
+  },
+  "packages/cli/__tests__/cloud-backup.test.ts › the backup that a resumed upgrade accepts > is none from before the cloud was held, after which members wrote": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/cloud-backup.test.ts › the backup that a resumed upgrade accepts > is none of another cluster, another upgrade or another kind": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/cloud-cleanup.test.ts › starkeep update --cleanup > refuses while an update has not finished (CLOUD-SETUP-225)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/cloud-cleanup.test.ts › starkeep update --cleanup > refuses while the upgrade has not run (CLOUD-SETUP-225)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/cloud-cleanup.test.ts › starkeep update --cleanup > says that nothing is left on a cloud that never held the old layout (MIGRATE-030)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/cloud-cleanup.test.ts › starkeep update --cleanup > says what it deletes, deletes after a yes, and names the bootstrap update (CLOUD-SETUP-224)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/cloud-database.test.ts › the upgrade that the cloud's code needs > is the baseline for release 1, whose health names a sync version alone": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/cloud-database.test.ts › the upgrade that the cloud's code needs > is the one its health names": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
   },
   "packages/cli/__tests__/cloud-database.test.ts › whether the cloud's code reads the maintenance flag > says no for code from before the flag, whose health reports no sync version": {
     "status": "passing",
@@ -8582,6 +8744,12 @@
     "commit": "88f30e0b",
     "date": "2026-12-10"
   },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > goes on when another admin updated the stack, whatever this computer recorded (CLOUD-SETUP-232)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
   "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > redeploys a cloud whose database lacks an upgrade, though its code matches the checkout (CLOUD-SETUP-228)": {
     "status": "passing",
     "tier": "unit",
@@ -8611,6 +8779,120 @@
     "tier": "unit",
     "commit": "88f30e0b",
     "date": "2026-12-10"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > asks when scheduled backups are off, and Enter decides (CLOUD-SETUP-252)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > asks when scheduled backups are off, and n decides (CLOUD-SETUP-252)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > asks when scheduled backups are off, and y decides (CLOUD-SETUP-252)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > keeps a cloud from before the ledger held when the backup fails, because its new code needs the upgrade (CLOUD-SETUP-233)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > keeps a cloud that an earlier update gave this checkout's code and no more held when the backup fails, because its new code needs the upgrade (CLOUD-SETUP-233)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > keeps a cloud whose code never reads the flag held when the backup fails, because its new code needs the upgrade (CLOUD-SETUP-233)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > returns the cloud to service after a failed backup (CLOUD-SETUP-251), and exits 1": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > returns the cloud to service after another backup that runs (CLOUD-SETUP-229), and exits 1": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > runs while the cloud is held, before the upgrade, and says when it was taken (CLOUD-SETUP-250)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > sets backups up first on a cloud that never had them (CLOUD-SETUP-231)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > takes the backup without asking under --yes when scheduled backups are off (CLOUD-SETUP-252)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > when an earlier update stopped > is not taken again": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > when an earlier update stopped > is taken again when the kept one is from before the cloud was held": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > when an earlier update stopped > keeps the cloud held when it fails, with scheduled backups off": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the backup before it > when an earlier update stopped > keeps the cloud held when it fails, with scheduled backups on": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the move to the common data layout > copies the files and refreshes the roles in the window, copies once more after the deploy, and keeps the originals (CLOUD-SETUP-222)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the move to the common data layout > keeps the cloud held when the copy stops, and the next update goes on (CLOUD-SETUP-216)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the move to the common data layout > refuses archived files with their keys, before its question and any change (CLOUD-SETUP-221)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the move to the common data layout > says what it copies before its question, and a no changes nothing (CLOUD-SETUP-220)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
   },
   "packages/cli/__tests__/update-platform.test.ts › update --bootstrap > updates the bootstrap stack alone, and leaves the checkout and the cloud data server (CLOUD-SETUP-172)": {
     "status": "passing",
@@ -8942,6 +9224,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/operator/__tests__/cloud-apps-behind.test.ts › the cloud's app list > names the command when the cloud database lacks the registry's new name (MIGRATE-019)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
   "packages/operator/__tests__/cost-cache.test.ts › cachedCostExplorerCosts > asks again once the entry is six hours old": {
     "status": "passing",
     "tier": "unit",
@@ -9209,7 +9497,7 @@
   "packages/protocol-primitives/__tests__/object-keys.test.ts › dataRecordObjectKey > places data record blobs under common-data/<userId>/<category>/<shard>/<hash>": {
     "status": "passing",
     "tier": "unit",
-    "commit": "182ec6f2",
+    "commit": "c5a981ba",
     "date": "2026-12-11"
   },
   "packages/storage-adapter/__tests__/label-find.test.ts › planFindByLabel > orders on the index's residual key, identically on both backends": {
@@ -9281,7 +9569,7 @@
   "packages/storage-aurora-dsql/__tests__/labels.test.ts › upsertLabels > never touches common_data.records": {
     "status": "passing",
     "tier": "unit",
-    "commit": "182ec6f2",
+    "commit": "c5a981ba",
     "date": "2026-12-11"
   },
   "packages/storage-aurora-dsql/__tests__/query-builder.test.ts › buildPostgresQuery (compile-only, no database) > excludeLabel > does not join, so a record with many labels cannot be duplicated": {
@@ -9305,7 +9593,7 @@
   "packages/storage-sqlite/__tests__/common-records-original-dates.test.ts › common_data_records original dates > round-trip through a record's serialization": {
     "status": "passing",
     "tier": "unit",
-    "commit": "182ec6f2",
+    "commit": "c5a981ba",
     "date": "2026-12-11"
   },
   "packages/storage-sqlite/__tests__/delta-scan.test.ts › querySince — delta scan > includes tombstones — a deletion has to reach the peer too": {
@@ -9398,11 +9686,41 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/storage-sqlite/__tests__/migrations-files.node.test.ts › the copy before an upgrade that changes stored data > first deletes what stopped processes left unfinished, and leaves a running one's alone": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/storage-sqlite/__tests__/migrations-files.node.test.ts › the copy before an upgrade that changes stored data > is taken again after an upgrade that failed and rolled back": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/storage-sqlite/__tests__/migrations-files.node.test.ts › the copy before an upgrade that changes stored data > is taken again when a stopped run left a damaged one": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
   "packages/storage-sqlite/__tests__/migrations-files.node.test.ts › the copy before an upgrade that changes stored data > is taken beside the store and opens as the library from before (MIGRATE-008)": {
     "status": "passing",
     "tier": "unit",
     "commit": "88f30e0b",
     "date": "2026-12-10"
+  },
+  "packages/storage-sqlite/__tests__/migrations-files.node.test.ts › the copy before an upgrade that changes stored data > keeps the other process's copy when that one finishes the upgrade while this one copies": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
+  "packages/storage-sqlite/__tests__/migrations-files.node.test.ts › the copy before an upgrade that changes stored data > stops the upgrade before any change when the disk is full, and keeps an earlier copy": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
   },
   "packages/storage-sqlite/__tests__/migrations-runner.test.ts › a store one upgrade behind > runs the upgrade, keeps every row and records it (MIGRATE-007)": {
     "status": "passing",
@@ -9591,10 +9909,22 @@
     "commit": "88f30e0b",
     "date": "2026-12-10"
   },
+  "packages/sync-engine/__tests__/sync-version.test.ts › the sync version gate (F9) > holds every caller until the first answer, with one question to the cloud (SYNC-075)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
+  },
   "packages/sync-engine/__tests__/sync-version.test.ts › the sync version gate (F9) > holds rounds while the cloud runs an older version, and names the cloud (SYNC-075)": {
     "status": "passing",
     "tier": "unit",
     "commit": "88f30e0b",
     "date": "2026-12-10"
+  },
+  "packages/sync-engine/__tests__/sync-version.test.ts › the sync version gate (F9) > lets rounds run against a cloud from before sync versions (SYNC-084)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "c5a981ba",
+    "date": "2026-12-11"
   }
 }

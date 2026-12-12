@@ -1594,7 +1594,7 @@ Scenario: [CLOUD-SETUP-233] A cloud operator whose pre-upgrade backup fails afte
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when an earlier update stopped > keeps the cloud held when it fails, with scheduled backups off"
   # Test: packages/cli/__tests__/cloud-database.test.ts › "the upgrade that the cloud's code needs > is the one its health names"
   # Test: packages/cli/__tests__/cloud-database.test.ts › "the upgrade that the cloud's code needs > is the baseline for release 1, whose health names a sync version alone"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests stand in for the cloud, with the cloud's own rule for members' requests; no test runs two updates against a real cloud from before release 1.
   # Note: The new code answers no member until the database holds the upgrade, so the update never says that such a cloud is back. The update takes the new code first on a cloud from before upgrades were recorded (CLOUD-SETUP-228). An update that resumes a stopped one also keeps the cloud held, because the stopped one may have moved the apps to the new layout.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
@@ -1616,7 +1616,7 @@ Scenario: [CLOUD-SETUP-252] A cloud operator whose scheduled backups are off is 
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > asks when scheduled backups are off, and y decides (CLOUD-SETUP-252)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > asks when scheduled backups are off, and n decides (CLOUD-SETUP-252)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > takes the backup without asking under --yes when scheduled backups are off (CLOUD-SETUP-252)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
   # Note: The owner's answer to F63 (2026-12-08): the update asks, with Yes as the default, because turning backups off and then declining are two deliberate choices that the update should not override.
   Given the cloud operator turned scheduled backups off
@@ -1637,7 +1637,7 @@ Scenario: [CLOUD-SETUP-252] A cloud operator whose scheduled backups are off is 
 Scenario: [CLOUD-SETUP-229] A cloud operator whose pre-upgrade backup cannot start while another backup runs finds the cloud back in service, and is told to run the update again
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > returns the cloud to service after another backup that runs (CLOUD-SETUP-229), and exits 1"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
   # Note: STA-309 review 3 item C1. The update tells this refusal apart from a failed backup (CLOUD-SETUP-251), because the same update succeeds once the other backup ends.
   Given a backup on demand of the cloud database is running
@@ -1655,7 +1655,7 @@ Scenario: [CLOUD-SETUP-229] A cloud operator whose pre-upgrade backup cannot sta
 Scenario: [CLOUD-SETUP-231] A cloud operator whose cloud never set up backups gets them before the upgrade's backup
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > sets backups up first on a cloud that never had them (CLOUD-SETUP-231)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
   # Note: A cloud that last updated with an older bootstrap stack has no backup vault yet.
   Given the cloud's backups were never set up
@@ -1747,7 +1747,7 @@ Scenario: [CLOUD-SETUP-216] A cloud operator whose update stopped during an upgr
   # Test: packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › "the cloud's move to the common data layout > finishes at the next run wherever the first one stopped (CLOUD-SETUP-216)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > finishes an upgrade an earlier update left, without asking (CLOUD-SETUP-216)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > keeps the cloud held when the copy stops, and the next update goes on (CLOUD-SETUP-216)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests rerun the runner after a stopped migration and the command against a stand-in flag; Drive listing every file once waits for PR B's upgrade and tier 3.
   # Note: Every upgrade step can run again safely, so the next update finishes from where the last one stopped.
   Given the cloud operator's terminal closed while "starkeep update --platform" ran an upgrade that changes stored data
@@ -1778,7 +1778,7 @@ Scenario: [CLOUD-SETUP-232] A cloud operator whose bootstrap stack another admin
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > goes on when another admin updated the stack, whatever this computer recorded (CLOUD-SETUP-232)"
   # Test: packages/admin-installer/__tests__/bootstrap-version.test.ts › "the stack's version > comes from the parameter the stack owns"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests stand in for the cloud's parameter store.
   Given another admin updated the bootstrap stack from another computer to the version this checkout needs
   When the cloud operator runs "starkeep update --platform" on this computer
@@ -1824,7 +1824,7 @@ Scenario: [CLOUD-SETUP-228] A cloud operator whose cloud skipped the release tha
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > deploys a cloud from before the ledger first, then holds it through the upgrade that changes stored data (CLOUD-SETUP-228)"
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a cluster from before the ledger > is stamped, and stops before the upgrade that changes stored data, when told to, then finishes in a second run (CLOUD-SETUP-228)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > leaves the addresses to the install after the upgrade, which finds the registry under its new name (CLOUD-SETUP-228)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests run the runner with a test upgrade that changes stored data and the command against a stand-in ledger with the same upgrade; one live run of both installs waits for tier 3.
   # Note: The owner's question on F49 (2026-12-08): an operator who skipped releases updates once, not once per release missed. A release whose code needs a newer bootstrap stack takes "--bootstrap" in the same command (CLOUD-SETUP-217).
   Given a deployment installed before the cloud's database recorded upgrades
@@ -1876,7 +1876,7 @@ Scenario: [CLOUD-SETUP-221] A cloud operator whose cloud holds archived files is
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > refuses archived files with their keys, before its question and any change (CLOUD-SETUP-221)"
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "survey-old-layout > answers what shared/ holds, as the cloud data server's role, and leaves no grant"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
   Given some files under "shared/" sit in an archive storage class that needs a restore before a copy
   When the cloud operator runs "starkeep update --platform"
@@ -1926,7 +1926,7 @@ Scenario: [CLOUD-SETUP-224] A cloud operator deletes the originals of the old la
   # Test: packages/cli/__tests__/cloud-cleanup.test.ts › "starkeep update --cleanup > says what it deletes, deletes after a yes, and names the bootstrap update (CLOUD-SETUP-224)"
   # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the archive lifecycle rule (media plan item 18) > removes deleted files of the old layout after 30 days, and no other version (F52)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the cleanup deletes the originals, after a copy of a file that arrived since (CLOUD-SETUP-224, SYNC-089)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The real cleanup runs with its answer given beforehand. A test stack keeps no deleted versions, so the recovery has no test.
   Given the update moved the cloud to the common data layout, and members' devices work
   When the cloud operator runs "starkeep update --cleanup" and answers yes to "Delete them? They can be recovered for 30 days. [y/N]"
@@ -1943,7 +1943,7 @@ Scenario: [CLOUD-SETUP-225] A cloud operator cannot run the cleanup before the m
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "clean-up-old-layout > refuses while the update has not finished, and deletes nothing (CLOUD-SETUP-225)"
   # Test: packages/cli/__tests__/cloud-cleanup.test.ts › "starkeep update --cleanup > refuses while the upgrade has not run (CLOUD-SETUP-225)"
   # Test: packages/cli/__tests__/cloud-cleanup.test.ts › "starkeep update --cleanup > refuses while an update has not finished (CLOUD-SETUP-225)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   Given the cloud has not finished the move to the common data layout
   When the cloud operator runs "starkeep update --cleanup"
   Then the output says "Nothing to clean up yet: the cloud has not finished the move to the common data layout."
@@ -1957,7 +1957,7 @@ Scenario: [CLOUD-SETUP-226] A cloud operator's bootstrap update keeps the old pr
   # Intent: confirmed
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "the old prefix in the permission boundaries (STA-295) > stays until the cleanup ran, and the update says so (CLOUD-SETUP-226)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > a bootstrap update before the cleanup keeps shared/ in the boundaries (CLOUD-SETUP-226)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   Given the cloud moved to the common data layout, and the cloud operator has not run the cleanup
   When the cloud operator runs "starkeep update --bootstrap"
   Then the output says "The permission boundaries keep shared/ until `starkeep update --cleanup` runs."
@@ -1970,7 +1970,7 @@ Scenario: [CLOUD-SETUP-234] A cloud operator whose bootstrap update cannot read 
   # Intent: confirmed
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "the old prefix in the permission boundaries (STA-295) > stays when the cloud's state cannot be read, and the update says so"
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "the old prefix in the permission boundaries (STA-295) > says nothing of an unread state once the stack dropped shared/"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Note: The bootstrap update uses the terminal's AWS credentials and reads the cloud's state with the admin's sign-in, which may have ended.
   Given the cloud operator ran "starkeep update --cleanup", and the admin's sign-in on this computer ended
   When the cloud operator runs "starkeep update --bootstrap"
@@ -1984,7 +1984,7 @@ Scenario: [CLOUD-SETUP-227] A cloud operator's bootstrap update after the cleanu
   # Intent: confirmed
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "the old prefix in the permission boundaries (STA-295) > goes once the cleanup ran (CLOUD-SETUP-227)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the bootstrap update after the cleanup removes shared/, and apps still open and save files (CLOUD-SETUP-227)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   Given the cloud operator ran "starkeep update --cleanup"
   When the cloud operator runs "starkeep update --bootstrap" and answers yes to "Apply this change set to <prefix>-bootstrap?"
   Then the change set removes "shared/" from the permission boundaries

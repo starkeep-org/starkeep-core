@@ -115,7 +115,7 @@ Scenario: [MIGRATE-008] A local operator finds a copy of the data from before an
   # Test: packages/storage-sqlite/__tests__/migrations-files.node.test.ts › "the copy before an upgrade that changes stored data > is taken again after an upgrade that failed and rolled back"
   # Test: packages/storage-sqlite/__tests__/migrations-files.node.test.ts › "the copy before an upgrade that changes stored data > keeps the other process's copy when that one finishes the upgrade while this one copies"
   # Test: packages/storage-sqlite/__tests__/migrations-files.node.test.ts › "the copy before an upgrade that changes stored data > first deletes what stopped processes left unfinished, and leaves a running one's alone"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The test names the copy's path as the data server does, without starting the data server.
   # Note: An upgrade that only adds tables or columns makes no copy, because it cannot lose data.
   Given the build the local operator just installed holds an upgrade that renames or moves stored data
@@ -214,7 +214,7 @@ Scenario: [MIGRATE-014] A local operator whose upgrade fails reads the reason on
   # Test: packages/storage-sqlite/__tests__/migrations-runner.test.ts › "a store that stopped during an upgrade > reports a failed upgrade by its ID and reason, and retries it at the next open (MIGRATE-014)"
   # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "a store the server refuses > tries again at the next start once the cause is gone, and clears the failure the card shows (MIGRATE-014)"
   # Test: packages/storage-sqlite/__tests__/migrations-files.node.test.ts › "the copy before an upgrade that changes stored data > stops the upgrade before any change when the disk is full, and keeps an earlier copy"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests fail the upgrade with a missing table, a stand-in for a full disk and a refused start, and derive the card from the state file rather than rendering the page.
   Given the computer's disk fills up while the data server upgrades its data
   When the local operator presses "Start Data Server"
@@ -301,7 +301,7 @@ Scenario: [MIGRATE-019] A cloud operator whose checkout needs a newer cloud data
   # Test: apps/admin-web/__tests__/cloud-database-version.test.ts › "the cloud sections' database check > names the upgrade the cloud database lacks, and the command, with no database error (MIGRATE-019)"
   # Test: apps/admin-web/__tests__/cloud-database-version.test.ts › "the cloud sections' database check > sends a cloud from before the ledger to the command without naming a missing upgrade (MIGRATE-019)"
   # Test: packages/operator/__tests__/cloud-apps-behind.test.ts › "the cloud's app list > names the command when the cloud database lacks the registry's new name (MIGRATE-019)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Note: A cloud whose database records no upgrade yet, as every cloud does before its first update with this build, reads "The cloud database needs its first upgrade. Run `starkeep update --platform`." instead.
   Given this computer's checkout holds an upgrade that the cloud's database lacks
   When the cloud operator opens admin-web's cloud sections on this computer
@@ -416,7 +416,7 @@ Scenario: [MIGRATE-030] A cloud operator's new deployment starts on the common d
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a new cluster whose build holds upgrades that change stored data > runs every upgrade without a question and records that no old layout needs a cleanup (MIGRATE-030)"
   # Test: packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › "the cloud's move to the common data layout > runs on a new cloud with no question and no files to move (MIGRATE-030)"
   # Test: packages/cli/__tests__/cloud-cleanup.test.ts › "starkeep update --cleanup > says that nothing is left on a cloud that never held the old layout (MIGRATE-030)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Note: A new database never held the old layout, so it has nothing to clean up either.
   Given the cloud operator has no cloud database yet
   When the cloud operator installs the cloud data server
