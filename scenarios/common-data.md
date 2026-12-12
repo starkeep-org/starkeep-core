@@ -2941,7 +2941,7 @@ Scenario: [SHARED-169] A visitor of a label link gets no file from its direct fi
 Scenario: [SHARED-217] A visitor opens a public link created before the cloud's move to the common data layout and sees its photos
   # Intent: confirmed
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > a public link from before the move still shows its file (SHARED-217)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (aws, 84d65a83)
   # Coverage: partial. The test requests the link's items and file before and after the move, and no browser opens the link.
   # Note: A public link names records, not stored file paths, so the move leaves it working.
   Given a member created a public link to a photo before the cloud moved to the common data layout
