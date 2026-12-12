@@ -27,6 +27,8 @@ export const fakeCloudDatabase = {
   flagWrites: [] as string[],
   /** Whether the connection drops before the flag is set. */
   setFails: false,
+  /** Whether the flag's setting reaches the database and its answer gets lost. */
+  setAnswerLost: false,
   /** Whether the flag's clearing reaches the database and its answer gets lost. */
   clearAnswerLost: false,
 };
@@ -63,6 +65,7 @@ export function resetFakeCloudDatabase(): void {
   fakeCloudDatabase.codeCatalog = [...CLOUD_MIGRATION_CATALOG];
   fakeCloudDatabase.flagWrites = [];
   fakeCloudDatabase.setFails = false;
+  fakeCloudDatabase.setAnswerLost = false;
   fakeCloudDatabase.clearAnswerLost = false;
 }
 
@@ -83,6 +86,7 @@ export const fakeCloudDatabaseAccess: CloudDatabaseAccess = {
     fakeCloudDatabase.flagWrites.push(migrationId);
     const upgradingSince = new Date().toISOString();
     fakeCloudDatabase.maintenance = { upgradingSince, migrationId, build };
+    if (fakeCloudDatabase.setAnswerLost) throw new Error("Connection terminated");
     return upgradingSince;
   },
   async takeOver(_io, since) {

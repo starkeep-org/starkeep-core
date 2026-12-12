@@ -156,6 +156,15 @@ export async function setCloudUpgrading(
   return held(await withInstaller(io, (run) => setMaintenance(run, { migrationId, build })));
 }
 
+/** Whether an update holds the cloud upgrading. Only a flag that this reads counts. */
+export async function cloudHeld(io: Io): Promise<boolean> {
+  try {
+    return (await readCloudDatabase(io)).maintenance !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** Take over the hold that an earlier update left at `since`, and answer the new one's time. */
 export async function takeOverCloudUpgrading(io: Io, since: string): Promise<string> {
   const replaced = replacedAccess();
