@@ -228,6 +228,8 @@ Rarely, an upgrade also needs a bootstrap stack update. With AWS credentials in 
 
 [`docs/upgrading-to-own-addresses.md`](docs/upgrading-to-own-addresses.md) lists the extra steps for the release that gives each cloud app on a custom domain its own address.
 
+[`docs/upgrading-to-common-data.md`](docs/upgrading-to-common-data.md) lists the steps for the release that renames what Starkeep stores. The cloud answers no requests while that upgrade runs.
+
 ## Try Starkeep Photos
 
 Starkeep Photos is the flagship Starkeep app, with a web app and an Android app. [The `starkeep-apps` README](https://github.com/starkeep-org/starkeep-apps#install-photos) explains how to install Photos.
