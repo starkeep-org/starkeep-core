@@ -21,10 +21,11 @@ import {
 import {
   addMadeUpApps,
   fillSchemas,
+  finishedUpgrades,
+  moveProgress,
   removeFillers,
   removeMadeUpApps,
   rowsOf,
-  tablesInPlatform,
   whyNotDisposable,
 } from "./full-database.js";
 
@@ -84,35 +85,48 @@ describe("the steps of the full-database suite, on PGlite with DSQL's limit", ()
     expect(await fillSchemas(sql)).toEqual(fillers);
     expect(await ownSchemas(sql)).toHaveLength(10);
     const before = await rowsOf(sql, await appSchemas(sql));
-    expect(Object.keys(before)).toEqual(["2do__list_notes", "2do_list__notes"]);
-    expect(Object.values(before).map((rows) => rows.length)).toEqual([1, 1]);
+    expect(Object.keys(before)).toHaveLength(10);
+    expect(Object.values(before).every((rows) => rows.length === 1)).toBe(true);
+    expect((await moveProgress(sql)).started).toBe(false);
 
+    // Each run stops after a few changes, as a killed one does, and the next takes it up.
+    // A run that stopped before it got further than the last one gives the next one more.
     const waited = new Set<string>();
-    const pgQuery = cluster.pg.query.bind(cluster.pg);
-    cluster.pg.query = (async (text: string, values?: unknown[]) => {
-      const result = await pgQuery(text, values as never);
-      if (/SET SCHEMA "platform"/.test(text))
-        for (const name of await tablesInPlatform(
-          async <T>(t: string) => (await pgQuery(t)).rows as T[],
-        ))
-          waited.add(name);
-      return result;
-    }) as typeof cluster.pg.query;
-    await migrate(3);
-    cluster.pg.query = pgQuery as typeof cluster.pg.query;
-
+    const places = async () =>
+      (await sql<{ at: string }>(`SELECT schemaname || '.' || tablename AS at FROM pg_tables`))
+        .map((r) => r.at)
+        .concat(await ownSchemas(sql))
+        .sort()
+        .join();
+    let stops = 0;
+    for (let changes = 0, last = ""; ; stops++) {
+      cluster.changesLeft = changes;
+      const stopped = await migrate(3).then(
+        () => null,
+        (err: unknown) => err,
+      );
+      cluster.changesLeft = null;
+      if (!stopped) break;
+      expect(String(stopped)).toContain("Connection terminated");
+      const progress = await moveProgress(sql);
+      for (const name of progress.inPlatform) waited.add(name);
+      if (progress.started) expect(await finishedUpgrades(sql)).not.toContain("0003_app_data");
+      const now = await places();
+      if (now === last) changes++;
+      last = now;
+    }
+    expect(stops).toBeGreaterThan(10);
     expect([...waited]).toEqual(["2do$_list_notes"]);
-    expect(await tablesInPlatform(sql)).toEqual([]);
+    expect(await finishedUpgrades(sql)).toContain("0003_app_data");
+    expect(await moveProgress(sql)).toEqual({ inPlatform: [], started: true, unfinished: false });
     expect(await appSchemas(sql)).toEqual([]);
     expect(await rowsOf(sql, ["app_data"])).toEqual(before);
     expect((await appTableIndexes(sql)).notReady).toEqual([]);
-    expect((await appTableIndexes(sql)).names).toHaveLength(4);
+    expect((await appTableIndexes(sql)).names).toHaveLength(20);
     expect(await appTableRights(sql, "sktest")).toEqual({ missing: [], foreign: [] });
     expect((await rightsByDefault(sql)).schemas).toEqual(["common_data"]);
-    expect((await installerFacts(sql)).appTables.map((t) => t.writers)).toEqual([
-      expect.arrayContaining(["sktest_app_2do"]),
-      expect.arrayContaining(["sktest_app_2do_list"]),
-    ]);
+    for (const { name, writers } of (await installerFacts(sql)).appTables)
+      expect(writers).toContain(`sktest_app_${name.split("__")[0]}`);
 
     await removeMadeUpApps(sql, "sktest");
     await removeMadeUpApps(sql, "sktest");

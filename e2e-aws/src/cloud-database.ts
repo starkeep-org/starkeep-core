@@ -12,6 +12,7 @@ import {
   appPgRole,
   cloudAppTablesFrom,
 } from "../../packages/admin-installer/src/cloud-app-tables.js";
+import { CLOUD_MAINTENANCE_TABLE } from "../../packages/admin-installer/src/dsql-migrations/catalog.js";
 import { installerPgUser } from "../../packages/admin-installer/src/dsql-schema-init.js";
 import { retryOnDsqlConflict } from "../../packages/admin-installer/src/retry-on-access-denied.js";
 import { roleChain } from "../../packages/admin-installer/src/session.js";
@@ -57,6 +58,16 @@ export function adminSql(host: string, region: string): Sql {
       const client = await connect(host, "admin", await signer.getDbConnectAdminAuthToken());
       return over(client, (sql) => sql<T>(text, values));
     });
+}
+
+/** Run `body` as `admin` over one connection, for reads that follow each other fast. */
+export async function asAdmin<T>(
+  host: string,
+  region: string,
+  body: (sql: Sql) => Promise<T>,
+): Promise<T> {
+  const signer = new DsqlSigner({ hostname: host, region });
+  return over(await connect(host, "admin", await signer.getDbConnectAdminAuthToken()), body);
 }
 
 export interface RoleAccess {
@@ -176,6 +187,17 @@ export async function appTableRights(
 }
 
 export const DRIVE_COVERAGE = "starkeep_drive___starkeep_byte_coverage";
+
+/** An update's hold on the cloud, or null while the cloud serves. */
+export async function cloudHold(sql: Sql): Promise<{ since: string; upgrade: string } | null> {
+  const [row] = await sql<{ since: string; upgrade: string }>(
+    `SELECT upgrading_since AS since, migration_id AS upgrade FROM ${CLOUD_MAINTENANCE_TABLE}`,
+  );
+  return row ?? null;
+}
+
+/** The time that a hold from `since` carries once another update took it over (CLOUD-SETUP-239). */
+export const takenOver = (since: string) => new Date(Date.parse(since) + 1).toISOString();
 
 /** Each index of the app tables as `<table>.<index>`, and the ones that are not ready. */
 export async function appTableIndexes(sql: Sql): Promise<{ names: string[]; notReady: string[] }> {

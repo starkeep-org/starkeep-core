@@ -264,6 +264,11 @@ Two suites check the points since 2026-12-12 (`impl-295d`, finding 7 of `review-
 - The upgrade journey shows the whole first list. Its new steps connect as an app's role through the real IAM role, install over moved tables, and reinstall over kept rows. The journey also shows the default privileges, the owner of `app_data`, the installer's catalog reads, the count of tables, and the deletion of a role from release 1.
 - The suite `e2e-aws/src/full-database.test.ts` shows the two points that need a cloud of their own: the 54000 and the way through `platform`, and a cloud that took `0002_common_data` alone. Two made-up apps in that cloud, `2do` and `2do-list`, show names that start with a digit and a pair with equal index names.
 
+Both suites also stop an update on purpose, as `handoff/7.md` asks:
+
+- The journey stops the command once the flag is set and before the backup starts. It checks the 503 and that no file moved. The next update takes the hold over one millisecond later, takes the backup, and finishes both upgrades.
+- The full-database suite kills the detached install while tables move. It checks the 503, the unfinished ledger row, and that a table or an app's schema is still on its way. The next update takes the hold over, asks nothing, takes no second backup, and finishes. Every row is then in `app_data`, and the hold is empty.
+
 No step covers three points:
 
 - The release-2 journey uninstalls no app before the upgrade, so the move meets no real uninstalled app with kept data. The made-up apps come close: each has a role and a schema, and no registration.
@@ -280,7 +285,7 @@ No step covers three points:
    STARKEEP_AWS_STACK_PREFIX=sktest95 pnpm scenario-marks aws -- src/full-database.test.ts
    ```
 
-3. When a step fails, find the cause and run the same command again. It continues. Only the last step may fail without a defect (`e2e-aws/README.md`, section "The upgrade of a full database").
+3. When a step fails, find the cause and run the same command again. It continues. Two steps may fail without a defect: the last one, and the stop, when the move ended before the suite saw a table on its way (`e2e-aws/README.md`, section "The upgrade of a full database").
 4. Tear `sktest95` down, put it on release 1 again, and run the upgrade journey from PR D's worktree (`e2e-aws/README.md`, section "The upgrade from release 1"). Then run tier 3.
 
 ### Scenario tests
