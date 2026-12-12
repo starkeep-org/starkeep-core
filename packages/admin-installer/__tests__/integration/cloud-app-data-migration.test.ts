@@ -8,7 +8,13 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { MigrationError } from "@starkeep/storage-adapter";
 import { dropAllUserSchemas } from "../../../storage-aurora-dsql/__tests__/pglite-reset";
-import { createOldAppSchema, oldRole, oldSchema, type OldApp } from "../helpers/app-schemas";
+import {
+  createOldAppSchema,
+  createOldTable,
+  oldRole,
+  oldSchema,
+  type OldApp,
+} from "../helpers/app-schemas";
 import { openDsqlOnPglite, type DsqlOnPglite } from "../helpers/dsql-on-pglite";
 import {
   CLOUD_MIGRATIONS,
@@ -60,9 +66,15 @@ async function cloudWith(apps: readonly OldApp[], database = pg): Promise<void> 
 const rowsOf = async <T>(text: string) => (await pg.query<T>(text)).rows;
 const texts = async (text: string) => (await rowsOf<{ v: string }>(text)).map((r) => r.v);
 
+interface AppTable {
+  rows: unknown[];
+  indexes: string[];
+  acl: string;
+}
+
 /** Every table of the apps as `<schema>.<table>`, with its rows, columns of each index, and rights. */
-async function appTables(): Promise<Record<string, unknown>> {
-  const out: Record<string, unknown> = {};
+async function appTables(): Promise<Record<string, AppTable>> {
+  const out: Record<string, AppTable> = {};
   const tables = await rowsOf<{ s: string; t: string; acl: string }>(
     `SELECT n.nspname AS s, c.relname AS t, c.relacl::text AS acl FROM pg_class c
      JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -272,6 +284,196 @@ describe("a move that stops", () => {
           return;
         }
       }
+    },
+  );
+});
+
+/** What a run that cannot finish says, without the line's start. */
+const failure = async () =>
+  run().then(
+    () => null,
+    (err: Error) => err.message.replace("Upgrade 0003_app_data failed: ", ""),
+  );
+
+describe("a table that an older install makes again during the move", () => {
+  const photos: OldApp = { id: "photos", tables: { albums: ["body"] } };
+  const moved = `
+    CREATE SCHEMA IF NOT EXISTS app_data;
+    ALTER TABLE app_photos.albums RENAME TO photos__albums;
+    ALTER TABLE app_photos.photos__albums SET SCHEMA app_data;
+  `;
+  // The key and the indexes carry their new names: the old ones keep the install out.
+  const onItsWay = `
+    ALTER TABLE app_photos.albums RENAME TO "photos$_albums";
+    ALTER TABLE app_photos."photos$_albums" RENAME CONSTRAINT pk_app_photos_albums TO k;
+    ALTER INDEX app_photos.idx_app_photos_albums_updated_at RENAME TO i1;
+    ALTER INDEX app_photos.idx_app_photos_albums_node_watermark RENAME TO i2;
+    ALTER INDEX app_photos.idx_app_photos_albums_body RENAME TO i3;
+  `;
+  const waiting = `
+    ALTER TABLE app_photos.albums RENAME TO "photos$_albums";
+    ALTER TABLE app_photos."photos$_albums" SET SCHEMA platform;
+  `;
+  const nothing = "";
+
+  it("is the one that the update says to drop, wherever the two tables are (MIGRATE-037)", async () => {
+    for (const [where, move, full, behind, empty] of [
+      ["after its move", moved, `"app_data"."photos__albums"`, nothing, `"app_photos"."albums"`],
+      [
+        "between its first rename and its move",
+        onItsWay,
+        `"app_photos"."photos$_albums"`,
+        nothing,
+        `"app_photos"."albums"`,
+      ],
+      [
+        "after its move, and then moved behind it",
+        moved,
+        `"app_data"."photos__albums"`,
+        `ALTER TABLE app_photos.albums RENAME TO "photos$_albums";
+       ALTER TABLE app_photos."photos$_albums" DROP CONSTRAINT pk_app_photos_albums;
+       DROP INDEX app_photos.idx_app_photos_albums_updated_at;
+       DROP INDEX app_photos.idx_app_photos_albums_node_watermark;
+       DROP INDEX app_photos.idx_app_photos_albums_body;
+       ALTER TABLE app_photos."photos$_albums" SET SCHEMA app_data;`,
+        `"app_data"."photos$_albums"`,
+      ],
+    ] as const) {
+      await cloudWith([photos]);
+      const expected = await expectedTables([photos]);
+      await pg.exec(move);
+      await createOldTable(pg, "photos", "albums", ["body"]);
+      await pg.exec(behind);
+
+      const before = await appTables();
+      const message = `two tables need the name photos__albums: ${empty} and ${full}. Drop ${empty}, which has no rows, and run the update again.`;
+      expect(await failure(), where).toBe(message);
+      expect(await failure(), where).toBe(message);
+      // The app's other tables moved on. These two stay as they were.
+      const after = await appTables();
+      for (const name of [empty, full].map((n) => n.replaceAll('"', "")))
+        expect(after[name], where).toEqual(before[name]);
+
+      await pg.exec(`DROP TABLE ${empty}`);
+      expect(await failure(), where).toBeNull();
+      expect(sorted(await appTables()), where).toEqual(expected);
+      expect(await appSchemas(), where).toEqual(["app_data"]);
+    }
+  });
+
+  it("is the one to drop when the full table waits in the platform's schema", async () => {
+    // Every app has tables, so the same app gives way at each run.
+    const apps = ["a", "b", "c", "d", "e"].map(small).concat([{ id: "0", tables: { n: [] } }]);
+    await cloudWith(apps);
+    const expected = await expectedTables(apps);
+    await pg.exec(`
+      ALTER TABLE app_0.n RENAME TO "0$_n";
+      ALTER TABLE app_0."0$_n" SET SCHEMA platform;
+    `);
+    await createOldTable(pg, "0", "n", []);
+    expect(await failure()).toBe(
+      `two tables need the name 0__n: "app_0"."n" and "platform"."0$_n". Drop "app_0"."n", which has no rows, and run the update again.`,
+    );
+    await pg.exec(`DROP TABLE "app_0"."n"`);
+    expect(await failure()).toBeNull();
+    expect(sorted(await appTables())).toEqual(expected);
+  });
+
+  it("is never named for a drop once it holds rows too (MIGRATE-037)", async () => {
+    for (const [where, move, full] of [
+      ["after its move", moved, `"app_data"."photos__albums"`],
+      ["between its first rename and its move", onItsWay, `"app_photos"."photos$_albums"`],
+      // The cloud has room for the new schema, so the waiting table moves on first.
+      ["in the platform's schema", waiting, `"app_data"."photos__albums"`],
+    ] as const) {
+      await cloudWith([photos]);
+      await pg.exec(move);
+      await createOldTable(pg, "photos", "albums", ["body"]);
+      await pg.exec(
+        `INSERT INTO app_photos.albums VALUES ('u1', '2', 'a later row', 't', 'n', NULL)`,
+      );
+      expect(await failure(), where).toBe(
+        `two tables need the name photos__albums, and both hold rows: "app_photos"."albums" and ${full}. Drop neither, because each can hold rows that the other lacks.`,
+      );
+      expect(await texts(`SELECT body AS v FROM app_photos.albums`)).toEqual(["a later row"]);
+      expect(await texts(`SELECT body AS v FROM ${full}`)).toEqual(["photos.albums"]);
+    }
+  });
+
+  it("names the empty table when the older one is it", async () => {
+    await cloudWith([photos]);
+    await pg.exec(moved);
+    await createOldTable(pg, "photos", "albums", ["body"]);
+    await pg.exec(`
+      INSERT INTO app_photos.albums SELECT * FROM app_data.photos__albums;
+      DELETE FROM app_data.photos__albums;
+    `);
+    expect(await failure()).toContain(
+      `Drop "app_data"."photos__albums", which has no rows, and run the update again.`,
+    );
+    await pg.exec(`DELETE FROM app_photos.albums`);
+    expect(await failure()).toContain(`Drop "app_photos"."albums", which has no rows`);
+  });
+
+  it.each([
+    ["one app", [photos], [["app_photos.albums", "app_data.photos__albums"]]],
+    [
+      "an app called data",
+      [small("data"), small("photos")],
+      [
+        ["app_data.notes", "platform.data$_notes"],
+        ["app_photos.notes", "app_data.photos__notes"],
+      ],
+    ],
+    [
+      // The second app's key gets its new name before the table moves, so the
+      // old name no longer keeps the install out.
+      "two apps whose indexes had one name",
+      [
+        { id: "x", tables: { b_c: [] } },
+        { id: "x-b", tables: { c: [] } },
+      ],
+      [
+        ["app_x.b_c", "app_data.x__b_c"],
+        ["app_x_b.c", "app_data.x_b__c"],
+        ["app_x_b.c", "app_x_b.x_b$_c"],
+      ],
+    ],
+  ] as [string, OldApp[], [string, string][]][])(
+    "costs no row, wherever the move stopped and whatever the update says to drop: %s",
+    { timeout: 120_000 },
+    async (_, apps, pairs) => {
+      await cloudWith(apps);
+      const expected = await expectedTables(apps);
+      const dropped = new Set<string>();
+      for (let changes = 0; ; changes++) {
+        await cloudWith(apps);
+        cluster.changesLeft = changes;
+        const stopped = /Connection terminated/.test((await failure()) ?? "");
+        cluster.changesLeft = null;
+        for (const app of apps) {
+          const owners = await texts(
+            `SELECT pg_get_userbyid(nspowner) AS v FROM pg_namespace WHERE nspname = '${oldSchema(app.id)}'`,
+          );
+          if (owners[0] !== oldRole(app.id)) continue;
+          for (const [table, index] of Object.entries(app.tables))
+            await createOldTable(pg, app.id, table, index).catch((err: Error) =>
+              expect(err.message).toMatch(/relation "pk_.*" already exists/),
+            );
+        }
+        for (let reason = await failure(); reason; reason = await failure()) {
+          const name = /Drop (\S+), which has no rows/.exec(reason)?.[1];
+          expect(name, `stopped after ${changes} changes: ${reason}`).toBeDefined();
+          expect(await rowsOf(`SELECT * FROM ${name}`)).toEqual([]);
+          await pg.exec(`DROP TABLE ${name}`);
+          dropped.add(/: (.*)\. Drop/.exec(reason)![1]!);
+        }
+        expect(sorted(await appTables()), `stopped after ${changes} changes`).toEqual(expected);
+        if (!stopped) break;
+      }
+      expect([...dropped].sort()).toEqual(
+        pairs.map((pair) => pair.map((n) => `"${n.replace(".", '"."')}"`).join(" and ")),
+      );
     },
   );
 });

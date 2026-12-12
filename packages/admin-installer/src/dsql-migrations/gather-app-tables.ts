@@ -146,6 +146,53 @@ async function untilIndexIsReady(run: SqlRunner, schema: string, index: string):
   throw new Error(`the cloud database did not finish the index ${index}`);
 }
 
+/**
+ * Stop when another table has a name that `table` still needs on its way from
+ * `schema` to `target`. An install from an older checkout can make an app's
+ * table again while the move runs, and Postgres then names the table that holds
+ * the app's rows. The message names a table to drop only when the database just
+ * showed it empty. The step drops none itself, because it moves stored rows.
+ */
+async function refuseSecondTable(
+  run: SqlRunner,
+  step: GatherAppTables,
+  schema: string,
+  table: string,
+  target: string,
+): Promise<void> {
+  const onItsWay = table.includes(ON_ITS_WAY)
+    ? table
+    : `${schema.slice(step.from.length)}${ON_ITS_WAY}${table}`;
+  const final = onItsWay.replace(ON_ITS_WAY, "__");
+  // One read shows both tables, so a table that another run moves counts once.
+  const { rows } = await run(
+    `SELECT n.nspname AS schema, c.relname AS name FROM pg_class c
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.relkind = 'r' AND ((n.nspname = $1 AND c.relname IN ($2, $3))
+       OR (n.nspname = $4 AND c.relname IN ($3, $5)))
+     ORDER BY n.nspname = $1 AND c.relname = $2 DESC, 1, 2`,
+    // The last name is for the last schema: a table that waits in `via` never takes it there.
+    [schema, table, onItsWay, target, target === step.to ? final : onItsWay],
+  );
+  const [own, other] = rows.map((r) => ({
+    schema: String(r.schema),
+    name: q(String(r.schema), String(r.name)),
+    table: String(r.name),
+  }));
+  if (!own || !other || own.schema !== schema || own.table !== table) return;
+  const both = `${own.name} and ${other.name}`;
+  for (const { name } of [own, other]) {
+    const { rows: found } = await run(`SELECT EXISTS (SELECT 1 FROM ${name}) AS filled`);
+    if (found[0]!.filled === false)
+      throw new Error(
+        `two tables need the name ${final}: ${both}. Drop ${name}, which has no rows, and run the update again`,
+      );
+  }
+  throw new Error(
+    `two tables need the name ${final}, and both hold rows: ${both}. Drop neither, because each can hold rows that the other lacks`,
+  );
+}
+
 /** Move `table`, already under its name on the way, from `schema` to `target`. */
 async function moveTable(
   run: SqlRunner,
@@ -183,6 +230,7 @@ async function emptySchema(
 ): Promise<void> {
   const app = schema.slice(step.from.length);
   for (const table of await tablesOf(run, schema)) {
+    await refuseSecondTable(run, step, schema, table, target);
     let name = table;
     if (!name.includes(ON_ITS_WAY)) {
       name = `${app}${ON_ITS_WAY}${table}`;
@@ -240,10 +288,13 @@ export async function gatherAppTables(
   await createTarget(run, step, await appSchemas(run, step, rolePrefix));
   // What an earlier run or the line above left on its way.
   for (const table of await tablesOf(run, step.to)) {
-    if (table.includes(ON_ITS_WAY)) await nameTable(run, step.to, table);
+    if (!table.includes(ON_ITS_WAY)) continue;
+    await refuseSecondTable(run, step, step.to, table, step.to);
+    await nameTable(run, step.to, table);
   }
   for (const table of await tablesOf(run, step.via)) {
     if (!table.includes(ON_ITS_WAY)) continue;
+    await refuseSecondTable(run, step, step.via, table, step.to);
     await moveTable(run, step.via, table, step.to);
     await nameTable(run, step.to, table);
   }
