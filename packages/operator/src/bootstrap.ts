@@ -297,7 +297,11 @@ function stamp(): string {
  */
 export async function previewBootstrapUpdate(
   target: BootstrapUpdateTarget,
-  options: { verbose?: boolean } = {},
+  options: {
+    verbose?: boolean;
+    /** The cloud's cleanup of `shared/` ran, so no boundary needs that prefix. */
+    cleanedUp?: boolean;
+  } = {},
   clients: UpdateClients = {},
 ): Promise<BootstrapPreview> {
   const cf = cfnClient(target.region, clients);
@@ -307,7 +311,10 @@ export async function previewBootstrapUpdate(
   });
   if (!stack) throw new Error(`No stack named ${stackName} exists in ${target.region}.`);
   const reported = stack.Outputs?.find((o) => o.OutputKey === "BootstrapVersion")?.OutputValue;
-  const template = renderUpdateTemplate(target, bootstrapVersionForUpdate(reported));
+  const template = renderUpdateTemplate(
+    target,
+    bootstrapVersionForUpdate(reported, options.cleanedUp),
+  );
   const changeSetName = clients.changeSetName ?? `update-bootstrap-${stamp()}`;
   await cf.send(
     new CreateChangeSetCommand({

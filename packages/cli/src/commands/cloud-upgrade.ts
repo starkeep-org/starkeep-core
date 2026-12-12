@@ -6,7 +6,8 @@
 import type {
   EnsureBackupsOpResult,
   MoveObjectsInput,
-  OldLayoutSurvey,
+  SurveyInput,
+  SurveyResult,
 } from "@starkeep/admin-installer/operations";
 import { takenLine } from "@starkeep/admin-installer/backups-text";
 import { PLATFORM_RUN_OWNERS } from "@starkeep/operator/operation-runs";
@@ -36,14 +37,17 @@ export function fileSize(bytes: number): string {
 }
 
 /** What the old layout holds. Changes nothing in the cloud's data. */
-export async function surveyOldLayout(io: Io, command = COMMAND): Promise<OldLayoutSurvey> {
+export async function surveyOldLayout(
+  io: Io,
+  { command = COMMAND, ...input }: SurveyInput & { command?: string } = {},
+): Promise<SurveyResult> {
   return (await runCloud(io, {
     name: "survey-old-layout",
-    input: {},
+    input,
     owner: PLATFORM_RUN_OWNERS.surveyOldLayout,
     lock: "platform",
     command,
-  })) as OldLayoutSurvey;
+  })) as SurveyResult;
 }
 
 /**

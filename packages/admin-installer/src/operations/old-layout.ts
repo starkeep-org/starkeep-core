@@ -4,7 +4,12 @@
  * move inside the maintenance window. `starkeep update --cleanup` runs the
  * survey again, and then the cleanup.
  */
-import { COMMON_DATA_MIGRATION_ID, cleanupId } from "../dsql-migrations/catalog";
+import {
+  COMMON_DATA_MIGRATION_ID,
+  NOTHING_TO_CLEAN_UP,
+  NO_OLD_LAYOUT,
+  cleanupId,
+} from "../dsql-migrations/catalog";
 import { readCloudLedger, readMaintenance } from "../dsql-migrations/state";
 import { withOldLayoutAccess } from "../old-layout-access";
 import {
@@ -24,18 +29,6 @@ import { OperationError } from "./errors";
 import type { Emit } from "./events";
 
 export type { OldLayoutSurvey };
-
-/** The cleanup's refusal before the move finished (CLOUD-SETUP-225). */
-export const NOTHING_TO_CLEAN_UP =
-  "Nothing to clean up yet: the cloud has not finished the move to the common data layout.";
-
-/**
- * The cleanup's refusal once the ledger holds it. A new database beside a
- * kept bucket holds it from the start, and the files in that bucket can be
- * the only copy, so the operation refuses whatever `shared/` holds.
- */
-export const NO_OLD_LAYOUT =
-  "Nothing to clean up: the cloud never held the old layout, or the cleanup already ran.";
 
 /**
  * How long before the move's end the cleanup still copies an original that

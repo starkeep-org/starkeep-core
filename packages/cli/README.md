@@ -153,6 +153,7 @@ starkeep update --all                  # the platform and every installed app
 starkeep update --platform --local     # this checkout, the data server and Drive only
 starkeep update photos                 # one app
 starkeep update --bootstrap            # apply a pending bootstrap stack update
+starkeep update --cleanup              # delete the cloud's files of the layout before common-data/
 starkeep update photos --to 1a2b3c4d   # move an app to an earlier commit
 ```
 

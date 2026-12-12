@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  CreateChangeSetCommand,
   DeleteChangeSetCommand,
   DescribeChangeSetCommand,
   DescribeStacksCommand,
@@ -21,6 +22,9 @@ process.env.STARKEEP_DIR = dir;
 const { runBootstrapUpdate, updateTarget } = await import("../src/commands/cloud");
 const { createIo } = await import("../src/io");
 const { CliError } = await import("../src/errors");
+const { currentLedger, fakeCloudDatabase } = await import("./fake-cloud-database");
+const { CLOUD_MIGRATION_CATALOG } =
+  await import("@starkeep/admin-installer/dsql-migrations/catalog");
 
 function writeConfig(config: Record<string, unknown>): void {
   writeFileSync(join(dir, "config.json"), JSON.stringify(config));
@@ -52,6 +56,7 @@ function aws(options: {
   outputs?: Record<string, string>;
 }) {
   const sent: string[] = [];
+  let template = "";
   const clients: UpdateClients = {
     sts: {
       send: async () => ({
@@ -62,6 +67,7 @@ function aws(options: {
     cloudFormation: {
       send: async (command: { constructor: { name: string } }) => {
         sent.push(command.constructor.name);
+        if (command instanceof CreateChangeSetCommand) template = command.input.TemplateBody ?? "";
         if (command instanceof DescribeStacksCommand)
           return {
             Stacks: [
@@ -89,7 +95,7 @@ function aws(options: {
     },
     waitForUpdate: async () => {},
   };
-  return { sent, clients };
+  return { sent, clients, template: () => template };
 }
 
 function io(answers?: string[]) {
@@ -116,6 +122,53 @@ const options = (over: Partial<Parameters<typeof runBootstrapUpdate>[1]> = {}) =
 });
 
 beforeEach(() => writeConfig(CONFIG));
+
+describe("the old prefix in the permission boundaries (STA-295)", () => {
+  const KEEPS = "The permission boundaries keep shared/ until `starkeep update --cleanup` runs.";
+  const CLOUD = { ...CONFIG, auroraEndpoint: "abc.dsql.us-east-2.on.aws" };
+  const apply = () => options({ apply: true, yes: true });
+  const cleanedUp = () =>
+    currentLedger([
+      ...CLOUD_MIGRATION_CATALOG,
+      { id: "cleanup/0002_common_data", kind: "additive" },
+    ]);
+  beforeEach(() => writeConfig(CLOUD));
+
+  it("stays until the cleanup ran, and the update says so (CLOUD-SETUP-226)", async () => {
+    const { clients, template } = aws({ outputs: { BootstrapVersion: "1" } });
+    const t = io();
+    await runBootstrapUpdate(t.handle, apply(), clients);
+    expect(t.out()).toContain(KEEPS);
+    expect(template()).toContain("/shared/");
+  });
+
+  it("goes once the cleanup ran (CLOUD-SETUP-227)", async () => {
+    fakeCloudDatabase.ledger = cleanedUp();
+    const { clients, template } = aws({ outputs: { BootstrapVersion: "1" } });
+    const t = io();
+    await runBootstrapUpdate(t.handle, apply(), clients);
+    expect(t.out()).not.toContain(KEEPS);
+    expect(template()).not.toContain("/shared/");
+    expect(template()).toContain("/common-data/");
+  });
+
+  it("stays, without the line, while the cloud has not moved yet", async () => {
+    fakeCloudDatabase.ledger = currentLedger(CLOUD_MIGRATION_CATALOG.slice(0, 1));
+    const { clients, template } = aws({});
+    const t = io();
+    await runBootstrapUpdate(t.handle, apply(), clients);
+    expect(t.out()).not.toContain(KEEPS);
+    expect(template()).toContain("/shared/");
+  });
+
+  it("stays in the stack of a deployment other than this computer's, whose database nobody read", async () => {
+    fakeCloudDatabase.ledger = cleanedUp();
+    const { clients, template } = aws({ outputs: { BootstrapVersion: "1" } });
+    const target = { ...updateTarget({}), stackPrefix: "other" };
+    await runBootstrapUpdate(io().handle, { ...apply(), target }, clients);
+    expect(template()).toContain("/shared/");
+  });
+});
 
 describe("cloud bootstrap-update", () => {
   it("takes the stack prefix, the deployment name and the user pool's region from config.json", () => {

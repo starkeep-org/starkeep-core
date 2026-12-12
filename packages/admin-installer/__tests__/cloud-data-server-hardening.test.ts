@@ -286,13 +286,13 @@ describe("real installs (ephemeral=false) are hardened", () => {
 
 describe("the archive lifecycle rule (media plan item 18)", () => {
   // One rule moves objects, so the conjunction below is the only path into
-  // Deep Archive. The second rule only aborts abandoned multipart uploads.
-  it("creates exactly one transition rule, beside the multipart cleanup", async () => {
+  // Deep Archive. The others abort abandoned uploads and free the old layout.
+  it("creates exactly one transition rule, beside the multipart and old-layout cleanups", async () => {
     await run(false);
     const configs = lifecycle();
     expect(configs).toHaveLength(1);
     const rules = configs[0]!.inputs.rules as Array<Record<string, unknown>>;
-    expect(rules).toHaveLength(2);
+    expect(rules).toHaveLength(3);
     expect(rules.filter((r) => r.transitions !== undefined)).toHaveLength(1);
   });
 
@@ -308,6 +308,23 @@ describe("the archive lifecycle rule (media plan item 18)", () => {
     });
     expect(rule.transitions).toBeUndefined();
     expect(rule.expiration).toBeUndefined();
+  });
+
+  // The cleanup deletes originals under shared/, and the bucket keeps each
+  // deleted version. Only this rule frees them, and nothing else it may touch.
+  it("removes deleted files of the old layout after 30 days, and no other version (F52)", async () => {
+    await run(false);
+    const rules = lifecycle()[0]!.inputs.rules as Array<Record<string, unknown>>;
+    const expiring = rules.filter((r) => r.noncurrentVersionExpiration !== undefined);
+    expect(expiring).toEqual([
+      expect.objectContaining({
+        status: "Enabled",
+        filter: { prefix: "shared/" },
+        noncurrentVersionExpiration: { noncurrentDays: 30 },
+        // Removes a delete marker once no version is left, never a file.
+        expiration: { expiredObjectDeleteMarker: true },
+      }),
+    ]);
   });
 
   // Archiving is paused until the platform stabilizes (2026-10-17). A reinstall

@@ -1887,9 +1887,12 @@ Scenario: [CLOUD-SETUP-223] A cloud operator sees the move cancel uploads in pro
 @cloud
 Scenario: [CLOUD-SETUP-224] A cloud operator deletes the originals of the old layout with a separate, confirmed cleanup
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/cloud-cleanup.test.ts › "starkeep update --cleanup > says what it deletes, deletes after a yes, and names the bootstrap update (CLOUD-SETUP-224)"
+  # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the archive lifecycle rule (media plan item 18) > removes deleted files of the old layout after 30 days, and no other version (F52)"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud; tier 3 will look in the bucket.
   Given the update moved the cloud to the common data layout, and members' devices work
-  When the cloud operator runs "starkeep update --cleanup" and answers yes to "Delete them? This cannot be undone. [y/N]"
+  When the cloud operator runs "starkeep update --cleanup" and answers yes to "Delete them? They can be recovered for 30 days. [y/N]"
   Then the output first says "The cleanup deletes <count> files (<size>) under shared/."
   And the cloud operator finds nothing under "shared/" in the cloud's bucket
   And the output ends with "Next: run `starkeep update --bootstrap` to remove shared/ from the permission boundaries."
@@ -1901,8 +1904,9 @@ Scenario: [CLOUD-SETUP-225] A cloud operator cannot run the cleanup before the m
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "clean-up-old-layout > refuses while the upgrade has not run, and deletes nothing (CLOUD-SETUP-225)"
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "clean-up-old-layout > refuses while the update has not finished, and deletes nothing (CLOUD-SETUP-225)"
+  # Test: packages/cli/__tests__/cloud-cleanup.test.ts › "starkeep update --cleanup > refuses while the upgrade has not run (CLOUD-SETUP-225)"
+  # Test: packages/cli/__tests__/cloud-cleanup.test.ts › "starkeep update --cleanup > refuses while an update has not finished (CLOUD-SETUP-225)"
   # Result: not run yet
-  # Coverage: partial. The tests run the cleanup operation; the command is not built yet.
   Given the cloud has not finished the move to the common data layout
   When the cloud operator runs "starkeep update --cleanup"
   Then the output says "Nothing to clean up yet: the cloud has not finished the move to the common data layout."
@@ -1914,7 +1918,8 @@ Scenario: [CLOUD-SETUP-225] A cloud operator cannot run the cleanup before the m
 @cloud
 Scenario: [CLOUD-SETUP-226] A cloud operator's bootstrap update keeps the old prefix allowed until the cleanup ran
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/bootstrap-update.test.ts › "the old prefix in the permission boundaries (STA-295) > stays until the cleanup ran, and the update says so (CLOUD-SETUP-226)"
+  # Result: not run yet
   Given the cloud moved to the common data layout, and the cloud operator has not run the cleanup
   When the cloud operator runs "starkeep update --bootstrap"
   Then the output says "The permission boundaries keep shared/ until `starkeep update --cleanup` runs."
@@ -1925,7 +1930,9 @@ Scenario: [CLOUD-SETUP-226] A cloud operator's bootstrap update keeps the old pr
 @cloud
 Scenario: [CLOUD-SETUP-227] A cloud operator's bootstrap update after the cleanup removes the old prefix from the permission boundaries
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/bootstrap-update.test.ts › "the old prefix in the permission boundaries (STA-295) > goes once the cleanup ran (CLOUD-SETUP-227)"
+  # Result: not run yet
+  # Coverage: partial. The test reads the template; tier 3 will open a file in the cloud afterwards.
   Given the cloud operator ran "starkeep update --cleanup"
   When the cloud operator runs "starkeep update --bootstrap" and answers yes to "Apply this change set to <prefix>-bootstrap?"
   Then the change set removes "shared/" from the permission boundaries

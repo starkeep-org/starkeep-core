@@ -657,6 +657,9 @@ describe("the bootstrap version (STA-295, R25, R44, R63)", () => {
     expect(bootstrapVersionForUpdate("2")).toBe(2);
     // A later checkout's stack: this checkout's newest template.
     expect(bootstrapVersionForUpdate("3")).toBe(2);
+    // The cleanup ran, so no file needs the old prefix (CLOUD-SETUP-227).
+    expect(bootstrapVersionForUpdate("1", true)).toBe(2);
+    expect(bootstrapVersionForUpdate(undefined, true)).toBe(2);
   });
 
   it.each([BOOTSTRAP_VERSION.bothPrefixes, BOOTSTRAP_VERSION.commonDataOnly])(
