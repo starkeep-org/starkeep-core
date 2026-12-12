@@ -2042,7 +2042,7 @@ Scenario: [CLOUD-SETUP-234] A cloud operator whose bootstrap update cannot read 
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-235] A cloud operator whose held cloud cannot be backed up continues without a backup, and members get the cloud back
-  # Intent: unclear F54
+  # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > finishes the upgrade of a cloud from before the ledger after a yes (CLOUD-SETUP-235)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > finishes the upgrade of a cloud that an earlier update left held after a yes (CLOUD-SETUP-235)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > offers the same when the cloud's backups cannot be set up either (CLOUD-SETUP-235)"
@@ -2066,7 +2066,7 @@ Scenario: [CLOUD-SETUP-235] A cloud operator whose held cloud cannot be backed u
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-236] A cloud operator's update with "--yes" or without a terminal never continues without a backup that failed
-  # Intent: unclear F54
+  # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > never continues without it with --yes at a terminal, and says what to do (CLOUD-SETUP-236)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > never continues without it with --yes and no terminal, and says what to do (CLOUD-SETUP-236)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > never continues without it without a terminal, and says what to do (CLOUD-SETUP-236)"
@@ -2086,7 +2086,7 @@ Scenario: [CLOUD-SETUP-236] A cloud operator's update with "--yes" or without a 
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-237] A cloud operator who declined to continue without a backup gets one from a later update, and the upgrade finishes
-  # Intent: unclear F54
+  # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > takes the backup in a later update after a no, and finishes (CLOUD-SETUP-237)"
   # Result: passing since 2026-12-11 (unit, f36d4442)
   # Coverage: partial. The tests stand in for the cloud.

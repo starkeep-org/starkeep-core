@@ -1781,7 +1781,7 @@ Scenario: [SHARED-218] An app in the cloud saves a member's new photo right afte
 ```gherkin
 @cloud
 Scenario: [SHARED-219] A member who restores a photo from the Trash after the cloud's cleanup opens the photo, though its new copy had gone missing
-  # Intent: unclear F53
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › "commonDataKeysInUse > answers the keys that any member's record names, live or in the Trash (SHARED-219)"
   # Test: packages/admin-installer/__tests__/old-layout-objects.test.ts › "copyToCommonData > copies an older original without a copy when a record still names it"
   # Result: passing since 2026-12-11 (integration, bb47c0cd)
