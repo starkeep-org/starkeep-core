@@ -235,17 +235,49 @@ server, which a test stack's files bucket refuses. A test stack's bucket has no
 lifecycle rules and no versions, so the suite does not cover the rule that
 deletes old versions of the originals.
 
+## The upgrade of a full database (`src/full-database.test.ts`)
+
+Aurora DSQL allows ten schemas. This suite fills a test stack's database with
+empty schemas until DSQL refuses one more, runs the operator's update, and
+checks that migration `0003_app_data` freed a place through the `platform`
+schema, that every row sits in `app_data`, and that only the suite's own schemas
+are left. Then it removes them.
+
+The stack must hold `0002_common_data` and not `0003_app_data`. The upgrade
+suite leaves that state when it runs from a checkout that has no `0003_app_data`,
+with `STARKEEP_AWS_TEARDOWN=none`. Then run this suite from the newer checkout:
+
+```bash
+STARKEEP_AWS_TESTS=1 STARKEEP_AWS_FULL_DATABASE=1 STARKEEP_AWS_TEARDOWN=none \
+STARKEEP_AWS_STACK_PREFIX=<prefix> \
+  pnpm scenario-marks aws -- src/full-database.test.ts
+```
+
+The suite refuses every stack that is not a disposable test stack: the prefix
+must start with `sktest`, no deployment on this computer may have it, and the
+database must carry the prefix's tag and no deletion protection.
+
+The suite never tears the stack down. The same command continues a run that
+stopped: the rows from before the update are kept in `full-database.json` in the
+prefix's run state until the suite removed its schemas. After a full run the
+stack holds `0003_app_data`, so another run needs a new stack.
+
+The last step wants a sighting of an app's table in `platform`. The look runs
+five times a second at most and can miss the tables. When that step alone
+fails, every other check passed, and a repeat needs a new stack.
+
 ## Environment contract (`src/env.ts`)
 
-| Var                         | Default                       | Meaning                                                                                                                                                                                                                                            |
-| --------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `STARKEEP_AWS_TESTS`        | _(unset)_                     | Must be `1` to run; otherwise the suite skips.                                                                                                                                                                                                     |
-| `STARKEEP_AWS_APP_DIR`      | _(unset)_                     | The app to run against. Unset selects `test-apps/probe`. A path with no manifest fails the run.                                                                                                                                                    |
-| `STARKEEP_AWS_STACK_PREFIX` | `sktest`                      | Dedicated test stack prefix. **Never** point this at a live deployment's prefix.                                                                                                                                                                   |
-| `STARKEEP_AWS_E2E_REGION`   | _(required)_                  | The region of the test stack. Choose one that no live deployment uses (see "The test region").                                                                                                                                                     |
-| `STARKEEP_AWS_TEARDOWN`     | `all`                         | What to tear down **after a fully passing run**: `all` → `teardown-bootstrap.sh`; `apps` → `teardown-cloud-data-server.sh`; `none` → keep everything up. A run with **any failed step never tears down**, so a broken stack is left for debugging. |
-| `STARKEEP_E2E_STATE_DIR`    | `~/.local/state/starkeep-e2e` | The folder that holds each prefix's run state (see "Run state").                                                                                                                                                                                   |
-| `HMAC_CACHE_TTL_MS`         | `0` (in this suite)           | Baked into the broker Lambda at install. The suite sets `0` so a just-rotated/revoked app secret isn't served from the broker's cache. Real installs leave it unset → broker keeps its 5-min default.                                              |
+| Var                          | Default                       | Meaning                                                                                                                                                                                                                                            |
+| ---------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STARKEEP_AWS_TESTS`         | _(unset)_                     | Must be `1` to run; otherwise the suite skips.                                                                                                                                                                                                     |
+| `STARKEEP_AWS_APP_DIR`       | _(unset)_                     | The app to run against. Unset selects `test-apps/probe`. A path with no manifest fails the run.                                                                                                                                                    |
+| `STARKEEP_AWS_STACK_PREFIX`  | `sktest`                      | Dedicated test stack prefix. **Never** point this at a live deployment's prefix.                                                                                                                                                                   |
+| `STARKEEP_AWS_FULL_DATABASE` | _(unset)_                     | `1` runs the suite that upgrades a database with no schema left (see "The upgrade of a full database").                                                                                                                                            |
+| `STARKEEP_AWS_E2E_REGION`    | _(required)_                  | The region of the test stack. Choose one that no live deployment uses (see "The test region").                                                                                                                                                     |
+| `STARKEEP_AWS_TEARDOWN`      | `all`                         | What to tear down **after a fully passing run**: `all` → `teardown-bootstrap.sh`; `apps` → `teardown-cloud-data-server.sh`; `none` → keep everything up. A run with **any failed step never tears down**, so a broken stack is left for debugging. |
+| `STARKEEP_E2E_STATE_DIR`     | `~/.local/state/starkeep-e2e` | The folder that holds each prefix's run state (see "Run state").                                                                                                                                                                                   |
+| `HMAC_CACHE_TTL_MS`          | `0` (in this suite)           | Baked into the broker Lambda at install. The suite sets `0` so a just-rotated/revoked app secret isn't served from the broker's cache. Real installs leave it unset → broker keeps its 5-min default.                                              |
 
 AWS credentials come from the ambient profile/role (the default profile during
 development). The runner authenticates the admin user itself and hands the
