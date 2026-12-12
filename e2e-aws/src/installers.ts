@@ -124,14 +124,6 @@ export const TEARDOWN_TIMEOUT_MS = 75 * MINUTE;
 export const TEARDOWN_HOOK_TIMEOUT_MS = 90 * MINUTE;
 
 /**
- * What a stopped installer call leaves behind. Each installer runs Pulumi
- * through its Automation API, and a stop ends the update before Pulumi
- * releases the stack's lock: a local probe with a file backend on 2026-12-08
- * found the lock left after a SIGTERM to the call's group. The next install
- * then fails with "the stack is currently locked". The teardown scripts
- * delete every lock under `.pulumi/locks/` the same way.
- */
-/**
  * The operator's update of the platform and the bootstrap stack, through
  * `update-platform.ts`. `options` watch the call or stop it.
  */
@@ -150,6 +142,14 @@ export function updatePlatform(
   });
 }
 
+/**
+ * What a stopped installer call leaves behind. Each installer runs Pulumi
+ * through its Automation API, and a stop ends the update before Pulumi
+ * releases the stack's lock: a local probe with a file backend on 2026-12-08
+ * found the lock left after a SIGTERM to the call's group. The next install
+ * then fails with "the stack is currently locked". The teardown scripts
+ * delete every lock under `.pulumi/locks/` the same way.
+ */
 export function pulumiLockNote(stateBucket: string | undefined, region: string = REGION): string {
   const clear = stateBucket
     ? `aws s3 rm --recursive s3://${stateBucket}/.pulumi/locks/ --region ${region}`
