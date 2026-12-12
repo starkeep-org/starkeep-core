@@ -1274,6 +1274,21 @@ describe("the cloud database's upgrade (STA-295)", () => {
       expect(t.out() + t.err()).toContain(KEPT);
     });
 
+    it("runs the install again after one that stopped behind its migration, because an earlier install of the same update may have recorded this code (CLOUD-SETUP-216, CLOUD-SETUP-228)", async () => {
+      fakeCloudDatabase.ledger = currentLedger(catalog.list);
+      fakeCloudDatabase.codeCatalog = catalog.list;
+      fakeCloudDatabase.maintenance = {
+        upgradingSince: "2026-12-11T00:00:00Z",
+        migrationId: MOVE.id,
+        build: "abc",
+      };
+      const t = io();
+      await applyPlatform(t.handle, { ...upgrade, yes: false });
+      expect(deploys()[0]?.input).toEqual({ allowBreaking: true, redeployLine: REDEPLOY });
+      expect(heldAtDeploys()[0]).toBe(true);
+      expect(fakeCloudDatabase.flagWrites).toEqual(["cleared"]);
+    });
+
     it("keeps the cloud held when the copy stops, and the next update goes on (CLOUD-SETUP-216)", async () => {
       state.failures["move-objects"] = new CliError("S3 stopped answering.");
       await expect(applyPlatform(io().handle, upgrade)).rejects.toThrow("S3 stopped answering.");

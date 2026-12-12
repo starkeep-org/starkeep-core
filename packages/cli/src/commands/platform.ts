@@ -281,7 +281,10 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
   // Pending migrations force the install, though the deployed record may
   // match: an earlier run may have stopped between a migration and the deploy.
   const pending = database.ledger === null || migrations.pending.length > 0;
-  const needsDeploy = platformNeedsDeploy(platform) || pending;
+  // A held cloud forces it too: the first of two installs records this
+  // checkout's code, so after a stop in the second one, behind its migration,
+  // neither the record nor the ledger shows what that install left undone.
+  const needsDeploy = platformNeedsDeploy(platform) || pending || database.maintenance !== null;
   if (needsDeploy && !options.force) {
     // Refuse before the long redeploy is announced; the deploy checks again.
     refuseBackward(platform, options.held ?? []);
