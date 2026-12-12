@@ -17,9 +17,10 @@
 ## PR D
 
 - Branch `feat/sta-295-release-2-app-data`, worktree `starkeep-core-sta-295-d`, stacked on PR C's 427912e8. Plan: `plan-release-2.md`, section "PR D: one schema for app tables (R51 to R57)", steps D-0 to D-5.
-- Step: 4 (`impl-295d`). Updated: 2026-12-12 01:20.
+- Step: 4 (`impl-295d`). Next: the reviews of step 5. The cloud run follows the list "What the cloud run of PR D must check" in `plan-release-2.md`. Updated: 2026-12-12 01:45.
 - IDs used: APP-DATA-161 to APP-DATA-164, MIGRATE-025, MIGRATE-026, MIGRATE-035, F56. The next free owner question is F57.
 - 2026-12-12 D-0: the scenarios sit in `scenarios/app-data.md` and `scenarios/data-upgrades.md`.
+- 2026-12-12 D-1 to D-5: the names, the grants, the migration `0003_app_data`, the install's and the update's refusals, the docs and the cloud test. No run has met Aurora DSQL yet.
 
 ## Release 2 notes
 

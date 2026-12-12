@@ -1,6 +1,7 @@
 /**
- * The move to the common data layout (`0002_common_data`) on real AWS: a cloud
- * and a computer that release 1 filled with made-up data take release 2.
+ * The move to the common data layout (`0002_common_data`) and of the apps' own
+ * tables into one schema (`0003_app_data`) on real AWS: a cloud and a computer
+ * that release 1 filled with made-up data take release 2.
  *
  * The suite needs a kept-up test stack on release 1 and a checkout of release
  * 1 (`STARKEEP_AWS_RELEASE_1_DIR`). That checkout's own code installs Probe,
@@ -145,6 +146,7 @@ interface SavedJourney {
   uploadsBefore: number;
   objectsBefore: Array<[string, StoredObject]>;
   rowsBefore: Record<string, number>;
+  appRowsBefore: Record<string, number>;
   recordsBefore: Array<[string, string]>;
 }
 
@@ -207,6 +209,8 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
     let uploadsBefore: number;
     let objectsBefore: Map<string, StoredObject>;
     let rowsBefore: Record<string, number>;
+    /** The apps' own rows, under the names that the upgrade gives their tables. */
+    let appRowsBefore: Record<string, number>;
     /** The admin's live records whose file S3 held before the upgrade. */
     let recordsBefore: Map<string, string>;
     let updateOutput = "";
@@ -287,6 +291,15 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
         counts[table] = Number(row!.n);
       }
       return counts;
+    }
+
+    /** Each app's own schema, which release 1 gives an app and the upgrade removes. */
+    async function appSchemas(): Promise<string[]> {
+      const rows = await sql<{ name: string }>(
+        `SELECT nspname AS name FROM pg_namespace
+         WHERE starts_with(nspname, 'app_') AND nspname <> 'app_data' ORDER BY 1`,
+      );
+      return rows.map((r) => r.name);
     }
 
     async function liveRecordKeys(table: string): Promise<Map<string, string>> {
@@ -559,6 +572,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
       const was = JSON.parse(readFileSync(savedPath, "utf-8")) as SavedJourney;
       saved = was;
       ({ noteId, userId, deletedId, linkToken, oldFileUrl, uploadsBefore, rowsBefore } = was);
+      ({ appRowsBefore } = was);
       for (const file of was.made) made.set(file.id, unpacked(file));
       archived = made.get(was.archivedId)!;
       sharedStandIn = made.get(was.sharedStandInId)!;
@@ -857,6 +871,13 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
 
       objectsBefore = await objectsUnder(OLD_PREFIX);
       rowsBefore = await rowCounts(["shared"]);
+      appRowsBefore = {};
+      for (const schema of await appSchemas()) {
+        for (const [table, n] of Object.entries(await rowCounts([schema]))) {
+          appRowsBefore[`${schema.slice("app_".length)}__${table}`] = n;
+        }
+      }
+      expect(appRowsBefore[`${probeId}__${probeApp.appTable.name}`]).toBeGreaterThan(0);
       const keys = await liveRecordKeys("shared.records");
       recordsBefore = new Map([...keys].filter(([, key]) => objectsBefore.has(key)));
       for (const id of made.keys()) expect([...recordsBefore.keys()]).toContain(id);
@@ -875,6 +896,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
         uploadsBefore,
         objectsBefore: [...objectsBefore],
         rowsBefore,
+        appRowsBefore,
         recordsBefore: [...recordsBefore],
       };
       save();
@@ -958,7 +980,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
         expect(await lateAnswer, "the upload that ended after the copy").toBe("200");
         expectInOrder(updateOutput, [
           `The upgrade copies ${objectsBefore.size.toLocaleString("en-US")} files (`,
-          "Upgrade 0002_common_data changes stored data. The cloud answers no requests while it runs.",
+          "Upgrades 0002_common_data and 0003_app_data change stored data. The cloud answers no requests while they run.",
           "The cloud is upgrading.",
           "Backing up the cloud database.",
           /Backup taken at .+, kept until .+\./,
@@ -966,7 +988,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
             ? "Cancelled 1 upload in progress. Its device sends it again after the upgrade."
             : `Cancelled ${uploadsBefore} uploads in progress. Devices send them again after the upgrade.`,
           `Copied ${objectsBefore.size.toLocaleString("en-US")} files to common-data/.`,
-          "Cloud database: upgraded 0001_baseline → 0002_common_data.",
+          "Cloud database: upgraded 0001_baseline → 0003_app_data.",
           "Redeploying the cloud data server.",
           "Copied 1 file to common-data/.",
           "The cloud is back in service.",
@@ -1021,6 +1043,32 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
       expect(gone?.deleted_at).toBeTruthy();
       const schemas = await sql("SELECT nspname FROM pg_namespace WHERE nspname = 'shared'");
       expect(schemas).toEqual([]);
+    });
+
+    it("every app's rows are in the one place, and each table answers its own app alone (MIGRATE-025, APP-DATA-162)", async () => {
+      expect(await appSchemas()).toEqual([]);
+      const after = await rowCounts(["app_data"]);
+      expect(Object.keys(after).sort()).toEqual(Object.keys(appRowsBefore).sort());
+      for (const [table, n] of Object.entries(appRowsBefore)) {
+        expect(after[table], table).toBeGreaterThanOrEqual(n);
+      }
+      const grants = await sql<{ name: string; grantee: string; right: string }>(
+        `SELECT table_name AS name, grantee, privilege_type AS right
+         FROM information_schema.table_privileges
+         WHERE table_schema = 'app_data' AND grantee <> 'admin'`,
+      );
+      for (const table of Object.keys(after)) {
+        const role = `${STACK_PREFIX}_app_${table.split("__")[0]}`;
+        const others = grants.filter((g) => g.name === table && g.grantee !== role);
+        const own = grants.filter((g) => g.name === table && g.grantee === role);
+        expect(own.map((g) => g.right)).toEqual(
+          expect.arrayContaining(["SELECT", "INSERT", "UPDATE"]),
+        );
+        // Every app asks Drive's table which devices hold a file.
+        expect(others.map((g) => `${g.grantee} ${g.right}`)).toEqual(
+          table === "starkeep_drive___starkeep_byte_coverage" ? ["PUBLIC SELECT"] : [],
+        );
+      }
     });
 
     it("the member opens every record's file through Drive in the cloud (MIGRATE-023, SHARED-215)", async () => {
@@ -1265,7 +1313,7 @@ export const handler = async ({ Bucket, Key }) => {
       await expectAppSavesPhoto();
     });
 
-    it("this checkout uninstalls the app that release 1 installed, and the member's files stay", async () => {
+    it("this checkout uninstalls the app that release 1 installed and deletes its data, and the member's files stay", async () => {
       config = stackConfigFrom(
         readConfig(paths),
         STACK_PREFIX,
@@ -1274,6 +1322,12 @@ export const handler = async ({ Bucket, Key }) => {
       );
       writeConfig(paths, config);
       await runInstallCli("cli-uninstall-app", [probeId], paths, session);
+      const probeTables = async () =>
+        Object.keys(await rowCounts(["app_data"])).filter((t) => t.startsWith(`${probeId}__`));
+      expect(await probeTables()).not.toEqual([]);
+      const confirmed = [probeId, "--confirm", probeId];
+      await runInstallCli("cli-delete-app-data", confirmed, paths, session);
+      expect(await probeTables()).toEqual([]);
       await sql("DELETE FROM common_data.object_availability WHERE user_id = $1", [
         AVAILABILITY_USER,
       ]);
