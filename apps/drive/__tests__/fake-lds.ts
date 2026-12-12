@@ -30,7 +30,7 @@ import {
 
 // Compile-only, as in `src/lib/drive-client.ts`: node:sqlite runs the statements.
 const compiler = new Kysely<{
-  shared_app_registry: { app_id: string; status: string; hmac_secret: string };
+  platform_app_registry: { app_id: string; status: string; hmac_secret: string };
 }>({
   dialect: {
     createAdapter: () => new SqliteAdapter(),
@@ -277,7 +277,7 @@ export function installDriveRegistry(): void {
   const db = new DatabaseSync(dataDbPath());
   try {
     const create = compiler.schema
-      .createTable("shared_app_registry")
+      .createTable("platform_app_registry")
       .ifNotExists()
       .addColumn("app_id", "text", (c) => c.primaryKey())
       .addColumn("status", "text")
@@ -285,7 +285,7 @@ export function installDriveRegistry(): void {
       .compile();
     db.exec(create.sql);
     const insert = compiler
-      .insertInto("shared_app_registry")
+      .insertInto("platform_app_registry")
       .values({ app_id: "starkeep-drive", status: "active", hmac_secret: "fake-secret" })
       .onConflict((oc) => oc.column("app_id").doNothing())
       .compile();

@@ -279,7 +279,7 @@ describe("the stand-in section", () => {
               refused: [
                 {
                   recordId: "original-6000",
-                  objectStorageKey: "shared/image/ab/abcdef",
+                  objectStorageKey: "common-data/image/ab/abcdef",
                   sizeBytes: 8 * 1024 ** 2,
                   kind: "original",
                   reason: "no-canonical",
