@@ -4,15 +4,16 @@
  *
  * The per-user layout puts the owner in each owned table's `user_id` column and
  * in every object key (`common-data/<userId>/…`, `apps/<appId>/<userId>/…`), so one
- * user's data is exactly those rows and those prefixes. Unlike
- * `cutover-clear-cloud.ts`, this drops no table and touches no other user.
+ * user's data is exactly those rows and those prefixes. This drops
+ * no table and touches no other user.
  *
  * It refuses while the user is still in the data group. Removing the group
  * first makes the broker refuse the user's calls, so no device can write while
  * the rows go, and the deletion is the second of two deliberate acts.
  *
- * It runs as the AWS account's administrator, for the reason
- * `cutover-clear-cloud.ts` gives: no Starkeep identity may delete a user's data.
+ * It runs as the AWS account's administrator, because no Starkeep identity may
+ * delete a user's data: the admin role has no common-data access, and every
+ * data role is scoped to one user.
  * The bucket policy's `DenyCrossAppPrefixAccess` still denies `apps/*` to a
  * principal without a matching `starkeep:appId` tag, the administrator
  * included, so app objects need a principal tagged for that app. The script

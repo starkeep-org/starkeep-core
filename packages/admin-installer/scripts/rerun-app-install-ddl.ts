@@ -152,8 +152,7 @@ async function main(): Promise<void> {
   }
 
   console.log(
-    "\nVerify with scripts/recreate-dsql-metadata-tables.ts (read-only) — its\n" +
-      "per-app grant audit should no longer name this app.",
+    `\nVerify with scripts/debug-dsql-inspect.ts --app ${appId} (read-only), which lists the role's grants.`,
   );
 }
 

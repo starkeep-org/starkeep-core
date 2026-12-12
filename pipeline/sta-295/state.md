@@ -6,16 +6,17 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: 4 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`, section "Steps"); C-0 to C-12 done, with the fixes of the early review (`pipeline/sta-295/early-review-c.md`)
-- Next: C-13 (the stored-names guard, and the two scripts to delete).
+- Step: 4 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`, section "Steps"); C-0 to C-13 done, with the fixes of the early review (`pipeline/sta-295/early-review-c.md`)
+- Next: C-14 (the test inventory's remaining updates).
 - Blocked by: nothing. Core #285 merged on 2026-12-11, and the branch sits on main 391985a6 since.
 - PR: PR C is draft #286, https://github.com/starkeep-org/starkeep-core/pull/286; PR A was #282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59. Release 2 uses MIGRATE-030, MIGRATE-031, MIGRATE-032, SYNC-089, CLOUD-SETUP-231, CLOUD-SETUP-232 and SHARED-218 so far.
-- Updated: 2026-12-11 19:19
+- Updated: 2026-12-11 19:21
 
 ## Release 2 notes
 
+- 2026-12-11 step 4, C-13 (`impl-295c3`): the stored-names guard, and the two scripts are gone. protocol-primitives unit 429/0/0. An old name put into a source file made the guard fail.
 - 2026-12-11 step 4, C-12 (`impl-295c3`): the job dispatcher starts nothing while the cloud is held. Tests on C-12's tree with 2 workers: cloud data server unit 842/0/0, integration 168/0/0.
 - 2026-12-11 step 4, C-10 (`impl-295c3`): `starkeep update --cleanup`, the 30-day expiry of deleted `shared/` files (option 3 of F52) and the bootstrap version after a cleanup. Tests on C-10's tree with 2 workers, unit: aws-bootstrap 100/0/0, cli 446/0/0, operator 162/0/0, admin-installer 1279/0/0. Integration: cli 150/0/0, admin-installer 60/0/0.
 - 2026-12-11 step 4, the early review's fixes and C-11 (`impl-295c3`): cleanup (bc6cbbea), version gate (191838ab), safety copy and write lock (7ee223c6, 5015a1e8), archive copies (1261ac52), leftover policy (34ef87f8), and sync version 2. Tests on C-11's tree, unit: protocol-primitives 427/0/0, sync-engine 616/0/0, storage-sqlite 331/0/0, local-data-server 69/0/0, cloud data server 842/0/0, app-client 464/0/0, cli 431/0/0, admin-installer 1278/0/0, iam-permission-tests 149/0/0. Integration: sync-engine 33/0/0, testkit 18/0/0, cloud data server 164/0/0, local-data-server 457/0/0 (before 5015a1e8; `data-upgrades.test.ts` passed 8/0/0 on it), admin-installer 60/0/0. Browser: app-client 138/0/0. The exchange-round model runs in hosted CI only, because this machine holds no TLC. Hosted run 48900742108 on 7ee223c6: the lint job failed on the `process` global in `node-copies.ts`, which 5015a1e8 removes.

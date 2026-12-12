@@ -20,9 +20,9 @@ In findings 1 and 2, `sync()` returns `complete: true` and logs nothing. Each fi
 The sync apply path should write a snapshot only if it is newer than what the row holds, as part of the upsert itself:
 
 ```sql
-INSERT INTO shared.records (...) VALUES (...)
+INSERT INTO common_data.records (...) VALUES (...)
 ON CONFLICT (id) DO UPDATE SET ...
-WHERE excluded.updated_at > shared.records.updated_at
+WHERE excluded.updated_at > common_data.records.updated_at
 ```
 
 `putLabel` needs the same guard on its own primary key. Serialized HLCs compare as strings in HLC order (fixed-width hex wall time, then counter, then node id, which is also how `compareHLC` breaks ties). The delta scans already rely on this.
