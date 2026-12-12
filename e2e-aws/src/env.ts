@@ -88,3 +88,6 @@ export const APP_DIR = process.env.STARKEEP_AWS_APP_DIR;
 
 /** The checkout of release 1 that fills the test stack before the upgrade suite upgrades it. */
 export const RELEASE_1_DIR = process.env.STARKEEP_AWS_RELEASE_1_DIR;
+
+/** Continue the upgrade suite that stopped on this stack, without its passed steps. */
+export const UPGRADE_CONTINUE = process.env.STARKEEP_AWS_UPGRADE_CONTINUE === "1";

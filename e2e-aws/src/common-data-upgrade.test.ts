@@ -10,17 +10,21 @@
  * cleanup, and the second bootstrap update. After each, every record must
  * still name a file that opens.
  *
+ * The suite saves what it made beside the stack's run state, so a run that
+ * stopped after the update, for example on a network error, can continue on the
+ * same stack (`STARKEEP_AWS_UPGRADE_CONTINUE=1`) without the steps that passed.
+ *
  * A green run leaves the stack on release 2, so the next run needs a new stack
  * on release 1 (`README.md`, section "The upgrade from release 1").
  */
 
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import pg from "pg";
 import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import {
@@ -64,7 +68,14 @@ import { readBootstrapStack, stackConfigFrom } from "./bootstrap-stack.js";
 import { chromium, signInWithBrowser, watchPageProblems } from "./browser.js";
 import { CliFailure, runCliProcess } from "./cli-process.js";
 import { cloudAppTokens } from "./cloud-app-session.js";
-import { AWS_TESTS_ENABLED, REGION, RELEASE_1_DIR, STACK_PREFIX, TEARDOWN } from "./env.js";
+import {
+  AWS_TESTS_ENABLED,
+  REGION,
+  RELEASE_1_DIR,
+  STACK_PREFIX,
+  TEARDOWN,
+  UPGRADE_CONTINUE,
+} from "./env.js";
 import { stepFailedRun } from "./failure-record.js";
 import {
   pulumiLockNote,
@@ -115,6 +126,54 @@ interface MadeFile {
   bytes: Buffer;
 }
 
+/**
+ * What the suite made, and which steps passed, for a run that continues. Bytes
+ * are base64.
+ */
+interface SavedJourney {
+  done: string[];
+  noteId: string;
+  userId: string;
+  made: Array<{ id: string; bytes: string }>;
+  queued: Array<{ id: string; bytes: string }>;
+  lateBytes: string;
+  archivedId: string;
+  sharedStandInId: string;
+  deletedId: string;
+  linkToken: string;
+  oldFileUrl: string;
+  uploadsBefore: number;
+  objectsBefore: Array<[string, StoredObject]>;
+  rowsBefore: Record<string, number>;
+  recordsBefore: Array<[string, string]>;
+}
+
+const STACK_STEP = "finds the stack on release 1's layout";
+const SEED_STEP = "release 1 fills the member's library from a computer and from the cloud";
+
+const packed = (file: MadeFile) => ({ id: file.id, bytes: file.bytes.toString("base64") });
+const unpacked = (file: { id: string; bytes: string }): MadeFile => ({
+  id: file.id,
+  bytes: Buffer.from(file.bytes, "base64"),
+});
+
+/**
+ * A request for a stored file. A file check sends hundreds, so one failed name
+ * lookup or dropped connection on this machine gets two more tries. An answer
+ * of any status is the result.
+ */
+async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetch(url, init);
+    } catch (err) {
+      if (attempt === 3) throw err;
+      console.log(`[e2e-aws] a file request got no answer, trying again: ${String(err)}`);
+      await new Promise((r) => setTimeout(r, attempt * 2_000));
+    }
+  }
+}
+
 (AWS_TESTS_ENABLED && RELEASE_1_DIR ? describe : describe.skip)(
   "the upgrade from release 1 to the common data layout, on a real AWS account",
   () => {
@@ -142,7 +201,7 @@ interface MadeFile {
     /** Files the computer still owes the cloud when the update starts. */
     let queued: MadeFile[];
     let lateUpload: { bytes: Buffer; put: () => Promise<Response> };
-    const noteId = `upgrade-${randomBytes(6).toString("hex")}`;
+    let noteId = `upgrade-${randomBytes(6).toString("hex")}`;
 
     let uploadsBefore: number;
     let objectsBefore: Map<string, StoredObject>;
@@ -150,6 +209,10 @@ interface MadeFile {
     /** The admin's live records whose file S3 held before the upgrade. */
     let recordsBefore: Map<string, string>;
     let updateOutput = "";
+
+    const savedPath = join(paths.dataDir, "upgrade-journey.json");
+    let saved: SavedJourney | undefined;
+    const save = () => writeFileSync(savedPath, JSON.stringify(saved), { mode: 0o600 });
 
     // ── The stack, read with the operator's AWS credentials ──────────────────
 
@@ -304,7 +367,7 @@ interface MadeFile {
     async function expectOpens(appId: string, file: MadeFile): Promise<void> {
       const url = await fileUrl(appId, file.id);
       expect(new URL(url).pathname).toMatch(/^\/common-data\//);
-      const res = await fetch(url);
+      const res = await fetchFile(url);
       expect(res.status, url).toBe(200);
       expect(sha256(Buffer.from(await res.arrayBuffer()))).toBe(sha256(file.bytes));
     }
@@ -327,7 +390,7 @@ interface MadeFile {
             chunk.slice(j, j + 10).map(async (id) => {
               const entry = urls[id];
               if (!entry) return void unreadable.push(`${id}: no URL`);
-              const res = await fetch(entry.url, { headers: { Range: "bytes=0-0" } });
+              const res = await fetchFile(entry.url, { headers: { Range: "bytes=0-0" } });
               await res.arrayBuffer();
               const total = Number(res.headers.get("content-range")?.split("/")[1]);
               if (res.status !== 206 || total !== entry.sizeBytes) {
@@ -438,12 +501,50 @@ interface MadeFile {
       const takeover = acquireRunLock(paths, REPO_ROOT);
       holdsPrefix = true;
       if (takeover) console.log(takeover);
-      resetLocalNodeState(paths);
+      if (UPGRADE_CONTINUE) await continueJourney();
+      else {
+        resetLocalNodeState(paths);
+        rmSync(savedPath, { force: true });
+      }
       anyFailed = false;
+    });
+
+    /** Take up the journey that an earlier run stopped after its seed. */
+    async function continueJourney(): Promise<void> {
+      if (!existsSync(savedPath)) {
+        throw new Error(`${savedPath} is missing, so there is no journey to continue.`);
+      }
+      const was = JSON.parse(readFileSync(savedPath, "utf-8")) as SavedJourney;
+      saved = was;
+      ({ noteId, userId, deletedId, linkToken, oldFileUrl, uploadsBefore, rowsBefore } = was);
+      for (const file of was.made) made.set(file.id, unpacked(file));
+      archived = made.get(was.archivedId)!;
+      sharedStandIn = made.get(was.sharedStandInId)!;
+      queued = was.queued.map(unpacked);
+      // The waiting photos join the library once the computer's step sent them.
+      if (was.done.some((step) => step.startsWith("the computer that held release 1's store"))) {
+        for (const file of queued) made.set(file.id, file);
+      }
+      lateUpload = {
+        bytes: Buffer.from(was.lateBytes, "base64"),
+        put: () => Promise.reject(new Error("The upload URL was the earlier run's.")),
+      };
+      objectsBefore = new Map(was.objectsBefore);
+      recordsBefore = new Map(was.recordsBefore);
+      config = readConfig(paths)!;
+      await signIn();
+    }
+
+    beforeEach((ctx) => {
+      if (UPGRADE_CONTINUE && saved?.done.includes(ctx.task.name)) ctx.skip();
     });
 
     afterEach((ctx) => {
       if (stepFailedRun(ctx.task)) anyFailed = true;
+      else if (saved && !saved.done.includes(ctx.task.name)) {
+        saved.done.push(ctx.task.name);
+        save();
+      }
     });
 
     afterAll(async () => {
@@ -468,7 +569,7 @@ interface MadeFile {
 
     // ── Release 1 ────────────────────────────────────────────────────────────
 
-    it("finds the stack on release 1's layout", async () => {
+    it(STACK_STEP, async () => {
       const stack = await readBootstrapStack({ stackPrefix: STACK_PREFIX, region: REGION });
       const saved = readConfig(paths);
       const reset =
@@ -497,7 +598,7 @@ interface MadeFile {
       await signIn();
     });
 
-    it("release 1 fills the member's library from a computer and from the cloud", async () => {
+    it(SEED_STEP, async () => {
       await runInstallCli("cli-install-app", [probeId], paths, session, { checkout: release1 });
 
       lds = await startLocalDataServer({
@@ -720,6 +821,24 @@ interface MadeFile {
       const keys = await liveRecordKeys("shared.records");
       recordsBefore = new Map([...keys].filter(([, key]) => objectsBefore.has(key)));
       for (const id of made.keys()) expect([...recordsBefore.keys()]).toContain(id);
+      saved = {
+        done: [STACK_STEP, SEED_STEP],
+        noteId,
+        userId,
+        made: [...made.values()].map(packed),
+        queued: queued.map(packed),
+        lateBytes: late.toString("base64"),
+        archivedId: archived.id,
+        sharedStandInId: sharedStandIn.id,
+        deletedId,
+        linkToken,
+        oldFileUrl,
+        uploadsBefore,
+        objectsBefore: [...objectsBefore],
+        rowsBefore,
+        recordsBefore: [...recordsBefore],
+      };
+      save();
       console.log(
         `[e2e-aws] release 1 holds ${objectsBefore.size} files, ${rowsBefore.records} records, ` +
           `${recordsBefore.size} of them the member's with a file`,

@@ -224,6 +224,11 @@ A run changes the stack for good. Before another run, tear the stack down and
 start again at step 2. The suite stops at its first step when the stack is not on
 release 1's layout.
 
+A run that stopped after the suite filled the library can continue on the same
+stack. Find the cause of the stop first. Then run the command of step 3 with
+`STARKEEP_AWS_UPGRADE_CONTINUE=1`: the suite skips the steps that passed, and
+reads what it made from `upgrade-journey.json` in the prefix's run state.
+
 The suite calls the code of `starkeep update --platform` through
 `src/update-platform.ts`, because the command deploys a hardened cloud data
 server, which a test stack's files bucket refuses. A test stack's bucket has no
