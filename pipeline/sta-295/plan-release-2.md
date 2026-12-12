@@ -259,7 +259,7 @@ Reviewer A completed the list on 2026-12-12 with the statements that PGlite acce
 - A name that starts with a digit works in quotes, such as `app_data."2do__tasks"`.
 - Two apps whose old index names are equal need `CREATE INDEX ASYNC`, `indisvalid` and `DROP INDEX` inside the move. No journey builds such a pair.
 
-Two suites check the points since 2026-12-12 (`impl-295d`, finding 7 of `review-d-1.md`). Neither has run on Aurora DSQL yet.
+Two suites check the points since 2026-12-12 (`impl-295d`, finding 7 of `review-d-1.md`). The full-database suite passed on Aurora DSQL on 2026-12-12, 7/0/0 on 3f231189 (`sktest95`). The journey has not run yet.
 
 - The upgrade journey shows the whole first list. Its new steps connect as an app's role through the real IAM role, install over moved tables, and reinstall over kept rows. The journey also shows the default privileges, the owner of `app_data`, the installer's catalog reads, the count of tables, and the deletion of a role from release 1.
 - The suite `e2e-aws/src/full-database.test.ts` shows the two points that need a cloud of their own: the 54000 and the way through `platform`, and a cloud that took `0002_common_data` alone. Two made-up apps in that cloud, `2do` and `2do-list`, show names that start with a digit and a pair with equal index names.
@@ -273,7 +273,7 @@ No step covers three points:
 
 - The release-2 journey uninstalls no app before the upgrade, so the move meets no real uninstalled app with kept data. The made-up apps come close: each has a role and a schema, and no registration.
 - No step deletes the data of an app that this release installed first. Tier 3 standard covers the point, because its journey runs delete-data on a fresh install.
-- No step compares the text of `relacl` and `indkey` with PGlite's. The steps show that the code which reads both finds the right roles and columns.
+- No step compares the text of `relacl` and `indkey` with PGlite's. The shipper compared both by hand after the full-database suite, and two texts differ. DSQL's `indkey` of a primary key lists every column of the table, and PGlite's the key columns alone. DSQL prints all rights as `arwdDxt`, and PGlite as `arwdDxtm`. Both reads of `indkey` (`createMissingIndexes` and `renameIndex`) take only the first `indnkeyatts` columns, and the read of `relacl` looks for the right to insert alone.
 
 #### How the shipper runs them
 

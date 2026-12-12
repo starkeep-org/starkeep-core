@@ -38,7 +38,9 @@ export function appTableObjectName(table: string, ...parts: string[]): string {
 /**
  * Index `table` by each list of columns that no index of it has yet. The
  * check goes by columns, because a table from before `0003_app_data` keeps
- * its indexes under their old names.
+ * its indexes under their old names. DSQL lists every column of the table in a
+ * primary key's `indkey`, and the key columns come first, so the check takes
+ * only the first `indnkeyatts`.
  *
  * `ASYNC` because DSQL builds an index in the background and the statement
  * returns before it is usable. No `USING`: DSQL refuses the access method
