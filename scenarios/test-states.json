@@ -2566,17 +2566,47 @@
     "commit": "84d65a83",
     "date": "2026-12-11"
   },
+  "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > a reinstall finds the rows that the uninstall kept (MIGRATE-025)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "2f202d21",
+    "date": "2026-12-12"
+  },
   "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > an app that release 1 installed saves a photo, from its server and from its page (SHARED-218)": {
     "status": "passing",
     "tier": "aws",
     "commit": "0302c7e0",
     "date": "2026-12-11"
   },
+  "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > an app's role, signed in through its IAM role, writes its own table and is refused another app's (APP-DATA-162)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "2f202d21",
+    "date": "2026-12-12"
+  },
+  "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > an install over an app's moved tables keeps their rows and adds no index (MIGRATE-025)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "2f202d21",
+    "date": "2026-12-12"
+  },
+  "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > an update that stops once it took the cloud out of service leaves the cloud upgrading (CLOUD-SETUP-216, CLOUD-SETUP-220)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "2f202d21",
+    "date": "2026-12-12"
+  },
   "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > an update whose backup AWS refuses returns the cloud to service and changes no stored data (CLOUD-SETUP-251)": {
     "status": "passing",
     "tier": "aws",
     "commit": "0302c7e0",
     "date": "2026-12-11"
+  },
+  "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > every app's rows are in the one place, and each table answers its own app alone (MIGRATE-025, APP-DATA-162)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "2f202d21",
+    "date": "2026-12-12"
   },
   "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > every file has its copy beside the original, with its size, class and tags (CLOUD-SETUP-222, SYNC-089)": {
     "status": "passing",
@@ -2613,6 +2643,12 @@
     "tier": "aws",
     "commit": "0302c7e0",
     "date": "2026-12-11"
+  },
+  "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > the next update takes the hold over, backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-216, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-239, CLOUD-SETUP-250)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "2f202d21",
+    "date": "2026-12-12"
   },
   "e2e-aws/src/full-database.test.ts › the move of the apps' tables on a database with no schema left, on a real AWS account > finishes the upgrade with the next update, which takes the hold over (CLOUD-SETUP-216, CLOUD-SETUP-239)": {
     "status": "passing",

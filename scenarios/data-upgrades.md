@@ -430,7 +430,7 @@ Scenario: [MIGRATE-025] A member finds every app's own rows after the cloud's up
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > every app's rows are in the one place, and each table answers its own app alone (MIGRATE-025, APP-DATA-162)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > an install over an app's moved tables keeps their rows and adds no index (MIGRATE-025)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > a reinstall finds the rows that the uninstall kept (MIGRATE-025)"
-  # Result: not run yet
+  # Result: passing since 2026-12-12 (aws, 2f202d21)
   # Coverage: partial. The tests read the rows from the database and from the cloud data server; none opens an app's page after the upgrade. The cloud journey uninstalls the app after the upgrade, not before it.
   Given a deployment whose cloud apps keep the member's rows in their own tables
   And the data of an uninstalled app was kept
