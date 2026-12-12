@@ -135,7 +135,7 @@ interface MadeFile {
     const made = new Map<string, MadeFile>();
     let archived: MadeFile;
     let deletedId: string;
-    let shared: MadeFile;
+    let sharedStandIn: MadeFile;
     let linkToken: string;
     let oldFileUrl: string;
     /** Files the computer still owes the cloud when the update starts. */
@@ -636,15 +636,18 @@ interface MadeFile {
       // A photo that the app's server in the cloud saves.
       await register((path, init) => cloud(probeId, path, init), freshPng(45), "image/png");
 
-      // Only an app approved to publish may create a public link, for photos
-      // alone. The link names the original, and the page shows its stand-in.
-      shared = archived;
+      // The app publishes a link to the archivable photo. A visitor gets its
+      // stand-in, on a page that needs the photo's dimensions.
+      await cloudJson(probeId, `/data/records/${archived.id}/metadata`, {
+        typeId: "image",
+        metadata: { width: 6000, height: 4000 },
+      });
+      sharedStandIn = standIn;
       const { publicShare } = await cloudJson<{ publicShare: { linkToken: string } }>(
         probeId,
         "/data/public-shares",
         {
-          source: { kind: "record", recordId: shared.id },
-          serves: "original",
+          source: { kind: "record", recordId: archived.id },
           title: "Upgrade photo",
           lifetime: "never",
         },
@@ -910,11 +913,16 @@ interface MadeFile {
       const base = `${config.publicBaseUrl}/public-shares/${linkToken}`;
       const items = await fetch(`${base}/items`);
       expect(items.status, await items.clone().text()).toBe(200);
-      const { items: shown } = (await items.json()) as { items: unknown[] };
+      const { items: shown } = (await items.json()) as {
+        items: Array<{ sizes: Array<{ url: string }> }>;
+      };
       expect(shown).toHaveLength(1);
-      const file = await fetch(`${base}/file/upgrade-photo.jpg`);
+      const display = await fetch(shown[0]!.sizes.at(-1)!.url);
+      expect(display.status).toBe(200);
+      expect(Buffer.from(await display.arrayBuffer()).equals(sharedStandIn.bytes)).toBe(true);
+      const file = await fetch(`${base}/file/upgrade-photo.avif`);
       expect(file.status).toBe(200);
-      expect(Buffer.from(await file.arrayBuffer()).equals(shared.bytes)).toBe(true);
+      expect(Buffer.from(await file.arrayBuffer()).equals(sharedStandIn.bytes)).toBe(true);
     });
 
     it("a file link saved before the move gives no file (SHARED-216)", async () => {
