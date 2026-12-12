@@ -75,7 +75,7 @@ export interface SurveyInput {
 }
 
 export interface SurveyResult extends OldLayoutSurvey {
-  /** Originals without a copy that no live record names, for a survey before a cleanup. */
+  /** Originals without a copy that no record names, for a survey before a cleanup. */
   withoutCopy?: number;
 }
 
@@ -132,12 +132,12 @@ export interface CleanUpResult {
   deleted: number;
   /** Files that arrived after the move or lost their copy, which the cleanup copied first. */
   copied: number;
-  /** Deleted originals that had no copy and that no live record names. */
+  /** Deleted originals that had no copy and that no record names. */
   withoutCopy: number;
 }
 
 /**
- * How the cleanup tells a file that a member deleted from one that needs its
+ * How the cleanup tells a file that no record names from one that needs its
  * copy, or a refusal while the move has not finished (CLOUD-SETUP-225) and
  * once the cleanup is recorded.
  */

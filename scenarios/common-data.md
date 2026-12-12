@@ -1780,6 +1780,22 @@ Scenario: [SHARED-218] An app in the cloud saves a member's new photo right afte
 
 ```gherkin
 @cloud
+Scenario: [SHARED-219] A member who restores a photo from the Trash after the cloud's cleanup opens the photo, though its new copy had gone missing
+  # Intent: unclear F53
+  # Test: packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › "commonDataKeysInUse > answers the keys that any member's record names, live or in the Trash (SHARED-219)"
+  # Test: packages/admin-installer/__tests__/old-layout-objects.test.ts › "copyToCommonData > copies an older original without a copy when a record still names it"
+  # Result: not run yet
+  # Coverage: partial. One test shows which files the cleanup keeps, and the other that it copies them; no test restores a photo after a cleanup.
+  # Note: The cleanup deletes the old files that the cloud's move kept ([CLOUD-SETUP-224](cloud-setup.md)). It first copies every old file that a record names and that lacks its new copy.
+  Given the cloud moved to the common data layout, and the photo's file under the new layout went missing
+  And the member deleted the photo, which sits in the Trash
+  And the cloud operator then ran "starkeep update --cleanup"
+  When the member restores the photo from the Trash
+  Then the photo opens with its original
+```
+
+```gherkin
+@cloud
 Scenario: [SHARED-216] A member who opens a file link saved before the cloud's move gets no file
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "common-data/* — Part B signed common-data bytes > is the ONLY path that routes to the S3 files origin"

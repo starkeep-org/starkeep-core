@@ -64,7 +64,7 @@ export async function cleanUpOldFiles(
   return result;
 }
 
-/** A member deleted the records of these files, so the move left no copy. */
+/** The cleanup copies every other file that lacks its copy, also one in the Trash (F53). */
 function withoutCopyText(count: number): string {
   if (count === 0) return "";
   return count === 1

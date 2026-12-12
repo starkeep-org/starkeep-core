@@ -109,7 +109,7 @@ describe("copyToCommonData", () => {
     expect(progress.at(-1)).toBe("40/40");
   });
 
-  it("brings back no file that a member deleted after the move", async () => {
+  it("copies no file from before the move whose copy is gone, unless a record names it", async () => {
     const bucket = new FakeFilesBucket();
     const moveEnded = new Date("2026-12-11T12:00:00Z");
     bucket.put("shared/u1/image/deleted", { lastModified: new Date("2026-12-11T11:00:00Z") });
