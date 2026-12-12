@@ -1,5 +1,33 @@
 # @starkeep/app-client
 
+## 0.17.0
+
+### Minor Changes
+
+- The offline copy syncs with sync version 2. An offline-ready app built with this version syncs only with a cloud that runs the common data layout, and shows "Update required" against an older cloud. Against a cloud on that layout, an app built with an earlier version shows "Update required" until it updates. Offline changes stay in the browser and sync after the update. An app without an offline copy is not affected.
+
+### Patch Changes
+
+- ebd4dd9: `@starkeep/shared-space-api` is renamed to `@starkeep/common-data-api`, and continues its version line. Its exports are renamed without aliases: `createSharedSpaceApi` is now `createCommonDataApi`, `SharedSpaceApi` is `CommonDataApi`, `SharedSpaceApiOptions` is `CommonDataApiOptions`, `SharedQueryPlan` is `CommonDataQueryPlan`, `answerSharedRecordRoute` is `answerCommonRecordRoute`, and `SharedRecordRouteContext`, `SharedRecordAnswer`, `SharedRecordFiles`, `SharedRecordRequest` and `SharedRecordStore` are `CommonRecordRouteContext`, `CommonRecordAnswer`, `CommonRecordFiles`, `CommonRecordRequest` and `CommonRecordStore`. Its re-exports from `@starkeep/storage-adapter` take that package's new names: `commonDataQuerySchema`, `commonDataQueryTableName`, `commonDataQueryDiscriminant`, `commonDataQueryExcludesSoftDeleted` and `CommonDataQueryTarget`. The other packages depend on, or mention, the new package name.
+- a9548fa: `@starkeep/app-client`: the offline copy's worker calls its common-record routes `commonRecords` instead of `shared`. The browser node is internal, so the package's public API does not change. `@starkeep/admin-manifest`: comments say "the common plane".
+- 613acfe: Migration `0002_common_data` moves every SQLite store to the common data layout: common data under `common_data_` tables, the platform's own tables under `platform_`, and files under `common-data/`. A program that opens an existing store passes `migrate.objects`. `libraryKeyColumns` covers the upload queue. A store that a run creates takes no copy before its breaking migrations.
+- Updated dependencies [ebd4dd9]
+- Updated dependencies [d584494]
+- Updated dependencies [d8d06fe]
+- Updated dependencies [1df3c60]
+- Updated dependencies [11aa210]
+- Updated dependencies [613acfe]
+- Updated dependencies [84204f1]
+- Updated dependencies [efc32a7]
+- Updated dependencies [803d9f1]
+- Updated dependencies [b144161]
+- Updated dependencies [98e777e]
+  - @starkeep/common-data-api@0.12.0
+  - @starkeep/storage-sqlite@0.12.0
+  - @starkeep/sync-engine@0.16.0
+  - @starkeep/protocol-primitives@0.16.0
+  - @starkeep/storage-adapter@0.13.0
+
 ## 0.16.0
 
 ### Minor Changes

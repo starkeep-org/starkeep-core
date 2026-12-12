@@ -1,5 +1,20 @@
 # @starkeep/admin-manifest
 
+## 0.14.1
+
+### Patch Changes
+
+- a9548fa: `@starkeep/app-client`: the offline copy's worker calls its common-record routes `commonRecords` instead of `shared`. The browser node is internal, so the package's public API does not change. `@starkeep/admin-manifest`: comments say "the common plane".
+- Updated dependencies [ebd4dd9]
+- Updated dependencies [d584494]
+- Updated dependencies [d8d06fe]
+- Updated dependencies [1df3c60]
+- Updated dependencies [11aa210]
+- Updated dependencies [613acfe]
+- Updated dependencies [803d9f1]
+- Updated dependencies [b144161]
+  - @starkeep/protocol-primitives@0.16.0
+
 ## 0.14.0
 
 ### Minor Changes

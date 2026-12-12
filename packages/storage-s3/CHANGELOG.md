@@ -1,5 +1,15 @@
 # @starkeep/storage-s3
 
+## 0.5.13
+
+### Patch Changes
+
+- Updated dependencies [ebd4dd9]
+- Updated dependencies [d584494]
+- Updated dependencies [d8d06fe]
+- Updated dependencies [84204f1]
+  - @starkeep/storage-adapter@0.13.0
+
 ## 0.5.12
 
 ### Patch Changes
