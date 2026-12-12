@@ -151,13 +151,13 @@ export interface CopyOutcome {
 export interface CopyOptions {
   /**
    * The cleanup passes the move's end. An original from before it whose copy
-   * is gone belongs to a file that a member deleted since, and a new copy
-   * would bring the file back, so the run leaves it out of the copy unless
-   * {@link keysInUse} knows its file. A copy of another size is no deletion,
-   * so that original is copied again at any age.
+   * is gone gets a new copy only when {@link keysInUse} knows its file: an app
+   * may have deleted the copy on purpose, and a file that no record names
+   * opens nowhere. A copy of another size is no deletion, so that original is
+   * copied again at any age.
    */
   arrivedSince?: Date;
-  /** Those of these keys under `common-data/` that a live record names. */
+  /** Those of these keys under `common-data/` that a record names, live or in the Trash. */
   keysInUse?: (keys: readonly string[]) => Promise<ReadonlySet<string>>;
   onProgress?: (done: number, total: number) => void;
 }
@@ -386,14 +386,14 @@ export interface CleanUpOutcome {
   deleted: number;
   /** Files that arrived after the move or lost their copy, which got one first. */
   copied: number;
-  /** Deleted originals that had no copy and that no live record names. */
+  /** Deleted originals that had no copy and that no record names. */
   withoutCopy: number;
 }
 
 /**
  * Delete everything under `shared/`, after a copy of what arrived since the
- * move and of what a live record names. Each pass deletes only the files its own listing saw, so a file that
- * arrives meanwhile gets its copy in the next pass.
+ * move and of what a record names. Each pass deletes only the files its own
+ * listing saw, so a file that arrives meanwhile gets its copy in the next pass.
  */
 export async function cleanUpOldLayout(
   files: FilesBucket,

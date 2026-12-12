@@ -102,7 +102,7 @@ async function recordedApps() {
 }
 
 describe("commonDataKeysInUse", () => {
-  it("answers the keys that a live record of any member names", async () => {
+  it("answers the keys that any member's record names, live or in the Trash (SHARED-219)", async () => {
     await releaseOneCloud(3);
     await run(MOVED);
     await pg.exec(`
@@ -113,7 +113,7 @@ describe("commonDataKeysInUse", () => {
     const asked = [...Array.from({ length: 1200 }, (_, i) => key(i + 10)), key(1), key(2), key(3)];
     expect(
       (await commonDataKeysInUse((text, values) => pg.query(text, values) as never, asked)).sort(),
-    ).toEqual([key(1), key(3)]);
+    ).toEqual([key(1), key(2), key(3)]);
   });
 });
 
