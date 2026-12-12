@@ -42,6 +42,7 @@ import {
 import {
   cachedPlatformState,
   isHealthRoute,
+  databaseUpgradeField,
   platformRefusal,
   readPlatformState,
   syncHealthFields,
@@ -3631,7 +3632,12 @@ async function handleEvent(
 
     // Unauthenticated health check — no app role needed
     if (method === "GET" && rawPath === "/health") {
-      return ok({ status: "ok", protocolVersion: PROTOCOL_VERSION, ...syncHealthFields() });
+      return ok({
+        status: "ok",
+        protocolVersion: PROTOCOL_VERSION,
+        ...syncHealthFields(),
+        ...databaseUpgradeField(),
+      });
     }
 
     // The cloud operator's update holds the cloud upgrading, or the database

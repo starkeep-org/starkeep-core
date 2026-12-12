@@ -126,6 +126,7 @@ describe("previewBootstrapUpdate", () => {
     const preview = await previewBootstrapUpdate(TARGET, {}, clients);
     expect(preview).toMatchObject({
       kind: "changes",
+      keepsOldPrefix: true,
       changeSetName: "update-bootstrap-test",
       risky: 0,
       changes: [
@@ -165,7 +166,10 @@ describe("previewBootstrapUpdate", () => {
     const { sent, clients } = cloudFormation({
       failReason: "The submitted information didn't contain changes.",
     });
-    expect(await previewBootstrapUpdate(TARGET, {}, clients)).toEqual({ kind: "no-changes" });
+    expect(await previewBootstrapUpdate(TARGET, {}, clients)).toEqual({
+      kind: "no-changes",
+      keepsOldPrefix: true,
+    });
     expect(sent.map((s) => s.name)).toContain(DeleteChangeSetCommand.name);
   });
 

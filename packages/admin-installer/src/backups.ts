@@ -581,6 +581,8 @@ export type BackupKind =
 export interface KeptBackup {
   /** The recovery point's ARN, which the restore steps name. */
   id: string;
+  /** The cluster the backup holds. The vault outlives a cluster that is gone. */
+  clusterId: string | null;
   takenAt: Date;
   expiresAt: Date | null;
   kind: BackupKind;
@@ -681,6 +683,7 @@ export async function listKeptBackups(
     if (point.Status !== "COMPLETED" || !point.RecoveryPointArn) continue;
     kept.push({
       id: point.RecoveryPointArn,
+      clusterId: point.ResourceArn?.split(":cluster/")[1] ?? null,
       takenAt: point.CreationDate ?? new Date(0),
       expiresAt: point.CalculatedLifecycle?.DeleteAt ?? null,
       kind: options.kinds

@@ -23,6 +23,7 @@ import {
   COMMON_DATA_MIGRATION_ID,
   cleanupId,
 } from "@starkeep/admin-installer/dsql-migrations/catalog";
+import { BASELINE_ID } from "@starkeep/storage-adapter";
 import { adminCredentials, type AdminCredentials } from "@starkeep/operator/admin-session";
 import { adminCredentialsOrSignIn, cloudInstalled } from "../cloud";
 import { filesAt } from "../git";
@@ -71,6 +72,7 @@ export interface CloudDatabaseAccess {
   clearUpgrading(io: Io): Promise<void>;
   serves(io: Io): Promise<boolean>;
   codeReadsFlag(io: Io): Promise<boolean>;
+  codeNeeds(io: Io): Promise<string | null>;
 }
 
 /**
@@ -142,6 +144,18 @@ export async function clearCloudUpgrading(io: Io): Promise<void> {
   await withInstaller(io, (run) => clearMaintenance(run));
 }
 
+/** What the cloud's public health check answers, or null without an answer. */
+async function readCloudHealth(): Promise<Record<string, unknown> | null> {
+  const base = readConfig()?.apiGatewayUrl;
+  if (typeof base !== "string") return null;
+  try {
+    const res = await fetch(`${base.replace(/\/+$/, "")}/health`);
+    return res.ok ? ((await res.json()) as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Whether the code the cloud runs reads the maintenance flag. The cloud's
  * health reports its sync version exactly when its code checks the flag,
@@ -151,13 +165,33 @@ export async function clearCloudUpgrading(io: Io): Promise<void> {
 export async function cloudCodeReadsFlag(io: Io): Promise<boolean> {
   const replaced = replacedAccess();
   if (replaced) return replaced.codeReadsFlag(io);
-  const base = readConfig()?.apiGatewayUrl;
-  if (typeof base !== "string") return false;
+  return typeof (await readCloudHealth())?.syncProtocolVersion === "number";
+}
+
+/**
+ * The newest upgrade that the code the cloud runs needs, or null when nobody
+ * can tell. The code names it in its health. Release 1 reports sync version 1
+ * and no upgrade, and knows the baseline alone.
+ */
+export async function cloudCodeNeeds(io: Io): Promise<string | null> {
+  const replaced = replacedAccess();
+  if (replaced) return replaced.codeNeeds(io);
+  const health = await readCloudHealth();
+  if (typeof health?.databaseUpgrade === "string") return health.databaseUpgrade;
+  return health?.syncProtocolVersion === 1 ? BASELINE_ID : null;
+}
+
+/**
+ * Whether the cloud serves its members as it is, without another upgrade. An
+ * earlier step, or an earlier update, may have deployed code that refuses
+ * every request until the database holds its newest upgrade, so this asks the
+ * cloud and its ledger. No answer counts as no.
+ */
+export async function cloudServesWithoutUpgrade(io: Io): Promise<boolean> {
   try {
-    const res = await fetch(`${base.replace(/\/+$/, "")}/health`);
-    if (!res.ok) return false;
-    const health = (await res.json()) as { syncProtocolVersion?: unknown };
-    return typeof health.syncProtocolVersion === "number";
+    const needs = await cloudCodeNeeds(io);
+    const { ledger } = await readCloudDatabase(io);
+    return ledger?.some((row) => row.id === needs && row.finishedAt !== null) ?? false;
   } catch {
     return false;
   }
@@ -170,13 +204,8 @@ export async function cloudCodeReadsFlag(io: Io): Promise<boolean> {
 export async function cloudServes(io: Io): Promise<boolean> {
   const replaced = replacedAccess();
   if (replaced) return replaced.serves(io);
-  const base = readConfig()?.apiGatewayUrl;
-  if (typeof base !== "string") return false;
+  if ((await readCloudHealth())?.syncProtocolVersion !== SYNC_PROTOCOL_VERSION) return false;
   try {
-    const res = await fetch(`${base.replace(/\/+$/, "")}/health`);
-    if (!res.ok) return false;
-    const health = (await res.json()) as { syncProtocolVersion?: unknown };
-    if (health.syncProtocolVersion !== SYNC_PROTOCOL_VERSION) return false;
     return await withInstaller(io, async (run) => {
       await run(`SELECT count(*) FROM ${CLOUD_TABLES.appRegistry}`);
       return (await readCloudLedger(run)) !== null;

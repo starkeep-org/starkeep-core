@@ -304,15 +304,16 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
       message: `The cloud is still upgrading from an earlier update. Finishing upgrade ${id}.`,
     });
     holding = true;
-    // That update may have stopped before its backup. A backup of a migration
-    // that already started would not hold the data from before it.
+    // That update may have stopped before its backup. A backup from before the
+    // cloud was held lacks what members wrote in between, and one of a
+    // migration that already started would not hold the data from before it.
     const next = breaking[0];
     const started = database.ledger?.some((row) => row.id === next);
-    if (next && !started && !(await backupBeforeUpgradeExists(io, next))) {
+    const since = database.maintenance.upgradingSince;
+    if (next && !started && !(await backupBeforeUpgradeExists(io, next, since))) {
       ensured = await setUpBackups(io);
-      // With backups off, the operator may have declined the backup, and that
-      // update may have gone further.
-      await backUpHeldCloud(io, next, ensured.state !== "off");
+      // That update may have gone further than its backup.
+      await backUpHeldCloud(io, next, false);
     }
   } else if (breaking.length > 0) {
     if (moves) await announceMove(io);

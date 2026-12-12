@@ -25,6 +25,8 @@ export interface FakeBackupWorld {
     deleteAt: Date;
     scheduled: boolean;
     tags?: Record<string, string>;
+    /** The cluster that the backup holds, or the deployment's own, `abc`. */
+    clusterId?: string;
   }>;
   jobs: Array<{ id: string; state: string; createdAt: Date; scheduled?: boolean; reason?: string }>;
   /** The states a started job's polls go through. */
@@ -130,6 +132,7 @@ export function fakeBackupClient(world: FakeBackupWorld): {
           return {
             RecoveryPoints: world.recoveryPoints.map((r) => ({
               RecoveryPointArn: r.arn,
+              ResourceArn: `arn:aws:dsql:us-east-2:123:cluster/${r.clusterId ?? "abc"}`,
               Status: "COMPLETED",
               CreationDate: r.createdAt,
               CalculatedLifecycle: { DeleteAt: r.deleteAt },
