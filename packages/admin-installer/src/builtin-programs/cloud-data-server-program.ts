@@ -921,12 +921,17 @@ export function buildCloudDataServerProgram(
         handler: "session-authorizer.handler",
         code: new pulumi.asset.FileArchive(ctx.distZipPath),
         sourceCodeHash: ctx.bundleHash,
-        memorySize: 128,
-        // It verifies a signature against a cached JWKS. The only slow path is
-        // the first fetch in a cold container.
+        // Enough for the database client to start inside the timeout.
+        memorySize: 256,
+        // It verifies a signature against a cached JWKS, and reads an
+        // account's apps at most once every two minutes. The slow paths are a
+        // cold container's first fetch and first database connection, and it
+        // stops waiting for the read one second before this timeout.
         timeout: 5,
         environment: {
           variables: {
+            AURORA_ENDPOINT: auroraHostname,
+            STACK_PREFIX: ctx.stackPrefix,
             STARKEEP_USER_POOL_ID: ctx.userPoolId,
             STARKEEP_USER_POOL_CLIENT_ID: ctx.cloudAppsUserPoolClientId,
             // An app's pages load through CloudFront only.
@@ -957,16 +962,20 @@ export function buildCloudDataServerProgram(
       // the edge sets on every request, because the decision depends on them:
       // which cookie name counts, and whether a page on another site sent the
       // request (STA-95). A cached allow must never answer for the same cookie
-      // on another kind of host or from another site.
+      // on another kind of host or from another site. The route too, which
+      // names the app: an account may use one app and not another (STA-351).
       identitySources: [
         "$request.header.Cookie",
         `$request.header.${ORIGIN_HEADER}`,
         `$request.header.${HOST_MODE_HEADER}`,
         `$request.header.${FETCH_CONTEXT_HEADER}`,
+        "$context.routeKey",
       ],
-      // Caches the decision per distinct Cookie header, so a signed-in session
-      // costs one authorizer invocation per window rather than one per request
-      // — which matters against an account concurrency limit of ten.
+      // Caches the decision per distinct set of sources, so a signed-in session
+      // costs a few authorizer invocations per window rather than one per
+      // request — which matters against an account concurrency limit of ten. It
+      // also delays the end of an app that a cloud operator takes away, by up
+      // to this long past the authorizer's own two minutes.
       authorizerResultTtlInSeconds: 300,
       authorizerUri: sessionAuthFn.invokeArn,
       name: "sessionCookie",

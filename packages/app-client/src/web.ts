@@ -30,7 +30,7 @@
  * cover.
  */
 
-import { createLambdaEntry, type UpstreamHandler } from "./lambda.js";
+import { accountRefusal, createLambdaEntry, type UpstreamHandler } from "./lambda.js";
 import { coveredByAny } from "./path-match.js";
 import { createStaticResponder, resolveAssetsDir, type StaticResponder } from "./static.js";
 
@@ -51,7 +51,11 @@ export interface ApiGatewayV2Event {
   cookies?: string[];
   body?: string;
   isBase64Encoded?: boolean;
-  requestContext?: { http?: { method?: string } };
+  requestContext?: {
+    http?: { method?: string };
+    /** What the route's authorizer passed on; see `accountRefusal` in lambda.ts. */
+    authorizer?: { lambda?: Record<string, unknown> | null };
+  };
 }
 
 export interface ApiGatewayV2Result {
@@ -358,6 +362,9 @@ export async function createWebAppHandler(
     event: ApiGatewayV2Event,
     context?: unknown,
   ): Promise<ApiGatewayV2Result> {
+    // Before the static branch, which would answer a client route's shell.
+    const refusal = accountRefusal(event);
+    if (refusal) return refusal;
     const rawPath = event?.rawPath ?? "/";
     const path = stripBasePath(basePath, rawPath) ?? rawPath;
     try {

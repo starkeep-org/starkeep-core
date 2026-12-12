@@ -24,28 +24,56 @@
  *   and the sending page cannot read the answer. The rule matches the data
  *   proxy's `fromAnotherSite` in `@starkeep/app-client`.
  *
+ * A third rule is the account's apps (STA-351). The authorizer takes the app
+ * from the route the gateway matched, because the cookie names none.
+ *
+ * - A page load for an app that the account may not use passes with the
+ *   sentence that says so in the context. The gateway cannot render a page, so
+ *   `@starkeep/app-client`'s Lambda adapter answers with the sentence and runs
+ *   no app code. Every other request of the session is refused.
+ * - A read that fails or takes too long passes the request. The gateway keeps
+ *   every answer, a throw and a timeout included, for five minutes, so a
+ *   refusal would lock a member out after one failed read. The broker asks
+ *   again on every data request and serves none while its own read fails.
+ *
  * The gateway caches the decision per identity source set, so the program
- * lists the host-mode header and the edge's copy of the `Sec-Fetch-*` headers
- * (`x-starkeep-fetch-context`) beside the cookie. See edge-functions.ts in the
- * admin-installer.
+ * lists the route, the host-mode header and the edge's copy of the
+ * `Sec-Fetch-*` headers (`x-starkeep-fetch-context`) beside the cookie. See
+ * edge-functions.ts in the admin-installer.
  *
  * It never throws. An authorizer that throws is a 500, and on the auth path a
- * 500 is indistinguishable from an outage — every failure returns
- * `{ isAuthorized: false }` instead.
+ * 500 is indistinguishable from an outage — every failure to verify the
+ * session returns `{ isAuthorized: false }` instead.
  */
 import {
   HOST_MODE_HEADER,
   hostModeOf,
   tokenCookieName,
 } from "@starkeep/app-client/session-cookies";
+import { USER_DATA_OWNER_APP_ID } from "./access-enforcer.js";
+import { refuseAccountApp } from "./account-apps.js";
+import { AppDsqlClientFactory, getAccountId, getAppCreds } from "./app-database.js";
+import type { LambdaContext } from "./handler-utils.js";
 import { cameThroughCloudFront } from "./origin-header.js";
 import { userPoolConfig, verifyUserToken } from "./verify-user-token.js";
 
 export { resetKeySetCache } from "./verify-user-token.js";
 
 interface AuthorizerEvent {
+  /** The route the gateway matched, such as `ANY /apps/photos/{proxy+}`. */
+  routeKey?: string;
   headers?: Record<string, string | undefined>;
   requestContext?: { http?: { method?: string } };
+}
+
+interface AuthorizerContext extends LambdaContext {
+  getRemainingTimeInMillis(): number;
+}
+
+/** Whether the request loads a page: a followed link, a typed address or a reload. */
+function isPageLoad(mode: string | undefined, method: string | undefined): boolean {
+  const m = (method ?? "").toUpperCase();
+  return mode === "navigate" && (m === "GET" || m === "HEAD");
 }
 
 /**
@@ -59,8 +87,7 @@ export function fromAnotherSite(
   method: string | undefined,
 ): boolean {
   if (site !== "same-site" && site !== "cross-site") return false;
-  const m = (method ?? "").toUpperCase();
-  return !(mode === "navigate" && (m === "GET" || m === "HEAD"));
+  return !isPageLoad(mode, method);
 }
 
 interface SimpleResponse {
@@ -87,7 +114,68 @@ export function readCookie(header: string | undefined, name: string): string | n
   return null;
 }
 
-export async function handler(event: AuthorizerEvent): Promise<SimpleResponse> {
+/** How long before the authorizer's own timeout it stops waiting for the read. */
+const ANSWER_MARGIN_MS = 1000;
+
+/**
+ * Why the account may not use the app, as the sentence for the member, or null
+ * for an app that the account may use and for a choice that could not be read
+ * in time.
+ */
+async function refusedApp(
+  userId: string,
+  appId: string,
+  context: AuthorizerContext,
+): Promise<string | null> {
+  let client: ReturnType<typeof openAsDrive> | null = null;
+  const check = refuseAccountApp(userId, appId, () => (client ??= openAsDrive(context))).finally(
+    () => {
+      void client?.then((c) => c.end()).catch(() => {});
+    },
+  );
+  let timer: NodeJS.Timeout | undefined;
+  const tooLate = new Promise<"late">((resolve) => {
+    const wait = Math.max(0, context.getRemainingTimeInMillis() - ANSWER_MARGIN_MS);
+    timer = setTimeout(() => resolve("late"), wait);
+  });
+  try {
+    const answer = await Promise.race([check, tooLate]);
+    if (answer === "late") {
+      console.error("[session-authorizer] reading the account's apps took too long");
+      return null;
+    }
+    // A failed read is logged where it fails.
+    return answer?.status === 403 ? answer.message : null;
+  } catch (err) {
+    console.error("[session-authorizer] checking the account's apps failed:", err);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** A database client as Starkeep Drive with no user, as the broker's `platformClient` opens. */
+async function openAsDrive(context: AuthorizerContext) {
+  const hostname = process.env.AURORA_ENDPOINT;
+  const stackPrefix = process.env.STACK_PREFIX;
+  if (!hostname || !stackPrefix) {
+    throw new Error("AURORA_ENDPOINT and STACK_PREFIX env vars are required");
+  }
+  const creds = await getAppCreds(
+    USER_DATA_OWNER_APP_ID,
+    getAccountId(context.invokedFunctionArn),
+    null,
+  );
+  return new AppDsqlClientFactory(USER_DATA_OWNER_APP_ID, creds, stackPrefix).createClient({
+    hostname,
+    region: process.env.AWS_REGION ?? "us-east-1",
+  });
+}
+
+export async function handler(
+  event: AuthorizerEvent,
+  context?: AuthorizerContext,
+): Promise<SimpleResponse> {
   try {
     const cfg = userPoolConfig();
     if (!cfg) {
@@ -105,23 +193,24 @@ export async function handler(event: AuthorizerEvent): Promise<SimpleResponse> {
     const tokenName = tokenCookieName(hostModeOf(headers[HOST_MODE_HEADER]));
     const token = readCookie(headers["cookie"] ?? headers["Cookie"], tokenName);
     if (!token) return DENY;
-    if (
-      fromAnotherSite(
-        headers["sec-fetch-site"],
-        headers["sec-fetch-mode"],
-        event.requestContext?.http?.method,
-      )
-    ) {
-      return DENY;
-    }
+    const mode = headers["sec-fetch-mode"];
+    const method = event.requestContext?.http?.method;
+    if (fromAnotherSite(headers["sec-fetch-site"], mode, method)) return DENY;
 
     const claims = await verifyUserToken(token, cfg);
     if (!claims) return DENY;
 
     // The decision is cached by authorizerResultTtlInSeconds, so this context
     // is only as fresh as that window. Nothing downstream authorizes on it —
-    // the broker verifies the end-user token itself — so it is here for logs.
-    return { isAuthorized: true, context: { sub: claims.sub } };
+    // the broker verifies the end-user token itself — so `sub` is here for logs.
+    const passed = { isAuthorized: true, context: { sub: claims.sub } };
+    const appId = /^\S+ \/apps\/([^/]+)/.exec(event.routeKey ?? "")?.[1];
+    if (!appId || !context) return passed;
+    const refusal = await refusedApp(claims.sub, appId, context);
+    if (refusal === null) return passed;
+    return isPageLoad(mode, method)
+      ? { isAuthorized: true, context: { sub: claims.sub, appRefusal: refusal } }
+      : DENY;
   } catch (err) {
     console.error("[session-authorizer] unexpected failure:", err);
     return DENY;

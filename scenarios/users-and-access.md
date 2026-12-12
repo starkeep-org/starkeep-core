@@ -1001,8 +1001,12 @@ Scenario: [ACCESS-051] A visitor with an expired, forged, or wrong-pool token se
 ```gherkin
 @cloud
 Scenario: [ACCESS-265] A member using an app that a cloud operator removed from the member's apps loses it within fifteen minutes
-  # Intent: unclear F96
-  # Result: no test yet
+  # Intent: unclear F96, F98
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "an account's apps (STA-351) > hands a page load of a removed app to the app client's refusal page (ACCESS-265)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "an account's apps (STA-351) > refuses every other request for a removed app (ACCESS-265)"
+  # Test: packages/app-client/__tests__/lambda-refusal.test.ts › "a page load of an app that the account may not use (ACCESS-265) > gets the platform's sentence and a way to sign out, and runs no app code"
+  # Result: not run yet
+  # Coverage: partial. The tests reload a page under the app's address, and no test asks a deployed cloud. The start page and an offline copy pass no session check (F98).
   # Note: Planner is built on the app client of the release that adds app choices.
   Given a member has Planner open in a browser
   And a cloud operator removed Planner from the member's apps

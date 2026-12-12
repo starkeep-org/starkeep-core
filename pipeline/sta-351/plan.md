@@ -306,9 +306,9 @@ Each step is one commit that passes the unit tier alone. The branch stacks on ST
 - S4. Done on 2026-12-12: `0004_account_apps`, the catalog, the stored names, Drive's grant in `dsql-ddl.ts`; PGlite tests.
 - S5. Done on 2026-12-12: `account-apps.ts`, the cache, `fake-dsql.ts`'s tables; unit tests.
 - S6. Done on 2026-12-12: The HMAC, mobile, browser-key and device branches and mobile key registration (P3 to P6, P10 to P13); tests.
-- S7. The delegated and job branches and the dispatcher's stop (P7 to P9), with the attention value `no-app-access` in the broker's and app-client's `JobAttention`; tests.
-- S8. Sign-in callbacks (P1); tests.
-- S9. The session authorizer, the program's identity source, environment and memory, and app-client's refusal page (P2); tests; app-client changeset.
+- S7. Done on 2026-12-12: The delegated and job branches and the dispatcher's stop (P7 to P9), with the attention value `no-app-access` in the broker's and app-client's `JobAttention`; tests.
+- S8. Done on 2026-12-12: Sign-in callbacks (P1); tests.
+- S9. Done on 2026-12-12, with the decision "what the session authorizer passes on" and owner question F98: The session authorizer, the program's identity source, environment and memory, and app-client's refusal page (P2); tests; app-client changeset.
 - S10. The consent page's sign-in first, the filtered lists and "No access" (P14, P16), OAuth (P15), the job consent callback (P17); tests, including the updated cases of section "Removed or narrowed behaviour".
 - S11. Public links (P18); tests.
 - S12. Delete-data's row delete (R6); tests.

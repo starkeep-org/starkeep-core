@@ -259,7 +259,7 @@
 - Cost to reverse: low.
 - Tags: behaviour, robustness
 
-### STA-351 · step 4 · 2026-12-12 08:20 — the way on from a refused sign-in
+### STA-351 · step 4 · 2026-12-12 08:16 — the way on from a refused sign-in
 
 - Question: Where does the platform's refusal page at sign-in send the member?
 - Alternatives: "Back" to the app, as the other sign-in pages have; "Sign out"; no link.
@@ -268,3 +268,16 @@
   - Both pages end the sign-in's refresh token at Cognito, because no browser holds the token.
 - Cost to reverse: low.
 - Tags: auth, ui
+
+### STA-351 · step 4 · 2026-12-12 08:24 — what the session authorizer passes on
+
+- Question: What does the authorizer hand to the app client for a page load of a refused app?
+- Alternatives: the flag `appAccess: "refused"` and the app's name, as the plan wrote; the finished sentence.
+- Choice: The finished sentence, in the one context field `appRefusal`. The app client ships on its own schedule and its Lambda entry imports no package, so a second copy of the sentence there could drift from `protocol-primitives`.
+  - The authorizer connects to the database through `app-database.ts`, which now holds the broker's role sessions and database client. The code moved out of `api-handler.ts` without a change, because an import of `api-handler.ts` would put the whole broker into the authorizer's start.
+  - The authorizer needs `STACK_PREFIX` beside `AURORA_ENDPOINT`, to name Drive's role. The plan named only `AURORA_ENDPOINT`.
+  - An app's start page and a page that the offline worker answers meet no session check, so the sentence never shows there. Owner question F98 covers the gap.
+- What a member without a limit pays: one indexed read when the container holds no answer younger than two minutes, and nothing on a request that the gateway answers from its own cache.
+- How long a removal takes: up to 120 seconds in the authorizer and 300 seconds in the gateway, seven minutes in all, against the fifteen of R25. A restore takes as long.
+- Cost to reverse: low.
+- Tags: security, auth, ui

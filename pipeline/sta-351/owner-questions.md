@@ -270,4 +270,24 @@ An app shows a member's photos through signed links. Each link opens one file, w
 
 Answer:
 
+### F98. Should an app's start page also name an app that the cloud operator removed from the member's account? — STA-351 step 4, Provisional
+
+Problem: A member who reloads an app at its start page after losing the app sees the app's own empty page, and not the sentence that says why.
+
+F96 assumed that the gateway checks every page load. Step S9 found two page loads that the gateway never checks:
+
+- Every app's start page (`/`) is public, because a person who has not signed in must reach the app. Its route checks no session.
+- An app that works offline answers its pages from the copy that the browser keeps, with no request to the cloud.
+
+The sentence from F96 therefore appears only when the member reloads a page under the app's address, such as Planner's settings page, in an app that does not work offline. On the two other page loads the app shows its own page. The cloud refuses every data request of that page with the sentence and the code `APP_NOT_ALLOWED`. An app that works offline still shows the data that the browser already keeps, as ACCESS-269 states.
+
+- Option 1: The app shows the sentence that the cloud answers to its data requests. The platform's sentence stays the answer for the other pages. Each app needs a small change, which the plan already leaves to a ticket in starkeep-apps (plan.md, assumption A7).
+- Option 2: The edge sends a signed-in member's start page through the gateway's check. Every app then shows the sentence at once, except from an offline copy. Each first page load waits for the check, and a failure to verify the session shows a bare "Forbidden" on the start page, which today always opens.
+- Recommendation: Option 1, because an app that works offline needs the change in both options, and option 2 makes every member's start page depend on one more check.
+- Scope: Provisional. Option 2 adds one rule to the edge function.
+
+The scenario this question leaves unclear is ACCESS-265.
+
+Answer:
+
 ## Answered
