@@ -201,7 +201,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
     let oldFileUrl: string;
     /** Files the computer still owes the cloud when the update starts. */
     let queued: MadeFile[];
-    let lateUpload: { bytes: Buffer; put: () => Promise<Response> };
+    let lateBytes: Buffer;
     let noteId = `upgrade-${randomBytes(6).toString("hex")}`;
 
     let uploadsBefore: number;
@@ -447,6 +447,28 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
       await expectOpens(DRIVE, { id: record.id, bytes });
     }
 
+    /**
+     * An upload URL that outlives the update's backup and copy. The cloud signs
+     * with a cached session, so a URL may live for half a minute only, until
+     * the cloud opens its next session.
+     */
+    async function longLivedUpload(bytes: Buffer): Promise<Parameters<typeof putSigned>[0]> {
+      let signed!: Parameters<typeof putSigned>[0];
+      await eventually(
+        async () => {
+          signed = await cloudJson(DRIVE, "/files/presign", {
+            type: "image/png",
+            contentType: "image/png",
+            contentHash: sha256(bytes),
+          });
+          const lifetime = Number(new URL(signed.url).searchParams.get("X-Amz-Expires"));
+          expect(lifetime, "seconds that the upload URL lives").toBeGreaterThan(8 * 60);
+        },
+        { timeoutMs: 10 * MINUTE, intervalMs: 15_000 },
+      );
+      return signed;
+    }
+
     function putSigned(
       signed: {
         url: string;
@@ -545,10 +567,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
       if (was.done.some((step) => step.startsWith("the computer that held release 1's store"))) {
         for (const file of queued) made.set(file.id, file);
       }
-      lateUpload = {
-        bytes: Buffer.from(was.lateBytes, "base64"),
-        put: () => Promise.reject(new Error("The upload URL was the earlier run's.")),
-      };
+      lateBytes = Buffer.from(was.lateBytes, "base64");
       objectsBefore = new Map(was.objectsBefore);
       recordsBefore = new Map(was.recordsBefore);
       config = readConfig(paths)!;
@@ -823,13 +842,8 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
       uploadsBefore = await uploadsUnder(OLD_PREFIX);
       expect(uploadsBefore).toBeGreaterThan(0);
 
-      // The other holds its upload URL and sends the file after the first copy.
-      const signed = await cloudJson<Parameters<typeof putSigned>[0]>(DRIVE, "/files/presign", {
-        type: "image/png",
-        contentType: "image/png",
-        contentHash: sha256(late),
-      });
-      lateUpload = { bytes: late, put: () => putSigned(signed, "image/png", late) };
+      // The other gets its upload URL right before the update.
+      lateBytes = late;
 
       // The availability table is empty until an object is archived, and its
       // key is part of its primary key, which the upgrade rewrites.
@@ -852,7 +866,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
         userId,
         made: [...made.values()].map(packed),
         queued: queued.map(packed),
-        lateBytes: late.toString("base64"),
+        lateBytes: lateBytes.toString("base64"),
         archivedId: archived.id,
         sharedStandInId: sharedStandIn.id,
         deletedId,
@@ -925,7 +939,8 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
         await signIn();
         let seen = "";
         let refusal: Promise<number> | undefined;
-        let lateAnswer: Promise<number> | undefined;
+        let lateAnswer: Promise<string> | undefined;
+        const lateUrl = await longLivedUpload(lateBytes);
         updateOutput = await updatePlatform((text) => {
           seen += text;
           // The cloud's cached flag has expired once the backup starts.
@@ -934,10 +949,13 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
             refusal.catch(() => {});
           }
           if (!lateAnswer && /Copied [\d,]+ files to common-data\/\./.test(seen)) {
-            lateAnswer = lateUpload.put().then((res) => res.status);
-            lateAnswer.catch(() => {});
+            lateAnswer = putSigned(lateUrl, "image/png", lateBytes).then(
+              async (res) => `${res.status} ${await res.text()}`.trim(),
+              (err) => `no answer: ${String(err)} ${String((err as Error).cause ?? "")}`,
+            );
           }
         });
+        expect(await lateAnswer, "the upload that ended after the copy").toBe("200");
         expectInOrder(updateOutput, [
           `The upgrade copies ${objectsBefore.size.toLocaleString("en-US")} files (`,
           "Upgrade 0002_common_data changes stored data. The cloud answers no requests while it runs.",
@@ -955,7 +973,6 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
           "Kept the originals under shared/.",
         ]);
         expect(await refusal, "a request during the upgrade").toBe(503);
-        expect(await lateAnswer, "the upload that ended after the copy").toBe(200);
         config = readConfig(paths)!;
         const stack = await readBootstrapStack({ stackPrefix: STACK_PREFIX, region: REGION });
         expect(stack?.version).toBe(String(BOOTSTRAP_VERSION.bothPrefixes));
@@ -974,7 +991,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
         expect(originals.get(key), key).toEqual(object);
         expect(copies.get(newKeyOf(key)), newKeyOf(key)).toEqual(object);
       }
-      const lateKey = [...originals.keys()].find((key) => key.endsWith(sha256(lateUpload.bytes)));
+      const lateKey = [...originals.keys()].find((key) => key.endsWith(sha256(lateBytes)));
       expect(lateKey, "the late upload's original").toBeDefined();
       expect(copies.has(newKeyOf(lateKey!)), "the late upload's copy").toBe(true);
       expect(await uploadsUnder(OLD_PREFIX)).toBe(0);
