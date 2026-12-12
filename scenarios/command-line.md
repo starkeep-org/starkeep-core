@@ -526,7 +526,7 @@ Scenario: [CLI-030] A local operator's script that asks for a log as JSON is tol
 Scenario: [CLI-041] An operator's earlier typing never answers a later question
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/typed-ahead.test.ts › "counts no answer that a person typed before the question (CLI-041)"
-  # Result: not run yet
+  # Result: passing since 2026-12-12 (integration, c21a5a7f)
   # Note: A long command may ask more than once, such as before and during an upgrade. A second "y" typed while the command works must not approve a deletion, or an upgrade without a backup ([CLOUD-SETUP-235]).
   Given a command at a terminal asked a question, and the operator answered "y" and Enter
   And the operator typed "y" and Enter again while the command worked
