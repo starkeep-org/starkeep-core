@@ -424,7 +424,12 @@ One upgrade of the cloud's database moves every cloud app's own tables into one 
 @cloud
 Scenario: [MIGRATE-025] A member finds every app's own rows after the cloud's upgrade moves app tables into one place
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › "the move of every app's tables into app_data > keeps each table's rows, keys, indexes and rights, and leaves one schema (MIGRATE-025)"
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › "a cloud of release 1 > takes both moves in one run, the second over what the first left (MIGRATE-025)"
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "an app from before the move to app_data > updates in place, with its rows, its rights and no second index (MIGRATE-025)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > every app's rows are in the one place, and each table answers its own app alone (MIGRATE-025, APP-DATA-162)"
+  # Result: not run yet
+  # Coverage: partial. The tests read the rows from the database; none opens an app's page after the upgrade.
   Given a deployment whose cloud apps keep the member's rows in their own tables
   And the data of an uninstalled app was kept
   When the cloud operator runs the update that moves app tables into one place
@@ -436,7 +441,9 @@ Scenario: [MIGRATE-025] A member finds every app's own rows after the cloud's up
 @cloud
 Scenario: [MIGRATE-026] A cloud operator whose deployment reached the old app limit upgrades without deleting any app's data
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › "the move of every app's tables into app_data > moves a cloud that holds all 10 schemas of the database (MIGRATE-026)"
+  # Result: not run yet
+  # Coverage: partial. The test runs the upgrade on a stand-in database that refuses an eleventh schema. No test runs the command on such a cloud.
   # Note: The upgrade creates no schema before it frees one, so it runs on a database that holds ten schemas.
   Given the cloud's database holds ten schemas, the most it may hold
   When the cloud operator runs "starkeep update --platform" and answers yes
@@ -448,7 +455,9 @@ Scenario: [MIGRATE-026] A cloud operator whose deployment reached the old app li
 @cloud
 Scenario: [MIGRATE-035] A cloud operator whose cloud apps hold tables that would meet in one place is told so before any change
   # Intent: unclear F56
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › "a cloud whose tables cannot all have their new names > is refused before any change: two tables with one name (MIGRATE-035)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > changes nothing when the database cannot take an upgrade (MIGRATE-035)"
+  # Result: not run yet
   # Note: Two app IDs meet only when one holds a double hyphen, such as "planner--daily", and the other app's table holds a double underscore.
   Given the cloud holds an app "planner" with the table "daily__notes" and an app "planner--daily" with the table "notes"
   When the cloud operator runs "starkeep update --platform"

@@ -1381,3 +1381,67 @@ Author: coordinator, 2026-12-12.
 - Review exemption: 5ead61da84f0 — one sentence of the upgrade guide, no code
 - Review exemption: 95e01ebe7fcc — records of a run, no code
 - Review exemption: 6a40565a8c11 — the third review itself and its records, no code
+
+### STA-295 · step 4 · 2026-12-12 01:40 — how PR D's grants fit the roles document
+
+- Question: Every app's role now reaches the one schema `app_data`. How does one app stay out of another's tables, as principle 1 of `docs/data-roles-and-permissions.md` asks?
+- Alternatives: grants on each table by name; one owner role per app for its tables; a view per app.
+- Choice: Grants on each table by name. `admin` owns the schema and every table, an app's role holds `USAGE` on `app_data` and `SELECT, INSERT, UPDATE, DELETE` on its own tables, and nothing grants on all tables or by default. A table that a later install makes is therefore closed to every earlier app. `packages/admin-installer/__tests__/integration/cloud-app-data.test.ts` and `cloud-app-data-migration.test.ts` try both with real roles. Two things change against one schema per app: `USAGE` lets a role learn the names of other apps' tables, as it already did in `common_data`, and `admin` is no longer a member of each app's role, which only `CREATE SCHEMA … AUTHORIZATION` needed. A moved table keeps the rights that release 1 granted on it. The section "App tables share one schema, and each table's grants confine it" of the document states the rules.
+- Cost to reverse: medium, a change of grants on live tables.
+- Tags: security, data, upgrade
+
+### STA-295 · step 4 · 2026-12-12 01:40 — a cloud with ten schemas frees one through `platform`
+
+- Question: `app_data` is an eleventh schema on a full cloud. Plan step D3.1 renames one app's schema to `app_data` and then takes the app's rights in it back.
+- Alternatives: rename one app's schema, as the plan says; move the tables of the app with the fewest tables into `platform` for the moment, drop the app's schema, create `app_data`.
+- Choice: The second, which is the plan's fallback K4. A renamed schema keeps its owner's rights and default privileges until four more statements ran, and a run that stops between them leaves an app's role with rights on later tables. The moved tables keep their own grants in `platform`, and their names hold a `$`, which no app ID and no declared table holds, so a resumed run finds them. An app called `data`, whose schema is already named `app_data`, takes the same way.
+- Cost to reverse: low, the migration is not released.
+- Tags: upgrade, data
+
+### STA-295 · step 4 · 2026-12-12 01:40 — names of keys and indexes hold a `$`
+
+- Question: Release 1 named an index after its schema and table. Two apps, such as `a` with the table `b__c` and `a__b` with `c`, can ask for one index name in one schema, and `CREATE INDEX IF NOT EXISTS` would then skip the second app's index silently.
+- Alternatives: the table's name and the columns joined by `_`; joined by `$`, shortened with a hash over 63 characters.
+- Choice: `$`, as in `planner__notes$user_id$updated_at`, because no table and no column name holds one. The install looks for an index by its columns, not its name, so a moved app gains no second index. The move renames the primary keys and leaves an index its old name unless two would collide.
+- Cost to reverse: low.
+- Tags: data, upgrade
+
+### STA-295 · step 4 · 2026-12-12 01:40 — an upgrade that cannot run is refused before the question
+
+- Question: Two old tables can ask for one new name (F56). When does the operator learn of it?
+- Alternatives: in the migration, after the backup and with the cloud held; before the question, and again in the migration.
+- Choice: Before the question. The CLI asks the database through the installer's connection, which reads the catalog alone, and the migration checks again before its first change. F56 asks the owner what the upgrade should do with such a table.
+- Cost to reverse: low.
+- Tags: upgrade, process
+
+### STA-295 · step 4 · 2026-12-12 01:40 — an install refuses an app whose ID gives another app's table names
+
+- Question: `day-planner` and `day_planner` both become `day_planner__<table>`. Release 1 gave both one schema and one role as well.
+- Alternatives: leave the case to the check of each table; refuse the second app by its ID.
+- Choice: Refuse by its ID, with "The cloud cannot hold day_planner beside day-planner, because it gives both the same table names." The check of each table reads whose a table is from its grants, and both apps have the same role name, so that check cannot tell them apart and the second app would read the first one's rows.
+- Cost to reverse: low, a refusal that a later release can lift.
+- Tags: security, data
+
+### STA-295 · step 4 · 2026-12-12 01:40 — a table's owner is read from its grants
+
+- Question: The install and the deletion of an app's data must know which tables are an app's, and a name such as `a__b__c` does not say it.
+- Alternatives: a list in `platform`; the table's access list.
+- Choice: The access list: the app's table is the one that the app's role may insert into. A list could disagree with the grants, and the grants are what protects the table. Delete-data therefore also drops a table that the manifest no longer declares.
+- Cost to reverse: low.
+- Tags: data
+
+### STA-295 · step 4 · 2026-12-12 01:40 — each statement of the move tries again after a conflict
+
+- Question: Aurora DSQL refuses a statement with 40001 when another transaction changed the catalog. The migration's own retry allows five attempts for a whole run of about 100 statements.
+- Alternatives: the run's five attempts; five attempts for each statement.
+- Choice: Five for each statement, because every statement is a transaction of its own and the run resumes at each one.
+- Cost to reverse: low.
+- Tags: upgrade
+
+### STA-295 · step 4 · 2026-12-12 01:40 — one backup covers both upgrades of one update
+
+- Question: An update that stops between `0002_common_data` and `0003_app_data` leaves a held cloud. Does the next update back up again, and which upgrade does it name?
+- Alternatives: a second backup before `0003_app_data`; the first backup alone.
+- Choice: The first backup alone. The flag names the first upgrade of the update, and once that upgrade started, its backup holds everything that members wrote, because the cloud is held since. The output names the upgrade that still has to run.
+- Cost to reverse: low.
+- Tags: upgrade
