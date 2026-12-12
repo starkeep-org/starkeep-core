@@ -3099,7 +3099,9 @@ Scenario: [SHARED-177] A visitor may still see a stopped link's album for up to 
 @cloud
 Scenario: [SHARED-240] A visitor finds a member's public link gone while the member may not use the app that made it
   # Intent: unclear F92
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a public share > finds the link gone while the owner may not use the app, and back with the same link (SHARED-240)"
+  # Result: not run yet
+  # Coverage: partial. No test asks a deployed cloud.
   Given a member published a Photos album through a public link
   And a cloud operator removed Photos from the member's apps
   When a visitor opens the link fifteen minutes later

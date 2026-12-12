@@ -299,6 +299,7 @@ import {
   type AccessGrants,
 } from "./access-enforcer.js";
 import {
+  AccountAppsUnavailable,
   mayUseApp,
   refuseAccountApp,
   type AccountAppCheckOptions,
@@ -6762,14 +6763,28 @@ async function openPublicShare(
   toClose.push(() => lookupClient.end());
 
   const share: PublicShareRow | null = await findShareByToken(lookupClient, linkToken);
-  // One answer for a token that never existed, a revoked share and an app
-  // that lost the capability: a visitor learns nothing about which.
+  // One answer for a token that never existed, a revoked share, an app that
+  // lost the capability, and an owner who may not use the app (STA-351): a
+  // visitor learns nothing about which. The row stays, so the link opens again
+  // when the cloud operator gives the app back.
   const gone = {
     ok: false,
     status: 404,
     message: "This link does not exist or was turned off",
   } as const;
   if (!share || !(await appMayPublish(lookupClient, share.app_id))) return gone;
+  try {
+    const access = await mayUseApp(share.owner_user_id, share.app_id, async () => lookupClient);
+    if (access === "refused") return gone;
+  } catch (err) {
+    if (!(err instanceof AccountAppsUnavailable)) throw err;
+    // The check's own message speaks of an account, which is the owner's.
+    return {
+      ok: false,
+      status: 503,
+      message: "This link is unavailable right now. Try again",
+    };
+  }
   if (isExpired(share, Date.now())) {
     return { ok: false, status: 410, message: "This link has expired" };
   }

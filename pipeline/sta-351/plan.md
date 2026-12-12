@@ -310,7 +310,7 @@ Each step is one commit that passes the unit tier alone. The branch stacks on ST
 - S8. Done on 2026-12-12: Sign-in callbacks (P1); tests.
 - S9. Done on 2026-12-12, with the decision "what the session authorizer passes on" and owner question F98: The session authorizer, the program's identity source, environment and memory, and app-client's refusal page (P2); tests; app-client changeset.
 - S10. Done on 2026-12-12: The consent page's sign-in first, the filtered lists and "No access" (P14, P16), OAuth (P15), the job consent callback (P17); tests, including the updated cases of section "Removed or narrowed behaviour".
-- S11. Public links (P18); tests.
+- S11. Done on 2026-12-12: Public links (P18); tests.
 - S12. Delete-data's row delete (R6); tests.
 - S13. The operator's `account-apps.ts` and `listUsers`, `createUser`; PGlite tests.
 - S14. admin-web routes and `UsersSection.tsx`; tests.

@@ -299,3 +299,13 @@
   - A job needs "Turn it on again".
 - Cost to reverse: low.
 - Tags: security, auth, ui
+
+### STA-351 · step 4 · 2026-12-12 09:05 — what a visitor of a refused public link learns
+
+- Question: What does a visitor see on a public link while the owner may not use the app, and when the check fails?
+- Choice: A refused link answers exactly as a link that never existed, in status, headers and body, on the items page and on the direct link. The check runs before the expiry check, so an expired link of a refused app does not answer "expired" either.
+  - A failed check answers 503 with "This link is unavailable right now. Try again". The check's own message names "this account", which would tell a visitor that the link has an owner's account behind it.
+  - The link's row stays. The same link opens again on its own when the operator gives the app back (F92, built as recommended). The refusal is one `if` in `openPublicShare`.
+  - A page or a file address that a visitor already loaded keeps working until the address expires, up to one hour, as after the owner turns a link off. F97 covers such addresses.
+- Cost to reverse: low.
+- Tags: security, behaviour
