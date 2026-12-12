@@ -124,6 +124,14 @@ describe("the steps of the full-database suite, on PGlite with DSQL's limit", ()
     expect((await appTableIndexes(sql)).notReady).toEqual([]);
     expect((await appTableIndexes(sql)).names).toHaveLength(20);
     expect(await appTableRights(sql, "sktest")).toEqual({ missing: [], foreign: [] });
+    const table = `app_data."2do__list_notes"`;
+    await sql(`REVOKE DELETE ON ${table} FROM sktest_app_2do`);
+    await sql(`GRANT SELECT ON ${table} TO sktest_app_2do_list`);
+    expect(await appTableRights(sql, "sktest")).toEqual({
+      missing: ["2do__list_notes DELETE"],
+      foreign: ["2do__list_notes sktest_app_2do_list SELECT"],
+    });
+    await sql(`REVOKE SELECT ON ${table} FROM sktest_app_2do_list`);
     expect((await rightsByDefault(sql)).schemas).toEqual(["common_data"]);
     for (const { name, writers } of (await installerFacts(sql)).appTables)
       expect(writers).toContain(`sktest_app_${name.split("__")[0]}`);
