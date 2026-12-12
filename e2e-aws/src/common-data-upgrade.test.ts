@@ -65,7 +65,7 @@ import { roleChain } from "../../packages/admin-installer/src/session.js";
 import { signInTestAdmin } from "./admin-user.js";
 import { readBootstrapStack, stackConfigFrom } from "./bootstrap-stack.js";
 import { chromium, signInWithBrowser, watchPageProblems } from "./browser.js";
-import { CliFailure, runCliProcess } from "./cli-process.js";
+import { CliFailure, CliStopped, runCliProcess } from "./cli-process.js";
 import { cloudAppTokens } from "./cloud-app-session.js";
 import {
   DRIVE_COVERAGE,
@@ -76,10 +76,12 @@ import {
   appTableRights,
   asAppRole,
   asInstaller,
+  cloudHold,
   installerFacts,
   ownSchemas,
   refusalOf,
   rightsByDefault,
+  takenOver,
   type Sql,
 } from "./cloud-database.js";
 import {
@@ -92,7 +94,7 @@ import {
 } from "./env.js";
 import { stepFailedRun } from "./failure-record.js";
 import {
-  pulumiLockNote,
+  updatePlatform,
   runInstallCli,
   runTeardownScript,
   signInThisMachine,
@@ -227,6 +229,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
     /** The admin's live records whose file S3 held before the upgrade. */
     let recordsBefore: Map<string, string>;
     let updateOutput = "";
+    let lateUpload: Parameters<typeof putSigned>[0] | undefined;
 
     const savedPath = join(paths.dataDir, "upgrade-journey.json");
     let saved: SavedJourney | undefined;
@@ -456,9 +459,9 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
     }
 
     /**
-     * An upload URL that outlives the update's backup and copy. The cloud signs
-     * with a cached session, so a URL may live for half a minute only, until
-     * the cloud opens its next session.
+     * An upload URL that outlives the stopped update, and the next one's backup
+     * and copy. The cloud signs with a cached session of 15 minutes, so a URL
+     * may live for half a minute only, until the cloud opens its next session.
      */
     async function longLivedUpload(bytes: Buffer): Promise<Parameters<typeof putSigned>[0]> {
       let signed!: Parameters<typeof putSigned>[0];
@@ -470,9 +473,9 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
             contentHash: sha256(bytes),
           });
           const lifetime = Number(new URL(signed.url).searchParams.get("X-Amz-Expires"));
-          expect(lifetime, "seconds that the upload URL lives").toBeGreaterThan(8 * 60);
+          expect(lifetime, "seconds that the upload URL lives").toBeGreaterThan(11 * 60);
         },
-        { timeoutMs: 10 * MINUTE, intervalMs: 15_000 },
+        { timeoutMs: 13 * MINUTE, intervalMs: 15_000 },
       );
       return signed;
     }
@@ -501,6 +504,15 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
       });
     }
 
+    /** The upload that ends after the copy. A continued run has no URL left, so AWS credentials send it. */
+    async function sendLateUpload(): Promise<Response> {
+      if (lateUpload) return putSigned(lateUpload, "image/png", lateBytes);
+      const hash = sha256(lateBytes);
+      const key = `${OLD_PREFIX}${userId}/image/${hash.slice(0, 2)}/${hash}`;
+      await s3.send(new PutObjectCommand({ Bucket: config.s3Bucket!, Key: key, Body: lateBytes }));
+      return new Response("");
+    }
+
     /** The operator's `starkeep` command, in the checkout that upgrades. */
     async function starkeep(...args: string[]): Promise<string> {
       return runCliProcess(
@@ -513,18 +525,6 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
           env: { ...process.env, STARKEEP_DIR: paths.dataDir },
         },
       );
-    }
-
-    /** The operator's update of the platform and the bootstrap stack. */
-    function updatePlatform(onOutput?: (text: string) => void): Promise<string> {
-      return runCliProcess("pnpm", ["tsx", "src/update-platform.ts"], {
-        label: "starkeep update --platform --bootstrap",
-        timeoutMs: 70 * MINUTE,
-        stoppedNote: pulumiLockNote(config.pulumiStateBucket),
-        cwd: join(REPO_ROOT, "e2e-aws"),
-        env: { ...process.env, STARKEEP_DIR: paths.dataDir },
-        onOutput,
-      });
     }
 
     async function signIn(): Promise<void> {
@@ -925,7 +925,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
       );
       let failure: unknown;
       try {
-        await updatePlatform();
+        await updatePlatform(paths, config);
       } catch (err) {
         failure = err;
       } finally {
@@ -940,7 +940,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
         "The cloud is back in service.",
         /Backup failed: .+ The upgrade did not start\./,
       ]);
-      expect(await sql("SELECT upgrading_since FROM platform.maintenance")).toEqual([]);
+      expect(await cloudHold(sql)).toBeNull();
       // The running code caches the flag for a moment.
       await eventually(
         async () => expect((await cloud(DRIVE, "/data/records?limit=1")).status).toBe(200),
@@ -950,33 +950,64 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
       expect((await objectsUnder(NEW_PREFIX)).size).toBe(0);
     });
 
+    it("an update that stops once it took the cloud out of service leaves the cloud upgrading (CLOUD-SETUP-216, CLOUD-SETUP-220)", async () => {
+      await signIn();
+      // A held cloud signs no upload, so the late one gets its URL first.
+      lateUpload = await longLivedUpload(lateBytes);
+      // The command waits here for the cloud's caches, and no detached run is under way.
+      const failure = await updatePlatform(paths, config, {
+        stopAtLine: "The cloud is upgrading.",
+      }).then(
+        () => new Error("The update passed."),
+        (err: unknown) => err,
+      );
+      if (!(failure instanceof CliStopped)) throw failure;
+      expectInOrder(failure.output, [
+        `The upgrade copies ${objectsBefore.size.toLocaleString("en-US")} files (`,
+        "Upgrades 0002_common_data and 0003_app_data change stored data. The cloud answers no requests while they run.",
+        "The cloud is upgrading.",
+      ]);
+      expect(failure.output).not.toContain("Backing up the cloud database.");
+      expect((await cloudHold(sql))?.upgrade).toBe("0002_common_data");
+      // The running code caches the flag for a moment.
+      await eventually(
+        async () => expect((await cloud(DRIVE, "/data/records?limit=1")).status).toBe(503),
+        { timeoutMs: MINUTE, intervalMs: 3_000 },
+      );
+      expect(await objectsUnder(OLD_PREFIX)).toEqual(objectsBefore);
+      expect((await objectsUnder(NEW_PREFIX)).size).toBe(0);
+    });
+
     it(
-      "the update backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-220, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-250)",
+      "the next update takes the hold over, backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-216, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-239, CLOUD-SETUP-250)",
       async () => {
         await signIn();
+        const stopped = await cloudHold(sql);
+        expect(stopped, "the hold of the stopped update").not.toBeNull();
+        let hold: ReturnType<typeof cloudHold> | undefined;
         let seen = "";
         let refusal: Promise<number> | undefined;
         let lateAnswer: Promise<string> | undefined;
-        const lateUrl = await longLivedUpload(lateBytes);
-        updateOutput = await updatePlatform((text) => {
+        const onOutput = (text: string) => {
           seen += text;
-          // The cloud's cached flag has expired once the backup starts.
+          // This update holds the cloud once its backup starts.
           if (!refusal && seen.includes("Backing up the cloud database.")) {
+            hold = cloudHold(sql);
+            hold.catch(() => {});
             refusal = cloud(DRIVE, "/data/records?limit=1").then((res) => res.status);
             refusal.catch(() => {});
           }
           if (!lateAnswer && /Copied [\d,]+ files to common-data\/\./.test(seen)) {
-            lateAnswer = putSigned(lateUrl, "image/png", lateBytes).then(
+            lateAnswer = sendLateUpload().then(
               async (res) => `${res.status} ${await res.text()}`.trim(),
               (err) => `no answer: ${String(err)} ${String((err as Error).cause ?? "")}`,
             );
           }
-        });
+        };
+        updateOutput = await updatePlatform(paths, config, { onOutput });
         expect(await lateAnswer, "the upload that ended after the copy").toBe("200");
         expectInOrder(updateOutput, [
-          `The upgrade copies ${objectsBefore.size.toLocaleString("en-US")} files (`,
-          "Upgrades 0002_common_data and 0003_app_data change stored data. The cloud answers no requests while they run.",
-          "The cloud is upgrading.",
+          "The cloud is still upgrading from an earlier update. Finishing upgrade 0002_common_data.",
           "Backing up the cloud database.",
           /Backup taken at .+, kept until .+\./,
           uploadsBefore === 1
@@ -989,6 +1020,10 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
           "The cloud is back in service.",
           "Kept the originals under shared/.",
         ]);
+        // The stopped update asked already.
+        expect(updateOutput).not.toMatch(/changes? stored data/);
+        expect(await hold).toEqual({ ...stopped, since: takenOver(stopped!.since) });
+        expect(await cloudHold(sql)).toBeNull();
         expect(await refusal, "a request during the upgrade").toBe(503);
         config = readConfig(paths)!;
         const stack = await readBootstrapStack({ stackPrefix: STACK_PREFIX, region: REGION });

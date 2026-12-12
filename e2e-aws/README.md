@@ -224,6 +224,9 @@ A run changes the stack for good. Before another run, tear the stack down and
 start again at step 2. The suite stops at its first step when the stack is not on
 release 1's layout.
 
+One step stops an update on purpose, once the cloud answers no requests. The next
+step is the operator's second update, which takes the hold over and finishes.
+
 A run that stopped after the suite filled the library can continue on the same
 stack. Find the cause of the stop first. Then run the command of step 3 with
 `STARKEEP_AWS_UPGRADE_CONTINUE=1`: the suite skips the steps that passed, and
@@ -238,8 +241,10 @@ deletes old versions of the originals.
 ## The upgrade of a full database (`src/full-database.test.ts`)
 
 Aurora DSQL allows ten schemas. This suite fills a test stack's database with
-empty schemas until DSQL refuses one more, runs the operator's update, and
-checks that migration `0003_app_data` freed a place through the `platform`
+empty schemas until DSQL refuses one more, and runs the operator's update. The
+suite ends that update's install while tables move, as a computer that loses
+power does, and checks that the cloud answers 503. A second update then takes the
+hold over and finishes. The suite checks that migration `0003_app_data` freed a place through the `platform`
 schema, that every row sits in `app_data`, and that only the suite's own schemas
 are left. Then it removes them.
 
@@ -262,9 +267,10 @@ stopped: the rows from before the update are kept in `full-database.json` in the
 prefix's run state until the suite removed its schemas. After a full run the
 stack holds `0003_app_data`, so another run needs a new stack.
 
-The last step wants a sighting of an app's table in `platform`. The look runs
-five times a second at most and can miss the tables. When that step alone
-fails, every other check passed, and a repeat needs a new stack.
+The suite looks at the database about ten times a second while tables move. When
+the update ends before the suite saw a table on its way, the step that stops the
+update fails, and a repeat needs a new stack. The last step wants a sighting of an
+app's table in `platform`. When that step alone fails, every other check passed.
 
 ## Environment contract (`src/env.ts`)
 

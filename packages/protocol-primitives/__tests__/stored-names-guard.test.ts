@@ -50,6 +50,7 @@ const ALLOWED_APP_SCHEMAS = [
   "docs/restoring-a-backup.md",
   "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts",
   "e2e-aws/src/common-data-upgrade.test.ts",
+  "e2e-aws/src/full-database.ts",
   // An experiment of its own, against a cluster of its own.
   "e2e-aws/src/poc-record-labels/",
   THIS_FILE,

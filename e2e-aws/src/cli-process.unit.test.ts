@@ -3,7 +3,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CliFailure, CliTimeout, runCliProcess, stopLiveCliProcesses } from "./cli-process.js";
+import {
+  CliFailure,
+  CliStopped,
+  CliTimeout,
+  killDetachedRun,
+  runCliProcess,
+  stopLiveCliProcesses,
+} from "./cli-process.js";
 
 /** True while a process with this pid exists. */
 function alive(pid: number): boolean {
@@ -343,6 +350,62 @@ describe("runCliProcess", () => {
         stoppedNote: note,
       });
       await expect(failed).rejects.toThrow(/^refused exited with code 3$/);
+    },
+    GROUP_TEST_LIMIT_MS,
+  );
+
+  it(
+    "stops one call at a line of its output, and no other call",
+    async () => {
+      dir = mkdtempSync(join(tmpdir(), "cli-process-"));
+      const pidFile = join(dir, "grandchild.pid");
+      const other = runCliProcess("sh", ["-c", "echo started the hang; sleep 2; echo finished"], {
+        label: "other",
+        timeoutMs: 10_000,
+        echo: false,
+      });
+      const [command, args] = hangingShell(pidFile);
+      const run = runCliProcess(command, args, {
+        label: "interrupted",
+        timeoutMs: 20_000,
+        killGraceMs: 500,
+        echo: false,
+        stopAtLine: "started the hang",
+      });
+      await expect(run).rejects.toBeInstanceOf(CliStopped);
+      await expect(run).rejects.toMatchObject({
+        message: expect.stringContaining('interrupted reached "started the hang"'),
+        output: expect.stringContaining("started the hang"),
+      });
+      expect(await goneWithin(await pidFrom(pidFile), 3_000)).toBe(true);
+      expect(await other).toContain("finished");
+    },
+    GROUP_TEST_LIMIT_MS,
+  );
+
+  it("lets a call end by itself when its output never shows the line", async () => {
+    const options = { label: "short", timeoutMs: 10_000, echo: false, stopAtLine: "never" };
+    expect(await runCliProcess("sh", ["-c", "echo done"], options)).toContain("done");
+  });
+
+  it(
+    "ends a detached run with everything it started, and leaves no exit code",
+    async () => {
+      dir = mkdtempSync(join(tmpdir(), "cli-process-"));
+      vi.stubEnv("STARKEEP_DIR", dir);
+      // Imported here, because the module reads the folder as it loads.
+      const { runStatus, startRun } = await import("../../packages/operator/src/runs.js");
+      const runDir = join(dir, "installs", "slot");
+      expect(await killDetachedRun(runDir)).toBe(false);
+      const pidFile = join(dir, "grandchild.pid");
+      const [command, args] = hangingShell(pidFile, { ignoreTerm: true });
+      startRun("slot", command, args, { cwd: dir, env: process.env });
+      const grandchild = await pidFrom(pidFile);
+      expect(runStatus("slot")).toMatchObject({ state: "running" });
+      expect(await killDetachedRun(runDir)).toBe(true);
+      expect(await goneWithin(grandchild, 3_000)).toBe(true);
+      expect(runStatus("slot")).toMatchObject({ state: "ended", code: null });
+      expect(await killDetachedRun(runDir)).toBe(false);
     },
     GROUP_TEST_LIMIT_MS,
   );
