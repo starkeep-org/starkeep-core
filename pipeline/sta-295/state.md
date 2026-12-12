@@ -7,7 +7,7 @@
 - Order: 3
 - Operator: amkoller
 - Step: 7 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`); Reviewers B and C are done (`pipeline/sta-295/review-c-2.md`, `pipeline/sta-295/review-c-3.md`)
-- Next: the owner answers F53, F54 and F55. The cloud runs of release 2 passed on PR D's head. Then PR C and PR D merge one right after the other.
+- Next: the owner answered F53, F54 and F55 on 2026-12-12 with option 1, which the code holds. PR C and PR D merge one right after the other.
 - Blocked by: nothing. Core #285 merged on 2026-12-11, and the branch sits on main 05cefbdd (#287) since the rebase of 2026-12-11.
 - PR: PR C is draft #286, https://github.com/starkeep-org/starkeep-core/pull/286; PR A was #282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
