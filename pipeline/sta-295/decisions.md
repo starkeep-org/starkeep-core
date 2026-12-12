@@ -1300,3 +1300,43 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/review-c-1.md`,
 - The direct path costs members a longer pause, and only tests against stand-ins cover it.
 - Cost to reverse: low.
 - Tags: upgrade, docs
+
+### STA-295 · step 6 · 2026-12-12 00:29 — an unanswered release stops the update
+
+- Question: A failed backup returns the cloud to service, and the request to clear the flag gets no answer. Does the update still offer to continue without a backup?
+- Alternatives: offer it, as before; read the flag again and decide; stop.
+- Choice: Stop, and say that the cloud stays upgrading. The clear may have worked, and an upgrade must not start on a cloud that serves members. The next update reads the flag.
+- Cost to reverse: low.
+- Tags: upgrade, backup, cli
+
+### STA-295 · step 6 · 2026-12-12 00:29 — every step that stops a held upgrade says that the cloud stays upgrading
+
+- Question: Which failures name the cloud's state and the command?
+- Alternatives: the backup and the health check alone; every step after the hold.
+- Choice: Every step after the hold (CLOUD-SETUP-238). The text is the one that a failed backup already used.
+- Cost to reverse: low.
+- Tags: copy, upgrade, cli
+
+### STA-295 · step 6 · 2026-12-12 00:29 — a held cloud goes on to its backup when backups cannot be set up
+
+- Question: F54 offers a way past a failed backup. Does it also cover a failed setup of backups?
+- Alternatives: stop at the setup; warn and go on to the backup, whose failure brings the offer.
+- Choice: Warn and go on. The same account policy usually refuses both, and the operator had no way past the first.
+- Cost to reverse: low.
+- Tags: upgrade, backup, cli
+
+### STA-295 · step 6 · 2026-12-12 00:29 — a question drops what the terminal already holds
+
+- Question: Does the fix for a line typed ahead cover one question or all of them?
+- Alternatives: only "Continue without a backup?"; every question.
+- Choice: Every question, in `question()` of `packages/cli/src/io.ts` (CLI-041). An answer to a question that nobody has seen is no answer. Piped input never reached a question, so no script changes.
+- Cost to reverse: low.
+- Tags: cli
+
+### STA-295 · step 6 · 2026-12-12 00:29 — the script that clears a member's cloud data refuses an older database
+
+- Question: What does `clear-user-cloud-data.ts` do on a cloud that awaits upgrade `0002_common_data`?
+- Alternatives: support both layouts; refuse before any deletion.
+- Choice: Refuse, and name `starkeep update --platform`. The script serves maintenance, and support for both layouts would outlive its use.
+- Cost to reverse: low.
+- Tags: data, scripts
