@@ -180,6 +180,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
     const release1 = resolve(REPO_ROOT, RELEASE_1_DIR ?? ".");
     const paths = runPaths(STACK_PREFIX);
     const probeId = probeApp.appId;
+    const probeRole = `"${STACK_PREFIX}_app_${probeId}"`;
     const s3 = new S3Client({ region: REGION });
 
     let anyFailed = false;
@@ -405,14 +406,22 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
       for (const file of made.values()) await expectOpens(DRIVE, file);
     }
 
-    /** A visitor without a sign-in opens the link's file, stored under `path`. */
+    /** A visitor without a sign-in opens the link's page and its file, stored under `path`. */
     async function expectPublicLinkOpens(path: RegExp): Promise<void> {
-      const link = `${config.publicBaseUrl}/public-shares/${linkToken}/file/upgrade-photo.avif`;
-      const file = await fetchFile(link);
-      const bytes = Buffer.from(await file.arrayBuffer());
-      expect(file.status, bytes.toString("utf-8").slice(0, 300)).toBe(200);
-      expect(new URL(file.url).pathname).toMatch(path);
-      expect(bytes.equals(sharedStandIn.bytes)).toBe(true);
+      const base = `${config.publicBaseUrl}/public-shares/${linkToken}`;
+      const page = await fetchFile(`${base}/items`);
+      expect(page.status, await page.clone().text()).toBe(200);
+      const { items } = (await page.json()) as {
+        items: Array<{ sizes: Array<{ url: string }> }>;
+      };
+      expect(items).toHaveLength(1);
+      for (const url of [items[0]!.sizes.at(-1)!.url, `${base}/file/upgrade-photo.avif`]) {
+        const file = await fetchFile(url);
+        const bytes = Buffer.from(await file.arrayBuffer());
+        expect(file.status, bytes.toString("utf-8").slice(0, 300)).toBe(200);
+        expect(new URL(file.url).pathname).toMatch(path);
+        expect(bytes.equals(sharedStandIn.bytes)).toBe(true);
+      }
     }
 
     /** An app's server adds a photo to the member's library, and Drive opens it. */
@@ -750,7 +759,15 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
       await register((path, init) => cloud(probeId, path, init), freshPng(45), "image/png");
 
       // The app publishes a link to the archivable photo. A visitor gets its
-      // stand-in.
+      // stand-in, on a page that needs the photo's dimensions.
+      await cloudJson(probeId, `/data/records/${archived.id}/metadata`, {
+        typeId: "image",
+        metadata: { width: 6000, height: 4000 },
+      });
+      // The page sorts by capture time, which reads the videos' table too, so
+      // the role of an app for images alone gets the read that a photo app's
+      // role has. The grant must follow its table through the upgrade.
+      await sql(`GRANT SELECT ON shared.record_video_metadata TO ${probeRole}`);
       sharedStandIn = standIn;
       const { publicShare } = await cloudJson<{ publicShare: { linkToken: string } }>(
         probeId,
@@ -1040,6 +1057,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
 
     it("a public link from before the move still shows its file (SHARED-217)", async () => {
       await expectPublicLinkOpens(/^\/common-data\//);
+      await sql(`REVOKE SELECT ON common_data.record_video_metadata FROM ${probeRole}`);
     });
 
     it("a file link saved before the move gives no file (SHARED-216)", async () => {
