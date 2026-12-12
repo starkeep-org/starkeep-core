@@ -1753,8 +1753,8 @@ The update that moves a deployment to the common data layout (CLOUD-SETUP-220 to
 Scenario: [SHARED-215] An app developer's app gets file URLs under the common data path after the cloud's move
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/cloudfront-signing.test.ts › "signCommonDataCloudFrontUrl — happy path > signs the shard-less URL of a well-formed common-data key the caller can read"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the member opens every record's file through Drive in the cloud (MIGRATE-023, SHARED-215)"
   # Result: passing since 2026-12-11 (unit, 182ec6f2)
-  # Coverage: partial. The test checks the signed URL; a page that loads the bytes waits for tier 3.
   Given the cloud moved to the common data layout
   And a member's library holds a photo that an app can read
   When the app asks the cloud for the photo's file URL
@@ -1769,8 +1769,8 @@ Scenario: [SHARED-218] An app in the cloud saves a member's new photo right afte
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "refresh-app-roles > puts each app's policy again from the registry in shared, Drive's included (SHARED-218)"
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "refresh-app-roles > puts each app's policy again from the registry in platform, Drive's included (SHARED-218)"
   # Test: packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › "the cloud's move to the common data layout > leaves the apps' recorded manifests readable to the installer on both sides (SHARED-218)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > an app that release 1 installed saves a photo, from its server and from its page (SHARED-218)"
   # Result: not run yet
-  # Coverage: partial. The tests show the roles' new policies; tier 3 covers an app that saves a photo after the move.
   # Note: The update gives every installed app access to the new layout before the cloud serves again.
   Given the cloud moved to the common data layout a minute ago
   And an app in the cloud may add photos to the member's library
@@ -1783,8 +1783,9 @@ Scenario: [SHARED-218] An app in the cloud saves a member's new photo right afte
 Scenario: [SHARED-216] A member who opens a file link saved before the cloud's move gets no file
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "common-data/* — Part B signed common-data bytes > is the ONLY path that routes to the S3 files origin"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > a file link saved before the move gives no file (SHARED-216)"
   # Result: passing since 2026-12-11 (unit, 182ec6f2)
-  # Coverage: partial. The test shows that no old path reaches the files; the error page waits for tier 3.
+  # Coverage: partial. The tests show that the old link gives an error and none of the bytes; no browser opens it.
   # Note: The owner chose no redirect from the old path. An app that asks again gets a working link (SHARED-215).
   Given a member saved a signed link to a photo on "https://cloud.example.com/shared/<link>" before the cloud moved to the common data layout
   When the member opens the saved link after the move
@@ -2939,7 +2940,9 @@ Scenario: [SHARED-169] A visitor of a label link gets no file from its direct fi
 @cloud
 Scenario: [SHARED-217] A visitor opens a public link created before the cloud's move to the common data layout and sees its photos
   # Intent: confirmed
-  # Result: no test yet
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > a public link from before the move still shows its file (SHARED-217)"
+  # Result: not run yet
+  # Coverage: partial. A shared document stands in for the photo, and no browser opens the link.
   # Note: A public link names records, not stored file paths, so the move leaves it working.
   Given a member created a public link to a photo before the cloud moved to the common data layout
   When a visitor opens the link after the move

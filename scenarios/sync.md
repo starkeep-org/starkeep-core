@@ -859,7 +859,9 @@ Scenario: [SYNC-086] A member's computer and phone keep working while the cloud 
 @mobile @cloud
 Scenario: [SYNC-087] A member's video uploading while the cloud moves to the common data layout reaches the cloud after the move
   # Intent: confirmed
-  # Result: no test yet
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the computer that held release 1's store updates, and its waiting photos reach the cloud (MIGRATE-023, SYNC-087, SYNC-088)"
+  # Result: not run yet
+  # Coverage: partial. A photo whose upload stopped after one part stands in for the video, and a computer plays the phone.
   # Note: The update cancels uploads in progress before it moves stored files. The phone sends the video again once the phone runs the cloud's sync version.
   Given a member's phone was uploading a long video when the cloud operator's update started the move to the common data layout
   When the member updates Photos after the move
@@ -885,8 +887,11 @@ Scenario: [SYNC-089] A member's photo whose upload finished while the cloud move
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "clean-up-old-layout > copies what arrived late, deletes the originals, then records the cleanup"
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "move-objects > as the catch-up copy, speaks only when it copied something"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > every file has its copy beside the original, with its size, class and tags (CLOUD-SETUP-222, SYNC-089)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the computer that held release 1's store updates, and its waiting photos reach the cloud (MIGRATE-023, SYNC-087, SYNC-088)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the cleanup deletes the originals, after a copy of a file that arrived since (CLOUD-SETUP-224, SYNC-089)"
   # Result: not run yet
-  # Coverage: partial. The tests show the copies; no test syncs the photo to a computer after them.
+  # Coverage: partial. The suite finishes a real upload after the copy, and Drive in the cloud opens the photo; no second computer syncs it.
   # Note: A device may finish an upload it started before the move. The update copies such files once more before the cloud serves again, and the cleanup copies any later one before it deletes the originals.
   Given a member's phone finished uploading a photo's file after the cloud operator's update had copied the stored files
   When the member updates Photos after the move, and the cloud operator later runs the cleanup
