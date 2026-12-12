@@ -1,6 +1,6 @@
 /**
- * Delete the data a cloud uninstall kept for one app: the tables in its
- * tables in `app_data`, its Postgres role and its files under `apps/<appId>/`.
+ * Delete the data a cloud uninstall kept for one app: its tables in
+ * `app_data`, its Postgres role and its files under `apps/<appId>/`.
  *
  * It refuses an app that is still installed in the cloud, and it touches only
  * the cloud's copy: every device keeps its own. It never deletes on its own:
