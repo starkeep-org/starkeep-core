@@ -50,7 +50,8 @@ import {
   type MigrationStepKind,
 } from "@starkeep/storage-adapter";
 import { CLOUD_LEDGER_TABLE, CLOUD_MAINTENANCE_TABLE, cleanupId } from "./catalog";
-import { gatherAppTables, whyTablesCannotGather } from "./gather-app-tables";
+import { USER_DATA_OWNER_APP_ID } from "../temp-policies";
+import { appRolePrefix, gatherAppTables, whyTablesCannotGather } from "./gather-app-tables";
 import { readCloudLedger, type SqlRunner } from "./state";
 import { CLOUD_MIGRATIONS } from "./migrations";
 
@@ -212,6 +213,38 @@ async function ensurePlatformTables(run: SqlRunner, installer: string): Promise<
   }
 }
 
+/**
+ * The database roles that a `grant` step may name by a placeholder. Their names
+ * start with the stack's prefix, and a released migration never changes.
+ */
+function rolesOfStack(installer: string): Record<string, string> {
+  return {
+    "{installer}": installer,
+    "{drive}": `${appRolePrefix(installer)}${USER_DATA_OWNER_APP_ID.replace(/-/g, "_")}`,
+  };
+}
+
+/** Every `{…}` of a grant statement. */
+const placeholdersOf = (sql: string): string[] => sql.match(/\{[^}]*\}/g) ?? [];
+
+/**
+ * Run a `grant` step. A new cluster has no role of Drive's yet, so the step
+ * leaves that grant to Drive's install, which repeats it (`runAppInstallDdl`).
+ */
+async function applyGrant(run: SqlRunner, sql: string, installer: string): Promise<void> {
+  const roles = rolesOfStack(installer);
+  let statement = sql;
+  for (const placeholder of placeholdersOf(sql)) {
+    const role = roles[placeholder]!;
+    if (placeholder === "{drive}") {
+      const { rows } = await run(`SELECT rolname FROM pg_roles WHERE rolname = $1`, [role]);
+      if (rows.length === 0) return;
+    }
+    statement = statement.replace(placeholder, quoted(role));
+  }
+  await run(statement);
+}
+
 async function applyStep(
   db: Kysely<never>,
   run: SqlRunner,
@@ -224,8 +257,10 @@ async function applyStep(
       await input.baseline();
       return;
     case "createTable":
-    case "grant":
       await run(step.sql);
+      return;
+    case "grant":
+      await applyGrant(run, step.sql, input.installer);
       return;
     case "moveObjects":
       // The caller copied the files; `migrateCloudDatabase` checked that it said so.
@@ -434,6 +469,14 @@ export async function migrateCloudDatabase(
       if (step.kind === "backfill" && !step.key) {
         throw new Error(
           `${migration.id} backfills ${step.table} without its key, which DSQL needs.`,
+        );
+      }
+      const unknown =
+        step.kind === "grant" &&
+        placeholdersOf(step.sql).find((p) => !(p in rolesOfStack(input.installer)));
+      if (unknown) {
+        throw new Error(
+          `${migration.id} grants to ${unknown}, which the cloud's runner does not know.`,
         );
       }
     }

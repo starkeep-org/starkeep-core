@@ -92,7 +92,7 @@ CREATE TABLE IF NOT EXISTS platform.app_entitlements (
 The cloud runner's `grant` step today runs a fixed SQL string (`applyStep` in `packages/admin-installer/src/dsql-migrations/runner.ts`), and both roles' names depend on the stack prefix. The runner therefore gains two placeholders in `grant` steps:
 
 - `{installer}` becomes the quoted installer role, which `RunnerInput.installer` already carries.
-- `{drive}` becomes the quoted Postgres role of `starkeep-drive` (`appIdToPgRole(stackPrefix, "starkeep-drive")`), a new `RunnerInput.drive`. A `{drive}` grant is skipped when `pg_roles` lacks the role, as on a new cluster, whose Drive install comes after the cloud data server's.
+- `{drive}` becomes the quoted Postgres role of `starkeep-drive` (`appPgRole(stackPrefix, "starkeep-drive")`), which the runner derives from `RunnerInput.installer` with `appRolePrefix` (decision "Drive's role comes from the installer's"). A `{drive}` grant is skipped when `pg_roles` lacks the role, as on a new cluster, whose Drive install comes after the cloud data server's.
 - Drive's per-app DDL (`runPerAppDdl` in `packages/admin-installer/src/dsql-ddl.ts`, the Drive branch) grants the same `SELECT`, so a new deployment's Drive gets it at its install, and every Drive redeploy repeats it.
 - Alternatives: grant `SELECT` to `PUBLIC`, as `platform.browser_keys` and `platform.maintenance` do; a new step kind per role; the placeholders. `PUBLIC` breaks R3. A step kind per role adds a kind to both runners for one string substitution. The placeholders win, and the SQLite runner keeps skipping `grant` (decision entry).
 - Placeholders are prefix-independent text in a released migration file, so the file never changes after release, as section "C12" of STA-295's plan requires.
@@ -301,7 +301,7 @@ Each step is one commit that passes the unit tier alone. The branch stacks on ST
 - S0. Done on 2026-12-11: the two DSQL probes and the HTTP API probe (section "Probes"). A8 was wrong, and section D4 changed.
 - S1. Done on 2026-12-12: move the staged scenarios into `scenarios/users-and-access.md`, `app-data.md`, `common-data.md`, `app-lifecycle.md` and `cloud-setup.md` in the v3 format (core #285), add the `# Note:` lines of section "Removed or narrowed behaviour", delete `scenarios.md`, run `pnpm check:scenarios`.
 - S2. Done on 2026-12-12: `protocol-primitives`: the codes and the messages, with unit tests; changeset. The job attention moved to S7, beside the stop that sets it.
-- S3. The runner's placeholders and `RunnerInput.drive`, with unit tests on both runners.
+- S3. Done on 2026-12-12: the runner's placeholders, with tests on both runners.
 - S4. `0004_account_apps`, the catalog, the stored names, Drive's grant in `dsql-ddl.ts`; PGlite tests.
 - S5. `account-apps.ts`, the cache, `fake-dsql.ts`'s tables; unit tests.
 - S6. The HMAC, mobile, browser-key and device branches and mobile key registration (P3 to P6, P10 to P13); tests.

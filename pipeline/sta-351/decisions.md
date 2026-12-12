@@ -194,3 +194,12 @@
   - The `gatherAppTables` step moves only tables whose name holds `$_` out of `platform`, so it never takes the two new tables.
 - Cost to reverse: none, the plan follows the code.
 - Tags: process, data
+
+### STA-351 · step 4 · 2026-12-12 07:36 — Drive's role comes from the installer's
+
+- Question: How does the cloud runner learn the name of Drive's database role for a `{drive}` grant?
+- Alternatives: a new required `RunnerInput.drive`, as section D2 of the plan said; the installer role's name, whose prefix `appRolePrefix` of PR D already turns into every app's role.
+- Choice: The installer role's name, so the runner keeps one input for the stack's roles and no caller can pass a wrong one. A wrong name would look like an absent role, the runner would skip the grant, and the broker could then read no account's apps. A test compares the result with `installerPgUser` and `appPgRole`, which the installs use.
+- Choice: Only a `{drive}` grant is skipped while the role is absent. A missing installer role fails the migration, and a placeholder that the runner does not know is refused before any change.
+- Cost to reverse: low, one function.
+- Tags: data, security

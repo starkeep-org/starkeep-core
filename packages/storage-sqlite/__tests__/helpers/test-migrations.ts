@@ -31,6 +31,7 @@ export const ADDITIVE: Migration = defineMigration({
       sql: "CREATE TABLE IF NOT EXISTS record_notes (id TEXT PRIMARY KEY)",
     },
     { kind: "grant", sql: "GRANT SELECT ON record_notes TO PUBLIC" },
+    { kind: "grant", sql: "GRANT SELECT ON record_notes TO {drive}" },
   ],
 });
 
