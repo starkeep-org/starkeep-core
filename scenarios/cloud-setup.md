@@ -1989,7 +1989,7 @@ Scenario: [CLOUD-SETUP-235] A cloud operator whose held cloud cannot be backed u
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > finishes the upgrade of a cloud from before the ledger after a yes (CLOUD-SETUP-235)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > finishes the upgrade of a cloud that an earlier update left held after a yes (CLOUD-SETUP-235)"
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "the backup that a resumed upgrade accepts > is none when AWS refuses the list, so the update tries a backup and its failure says why"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, f36d4442)
   # Coverage: partial. The tests stand in for the cloud; no real upgrade runs without a backup.
   # Note: The update asks only when the cloud cannot return to service. When the cloud can, the update returns it and asks nothing ([CLOUD-SETUP-251]). A backup that waits for another one asks nothing either, because a later update can take it.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
@@ -2010,7 +2010,7 @@ Scenario: [CLOUD-SETUP-236] A cloud operator's update with "--yes" or without a 
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > never continues without it with --yes at a terminal, and says what to do (CLOUD-SETUP-236)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > never continues without it with --yes and no terminal, and says what to do (CLOUD-SETUP-236)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > never continues without it without a terminal, and says what to do (CLOUD-SETUP-236)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, f36d4442)
   # Coverage: partial. The tests stand in for the cloud.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
   And the cloud answers no requests, because an earlier update stopped during that upgrade
@@ -2028,7 +2028,7 @@ Scenario: [CLOUD-SETUP-236] A cloud operator's update with "--yes" or without a 
 Scenario: [CLOUD-SETUP-237] A cloud operator who declined to continue without a backup gets one from a later update, and the upgrade finishes
   # Intent: unclear F54
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > takes the backup in a later update after a no, and finishes (CLOUD-SETUP-237)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (unit, f36d4442)
   # Coverage: partial. The tests stand in for the cloud.
   Given a cloud operator's update could not back up the held cloud, and the cloud operator answered no to "Continue without a backup? [y/N]"
   And AWS takes backups of the cloud database again
