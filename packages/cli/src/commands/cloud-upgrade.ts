@@ -128,14 +128,14 @@ export async function backUpHeldCloud(
       ? ["Another backup is running. The upgrade did not start. Run the update again once it ends."]
       : [`${failed} The upgrade did not start.`, ...log];
     const held = `The cloud stays upgrading. Run \`${COMMAND}\` again.`;
-    const released =
-      options.mayRelease &&
-      (await cloudServesWithoutUpgrade(io)) &&
-      (await clearCloudUpgrading(io).then(
+    if (options.mayRelease && (await cloudServesWithoutUpgrade(io))) {
+      const released = await clearCloudUpgrading(io).then(
         () => true,
         () => false,
-      ));
-    if (released) {
+      );
+      // A lost answer may follow a clear that worked. The cloud may then serve
+      // members, and an upgrade that went on would change the data under them.
+      if (!released) throw new CliError([reason[0], held, ...reason.slice(1)].join("\n"));
       io.event({ type: "progress", message: "The cloud is back in service." });
       throw new CliError(reason.join("\n"));
     }
