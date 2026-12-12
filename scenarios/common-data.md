@@ -1770,7 +1770,7 @@ Scenario: [SHARED-218] An app in the cloud saves a member's new photo right afte
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "refresh-app-roles > puts each app's policy again from the registry in platform, Drive's included (SHARED-218)"
   # Test: packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › "the cloud's move to the common data layout > leaves the apps' recorded manifests readable to the installer on both sides (SHARED-218)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > an app that release 1 installed saves a photo, from its server and from its page (SHARED-218)"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (aws, 0302c7e0)
   # Note: The update gives every installed app access to the new layout before the cloud serves again.
   Given the cloud moved to the common data layout a minute ago
   And an app in the cloud may add photos to the member's library
