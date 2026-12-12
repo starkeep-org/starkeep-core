@@ -1245,3 +1245,12 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.
 - Choice: The grant. Release 1's seed gives Probe's role the read that a photo app's role has, the visitor opens the link before and after the move, and the step revokes the grant. The grant also proves that a grant follows its table. The defect itself is older than this feature and goes to the coordinator as a ticket of its own.
 - Cost to reverse: low.
 - Tags: e2e, aws, public-sharing
+
+### STA-295 · step 4 · 2026-12-11 21:44 — the late upload's URL in the upgrade journey
+
+- Question: Run 10's update finished, and its second copy found no late file. The suite had asked for the upload URL six minutes earlier. The cloud signs with a cached 15-minute session and renews it one minute before its end, so a URL may live for half a minute. CloudTrail and the function's log show that the signing container held a session that ended at 02:32 UTC, and the upload left at 02:37. How does the suite hold a URL long enough?
+- Alternatives: sign with the operator's own credentials, which no device has; retry the upload with a new URL, which a held cloud refuses; ask the cloud until it answers a URL that lives longer than eight minutes.
+- Choice: The last, right before the update. The suite now also shows the upload's own answer before it compares the output, because run 10 had thrown that answer away.
+- The product stays as it is. A device whose URL expired asks for another one after the move (SYNC-087).
+- Cost to reverse: low.
+- Tags: e2e, aws, uploads
