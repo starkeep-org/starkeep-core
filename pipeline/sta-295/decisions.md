@@ -1140,3 +1140,20 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.
 - `rerun-app-install-ddl.ts` named one of the deleted scripts for its check. It names `debug-dsql-inspect.ts --app <appId>` now, which lists the role's grants.
 - Cost to reverse: low.
 - Tags: tests
+
+### STA-295 · step 4 · 2026-12-11 19:44 — how the upgrade suite updates a test stack
+
+- Question: `starkeep update --platform` deploys a hardened cloud data server, which S3 refuses on a test stack's files bucket (STA-349). How does C-15 run the real update?
+- Alternatives: a flag of the command; an environment variable; a value that only a caller of `applyPlatform` can pass; the installer scripts without the update command.
+- Choice: The value, `PlatformOptions.ephemeral`. `e2e-aws/src/update-platform.ts` passes it, so the suite runs the command's own order of steps. The command reads no flag and no variable for it, so an operator cannot remove a real deployment's protection by accident. `isEphemeralInstall` keeps the same rule for the installers.
+- Cost to reverse: low.
+- Tags: tests, cli, cloud
+
+### STA-295 · step 4 · 2026-12-11 19:44 — release 1 writes the data of the upgrade suite
+
+- Question: Who writes the old layout that the suite upgrades?
+- Alternatives: SQL and S3 calls of the suite; a saved fixture; release 1's own code from a second checkout.
+- Choice: Release 1's code. `STARKEEP_AWS_RELEASE_1_DIR` names an installed checkout of 391985a6, whose installer, data server and routes write the data. The suite writes only the rows of `object_availability` itself, because a test stack archives nothing. The suite skips itself without the variable, so the standard run is unchanged.
+- The rule `starkeep-expire-old-layout` is not part of the suite. A test stack's bucket has neither versions nor lifecycle rules.
+- Cost to reverse: low.
+- Tags: tests, cloud

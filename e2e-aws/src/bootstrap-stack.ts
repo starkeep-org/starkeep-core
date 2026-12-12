@@ -176,6 +176,23 @@ async function updateIfDrifted(
   await waitUntilStackUpdateComplete({ client, maxWaitTime: 15 * 60 }, { StackName: stackName });
 }
 
+/** The bootstrap stack as it runs, without an update, or undefined when none exists. */
+export async function readBootstrapStack(options: {
+  stackPrefix: string;
+  region: string;
+}): Promise<{ outputs: BootstrapOutputs; version: string | undefined } | undefined> {
+  const stackName = `${options.stackPrefix}-bootstrap`;
+  const stack = await describeStack(
+    new CloudFormationClient({ region: options.region }),
+    stackName,
+  );
+  if (!stack) return undefined;
+  return {
+    outputs: outputsFromStack(stack, stackName),
+    version: stack.Outputs?.find((o) => o.OutputKey === "BootstrapVersion")?.OutputValue,
+  };
+}
+
 async function describeStack(
   client: CloudFormationClient,
   stackName: string,

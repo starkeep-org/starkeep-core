@@ -133,6 +133,12 @@ export interface PlatformOptions {
    * rest of this update. Defaults to `starkeep update --platform --bootstrap`.
    */
   applyCommand?: string;
+  /**
+   * The cloud is a disposable test stack, installed with `--ephemeral`. Only
+   * the cloud e2e harness passes it, as a value of its own call: the command
+   * has no flag for it, so a real deployment never loses its protection here.
+   */
+  ephemeral?: boolean;
   /** How long to wait after holding the cloud upgrading. Tests shorten it. */
   upgradeWaitMs?: number;
 }
@@ -337,6 +343,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
         input: {
           ...(options.force ? { allowBackward: true } : {}),
           ...(options.held ? { heldCommits: options.held } : {}),
+          ...(options.ephemeral ? { ephemeral: true } : {}),
           stopBeforeBreaking: true,
           redeployLine: REDEPLOY_LINE,
         },
@@ -366,6 +373,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
       input: {
         ...(options.force ? { allowBackward: true } : {}),
         ...(options.held ? { heldCommits: options.held } : {}),
+        ...(options.ephemeral ? { ephemeral: true } : {}),
         ...(holding ? { allowBreaking: true } : {}),
         ...(moves ? { objectsMoved: [COMMON_DATA_MIGRATION_ID] } : {}),
         ...(announced ? {} : { redeployLine: REDEPLOY_LINE }),

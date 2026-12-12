@@ -39,6 +39,8 @@ export interface CliProcessOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** Stream the child's output to this process as it arrives. Default true. */
   readonly echo?: boolean;
+  /** Gets each piece of output as it arrives, for a step that acts while the command runs. */
+  readonly onOutput?: (text: string) => void;
   /** How long a stopped group gets after SIGTERM before SIGKILL. Default 10 s. */
   readonly killGraceMs?: number;
   /** What a stop leaves behind and how to clear it, appended when the harness stopped the call. */
@@ -247,10 +249,12 @@ export function runCliProcess(
 
     child.stdout!.on("data", (chunk: Buffer) => {
       chunks.push(chunk);
+      options.onOutput?.(chunk.toString("utf-8"));
       if (echo) process.stdout.write(chunk);
     });
     child.stderr!.on("data", (chunk: Buffer) => {
       chunks.push(chunk);
+      options.onOutput?.(chunk.toString("utf-8"));
       if (echo) process.stderr.write(chunk);
     });
     child.once("error", (err) => {

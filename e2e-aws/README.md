@@ -201,6 +201,35 @@ command holds the lock only while it works. Without `STARKEEP_AWS_TESTS=1`,
     `scripts/teardown-cloud-apps.sh`, and read the cloud registry. The step fails
     as expected until STA-164 is fixed.
 
+## The upgrade from release 1 (`src/common-data-upgrade.test.ts`)
+
+The upgrade suite takes a test stack from release 1's storage layout to the
+common data layout, and checks that each record still opens. The suite runs only
+when `STARKEEP_AWS_RELEASE_1_DIR` names an installed and built checkout of
+release 1, because release 1's own code writes the data that the upgrade meets.
+
+1. Create the checkout once: `git worktree add --detach <dir> 391985a6`, then
+   `pnpm install --frozen-lockfile` and `pnpm turbo run build` in it.
+2. Put the stack on release 1. Run the standard journey from that checkout with
+   `STARKEEP_AWS_TEARDOWN=none`.
+3. Run the suite from this checkout, with the prefix of that stack:
+
+   ```bash
+   STARKEEP_AWS_TESTS=1 STARKEEP_AWS_TEARDOWN=none \
+   STARKEEP_AWS_STACK_PREFIX=<prefix> STARKEEP_AWS_RELEASE_1_DIR=<dir> \
+     pnpm scenario-marks aws -- src/common-data-upgrade.test.ts
+   ```
+
+A run changes the stack for good. Before another run, tear the stack down and
+start again at step 2. The suite stops at its first step when the stack is not on
+release 1's layout.
+
+The suite calls the code of `starkeep update --platform` through
+`src/update-platform.ts`, because the command deploys a hardened cloud data
+server, which a test stack's files bucket refuses. A test stack's bucket has no
+lifecycle rules and no versions, so the suite does not cover the rule that
+deletes old versions of the originals.
+
 ## Environment contract (`src/env.ts`)
 
 | Var                         | Default                       | Meaning                                                                                                                                                                                                                                            |

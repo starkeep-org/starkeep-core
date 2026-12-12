@@ -30,8 +30,8 @@ import { FAKE_CLOUD_ACCOUNT } from "./fake-cloud.js";
 import { adminPasswordSignIn } from "./fake-pool.js";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const SERVER_ENTRY = join(REPO_ROOT, "apps/local-data-server/server.ts");
-const TSX_BIN = join(REPO_ROOT, "node_modules/.bin/tsx");
+const SERVER_ENTRY = "apps/local-data-server/server.ts";
+const TSX_BIN = "node_modules/.bin/tsx";
 
 export interface LocalDataServerOptions {
   /**
@@ -67,6 +67,8 @@ export interface LocalDataServerOptions {
    * the server must independently arrive at `starkeepDir`, not be told it.
    */
   loadDirFromEnvFile?: boolean;
+  /** The checkout whose server runs, installed and built. Defaults to this one. */
+  checkout?: string;
   /** Milliseconds to wait for /health before failing. */
   startTimeoutMs?: number;
   /**
@@ -258,10 +260,11 @@ export async function startLocalDataServer(
   }
   // A pre-bundled entry, when the caller's run built one, skips tsx's per-spawn
   // transpile; otherwise run from source.
-  const bundledEntry = process.env.STARKEEP_LDS_ENTRY;
+  const bundledEntry = options.checkout ? undefined : process.env.STARKEEP_LDS_ENTRY;
+  const checkout = options.checkout ?? REPO_ROOT;
   const [command, args] = bundledEntry
     ? [process.execPath, [bundledEntry]]
-    : [TSX_BIN, [SERVER_ENTRY]];
+    : [join(checkout, TSX_BIN), [join(checkout, SERVER_ENTRY)]];
   const startTimeoutMs = options.startTimeoutMs ?? 30_000;
 
   // An ephemeral port can be lost between getFreePort() releasing it and the
