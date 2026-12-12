@@ -3,6 +3,12 @@
  * statement per query text, so no transaction ever holds two DDL statements,
  * `CREATE INDEX ASYNC` (which PGlite lacks) for every index, no rename of an
  * index, and 10 schemas at most.
+ *
+ * Two texts of the catalog still read otherwise than on DSQL (seen on
+ * 2026-12-12). DSQL's `indkey` of a primary key lists every column of the table,
+ * such as `1 2 3 4 5 6` with `indnkeyatts` 2, and PGlite's lists the key columns
+ * alone. DSQL's `relacl` prints all rights as `arwdDxt`, and PGlite's as
+ * `arwdDxtm`.
  */
 import { PGlite } from "@electric-sql/pglite";
 import { Kysely, PostgresDialect, type PostgresPoolClient } from "kysely";
