@@ -25,9 +25,11 @@ The update says how many files it copies, asks, backs up the cloud's database, a
 
 When scheduled backups are off, the update asks "Backups are off. Back up first?". Answer yes, because a failed upgrade has no other copy of the old database.
 
-A cloud from before the previous release upgrades directly, with two redeploys instead of one. Members wait from the first redeploy on, so plan about an hour.
+If your cloud is older than the previous release, update it to that release first, before any computer takes this one. A direct upgrade also works, but it redeploys the cloud twice, and members wait for about an hour.
 
-An update that stops leaves one of two last lines. After "The cloud is back in service.", members work as before, and you can run the update again at any time. After "The cloud stays upgrading.", members' cloud apps wait, so run the update again soon.
+An update that stops says one of two things. After "The cloud is back in service.", members work as before, and you can run the update again at any time. After "The cloud stays upgrading.", members' cloud apps wait, so run the update again soon.
+
+When AWS refuses the backup of a cloud that stays upgrading, the update asks "Continue without a backup?" at a terminal. Answer no if you can fix the cause, such as an account policy, and run the update again. After a yes, a failed upgrade has no copy of the old database. With `--yes`, the update never continues without a backup.
 
 S3 cannot copy an archived file. When the cloud holds any, the update lists their keys and stops before it changes the cloud. Restore each file with AWS credentials for the account. `~/.starkeep/config.json` names the bucket as `s3Bucket`:
 

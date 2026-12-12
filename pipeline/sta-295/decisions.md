@@ -917,9 +917,10 @@ Written before the edit, from `docs/data-roles-and-permissions.md` (sections "St
 
 ### STA-295 · step 4 · 2026-12-11 18:09 — the cleanup's catch-up copy skips files that members deleted
 
-- Question: The plan's cleanup copies every original that lacks its copy, and then deletes the originals. After the move, a member who deletes a photo deletes the copy under `common-data/`, while the original stays. A plain catch-up would bring the deleted file back. What does the cleanup copy?
+- Question: The plan's cleanup copies every original that lacks its copy, and then deletes the originals. An app may have deleted a copy under `common-data/` through the file route, while the original stays. A plain catch-up would bring that file back. What does the cleanup copy?
 - Alternatives: copy everything without a copy; copy nothing, which loses a file whose upload ended after the update (SYNC-089); copy only the files that arrived since the move's end.
 - Choice: Only the files that arrived since the end of `0002_common_data` in the ledger, less one hour for clock differences. Each pass deletes only the files its own listing saw, so a file that arrives during the cleanup gets its copy in the next pass.
+- Corrected on 2026-12-11 23:48: the entry first said that a member's deletion deletes the copy. It does not: the deletion marks the record, and the file stays. The cleanup therefore also copies every older file that a record names, live or in the Trash (F53, entry of 2026-12-11 23:48).
 - Cost to reverse: low.
 - Tags: data, cleanup, privacy
 
@@ -1270,3 +1271,32 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.
 - Choice: Ask the owner, because the answer decides which member data the cleanup deletes, and the entry's reason does not match the code. The code keeps its present behaviour until the implementer builds the recommendation.
 - Cost to reverse: low.
 - Tags: data, cleanup
+
+### STA-295 · step 5 · 2026-12-11 23:48 — the cleanup copies every old file that a record names (F53, option 1)
+
+- Question: Which old files without a copy does the cleanup copy before it deletes the originals?
+- Alternatives: those that a live record names; those that any record names, the Trash included; all of them.
+- Choice: Those that any record names, the recommendation of F53. The number in the cleanup's question needs no new words: it counts the files that get no copy, and "no record names them" was wrong for a file in the Trash until now.
+- Cost to reverse: low before a cleanup ran, high 30 days after one.
+- Tags: data, cleanup
+
+### STA-295 · step 5 · 2026-12-11 23:48 — a held cloud may upgrade without a backup after a person's yes (F54, option 1)
+
+- Question: When does the update ask "Continue without a backup?"
+- Alternatives: after every failed backup; only when the cloud cannot return to service; only in an update that resumes another one.
+- Choice: Only when the cloud cannot return to service, which includes the first update of a cloud from before release 1. A cloud that can return does so (CLOUD-SETUP-251), and its operator can turn scheduled backups off and decline the backup there (CLOUD-SETUP-252).
+- A backup that waits for another one brings no question, because a later update can take it. `--yes` answers the update's other questions and never this one. The final message repeats the reason after a no, so CLOUD-SETUP-233 keeps its text.
+- A resumed update no longer stops when AWS refuses the list of kept backups. It counts as no backup, and the backup that follows fails with AWS's reason, where the question is.
+- Cost to reverse: low.
+- Tags: upgrade, backup, cli
+
+### STA-295 · step 5 · 2026-12-11 23:48 — the guide advises release 1 first, and the command does not enforce it
+
+Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/review-c-1.md`, finding 8.
+
+- Question: Must a cloud from before release 1 get release 1 before release 2?
+- Alternatives: refuse the direct upgrade; advise release 1 first in the guide.
+- Choice: Advise. CLOUD-SETUP-228 and R59 promise that an operator who skipped releases updates once. A refusal at the cloud step would come after this computer's store took the upgrade, which a release 1 checkout refuses. The direct path fails safe: a failure leaves the cloud held, with its data.
+- The direct path costs members a longer pause, and only tests against stand-ins cover it.
+- Cost to reverse: low.
+- Tags: upgrade, docs
