@@ -200,3 +200,11 @@
 - Choice: the suite. Vitest turns an `it.fails` failure into a pass only after the `afterEach` hooks ran, so the journey's hook counted both expected failures as failed steps. `stepFailedRun` in `e2e-aws/src/failure-record.ts` now reads the marker, and it also counts an expected failure that passes. The stack came down by hand, after a dry run that listed only `sktest` resources. The apps journey then runs with `STARKEEP_AWS_TEARDOWN=all` instead of the standard `none`, because it shares the journey and shows that the teardown now runs.
 - Cost to reverse: low; one function and its call.
 - Tags: tests, environments
+
+### D26. STA-359 · step 7 · 2026-12-11 19:48 — The rebase onto main needs no new tier run
+
+- Question: #285 merged, so the core branch moved from 56fac5ba to `main` at 391985a6. Do the tiers run again?
+- Alternatives: run every tier again; keep the results.
+- Choice: keep the results. The trees of 56fac5ba and 391985a6 are equal. `git range-diff` reports all 94 commits as equal, and the branch's tree before the rebase (c00d03eb) equals the tree after it (617c6873). The scenario ID check found no missing ID in any file. The marks keep the commits that the tests ran on, and those commits are no longer on the branch.
+- Cost to reverse: low; a new run of the tiers.
+- Tags: tests, process

@@ -6,13 +6,13 @@
 - Size: large, in two slices: core (this branch) and apps (starkeep-apps branch `chore/sta-359-confirm-suspected-defects`); both stack on the STA-356 branches
 - Order: 5
 - Operator: amkoller
-- Step: 6 Reviewer C, done (`review-c.md`). Reviewer C read Reviewer B's commits and batch B11, changed no verdict, and fixed a fourth case in which the marks tool recorded an expected failure as passing (D23). Every batch has a review (`review-*.md`), and Reviewer B read a sample (D22, `review-sample.md`) and overturned one verdict, PHOTOS-SHARE-015. The set has 143 confirmed rows, 2 disconfirmed rows and 1 row that no tier can exercise. No verdict is open. The review `review-rest.md` covers the B17 remainder, B18, B19, B20, RESIDENCY-145, decisions D14 to D20 and the whole set. Both branches sit on the STA-356 heads (core 56fac5ba, apps 18b64a7; `decisions.md`, D17). `sktest` is torn down.
-- Next: step 7, the shipper. The shipper reads section "For the shipper" of `review-rest.md` and sections "Notes for the next step" of `review-sample.md` and `review-c.md`, adds the `example-app-unit` marks tier (D12), runs the marks and the full local tiers, moves F80 and F81 to repository questions, and comments on or closes the tickets. APP-LIFE-170's mark needs a tier-3 run with a teardown.
-- Blocked by: none for the work; the PRs stack on core #285 and apps #91 and retarget after those merge
-- PR: none yet
-- Branch base: origin/chore/sta-356-scenario-standard-v3 in both repositories
-- IDs: F80…89 (F80 and F81 used); repository questions core Q65…69, apps Q101…105; one new scenario, RESIDENCY-145 (D18)
-- Updated: 2026-12-11 17:38
+- Step: 7 Shipper, done (`results/step-7.md`). Every tier ran, and every mark is current. The set has 143 confirmed rows, 2 disconfirmed rows and 1 row that no tier can exercise. The core branch sits on `main` at 391985a6 (D26), and the apps branch sits on the STA-356 head 18b64a7. `sktest` is torn down.
+- Next: hosted CI on both PRs, then the coordinator's merge gate. The coordinator posts the texts of `~/projects/starkeep/coord/sta-359-ticket-updates.md` after both PRs merge.
+- Blocked by: none for core; the apps PR stacks on apps #91 and retargets to `main` after #91 merges
+- PR: core #287, apps #92 (both drafts)
+- Branch base: `main` in core, `origin/chore/sta-356-scenario-standard-v3` in apps
+- IDs: F80…89 (F80 and F81 became core questions Q65 and Q66); repository questions core Q67…69, apps Q101…105 still free; one new scenario, RESIDENCY-145 (D18)
+- Updated: 2026-12-11 19:48
 
 ## Request
 
