@@ -1747,6 +1747,7 @@ Scenario: [CLOUD-SETUP-216] A cloud operator whose update stopped during an upgr
   # Test: packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › "the cloud's move to the common data layout > finishes at the next run wherever the first one stopped (CLOUD-SETUP-216)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > finishes an upgrade an earlier update left, without asking (CLOUD-SETUP-216)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > keeps the cloud held when the copy stops, and the next update goes on (CLOUD-SETUP-216)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > runs the install again after one that stopped behind its migration, because an earlier install of the same update may have recorded this code (CLOUD-SETUP-216, CLOUD-SETUP-228)"
   # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests rerun the runner after a stopped migration and the command against a stand-in flag; Drive listing every file once waits for PR B's upgrade and tier 3.
   # Note: Every upgrade step can run again safely, so the next update finishes from where the last one stopped.
