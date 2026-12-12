@@ -14,6 +14,7 @@ import {
   readCloudLedger,
   readMaintenance,
   setMaintenance,
+  takeOverMaintenance,
   type CloudLedgerRow,
   type MaintenanceRow,
   type SqlRunner,
@@ -68,8 +69,9 @@ async function withPool<T>(
 /** The reads and writes below, which tests replace with a stand-in database. */
 export interface CloudDatabaseAccess {
   read(io: Io): Promise<CloudDatabaseState>;
-  setUpgrading(io: Io, migrationId: string, build: string): Promise<void>;
-  clearUpgrading(io: Io): Promise<void>;
+  setUpgrading(io: Io, migrationId: string, build: string): Promise<string | null>;
+  takeOver(io: Io, since: string): Promise<string | null>;
+  clearUpgrading(io: Io, since: string): Promise<boolean>;
   serves(io: Io): Promise<boolean>;
   codeReadsFlag(io: Io): Promise<boolean>;
   codeNeeds(io: Io): Promise<string | null>;
@@ -131,17 +133,44 @@ async function readState(run: SqlRunner): Promise<CloudDatabaseState> {
   return { ledger, maintenance: ledger === null ? null : await readMaintenance(run) };
 }
 
-/** Hold the cloud upgrading: every route but health answers 503 once its cache expires. */
-export async function setCloudUpgrading(io: Io, migrationId: string, build: string): Promise<void> {
-  const replaced = replacedAccess();
-  if (replaced) return replaced.setUpgrading(io, migrationId, build);
-  await withInstaller(io, (run) => setMaintenance(run, { migrationId, build }));
+/** Why an update leaves a cloud alone that an update elsewhere holds (CLOUD-SETUP-239). */
+export const HELD_ELSEWHERE =
+  "Another update holds the cloud, so the cloud stays upgrading until that update ends.";
+
+function held(since: string | null): string {
+  if (since === null) throw new CliError(HELD_ELSEWHERE);
+  return since;
 }
 
-export async function clearCloudUpgrading(io: Io): Promise<void> {
+/**
+ * Hold the cloud upgrading: every route but health answers 503 once its cache
+ * expires. Answers the hold's time, which {@link clearCloudUpgrading} takes.
+ */
+export async function setCloudUpgrading(
+  io: Io,
+  migrationId: string,
+  build: string,
+): Promise<string> {
   const replaced = replacedAccess();
-  if (replaced) return replaced.clearUpgrading(io);
-  await withInstaller(io, (run) => clearMaintenance(run));
+  if (replaced) return held(await replaced.setUpgrading(io, migrationId, build));
+  return held(await withInstaller(io, (run) => setMaintenance(run, { migrationId, build })));
+}
+
+/** Take over the hold that an earlier update left at `since`, and answer the new one's time. */
+export async function takeOverCloudUpgrading(io: Io, since: string): Promise<string> {
+  const replaced = replacedAccess();
+  if (replaced) return held(await replaced.takeOver(io, since));
+  return held(await withInstaller(io, (run) => takeOverMaintenance(run, since)));
+}
+
+/**
+ * Return the cloud to service, unless an update elsewhere took the hold of
+ * `since` over. Answers whether the cloud is back.
+ */
+export async function clearCloudUpgrading(io: Io, since: string): Promise<boolean> {
+  const replaced = replacedAccess();
+  if (replaced) return replaced.clearUpgrading(io, since);
+  return withInstaller(io, (run) => clearMaintenance(run, since));
 }
 
 /** What the cloud's public health check answers, or null without an answer. */
@@ -192,6 +221,23 @@ export async function cloudServesWithoutUpgrade(io: Io): Promise<boolean> {
     const needs = await cloudCodeNeeds(io);
     const { ledger } = await readCloudDatabase(io);
     return ledger?.some((row) => row.id === needs && row.finishedAt !== null) ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the cloud refuses its members because its code needs an upgrade that
+ * the database lacks, flag or not: the first of two installs deploys such
+ * code. Only a cloud that says so counts. No answer counts as no, so an update
+ * never takes a cloud that serves for one that an earlier update left down.
+ */
+export async function cloudAwaitsUpgrade(io: Io): Promise<boolean> {
+  try {
+    const needs = await cloudCodeNeeds(io);
+    if (needs === null) return false;
+    const { ledger } = await readCloudDatabase(io);
+    return !ledger?.some((row) => row.id === needs && row.finishedAt !== null);
   } catch {
     return false;
   }

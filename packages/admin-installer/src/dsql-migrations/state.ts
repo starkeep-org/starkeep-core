@@ -24,7 +24,10 @@ export interface CloudLedgerRow {
 }
 
 export interface MaintenanceRow {
-  /** When the update set the flag, ISO 8601. */
+  /**
+   * When an update set the flag, ISO 8601. The time also names the update that
+   * holds the cloud: one that takes over adds a millisecond.
+   */
   upgradingSince: string;
   /** The breaking migration the update runs, or null before it starts. */
   migrationId: string | null;
@@ -82,23 +85,49 @@ export async function readMaintenance(run: SqlRunner): Promise<MaintenanceRow | 
 
 /**
  * Set the flag: from now on the cloud data server answers every route but
- * its health checks with 503 "upgrading", once its cache expires.
+ * its health checks with 503 "upgrading", once its cache expires. Answers the
+ * flag's time, or null when another update holds the cloud already.
  */
 export async function setMaintenance(
   run: SqlRunner,
   flag: { migrationId: string | null; build: string },
-): Promise<void> {
-  await run(
+): Promise<string | null> {
+  const { rows } = await run(
     `INSERT INTO ${CLOUD_MAINTENANCE_TABLE} (id, upgrading_since, migration_id, build)
      VALUES ('upgrade', $1, $2, $3)
-     ON CONFLICT (id) DO UPDATE SET migration_id = EXCLUDED.migration_id, build = EXCLUDED.build`,
+     ON CONFLICT (id) DO NOTHING RETURNING upgrading_since`,
     [new Date().toISOString(), flag.migrationId, flag.build],
   );
+  return rows[0] ? String(rows[0].upgrading_since) : null;
 }
 
-/** Clear the flag: the cloud serves again once its cache expires. */
-export async function clearMaintenance(run: SqlRunner): Promise<void> {
-  await run(`DELETE FROM ${CLOUD_MAINTENANCE_TABLE} WHERE id = 'upgrade'`);
+/**
+ * Take over the flag that an earlier update set at `since`, so that update
+ * can no longer clear it, should it still run on another computer. Answers
+ * the flag's new time, one millisecond later, which still tells a backup from
+ * before the hold from one after it. Null when the flag changed meanwhile.
+ */
+export async function takeOverMaintenance(run: SqlRunner, since: string): Promise<string | null> {
+  const { rows } = await run(
+    `UPDATE ${CLOUD_MAINTENANCE_TABLE} SET upgrading_since = $2
+     WHERE id = 'upgrade' AND upgrading_since = $1 RETURNING upgrading_since`,
+    [since, new Date(Date.parse(since) + 1).toISOString()],
+  );
+  return rows[0] ? String(rows[0].upgrading_since) : null;
+}
+
+/**
+ * Clear the flag while it still carries `since`: the cloud serves again once
+ * its cache expires. One statement checks and clears, so no other update can
+ * take over in between. Answers false while another update holds the cloud.
+ */
+export async function clearMaintenance(run: SqlRunner, since: string): Promise<boolean> {
+  const { rows } = await run(
+    `DELETE FROM ${CLOUD_MAINTENANCE_TABLE}
+     WHERE id = 'upgrade' AND upgrading_since = $1 RETURNING id`,
+    [since],
+  );
+  return rows.length > 0 || (await readMaintenance(run)) === null;
 }
 
 /**

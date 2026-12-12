@@ -379,6 +379,43 @@ Scenario: [MIGRATE-032] A member whose background job comes due while the cloud 
   And the job did not run during the upgrade
 ```
 
+```gherkin
+@cloud
+Scenario: [MIGRATE-033] A cloud operator whose first update stopped between the cloud's two redeploys finishes the upgrade with the next update
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > a first install that left the cloud on code which needs the upgrade > finishes in the next update without asking again (MIGRATE-033)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > a first install that left the cloud on code which needs the upgrade > stays held when the next update cannot back it up either, and the update says so (MIGRATE-033)"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud; no real cloud from before release 1 stopped there.
+  # Note: The first redeploy brings code that answers no member until the upgrade ends, so the next update treats the cloud as one that an earlier update left upgrading ([CLOUD-SETUP-216](cloud-setup.md)). A backup that fails then has the outcomes of [CLOUD-SETUP-233](cloud-setup.md) and [CLOUD-SETUP-235](cloud-setup.md).
+  Given a deployment installed before the cloud's database recorded upgrades
+  And the cloud operator approved an upgrade that renames or moves stored data
+  And that update stopped after the first of two redeploys, before it said "The cloud is upgrading."
+  When the cloud operator runs "starkeep update --platform" again
+  Then the output says "The cloud is still upgrading from an earlier update. Finishing upgrade <upgrade>."
+  And the update asks no question about the upgrade
+  And the update takes a backup before the upgrade changes any stored data
+  And the output says "The cloud is back in service."
+```
+
+```gherkin
+@cloud
+Scenario: [MIGRATE-034] A cloud operator whose update fails in the first of two redeploys reads whether members' cloud apps already wait
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > a first install that left the cloud on code which needs the upgrade > says that the cloud stays upgrading when that install itself fails behind its deploy (MIGRATE-034)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > a first install that left the cloud on code which needs the upgrade > says nothing of an upgrade when that install fails before its deploy, because the old code serves (MIGRATE-034)"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud.
+  # Note: The update asks the cloud which upgrade its code needs. When the cloud gives no answer, the update prints the error alone.
+  Given a deployment installed before the cloud's database recorded upgrades
+  And the checkout holds an upgrade that renames or moves stored data
+  When the cloud operator's update fails in the first of two redeploys, after the cloud runs the new code
+  Then the output says "The cloud stays upgrading. Run `starkeep update --platform` again."
+  When the update instead fails before the cloud runs the new code
+  Then the output names the error and does not say that the cloud stays upgrading
+  And members' cloud apps work as before
+```
+
 ## The move to the common data layout
 
 ```gherkin
