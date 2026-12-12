@@ -222,7 +222,8 @@ release 1, because release 1's own code writes the data that the upgrade meets.
 
 A run changes the stack for good. Before another run, tear the stack down and
 start again at step 2. The suite stops at its first step when the stack is not on
-release 1's layout.
+release 1's layout. The suite refuses a prefix that does not start with `sktest`,
+and the prefix of a deployment on this computer.
 
 One step stops an update on purpose, once the cloud answers no requests. The next
 step is the operator's second update, which takes the hold over and finishes.
@@ -244,9 +245,9 @@ Aurora DSQL allows ten schemas. This suite fills a test stack's database with
 empty schemas until DSQL refuses one more, and runs the operator's update. The
 suite ends that update's install while tables move, as a computer that loses
 power does, and checks that the cloud answers 503. A second update then takes the
-hold over and finishes. The suite checks that migration `0003_app_data` freed a place through the `platform`
-schema, that every row sits in `app_data`, and that only the suite's own schemas
-are left. Then it removes them.
+hold over and finishes. The suite checks that migration `0003_app_data` freed a
+place through the `platform` schema, that every row sits in `app_data`, and that
+only the suite's own schemas are left. Then it removes them.
 
 The stack must hold `0002_common_data` and not `0003_app_data`. The upgrade
 suite leaves that state when it runs from a checkout that has no `0003_app_data`,
