@@ -1314,6 +1314,17 @@ describe("the cloud database's upgrade (STA-295)", () => {
         expect(t.out()).toContain("The cloud is back in service.");
         expect(deploys()).toEqual([]);
       });
+
+      it("offers nothing when the return to service gets no answer, because the cloud may serve again (CLOUD-SETUP-235)", async () => {
+        fakeCloudDatabase.clearAnswerLost = true;
+        const t = terminal("y", "y");
+        await expect(applyPlatform(t.handle, { ...upgrade, yes: false })).rejects.toMatchObject({
+          message: `Backup failed: AccessDenied. The upgrade did not start.\n${HELD}\n${LOG}`,
+          exitCode: 1,
+        });
+        expect(t.out()).not.toContain(QUESTION);
+        expect(deploys()).toEqual([]);
+      });
     });
   });
 

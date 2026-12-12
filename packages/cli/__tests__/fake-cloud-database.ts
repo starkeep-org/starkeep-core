@@ -25,6 +25,8 @@ export const fakeCloudDatabase = {
   codeCatalog: [...CLOUD_MIGRATION_CATALOG] as readonly { id: string; kind: string }[],
   /** The flag's writes, in order: the migration set, or "cleared". */
   flagWrites: [] as string[],
+  /** Whether the flag's clearing reaches the database and its answer gets lost. */
+  clearAnswerLost: false,
 };
 
 /**
@@ -58,6 +60,7 @@ export function resetFakeCloudDatabase(): void {
   fakeCloudDatabase.codeReadsFlag = true;
   fakeCloudDatabase.codeCatalog = [...CLOUD_MIGRATION_CATALOG];
   fakeCloudDatabase.flagWrites = [];
+  fakeCloudDatabase.clearAnswerLost = false;
 }
 
 export const fakeCloudDatabaseAccess: CloudDatabaseAccess = {
@@ -82,6 +85,7 @@ export const fakeCloudDatabaseAccess: CloudDatabaseAccess = {
   async clearUpgrading() {
     fakeCloudDatabase.flagWrites.push("cleared");
     fakeCloudDatabase.maintenance = null;
+    if (fakeCloudDatabase.clearAnswerLost) throw new Error("Connection terminated");
   },
   async serves() {
     return fakeCloudDatabase.serves;

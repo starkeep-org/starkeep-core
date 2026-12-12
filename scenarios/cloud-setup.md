@@ -1989,9 +1989,10 @@ Scenario: [CLOUD-SETUP-235] A cloud operator whose held cloud cannot be backed u
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > finishes the upgrade of a cloud from before the ledger after a yes (CLOUD-SETUP-235)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > finishes the upgrade of a cloud that an earlier update left held after a yes (CLOUD-SETUP-235)"
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "the backup that a resumed upgrade accepts > is none when AWS refuses the list, so the update tries a backup and its failure says why"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > offers nothing when the return to service gets no answer, because the cloud may serve again (CLOUD-SETUP-235)"
   # Result: passing since 2026-12-11 (unit, f36d4442)
   # Coverage: partial. The tests stand in for the cloud; no real upgrade runs without a backup.
-  # Note: The update asks only when the cloud cannot return to service. When the cloud can, the update returns it and asks nothing ([CLOUD-SETUP-251]). A backup that waits for another one asks nothing either, because a later update can take it.
+  # Note: The update asks only when the cloud cannot return to service. When the cloud can, the update returns it and asks nothing ([CLOUD-SETUP-251]), even when the return gets no answer. A backup that waits for another one asks nothing either, because a later update can take it.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
   And the cloud answers no requests, because an earlier update stopped during that upgrade
   And AWS refuses or fails the backup
