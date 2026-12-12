@@ -3155,6 +3155,18 @@
     "commit": "d56e2032",
     "date": "2026-12-08"
   },
+  "packages/admin-installer/__tests__/cloud-app-tables.test.ts › an install that the cloud database cannot hold (R54) > names a table that the cloud cannot name (APP-DATA-164)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "968e7c08",
+    "date": "2026-12-12"
+  },
+  "packages/admin-installer/__tests__/cloud-app-tables.test.ts › an install that the cloud database cannot hold (R54) > names the room that is left and what the app needs (APP-DATA-163)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "968e7c08",
+    "date": "2026-12-12"
+  },
   "packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › ephemeral e2e installs (ephemeral=true) skip hardening > leaves the DSQL cluster unprotected so teardown can drop it": {
     "status": "passing",
     "tier": "unit",
@@ -3857,6 +3869,54 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
+  "packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › a cloud of release 1 > takes both moves in one run, the second over what the first left (MIGRATE-025)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "968e7c08",
+    "date": "2026-12-12"
+  },
+  "packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › a cloud whose tables cannot all have their new names > is refused before any change: two tables with one name (MIGRATE-035)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "968e7c08",
+    "date": "2026-12-12"
+  },
+  "packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › the move of every app's tables into app_data > keeps each table's rows, keys, indexes and rights, and leaves one schema (MIGRATE-025)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "968e7c08",
+    "date": "2026-12-12"
+  },
+  "packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › the move of every app's tables into app_data > leaves each app's role its own tables alone, and no right on a later one (APP-DATA-162)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "968e7c08",
+    "date": "2026-12-12"
+  },
+  "packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › the move of every app's tables into app_data > moves a cloud that holds all 10 schemas of the database (MIGRATE-026)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "968e7c08",
+    "date": "2026-12-12"
+  },
+  "packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › a cloud with more apps than its database holds schemas > installs eleven apps, and each reads its own rows alone (APP-DATA-161)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "968e7c08",
+    "date": "2026-12-12"
+  },
+  "packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › an app from before the move to app_data > updates in place, with its rows, its rights and no second index (MIGRATE-025)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "968e7c08",
+    "date": "2026-12-12"
+  },
+  "packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › what an app's database role reaches in app_data > gives starkeep_drive no right on any table of planner (APP-DATA-162)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "968e7c08",
+    "date": "2026-12-12"
+  },
   "packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › commonDataKeysInUse > answers the keys that any member's record names, live or in the Trash (SHARED-219)": {
     "status": "passing",
     "tier": "integration",
@@ -4387,6 +4447,12 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-installer/__tests__/orchestrator.test.ts › install > changes nothing when the cloud database has too little room for the app's tables (APP-DATA-163)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "968e7c08",
+    "date": "2026-12-12"
   },
   "packages/admin-installer/__tests__/orchestrator.test.ts › install > deletes a dropped site after a web install that had no bundle": {
     "status": "passing",
@@ -9079,11 +9145,23 @@
     "commit": "5ead61da",
     "date": "2026-12-12"
   },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the move to the common data layout > changes nothing when the database cannot take an upgrade (MIGRATE-035)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "968e7c08",
+    "date": "2026-12-12"
+  },
   "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the move to the common data layout > copies the files and refreshes the roles in the window, copies once more after the deploy, and keeps the originals (CLOUD-SETUP-222)": {
     "status": "passing",
     "tier": "unit",
     "commit": "c5a981ba",
     "date": "2026-12-11"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the move to the common data layout > goes on with the second upgrade alone when the first one finished, without another backup (CLOUD-SETUP-216)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "968e7c08",
+    "date": "2026-12-12"
   },
   "packages/cli/__tests__/update-platform.test.ts › the cloud database's upgrade (STA-295) > the move to the common data layout > keeps the cloud held when the copy stops, and the next update goes on (CLOUD-SETUP-216)": {
     "status": "passing",

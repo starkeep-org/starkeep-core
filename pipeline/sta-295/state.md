@@ -21,6 +21,7 @@
 - IDs used: APP-DATA-161 to APP-DATA-164, MIGRATE-025, MIGRATE-026, MIGRATE-035, F56. The next free owner question is F57.
 - 2026-12-12 D-0: the scenarios sit in `scenarios/app-data.md` and `scenarios/data-upgrades.md`.
 - 2026-12-12 D-1 to D-5: the names, the grants, the migration `0003_app_data`, the install's and the update's refusals, the docs and the cloud test. No run has met Aurora DSQL yet.
+- 2026-12-12 local tiers on 968e7c08 with `pnpm scenario-marks`: unit 6690/0/0, integration 1159/0/0, e2e (tier 2) 45/0/0. Draft PR #288, https://github.com/starkeep-org/starkeep-core/pull/288. No browser or AWS run followed this change.
 
 ## Release 2 notes
 
