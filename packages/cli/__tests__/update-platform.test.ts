@@ -1039,8 +1039,14 @@ describe("the cloud database's upgrade (STA-295)", () => {
     it.each([
       [
         "a failed backup (CLOUD-SETUP-251)",
-        new CliError("Backup failed: AccessDenied.", 1, "BACKUP_FAILED"),
-        "Backup failed: AccessDenied. The upgrade did not start.",
+        // A run's failure names its log on a line of its own.
+        new CliError(
+          "Backup failed: AccessDenied.\nThe whole log: /runs/output.log",
+          1,
+          "BACKUP_FAILED",
+          "/runs/output.log",
+        ),
+        "Backup failed: AccessDenied. The upgrade did not start.\nThe whole log: /runs/output.log",
       ],
       [
         "another backup that runs (CLOUD-SETUP-229)",

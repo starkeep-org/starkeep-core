@@ -114,9 +114,11 @@ export async function backUpHeldCloud(
     });
   } catch (err) {
     const busy = err instanceof CliError && err.code === BUSY;
+    // A failed run's message names its log on a second line, which stays last.
+    const [failed, ...log] = (err instanceof Error ? err.message : String(err)).split("\n");
     const reason = busy
-      ? "Another backup is running. The upgrade did not start. Run the update again once it ends."
-      : `${err instanceof Error ? err.message : String(err)} The upgrade did not start.`;
+      ? ["Another backup is running. The upgrade did not start. Run the update again once it ends."]
+      : [`${failed} The upgrade did not start.`, ...log];
     const held = `The cloud stays upgrading. Run \`${COMMAND}\` again.`;
     const released =
       mayRelease &&
@@ -125,9 +127,9 @@ export async function backUpHeldCloud(
         () => true,
         () => false,
       ));
-    if (!released) throw new CliError(`${reason}\n${held}`);
+    if (!released) throw new CliError([reason[0], held, ...reason.slice(1)].join("\n"));
     io.event({ type: "progress", message: "The cloud is back in service." });
-    throw new CliError(reason);
+    throw new CliError(reason.join("\n"));
   }
 }
 

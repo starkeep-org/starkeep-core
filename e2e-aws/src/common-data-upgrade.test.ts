@@ -758,7 +758,8 @@ interface MadeFile {
       if (!(failure instanceof CliFailure)) throw failure ?? new Error("The update passed.");
       expect(failure.exitCode, failure.output).toBe(1);
       expectInOrder(failure.output, [
-        "The stack reached UPDATE_COMPLETE.",
+        // A rerun after a later step's failure finds the bootstrap updated.
+        /The stack reached UPDATE_COMPLETE\.|The stack already matches this template\./,
         "The cloud is upgrading.",
         "The cloud is back in service.",
         /Backup failed: .+ The upgrade did not start\./,

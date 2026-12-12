@@ -2530,6 +2530,13 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > an update whose backup AWS refuses returns the cloud to service and changes no stored data (CLOUD-SETUP-251)": {
+    "status": "failing",
+    "tier": "aws",
+    "commit": "18d38557",
+    "date": "2026-12-11",
+    "message": "AssertionError: \"/Backup failed: .+ The upgrade did not start\\./\" is missing after:"
+  },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated": {
     "status": "passing",
     "tier": "aws",

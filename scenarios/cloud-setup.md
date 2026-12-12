@@ -1572,7 +1572,7 @@ Scenario: [CLOUD-SETUP-251] A cloud operator whose pre-upgrade backup fails find
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > returns the cloud to service after a failed backup (CLOUD-SETUP-251), and exits 1"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > an update whose backup AWS refuses returns the cloud to service and changes no stored data (CLOUD-SETUP-251)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (aws, 18d38557): test 2 fails: AssertionError: "/Backup failed: .+ The upgrade did not start\./" is missing after:
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
   And the code that the cloud runs serves members without the upgrade
   And AWS refuses or fails the backup
