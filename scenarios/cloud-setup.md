@@ -1551,12 +1551,12 @@ Scenario: [CLOUD-SETUP-242] A cloud operator finds the backup settings as saved 
 Scenario: [CLOUD-SETUP-250] A cloud operator's update backs up the cloud database before an upgrade that changes stored data
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > runs while the cloud is held, before the upgrade, and says when it was taken (CLOUD-SETUP-250)"
-  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the update backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-220, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-250)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the next update takes the hold over, backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-216, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-239, CLOUD-SETUP-250)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when an earlier update stopped > is taken again when the kept one is from before the cloud was held"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when an earlier update stopped > is not taken again"
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "the backup that a resumed upgrade accepts > is none from before the cloud was held, after which members wrote"
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "the backup that a resumed upgrade accepts > is none of another cluster, another upgrade or another kind"
-  # Result: passing since 2026-12-11 (aws, 0302c7e0)
+  # Result: not run yet
   # Coverage: partial. No test lists the backup after a real upgrade.
   # Note: The backup runs while the cloud answers no requests, so the backup holds the exact state before the upgrade. An update that resumes a stopped one takes a new backup unless one exists from the time the cloud has been held.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
@@ -1719,8 +1719,8 @@ Scenario: [CLOUD-SETUP-214] A cloud operator's update sets the cloud to upgradin
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the maintenance flag > answers every route but health with 503 upgrading and Retry-After 30 (CLOUD-SETUP-214)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > asks before an upgrade that changes stored data, holds the cloud through it, and serves again before Drive (CLOUD-SETUP-213, CLOUD-SETUP-214)"
-  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the update backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-220, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-250)"
-  # Result: passing since 2026-12-10 (unit, 88f30e0b)
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the next update takes the hold over, backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-216, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-239, CLOUD-SETUP-250)"
+  # Result: not run yet
   Given the checkout holds an upgrade that renames or moves stored data
   When the cloud operator runs "starkeep update --platform" and answers yes
   Then the output says "The cloud is upgrading." before the upgrade starts
@@ -1752,8 +1752,12 @@ Scenario: [CLOUD-SETUP-216] A cloud operator whose update stopped during an upgr
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > keeps the cloud held when the copy stops, and the next update goes on (CLOUD-SETUP-216)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > runs the install again after one that stopped behind its migration, because an earlier install of the same update may have recorded this code (CLOUD-SETUP-216, CLOUD-SETUP-228)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > goes on with the second upgrade alone when the first one finished, without another backup (CLOUD-SETUP-216)"
-  # Result: passing since 2026-12-11 (unit, c5a981ba)
-  # Coverage: partial. The tests rerun the runner after a stopped migration and the command against a stand-in flag; no test stops a real upgrade partway, and none lists Drive's files after a resumed one.
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > an update that stops once it took the cloud out of service leaves the cloud upgrading (CLOUD-SETUP-216, CLOUD-SETUP-220)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the next update takes the hold over, backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-216, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-239, CLOUD-SETUP-250)"
+  # Test: e2e-aws/src/full-database.test.ts › "the move of the apps' tables on a database with no schema left, on a real AWS account > keeps the cloud upgrading when the update dies while tables move (CLOUD-SETUP-216)"
+  # Test: e2e-aws/src/full-database.test.ts › "the move of the apps' tables on a database with no schema left, on a real AWS account > finishes the upgrade with the next update, which takes the hold over (CLOUD-SETUP-216, CLOUD-SETUP-239)"
+  # Result: not run yet
+  # Coverage: partial. The tests rerun the runner after a stopped migration and the command against a stand-in flag; the cloud suites stop a real upgrade once it holds the cloud and once while tables move, and count the rows afterwards. No test lists Drive's files after a resumed upgrade.
   # Note: Every upgrade step can run again safely, so the next update finishes from where the last one stopped.
   Given the cloud operator's terminal closed while "starkeep update --platform" ran an upgrade that changes stored data
   When the cloud operator runs "starkeep update --platform" again
@@ -1790,8 +1794,10 @@ Scenario: [CLOUD-SETUP-239] A cloud operator's update never returns the cloud to
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > updates from two computers at once > stops before any change when the other update took the cloud out of service first (CLOUD-SETUP-239)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > a first install that left the cloud on code which needs the upgrade > says one sentence when an update elsewhere took the cloud first (CLOUD-SETUP-239)"
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "the maintenance flag > belongs to one update at a time, whichever set it or took it over last (CLOUD-SETUP-239)"
-  # Result: passing since 2026-12-12 (integration, 81d12eb8)
-  # Coverage: partial. The tests run both updates against one stand-in cloud, and the hold's statements on PGlite; no test runs two updates against a real cloud.
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the next update takes the hold over, backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-216, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-239, CLOUD-SETUP-250)"
+  # Test: e2e-aws/src/full-database.test.ts › "the move of the apps' tables on a database with no schema left, on a real AWS account > finishes the upgrade with the next update, which takes the hold over (CLOUD-SETUP-216, CLOUD-SETUP-239)"
+  # Result: not run yet
+  # Coverage: partial. The tests run both updates against one stand-in cloud, and the hold's statements on PGlite; the cloud suites take the hold of a stopped update over, and no test runs two updates at once against a real cloud.
   # Note: An update cannot tell a stopped update from one that still runs on another computer, so it takes the hold over ([CLOUD-SETUP-216]). The first update then leaves the hold alone.
   Given a cloud operator's update took the cloud out of service and waits for its backup
   And a second update on another computer takes the upgrade over
@@ -1922,8 +1928,8 @@ The update that moves a deployment to the common data layout copies every stored
 Scenario: [CLOUD-SETUP-220] A cloud operator sees what the move to the common data layout copies before it starts
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > says what it copies before its question, and a no changes nothing (CLOUD-SETUP-220)"
-  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the update backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-220, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-250)"
-  # Result: passing since 2026-12-11 (aws, 0302c7e0)
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > an update that stops once it took the cloud out of service leaves the cloud upgrading (CLOUD-SETUP-216, CLOUD-SETUP-220)"
+  # Result: not run yet
   # Coverage: partial. The real upgrade runs with its answer given beforehand, so the question has a test with a stand-in cloud only.
   Given the cloud holds members' files under "shared/", none of them archived
   And the bootstrap stack allows both "shared/" and "common-data/"
@@ -1954,9 +1960,9 @@ Scenario: [CLOUD-SETUP-222] A cloud operator finds every file copied to the comm
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > copies the files and refreshes the roles in the window, copies once more after the deploy, and keeps the originals (CLOUD-SETUP-222)"
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "move-objects > cancels the uploads in progress, copies the files, and says both (CLOUD-SETUP-223)"
   # Test: packages/admin-installer/__tests__/old-layout-objects.test.ts › "copyToCommonData > gives a restored archive file a copy that stays readable"
-  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the update backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-220, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-250)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the next update takes the hold over, backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-216, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-239, CLOUD-SETUP-250)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > every file has its copy beside the original, with its size, class and tags (CLOUD-SETUP-222, SYNC-089)"
-  # Result: passing since 2026-12-11 (aws, 0302c7e0)
+  # Result: not run yet
   # Coverage: partial. No real upgrade copies a file that an archive class held.
   # Note: A file that the cloud operator restored from an archive class gets its copy in the class of a new upload, so the copy opens without another restore.
   Given the cloud operator answered yes to the move to the common data layout
@@ -1971,9 +1977,9 @@ Scenario: [CLOUD-SETUP-222] A cloud operator finds every file copied to the comm
 Scenario: [CLOUD-SETUP-223] A cloud operator sees the move cancel uploads in progress, which devices send again
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "move-objects > cancels the uploads in progress, copies the files, and says both (CLOUD-SETUP-223)"
-  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the update backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-220, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-250)"
+  # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the next update takes the hold over, backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-216, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-239, CLOUD-SETUP-250)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > every file has its copy beside the original, with its size, class and tags (CLOUD-SETUP-222, SYNC-089)"
-  # Result: passing since 2026-12-11 (aws, 0302c7e0)
+  # Result: not run yet
   # Note: [SYNC-087](sync.md) states what the member sees.
   Given a member's phone was uploading a long video when the cloud operator answered yes to the move
   When the update sets the cloud to upgrading

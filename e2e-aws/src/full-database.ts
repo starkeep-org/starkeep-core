@@ -7,7 +7,7 @@
  */
 import { eventually } from "@starkeep/e2e";
 import { appPgRole } from "../../packages/admin-installer/src/cloud-app-tables.js";
-import { ownSchemas, type Sql } from "./cloud-database.js";
+import { appSchemas, ownSchemas, type Sql } from "./cloud-database.js";
 import type { LiveDeployment } from "./region.js";
 
 /** What DSQL answers to the schema after the tenth. */
@@ -39,20 +39,21 @@ export function whyNotDisposable(
 }
 
 /**
- * Two made-up apps as an earlier release installed them, whose keys and
- * indexes have one name, each in its own schema. Their names start with a
- * digit. No journey installs such a pair, and their move needs an index built
- * and another dropped.
+ * Two made-up apps as an earlier release installed them. A key and an index of
+ * the first table of each have one name, each in its own schema, so their move
+ * needs an index built and another dropped. Their names start with a digit. The
+ * second app's other tables give the move a length that a test can stop in. No
+ * journey builds such apps.
  */
 const MADE_UP_APPS = [
-  { id: "2do", table: "list_notes" },
-  { id: "2do-list", table: "notes" },
+  { id: "2do", tables: ["list_notes"] },
+  { id: "2do-list", tables: ["notes", ...Array.from({ length: 8 }, (_, n) => `page_${n + 1}`)] },
 ];
 const oldSchema = (appId: string) => `app_${appId.replace(/-/g, "_")}`;
 
 /** Install the made-up apps' roles, schemas and tables, each with one row. Safe to run again. */
 export async function addMadeUpApps(sql: Sql, stackPrefix: string): Promise<void> {
-  for (const { id, table } of MADE_UP_APPS) {
+  for (const { id, tables } of MADE_UP_APPS) {
     const role = appPgRole(stackPrefix, id);
     const schema = oldSchema(id);
     const roles = await sql(`SELECT 1 FROM pg_roles WHERE rolname = $1`, [role]);
@@ -61,30 +62,33 @@ export async function addMadeUpApps(sql: Sql, stackPrefix: string): Promise<void
     await sql(`CREATE SCHEMA IF NOT EXISTS "${schema}" AUTHORIZATION "${role}"`);
     await sql(`GRANT ALL PRIVILEGES ON SCHEMA "${schema}" TO "${role}"`);
     await sql(`ALTER DEFAULT PRIVILEGES IN SCHEMA "${schema}" GRANT ALL ON TABLES TO "${role}"`);
-    await sql(
-      `CREATE TABLE IF NOT EXISTS "${schema}"."${table}" (
-         user_id text NOT NULL, id text NOT NULL, updated_at text NOT NULL, node_id text NOT NULL,
-         CONSTRAINT "pk_${schema}_${table}" PRIMARY KEY (user_id, id))`,
-    );
-    await sql(
-      `CREATE INDEX ASYNC IF NOT EXISTS "idx_${schema}_${table}_updated_at"
-         ON "${schema}"."${table}" (user_id, updated_at)`,
-    );
-    await sql(
-      `INSERT INTO "${schema}"."${table}" VALUES ('e2e-made-up', $1, 't', 'n')
-       ON CONFLICT DO NOTHING`,
-      [id],
-    );
+    for (const table of tables) {
+      await sql(
+        `CREATE TABLE IF NOT EXISTS "${schema}"."${table}" (
+           user_id text NOT NULL, id text NOT NULL, updated_at text NOT NULL, node_id text NOT NULL,
+           CONSTRAINT "pk_${schema}_${table}" PRIMARY KEY (user_id, id))`,
+      );
+      await sql(
+        `CREATE INDEX ASYNC IF NOT EXISTS "idx_${schema}_${table}_updated_at"
+           ON "${schema}"."${table}" (user_id, updated_at)`,
+      );
+      await sql(
+        `INSERT INTO "${schema}"."${table}" VALUES ('e2e-made-up', $1, 't', 'n')
+         ON CONFLICT DO NOTHING`,
+        [`${id} ${table}`],
+      );
+    }
     // DSQL builds an index in the background; an installed app's is ready.
     await eventually(
       async () => {
-        const [index] = await sql<{ ready: boolean }>(
-          `SELECT i.indisvalid AS ready FROM pg_index i
+        const building = await sql(
+          `SELECT 1 FROM pg_index i
            JOIN pg_class x ON x.oid = i.indexrelid JOIN pg_namespace n ON n.oid = x.relnamespace
-           WHERE n.nspname = $1 AND x.relname = $2`,
-          [schema, `idx_${schema}_${table}_updated_at`],
+           WHERE n.nspname = $1 AND NOT i.indisvalid`,
+          [schema],
         );
-        if (!index?.ready) throw new Error(`The index of ${schema}.${table} is not ready.`);
+        if (building.length > 0)
+          throw new Error(`${building.length} indexes of ${id} are not ready.`);
       },
       { timeoutMs: 10 * 60_000, intervalMs: 2_000 },
     );
@@ -93,9 +97,10 @@ export async function addMadeUpApps(sql: Sql, stackPrefix: string): Promise<void
 
 /** Remove what is left of the made-up apps after the move. */
 export async function removeMadeUpApps(sql: Sql, stackPrefix: string): Promise<void> {
-  for (const { id, table } of MADE_UP_APPS) {
+  for (const { id, tables } of MADE_UP_APPS) {
     const role = appPgRole(stackPrefix, id);
-    await sql(`DROP TABLE IF EXISTS app_data."${id.replace(/-/g, "_")}__${table}"`);
+    for (const table of tables)
+      await sql(`DROP TABLE IF EXISTS app_data."${id.replace(/-/g, "_")}__${table}"`);
     if ((await sql(`SELECT 1 FROM pg_roles WHERE rolname = $1`, [role])).length === 0) continue;
     await sql(`REVOKE ALL ON SCHEMA app_data FROM "${role}"`);
     await sql(`DROP ROLE "${role}"`);
@@ -144,11 +149,32 @@ export async function rowsOf(
   return found;
 }
 
-/** The app tables that wait in `platform` while the upgrade frees a schema. */
-export async function tablesInPlatform(sql: Sql): Promise<string[]> {
-  const rows = await sql<{ name: string }>(
-    `SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE n.nspname = 'platform' AND c.relkind = 'r' AND strpos(c.relname, '$') > 0`,
+/**
+ * How far the move of the app tables is: the tables that wait in `platform`
+ * while the upgrade frees a schema, and whether a table or an app's schema is
+ * still on its way. `started` is false before the first change.
+ */
+export async function moveProgress(
+  sql: Sql,
+): Promise<{ inPlatform: string[]; started: boolean; unfinished: boolean }> {
+  const tables = await sql<{ schema: string; name: string }>(
+    `SELECT n.nspname AS schema, c.relname AS name
+     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.relkind = 'r' AND strpos(c.relname, '$') > 0 ORDER BY 2`,
   );
-  return rows.map((r) => r.name);
+  const schemas = await ownSchemas(sql);
+  return {
+    inPlatform: tables.filter((t) => t.schema === "platform").map((t) => t.name),
+    started: tables.length > 0 || schemas.includes("app_data"),
+    unfinished: tables.length > 0 || (await appSchemas(sql)).length > 0,
+  };
+}
+
+/** The upgrades that the database finished, without the cleanup rows. */
+export async function finishedUpgrades(sql: Sql): Promise<string[]> {
+  const rows = await sql<{ id: string }>(
+    `SELECT id FROM platform.schema_migrations
+     WHERE finished_at IS NOT NULL AND strpos(id, '/') = 0 ORDER BY id`,
+  );
+  return rows.map((r) => r.id);
 }

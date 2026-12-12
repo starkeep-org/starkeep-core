@@ -29,7 +29,7 @@ import {
   type TestStackConfig,
 } from "./run-state.js";
 import { HMAC_CACHE_TTL_MS, REGION, STACK_PREFIX } from "./env.js";
-import { CliFailure, runCliProcess } from "./cli-process.js";
+import { CliFailure, runCliProcess, type CliProcessOptions } from "./cli-process.js";
 
 export { CliFailure, CliTimeout, stopLiveCliProcesses } from "./cli-process.js";
 
@@ -131,6 +131,25 @@ export const TEARDOWN_HOOK_TIMEOUT_MS = 90 * MINUTE;
  * then fails with "the stack is currently locked". The teardown scripts
  * delete every lock under `.pulumi/locks/` the same way.
  */
+/**
+ * The operator's update of the platform and the bootstrap stack, through
+ * `update-platform.ts`. `options` watch the call or stop it.
+ */
+export function updatePlatform(
+  paths: RunPaths,
+  config: TestStackConfig,
+  options: Pick<CliProcessOptions, "onOutput" | "stopAtLine"> = {},
+): Promise<string> {
+  return runCliProcess("pnpm", ["tsx", "src/update-platform.ts"], {
+    label: "starkeep update --platform --bootstrap",
+    timeoutMs: 70 * 60_000,
+    stoppedNote: pulumiLockNote(config.pulumiStateBucket),
+    cwd: join(REPO_ROOT, "e2e-aws"),
+    env: { ...process.env, STARKEEP_DIR: paths.dataDir },
+    ...options,
+  });
+}
+
 export function pulumiLockNote(stateBucket: string | undefined, region: string = REGION): string {
   const clear = stateBucket
     ? `aws s3 rm --recursive s3://${stateBucket}/.pulumi/locks/ --region ${region}`

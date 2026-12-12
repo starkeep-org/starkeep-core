@@ -14,6 +14,8 @@
  */
 
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 /** A CLI run that exited non-zero, or did not finish, with what it printed. */
 export class CliFailure extends Error {
@@ -30,6 +32,9 @@ export class CliFailure extends Error {
 /** A CLI run that ran past its limit, so the harness stopped its process group. */
 export class CliTimeout extends CliFailure {}
 
+/** A CLI run that the harness stopped on purpose, at the line of `stopAtLine`. */
+export class CliStopped extends CliFailure {}
+
 export interface CliProcessOptions {
   /** Names the call in messages, for example the script and its arguments. */
   readonly label: string;
@@ -41,6 +46,13 @@ export interface CliProcessOptions {
   readonly echo?: boolean;
   /** Gets each piece of output as it arrives, for a step that acts while the command runs. */
   readonly onOutput?: (text: string) => void;
+  /**
+   * Stop the call once its output holds this text, for a test of a command that
+   * a person interrupts. The call then rejects with a {@link CliStopped}. An
+   * operation that the command started as a detached run goes on
+   * ({@link killDetachedRun}).
+   */
+  readonly stopAtLine?: string;
   /** How long a stopped group gets after SIGTERM before SIGKILL. Default 10 s. */
   readonly killGraceMs?: number;
   /** What a stop leaves behind and how to clear it, appended when the harness stopped the call. */
@@ -169,6 +181,32 @@ export async function stopLiveCliProcesses(): Promise<void> {
   await Promise.all([...live].map((entry) => stopGroup(entry)));
 }
 
+/**
+ * End the detached run that keeps its files in `runDir`, as a computer that
+ * loses power does: no cleanup runs, and no exit code is written. The run leads
+ * a process group of its own (`packages/operator/src/runs.ts`). Resolves once
+ * the process is gone, with false when no run was alive.
+ */
+export async function killDetachedRun(runDir: string): Promise<boolean> {
+  if (!existsSync(join(runDir, "pid")) || existsSync(join(runDir, "exit"))) return false;
+  const pid = Number(readFileSync(join(runDir, "pid"), "utf-8").trim());
+  if (!Number.isInteger(pid) || pid <= 1) return false;
+  // macOS answers EPERM for a group whose last member is a zombie, so any error means gone.
+  const alive = () => {
+    try {
+      process.kill(-pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (!alive()) return false;
+  process.kill(-pid, "SIGKILL");
+  for (let i = 0; i < 100 && alive(); i++) await new Promise((r) => setTimeout(r, 50));
+  if (alive()) throw new Error(`The run in ${runDir} (pid ${pid}) outlived SIGKILL.`);
+  return true;
+}
+
 let exitHooksInstalled = false;
 
 /**
@@ -204,7 +242,8 @@ function describeLimit(ms: number): string {
 /**
  * Run one command in its own process group and resolve with everything it
  * printed. A non-zero exit rejects with a {@link CliFailure}, a call past its
- * limit with a {@link CliTimeout}, and a call that {@link stopLiveCliProcesses}
+ * limit with a {@link CliTimeout}, a call that reached `stopAtLine` with a
+ * {@link CliStopped}, and a call that {@link stopLiveCliProcesses}
  * ended with a {@link CliFailure}; each carries the output.
  */
 export function runCliProcess(
@@ -247,13 +286,23 @@ export function runCliProcess(
     }, options.timeoutMs);
     timer.unref();
 
+    let reachedLine = false;
+    const stopAtLine = () => {
+      if (!options.stopAtLine || reachedLine || entry.stopping) return;
+      if (!output().includes(options.stopAtLine)) return;
+      reachedLine = true;
+      void stopGroup(entry);
+    };
+
     child.stdout!.on("data", (chunk: Buffer) => {
       chunks.push(chunk);
+      stopAtLine();
       options.onOutput?.(chunk.toString("utf-8"));
       if (echo) process.stdout.write(chunk);
     });
     child.stderr!.on("data", (chunk: Buffer) => {
       chunks.push(chunk);
+      stopAtLine();
       options.onOutput?.(chunk.toString("utf-8"));
       if (echo) process.stderr.write(chunk);
     });
@@ -271,6 +320,14 @@ export function runCliProcess(
           new CliTimeout(
             `${options.label} ran past its ${describeLimit(options.timeoutMs)} limit, so the ` +
               `harness stopped its process group. Last output:\n${lastLines(text)}${afterStop()}`,
+            text,
+          ),
+        );
+      } else if (reachedLine) {
+        rejectDone(
+          new CliStopped(
+            `${options.label} reached "${options.stopAtLine}", so the harness stopped its process ` +
+              `group.${afterStop()}`,
             text,
           ),
         );

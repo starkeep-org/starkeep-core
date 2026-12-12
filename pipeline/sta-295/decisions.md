@@ -1493,3 +1493,27 @@ Author: coordinator, 2026-12-12.
 - Choice: The last step. The stack is clean by then, every other result is recorded, and a red step asks the shipper to look. The refused schema and the new `app_data` show the way indirectly.
 - Cost to reverse: low.
 - Tags: test
+
+### STA-295 · step 4 · 2026-12-12 02:50 — the full-database suite kills the detached install, not the command
+
+- Question: The coordinator asks for one option that stops a CLI call at a line of its output, and for a stop while tables move. The install runs detached and goes on after its command dies, and it prints no line while tables move. How does the suite stop the move?
+- Alternatives: a new line in the install's output, which is product code; a stop of the command alone; a kill of the detached run once the database shows a table on its way.
+- Choice: Both tools, each where it fits. `stopAtLine` of `runCliProcess` stops the command in the journey, where nothing runs detached. `killDetachedRun` ends the install in the full-database suite with SIGKILL, as a lost computer does. The database upgrade runs before Pulumi starts, so the kill leaves no Pulumi lock.
+- Cost to reverse: low.
+- Tags: test, upgrade
+
+### STA-295 · step 4 · 2026-12-12 02:50 — made-up apps hold the rows of the stopped move
+
+- Question: PR C's journey uninstalled Probe and deleted its data, so `sktest95` holds Drive's app tables alone. An install of this checkout refuses a cloud before the move. Which app brings rows?
+- Alternatives: install Probe from PR C's checkout first; two made-up apps, written as release 1 laid an app out.
+- Choice: The made-up apps `2do` and `2do-list`, with ten tables and a row in each. They need no second checkout, they cover the names and equal index names that no real app has, and ten tables give the move the length that a stop needs. The journey moves Probe's and Drive's real rows.
+- Cost to reverse: low.
+- Tags: test
+
+### STA-295 · step 4 · 2026-12-12 02:50 — PR C's records come in by a merge
+
+- Question: PR C's branch gained one commit of records, b1fcfb6c. Does PR D rebase onto it or merge it?
+- Alternatives: rebase, which gives every commit of PR D a new SHA; merge.
+- Choice: Merge. The marks, the run log and `review-d-1.md` cite PR D's commits by SHA. The rebase after PR C landed removes the merge commit.
+- Cost to reverse: low.
+- Tags: process
