@@ -364,6 +364,21 @@ Scenario: [MIGRATE-022] A member using a cloud app while the cloud upgrades find
   And Photos shows the member's photos again after the upgrade, without a reload
 ```
 
+```gherkin
+@cloud
+Scenario: [MIGRATE-032] A member whose background job comes due while the cloud upgrades gets its run after the upgrade
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/dispatcher.test.ts › "while the cloud upgrades > starts no due job and writes nothing, and the first tick afterwards runs it (MIGRATE-032)"
+  # Result: not run yet
+  # Coverage: partial. The test hands the dispatcher the cloud's state; no test runs a job around a real upgrade.
+  # Note: An upgrade runs with the cloud's code from before it, so this holds from the first upgrade after release 2 on.
+  Given a member turned on an app's daily job
+  And the cloud operator's update holds the cloud at the time the job comes due
+  When the update finishes
+  Then the job runs within five minutes
+  And the job did not run during the upgrade
+```
+
 ## The move to the common data layout
 
 ```gherkin

@@ -24,6 +24,9 @@
  * holds the delegation signing key, so invoking an app's function gives it
  * no reach a token it could mint would not already give it.
  *
+ * While the platform's state holds the cloud, for an upgrade or for a database
+ * that this build does not match, neither event starts a job.
+ *
  * Pacing is a soft bound: DSQL's optimistic concurrency can let two
  * overlapping dispatchers each see one free slot.
  */
@@ -55,6 +58,7 @@ import {
   type JobRow,
 } from "./job-store.js";
 import { loadJobApp, runMode, type JobApp, type JobTemplate } from "./job-manifest.js";
+import { platformRefusal, type PlatformState } from "./platform-state.js";
 import { NEEDS_CONSENT_MESSAGE, NO_LIBRARY_MESSAGE, SIGNED_OUT_MESSAGE } from "./job-messages.js";
 
 /** How many due enrollments one tick reads. */
@@ -70,6 +74,8 @@ export type InvokeResult =
   | { kind: "invoke-error"; message: string };
 
 export interface DispatcherDeps {
+  /** The maintenance flag and the ledger, or null when the read failed. */
+  platformState(): Promise<PlatformState | null>;
   /** A database client as the platform's standing identity. */
   db(): Promise<DatabaseClient>;
   signingKey(): Promise<DelegationSigningKey | null>;
@@ -388,8 +394,18 @@ class Dispatcher {
   }
 }
 
-/** Answer one dispatcher event: a tick or a manual run. */
+/**
+ * Answer one dispatcher event: a tick or a manual run. No job starts while the
+ * platform refuses its routes, because a job could write rows that a running
+ * upgrade misses. A due enrollment stays due for the next tick, and a manual
+ * run's lease runs out.
+ */
 export async function dispatch(event: unknown, deps: DispatcherDeps): Promise<RunReport[]> {
+  const refusal = platformRefusal(await deps.platformState());
+  if (refusal) {
+    console.log(`[jobs] started no job: ${refusal.body}`);
+    return [];
+  }
   const dispatcher = new Dispatcher(deps);
   if (isManualRunEvent(event)) {
     const report = await dispatcher.manual(event);
