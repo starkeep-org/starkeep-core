@@ -1784,7 +1784,7 @@ Scenario: [SHARED-219] A member who restores a photo from the Trash after the cl
   # Intent: unclear F53
   # Test: packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › "commonDataKeysInUse > answers the keys that any member's record names, live or in the Trash (SHARED-219)"
   # Test: packages/admin-installer/__tests__/old-layout-objects.test.ts › "copyToCommonData > copies an older original without a copy when a record still names it"
-  # Result: not run yet
+  # Result: passing since 2026-12-11 (integration, bb47c0cd)
   # Coverage: partial. One test shows which files the cleanup keeps, and the other that it copies them; no test restores a photo after a cleanup.
   # Note: The cleanup deletes the old files that the cloud's move kept ([CLOUD-SETUP-224](cloud-setup.md)). It first copies every old file that a record names and that lacks its new copy.
   Given the cloud moved to the common data layout, and the photo's file under the new layout went missing

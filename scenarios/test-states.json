@@ -3857,6 +3857,12 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
+  "packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › commonDataKeysInUse > answers the keys that any member's record names, live or in the Trash (SHARED-219)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "bb47c0cd",
+    "date": "2026-12-11"
+  },
   "packages/admin-installer/__tests__/integration/cloud-common-data.test.ts › the cloud's move to the common data layout > finishes at the next run wherever the first one stopped (CLOUD-SETUP-216)": {
     "status": "passing",
     "tier": "integration",

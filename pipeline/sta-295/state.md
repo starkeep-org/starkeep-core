@@ -6,16 +6,17 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: 5 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`); Reviewer A is done (`pipeline/sta-295/review-c-1.md`)
-- Next: the implementer resolves findings 6 to 8 of `pipeline/sta-295/review-c-1.md`, section "For the user", then Reviewer B. Then tier 3 standard and extended.
+- Step: 5 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`); Reviewer A is done (`pipeline/sta-295/review-c-1.md`), and the implementer resolved findings 6 to 8
+- Next: Reviewer B on PR #286, then tier 3 standard and extended. F53 and F54 wait for the owner, both Provisional.
 - Blocked by: nothing. Core #285 merged on 2026-12-11, and the branch sits on main 05cefbdd (#287) since the rebase of 2026-12-11.
 - PR: PR C is draft #286, https://github.com/starkeep-org/starkeep-core/pull/286; PR A was #282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59. Release 2 uses MIGRATE-030, MIGRATE-031, MIGRATE-032, SYNC-089, CLOUD-SETUP-231 to CLOUD-SETUP-237, SHARED-218 and SHARED-219 so far.
-- Updated: 2026-12-11 23:43
+- Updated: 2026-12-11 23:58
 
 ## Release 2 notes
 
+- 2026-12-11 step 5 (`impl-295c4`): findings 6 to 8 of `review-c-1.md`. The cleanup copies every old file that a record names, the Trash included (daa45b32, F53). A held cloud can upgrade without a backup after a person's yes (c5f3a7dc, F54). The guide advises release 1 first (f36d4442). New: SHARED-219 and CLOUD-SETUP-235 to CLOUD-SETUP-237. Unit 6654/0/0 on f36d4442, integration 1123/0/0 on bb47c0cd, the same code. No browser, tier 2 or AWS run followed these changes locally. The next free question number is F55.
 - 2026-12-11 step 5 (`revA-295c`): review of 28d11f31, eight findings, five fixed. One change of logic: a held cloud always gets the install (14854e93). F53 is open, and the next free number is F54. Unit 6643/0/0 on f9ffef9f, integration 1123/0/0 on the same code.
 - 2026-12-11 step 4, C-15 (`impl-295c4`): run 12 (0302c7e0) passed whole from release 1 on a fresh sktest95, 17/0/0 in 17 minutes. Run 10 (532a7bb7) had upgraded a fresh stack and stopped on the suite's own expired upload URL, and run 11 continued it for SHARED-215 to SHARED-217. The stack stays up on release 2. The live deployment's health answered 200 afterwards.
 - 2026-12-11 step 4, fixes of the second early review (`impl-295c4`): `coord/evidence-295c/lens-trial-1.md`, findings 1 to 4 in code and finding 5 in `docs/upgrading-to-common-data.md`. Every finding's test failed first. The cloud's health gained `databaseUpgrade`. Unit, 2 workers, on this commit's sources: cli 460/0/0, operator 162/0/0, admin-installer 1279/0/0, cloud data server 842/0/0.
