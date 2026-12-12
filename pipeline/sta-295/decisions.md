@@ -1131,3 +1131,12 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.
 - MIGRATE-032 states what the member gets. Its intent follows the plan's C8.
 - Cost to reverse: low.
 - Tags: jobs, upgrade
+
+### STA-295 · step 4 · 2026-12-11 19:21 — what the stored-names guard searches
+
+- Question: Where may the old names stay (C14)?
+- Alternatives: allow each line; allow files; skip every test.
+- Choice: Allow files, in groups that name the reason: migrations, the move of old files, and the tests of both. Every other test and document is searched, so a branch that merges late cannot bring an old name back unseen. The guard leaves out scenarios, changelogs, changesets and `pipeline/`, which describe the move in prose. Each pattern carries an example that it must find, because a pattern that finds nothing would pass forever.
+- `rerun-app-install-ddl.ts` named one of the deleted scripts for its check. It names `debug-dsql-inspect.ts --app <appId>` now, which lists the role's grants.
+- Cost to reverse: low.
+- Tags: tests
