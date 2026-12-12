@@ -1069,6 +1069,34 @@ describe("the cloud database's upgrade (STA-295)", () => {
     });
   });
 
+  describe("the connection that drops while the update takes a serving cloud out of service", () => {
+    const HELD = "The cloud stays upgrading. Run `starkeep update --platform` again.";
+    beforeEach(() => {
+      state.cloud = current;
+      catalog.list = [...catalog.list, BREAKING];
+    });
+
+    it("says that the cloud stays upgrading when the cloud is out of service, and the next update finishes (CLOUD-SETUP-270)", async () => {
+      fakeCloudDatabase.setAnswerLost = true;
+      await expect(applyPlatform(io().handle, upgrade)).rejects.toMatchObject({
+        message: `Connection terminated\n${HELD}`,
+        exitCode: 1,
+      });
+      expect(memberAnswer()).toBe(503);
+      fakeCloudDatabase.setAnswerLost = false;
+      const t = io();
+      await applyPlatform(t.handle, { ...upgrade, yes: false });
+      expect(t.out()).toContain("The cloud is back in service.");
+      expect(memberAnswer()).toBe(200);
+    });
+
+    it("names the error alone when the cloud still serves (CLOUD-SETUP-270)", async () => {
+      fakeCloudDatabase.setFails = true;
+      await expect(applyPlatform(io().handle, upgrade)).rejects.toThrow(/^Connection terminated$/);
+      expect(memberAnswer()).toBe(200);
+    });
+  });
+
   describe("updates from two computers at once", () => {
     const OTHER =
       "Another update holds the cloud, so the cloud stays upgrading until that update ends.";

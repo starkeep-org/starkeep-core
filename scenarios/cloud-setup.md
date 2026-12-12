@@ -1802,6 +1802,24 @@ Scenario: [CLOUD-SETUP-239] A cloud operator's update never returns the cloud to
 
 ```gherkin
 @cloud
+Scenario: [CLOUD-SETUP-270] A cloud operator whose connection drops while the update takes the cloud out of service reads whether members' cloud apps already wait
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the connection that drops while the update takes a serving cloud out of service > says that the cloud stays upgrading when the cloud is out of service, and the next update finishes (CLOUD-SETUP-270)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the connection that drops while the update takes a serving cloud out of service > names the error alone when the cloud still serves (CLOUD-SETUP-270)"
+  # Result: not run yet
+  # Coverage: partial. The tests stand in for the cloud.
+  # Note: The update asks the cloud's database again. When the database gives no answer, the update prints the error alone.
+  Given the cloud operator approved an upgrade that renames or moves stored data
+  When the connection drops behind the change that takes the cloud out of service
+  Then the output names the error
+  And the output says "The cloud stays upgrading. Run `starkeep update --platform` again."
+  When the connection instead drops before that change
+  Then the output names the error and does not say that the cloud stays upgrading
+  And members' cloud apps work as before
+```
+
+```gherkin
+@cloud
 Scenario: [CLOUD-SETUP-217] A cloud operator whose bootstrap stack is older than the checkout needs is stopped before the cloud's database and the cloud data server
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > stops before the cloud when the bootstrap stack is older than the checkout needs (CLOUD-SETUP-217)"

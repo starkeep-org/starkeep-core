@@ -73,6 +73,7 @@ import {
   clearCloudUpgrading,
   cloudAwaitsUpgrade,
   cloudCodeReadsFlag,
+  cloudHeld,
   cloudServes,
   readCloudDatabase,
   HELD_ELSEWHERE,
@@ -379,7 +380,11 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
       announced = true;
       holding = true;
     }
-    hold = await step(setFlag);
+    hold = await setFlag().catch(async (err: unknown) => {
+      // A lost answer may follow a flag that was set (CLOUD-SETUP-270).
+      const refusing = holding || (await cloudHeld(io));
+      return upgradeStep(refusing, () => Promise.reject(err));
+    });
     io.event({ type: "progress", message: "The cloud is upgrading." });
     await new Promise((resolve) =>
       setTimeout(resolve, options.upgradeWaitMs ?? PLATFORM_STATE_CACHE_MS),
