@@ -3923,6 +3923,12 @@
     "commit": "4003f7fc",
     "date": "2026-12-10"
   },
+  "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › the maintenance flag > belongs to one update at a time, whichever set it or took it over last (CLOUD-SETUP-239)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "81d12eb8",
+    "date": "2026-12-12"
+  },
   "packages/admin-installer/__tests__/integration/registry-pglite.test.ts › a cloud database on release 1 > answers every registry call with the command, not a database error (MIGRATE-031)": {
     "status": "passing",
     "tier": "integration",

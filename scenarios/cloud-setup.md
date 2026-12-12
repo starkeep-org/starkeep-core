@@ -1789,7 +1789,7 @@ Scenario: [CLOUD-SETUP-239] A cloud operator's update never returns the cloud to
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > updates from two computers at once > stops before any change when the other update took the cloud out of service first (CLOUD-SETUP-239)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > a first install that left the cloud on code which needs the upgrade > says one sentence when an update elsewhere took the cloud first (CLOUD-SETUP-239)"
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "the maintenance flag > belongs to one update at a time, whichever set it or took it over last (CLOUD-SETUP-239)"
-  # Result: not run yet
+  # Result: passing since 2026-12-12 (integration, 81d12eb8)
   # Coverage: partial. The tests run both updates against one stand-in cloud, and the hold's statements on PGlite; no test runs two updates against a real cloud.
   # Note: An update cannot tell a stopped update from one that still runs on another computer, so it takes the hold over ([CLOUD-SETUP-216]). The first update then leaves the hold alone.
   Given a cloud operator's update took the cloud out of service and waits for its backup
