@@ -203,3 +203,17 @@
 - Choice: Only a `{drive}` grant is skipped while the role is absent. A missing installer role fails the migration, and a placeholder that the runner does not know is refused before any change.
 - Cost to reverse: low, one function.
 - Tags: data, security
+
+### STA-351 · step 4 · 2026-12-12 07:49 — the grants on the choices
+
+- Question: How does each new grant fit `docs/data-roles-and-permissions.md`?
+- Alternatives: `SELECT` to `PUBLIC`, as the registry, the ledger and the maintenance flag have; explicit grants to the two roles that need them.
+- Choice: Explicit grants, one table at a time.
+  - The installer's role gets `SELECT, INSERT, UPDATE, DELETE` on both tables. The document gives that role the same four rights on `platform.maintenance`, because admin-web and the CLI reach the database as the installer with the admin session.
+  - Drive's role gets `SELECT` on both tables. The cloud data server reads them on `platformClient`, which is Drive's role with no user tag, and the document names that identity for tables outside the user cut.
+  - `PUBLIC` and the apps' roles get nothing. The document keeps platform tables world-readable when their rows describe the layout or an app's public schema. A choice describes one person, so the two tables depart from that default.
+  - No code path writes the tables as Drive, so a fault in the broker cannot widen an account's apps.
+  - Drive's install repeats its two grants, because a new cloud creates the tables before Drive's role exists. The install skips a table that the cloud lacks, and the migration then finds the role and grants.
+- Evidence: `packages/admin-installer/__tests__/integration/cloud-account-apps.test.ts` and `cloud-app-data.test.ts` run every right and every refusal with the real roles on PGlite.
+- Cost to reverse: low before a release, one additive migration after it.
+- Tags: security, data

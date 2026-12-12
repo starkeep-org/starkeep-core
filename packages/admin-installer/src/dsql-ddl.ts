@@ -185,6 +185,18 @@ async function makeDb(opts: DsqlDdlOptions): Promise<Kysely<DdlDb>> {
   );
 }
 
+/** Whether the cluster holds `name`, spelled `<schema>.<table>`: an older one can lack it. */
+async function platformTableExists(db: Kysely<DdlDb>, name: string): Promise<boolean> {
+  const [schema, table] = name.split(".");
+  const row = await db
+    .selectFrom("information_schema.tables")
+    .select("table_name")
+    .where("table_schema", "=", schema!)
+    .where("table_name", "=", table!)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
 /**
  * Per-app install DDL. Run under the app's STS-assumed session.
  * Creates the app's PG role, its tables in `app_data`, and its grants.
@@ -463,6 +475,15 @@ export async function runAppInstallDdl(
         await sql
           .raw(`GRANT SELECT ON ${quotedAppTable(appId, BYTE_COVERAGE_TABLE)} TO PUBLIC`)
           .execute(db);
+        // The cloud data server asks with Drive's role which apps an account
+        // may use, and no other app's role reads the choices. A new cloud makes
+        // these tables before this role exists. A cloud that awaits upgrade
+        // 0004_account_apps lacks the tables, and the upgrade then grants them.
+        for (const name of [CLOUD_TABLES.accounts, CLOUD_TABLES.appEntitlements]) {
+          if (await platformTableExists(db, name)) {
+            await sql.raw(`GRANT SELECT ON ${name} TO ${pgRole}`).execute(db);
+          }
+        }
       }
 
       // Framework-owned table for the cloud's node watermarks on this app's
@@ -526,14 +547,7 @@ export async function runAppInstallDdl(
       // so the install has no record to delete there. Probing keeps installs
       // working until the cloud data server is redeployed; only the uninstall
       // needs the table, and it refuses without it.
-      const [schema, table] = CLOUD_TABLES.retainedAppData.split(".");
-      const keptDataTable = await db
-        .selectFrom("information_schema.tables")
-        .select("table_name")
-        .where("table_schema", "=", schema!)
-        .where("table_name", "=", table!)
-        .executeTakeFirst();
-      if (keptDataTable) {
+      if (await platformTableExists(db, CLOUD_TABLES.retainedAppData)) {
         await db.deleteFrom(CLOUD_TABLES.retainedAppData).where("app_id", "=", appId).execute();
       }
     } finally {

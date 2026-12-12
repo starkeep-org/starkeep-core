@@ -14,7 +14,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { CATEGORIES, hasMetadataTable, pgMetadataDdl } from "@starkeep/protocol-primitives";
 
-/** The cloud's schemas as the code reads them: the baseline, then `0002_common_data`'s renames. */
+/** The cloud's schemas as the code reads them: the baseline, then `0002_common_data`'s renames and `0004_account_apps`'s tables. */
 export async function createCloudSchema(pg: PGlite): Promise<void> {
   await createReleaseOneSchema(pg);
   await pg.exec(`
@@ -25,6 +25,15 @@ export async function createCloudSchema(pg: PGlite): Promise<void> {
     ALTER TABLE common_data.app_mobile_identities SET SCHEMA platform;
     ALTER TABLE common_data.app_registry SET SCHEMA platform;
     ALTER TABLE common_data.app_syncable_namespaces SET SCHEMA platform;
+    CREATE TABLE platform.accounts (
+      user_id text NOT NULL PRIMARY KEY,
+      all_apps boolean NOT NULL
+    );
+    CREATE TABLE platform.app_entitlements (
+      user_id text NOT NULL,
+      app_id text NOT NULL,
+      PRIMARY KEY (user_id, app_id)
+    );
   `);
 }
 

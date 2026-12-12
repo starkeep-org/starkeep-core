@@ -40,8 +40,10 @@ beforeEach(async () => {
   await dropAllUserSchemas(pg);
 });
 
+/** Up to this move: `cloud-account-apps.test.ts` runs the one after it. */
 const run = (options: CloudMigrateOptions = {}, { db } = cluster) =>
   migrateCloudDatabase(db, {
+    migrations: CLOUD_MIGRATIONS.slice(0, 3),
     installer: INSTALLER,
     baseline: () => applyBaselineDdl(db as never, INSTALLER),
     allowBreaking: true,
