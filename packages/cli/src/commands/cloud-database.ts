@@ -8,7 +8,7 @@
  * install's `admin` connection writes the ledger.
  */
 import { readConfig } from "@starkeep/operator/config";
-import { installerPool } from "@starkeep/operator/cloud-registry";
+import { installerPgUser, installerPool } from "@starkeep/operator/cloud-registry";
 import {
   clearMaintenance,
   readCloudLedger,
@@ -72,6 +72,7 @@ export interface CloudDatabaseAccess {
   setUpgrading(io: Io, migrationId: string, build: string): Promise<string | null>;
   takeOver(io: Io, since: string): Promise<string | null>;
   clearUpgrading(io: Io, since: string): Promise<boolean>;
+  whyUpgradesCannotRun(io: Io, ids: readonly string[]): Promise<string | null>;
   serves(io: Io): Promise<boolean>;
   codeReadsFlag(io: Io): Promise<boolean>;
   codeNeeds(io: Io): Promise<string | null>;
@@ -131,6 +132,24 @@ export async function readCloudDatabase(io: Io): Promise<CloudDatabaseState> {
 async function readState(run: SqlRunner): Promise<CloudDatabaseState> {
   const ledger = await readCloudLedger(run);
   return { ledger, maintenance: ledger === null ? null : await readMaintenance(run) };
+}
+
+/**
+ * Why the cloud database cannot take the upgrades `ids`, or null when it can.
+ * The upgrade itself refuses for the same reason; asked first, the operator
+ * learns of it before the cloud goes down (MIGRATE-035).
+ */
+export async function whyUpgradesCannotRun(io: Io, ids: readonly string[]): Promise<string | null> {
+  const replaced = replacedAccess();
+  if (replaced) return replaced.whyUpgradesCannotRun(io, ids);
+  const { CLOUD_MIGRATIONS, whyMigrationsCannotRun } =
+    await import("@starkeep/admin-installer/dsql-migrations");
+  const installer = installerPgUser(String(readConfig()?.stackPrefix));
+  const migrations = CLOUD_MIGRATIONS.filter((m) => ids.includes(m.id));
+  const refusal = await withInstaller(io, (run) =>
+    whyMigrationsCannotRun(run, migrations, installer),
+  );
+  return refusal?.message ?? null;
 }
 
 /** Why an update leaves a cloud alone that an update elsewhere holds (CLOUD-SETUP-239). */

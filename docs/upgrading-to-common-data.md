@@ -1,6 +1,6 @@
 # Upgrading a cloud to the common data layout
 
-This release renames what Starkeep stores for every app. The cloud's files move from `shared/` to `common-data/`, and the cloud's database takes the new names. Each computer and phone renames its own store when its software updates.
+This release renames what Starkeep stores for every app. The cloud's files move from `shared/` to `common-data/`, and the cloud's database takes the new names. The apps' own tables move into one place in that database, so a cloud holds more than about six apps. Each computer and phone renames its own store when its software updates.
 
 ## What changes for members
 
@@ -41,6 +41,8 @@ aws s3api restore-object --bucket <bucket> --key <key> \
 ```
 
 A restore takes up to 12 hours. Run the update again within the seven days. This computer has already updated, so it syncs again only after the cloud's upgrade.
+
+The update can refuse before it asks, with "Upgrade 0003_app_data cannot run", a reason and "Nothing was changed." Two apps' tables would then get one name, or a name would be longer than the database keeps. The cloud keeps running the previous release. In a separate checkout of that release, delete one app's data with `starkeep uninstall <app> --cloud --delete-data`, and run the update again.
 
 ### 2. Update each offline-ready web app
 
