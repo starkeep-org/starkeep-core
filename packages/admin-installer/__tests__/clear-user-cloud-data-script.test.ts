@@ -59,7 +59,9 @@ vi.mock("pg", () => ({
         }
         if (/information_schema\.columns/.test(text)) {
           return {
-            rows: cloud.schemas.includes("common_data") ? [{ t: "common_data.records" }] : [],
+            rows: cloud.schemas.includes("common_data")
+              ? [{ t: "common_data.records" }, { t: "app_data.2do__tasks" }]
+              : [],
           };
         }
         if (/^SELECT count/.test(text)) return { rows: [{ n: 2 }] };
@@ -116,16 +118,20 @@ async function run(): Promise<{ out: string; status: number }> {
 }
 
 it("deletes the member's rows and files on an upgraded cloud", async () => {
-  cloud.schemas = ["common_data", "platform"];
+  cloud.schemas = ["common_data", "platform", "app_data"];
   cloud.keys = [`common-data/${USER}/image/a`, `shared/${USER}/image/a`];
   const { out, status } = await run();
   expect(status).toBe(0);
   expect(out).toContain("deleted 2 rows from common_data.records");
+  expect(out).toContain("deleted 2 rows from app_data.2do__tasks");
   expect(cloud.deleted).toEqual(cloud.keys);
 });
 
-it("deletes nothing on a cloud that awaits the upgrade, and names the command", async () => {
-  cloud.schemas = ["shared", "platform"];
+it.each([
+  ["both upgrades", ["shared", "platform"]],
+  ["the move of the apps' tables", ["common_data", "platform"]],
+])("deletes nothing on a cloud that awaits %s, and names the command", async (_, schemas) => {
+  cloud.schemas = schemas;
   cloud.keys = [`shared/${USER}/image/a`];
   const { out, status } = await run();
   expect(out).toContain("Run `starkeep update --platform`.");

@@ -13,6 +13,9 @@ export interface CloudCatalogEntry {
 /** The upgrade that moves the stored files to `common-data/`. */
 export const COMMON_DATA_MIGRATION_ID = "0002_common_data";
 
+/** The upgrade that moves every app's tables into `app_data`. */
+export const APP_DATA_MIGRATION_ID = "0003_app_data";
+
 /** The cleanup's refusal before that upgrade finished (CLOUD-SETUP-225). */
 export const NOTHING_TO_CLEAN_UP =
   "Nothing to clean up yet: the cloud has not finished the move to the common data layout.";
@@ -28,6 +31,7 @@ export const NO_OLD_LAYOUT =
 export const CLOUD_MIGRATION_CATALOG: readonly CloudCatalogEntry[] = [
   { id: "0001_baseline", kind: "additive" },
   { id: COMMON_DATA_MIGRATION_ID, kind: "breaking" },
+  { id: APP_DATA_MIGRATION_ID, kind: "breaking" },
 ];
 
 /** The ledger table of the cloud database. */

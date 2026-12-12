@@ -241,12 +241,13 @@ export async function createReleaseOneSchema(pg: PGlite): Promise<void> {
 }
 
 /**
- * An app schema's node watermark table, as `admin-installer/src/dsql-ddl.ts`
- * creates it beside the app's synced tables.
+ * An app's node watermark table, as `admin-installer/src/dsql-ddl.ts` creates
+ * it beside the app's synced tables. `appTables` is what the names of the app's
+ * tables start with, such as `app_data.planner__`.
  */
-export async function createAppNodeWatermarks(pg: PGlite, schema: string): Promise<void> {
+export async function createAppNodeWatermarks(pg: PGlite, appTables: string): Promise<void> {
   await pg.exec(`
-    CREATE TABLE ${schema}._starkeep_node_watermarks (
+    CREATE TABLE ${appTables}_starkeep_node_watermarks (
       user_id text NOT NULL,
       table_name text NOT NULL,
       node_id text NOT NULL,

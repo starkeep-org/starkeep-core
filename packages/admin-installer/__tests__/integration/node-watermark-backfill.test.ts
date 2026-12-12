@@ -58,8 +58,8 @@ beforeEach(async () => {
       record_type text NOT NULL, updated_at text NOT NULL, node_id text NOT NULL,
       PRIMARY KEY (user_id, record_id, key)
     );
-    CREATE SCHEMA app_memo;
-    CREATE TABLE app_memo.cards (
+    CREATE SCHEMA IF NOT EXISTS app_data;
+    CREATE TABLE app_data.memo__cards (
       user_id text NOT NULL, id text NOT NULL, updated_at text NOT NULL, node_id text NOT NULL,
       PRIMARY KEY (user_id, id)
     );
@@ -68,7 +68,7 @@ beforeEach(async () => {
   await createNodeWatermarkTable(db, LABEL_WATERMARKS_TABLE, "record_type", "labels_wm_pkey");
   await createNodeWatermarkTable(
     db,
-    "app_memo._starkeep_node_watermarks",
+    "app_data.memo___starkeep_node_watermarks",
     "table_name",
     "memo_wm_pkey",
   );
@@ -160,19 +160,24 @@ describe("the node watermark backfill", () => {
       "INSERT INTO common_data.record_labels VALUES ('user-a', 'r1', 'k', 'image/jpeg', $1, 'laptop')",
       [stamp(4, "laptop")],
     );
-    await pg.query("INSERT INTO app_memo.cards VALUES ('user-a', 'c1', $1, 'cloud-1')", [
+    await pg.query("INSERT INTO app_data.memo__cards VALUES ('user-a', 'c1', $1, 'cloud-1')", [
       stamp(6, "cloud-1"),
     ]);
     await backfillNodeWatermarks(db, LABEL_WATERMARKS_TABLE, "common_data.record_labels", {
       column: "record_type",
     });
-    await backfillNodeWatermarks(db, "app_memo._starkeep_node_watermarks", "app_memo.cards", {
-      tableName: "cards",
-    });
+    await backfillNodeWatermarks(
+      db,
+      "app_data.memo___starkeep_node_watermarks",
+      "app_data.memo__cards",
+      {
+        tableName: "cards",
+      },
+    );
     expect(await entries(LABEL_WATERMARKS_TABLE, "record_type")).toEqual([
       { user_id: "user-a", key: "image/jpeg", node_id: "laptop", updated_at: stamp(4, "laptop") },
     ]);
-    expect(await entries("app_memo._starkeep_node_watermarks", "table_name")).toEqual([
+    expect(await entries("app_data.memo___starkeep_node_watermarks", "table_name")).toEqual([
       { user_id: "user-a", key: "cards", node_id: "cloud-1", updated_at: stamp(6, "cloud-1") },
     ]);
   });

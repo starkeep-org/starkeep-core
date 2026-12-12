@@ -6857,7 +6857,7 @@ async function handleEvent(
           },
           objectStorage: storage,
           syncCommonRecords: false,
-          // In this app's schema, under this app's role, over the same
+          // In this app's own table, under this app's role, over the same
           // connection the applier uses.
           byteCoverage: createDsqlByteCoverageStore(source.client, appId, subject.userId),
           onWalk,

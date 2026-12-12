@@ -179,7 +179,7 @@ export function fakeDsqlWithGrants(
       // The lazy reads check whether a common-data file is in S3, starting from
       // Drive's bytes watermark. None by default, so every key takes a HEAD,
       // which the S3 mock answers.
-      .otherwise(/from "app_starkeep_drive"\."_starkeep_byte_coverage"/, [])
+      .otherwise(/from "app_data"\."starkeep_drive___starkeep_byte_coverage"/, [])
       // Every synced write is a transaction that raises its node watermarks,
       // and every coverage read comes from them. None by default: no author
       // has landed anything. A test about coverage answers with `on(...)`.
@@ -196,11 +196,11 @@ export function fakeDsqlWithGrants(
 
 /** A node watermark raise, on the common-data tables or an app's. */
 export const NODE_WATERMARK_RAISE =
-  /^insert into "(?:common_data"\."node_watermarks_(?:records|labels)|app_\w+"\."_starkeep_node_watermarks)" /;
+  /^insert into "(?:common_data"\."node_watermarks_(?:records|labels)|app_data"\."\w+__starkeep_node_watermarks)" /;
 
 /** A coverage read of the node watermarks, on the common-data tables or an app's. */
 export const NODE_WATERMARK_READ =
-  /^select .* from "(?:common_data"\."node_watermarks_(?:records|labels)|app_\w+"\."_starkeep_node_watermarks)"/;
+  /^select .* from "(?:common_data"\."node_watermarks_(?:records|labels)|app_data"\."\w+__starkeep_node_watermarks)"/;
 
 /** The reverse label read that lists the user's `starkeep/no-cloud` records. */
 export const NO_CLOUD_LABELS =

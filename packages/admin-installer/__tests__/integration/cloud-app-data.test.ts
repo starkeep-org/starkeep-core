@@ -1,0 +1,349 @@
+/**
+ * Every app's own tables in `app_data`, over the real install, uninstall and
+ * delete-data DDL on PGlite, with the roles that the DDL creates: which app
+ * reaches what (docs/data-roles-and-permissions.md), and what each flow leaves.
+ *
+ * `pg` is module-mocked onto one PGlite. The mock answers the IAM role
+ * mappings with no rows and drops `ASYNC`, which only DSQL has. PGlite's own
+ * user is a superuser, so this suite cannot show what DSQL's `admin` may do;
+ * Tier 3 does.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
+import type { SyncableTable } from "@starkeep/admin-manifest";
+import { dropAllUserSchemas } from "../../../storage-aurora-dsql/__tests__/pglite-reset";
+
+const state = vi.hoisted(() => ({
+  pg: null as unknown as import("@electric-sql/pglite").PGlite,
+}));
+
+vi.mock("@aws-sdk/dsql-signer", () => ({
+  DsqlSigner: class {
+    async getDbConnectAuthToken() {
+      return "fake-token";
+    }
+    async getDbConnectAdminAuthToken() {
+      return "fake-admin-token";
+    }
+  },
+}));
+
+vi.mock("pg", () => {
+  async function query(config: string | { text: string }, values?: unknown[]) {
+    const text = typeof config === "string" ? config : config.text;
+    if (/AWS IAM|sys\.iam_pg_role_mappings/.test(text)) {
+      return { rows: [], rowCount: 0, command: "SELECT" };
+    }
+    const result = await state.pg.query(text.replace(/\bINDEX ASYNC\b/g, "INDEX"), values);
+    return {
+      rows: result.rows,
+      rowCount: result.affectedRows ?? result.rows.length,
+      command: text.trim().split(/\s+/)[0]!.toUpperCase(),
+    };
+  }
+  class FakePool {
+    query = query;
+    async connect() {
+      return { query, release() {} };
+    }
+    async end() {}
+    on() {
+      return this;
+    }
+  }
+  return { default: { Pool: FakePool, Client: class {} }, Pool: FakePool };
+});
+
+import {
+  countRetainedAppDataDsql,
+  runAppDataDeleteDdl,
+  runAppInstallDdl,
+  runAppUninstallDdl,
+} from "../../src/dsql-ddl";
+import { CLOUD_MIGRATIONS } from "../../src/dsql-migrations";
+import { initializeCloudSchema } from "../../src/dsql-schema-init";
+import { createDsqlRegistry } from "../../src/registry";
+import { createOldAppSchema } from "../helpers/app-schemas";
+
+const opts = {
+  hostname: "fake.dsql.us-east-1.on.aws",
+  region: "us-east-1",
+  stackPrefix: "sktest",
+  accountId: "123456789012",
+  credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
+};
+
+const table = (name: string, ...indexes: string[][]): SyncableTable => ({
+  name,
+  columns: [
+    { name: "id", type: "text", notNull: true, primaryKey: true },
+    { name: "body", type: "text", notNull: false, primaryKey: false },
+  ],
+  indexes: indexes.map((columns) => ({ columns })),
+});
+const install = (appId: string, tables = [table("notes")], files = true) =>
+  runAppInstallDdl(opts, appId, [], appId === "starkeep-drive", tables, files);
+const uninstall = (appId: string) => runAppUninstallDdl(opts, appId, appId, [], false);
+const insert = (name: string, id = "1") =>
+  state.pg.query(
+    `INSERT INTO app_data."${name}" (user_id, id, updated_at, node_id) VALUES ('u', $1, 't', 'n')`,
+    [id],
+  );
+const tables = async () =>
+  (
+    await state.pg.query<{ t: string }>(
+      `SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'app_data' ORDER BY 1`,
+    )
+  ).rows.map((r) => r.t);
+
+/** Run `fn` as `app`'s database role, as the cloud data server does for its requests. */
+async function as<T>(app: string, fn: () => Promise<T>): Promise<T> {
+  await state.pg.exec(`SET ROLE sktest_app_${app}`);
+  try {
+    return await fn();
+  } finally {
+    await state.pg.exec(`RESET ROLE`);
+  }
+}
+
+beforeAll(async () => {
+  state.pg = new PGlite();
+  await state.pg.waitReady;
+});
+afterAll(() => state.pg.close());
+beforeEach(async () => {
+  await dropAllUserSchemas(state.pg);
+  const { rows } = await state.pg.query<{ r: string }>(
+    `SELECT rolname AS r FROM pg_roles WHERE rolname LIKE 'sktest%'`,
+  );
+  for (const { r } of rows) await state.pg.exec(`DROP OWNED BY "${r}"; DROP ROLE "${r}"`);
+  await initializeCloudSchema({ ...opts, migrate: { allowBreaking: true } });
+});
+
+describe("what an app's database role reaches in app_data", () => {
+  beforeEach(async () => {
+    await install("planner");
+    await install("notes-app");
+    await insert("planner__notes");
+    await insert("notes_app__notes");
+  });
+
+  it("reads and writes the app's own tables, each of them", async () => {
+    await as("planner", async () => {
+      for (const name of await tables()) {
+        if (!name.startsWith("planner__")) continue;
+        await state.pg.query(`SELECT * FROM app_data."${name}"`);
+        await state.pg.query(`DELETE FROM app_data."${name}"`);
+      }
+      await insert("planner__notes", "2");
+      await state.pg.query(`UPDATE app_data.planner__notes SET body = 'b'`);
+      // The save of a channel's bytes watermark.
+      await state.pg.query(
+        `INSERT INTO app_data.planner___starkeep_byte_coverage VALUES ('u', 'n', 'h')`,
+      );
+    });
+    expect((await state.pg.query(`SELECT id, body FROM app_data.planner__notes`)).rows).toEqual([
+      { id: "2", body: "b" },
+    ]);
+  });
+
+  it.each([
+    ["planner", "notes_app"],
+    ["notes_app", "planner"],
+    ["starkeep_drive", "planner"],
+  ])("gives %s no right on any table of %s (APP-DATA-162)", async (app, other) => {
+    if (app === "starkeep_drive") await install("starkeep-drive", [], false);
+    const others = (await tables()).filter((t) => t.startsWith(`${other}__`));
+    expect(others).toEqual(
+      ["_starkeep_byte_coverage", "_starkeep_node_watermarks", "_starkeep_sync_records", "notes"]
+        .map((t) => `${other}__${t}`)
+        .sort(),
+    );
+    await as(app, async () => {
+      for (const name of others)
+        for (const statement of [
+          `SELECT * FROM app_data."${name}"`,
+          `INSERT INTO app_data."${name}" DEFAULT VALUES`,
+          `UPDATE app_data."${name}" SET node_id = 'x'`,
+          `DELETE FROM app_data."${name}"`,
+          `DROP TABLE app_data."${name}"`,
+        ])
+          await expect(state.pg.query(statement), statement).rejects.toThrow(
+            /permission denied|must be owner/,
+          );
+      await expect(state.pg.query(`CREATE TABLE app_data.mine (id text)`)).rejects.toThrow(
+        "permission denied for schema app_data",
+      );
+    });
+  });
+
+  it("gives no right on a table that comes later", async () => {
+    await install("later");
+    await state.pg.exec(`CREATE TABLE app_data.loose (id text)`);
+    for (const app of ["planner", "notes_app"])
+      for (const name of ["later__notes", "later___starkeep_byte_coverage", "loose"])
+        await as(app, () =>
+          expect(state.pg.query(`SELECT * FROM app_data."${name}"`), name).rejects.toThrow(
+            "permission denied",
+          ),
+        );
+  });
+
+  it("lets every app read Drive's bytes watermark, and write none of it", async () => {
+    await install("starkeep-drive", [], false);
+    await as("planner", async () => {
+      const coverage = `app_data.starkeep_drive___starkeep_byte_coverage`;
+      await state.pg.query(`SELECT * FROM ${coverage}`);
+      for (const statement of [
+        `INSERT INTO ${coverage} VALUES ('u', 'n', 'h')`,
+        `DELETE FROM ${coverage}`,
+        `SELECT * FROM app_data.starkeep_drive___starkeep_node_watermarks`,
+      ])
+        await expect(state.pg.query(statement), statement).rejects.toThrow("permission denied");
+    });
+  });
+});
+
+describe("the tables of two apps with much the same names", () => {
+  it("each have their own keys and indexes", async () => {
+    const long = "a_table_with_a_name_that_takes_most_of_what_fits";
+    await install("a", [table("b_c", ["body"]), table(long, ["body"])]);
+    await install("a-b", [table("c", ["body"])]);
+    const { rows } = await state.pg.query<{ t: string; n: number }>(
+      `SELECT tablename AS t, count(*)::int AS n FROM pg_indexes WHERE schemaname = 'app_data'
+       GROUP BY 1 ORDER BY 1`,
+    );
+    expect(rows.filter((r) => !r.t.includes("_starkeep_"))).toEqual([
+      { t: `a__${long}`, n: 4 },
+      { t: "a__b_c", n: 4 },
+      { t: "a_b__c", n: 4 },
+    ]);
+  });
+
+  it("gain no second index when the app installs again", async () => {
+    const count = async () =>
+      (await state.pg.query(`SELECT indexname FROM pg_indexes WHERE schemaname = 'app_data'`)).rows
+        .length;
+    await install("planner", [table("notes", ["body"])]);
+    const before = await count();
+    await install("planner", [table("notes", ["body"])]);
+    expect(await count()).toBe(before);
+    await install("planner", [table("notes", ["body"], ["body", "id"])]);
+    expect(await count()).toBe(before + 1);
+  });
+});
+
+describe("a cloud with more apps than its database holds schemas", () => {
+  it("installs eleven apps, and each reads its own rows alone (APP-DATA-161)", async () => {
+    const apps = Array.from({ length: 11 }, (_, i) => `many${i}`);
+    for (const app of apps) {
+      await install(app);
+      await as(app, () => insert(`${app}__notes`));
+    }
+    for (const app of apps) {
+      await as(app, async () => {
+        const { rows } = await state.pg.query(`SELECT user_id FROM app_data.${app}__notes`);
+        expect(rows).toHaveLength(1);
+        const other = apps[(apps.indexOf(app) + 1) % apps.length];
+        await expect(state.pg.query(`SELECT 1 FROM app_data.${other}__notes`)).rejects.toThrow(
+          "permission denied",
+        );
+      });
+    }
+  });
+});
+
+describe("an app's data after its uninstall", () => {
+  beforeEach(async () => {
+    await install("planner", [table("notes"), table("dropped")]);
+    await install("planner", [table("notes")]);
+    await install("planner-b");
+    await insert("planner__notes");
+    await insert("planner__dropped");
+    await insert("planner_b__notes");
+  });
+
+  it("comes back with the app", async () => {
+    await uninstall("planner");
+    expect((await countRetainedAppDataDsql(opts, "planner"))?.totalRows).toBe(1);
+    await install("planner");
+    await as("planner", async () => {
+      expect((await state.pg.query(`SELECT id FROM app_data.planner__notes`)).rows).toEqual([
+        { id: "1" },
+      ]);
+    });
+  });
+
+  it("goes with its deletion, down to a table that the manifest dropped, and takes no other app's", async () => {
+    await uninstall("planner");
+    await runAppDataDeleteDdl(opts, "planner");
+    expect((await tables()).filter((t) => !t.startsWith("planner_b__"))).toEqual([]);
+    expect((await state.pg.query(`SELECT id FROM app_data.planner_b__notes`)).rows).toHaveLength(1);
+    expect(
+      (await state.pg.query(`SELECT 1 FROM pg_roles WHERE rolname = 'sktest_app_planner'`)).rows,
+    ).toEqual([]);
+    expect(await countRetainedAppDataDsql(opts, "planner")).toBeNull();
+    // A replay after a drop that hid the answer.
+    await runAppDataDeleteDdl(opts, "planner");
+  });
+});
+
+describe("what an install checks in the cloud database", () => {
+  it("is every table, whose each app table is, and which apps have data", async () => {
+    await install("planner");
+    await install("photos");
+    await uninstall("photos");
+    await state.pg.exec(
+      `INSERT INTO platform.app_registry (app_id, version) VALUES ('planner', '1')`,
+    );
+    const registry = createDsqlRegistry(opts);
+    const { tableCount, appTables, appIds } = await registry.cloudTables();
+    const { rows } = await state.pg.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname IN
+         ('common_data', 'platform', 'public_sharing', 'delegation', 'app_data')`,
+    );
+    expect(tableCount).toBe(rows[0]!.n);
+    expect(appIds.sort()).toEqual(["photos", "planner"]);
+    expect(appTables).toHaveLength(8);
+    for (const { name, writers } of appTables)
+      expect(writers).toContain(`sktest_app_${name.split("__")[0]}`);
+  });
+
+  it("says so when the cloud is from before the move (CLOUD-SETUP-218)", async () => {
+    await state.pg.exec(`DROP SCHEMA app_data CASCADE`);
+    const behind = "The cloud database needs an upgrade before this checkout can use it.";
+    await expect(createDsqlRegistry(opts).cloudTables()).rejects.toThrow(behind);
+    await expect(runAppDataDeleteDdl(opts, "planner")).rejects.toThrow(behind);
+  });
+});
+
+describe("an app from before the move to app_data", () => {
+  it("updates in place, with its rows, its rights and no second index (MIGRATE-025)", async () => {
+    await dropAllUserSchemas(state.pg);
+    await initializeCloudSchema({
+      ...opts,
+      migrate: { allowBreaking: true, migrations: CLOUD_MIGRATIONS.slice(0, 2) },
+    });
+    await createOldAppSchema(state.pg, { id: "day-planner", tables: { notes: ["body"] } });
+    await initializeCloudSchema({ ...opts, migrate: { allowBreaking: true } });
+    const indexes = async () =>
+      (
+        await state.pg.query(
+          `SELECT indexname FROM pg_indexes WHERE schemaname = 'app_data' ORDER BY 1`,
+        )
+      ).rows;
+    const before = await indexes();
+
+    await install("day-planner", [table("notes", ["body"]), table("more")]);
+    expect((await indexes()).filter((i) => !JSON.stringify(i).includes("__more"))).toEqual(before);
+    await as("day_planner", async () => {
+      expect((await state.pg.query(`SELECT body FROM app_data.day_planner__notes`)).rows).toEqual([
+        { body: "day-planner.notes" },
+      ]);
+      await insert("day_planner__more");
+    });
+    await uninstall("day-planner");
+    await runAppDataDeleteDdl(opts, "day-planner");
+    expect(await tables()).toEqual([]);
+  });
+});

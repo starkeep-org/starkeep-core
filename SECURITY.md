@@ -55,7 +55,7 @@ The stance does not outsource Starkeep's own platform code: the broker, the acce
 ## Assets worth protecting
 
 - **Common user data.** Each person's photos and documents, in `common_data.records` and under the `common-data/<userId>/<category>/*` prefix in S3. Common data is cross-app and platform-owned, and it outlives any app.
-- **App-specific data.** Each app's private rows in `app_<appId>.*` and files under `apps/<appId>/<userId>/syncable/*`. Only the owning app reaches it.
+- **App-specific data.** Each app's private rows in `app_data.<appId>__*` and files under `apps/<appId>/<userId>/syncable/*`. Only the owning app reaches it.
 - **The AWS account and its infrastructure.** The power to mint IAM roles, connect to DSQL as admin or provision compute. A subverted infrastructure power is far more dangerous than any single data item.
 - **Accounts and sessions.** The admin's Cognito sign-in, and every person's sessions on computers, phones and cloud apps.
 - **Platform secrets.** The per-app HMAC secrets, the Pulumi state passphrase and the CloudFront URL-signing key.
@@ -87,7 +87,7 @@ The load-bearing property, as `docs/data-roles-and-permissions.md` states it, is
 
 1. **The app's code holds no data power.** A web app's Lambdas run as the app's execution role (`createAppExecRole`). The role reaches the app's logs, its own HMAC secret and its own sibling functions, and holds no S3, no DSQL and no `sts:AssumeRole`. The app's data role holds the app's grants, and only the broker can assume it. App code therefore reaches data only through the broker, which applies the manifest's grants on every call. The install-time `PassRole` names the execution role alone, so an install cannot hand the data role to a Lambda.
 2. **Permissions boundary.** Every app role is born under the per-app boundary. The boundary scopes S3 to the app's own prefix, through the `starkeep:appId` principal tag, and to the common-data prefix `common-data/`, both narrowed to the user named by the session's `starkeep:userId` tag. The boundary permits `dsql:DbConnect` and never `DbConnectAdmin`, and it denies all IAM mutation. An app cannot opt into the wider foundational or User-Data-Owner boundary: installer checks route only `cloud-data-server` and `starkeep-drive` to those boundaries, and the manifest validator refuses `fileAccessAll` and `brokerPower` on any other app id.
-3. **DSQL IAM-to-Postgres mapping and grants.** The app's Postgres role owns only its own `app_<appId>` schema and receives category-granular grants on `common_data.records` and the metadata tables. A role with no mapping row fails `DbConnect` regardless of IAM.
+3. **DSQL IAM-to-Postgres mapping and grants.** The app's Postgres role receives read and write on its own tables in `app_data`, each granted by name, and category-granular grants on `common_data.records` and the metadata tables. A role with no mapping row fails `DbConnect` regardless of IAM.
 4. **S3 bucket policy.** A `DenyCrossAppPrefixAccess` statement refuses access under `apps/*` to any principal whose `starkeep:appId` tag names another app, independent of IAM.
 5. **Application-layer checks.** DSQL has no row-level security, and `common_data.records` is one table. The broker therefore reads the caller's grants on every request and gates each read and write through `canRead`, `canWrite`, `canReadCategory` and `canWriteCategory` (`access-enforcer.ts`). This layer makes the type-granular cut, per `<category>/<format>`, that the category-granular layers leave open. The same layer makes the cut between people in the database (see T9).
 
@@ -122,7 +122,7 @@ A valid app signature no longer suffices. Every data call also needs the end use
 
 **Threat.** App A reaches app B's app-specific data, or reads or writes common data it has no grant for.
 
-**Stance.** App-specific data has one owner. The rows live in `app_<appId>.*`, which only the app's Postgres role reaches. The files live under `apps/<appId>/<userId>/syncable/*`, which the per-app boundary, the bucket policy and the broker's app-id checks on every route all confine. No other app, and neither Drive nor the broker's own credentials, can see it. The object-key builder rejects path traversal and slashes in an app id (`object-keys.ts`), and `parseObjectKey` rejects another app's keys before any AWS call. Cross-app common-data reads are allowed only when the reader's grants cover the type, which is the intended common-data design.
+**Stance.** App-specific data has one owner. The rows live in `app_data.<appId>__*`, where only the app's Postgres role holds a grant on each table. The files live under `apps/<appId>/<userId>/syncable/*`, which the per-app boundary, the bucket policy and the broker's app-id checks on every route all confine. No other app, and neither Drive nor the broker's own credentials, can see it. The object-key builder rejects path traversal and slashes in an app id (`object-keys.ts`), and `parseObjectKey` rejects another app's keys before any AWS call. Cross-app common-data reads are allowed only when the reader's grants cover the type, which is the intended common-data design.
 
 A phone's app reaches its own private rows on its own channel, under its own data role, and the broker refuses every other app's channel to that phone (see T12).
 

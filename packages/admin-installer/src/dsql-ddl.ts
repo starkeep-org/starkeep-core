@@ -24,8 +24,11 @@ import {
   pgColumnType,
   hasMetadataTable,
   OWNER_COLUMN,
+  APP_DATA_SCHEMA,
   CLOUD_TABLES,
   COMMON_DATA_SCHEMA,
+  cloudAppTable,
+  cloudAppTableName,
   pgMetadataTableName,
 } from "@starkeep/protocol-primitives";
 import {
@@ -35,10 +38,18 @@ import {
   BYTE_COVERAGE_TABLE,
   appSyncableTableInfo,
   parseAppSyncableTables,
-  syncableIndexName,
 } from "@starkeep/common-data-api";
 import type { AppSyncableTableInfo } from "@starkeep/common-data-api";
+import {
+  APP_TABLES_SQL,
+  appPgRole,
+  appTableObjectName,
+  cloudAppTablesFrom,
+  createMissingIndexes,
+  quotedAppTable,
+} from "./cloud-app-tables";
 import { createDsqlPool, DSQL_CONNECT_TIMEOUT_MS } from "./dsql-pool";
+import { CloudDatabaseBehindError } from "./dsql-migrations/state";
 import { retryOnAccessDenied, retryOnTransientDbError } from "./retry-on-access-denied";
 import {
   NODE_WATERMARKS_TABLE,
@@ -115,7 +126,7 @@ export interface DsqlDdlOptions {
 }
 
 // Row types are validated by the live DSQL schema at runtime; the dynamic
-// record shape keeps the query builder usable across common_data.* and app schemas.
+// record shape keeps the query builder usable across common_data.* and app_data.*.
 type DdlDb = Record<string, Record<string, unknown>>;
 
 async function makeDb(opts: DsqlDdlOptions): Promise<Kysely<DdlDb>> {
@@ -175,7 +186,7 @@ async function makeDb(opts: DsqlDdlOptions): Promise<Kysely<DdlDb>> {
 
 /**
  * Per-app install DDL. Run under the app's STS-assumed session.
- * Creates the app's PG role, private schema, and common-data grants.
+ * Creates the app's PG role, its tables in `app_data`, and its grants.
  */
 export async function runAppInstallDdl(
   opts: DsqlDdlOptions,
@@ -187,7 +198,7 @@ export async function runAppInstallDdl(
   labelKeys: LabelKey[] = [],
   publicSharing: boolean = false,
 ): Promise<void> {
-  const pgRole = appIdToPgRole(opts.stackPrefix, appId);
+  const pgRole = appPgRole(opts.stackPrefix, appId);
   // Every statement below is idempotent (IF [NOT] EXISTS, probe-then-act,
   // ON CONFLICT), so a transient DSQL drop mid-DDL can safely replay the whole
   // body on a fresh connection rather than failing the install.
@@ -206,17 +217,6 @@ export async function runAppInstallDdl(
         await sql.raw(`CREATE ROLE "${pgRole}" LOGIN`).execute(db);
       }
 
-      // DSQL's `admin` isn't a true Postgres superuser — `CREATE SCHEMA …
-      // AUTHORIZATION <role>` requires the creating session to be able to
-      // SET ROLE to the target. Grant admin membership in the app role so
-      // ownership transfer is permitted. This goes the *opposite* direction
-      // of the load-bearing constraint in docs/data-roles-and-permissions.md ("the app
-      // itself never holds DB admin"): admin gains membership in the app
-      // role, not the other way around. Only install-ddl-role can reach
-      // admin, so this membership is only exercised during install/uninstall.
-      // Idempotent: re-granting an existing membership is a no-op in PG.
-      await sql.raw(`GRANT "${pgRole}" TO admin`).execute(db);
-
       // DSQL-side IAM-to-PG mapping. CREATE ROLE LOGIN is not sufficient on its
       // own: DSQL has its own authorization layer that decides which IAM ARN may
       // log in as which PG role, separate from PG-level membership. Without this
@@ -225,8 +225,7 @@ export async function runAppInstallDdl(
       //
       // An existing row is rebound rather than trusted. A row proves only that
       // some principal once held this ARN. Deleting the app's IAM role leaves
-      // the row behind (teardown-cloud-apps.sh does this, and so does an
-      // uninstall that keeps the app's schema). Recreating the role keeps the
+      // the row behind (teardown-cloud-apps.sh does this). Recreating the role keeps the
       // ARN but issues a new principal id, which DSQL refuses with 28000. The
       // catalog exposes pg_role_name, arn and grantor_pg_role_name but no
       // principal id, so the install asserts the binding instead of
@@ -250,19 +249,9 @@ export async function runAppInstallDdl(
       }
       await sql.raw(`AWS IAM GRANT "${pgRole}" TO '${appRoleArn}'`).execute(db);
 
-      // App-private schema
-      await sql`
-      CREATE SCHEMA IF NOT EXISTS ${sql.raw(`app_${appId.replace(/-/g, "_")}`)}
-      AUTHORIZATION ${sql.raw(pgRole)}
-    `.execute(db);
-      await sql`
-      GRANT ALL PRIVILEGES ON SCHEMA ${sql.raw(`app_${appId.replace(/-/g, "_")}`)}
-      TO ${sql.raw(pgRole)}
-    `.execute(db);
-      await sql`
-      ALTER DEFAULT PRIVILEGES IN SCHEMA ${sql.raw(`app_${appId.replace(/-/g, "_")}`)}
-      GRANT ALL ON TABLES TO ${sql.raw(pgRole)}
-    `.execute(db);
+      // `app_data` holds every app's tables, and USAGE shows their names. The
+      // role reaches only the tables granted to it below, one by one.
+      await sql.raw(`GRANT USAGE ON SCHEMA ${APP_DATA_SCHEMA} TO ${pgRole}`).execute(db);
 
       // common_data.records access. Its node watermark table's grants mirror it
       // exactly: only a role that may land a record may raise its entry, and
@@ -378,27 +367,39 @@ export async function runAppInstallDdl(
           .execute();
       }
 
-      // App-specific syncable tables under the app's private schema.
-      // Each table gets reserved `updated_at` (HLC-serialized), `node_id`
-      // (denormalized from updated_at by the applier) and `deleted_at`
-      // columns for inline-HLC change tracking, plus an index on `updated_at`
-      // for efficient pull scans and one on (node_id, updated_at) for the
-      // responder's per-node coverage watermark.
+      // The app's syncable tables, and the reserved table for its files when
+      // it syncs files. Each gets reserved `updated_at` (HLC-serialized),
+      // `node_id` (denormalized from updated_at by the applier) and
+      // `deleted_at` columns for inline-HLC change tracking, plus an index on
+      // `updated_at` for efficient pull scans and one on (node_id,
+      // updated_at) for the responder's per-node coverage watermark.
       //
       // Every table also leads with the owner column, `user_id`, first in its
       // primary key and in every index: each user's rows are a library of
       // their own, and an app may use fixed row ids, so two users' rows with
       // one id are two rows. The broker's user-scoped compiler fills and
       // filters the column; see storage-aurora-dsql's `owner-scope.ts`.
-      const schemaName = `app_${appId.replace(/-/g, "_")}`;
-      for (const table of appSyncableTables) {
+      const syncedTables = [
+        ...appSyncableTables,
+        ...(appSyncableFilesEnabled
+          ? [{ name: FILE_RECORDS_TABLE, columns: FILE_RECORDS_COLUMNS, indexes: [] }]
+          : []),
+      ];
+      const grantOwnTable = (table: string) =>
+        sql
+          .raw(
+            `GRANT SELECT, INSERT, UPDATE, DELETE ON ${quotedAppTable(appId, table)} TO ${pgRole}`,
+          )
+          .execute(db);
+      const primaryKeyName = (table: string) =>
+        appTableObjectName(cloudAppTableName(appId, table), "pk");
+      for (const table of syncedTables) {
         let tb = db.schema
-          .createTable(`${schemaName}.${table.name}`)
+          .createTable(cloudAppTable(appId, table.name))
           .ifNotExists()
           .addColumn(OWNER_COLUMN, "text", (col) => col.notNull());
         for (const c of table.columns) {
-          const pgType = pgColumnType(c.type);
-          tb = tb.addColumn(c.name, sql.raw(pgType), (col) =>
+          tb = tb.addColumn(c.name, sql.raw(pgColumnType(c.type)), (col) =>
             c.notNull || c.primaryKey ? col.notNull() : col,
           );
         }
@@ -408,91 +409,22 @@ export async function runAppInstallDdl(
           .addColumn("deleted_at", "text");
         const pks = table.columns.filter((c) => c.primaryKey).map((c) => c.name);
         if (pks.length > 0) {
-          tb = tb.addPrimaryKeyConstraint(`pk_${schemaName}_${table.name}`, [
+          tb = tb.addPrimaryKeyConstraint(primaryKeyName(table.name), [
             OWNER_COLUMN,
             ...pks,
           ] as never[]);
         }
         await tb.execute();
-        await sql
-          .raw(
-            `CREATE INDEX ASYNC IF NOT EXISTS "idx_${schemaName}_${table.name}_updated_at" ON ${schemaName}."${table.name}"("${OWNER_COLUMN}", "updated_at")`,
-          )
-          .execute(db);
-        await sql
-          .raw(
-            `CREATE INDEX ASYNC IF NOT EXISTS "idx_${schemaName}_${table.name}_node_watermark" ON ${schemaName}."${table.name}"("${OWNER_COLUMN}", "node_id", "updated_at")`,
-          )
-          .execute(db);
-        // App-declared indexes. The query grammar makes an expensive question
-        // cheap to ask; these are what make it cheap to answer, and without a
-        // matching one a new filter or a grouped count is a full scan.
-        //
-        // `ASYNC` because DSQL builds an index in the background and the
-        // statement returns before it is usable; `IF NOT EXISTS` because
-        // install is re-runnable and this is the same shape the two indexes
-        // above already use. No `USING` — DSQL refuses the access method
-        // (`0A000 USING not supported for CREATE INDEX`).
-        for (const index of table.indexes) {
-          await sql
-            .raw(
-              `CREATE INDEX ASYNC IF NOT EXISTS "${syncableIndexName(`${schemaName}_${table.name}`, index.columns)}" ` +
-                `ON ${schemaName}."${table.name}"(${[OWNER_COLUMN, ...index.columns].map((c) => `"${c}"`).join(", ")})`,
-            )
-            .execute(db);
-        }
-        // Grant app role full DML on its own syncable tables.
-        await sql
-          .raw(`GRANT SELECT, INSERT, UPDATE, DELETE ON ${schemaName}."${table.name}" TO ${pgRole}`)
-          .execute(db);
-      }
-
-      // Framework-owned reserved table for app-syncable file bookkeeping.
-      // Created in the app's private schema when files are enabled. Same
-      // updated_at/deleted_at HLC + GRANT pattern as the manifest-declared
-      // syncable tables.
-      if (appSyncableFilesEnabled) {
-        let tb = db.schema
-          .createTable(`${schemaName}.${FILE_RECORDS_TABLE}`)
-          .ifNotExists()
-          .addColumn(OWNER_COLUMN, "text", (col) => col.notNull());
-        for (const c of FILE_RECORDS_COLUMNS) {
-          // Through the one mapping, like every other table on both planes.
-          // This was a hand-written `c.type === "integer" ? "bigint" : "text"`,
-          // which is how the reserved table ended up with a physical type its
-          // own declaration did not name — and how it ended up disagreeing with
-          // the SQLite installer's ternary about the same column.
-          tb = tb.addColumn(c.name, sql.raw(pgColumnType(c.type)), (col) =>
-            c.notNull || c.primaryKey ? col.notNull() : col,
-          );
-        }
-        tb = tb
-          .addColumn("updated_at", "text", (col) => col.notNull())
-          .addColumn("node_id", "text", (col) => col.notNull())
-          .addColumn("deleted_at", "text");
-        const reservedPks = FILE_RECORDS_COLUMNS.filter((c) => c.primaryKey).map((c) => c.name);
-        if (reservedPks.length > 0) {
-          tb = tb.addPrimaryKeyConstraint(`pk_${schemaName}_${FILE_RECORDS_TABLE}`, [
-            OWNER_COLUMN,
-            ...reservedPks,
-          ] as never[]);
-        }
-        await tb.execute();
-        await sql
-          .raw(
-            `CREATE INDEX ASYNC IF NOT EXISTS "idx_${schemaName}_${FILE_RECORDS_TABLE}_updated_at" ON ${schemaName}."${FILE_RECORDS_TABLE}"("${OWNER_COLUMN}", "updated_at")`,
-          )
-          .execute(db);
-        await sql
-          .raw(
-            `CREATE INDEX ASYNC IF NOT EXISTS "idx_${schemaName}_${FILE_RECORDS_TABLE}_node_watermark" ON ${schemaName}."${FILE_RECORDS_TABLE}"("${OWNER_COLUMN}", "node_id", "updated_at")`,
-          )
-          .execute(db);
-        await sql
-          .raw(
-            `GRANT SELECT, INSERT, UPDATE, DELETE ON ${schemaName}."${FILE_RECORDS_TABLE}" TO ${pgRole}`,
-          )
-          .execute(db);
+        // The app-declared indexes come last. The query grammar makes an
+        // expensive question cheap to ask; these are what make it cheap to
+        // answer, and without a matching one a new filter or a grouped count
+        // is a full scan.
+        await createMissingIndexes(db, cloudAppTableName(appId, table.name), [
+          [OWNER_COLUMN, "updated_at"],
+          [OWNER_COLUMN, "node_id", "updated_at"],
+          ...table.indexes.map((index) => [OWNER_COLUMN, ...index.columns]),
+        ]);
+        await grantOwnTable(table.name);
       }
 
       // Framework-owned table for the cloud's own bytes watermark on this
@@ -500,38 +432,35 @@ export async function runAppInstallDdl(
       // in S3. The sync responder reports it so a phone knows which uploads it
       // still owes, and stores it so each exchange checks only newer files.
       //
-      // In the app's own schema, under the app's own role, for every app —
-      // the Drive channel is installed as an app and carries the common-data files,
-      // and a files-enabled app's channel carries its private ones. Keeping it
-      // here rather than in `common_data` is what stops one app's role from moving
-      // another channel's value. Never registered as a syncable table: it is
+      // One per app, which only the app's own role may write. The Drive channel
+      // is installed as an app and carries the common-data files, and a
+      // files-enabled app's channel carries its private ones. A table of its
+      // own is what stops one app's role from moving another channel's value. Never registered as a syncable table: it is
       // one node's statement about its own storage, not data that travels.
       // Per user, like every other table here: each library's files are
       // covered apart.
       await db.schema
-        .createTable(`${schemaName}.${BYTE_COVERAGE_TABLE}`)
+        .createTable(cloudAppTable(appId, BYTE_COVERAGE_TABLE))
         .ifNotExists()
         .addColumn(OWNER_COLUMN, "text", (col) => col.notNull())
         .addColumn("node_id", "text", (col) => col.notNull())
         .addColumn("hlc", "text", (col) => col.notNull())
-        .addPrimaryKeyConstraint(`pk_${schemaName}_${BYTE_COVERAGE_TABLE}`, [
+        .addPrimaryKeyConstraint(primaryKeyName(BYTE_COVERAGE_TABLE), [
           OWNER_COLUMN,
           "node_id",
         ] as never[])
         .execute();
-      await sql
-        .raw(`GRANT SELECT, INSERT, UPDATE ON ${schemaName}."${BYTE_COVERAGE_TABLE}" TO ${pgRole}`)
-        .execute(db);
+      // DELETE too: a save drops the rows of authors that the cloud no longer
+      // holds rows from (`createDsqlByteCoverageStore`).
+      await grantOwnTable(BYTE_COVERAGE_TABLE);
       // Drive's watermark alone is readable by every app's role. The cloud
       // data server reads it on an app's request to tell whether a common-data
       // file has reached S3 before it signs a URL for it. It holds one HLC per
       // device per user and no record content; writes stay with Drive's role,
-      // because a forged watermark would make phones skip uploads. USAGE
-      // exposes the names of Drive's other tables, not their rows.
+      // because a forged watermark would make phones skip uploads.
       if (appId === USER_DATA_OWNER_APP_ID) {
-        await sql.raw(`GRANT USAGE ON SCHEMA ${schemaName} TO PUBLIC`).execute(db);
         await sql
-          .raw(`GRANT SELECT ON ${schemaName}."${BYTE_COVERAGE_TABLE}" TO PUBLIC`)
+          .raw(`GRANT SELECT ON ${quotedAppTable(appId, BYTE_COVERAGE_TABLE)} TO PUBLIC`)
           .execute(db);
       }
 
@@ -539,30 +468,22 @@ export async function runAppInstallDdl(
       // channel: per user, synced table and author, the highest updated_at
       // that has landed. The broker raises an entry in every write's
       // transaction and reads coverage from here instead of grouping every
-      // row. In the app's own schema, under the app's own role, so uninstall's
-      // DROP SCHEMA takes the entries with the rows. Never registered as a
-      // syncable table: it is one node's statement about its own rows.
+      // row. One per app, which only the app's own role may write, so deleting
+      // the app's tables takes the entries with the rows. Never registered as
+      // a syncable table: it is one node's statement about its own rows.
       await createNodeWatermarkTable(
         db,
-        `${schemaName}.${NODE_WATERMARKS_TABLE}`,
+        cloudAppTable(appId, NODE_WATERMARKS_TABLE),
         "table_name",
-        `pk_${schemaName}_${NODE_WATERMARKS_TABLE}`,
+        primaryKeyName(NODE_WATERMARKS_TABLE),
       );
-      await sql
-        .raw(
-          `GRANT SELECT, INSERT, UPDATE, DELETE ON ${schemaName}."${NODE_WATERMARKS_TABLE}" TO ${pgRole}`,
-        )
-        .execute(db);
-      const syncedTables = [
-        ...appSyncableTables.map((t) => t.name),
-        ...(appSyncableFilesEnabled ? [FILE_RECORDS_TABLE] : []),
-      ];
-      for (const table of syncedTables) {
+      await grantOwnTable(NODE_WATERMARKS_TABLE);
+      for (const { name } of syncedTables) {
         await backfillNodeWatermarks(
           db,
-          `${schemaName}.${NODE_WATERMARKS_TABLE}`,
-          `${schemaName}.${table}`,
-          { tableName: table },
+          cloudAppTable(appId, NODE_WATERMARKS_TABLE),
+          cloudAppTable(appId, name),
+          { tableName: name },
         );
       }
 
@@ -596,9 +517,9 @@ export async function runAppInstallDdl(
       }
 
       // Data an earlier uninstall kept is this install's data now: the
-      // statements above adopted its schema and tables with IF NOT EXISTS, and
+      // statements above adopted its tables with IF NOT EXISTS, and
       // the namespace row names them. A kept table the new manifest no longer
-      // declares stays in the schema unlisted, as a table an upgrade drops does.
+      // declares stays in `app_data` unlisted, as a table an upgrade drops does.
       //
       // A cluster that predates the table holds no kept data,
       // so the install has no record to delete there. Probing keeps installs
@@ -625,15 +546,15 @@ export async function runAppInstallDdl(
  *
  * It revokes the role's grants on `common_data.*`, deletes the app's access grants,
  * label-key declarations, public shares and delegations, and revokes the DSQL
- * IAM mapping. It keeps the `app_<appId>` schema, every row in it and the PG
- * role, which owns the schema: `DROP ROLE` fails while the role owns objects.
+ * IAM mapping. It keeps the app's tables in `app_data`, every row in them and
+ * the PG role, whose grants on the tables say whose they are.
  * It records the kept data in `platform.retained_app_data` before it deletes the
  * namespace row, so the table list outlives the manifest.
  *
  * The mapping goes because the uninstall deletes the app's IAM role. A mapping
  * naming a deleted role names an ARN that anyone holding iam:CreateRole can
  * claim, and `<prefix>-app-<appId>-role` is predictable, so whoever created it
- * would inherit this PG role and its schema. The install rebinds the mapping.
+ * would inherit this PG role and its tables. The install rebinds the mapping.
  *
  * Deleting the kept data is {@link runAppDataDeleteDdl}, which only
  * `cli:delete-app-data` calls.
@@ -645,7 +566,7 @@ export async function runAppUninstallDdl(
   fileAccess: FileAccess[],
   fileAccessAll: boolean,
 ): Promise<void> {
-  const pgRole = appIdToPgRole(opts.stackPrefix, appId);
+  const pgRole = appPgRole(opts.stackPrefix, appId);
   // Idempotent throughout (REVOKE, DELETE, upsert, probe-then-act), so a
   // transient DSQL drop mid-DDL replays cleanly on a fresh connection. This is
   // the path that flaked in the Tier-3 e2e with a raw `read ETIMEDOUT`.
@@ -739,20 +660,23 @@ export async function runAppUninstallDdl(
 }
 
 /**
- * Delete the data a cloud uninstall kept: drop the `app_<appId>` schema and
- * every row in it, then the PG role, then the kept-data record. Only
+ * Delete the data a cloud uninstall kept: drop every table of the app, then
+ * the PG role, then the kept-data record. Only
  * `cli:delete-app-data` calls it, and only for an app that is not installed.
  *
  * The record goes last, so a failure part-way leaves it and a rerun finishes.
- * Dropping the schema also drops the app's node watermarks, which live in it.
+ * The tables are those that the app's role may write, so a table that a later
+ * manifest no longer declared goes too, and so do the app's watermarks.
  */
 export async function runAppDataDeleteDdl(opts: DsqlDdlOptions, appId: string): Promise<void> {
-  const pgRole = appIdToPgRole(opts.stackPrefix, appId);
-  const schemaName = `app_${appId.replace(/-/g, "_")}`;
+  const pgRole = appPgRole(opts.stackPrefix, appId);
   await retryOnTransientDbError(`delete app data ${appId}`, async () => {
     const db = await makeDb(opts);
     try {
-      await sql`DROP SCHEMA IF EXISTS ${sql.raw(schemaName)} CASCADE`.execute(db);
+      for (const { name, writers } of await readAppTables(db)) {
+        if (!writers.includes(pgRole)) continue;
+        await sql.raw(`DROP TABLE IF EXISTS ${APP_DATA_SCHEMA}."${name}"`).execute(db);
+      }
       // DROP ROLE fails while any AWS IAM GRANT still references the role.
       await revokeMapping(db, opts, appId);
       // DSQL doesn't support DO blocks — same pattern as install: probe then act.
@@ -760,6 +684,8 @@ export async function runAppDataDeleteDdl(opts: DsqlDdlOptions, appId: string): 
         SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ${pgRole}) AS exists
       `.execute(db);
       if (existingRole.rows[0]?.exists) {
+        // DROP ROLE also fails while the role holds a grant.
+        await sql.raw(`REVOKE ALL ON SCHEMA ${APP_DATA_SCHEMA} FROM "${pgRole}"`).execute(db);
         await sql.raw(`DROP ROLE "${pgRole}"`).execute(db);
       }
       await db.deleteFrom(CLOUD_TABLES.retainedAppData).where("app_id", "=", appId).execute();
@@ -790,14 +716,13 @@ export interface AppDataCountsDsql {
 
 /**
  * Read one app's kept cloud data and count it. Null when the cloud keeps no
- * data for the app. A table the record names but the schema lacks counts as
+ * data for the app. A table that the record names and the cloud lacks counts as
  * zero, so a half-finished earlier deletion still previews.
  */
 export async function countRetainedAppDataDsql(
   opts: DsqlDdlOptions,
   appId: string,
 ): Promise<AppDataCountsDsql | null> {
-  const schemaName = `app_${appId.replace(/-/g, "_")}`;
   return retryOnTransientDbError(`count app data ${appId}`, async () => {
     const db = await makeDb(opts);
     try {
@@ -814,27 +739,19 @@ export async function countRetainedAppDataDsql(
         filesEnabled: row.files_enabled === true,
         retainedAt: String(row.retained_at),
       };
-      const present = new Set(
-        (
-          await db
-            .selectFrom("information_schema.tables")
-            .select("table_name")
-            .where("table_schema", "=", schemaName)
-            .execute()
-        ).map((t) => t.table_name),
-      );
+      const present = new Set((await readAppTables(db)).map((t) => t.name));
       const tables: Array<{ name: string; rowCount: number }> = [];
       let files: { count: number; totalBytes: number } | null = retained.filesEnabled
         ? { count: 0, totalBytes: 0 }
         : null;
       for (const t of retained.tables) {
-        if (!present.has(t.name)) {
+        if (!present.has(cloudAppTableName(appId, t.name))) {
           if (t.name !== FILE_RECORDS_TABLE) tables.push({ name: t.name, rowCount: 0 });
           continue;
         }
         if (t.name === FILE_RECORDS_TABLE) {
           const f = await db
-            .selectFrom(`${schemaName}.${FILE_RECORDS_TABLE}`)
+            .selectFrom(cloudAppTable(appId, FILE_RECORDS_TABLE))
             .select([
               (eb) => eb.fn.countAll<string>().as("n"),
               sql<string>`coalesce(sum(size_bytes), 0)`.as("bytes"),
@@ -845,7 +762,7 @@ export async function countRetainedAppDataDsql(
           continue;
         }
         const c = await db
-          .selectFrom(`${schemaName}.${t.name}`)
+          .selectFrom(cloudAppTable(appId, t.name))
           .select((eb) => eb.fn.countAll<string>().as("n"))
           .where("deleted_at", "is", null)
           .executeTakeFirst();
@@ -864,6 +781,19 @@ export async function countRetainedAppDataDsql(
 }
 
 /**
+ * Every app's tables. Throws on a cloud from before `0003_app_data`, whose app
+ * tables sit elsewhere: an empty answer would report kept data as gone.
+ */
+async function readAppTables(db: Kysely<DdlDb>) {
+  const schema = await sql`
+    SELECT 1 FROM pg_namespace WHERE nspname = ${APP_DATA_SCHEMA}
+  `.execute(db);
+  if (schema.rows.length === 0) throw new CloudDatabaseBehindError();
+  const { rows } = await sql.raw<Record<string, unknown>>(APP_TABLES_SQL).execute(db);
+  return cloudAppTablesFrom(rows);
+}
+
+/**
  * Revoke the app role's DSQL IAM mapping when one exists. Probe first, because
  * AWS IAM REVOKE errors on an absent mapping and a replay must be a no-op.
  */
@@ -872,7 +802,7 @@ async function revokeMapping(
   opts: DsqlDdlOptions,
   appId: string,
 ): Promise<void> {
-  const pgRole = appIdToPgRole(opts.stackPrefix, appId);
+  const pgRole = appPgRole(opts.stackPrefix, appId);
   const appRoleArn = `arn:aws:iam::${opts.accountId}:role/${opts.stackPrefix}-app-${appId}-role`;
   const existingMapping = await sql<{ exists: boolean }>`
     SELECT EXISTS (
@@ -883,8 +813,4 @@ async function revokeMapping(
   if (existingMapping.rows[0]?.exists) {
     await sql.raw(`AWS IAM REVOKE "${pgRole}" FROM '${appRoleArn}'`).execute(db);
   }
-}
-
-function appIdToPgRole(stackPrefix: string, appId: string): string {
-  return `${stackPrefix}_app_${appId}`.toLowerCase().replace(/-/g, "_");
 }

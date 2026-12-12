@@ -17,7 +17,8 @@ describe("which tables are owned", () => {
     expect(isOwnedTable("common_data", "record_labels")).toBe(true);
     expect(isOwnedTable("common_data", "object_availability")).toBe(true);
     expect(isOwnedTable("common_data", "record_image_metadata")).toBe(true);
-    expect(isOwnedTable("app_memo", "cards")).toBe(true);
+    expect(isOwnedTable("app_data", "memo__cards")).toBe(true);
+    expect(isOwnedTable("app_data", "memo___starkeep_node_watermarks")).toBe(true);
   });
 
   it("leaves the deployment's own tables alone", () => {
@@ -112,7 +113,7 @@ describe("writes", () => {
 
   it("overrides an owner the row names itself", () => {
     const q = qb
-      .insertInto("app_memo.cards")
+      .insertInto("app_data.memo__cards")
       .values([
         { id: "c1", user_id: "user-b" },
         { id: "c2", user_id: "user-b" },
@@ -142,7 +143,7 @@ describe("writes", () => {
 
   it("drops the owner from an upsert's update set", () => {
     const q = qb
-      .insertInto("app_memo.cards")
+      .insertInto("app_data.memo__cards")
       .values({ id: "c1", front: "x" })
       .onConflict((oc) =>
         oc.column("id").doUpdateSet((eb) => ({
@@ -170,7 +171,7 @@ describe("the tripwire", () => {
       assertOwnerScoped(compiler.selectFrom("common_data.records").selectAll().compile().sql),
     ).toThrow(/unscoped statement/);
     expect(() =>
-      assertOwnerScoped(compiler.selectFrom("app_memo.cards").selectAll().compile().sql),
+      assertOwnerScoped(compiler.selectFrom("app_data.memo__cards").selectAll().compile().sql),
     ).toThrow();
   });
 

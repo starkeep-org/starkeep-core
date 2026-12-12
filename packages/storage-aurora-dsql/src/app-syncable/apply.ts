@@ -1,5 +1,5 @@
 import type { HLCTimestamp } from "@starkeep/protocol-primitives";
-import { serializeHLC, deserializeHLC } from "@starkeep/protocol-primitives";
+import { cloudAppTable, serializeHLC, deserializeHLC } from "@starkeep/protocol-primitives";
 import type {
   AppSyncableApplier,
   AppSyncableApplyOutcome,
@@ -54,13 +54,13 @@ const WRITTEN = sql<number>`1`.as("written");
 /**
  * DSQL-backed implementation of `AppSyncableApplier`.
  *
- * Tables live in `app_<appId>.<table>` (using the app's private PG schema).
+ * Tables live in `app_data.<app>__<table>` (see `cloudAppTable`).
  * All writes use LWW based on the HLC-serialized `updated_at` column.
  * Deletes are soft: `deleted_at` and `updated_at` are set rather than removing
  * the row so that tombstones propagate to other clients via pull.
  *
  * Every write raises the table's node watermark in its own transaction, and
- * coverage reads come from `app_<appId>._starkeep_node_watermarks`; see
+ * coverage reads come from the app's `_starkeep_node_watermarks`; see
  * `node-watermarks.ts`.
  */
 export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableApplier {
@@ -120,7 +120,7 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     }
     requireWellFormedFileIndexRow(entry);
 
-    const schemaTable = `app_${entry.appId.replace(/-/g, "_")}.${entry.table}`;
+    const schemaTable = cloudAppTable(entry.appId, entry.table);
     const { pkColumns } = tableInfo;
 
     // A write that loses LWW lands no row with this stamp, so its raise
@@ -325,7 +325,7 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     peerWatermarks: Record<string, HLCTimestamp>,
     limit: number,
   ): Promise<ScanSincePage> {
-    const schemaTable = `app_${appId.replace(/-/g, "_")}.${table}`;
+    const schemaTable = cloudAppTable(appId, table);
     // A missing table (app not installed here) reads as "nothing owed" rather
     // than an error, the same fail-safe direction getNodeWatermarks takes:
     // understating only causes a re-ship. That case is settled *here*, by
@@ -389,7 +389,7 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     table: string,
     prefixLength: number = DEFAULT_BUCKET_PREFIX_LENGTH,
   ): Promise<DigestBucket[]> {
-    const schemaTable = `app_${appId.replace(/-/g, "_")}.${table}`;
+    const schemaTable = cloudAppTable(appId, table);
     try {
       const result = await this.run(buildBucketDigest(this.qb, schemaTable, prefixLength));
       return toDigestBuckets(result.rows as Record<string, unknown>[]);
@@ -460,10 +460,12 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     query: ParsedQuery,
     options: BuildOptions = {},
   ): Promise<ParsedQueryResult> {
-    const schema = `app_${appId.replace(/-/g, "_")}`;
-    const schemaTable = `${schema}.${table}`;
+    const schemaTable = cloudAppTable(appId, table);
     // Joins and subqueries name the app's other tables by manifest name.
-    const build: BuildOptions = { ...options, physicalName: (other) => `${schema}.${other}` };
+    const build: BuildOptions = {
+      ...options,
+      physicalName: (other) => cloudAppTable(appId, other),
+    };
     const converters = pgConvertersFor(outputColumns(query, (name) => this.columnsOf(appId, name)));
 
     if (query.mode === "aggregate") {

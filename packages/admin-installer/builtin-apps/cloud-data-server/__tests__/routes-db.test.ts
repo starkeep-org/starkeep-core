@@ -1641,9 +1641,9 @@ describe("exchangeKeyRefusal", () => {
 describe("the cloud's bytes watermark on /sync/exchange", () => {
   // The cloud reports, per author, how far every file it wants is in S3, so a
   // phone knows which uploads it still owes. It keeps the value in the
-  // channel's own schema, under the channel's own role.
-  const COVERAGE_LOAD = /from "app_starkeep_drive"\."_starkeep_byte_coverage"/;
-  const COVERAGE_SAVE = /insert into "app_starkeep_drive"\."_starkeep_byte_coverage"/;
+  // channel's own table, under the channel's own role.
+  const COVERAGE_LOAD = /from "app_data"\."starkeep_drive___starkeep_byte_coverage"/;
+  const COVERAGE_SAVE = /insert into "app_data"\."starkeep_drive___starkeep_byte_coverage"/;
   const testHlc = { wallTime: Date.UTC(2026, 0, 1), counter: 0, nodeId: "test" };
 
   function exchange(appId = "starkeep-drive") {
@@ -1717,7 +1717,7 @@ describe("the cloud's bytes watermark on /sync/exchange", () => {
     // rather than ship rows whose uploads nothing would remember.
     const db = storeWithOneRecord().on(COVERAGE_LOAD, () => {
       throw Object.assign(
-        new Error('relation "app_starkeep_drive._starkeep_byte_coverage" does not exist'),
+        new Error('relation "app_data.starkeep_drive___starkeep_byte_coverage" does not exist'),
         {
           code: "42P01",
         },
@@ -1889,7 +1889,7 @@ describe("/app-data routes", () => {
   it("inserts rows into a declared table via the LWW applier", async () => {
     const db = fakeDsqlWithGrants()
       .on(NS_SELECT, [notesNamespace])
-      .on(/insert into "app_appdata1"\."notes"/, [{ written: 1 }]);
+      .on(/insert into "app_data"\."appdata1__notes"/, [{ written: 1 }]);
     setDbFactory(db);
     const res = await handler(
       signedEvent({
@@ -1902,7 +1902,7 @@ describe("/app-data routes", () => {
     );
     expect(res.statusCode).toBe(200);
     expect(bodyOf(res)).toEqual({ ok: true, changes: 1 });
-    const inserts = db.calls(/insert into "app_appdata1"\."notes"/);
+    const inserts = db.calls(/insert into "app_data"\."appdata1__notes"/);
     expect(inserts).toHaveLength(1);
     expect(inserts[0]!.values.slice(0, 2)).toEqual(["n1", "hi"]); // + updated_at, deleted_at
   });
@@ -1910,7 +1910,7 @@ describe("/app-data routes", () => {
   it("queries live rows of a declared table", async () => {
     const db = fakeDsqlWithGrants()
       .on(NS_SELECT, [notesNamespace])
-      .on(/from "app_appdata1"\."notes" where "deleted_at" is null/, [
+      .on(/from "app_data"\."appdata1__notes" where "deleted_at" is null/, [
         { id: "n1", text: "hi", __ok0: "n1" },
       ]);
     setDbFactory(db);
@@ -1930,7 +1930,7 @@ describe("/app-data routes", () => {
   it("compiles a filter, a projection and an ordering into one statement", async () => {
     const db = fakeDsqlWithGrants()
       .on(NS_SELECT, [notesNamespace])
-      .on(/from "app_appdata1"\."notes"/, []);
+      .on(/from "app_data"\."appdata1__notes"/, []);
     setDbFactory(db);
     const res = await handler(
       signedEvent({
@@ -1947,7 +1947,7 @@ describe("/app-data routes", () => {
       context,
     );
     expect(res.statusCode).toBe(200);
-    const sql = db.calls(/from "app_appdata1"\."notes"/)[0]!;
+    const sql = db.calls(/from "app_data"\."appdata1__notes"/)[0]!;
     // `prefix` is a half-open range rather than a LIKE pattern, so it seeks an
     // index and means the same thing on both engines.
     expect(sql.values).toContain("hi");
@@ -1963,7 +1963,7 @@ describe("/app-data routes", () => {
   it("answers the flat order spelling with a Deprecation header, and JSON without one", async () => {
     const db = fakeDsqlWithGrants()
       .on(NS_SELECT, [notesNamespace])
-      .on(/from "app_appdata1"\."notes"/, []);
+      .on(/from "app_data"\."appdata1__notes"/, []);
     setDbFactory(db);
     const read = (order: string) =>
       handler(
@@ -1988,7 +1988,7 @@ describe("/app-data routes", () => {
     expect(json.statusCode).toBe(200);
     expect(json.headers).not.toHaveProperty("Deprecation");
     // Both spellings compile to the same ordering.
-    const [flatSql, jsonSql] = db.calls(/from "app_appdata1"\."notes"/);
+    const [flatSql, jsonSql] = db.calls(/from "app_data"\."appdata1__notes"/);
     expect(jsonSql!.text).toBe(flatSql!.text);
   });
 
@@ -2014,7 +2014,7 @@ describe("/app-data routes", () => {
       setDbFactory(
         fakeDsqlWithGrants()
           .on(NS_SELECT, [notesNamespace])
-          .on(/from "app_appdata1"\."notes"/, () => {
+          .on(/from "app_data"\."appdata1__notes"/, () => {
             throw new Error("Connection terminated unexpectedly");
           }),
       );
@@ -2031,7 +2031,7 @@ describe("/app-data routes", () => {
   it("aggregates without materializing the rows", async () => {
     const db = fakeDsqlWithGrants()
       .on(NS_SELECT, [notesNamespace])
-      .on(/count\(\*\).*from "app_appdata1"\."notes"/, [{ n: "2" }]);
+      .on(/count\(\*\).*from "app_data"\."appdata1__notes"/, [{ n: "2" }]);
     setDbFactory(db);
     const res = await handler(
       signedEvent({
@@ -2049,7 +2049,7 @@ describe("/app-data routes", () => {
   it("updates and soft-deletes rows through the applier", async () => {
     const db = fakeDsqlWithGrants()
       .on(NS_SELECT, [notesNamespace])
-      .on(/update "app_appdata1"\."notes" set/, [{ written: 1 }]);
+      .on(/update "app_data"\."appdata1__notes" set/, [{ written: 1 }]);
     setDbFactory(db);
     const patchRes = await handler(
       signedEvent({
@@ -2074,7 +2074,7 @@ describe("/app-data routes", () => {
     );
     expect(deleteRes.statusCode).toBe(200);
     expect(bodyOf(deleteRes)).toEqual({ changes: 1 });
-    const updates = db.calls(/update "app_appdata1"\."notes" set/);
+    const updates = db.calls(/update "app_data"\."appdata1__notes" set/);
     expect(updates).toHaveLength(2);
     expect(updates[1]!.text).toMatch(/set "deleted_at"/);
     // Both name live rows only, so neither lands on a tombstone.
@@ -2086,8 +2086,8 @@ describe("/app-data routes", () => {
   function unchangedWrites(probe: Record<string, unknown>[]) {
     return fakeDsqlWithGrants()
       .on(NS_SELECT, [notesNamespace])
-      .on(/^(update|insert into) "app_appdata1"\."notes"/, [])
-      .on(/select "deleted_at", "updated_at" from "app_appdata1"\."notes"/, probe);
+      .on(/^(update|insert into) "app_data"\."appdata1__notes"/, [])
+      .on(/select "deleted_at", "updated_at" from "app_data"\."appdata1__notes"/, probe);
   }
 
   it("reports a skipped ifAbsent insert with 200 and the reason", async () => {
@@ -2105,7 +2105,7 @@ describe("/app-data routes", () => {
     expect(res.statusCode).toBe(200);
     expect(bodyOf(res)).toEqual({ ok: true, changes: 0, skipped: "deleted" });
     // The do-nothing insert, not the LWW upsert that would revive the row.
-    expect(db.calls(/insert into "app_appdata1"\."notes"/)[0]!.text).toMatch(/do nothing/);
+    expect(db.calls(/insert into "app_data"\."appdata1__notes"/)[0]!.text).toMatch(/do nothing/);
   });
 
   it("404s a patch to a deleted row exactly as one to a missing row", async () => {
@@ -2139,7 +2139,7 @@ describe("/app-data routes", () => {
     );
     expect(res.statusCode).toBe(409);
     expect(bodyOf(res)).toMatchObject({ changes: 0, skipped: "stale" });
-    expect(db.calls(/update "app_appdata1"\."notes"/)[0]!.values).toContain("1:0:n");
+    expect(db.calls(/update "app_data"\."appdata1__notes"/)[0]!.values).toContain("1:0:n");
   });
 
   it("409s a plain write that lost LWW as superseded, on all three routes", async () => {
@@ -2206,7 +2206,9 @@ describe("/app-data routes", () => {
       );
       expect(res.statusCode, method).toBe(400);
       expect(String(bodyOf(res)["error"]), method).toMatch(refused);
-      expect(db.calls(/^(update|insert into) "app_appdata1"\."notes"/), method).toHaveLength(0);
+      expect(db.calls(/^(update|insert into) "app_data"\."appdata1__notes"/), method).toHaveLength(
+        0,
+      );
     }
   });
 
@@ -2274,8 +2276,8 @@ describe("/app-data routes", () => {
     files_enabled: true,
   };
   // The reserved index table the applier reads/writes for app-private files.
-  const FILE_RECORDS_SELECT = /from "app_appdata1"\."_starkeep_sync_records"/;
-  const FILE_RECORDS_INSERT = /insert into "app_appdata1"\."_starkeep_sync_records"/;
+  const FILE_RECORDS_SELECT = /from "app_data"\."appdata1___starkeep_sync_records"/;
+  const FILE_RECORDS_INSERT = /insert into "app_data"\."appdata1___starkeep_sync_records"/;
   const fileRow = {
     id: "apps/appdata1/test-user/syncable/cover",
     object_storage_key: "apps/appdata1/test-user/syncable/cover",

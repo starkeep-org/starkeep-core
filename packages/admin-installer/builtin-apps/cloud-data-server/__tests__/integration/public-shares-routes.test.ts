@@ -107,17 +107,17 @@ beforeEach(async () => {
       ('${PHOTOS}', 'album', null),
       ('${PHOTOS}', 'derived', null);
     INSERT INTO public_sharing.app_capabilities (app_id) VALUES ('${PHOTOS}'), ('${DRIVE}');
-    CREATE SCHEMA app_starkeep_drive;
-    CREATE TABLE app_starkeep_drive._starkeep_byte_coverage (
+    CREATE SCHEMA IF NOT EXISTS app_data;
+    CREATE TABLE app_data.starkeep_drive___starkeep_byte_coverage (
       user_id text NOT NULL,
       node_id text NOT NULL,
       hlc text NOT NULL,
       PRIMARY KEY (user_id, node_id)
     );
-    CREATE SCHEMA app_photos;
+    CREATE SCHEMA IF NOT EXISTS app_data;
   `);
-  await createAppNodeWatermarks(pg, "app_starkeep_drive");
-  await createAppNodeWatermarks(pg, "app_photos");
+  await createAppNodeWatermarks(pg, "app_data.starkeep_drive__");
+  await createAppNodeWatermarks(pg, "app_data.photos__");
   setDbFactory({
     createClient: async () => ({
       async query(text, values) {

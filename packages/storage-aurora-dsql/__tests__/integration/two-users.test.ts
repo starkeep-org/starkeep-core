@@ -30,7 +30,7 @@ import { guardSingleFlight } from "../../src/single-flight.js";
 const A = "user-a";
 const B = "user-b";
 const APP = "memo";
-const SCHEMA = "app_memo";
+const APP_TABLES = "app_data.memo__";
 
 let pg: PGlite;
 
@@ -86,8 +86,8 @@ beforeEach(async () => {
   await dropAllUserSchemas(pg);
   await createCloudSchema(pg);
   await pg.exec(`
-    CREATE SCHEMA ${SCHEMA};
-    CREATE TABLE ${SCHEMA}.cards (
+    CREATE SCHEMA app_data;
+    CREATE TABLE ${APP_TABLES}cards (
       user_id text NOT NULL,
       id text NOT NULL,
       front text,
@@ -96,14 +96,14 @@ beforeEach(async () => {
       deleted_at text,
       PRIMARY KEY (user_id, id)
     );
-    CREATE TABLE ${SCHEMA}._starkeep_byte_coverage (
+    CREATE TABLE ${APP_TABLES}_starkeep_byte_coverage (
       user_id text NOT NULL,
       node_id text NOT NULL,
       hlc text NOT NULL,
       PRIMARY KEY (user_id, node_id)
     );
   `);
-  await createAppNodeWatermarks(pg, SCHEMA);
+  await createAppNodeWatermarks(pg, APP_TABLES);
 });
 
 const clock = createHLCClock({ nodeId: "node-a" });

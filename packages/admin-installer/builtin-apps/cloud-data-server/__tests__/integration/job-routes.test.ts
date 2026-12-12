@@ -143,8 +143,8 @@ beforeEach(async () => {
     },
   ];
   await pg.exec(`
-    CREATE SCHEMA app_probe;
-    CREATE TABLE app_probe.probe_notes (
+    CREATE SCHEMA IF NOT EXISTS app_data;
+    CREATE TABLE app_data.probe__probe_notes (
       user_id text NOT NULL,
       record_id text NOT NULL,
       note text,
@@ -153,7 +153,7 @@ beforeEach(async () => {
       deleted_at text,
       PRIMARY KEY (user_id, record_id)
     );
-    CREATE TABLE app_probe._starkeep_byte_coverage (
+    CREATE TABLE app_data.probe___starkeep_byte_coverage (
       user_id text NOT NULL,
       node_id text NOT NULL,
       hlc text NOT NULL,
@@ -161,14 +161,14 @@ beforeEach(async () => {
     );
     INSERT INTO platform.app_syncable_namespaces (app_id, tables_json, files_enabled)
       VALUES ('${APP}', '${JSON.stringify(tables)}', false);
-    INSERT INTO app_probe.probe_notes VALUES
+    INSERT INTO app_data.probe__probe_notes VALUES
       ('${B}', 'b-1', 'B''s note', '0000000000000-0000-n', 'n', null);
   `);
   await pg.query(
     `INSERT INTO platform.app_registry (app_id, version, name, web_app, manifest) VALUES ($1, '1', 'Probe', true, $2)`,
     [APP, MANIFEST],
   );
-  await createAppNodeWatermarks(pg, "app_probe");
+  await createAppNodeWatermarks(pg, "app_data.probe__");
   setDbFactory({ createClient: async () => client });
   setKey(key);
   resetUserCheckCache();
@@ -376,7 +376,7 @@ describe("a run's token", () => {
     expect(JSON.stringify(read.body)).toContain("from the job");
     expect(JSON.stringify(read.body)).not.toContain("B's note");
     const stored = await pg.query<{ user_id: string }>(
-      `SELECT user_id FROM app_probe.probe_notes WHERE record_id = 'a-1'`,
+      `SELECT user_id FROM app_data.probe__probe_notes WHERE record_id = 'a-1'`,
     );
     expect(stored.rows).toEqual([{ user_id: A }]);
 
