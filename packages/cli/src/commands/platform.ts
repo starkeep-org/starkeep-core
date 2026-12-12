@@ -57,7 +57,7 @@ import {
 import { repoRoot } from "@starkeep/operator/repo-root";
 import { serviceStatus } from "@starkeep/operator/service-control";
 import { stopById } from "@starkeep/operator/daemons";
-import { adminCredentialsOrSignIn, cloudInstalled, runCloud } from "../cloud";
+import { adminCredentialsOrSignIn, BUSY, cloudInstalled, runCloud } from "../cloud";
 import { CliError } from "../errors";
 import type { Io } from "../io";
 import { displayName, PLATFORM_SERVICES } from "../names";
@@ -316,7 +316,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     const started = database.ledger?.some((row) => row.id === next);
     const since = database.maintenance.upgradingSince;
     if (next && !started && !(await step(() => backupBeforeUpgradeExists(io, next, since)))) {
-      ensured = await step(() => setUpBackups(io));
+      ensured = await step(() => setUpHeldBackups(io));
       // That update may have gone further than its backup.
       await backUpHeldCloud(io, next, { mayRelease: false, yes: options.yes });
     }
@@ -447,6 +447,19 @@ async function setUpBackups(io: Io): Promise<Partial<EnsureBackupsOpResult>> {
   })) ?? {}) as Partial<EnsureBackupsOpResult>;
   if (ensured.setUpLine) io.event({ type: "progress", message: ensured.setUpLine });
   return ensured;
+}
+
+/**
+ * Set backups up for a cloud that answers no requests, or say why not and
+ * return null. The backup that follows then fails too, and offers the way
+ * back to service that this failure alone would not (CLOUD-SETUP-235).
+ */
+async function setUpHeldBackups(io: Io): Promise<Partial<EnsureBackupsOpResult> | null> {
+  return setUpBackups(io).catch((err: unknown) => {
+    if (err instanceof CliError && err.code === BUSY) throw err;
+    io.warn((err instanceof Error ? err.message : String(err)).split("\n")[0]!);
+    return null;
+  });
 }
 
 /**

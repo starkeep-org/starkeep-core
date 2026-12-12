@@ -1238,6 +1238,31 @@ describe("the cloud database's upgrade (STA-295)", () => {
         expect(fakeCloudDatabase.maintenance).toBeNull();
       });
 
+      it("offers the same when the cloud's backups cannot be set up either (CLOUD-SETUP-235)", async () => {
+        stoppedEarlier();
+        state.failures["ensure-backups"] = new CliError(`Backup vault: Throttled.\n${LOG}`);
+        const t = terminal("y");
+        // The backups' own step fails again at the end, after the cloud serves.
+        await expect(applyPlatform(t.handle, { ...upgrade, yes: false })).rejects.toThrow(
+          "Backup vault: Throttled.",
+        );
+        expect(t.out()).toContain(
+          `Backup vault: Throttled.\nBackup failed: AccessDenied.\n${QUESTION}`,
+        );
+        expect(t.out()).toContain("The cloud is back in service.");
+        expect(fakeCloudDatabase.maintenance).toBeNull();
+      });
+
+      it("stops before the backup while another operation holds the platform", async () => {
+        stoppedEarlier();
+        state.failures["ensure-backups"] = new CliError("Another operation runs.", 1, "BUSY");
+        const t = terminal("y");
+        await expect(applyPlatform(t.handle, { ...upgrade, yes: false })).rejects.toThrow(
+          `Another operation runs.\n${HELD}`,
+        );
+        expect(names()).toEqual(["ensure-backups"]);
+      });
+
       it.each([
         ["Enter", ""],
         ["n", "n"],
