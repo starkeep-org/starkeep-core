@@ -2,15 +2,16 @@
  * The consent and connections pages, where a user grants an outside client
  * access to one app's data and ends that access.
  *
- * - `GET /connect?app=<appId>&client=<name>` shows the consent form: the app,
- *   a name for the client, a mode (`read` by default) and an expiry (90 days
- *   by default).
+ * - `GET /connect?app=<appId>&client=<name>` signs the user in, as the
+ *   connections list does, and shows the consent form: one of the apps the
+ *   account may use, a name for the client, a mode (`read` by default) and an
+ *   expiry (90 days by default).
  * - `POST /connect/approve` keeps the form, a PKCE verifier and a `state` in
  *   a short-lived cookie and sends the browser to the managed login page.
  * - `GET /connect/callback` exchanges the code. For a consent, it creates the
  *   delegation, seals the fresh refresh token into the row, and shows the
- *   token once. For the connections list, it sets a short session cookie and
- *   returns to the list. For an OAuth request, it shows the OAuth consent
+ *   token once. For the form and the connections list, it sets a short session
+ *   cookie and returns there. For an OAuth request, it shows the OAuth consent
  *   page (`oauth-authorize.ts`).
  * - `GET /connect/authorize` and `POST /connect/authorize/approve` serve an
  *   OAuth client's authorization request; see `oauth-authorize.ts`.
@@ -66,6 +67,7 @@ import {
   readCookies,
   readPendingJson,
   redirect,
+  refuseSignIn,
   revokeAtCognito,
   sameOriginPost,
   startSignIn,
@@ -107,11 +109,17 @@ import {
   readPendingJob,
   type PendingJob,
 } from "./job-consent.js";
+import { AccountAppsUnavailable } from "./account-apps.js";
 import { verifyUserToken } from "./verify-user-token.js";
 
 const SESSION_COOKIE = "sk_connections";
-/** The connections list's own session: one ID token's life. */
+/** The session of the consent form and the connections list: one ID token's life. */
 const SESSION_MAX_AGE_S = 15 * 60;
+/** One cookie for each page that reads the session, so no other path receives it. */
+const sessionCookies = (idToken: string) =>
+  [CONNECT_ROUTE, CONNECTIONS_ROUTE].map((path) =>
+    cookie(SESSION_COOKIE, idToken, path, SESSION_MAX_AGE_S),
+  );
 
 export { DEFAULT_EXPIRY_DAYS, EXPIRY_DAYS };
 export const DEFAULT_MODE: DelegationMode = "read";
@@ -158,8 +166,26 @@ interface PendingConsent extends PendingBase {
   client: string;
 }
 
+/** A sign-in for the connections list, or for the consent form that `connect` describes. */
 interface PendingList extends PendingBase {
   kind: "list";
+  connect?: ConnectQuery;
+}
+
+/** What a link to the consent form fills in. */
+interface ConnectQuery {
+  app?: string;
+  client?: string;
+}
+
+function connectQuery(source: { app?: unknown; client?: unknown }): ConnectQuery {
+  const { app, client } = source;
+  return {
+    ...(typeof app === "string" && APP_ID_PATTERN.test(app) ? { app } : {}),
+    ...(typeof client === "string" && client !== ""
+      ? { client: client.slice(0, MAX_CLIENT_NAME) }
+      : {}),
+  };
 }
 
 type Pending = PendingConsent | PendingList | PendingOAuth | PendingJob;
@@ -168,7 +194,11 @@ function readPending(req: ConnectRequest): Pending | null {
   const p = readPendingJson(req);
   if (!p) return null;
   const ids = { state: p.state as string, verifier: p.verifier as string };
-  if (p.kind === "list") return { kind: "list", ...ids };
+  if (p.kind === "list") {
+    const connect = p.connect;
+    if (typeof connect !== "object" || connect === null) return { kind: "list", ...ids };
+    return { kind: "list", ...ids, connect: connectQuery(connect) };
+  }
   if (p.kind === "oauth") return readPendingOAuth(p, ids);
   if (p.kind === "job") return readPendingJob(p, ids);
   if (p.kind !== "consent") return null;
@@ -209,13 +239,50 @@ export function checkConsentForm(
   return { ok: true, value: { app, mode: mode as DelegationMode, days, client } };
 }
 
+/** Which of `appIds` the account may not use. One read answers every app. */
+async function refusedApps(
+  deps: ConnectDeps,
+  userId: string,
+  appIds: Iterable<string>,
+): Promise<ReadonlySet<string>> {
+  const refused = new Set<string>();
+  for (const appId of new Set(appIds)) {
+    if ((await deps.mayUseApp(userId, appId)) === "refused") refused.add(appId);
+  }
+  return refused;
+}
+
 async function consentPage(req: ConnectRequest, deps: ConnectDeps): Promise<ConnectResponse> {
-  const apps = await deps.connectableApps();
-  if (apps.length === 0) {
+  const { app: wanted, client = "" } = connectQuery(req.query);
+  // The form offers only the apps this account may use, so it signs in first.
+  const userId = await sessionUser(req, deps);
+  if (!userId) {
+    const pending: PendingList = {
+      kind: "list",
+      ...newPendingIds(),
+      connect: connectQuery(req.query),
+    };
+    return startSignIn(deps, pending);
+  }
+  const installed = await deps.connectableApps();
+  if (installed.length === 0) {
     return message(deps, 200, "No installed app serves outside clients yet.");
   }
-  const wanted = req.query.app;
-  const client = (req.query.client ?? "").slice(0, MAX_CLIENT_NAME);
+  // A link that names a refused app says so. A form that offered the other
+  // apps instead would hand the program an app that nobody asked for.
+  if (wanted !== undefined && installed.some((a) => a.appId === wanted)) {
+    const refusal = await deps.refuseApp(userId, wanted);
+    if (refusal) return message(deps, refusal.status, refusal.message);
+  }
+  const refused = await refusedApps(
+    deps,
+    userId,
+    installed.map((a) => a.appId),
+  );
+  const apps = installed.filter((a) => !refused.has(a.appId));
+  if (apps.length === 0) {
+    return message(deps, 403, "This account cannot use any app that serves outside clients.");
+  }
   const { token, cookies } = csrfFor(req);
   const options = apps
     .map(
@@ -304,11 +371,13 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
   }
 
   if (pending.kind === "list") {
-    // The list needs only the ID token, so the refresh token ends at once.
+    // Both pages need only the ID token, so the refresh token ends at once.
     await revokeAtCognito(deps, tokens.refreshToken);
-    return redirect(CONNECTIONS_ROUTE, [
+    const query = new URLSearchParams({ ...pending.connect }).toString();
+    const form = query ? `${CONNECT_ROUTE}?${query}` : CONNECT_ROUTE;
+    return redirect(pending.connect ? form : CONNECTIONS_ROUTE, [
       clearPending(),
-      cookie(SESSION_COOKIE, tokens.idToken, CONNECTIONS_ROUTE, SESSION_MAX_AGE_S),
+      ...sessionCookies(tokens.idToken),
     ]);
   }
 
@@ -325,6 +394,9 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
       clearPending(),
     ]);
   }
+
+  const refused = await refuseSignIn(deps, tokens, pending.app);
+  if (refused) return refused;
 
   const key = await deps.signingKey();
   if (!key) return message(deps, 503, "Outside access is not set up on this cloud yet.");
@@ -401,9 +473,15 @@ function describeClient(row: DelegationRow): string {
   );
 }
 
-function describeRow(row: DelegationRow, now: number): string {
+function describeRow(row: DelegationRow, now: number, refused: ReadonlySet<string>): string {
   const status =
-    row.revoked_at_ms !== null ? "Revoked" : row.expires_at_ms <= now ? "Expired" : "Active";
+    row.revoked_at_ms !== null
+      ? "Revoked"
+      : row.expires_at_ms <= now
+        ? "Expired"
+        : refused.has(row.app_id)
+          ? "No access"
+          : "Active";
   const used =
     row.last_used_at_ms === null ? "Never" : new Date(row.last_used_at_ms).toDateString();
   return (
@@ -419,6 +497,13 @@ async function connectionsPage(req: ConnectRequest, deps: ConnectDeps): Promise<
   if (!userId) return startSignIn(deps, { kind: "list", ...newPendingIds() });
   const rows = await listDelegations(await deps.db(), userId);
   const now = (deps.now ?? Date.now)();
+  // A token of a refused app stays, because it works again when the cloud
+  // operator gives the app back, and the user may still want to end it.
+  const refused = await refusedApps(
+    deps,
+    userId,
+    rows.filter((r) => isLive(r, now)).map((r) => r.app_id),
+  );
   const { token, cookies } = csrfFor(req);
   const list =
     rows.length === 0
@@ -428,7 +513,7 @@ async function connectionsPage(req: ConnectRequest, deps: ConnectDeps): Promise<
         rows
           .map(
             (row) =>
-              `<tr>${describeRow(row, now)}<td>` +
+              `<tr>${describeRow(row, now, refused)}<td>` +
               (isLive(row, now)
                 ? `<form method="post" action="${escapeMarkup(connectionRevokePath(row.id))}">` +
                   `<input type="hidden" name="csrf" value="${escapeMarkup(token)}">` +
@@ -540,6 +625,7 @@ export async function handleConnectRoute(
     if (jobPath) return await jobActionRoute(req, deps, jobPath);
     return message(deps, 404, "Not found.");
   } catch (err) {
+    if (err instanceof AccountAppsUnavailable) return message(deps, 503, err.message);
     console.error("[connect] unexpected failure:", err);
     return message(deps, 503, "This page is unavailable right now. Try again.");
   }

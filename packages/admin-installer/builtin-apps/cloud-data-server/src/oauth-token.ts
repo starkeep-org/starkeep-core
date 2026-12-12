@@ -14,6 +14,9 @@
  *   refusal is all, because two concurrent refreshes from one client are
  *   common; later, the delegation and every refresh token under it end.
  *
+ * Both grants refuse an account that may not use the app (STA-351), and keep
+ * the delegation, which works again when the cloud operator gives the app back.
+ *
  * The access token is the same `skd_` delegation token a pasted-token
  * delegation carries, so the gateway, the app and the data server check it
  * the same way. Refresh tokens never outlive their delegation.
@@ -144,6 +147,23 @@ async function issueTokens(
   });
 }
 
+/**
+ * The answer for an account that may not use the app, or null. A client drops
+ * its tokens on `invalid_grant`, so the choice is read again before that answer,
+ * and a check that fails asks the client to try again.
+ */
+async function refuseApp(
+  deps: ConnectDeps,
+  userId: string,
+  appId: string,
+): Promise<ConnectResponse | null> {
+  const refusal = await deps.refuseApp(userId, appId, { confirmRefusal: true });
+  if (!refusal) return null;
+  return refusal.status === 403
+    ? oauthError("invalid_grant", refusal.message)
+    : oauthError("temporarily_unavailable", refusal.message, refusal.status);
+}
+
 /** Whether a token request's `resource`, when it has one, names the app. */
 async function resourceNamesApp(
   deps: ConnectDeps,
@@ -192,6 +212,8 @@ async function exchangeCode(
   if (!(await deps.connectableApps()).some((a) => a.appId === row.app_id)) {
     return oauthError("invalid_grant", "The app no longer serves outside clients");
   }
+  const refused = await refuseApp(deps, row.user_id, row.app_id);
+  if (refused) return refused;
   if (!(await claimAuthorization(db, row.id, now))) {
     await endGrant(deps, key, row, now);
     return oauthError("invalid_grant", "The code was already used");
@@ -269,6 +291,9 @@ async function refresh(
     }
     return oauthError("invalid_grant", "This account may no longer use its data here");
   }
+
+  const refused = await refuseApp(deps, grant.user_id, grant.app_id);
+  if (refused) return refused;
 
   return await issueTokens(deps, key, grant, now, token.token_hash);
 }

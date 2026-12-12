@@ -562,12 +562,14 @@ describe("the origin split between CloudFront and the execute-api hostname", () 
     // A session decision cached for a CloudFront request must not answer for
     // the same cookie sent straight to the execute-api hostname.
     // Nor for the same cookie on another kind of host, or from another site's
-    // page: the decision depends on both (STA-95).
+    // page: the decision depends on both (STA-95). Nor for another app, which
+    // the account may not use (STA-351).
     expect(authorizers.find((a) => a.name === "session-cookie")!.inputs.identitySources).toEqual([
       "$request.header.Cookie",
       "$request.header.x-starkeep-origin",
       "$request.header.x-starkeep-host-mode",
       "$request.header.x-starkeep-fetch-context",
+      "$context.routeKey",
     ]);
     const origin = authorizers.find((a) => a.name === "origin-header")!;
     expect(origin.inputs.identitySources).toEqual(["$request.header.x-starkeep-origin"]);
@@ -577,6 +579,25 @@ describe("the origin split between CloudFront and the execute-api hostname", () 
       "$request.header.x-starkeep-origin",
       "$context.routeKey",
     ]);
+  });
+
+  it("lets the session authorizer read an account's apps, and bounds how long a decision lives (STA-351)", () => {
+    const fn = byType("lambda/function:Function").find((r) => r.name === "session-authorizer")!;
+    const env = (fn.inputs.environment as { variables: Record<string, string> }).variables;
+    const broker = byType("lambda/function:Function").find((r) => {
+      const vars = (r.inputs.environment as { variables?: Record<string, string> } | undefined)
+        ?.variables;
+      return vars?.S3_BUCKET !== undefined && vars.AURORA_ENDPOINT !== undefined;
+    })!;
+    const brokerEnv = (broker.inputs.environment as { variables: Record<string, string> })
+      .variables;
+    expect(env.AURORA_ENDPOINT).toBe(brokerEnv.AURORA_ENDPOINT);
+    expect(env.STACK_PREFIX).toBe(brokerEnv.STACK_PREFIX);
+    expect(fn.inputs).toMatchObject({ memorySize: 256, timeout: 5 });
+    const authorizer = byType("apigatewayv2/authorizer:Authorizer").find(
+      (a) => a.name === "session-cookie",
+    )!;
+    expect(authorizer.inputs.authorizerResultTtlInSeconds).toBe(300);
   });
 
   it("serves the consent and connections pages with no gateway authorizer", () => {

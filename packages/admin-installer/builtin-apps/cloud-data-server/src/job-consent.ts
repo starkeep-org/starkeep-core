@@ -35,6 +35,7 @@ import {
   message,
   newPendingIds,
   redirect,
+  refuseSignIn,
   revokeAtCognito,
   sameOriginPost,
   startSignIn,
@@ -47,7 +48,12 @@ import {
 import { openRefreshToken, sealRefreshToken } from "./delegation-tokens.js";
 import { templateFor } from "./dispatcher.js";
 import { loadJobApp, type JobApp, type JobTemplate } from "./job-manifest.js";
-import { NEEDS_CONSENT_MESSAGE, NO_LIBRARY_MESSAGE, SIGNED_OUT_MESSAGE } from "./job-messages.js";
+import {
+  NEEDS_CONSENT_MESSAGE,
+  NO_LIBRARY_MESSAGE,
+  noAppAccessMessage,
+  SIGNED_OUT_MESSAGE,
+} from "./job-messages.js";
 import { nextDueAt, selectableTimeZones, TIME_OF_DAY_PATTERN, zoneOrUtc } from "./job-schedule.js";
 import {
   enrollmentId,
@@ -233,6 +239,8 @@ export async function jobCallback(
       clearPending(),
     ]);
   }
+  const refused = await refuseSignIn(deps, tokens, pending.app);
+  if (refused) return refused;
   const key = await deps.signingKey();
   if (!key) return message(deps, 503, "Background jobs are not set up on this cloud yet.");
   const now = (deps.now ?? Date.now)();
@@ -304,6 +312,8 @@ function describeAttention(row: JobRow, consentUrl: string): string {
   const words = {
     "signed-out": SIGNED_OUT_MESSAGE,
     "no-library": NO_LIBRARY_MESSAGE,
+    // The stop recorded the sentence with the app's name.
+    "no-app-access": row.last_message ?? noAppAccessMessage(row.app_id),
     "needs-consent": NEEDS_CONSENT_MESSAGE,
   }[row.attention];
   return (

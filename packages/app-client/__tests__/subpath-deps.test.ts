@@ -90,18 +90,24 @@ describe("the content-disposition subpath imports nothing", () => {
 describe("the lambda and web subpaths carry no runtime dependencies", () => {
   it("imports nothing outside node builtins from src/lambda.ts", () => {
     const { files, external } = sourceGraph(resolve(PKG_DIR, "src", "lambda.ts"));
-    expect(files.map((f) => f.slice(PKG_DIR.length + 1))).toEqual(["src/lambda.ts"]);
+    // The cookie module names the sign-out address, and imports nothing.
+    expect(files.map((f) => f.slice(PKG_DIR.length + 1))).toEqual([
+      "src/lambda.ts",
+      "src/auth/cookies.ts",
+    ]);
     expect(external).toEqual([]);
   });
 
   it("imports nothing outside node builtins from src/web.ts", () => {
     const { files, external } = sourceGraph(resolve(PKG_DIR, "src", "web.ts"));
-    // The whole graph, spelled out: the adapter composes with the entry helper
+    // The whole graph, spelled out: the adapter composes with the entry helper,
+    // its dependency-free cookie module
     // and the static responder it shares with the local surface (with the
     // path matcher it shares with the shell worker), and the shell worker's
     // build step, and nothing else. A new file here is a decision worth
     // making on purpose.
     expect(files.map((f) => f.slice(PKG_DIR.length + 1)).sort()).toEqual([
+      "src/auth/cookies.ts",
       "src/lambda.ts",
       "src/path-match.ts",
       "src/shell-build.ts",

@@ -288,6 +288,43 @@ describe("an app's data after its uninstall", () => {
   });
 });
 
+describe("the accounts limited to an app, when the app goes", () => {
+  const choices = async () =>
+    (
+      await state.pg.query(
+        `SELECT a.user_id, a.all_apps, e.app_id FROM platform.accounts a
+         LEFT JOIN platform.app_entitlements e ON e.user_id = a.user_id ORDER BY 1, 3`,
+      )
+    ).rows.map((r) => Object.values(r as object).join(" "));
+
+  beforeEach(async () => {
+    await install("planner");
+    await state.pg.exec(`
+      INSERT INTO platform.accounts VALUES ('both', false), ('every', true), ('only', false);
+      INSERT INTO platform.app_entitlements VALUES
+        ('both', 'photos'), ('both', 'planner'), ('only', 'planner');
+    `);
+  });
+
+  it("keep it through an uninstall that keeps the data, and lose it with the data (APP-LIFE-324)", async () => {
+    const before = await choices();
+    await uninstall("planner");
+    expect(await choices()).toEqual(before);
+    await runAppDataDeleteDdl(opts, "planner");
+    // An account that could use this app alone now has no app, never every app.
+    expect(await choices()).toEqual(["both false photos", "every true ", "only false "]);
+    await install("planner");
+    expect(await choices()).toEqual(["both false photos", "every true ", "only false "]);
+  });
+
+  it("do not stop the deletion on a cloud that has no such tables yet", async () => {
+    await uninstall("planner");
+    await state.pg.exec(`DROP TABLE platform.accounts; DROP TABLE platform.app_entitlements;`);
+    await runAppDataDeleteDdl(opts, "planner");
+    expect(await countRetainedAppDataDsql(opts, "planner")).toBeNull();
+  });
+});
+
 describe("what an install checks in the cloud database", () => {
   it("is every table, whose each app table is, and which apps have data", async () => {
     await install("planner");
@@ -339,6 +376,36 @@ describe("what an install checks in the cloud database", () => {
         "The cloud database needs an upgrade before this checkout can use it.",
       );
     expect(await tables()).toEqual(before);
+  });
+});
+
+describe("who reads which apps an account may use", () => {
+  const CHOICES = ["platform.accounts", "platform.app_entitlements"];
+  const reads = (app: string) =>
+    as(app, () => Promise.allSettled(CHOICES.map((t) => state.pg.query(`SELECT * FROM ${t}`))));
+
+  // A new cloud installs Drive after the upgrade that makes the tables, and the
+  // cloud data server asks with Drive's role. Without the grant it could check
+  // no account and would serve no app.
+  it("only Drive's role, from its install on and after each redeploy", async () => {
+    await install("starkeep-drive", []);
+    await install("starkeep-drive", []);
+    await install("planner");
+    expect((await reads("starkeep_drive")).map((r) => r.status)).toEqual([
+      "fulfilled",
+      "fulfilled",
+    ]);
+    expect((await reads("planner")).map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    await as("starkeep_drive", () =>
+      expect(state.pg.query(`INSERT INTO platform.accounts VALUES ('u', true)`)).rejects.toThrow(
+        "permission denied",
+      ),
+    );
+  });
+
+  it("Drive installs on a cloud that has no such tables yet", async () => {
+    await state.pg.exec(CHOICES.map((t) => `DROP TABLE ${t};`).join(""));
+    await install("starkeep-drive", []);
   });
 });
 

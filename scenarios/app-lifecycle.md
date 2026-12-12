@@ -3266,6 +3266,43 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
   And "notes" keeps an own address, and "chess" keeps the shared address
 ```
 
+### The account's apps after a cloud install
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-320] A member whose account may use all apps uses an app installed after the choice
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member's account may use all apps
+  When a cloud operator installs Planner in the cloud and the member signs in to Planner
+  Then Planner shows the member's own data
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-321] A member limited to chosen apps cannot use a newly installed app until a cloud operator adds it
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member's account may use Photos only
+  When a cloud operator installs Planner in the cloud and the member signs in to Planner
+  Then the browser shows "This account cannot use Planner on this cloud."
+  When the cloud operator adds Planner to the member's apps
+  Then the member's next sign-in to Planner, fifteen minutes later, shows the member's own data
+```
+
+```gherkin
+@local @cloud
+Scenario: [APP-LIFE-322] A cloud operator finds each cloud app, and no uninstalled one, in an account's app choice
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A mobile-only app is an app registered for phones with no cloud compute.
+  Given Photos is installed in the cloud and Planner is registered for phones only
+  And Probe was uninstalled from the cloud
+  When the cloud operator opens "Edit apps" on a member's row in the Cloud Users section
+  Then the dialog lists Photos and Planner
+  And the dialog does not list Probe
+```
+
 ## Uninstalling apps
 
 ### On this computer
@@ -3727,6 +3764,47 @@ Scenario: [APP-LIFE-165] A member finds none of their old rows in a cloud app re
   And the cloud operator uninstalled "dice", deleted its cloud data, and later installed it again
   When the member opens "dice" in the cloud
   Then the member finds none of those rows
+```
+
+### The account's apps after an uninstall
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-323] A member keeps access to an app that a cloud operator reinstalls after an uninstall that kept its data
+  # Intent: unclear F94
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the accounts limited to an app, when the app goes > keep it through an uninstall that keeps the data, and lose it with the data (APP-LIFE-324)"
+  # Result: not run yet
+  # Coverage: partial. The test reads the stored choice after the uninstall. No test installs the app again and signs in.
+  Given a member's account may use Photos and Planner
+  And a cloud operator uninstalled Planner from the cloud and kept its data
+  When the cloud operator installs Planner again and the member signs in to Planner
+  Then Planner shows the member's own data from before the uninstall
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-324] A member limited to chosen apps loses an app that a cloud operator reinstalls after an uninstall that deleted its data
+  # Intent: unclear F94
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the accounts limited to an app, when the app goes > keep it through an uninstall that keeps the data, and lose it with the data (APP-LIFE-324)"
+  # Result: not run yet
+  # Coverage: partial. No test signs in to a deployed cloud.
+  Given a member's account may use Photos and Planner
+  And a cloud operator uninstalled Planner from the cloud and deleted its data
+  When the cloud operator installs Planner again and the member signs in to Planner
+  Then the browser shows "This account cannot use Planner on this cloud."
+```
+
+```gherkin
+@local @cloud
+Scenario: [APP-LIFE-325] A cloud operator's save of a member's apps keeps the member's access to an app uninstalled with its data kept
+  # Intent: unclear F94
+  # Result: no test yet
+  # Note: The dialog lists only installed apps, so a save leaves the choice of an uninstalled app as it was.
+  Given a member's account may use Photos and Planner
+  And a cloud operator uninstalled Planner from the cloud and kept its data
+  When the cloud operator opens "Edit apps" on the member's row, ticks Probe, and chooses "Save"
+  And the cloud operator installs Planner again and the member signs in to Planner
+  Then Planner shows the member's own data from before the uninstall
 ```
 
 ## Removing every cloud app

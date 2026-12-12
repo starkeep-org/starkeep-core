@@ -24,6 +24,8 @@ import {
   takeOverMaintenance,
   type CloudMigrateOptions,
 } from "../../src/dsql-migrations";
+import { appPgRole } from "../../src/cloud-app-tables";
+import { installerPgUser } from "../../src/dsql-schema-init";
 
 /** Release 1's migrations: these tests build on its layout, whatever later releases add. */
 const RELEASE_1 = CLOUD_MIGRATIONS.slice(0, 1);
@@ -427,6 +429,58 @@ describe("each step kind on Postgres", () => {
         s.startsWith("CREATE TABLE IF NOT EXISTS platform.schema_migrations"),
       ),
     ).toBe(true);
+  });
+});
+
+describe("a grant that names a role of the stack", () => {
+  const DRIVE = appPgRole("sktest", "starkeep-drive");
+  const grants = (...sql: string[]): Migration =>
+    defineMigration({
+      id: "0002_grants",
+      steps: [
+        {
+          kind: "createTable",
+          table: "platform.notes",
+          sql: "CREATE TABLE IF NOT EXISTS platform.notes (id text PRIMARY KEY)",
+        },
+        ...sql.map((s) => ({ kind: "grant" as const, sql: s })),
+      ],
+    });
+  const READ_AS_DRIVE = "GRANT SELECT ON platform.notes TO {drive}";
+  const rights = async () =>
+    (
+      await pg.query(
+        `SELECT grantee, privilege_type AS right FROM information_schema.role_table_grants
+         WHERE table_schema = 'platform' AND table_name = 'notes' AND grantee <> grantor
+         ORDER BY 1, 2`,
+      )
+    ).rows;
+
+  beforeEach(() => pg.exec(`DROP ROLE IF EXISTS "${DRIVE}"`));
+
+  it("reaches the installer's and Drive's role under the names that the installs give them", async () => {
+    expect(installerPgUser("sktest")).toBe("sktest_installer");
+    await pg.exec(`CREATE ROLE "${DRIVE}"`);
+    const write = "GRANT INSERT ON platform.notes TO {installer}";
+    await run({ migrations: [...RELEASE_1, grants(write, READ_AS_DRIVE)] });
+    expect(await rights()).toEqual([
+      { grantee: DRIVE, right: "SELECT" },
+      { grantee: "sktest_installer", right: "INSERT" },
+    ]);
+  });
+
+  it("waits for Drive's install on a cluster that has no such role yet", async () => {
+    await run({ migrations: [...RELEASE_1, grants(READ_AS_DRIVE)] });
+    expect(await rights()).toEqual([]);
+    expect(await ledgerIds()).toContain("0002_grants:additive:finished");
+  });
+
+  it("is refused before any change when it names a role that the runner does not know", async () => {
+    await run();
+    await expect(
+      run({ migrations: [...RELEASE_1, grants("GRANT SELECT ON platform.notes TO {photos}")] }),
+    ).rejects.toThrow("0002_grants grants to {photos}, which the cloud's runner does not know.");
+    expect(await ledgerIds()).toEqual(["0001_baseline:additive:finished"]);
   });
 });
 

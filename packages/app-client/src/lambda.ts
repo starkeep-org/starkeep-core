@@ -23,11 +23,12 @@
  * which is to say during INIT. The correct thing is the only thing that
  * type-checks.
  *
- * Deliberately kept to that one job. Per-invocation platform concerns —
- * request correlation, structured logging — belong here eventually, and adding
- * them now would make every app's migration a behavior change rather than a
- * refactor.
+ * The entry has one job per invocation (STA-351): it answers a page load of an
+ * app that the member's account may not use with the platform's sentence, and
+ * runs no app code. The gateway decides that and cannot render a page; see
+ * `accountRefusal` below.
  */
+import { signOutAddress } from "./auth/cookies.js";
 
 /** Any function a Lambda entry module may export as `handler`. */
 // The generic ranges over the whole function type rather than over an
@@ -57,8 +58,44 @@ export interface LambdaEntryOptions<H extends UpstreamHandler> {
   label?: string;
 }
 
+/** The parts of an API Gateway v2 event that the refusal reads. */
+interface GatewayEvent {
+  rawPath?: string;
+  requestContext?: { authorizer?: { lambda?: Record<string, unknown> | null } };
+}
+
+const escapeText = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+
 /**
- * Resolve an upstream module to its `handler` export.
+ * The platform's answer for a page load of an app that the member's account
+ * may not use, or null for every other event.
+ *
+ * The cloud data server's session authorizer sets `appRefusal` to the sentence
+ * for the member; MUST match session-authorizer.ts there. Only the gateway
+ * writes `requestContext`, so no caller can forge or strip it. The link signs
+ * the member out, so another account can sign in.
+ */
+export function accountRefusal(
+  event: unknown,
+): { statusCode: number; headers: Record<string, string>; body: string } | null {
+  const { rawPath, requestContext } = (event ?? {}) as GatewayEvent;
+  const sentence = requestContext?.authorizer?.lambda?.["appRefusal"];
+  if (typeof sentence !== "string") return null;
+  const appId = /^\/apps\/([a-z0-9-]+)(?:\/|$)/.exec(rawPath ?? "")?.[1];
+  const signOut = appId ? `<p><a href="${signOutAddress(appId)}">Sign out</a></p>` : "";
+  return {
+    statusCode: 403,
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+    body:
+      `<!doctype html><html><head><meta charset="utf-8"><title>Starkeep</title>` +
+      `<meta name="viewport" content="width=device-width,initial-scale=1"></head>` +
+      `<body><p>${escapeText(sentence)}</p>${signOut}</body></html>`,
+  };
+}
+
+/**
+ * Resolve an upstream module to its `handler` export, behind the platform's
+ * answer for an account that may not use the app.
  *
  * Await this at module scope:
  *
@@ -81,5 +118,6 @@ export async function createLambdaEntry<H extends UpstreamHandler>(
         `this during INIT, so the deployment fails at startup rather than on the first request.`,
     );
   }
-  return handler as H;
+  const upstream = handler as (...args: unknown[]) => unknown;
+  return ((...args: unknown[]) => accountRefusal(args[0]) ?? upstream(...args)) as unknown as H;
 }

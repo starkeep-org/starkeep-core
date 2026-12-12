@@ -38,7 +38,11 @@ export class FakeDsql implements DatabaseClientFactory {
     this.fallbacks.push({ match, rows: typeof rows === "function" ? rows : () => rows });
     return this;
   }
-  private readonly fallbacks: Array<{ match: RegExp; rows: (q: LoggedQuery) => Rows }> = [];
+  private readonly fallbacks: Array<{ match: RegExp; rows: (q: LoggedQuery) => Rows }> = [
+    // No stored choice, so every account may use every app. A test about the
+    // apps of an account answers with `on(ACCOUNT_APPS, …)`.
+    { match: ACCOUNT_APPS, rows: () => [] },
+  ];
 
   /** Logged queries whose SQL matches. */
   calls(match: RegExp): LoggedQuery[] {
@@ -193,6 +197,13 @@ export function fakeDsqlWithGrants(
       .otherwise(NODE_WATERMARK_READ, [])
   );
 }
+
+/** The read of which apps an account may use. */
+export const ACCOUNT_APPS = /from "platform"\."accounts"/;
+
+/** An account that may use these apps alone, as {@link ACCOUNT_APPS} reads it. */
+export const onlyApps = (...appIds: string[]): Rows =>
+  (appIds.length > 0 ? appIds : [null]).map((app_id) => ({ all_apps: false, app_id }));
 
 /** A node watermark raise, on the common-data tables or an app's. */
 export const NODE_WATERMARK_RAISE =
