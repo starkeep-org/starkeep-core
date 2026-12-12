@@ -16,6 +16,7 @@ import {
   escapeMarkup,
 } from "@starkeep/protocol-primitives";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
+import type { AccountAppCheckOptions, AccountAppRefusal } from "./account-apps.js";
 import { secretsEqual, type DelegationSigningKey } from "./delegation-tokens.js";
 import type { ConnectableApp } from "./delegation-store.js";
 import { verifyUserToken, type PoolConfig } from "./verify-user-token.js";
@@ -47,6 +48,14 @@ export interface ConnectDeps {
   /** The deployment's canonical browser-facing host, where apps answer. */
   publicHost(): Promise<string>;
   groupsMayUseData(groups: readonly string[]): boolean;
+  /** Whether the account may use the app. Throws when nobody can tell. See account-apps.ts. */
+  mayUseApp(userId: string, appId: string): Promise<"allowed" | "refused">;
+  /** Why the account may not use the app, or null. See account-apps.ts. */
+  refuseApp(
+    userId: string,
+    appId: string,
+    options?: AccountAppCheckOptions,
+  ): Promise<AccountAppRefusal | null>;
   /** Drop a revoked delegation or job enrollment from this container's row caches. */
   forgetDelegation(id: string): void;
   fetch?: typeof globalThis.fetch;
@@ -167,6 +176,21 @@ export function message(
     `<p>${escapeMarkup(text)}</p><p><a href="${CONNECTIONS_ROUTE}">Your connections</a></p>`,
     cookies,
   );
+}
+
+/**
+ * The page for a signed-in account that may not use the app, or null. No row
+ * keeps the sign-in's refresh token, so the token ends at Cognito.
+ */
+export async function refuseSignIn(
+  deps: ConnectDeps,
+  tokens: Tokens,
+  appId: string,
+): Promise<ConnectResponse | null> {
+  const refusal = await deps.refuseApp(tokens.userId, appId);
+  if (!refusal) return null;
+  await revokeAtCognito(deps, tokens.refreshToken);
+  return message(deps, refusal.status, refusal.message, [clearPending()]);
 }
 
 export function redirect(location: string, cookies: string[] = [], status = 302): ConnectResponse {

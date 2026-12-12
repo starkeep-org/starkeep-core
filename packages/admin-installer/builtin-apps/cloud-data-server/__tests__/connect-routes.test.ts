@@ -18,7 +18,9 @@ import {
   openRefreshToken,
   verifyDelegationToken,
 } from "../src/delegation-tokens.js";
-import { FakeDsql } from "./fake-dsql.js";
+import { __resetAccountAppsForTests } from "../src/account-apps.js";
+import { accountAppDeps } from "./account-apps-deps.js";
+import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
 import {
   installUserTokenFixture,
@@ -36,6 +38,8 @@ const key = delegationSigningKeyFromPem(makeDelegationKeyPem().privateKeyPem);
 let db: FakeDsql;
 let cognitoCalls: { url: string; body: URLSearchParams }[];
 let groups: string[];
+/** The installed apps that serve outside clients. */
+let apps: { appId: string; name: string; delegatedPaths: string[] }[];
 
 function deps(): ConnectDeps {
   return {
@@ -44,7 +48,8 @@ function deps(): ConnectDeps {
     host: HOST,
     signingKey: async () => key,
     db: async () => db.createClient({ hostname: "x", region: "x" }),
-    connectableApps: async () => [{ appId: "probe", name: "Probe", delegatedPaths: ["/mcp"] }],
+    connectableApps: async () => apps,
+    ...accountAppDeps(() => db.createClient({ hostname: "x", region: "x" })),
     viewerHosts: async () => ["cloud.example.com"],
     publicHost: async () => "cloud.example.com",
     groupsMayUseData: (g) => g.includes("starkeep-users"),
@@ -116,14 +121,25 @@ beforeEach(() => {
   db.otherwise(/from "delegation"\."jobs"/, []);
   cognitoCalls = [];
   groups = ["starkeep-users"];
+  apps = [{ appId: "probe", name: "Probe", delegatedPaths: ["/mcp"] }];
 });
 
+/** The session cookie that a finished sign-in leaves for the consent form and the list. */
+async function session(): Promise<string> {
+  const token = await mintTestUserToken({
+    aud: CONNECTORS,
+    "cognito:groups": ["starkeep-users"],
+  });
+  return `sk_connections=${token}`;
+}
+
 async function consent(form: Record<string, string>) {
+  let cookies = await session();
   const page = await handleConnectRoute(
-    req({ query: { app: "probe", client: "Claude Code" } }),
+    req({ query: { app: "probe", client: "Claude Code" }, cookieHeader: cookies }),
     deps(),
   );
-  let cookies = jar(page);
+  cookies = jar(page, cookies);
   const approve = await handleConnectRoute(
     req({
       method: "POST",
@@ -140,7 +156,10 @@ async function consent(form: Record<string, string>) {
 
 describe("the consent flow", () => {
   it("defaults to read and 90 days, and keeps the page out of frames", async () => {
-    const page = await handleConnectRoute(req({ query: { app: "probe" } }), deps());
+    const page = await handleConnectRoute(
+      req({ query: { app: "probe" }, cookieHeader: await session() }),
+      deps(),
+    );
     expect(page.statusCode).toBe(200);
     expect(page.body).toMatch(/value="read" checked/);
     expect(page.body).toMatch(/<option value="90" selected>/);
@@ -199,7 +218,7 @@ describe("the consent flow", () => {
   });
 
   it("refuses a cross-site form post", async () => {
-    const page = await handleConnectRoute(req({}), deps());
+    const page = await handleConnectRoute(req({ cookieHeader: await session() }), deps());
     const res = await handleConnectRoute(
       req({
         method: "POST",
@@ -291,6 +310,174 @@ describe("the consent flow", () => {
     expect(cognitoCalls.some((c) => c.url.endsWith("/oauth2/revoke"))).toBe(true);
   });
 });
+
+describe("signing in before the consent form (ACCESS-270)", () => {
+  /** Open `/connect` with no session and finish the sign-in; answer the last response. */
+  async function signInFrom(query: Record<string, string>) {
+    const start = await handleConnectRoute(req({ query }), deps());
+    expect(start.statusCode).toBe(302);
+    expect(new URL(start.headers.Location!).host).toBe(COGNITO);
+    const state = new URL(start.headers.Location!).searchParams.get("state")!;
+    const back = await handleConnectRoute(
+      req({ rawPath: "/connect/callback", query: { state, code: "c1" }, cookieHeader: jar(start) }),
+      deps(),
+    );
+    return { back, cookies: jar(back, jar(start)) };
+  }
+
+  it("signs the member in first and returns to the same form", async () => {
+    const { back, cookies } = await signInFrom({ app: "probe", client: "Claude & co" });
+    expect(back.statusCode).toBe(302);
+    expect(back.headers.Location).toBe("/connect?app=probe&client=Claude+%26+co");
+    // Only the sign-in's ID token stays, in cookies for the two pages alone.
+    expect(cognitoCalls.filter((c) => c.url.endsWith("/oauth2/revoke"))).toHaveLength(1);
+    const paths = back
+      .cookies!.filter((c) => c.startsWith("sk_connections="))
+      .map((c) => /Path=([^;]+)/.exec(c)![1]);
+    expect(paths.sort()).toEqual(["/connect", "/connections"]);
+
+    const form = await handleConnectRoute(
+      req({ query: { app: "probe", client: "Claude & co" }, cookieHeader: cookies }),
+      deps(),
+    );
+    expect(form.statusCode).toBe(200);
+    expect(form.body).toContain('value="Claude &amp; co"');
+  });
+
+  it("returns to the form and nowhere else, whatever the link says", async () => {
+    const { back } = await signInFrom({ app: "//evil.example/x", client: "", next: "/apps/x/" });
+    expect(back.headers.Location).toBe("/connect");
+  });
+});
+
+describe("an account that may not use every app", () => {
+  const revokes = () => cognitoCalls.filter((c) => c.url.endsWith("/oauth2/revoke"));
+
+  beforeEach(() => {
+    apps = [
+      { appId: "photos", name: "Photos", delegatedPaths: ["/mcp"] },
+      { appId: "planner", name: "Planner", delegatedPaths: ["/mcp"] },
+      { appId: "probe", name: "Probe", delegatedPaths: ["/mcp"] },
+    ];
+    db.on(/"app_registry"/, () => [{ name: "Planner" }]);
+  });
+
+  it("chooses only among the apps it may use (ACCESS-270)", async () => {
+    db.on(ACCOUNT_APPS, onlyApps("photos", "probe"));
+    const form = await handleConnectRoute(req({ cookieHeader: await session() }), deps());
+    expect(form.statusCode).toBe(200);
+    const offered = [...form.body.matchAll(/<option value="([a-z]+)"/g)].map((m) => m[1]);
+    expect(offered).toEqual(["photos", "probe"]);
+  });
+
+  it("sees the refusal for a link that names another app, and never a form for a different one", async () => {
+    db.on(ACCOUNT_APPS, onlyApps("photos", "probe"));
+    const page = await handleConnectRoute(
+      req({ query: { app: "planner" }, cookieHeader: await session() }),
+      deps(),
+    );
+    expect(page.statusCode).toBe(403);
+    expect(page.body).toContain("This account cannot use Planner on this cloud.");
+    expect(page.body).not.toContain("<form");
+  });
+
+  it("sees why there is no form when it may use none of them", async () => {
+    db.on(ACCOUNT_APPS, onlyApps());
+    const page = await handleConnectRoute(req({ cookieHeader: await session() }), deps());
+    expect(page.statusCode).toBe(403);
+    expect(page.body).toContain("This account cannot use any app that serves outside clients.");
+    expect(page.body).not.toContain("<form");
+  });
+
+  it("gets no token for an app that it lost after opening the form, and the sign-in ends", async () => {
+    const { approve, cookies } = await consent({
+      client: "x",
+      app: "planner",
+      mode: "read",
+      days: "90",
+    });
+    __resetAccountAppsForTests();
+    db.on(ACCOUNT_APPS, onlyApps("photos"));
+    const state = new URL(approve.headers.Location!).searchParams.get("state")!;
+    const res = await handleConnectRoute(
+      req({ rawPath: "/connect/callback", query: { state, code: "c1" }, cookieHeader: cookies }),
+      deps(),
+    );
+    expect(res.statusCode).toBe(403);
+    expect(res.body).toContain("This account cannot use Planner on this cloud.");
+    expect(res.body).toContain('href="/connections"');
+    expect(db.calls(/insert/)).toHaveLength(0);
+    expect(revokes().map((c) => c.body.get("token"))).toEqual(["refresh-for-c1"]);
+    expect(jar(res, cookies)).not.toContain("sk_connect=");
+  });
+
+  it("is asked to try again, and is never told that it has no access, while the check fails", async () => {
+    const { approve, cookies } = await consent({
+      client: "x",
+      app: "planner",
+      mode: "read",
+      days: "90",
+    });
+    __resetAccountAppsForTests();
+    db.on(ACCOUNT_APPS, () => {
+      throw new Error("too many connections");
+    });
+    db.on(/select .* from "delegation"\."grants" where "user_id"/, [grantRow("dlg-1", "planner")]);
+    const state = new URL(approve.headers.Location!).searchParams.get("state")!;
+    for (const request of [
+      req({ rawPath: "/connect/callback", query: { state, code: "c1" }, cookieHeader: cookies }),
+      req({ cookieHeader: await session() }),
+      req({ query: { app: "planner" }, cookieHeader: await session() }),
+      req({ rawPath: "/connections", cookieHeader: await session() }),
+    ]) {
+      const res = await handleConnectRoute(request, deps());
+      expect(res.statusCode, request.rawPath).toBe(503);
+      expect(res.body).toContain("Try again.");
+      expect(res.body).not.toMatch(/No access|cannot use/);
+    }
+    expect(db.calls(/insert/)).toHaveLength(0);
+  });
+
+  it("keeps a lost app's token on the connections page with its status and Revoke (ACCESS-272)", async () => {
+    db.on(ACCOUNT_APPS, onlyApps("photos"));
+    db.on(/select .* from "delegation"\."grants" where "user_id"/, [
+      grantRow("dlg-1", "planner"),
+      grantRow("dlg-2", "photos"),
+      { ...grantRow("dlg-3", "planner"), revoked_at_ms: String(Date.now()) },
+    ]);
+    const list = await handleConnectRoute(
+      req({ rawPath: "/connections", cookieHeader: await session() }),
+      deps(),
+    );
+    const rows = list.body.split("<tr>").filter((r) => r.includes("<td>"));
+    expect(rows.map((r) => /<td>(No access|Active|Revoked)<\/td>/.exec(r)?.[1])).toEqual([
+      "No access",
+      "Active",
+      "Revoked",
+    ]);
+    expect(rows[0]).toContain('action="/connections/dlg-1/revoke"');
+  });
+});
+
+/** A live token's row, as the connections page reads it. */
+function grantRow(id: string, appId: string) {
+  return {
+    id,
+    user_id: TEST_USER_ID,
+    app_id: appId,
+    channel: "app",
+    mode: "read",
+    client_name: "My script",
+    cognito_refresh_ciphertext: "x",
+    created_at_ms: String(Date.now()),
+    expires_at_ms: String(Date.now() + 86_400_000),
+    revoked_at_ms: null,
+    last_used_at_ms: null,
+    last_write_at_ms: null,
+    client_id: null,
+    redirect_host: null,
+  };
+}
 
 describe("the connections list", () => {
   async function signedIn(): Promise<string> {

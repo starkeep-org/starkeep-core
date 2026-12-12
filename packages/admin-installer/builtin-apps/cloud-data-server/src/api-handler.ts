@@ -177,10 +177,7 @@ import {
   type BytePresence,
 } from "./byte-presence.js";
 import type { AppSpecificOperations } from "@starkeep/common-data-api";
-import type {
-  DatabaseClientFactory,
-  DatabaseClient,
-} from "@starkeep/storage-aurora-dsql";
+import type { DatabaseClientFactory, DatabaseClient } from "@starkeep/storage-aurora-dsql";
 import type {
   CompletedPart,
   Filter,
@@ -301,7 +298,12 @@ import {
   canWriteCategory,
   type AccessGrants,
 } from "./access-enforcer.js";
-import { refuseAccountApp, type AccountAppRefusal } from "./account-apps.js";
+import {
+  mayUseApp,
+  refuseAccountApp,
+  type AccountAppCheckOptions,
+  type AccountAppRefusal,
+} from "./account-apps.js";
 import {
   AppDsqlClientFactory,
   getAccountId,
@@ -1542,9 +1544,15 @@ function refuseAppFor(
   appId: string,
   accountId: string,
   toClose: Array<() => Promise<void>>,
+  options: AccountAppCheckOptions = {},
 ): Promise<AccountAppRefusal | null> {
   let client: Promise<DatabaseClient> | null = null;
-  return refuseAccountApp(userId, appId, () => (client ??= platformClient(accountId, toClose)));
+  return refuseAccountApp(
+    userId,
+    appId,
+    () => (client ??= platformClient(accountId, toClose)),
+    options,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -3425,6 +3433,10 @@ async function handleEvent(
             return [...(cfg.hosts ?? [cfg.domain])];
           },
           groupsMayUseData,
+          mayUseApp: (userId, appId) =>
+            mayUseApp(userId, appId, () => platformClient(accountId, toClose)),
+          refuseApp: (userId, appId, options) =>
+            refuseAppFor(userId, appId, accountId, toClose, options),
           publicHost: async () => (await loadCloudFrontSigningConfig()).domain,
           forgetDelegation: (id) => {
             delegationRowCache.delete(id);

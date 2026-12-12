@@ -2773,7 +2773,10 @@ Scenario: [ACCESS-134] A member opens the consent and connections pages only on 
 @cloud
 Scenario: [ACCESS-270] A member creating a token on the consent page chooses only among the apps the account may use
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "an account that may not use every app > chooses only among the apps it may use (ACCESS-270)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "signing in before the consent form (ACCESS-270) > signs the member in first and returns to the same form"
+  # Result: not run yet
+  # Coverage: partial. No test asks a deployed cloud.
   # Note: The member signs in before choosing the app.
   Given Photos, Planner and Probe serve outside clients
   And a member's account may use Photos and Probe
@@ -2932,6 +2935,7 @@ Scenario: [ACCESS-148] A member keeps an outside client's token through an outag
 Scenario: [ACCESS-272] A member's token for an app the member lost stops working within fifteen minutes and stays on the connections page
   # Intent: unclear F91
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/delegation-routes.test.ts › "the delegated branch, on real SQL > stops while the member may not use the app, and works again with the same token (ACCESS-272)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "an account that may not use every app > keeps a lost app's token on the connections page with its status and Revoke (ACCESS-272)"
   # Result: not run yet
   # Coverage: partial. No test asks a deployed cloud.
   Given a member created a token for Planner on the consent page
@@ -3133,7 +3137,9 @@ Scenario: [ACCESS-193] A cloud operator finds a flood of anonymous OAuth calls t
 @cloud
 Scenario: [ACCESS-271] A member who approves an MCP client for an app the account may not use sees a refusal, and the client gets no token
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/oauth-flow.test.ts › "an account that may not use the app > sees the refusal after the sign-in, and the client gets nothing (ACCESS-271)"
+  # Result: not run yet
+  # Coverage: partial. No test asks a deployed cloud.
   Given a member's account may use Photos only
   And an MCP client asks for access to Planner's delegated route
   When the member signs in on the page the client opened

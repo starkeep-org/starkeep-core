@@ -1795,7 +1795,9 @@ Scenario: [APP-DATA-180] A member's scheduled job of an app the member lost stop
 @cloud
 Scenario: [APP-DATA-181] A member who turns on a job of an app the account may not use sees a refusal
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "turning a job on > refuses an account that may not use the app, and writes no enrollment (APP-DATA-181)"
+  # Result: not run yet
+  # Coverage: partial. No test asks a deployed cloud.
   Given a member's account may use Photos only
   When the member opens Planner's job consent page for "fetch-workouts", chooses a time and signs in
   Then the browser shows "This account cannot use Planner on this cloud."

@@ -78,23 +78,28 @@ export function __resetAccountAppsForTests(): void {
   appNameCache.clear();
 }
 
+export interface AccountAppCheckOptions {
+  /**
+   * Read the choice again before an answer of "refused" from memory. A caller
+   * asks for it when its refusal ends something that the member must start
+   * again, such as a job: an app that the cloud operator gave back a minute ago
+   * must not cost the member that.
+   */
+  confirmRefusal?: boolean;
+}
+
 /**
  * Whether the account may use the app. Throws {@link AccountAppsUnavailable}
  * when the cloud cannot tell.
  *
  * Starkeep Drive is always allowed (F90). Drive's devices and outside clients
  * hold a member's whole library, and the data group decides about the library.
- *
- * `confirmRefusal` reads the choice again before it answers "refused" from
- * memory. A caller asks for it when its refusal ends something that the member
- * must start again, such as a job: an app that the cloud operator gave back a
- * minute ago must not cost the member that.
  */
 export async function mayUseApp(
   userId: string,
   appId: string,
   openClient: OpenPlatformClient,
-  { confirmRefusal = false }: { confirmRefusal?: boolean } = {},
+  { confirmRefusal = false }: AccountAppCheckOptions = {},
 ): Promise<"allowed" | "refused"> {
   if (appId === USER_DATA_OWNER_APP_ID) return "allowed";
   const askedAt = Date.now();
@@ -150,9 +155,10 @@ export async function refuseAccountApp(
   userId: string,
   appId: string,
   openClient: OpenPlatformClient,
+  options: AccountAppCheckOptions = {},
 ): Promise<AccountAppRefusal | null> {
   try {
-    if ((await mayUseApp(userId, appId, openClient)) === "allowed") return null;
+    if ((await mayUseApp(userId, appId, openClient, options)) === "allowed") return null;
   } catch (err) {
     if (!(err instanceof AccountAppsUnavailable)) throw err;
     return { status: 503, message: err.message, code: ACCOUNT_APPS_UNAVAILABLE };

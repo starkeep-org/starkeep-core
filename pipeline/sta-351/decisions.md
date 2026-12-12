@@ -281,3 +281,21 @@
 - How long a removal takes: up to 120 seconds in the authorizer and 300 seconds in the gateway, seven minutes in all, against the fifteen of R25. A restore takes as long.
 - Cost to reverse: low.
 - Tags: security, auth, ui
+
+### STA-351 · step 4 · 2026-12-12 08:50 — the consent pages for an account with fewer apps
+
+- Question: What do the consent pages show an account that may not use the app in question, and which refusals end something?
+- Alternatives for a link such as `/connect?app=planner` from an account without Planner: the form with the other apps; the sentence.
+- Choice: The sentence. A form that quietly selects another app would give the outside program access that nobody asked for. An account that may use none of the apps on the form sees "This account cannot use any app that serves outside clients."
+  - The form and the connections list share one 15-minute session. The session cookie goes out twice, once for `/connect` and once for `/connections`, so no other path receives the token.
+  - The sign-in remembers only the link's app and client name, never an address, so the return always leads to the form.
+  - An approval page that was open when the app went gets the sentence, and the request and its sign-in end. The check reads the choice again first.
+  - The token endpoint reads the choice again before `invalid_grant`, because clients drop their tokens on that answer. A failed check answers 503 `temporarily_unavailable`, and the code or the refresh token still works at the next try.
+  - A failed check answers the connections page with 503 as a whole. The list reads the same database, so a partial page would rarely appear.
+- What returns when the operator gives the app back (F91, built as recommended):
+  - A pasted token works again on its own.
+  - An MCP client's delegation stays. The client works again on its own if it kept its refresh token, and a client that dropped the token on `invalid_grant` needs the member's approval again.
+  - "No access" on the connections page returns to "Active" on its own.
+  - A job needs "Turn it on again".
+- Cost to reverse: low.
+- Tags: security, auth, ui
