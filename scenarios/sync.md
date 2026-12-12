@@ -870,7 +870,9 @@ Scenario: [SYNC-087] A member's video uploading while the cloud moves to the com
 @mobile @local @cloud
 Scenario: [SYNC-088] A member's photos taken on a phone that updates long after the move to the common data layout reach the member's computer
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "a device that updates after the cloud moved > sends the photos it took under the old layout, and another computer opens them (SYNC-088)"
+  # Result: not run yet
+  # Coverage: partial. A computer's data server plays the phone, and no test opens Photos on a phone.
   Given the cloud moved to the common data layout
   And the member's phone kept an older Photos for weeks, showing "Update required", while the member took photos
   When the member updates Photos and opens it

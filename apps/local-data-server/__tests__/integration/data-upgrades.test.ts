@@ -10,8 +10,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startLocalDataServer } from "@starkeep/testkit";
-import { builtinAppCreds } from "../helpers.js";
+import { FAKE_CLOUD_USER_ID, startFakeCloud, startLocalDataServer } from "@starkeep/testkit";
+import { builtinAppCreds, eventually } from "../helpers.js";
 import { serializeHLC } from "@starkeep/protocol-primitives";
 import { LOCAL_MIGRATIONS, migrateLocalStore } from "@starkeep/storage-sqlite";
 import { PRE_LEDGER_SCHEMA } from "../../../../packages/storage-sqlite/__tests__/fixtures/pre-ledger-schema.js";
@@ -217,6 +217,64 @@ describe("the move to the common data layout", () => {
     await second.stopKeepData();
     expect(existsSync(join(dir, "data.db.before-0002_common_data"))).toBe(false);
   });
+});
+
+describe("a device that updates after the cloud moved", () => {
+  // A data server plays the phone: Photos on a phone opens the same store, with
+  // the same migrations and the same sync engine.
+  it("sends the photos it took under the old layout, and another computer opens them (SYNC-088)", async () => {
+    const photos = ["first photo", "second photo"].map((bytes, i) => {
+      const hash = createHash("sha256").update(bytes).digest("hex");
+      return { id: `taken-${i}`, bytes, hash, shard: `image/${hash.slice(0, 2)}` };
+    });
+    const stamp = serializeHLC({ wallTime: 1_700_000_000_000, counter: 0, nodeId: "phone" });
+    const dir = await dirWithStore((db) => {
+      migrateLocalStore(db as never, { migrations: LOCAL_MIGRATIONS.slice(0, 1) });
+      for (const { id, bytes, hash, shard } of photos) {
+        db.exec(`INSERT INTO shared_records (id, type, created_at, updated_at, node_id, content_hash,
+                   object_storage_key, mime_type, size_bytes, original_filename, origin_app_id)
+                 VALUES ('${id}', 'image/jpeg', '${stamp}', '${stamp}', 'phone', '${hash}',
+                   'shared/${FAKE_CLOUD_USER_ID}/${shard}/${hash}', 'image/jpeg', ${bytes.length},
+                   '${id}.jpg', 'starkeep-drive')`);
+      }
+    });
+    for (const { bytes, hash, shard } of photos) {
+      const folder = join(dir, "objects", "shared", FAKE_CLOUD_USER_ID, shard);
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, hash), bytes);
+    }
+
+    const cloud = await startFakeCloud();
+    const config = { apiGatewayUrl: cloud.url, pullIntervalMs: 600_000, pushDebounceMs: 50 };
+    const phone = await startLocalDataServer({ starkeepDir: dir, config });
+    const computer = await startLocalDataServer({ starkeepDir: await freshDir(), config });
+    try {
+      expect(phone.logs()).toContain("data.db: upgraded 0001_baseline → 0002_common_data.");
+      const fromPhone = await builtinAppCreds(phone, "starkeep-drive");
+      const onComputer = await builtinAppCreds(computer, "starkeep-drive");
+      await eventually(async () => {
+        await fromPhone.fetch("/sync/now", { method: "POST" });
+        for (const { hash, shard } of photos) {
+          const key = `common-data/${FAKE_CLOUD_USER_ID}/${shard}/${hash}`;
+          expect(await cloud.hasBlob(key), key).toBe(true);
+        }
+      });
+      await eventually(async () => {
+        await onComputer.fetch("/sync/now", { method: "POST" });
+        for (const { id, bytes } of photos) {
+          const link = await onComputer.fetch(`/data/records/${id}/file-url`);
+          expect(link.status).toBe(200);
+          const { url } = (await link.json()) as { url: string };
+          expect(await (await fetch(url)).text()).toBe(bytes);
+        }
+      });
+      expect(cloud.blobPutLog.filter((key) => key.startsWith("shared/"))).toEqual([]);
+    } finally {
+      await phone.stopKeepData();
+      await computer.stopKeepData();
+      await cloud.close();
+    }
+  }, 60_000);
 });
 
 describe("the copy before an upgrade", () => {
