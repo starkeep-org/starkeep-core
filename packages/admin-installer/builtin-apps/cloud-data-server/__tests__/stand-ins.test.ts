@@ -607,7 +607,7 @@ describe("the platform's archiving decision", () => {
       .on(LIVE_STAND_IN, [canonicalRow()])
       .on(SHARING, [parentRow()])
       .on(LABELS_BY_IDS, [])
-      .on(/"app_starkeep_drive"\."_starkeep_byte_coverage"/, [])
+      .on(/"app_data"\."starkeep_drive___starkeep_byte_coverage"/, [])
       .on(/select "node_id", max\("updated_at"\).*from "common_data"\."node_watermarks_records" /, [
         { node_id: "test", max_updated_at: recordStamp },
       ])
@@ -675,7 +675,7 @@ describe("the platform's archiving decision", () => {
       )
       .on(SHARING, (q) => (q.values.includes(SECOND_PARENT_KEY) ? [secondParent] : [parentRow()]))
       .on(LABELS_BY_IDS, [])
-      .on(/"app_starkeep_drive"\."_starkeep_byte_coverage"/, [])
+      .on(/"app_data"\."starkeep_drive___starkeep_byte_coverage"/, [])
       .on(/select "node_id", max\("updated_at"\).*from "common_data"\."node_watermarks_records" /, [
         { node_id: "test", max_updated_at: recordStamp },
       ])
@@ -1210,7 +1210,7 @@ describe("GET /deployment/settings", () => {
 // Drive's bytes watermark by trust, above it by a HEAD. Each case names its own
 // keys, because the cloud remembers a key it found for the life of the module.
 describe("reads of a file not uploaded yet", () => {
-  const COVERAGE = /from "app_starkeep_drive"\."_starkeep_byte_coverage"/;
+  const COVERAGE = /from "app_data"\."starkeep_drive___starkeep_byte_coverage"/;
   const LISTING = /select \* from "common_data"\."records"/;
   const LAZY = { include: "stand-in-urls" };
 

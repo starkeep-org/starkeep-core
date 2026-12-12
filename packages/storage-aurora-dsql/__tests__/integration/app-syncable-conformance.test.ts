@@ -51,12 +51,12 @@ const APP = "conformance-app";
 const TABLE = "test_rows";
 const COMPOSITE_TABLE = "tenant_rows";
 /** What the applier derives from `APP`: dashes become underscores. */
-const SCHEMA = `app_${APP.replace(/-/g, "_")}`;
+const APP_TABLES = `app_data.${APP.replace(/-/g, "_")}__`;
 
 /**
  * One database per harness.
  *
- * A schema per harness would be cheaper, but it cannot work: the schema name is
+ * A table prefix per harness would be cheaper, but it cannot work: the prefix is
  * *derived from the appId*, and `peer()` exists so a scanned page can be applied
  * verbatim into a second node — which means the peer has to answer to the same
  * appId as the sender. Two databases is the honest way to get two stores with
@@ -91,8 +91,8 @@ async function makeHarness(): Promise<ConformanceHarness & WriteConformanceHarne
   // the app's own columns plus the three the protocol owns, and the index the
   // delta scan and the digest both seek. The owner leads the primary key.
   await pg.exec(`
-    CREATE SCHEMA ${SCHEMA};
-    CREATE TABLE ${SCHEMA}.${TABLE} (
+    CREATE SCHEMA app_data;
+    CREATE TABLE ${APP_TABLES}${TABLE} (
       user_id TEXT NOT NULL,
       id TEXT NOT NULL,
       payload TEXT,
@@ -102,8 +102,8 @@ async function makeHarness(): Promise<ConformanceHarness & WriteConformanceHarne
       PRIMARY KEY (user_id, id)
     );
     CREATE INDEX idx_${TABLE}_node_watermark
-      ON ${SCHEMA}.${TABLE} (user_id, node_id, updated_at);
-    CREATE TABLE ${SCHEMA}.${COMPOSITE_TABLE} (
+      ON ${APP_TABLES}${TABLE} (user_id, node_id, updated_at);
+    CREATE TABLE ${APP_TABLES}${COMPOSITE_TABLE} (
       user_id TEXT NOT NULL,
       tenant TEXT,
       id TEXT,
@@ -114,9 +114,9 @@ async function makeHarness(): Promise<ConformanceHarness & WriteConformanceHarne
       PRIMARY KEY (user_id, tenant, id)
     );
     CREATE INDEX idx_${COMPOSITE_TABLE}_node_watermark
-      ON ${SCHEMA}.${COMPOSITE_TABLE} (user_id, node_id, updated_at);
+      ON ${APP_TABLES}${COMPOSITE_TABLE} (user_id, node_id, updated_at);
   `);
-  await createAppNodeWatermarks(pg, SCHEMA);
+  await createAppNodeWatermarks(pg, APP_TABLES);
 
   const ns: AppSyncableNamespace = {
     appId: APP,
@@ -139,7 +139,7 @@ async function makeHarness(): Promise<ConformanceHarness & WriteConformanceHarne
     compositeTable: COMPOSITE_TABLE,
     async liveIds() {
       const result = await pg.query<{ id: string }>(
-        `SELECT id FROM ${SCHEMA}.${TABLE} WHERE deleted_at IS NULL ORDER BY id`,
+        `SELECT id FROM ${APP_TABLES}${TABLE} WHERE deleted_at IS NULL ORDER BY id`,
       );
       return result.rows.map((r) => String(r.id));
     },
@@ -148,7 +148,7 @@ async function makeHarness(): Promise<ConformanceHarness & WriteConformanceHarne
         payload: unknown;
         updated_at: unknown;
         deleted_at: unknown;
-      }>(`SELECT payload, updated_at, deleted_at FROM ${SCHEMA}.${TABLE} WHERE id = $1`, [id]);
+      }>(`SELECT payload, updated_at, deleted_at FROM ${APP_TABLES}${TABLE} WHERE id = $1`, [id]);
       return result.rows[0];
     },
     async breakReads() {
@@ -157,8 +157,10 @@ async function makeHarness(): Promise<ConformanceHarness & WriteConformanceHarne
       // fails. Present, and will not read: the third answer the contract
       // distinguishes and the one no test could reach before. Coverage reads
       // come from the channel's watermark table, so it breaks the same way.
-      await pg.exec(`ALTER TABLE ${SCHEMA}.${TABLE} DROP COLUMN node_id CASCADE`);
-      await pg.exec(`ALTER TABLE ${SCHEMA}._starkeep_node_watermarks DROP COLUMN node_id CASCADE`);
+      await pg.exec(`ALTER TABLE ${APP_TABLES}${TABLE} DROP COLUMN node_id CASCADE`);
+      await pg.exec(
+        `ALTER TABLE ${APP_TABLES}_starkeep_node_watermarks DROP COLUMN node_id CASCADE`,
+      );
     },
     peer: makeHarness,
   };

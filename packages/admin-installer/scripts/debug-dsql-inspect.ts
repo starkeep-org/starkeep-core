@@ -167,7 +167,7 @@ async function main(): Promise<void> {
       const schemas = await client.query(
         `SELECT schema_name, schema_owner
            FROM information_schema.schemata
-          WHERE schema_name IN ('common_data', 'platform') OR schema_name LIKE 'app_%'
+          WHERE schema_name IN ('common_data', 'platform', 'app_data')
           ORDER BY schema_name`,
       );
       console.table(schemas.rows);

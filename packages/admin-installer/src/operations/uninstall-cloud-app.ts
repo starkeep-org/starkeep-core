@@ -3,7 +3,7 @@
  * DSQL login mapping revoked, IAM roles and the app-creds parameter deleted,
  * registry row closed out.
  *
- * Uninstall keeps the app's data: its `app_<appId>` schema and its files under
+ * Uninstall keeps the app's data: its tables in `app_data` and its files under
  * `apps/<appId>/`, which a reinstall gets back. `deleteAppDataOp` deletes them.
  *
  * With `surfaces`, only those surfaces go, and the data side stays for the

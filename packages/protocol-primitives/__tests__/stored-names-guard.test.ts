@@ -1,7 +1,7 @@
 /**
- * A guard against the stored names from before `0002_common_data` (STA-295):
- * the cloud's `shared` schema, SQLite's `shared_` tables and the `shared/` file
- * keys. A branch that started before the rename can bring one back without a
+ * A guard against the stored names from before `0002_common_data` and
+ * `0003_app_data` (STA-295): the cloud's `shared` schema and its schema per
+ * app, SQLite's `shared_` tables and the `shared/` file keys. A branch that started before the rename can bring one back without a
  * conflict, and a statement with an old name fails only once it runs.
  */
 import { spawnSync } from "node:child_process";
@@ -29,6 +29,30 @@ const OLD_NAMES: readonly (readonly [pattern: string, example: string])[] = [
   [`[}*]/shared/`, "${bucket}/shared/u1"],
   [`shared%2F`, "files/shared%2Fu1"],
   [`shared\\\\/`, String.raw`/^shared\/u1/`],
+];
+
+/** The cloud's schema per app, in the same form. */
+const OLD_APP_SCHEMAS: typeof OLD_NAMES = [
+  [`[^A-Za-z0-9_]app_[$][{]`, "`app_${appId}`"],
+  [`(^|[^A-Za-z0-9_])app_<(appId|id|app)>`, "app_<appId>"],
+  [
+    `(^|[^A-Za-z0-9_./])"?app_(photos|notes|memo|planner|probe|example|starkeep_drive)"?\\."?[a-z_]`,
+    'SELECT 1 FROM "app_photos"."captions"',
+  ],
+];
+
+/** What may hold a name of {@link OLD_APP_SCHEMAS}. */
+const ALLOWED_APP_SCHEMAS = [
+  "packages/admin-installer/src/dsql-schema-init.ts",
+  "packages/admin-installer/src/dsql-migrations/",
+  "packages/admin-installer/__tests__/helpers/app-schemas.ts",
+  "packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts",
+  "docs/restoring-a-backup.md",
+  "packages/admin-installer/__tests__/integration/dsql-migrations.test.ts",
+  "e2e-aws/src/common-data-upgrade.test.ts",
+  // An experiment of its own, against a cluster of its own.
+  "e2e-aws/src/poc-record-labels/",
+  THIS_FILE,
 ];
 
 /** What may hold the old names, by the start of its path. */
@@ -95,8 +119,16 @@ describe("the stored names from before the common data layout", () => {
     expect(outside).toEqual([]);
   });
 
+  it("name no schema per app outside the migrations and their tests", () => {
+    const found = new Set(OLD_APP_SCHEMAS.flatMap(([pattern]) => matches(pattern)));
+    const outside = [...found].filter(
+      (line) => !ALLOWED_APP_SCHEMAS.some((path) => line.startsWith(path)),
+    );
+    expect(outside).toEqual([]);
+  });
+
   it("are what each pattern of the search finds", () => {
-    for (const [pattern, example] of OLD_NAMES) {
+    for (const [pattern, example] of [...OLD_NAMES, ...OLD_APP_SCHEMAS]) {
       expect(
         matches(pattern).filter((line) => line.startsWith(THIS_FILE) && line.includes(example)),
         pattern,

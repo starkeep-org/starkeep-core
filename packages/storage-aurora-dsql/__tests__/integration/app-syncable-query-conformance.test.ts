@@ -32,7 +32,7 @@ import { createDatabasePool } from "../pglite-pool.js";
 const APP = "query-conformance-app";
 const TABLE = "rows_under_test";
 const METADATA_TABLE = "metadata_shaped";
-const SCHEMA = `app_${APP.replace(/-/g, "_")}`;
+const APP_TABLES = `app_data.${APP.replace(/-/g, "_")}__`;
 
 /**
  * The databases come from the file-level pool in `../pglite-pool.ts`. The query
@@ -82,13 +82,13 @@ async function makeHarness(): Promise<QueryConformanceHarness> {
   // suite cannot be checking a table shape the schema never describes.
   const metadataColumns = withOwner(METADATA_SHAPED_COLUMNS);
   await pg.exec(`
-    CREATE SCHEMA ${SCHEMA};
-    CREATE TABLE ${SCHEMA}.${TABLE} (${columns});
-    CREATE INDEX idx_${TABLE}_node_watermark ON ${SCHEMA}.${TABLE} (user_id, node_id, updated_at);
-    CREATE TABLE ${SCHEMA}.${METADATA_TABLE} (${metadataColumns});
-    ${JOIN_TABLES.map((t) => `CREATE TABLE ${SCHEMA}.${t.name} (${withOwner(t.columns)});`).join("\n")}
+    CREATE SCHEMA app_data;
+    CREATE TABLE ${APP_TABLES}${TABLE} (${columns});
+    CREATE INDEX idx_${TABLE}_node_watermark ON ${APP_TABLES}${TABLE} (user_id, node_id, updated_at);
+    CREATE TABLE ${APP_TABLES}${METADATA_TABLE} (${metadataColumns});
+    ${JOIN_TABLES.map((t) => `CREATE TABLE ${APP_TABLES}${t.name} (${withOwner(t.columns)});`).join("\n")}
   `);
-  await createAppNodeWatermarks(pg, SCHEMA);
+  await createAppNodeWatermarks(pg, APP_TABLES);
 
   const ns: AppSyncableNamespace = {
     appId: APP,
@@ -125,7 +125,7 @@ async function makeHarness(): Promise<QueryConformanceHarness> {
         const row: Record<string, unknown> = { ...seed, user_id: "user-a" };
         const names = Object.keys(row);
         await pg.query(
-          `INSERT INTO ${SCHEMA}.${METADATA_TABLE} (${names.join(", ")}) ` +
+          `INSERT INTO ${APP_TABLES}${METADATA_TABLE} (${names.join(", ")}) ` +
             `VALUES (${names.map((_, i) => `$${i + 1}`).join(", ")})`,
           names.map((n) => row[n]),
         );

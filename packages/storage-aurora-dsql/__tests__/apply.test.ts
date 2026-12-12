@@ -70,7 +70,7 @@ function insertEntry(): AppSyncableRowEntry {
 
 describe("DsqlAppSyncableApplier OCC retry", () => {
   it("retries the LWW upsert past an OCC conflict", async () => {
-    const write = /^insert into "app_notes"\."note"/;
+    const write = /^insert into "app_data"\."notes__note"/;
     client.conflictOnce(write, 2);
     await applier.apply(insertEntry());
     const inserts = client.calls.filter((c) => write.test(c.text));
@@ -174,7 +174,7 @@ describe("DsqlAppSyncableApplier statement shape", () => {
   it("guards the upsert on the incoming row being newer", async () => {
     await applier.apply(insertEntry());
     expect(sqlFor(/insert into/)).toMatch(
-      /"excluded"\."updated_at" > "app_notes"\."note"\."updated_at"/,
+      /"excluded"\."updated_at" > "app_data"\."notes__note"\."updated_at"/,
     );
   });
 });
@@ -233,7 +233,9 @@ describe("DsqlAppSyncableApplier — absent vs. unreadable", () => {
   }
 
   function missingRelation(): Error {
-    return Object.assign(new Error('relation "app_notes.note" does not exist'), { code: "42P01" });
+    return Object.assign(new Error('relation "app_data.notes__note" does not exist'), {
+      code: "42P01",
+    });
   }
 
   it("answers [] and {} when the app is simply not installed here", async () => {
@@ -243,9 +245,9 @@ describe("DsqlAppSyncableApplier — absent vs. unreadable", () => {
   });
 
   it("answers [] and {} for a missing schema too", async () => {
-    // A per-app schema and its tables are created together at install, so an
-    // app that was never installed here fails one level up.
-    failWith(Object.assign(new Error('schema "app_notes" does not exist'), { code: "3F000" }));
+    // A cloud from before `0003_app_data` has no schema for app tables, so the
+    // read fails one level up.
+    failWith(Object.assign(new Error('schema "app_data" does not exist'), { code: "3F000" }));
     expect(await applier.bucketDigest("notes", "note")).toEqual([]);
     expect(await applier.getNodeWatermarks("absent", "note")).toEqual({});
   });
@@ -274,7 +276,7 @@ describe("DsqlAppSyncableApplier — absent vs. unreadable", () => {
   it("recognizes a missing relation with no SQLSTATE on the error", async () => {
     // Not every client surfaces `code`. Being wrong in this direction costs a
     // re-ship; being wrong in the other costs a false loss report.
-    failWith(new Error('ERROR: relation "app_notes.note" does not exist'));
+    failWith(new Error('ERROR: relation "app_data.notes__note" does not exist'));
     expect(await applier.bucketDigest("notes", "note")).toEqual([]);
   });
 });

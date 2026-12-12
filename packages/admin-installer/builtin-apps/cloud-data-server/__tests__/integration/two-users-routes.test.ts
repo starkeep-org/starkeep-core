@@ -129,15 +129,15 @@ beforeEach(async () => {
   await createCloudSchema(pg);
   await pg.exec(`
     INSERT INTO platform.app_label_keys (app_id, key, description) VALUES ('${DRIVE}', 'faces', null);
-    CREATE SCHEMA app_starkeep_drive;
-    CREATE TABLE app_starkeep_drive._starkeep_byte_coverage (
+    CREATE SCHEMA IF NOT EXISTS app_data;
+    CREATE TABLE app_data.starkeep_drive___starkeep_byte_coverage (
       user_id text NOT NULL,
       node_id text NOT NULL,
       hlc text NOT NULL,
       PRIMARY KEY (user_id, node_id)
     );
   `);
-  await createAppNodeWatermarks(pg, "app_starkeep_drive");
+  await createAppNodeWatermarks(pg, "app_data.starkeep_drive__");
   setDbFactory({
     createClient: async () => ({
       async query(text, values) {
@@ -561,7 +561,7 @@ describe("a mobile app through the broker", () => {
   });
 
   /**
-   * Photos' private schema and its namespace row, as the install DDL leaves
+   * Photos' own tables and its namespace row, as the install DDL leaves
    * them. Photos' manifest declares `files: true`, so its real namespace also
    * has the reserved file table; `filesEnabled: false` is the narrower shape.
    */
@@ -578,8 +578,8 @@ describe("a mobile app through the broker", () => {
       ...(filesEnabled ? [FILE_RECORDS_TABLE_INFO] : []),
     ];
     await pg.exec(`
-      CREATE SCHEMA app_photos;
-      CREATE TABLE app_photos.image_enriched (
+      CREATE SCHEMA IF NOT EXISTS app_data;
+      CREATE TABLE app_data.photos__image_enriched (
         user_id text NOT NULL,
         record_id text NOT NULL,
         caption text,
@@ -590,7 +590,7 @@ describe("a mobile app through the broker", () => {
         deleted_at text,
         PRIMARY KEY (user_id, record_id)
       );
-      CREATE TABLE app_photos._starkeep_byte_coverage (
+      CREATE TABLE app_data.photos___starkeep_byte_coverage (
         user_id text NOT NULL,
         node_id text NOT NULL,
         hlc text NOT NULL,
@@ -599,7 +599,7 @@ describe("a mobile app through the broker", () => {
       INSERT INTO platform.app_syncable_namespaces (app_id, tables_json, files_enabled)
         VALUES ('${PHOTOS}', '${JSON.stringify(tables)}', ${filesEnabled});
     `);
-    await createAppNodeWatermarks(pg, "app_photos");
+    await createAppNodeWatermarks(pg, "app_data.photos__");
     if (filesEnabled) {
       // Column for column what `dsql-ddl.ts` creates for the reserved table.
       const reserved = FILE_RECORDS_COLUMNS.map(
@@ -607,7 +607,7 @@ describe("a mobile app through the broker", () => {
       );
       const pks = FILE_RECORDS_COLUMNS.filter((c) => c.primaryKey).map((c) => c.name);
       await pg.exec(`
-        CREATE TABLE app_photos.${FILE_RECORDS_TABLE} (
+        CREATE TABLE app_data.photos__${FILE_RECORDS_TABLE} (
           user_id text NOT NULL,
           ${reserved.join(",\n          ")},
           updated_at text NOT NULL,
@@ -651,7 +651,7 @@ describe("a mobile app through the broker", () => {
     );
     expect(pushed.status, JSON.stringify(pushed.body)).toBe(200);
     const { rows } = await pg.query<{ user_id: string; caption: string }>(
-      "SELECT user_id, caption FROM app_photos.image_enriched",
+      "SELECT user_id, caption FROM app_data.photos__image_enriched",
     );
     expect(rows).toEqual([{ user_id: A, caption: "A's cat" }]);
 
@@ -695,7 +695,7 @@ describe("a mobile app through the broker", () => {
       PHOTOS,
     );
     expect(res.status).toBe(403);
-    expect((await pg.query("SELECT 1 FROM app_photos.image_enriched")).rows).toEqual([]);
+    expect((await pg.query("SELECT 1 FROM app_data.photos__image_enriched")).rows).toEqual([]);
   });
 
   /** A file row in Photos' reserved table, as the desktop's engine ships it. */
@@ -796,7 +796,9 @@ describe("a mobile app through the broker", () => {
       PHOTOS,
     );
     expect(res.status).toBe(403);
-    expect((await pg.query(`SELECT 1 FROM app_photos.${FILE_RECORDS_TABLE}`)).rows).toEqual([]);
+    expect((await pg.query(`SELECT 1 FROM app_data.photos__${FILE_RECORDS_TABLE}`)).rows).toEqual(
+      [],
+    );
   });
 
   it("lists each user's own app files from the index, in sub-key order and by page", async () => {
@@ -869,7 +871,9 @@ describe("a mobile app through the broker", () => {
     );
     expect(pushed.status, JSON.stringify(pushed.body)).toBe(200);
     expect(pushed.body["haltedAuthors"]).toEqual(["desk-a"]);
-    expect((await pg.query(`SELECT 1 FROM app_photos.${FILE_RECORDS_TABLE}`)).rows).toEqual([]);
+    expect((await pg.query(`SELECT 1 FROM app_data.photos__${FILE_RECORDS_TABLE}`)).rows).toEqual(
+      [],
+    );
   });
 
   it("fails the listing loudly on a stored file row whose created_at is not an HLC", async () => {
@@ -886,10 +890,10 @@ describe("a mobile app through the broker", () => {
     );
     expect(registered.status, JSON.stringify(registered.body)).toBe(200);
     const key = `apps/${PHOTOS}/${A}/syncable/covers/iso.jpg`;
-    await pg.query(`UPDATE app_photos.${FILE_RECORDS_TABLE} SET created_at = $1 WHERE id = $2`, [
-      "2026-10-27T00:00:00.000Z",
-      key,
-    ]);
+    await pg.query(
+      `UPDATE app_data.photos__${FILE_RECORDS_TABLE} SET created_at = $1 WHERE id = $2`,
+      ["2026-10-27T00:00:00.000Z", key],
+    );
 
     const res = await handler(
       { ...as(A, "GET", "/app-data/files", undefined, PHOTOS), queryStringParameters: {} },

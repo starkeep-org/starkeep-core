@@ -37,14 +37,14 @@ import { guardSingleFlight } from "../../src/single-flight.js";
 const A = "user-a";
 const B = "user-b";
 const APP = "planner";
-const SCHEMA = "app_planner";
+const APP_TABLES = "app_data.planner__";
 
 let pg: PGlite;
 /** Every SELECT the appliers ran, for the per-table owner count. */
 const selects: string[] = [];
 
 /** An owned table, not a column qualified by one. */
-const OWNED_TABLE = /"app_[a-z0-9_]+"\."[^"]+"(?!\.)/g;
+const OWNED_TABLE = /"app_data"\."[^"]+"(?!\.)/g;
 const OWNER_PREDICATE = /"user_id" = \$\d+/g;
 
 function client(): DatabaseClient {
@@ -98,10 +98,10 @@ beforeEach(async () => {
       ),
       `PRIMARY KEY (user_id, ${t.pkColumns.join(", ")})`,
     ];
-    return `CREATE TABLE ${SCHEMA}.${t.name} (${columns.join(", ")});`;
+    return `CREATE TABLE ${APP_TABLES}${t.name} (${columns.join(", ")});`;
   }).join("\n");
-  await pg.exec(`CREATE SCHEMA ${SCHEMA};\n${ddl}`);
-  await createAppNodeWatermarks(pg, SCHEMA);
+  await pg.exec(`CREATE SCHEMA app_data;\n${ddl}`);
+  await createAppNodeWatermarks(pg, APP_TABLES);
   selects.length = 0;
 });
 
@@ -145,7 +145,7 @@ describe("joins, subqueries and column operands across two users", () => {
       const a = new DsqlAppSyncableApplier(client(), namespaces, A);
       await testCase.run({ applier: a, appId: APP });
 
-      const queries = selects.filter((text) => text.includes(`"${SCHEMA}".`));
+      const queries = selects.filter((text) => text.includes(`"app_data"."planner__`));
       expect(queries.length).toBeGreaterThan(0);
       for (const text of queries) {
         const tables = text.match(OWNED_TABLE)?.length ?? 0;

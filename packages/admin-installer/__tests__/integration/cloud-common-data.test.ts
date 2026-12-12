@@ -44,8 +44,10 @@ beforeEach(async () => {
   cluster.seen.maxRowsChanged = 0;
 });
 
+/** Up to this move: `cloud-app-data-migration.test.ts` runs the one after it. */
 const run = (options: CloudMigrateOptions = {}) =>
   migrateCloudDatabase(cluster.db, {
+    migrations: CLOUD_MIGRATIONS.slice(0, 2),
     installer: INSTALLER,
     baseline: () => applyBaselineDdl(cluster.db as never, INSTALLER),
     ...options,

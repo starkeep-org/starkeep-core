@@ -1,0 +1,188 @@
+/**
+ * Every app's own tables in the cloud database sit in one schema, `app_data`,
+ * as `<app>__<table>` (`cloudAppTableName`). The install's `admin` connection
+ * owns the schema and the tables, and each app's role holds its grants table
+ * by table. `app_data` has no default privileges, so a role reaches no table
+ * that its own install did not grant.
+ */
+import { createHash } from "node:crypto";
+import { sql, type Kysely } from "kysely";
+import {
+  BYTE_COVERAGE_TABLE,
+  FILE_RECORDS_TABLE,
+  NODE_WATERMARKS_TABLE,
+} from "@starkeep/common-data-api";
+import { APP_DATA_SCHEMA, cloudAppTableName } from "@starkeep/protocol-primitives";
+
+/** The longest name Postgres keeps; a longer one is cut off without an error. */
+export const MAX_NAME_LENGTH = 63;
+
+/** A table of `app_data` in raw SQL. An app ID may start with a digit, so the name needs its quotes. */
+export function quotedAppTable(appId: string, table: string): string {
+  return `${APP_DATA_SCHEMA}."${cloudAppTableName(appId, table)}"`;
+}
+
+/**
+ * The name of a constraint or an index of `table`. Tables and indexes of a
+ * schema share one set of names, so this one holds a `$`, which no app ID and
+ * no table name may hold: no app's index takes the name of another app's
+ * table. A hash keeps two long names apart.
+ */
+export function appTableObjectName(table: string, ...parts: string[]): string {
+  const full = [table, ...parts].join("$");
+  if (full.length <= MAX_NAME_LENGTH) return full;
+  const hash = createHash("sha256").update(full).digest("hex").slice(0, 12);
+  return `${full.slice(0, MAX_NAME_LENGTH - hash.length - 1)}$${hash}`;
+}
+
+/**
+ * Index `table` by each list of columns that no index of it has yet. The
+ * check goes by columns, because a table from before `0003_app_data` keeps
+ * its indexes under their old names.
+ *
+ * `ASYNC` because DSQL builds an index in the background and the statement
+ * returns before it is usable. No `USING`: DSQL refuses the access method
+ * (`0A000 USING not supported for CREATE INDEX`).
+ */
+export async function createMissingIndexes<DB>(
+  db: Kysely<DB>,
+  table: string,
+  wanted: ReadonlyArray<readonly string[]>,
+): Promise<void> {
+  const { rows: columns } = await sql<{ number: number; name: string }>`
+    SELECT a.attnum AS number, a.attname AS name
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = ${APP_DATA_SCHEMA} AND c.relname = ${table} AND a.attnum > 0
+  `.execute(db);
+  const { rows: indexes } = await sql<{ columns: string; keys: number }>`
+    SELECT i.indkey::text AS columns, i.indnkeyatts AS keys
+    FROM pg_index i
+    JOIN pg_class c ON c.oid = i.indrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = ${APP_DATA_SCHEMA} AND c.relname = ${table}
+  `.execute(db);
+  const names = new Map(columns.map((c) => [String(c.number), c.name]));
+  const have = new Set(
+    indexes.map((i) =>
+      String(i.columns)
+        .split(" ")
+        .slice(0, Number(i.keys))
+        .map((number) => names.get(number))
+        .join(" "),
+    ),
+  );
+  for (const list of wanted) {
+    if (have.has(list.join(" "))) continue;
+    have.add(list.join(" "));
+    await sql
+      .raw(
+        `CREATE INDEX ASYNC IF NOT EXISTS "${appTableObjectName(table, ...list)}" ` +
+          `ON ${APP_DATA_SCHEMA}."${table}"(${list.map((c) => `"${c}"`).join(", ")})`,
+      )
+      .execute(db);
+  }
+}
+
+/** A table of `app_data`, with the roles that may insert into it. */
+export interface CloudAppTable {
+  name: string;
+  writers: string[];
+}
+
+/** Counts every table of the database; the system's own schemas hold none that count. */
+export const TABLE_COUNT_SQL = `SELECT count(*)::int AS n
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE c.relkind = 'r' AND n.nspname NOT LIKE 'pg\\_%'
+    AND n.nspname NOT IN ('information_schema', 'sys')`;
+
+/** The `app_data` tables as `pg_class` rows with `name` and `acl`. */
+export const APP_TABLES_SQL = `SELECT c.relname AS name, c.relacl::text AS acl
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = '${APP_DATA_SCHEMA}' AND c.relkind = 'r' ORDER BY 1`;
+
+/**
+ * Reads a table's access list, such as `{admin=arwdDxt/admin,p_app_x=arwd/admin}`.
+ * Only an app's own role may insert into its tables, so the writers say whose
+ * table it is, also for one that the app's manifest no longer declares.
+ */
+export function cloudAppTablesFrom(rows: ReadonlyArray<Record<string, unknown>>): CloudAppTable[] {
+  return rows.map((row) => ({
+    name: String(row.name),
+    writers: String(row.acl ?? "")
+      .replace(/^\{|\}$/g, "")
+      .split(",")
+      .flatMap((entry) => {
+        const [, role, rights] = /^"?\\?"?([^"=\\]+)\\?"?=([A-Za-z*]*)\//.exec(entry) ?? [];
+        return role && rights!.includes("a") ? [role] : [];
+      }),
+  }));
+}
+
+/** The database role of an app, which holds the rights on its tables. */
+export function appPgRole(stackPrefix: string, appId: string): string {
+  return `${stackPrefix}_app_${appId}`.toLowerCase().replace(/-/g, "_");
+}
+
+/** The most tables that one DSQL database holds. */
+const MAX_TABLES = 1000;
+
+/** What an install checks before its first change. */
+export interface CloudTableState {
+  /** Every table of the database, the platform's included. */
+  tableCount: number;
+  /** Every app's tables. */
+  appTables: CloudAppTable[];
+  /** The apps that are installed, or whose data an uninstall kept. */
+  appIds: string[];
+}
+
+/** Every table that the install creates for an app with these syncable tables. */
+export function tablesOfApp(syncable: {
+  tables: ReadonlyArray<{ name: string }>;
+  files: boolean;
+}): string[] {
+  return [
+    ...syncable.tables.map((t) => t.name),
+    ...(syncable.files ? [FILE_RECORDS_TABLE] : []),
+    BYTE_COVERAGE_TABLE,
+    NODE_WATERMARKS_TABLE,
+  ];
+}
+
+/**
+ * Why the cloud cannot hold the app's tables, or null when it can (R54):
+ * another app has a table's name or the whole app's, a name is too long, or
+ * the database has too little room.
+ */
+export function appTablesRefusal(
+  app: { appId: string; stackPrefix: string; tables: readonly string[] },
+  state: CloudTableState,
+): string | null {
+  const { appId } = app;
+  const sameName = (a: string, b: string) => a.replace(/-/g, "_") === b.replace(/-/g, "_");
+  const other = state.appIds.includes(appId)
+    ? undefined
+    : state.appIds.find((id) => sameName(id, appId));
+  if (other)
+    return `The cloud cannot hold ${appId} beside ${other}, because it gives both the same table names.`;
+  const role = appPgRole(app.stackPrefix, appId);
+  const existing = new Map(state.appTables.map((t) => [t.name, t.writers]));
+  let needed = 0;
+  for (const table of app.tables) {
+    const name = cloudAppTableName(appId, table);
+    if (name.length > MAX_NAME_LENGTH)
+      return `${appId}'s table ${table} has a name too long for the cloud database.`;
+    const writers = existing.get(name);
+    if (writers === undefined) needed += 1;
+    else if (writers.length > 0 && !writers.includes(role))
+      return `${appId}'s table ${table} has the same name as another app's in the cloud.`;
+  }
+  const room = Math.max(0, MAX_TABLES - state.tableCount);
+  if (needed <= room) return null;
+  return (
+    `The cloud database has room for ${room} more ${room === 1 ? "table" : "tables"}, and ${appId} needs ${needed}. ` +
+    "Delete an uninstalled app's data first."
+  );
+}

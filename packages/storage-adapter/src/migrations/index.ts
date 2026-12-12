@@ -58,6 +58,12 @@ export type MigrationStep =
     }
   /** Rename a schema with its tables and grants; the cloud only. */
   | { kind: "renameSchema"; from: string; to: string }
+  /**
+   * Move the tables of every schema whose name starts with `from` into the
+   * schema `to`, each named after both, and drop the emptied schemas; the
+   * cloud only. `via` names a schema that can hold tables on their way.
+   */
+  | { kind: "gatherAppTables"; from: string; to: string; via: string }
   /** Rename an index, keeping its columns and its condition; SQLite only. */
   | { kind: "renameIndex"; from: string; to: string }
   /**
@@ -82,6 +88,7 @@ export type MigrationStepKind = MigrationStep["kind"];
 /** The step kinds that rename or rewrite stored data. */
 export const BREAKING_STEP_KINDS: ReadonlySet<MigrationStepKind> = new Set([
   "renameTable",
+  "gatherAppTables",
   "renameColumn",
   "rewriteKeyPrefix",
   "renameSchema",
@@ -306,6 +313,11 @@ export function failedMessage(upgrade: string, reason: string): string {
   return `Upgrade ${upgrade} failed: ${reason.replace(/\.$/, "")}.`;
 }
 
+/** A migration that a check before its first change refuses (MIGRATE-035). */
+export function cannotRunMessage(upgrade: string, reason: string): string {
+  return `Upgrade ${upgrade} cannot run: ${reason}. Nothing was changed.`;
+}
+
 /** A migration that moves files, run by a caller that moved none and named no way to. */
 export function objectsNotMovedMessage(upgrade: string): string {
   return `Upgrade ${upgrade} moves stored files, and nothing here can move them.`;
@@ -316,6 +328,7 @@ export type MigrationErrorCode =
   | "AHEAD_BREAKING"
   | "NEEDS_CONFIRMATION"
   | "OBJECTS_NOT_MOVED"
+  | "CANNOT_RUN"
   | "FAILED";
 
 /** A refusal or failure of a runner, with the message a person reads. */

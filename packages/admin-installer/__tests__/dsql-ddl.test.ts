@@ -75,6 +75,9 @@ vi.mock("pg", () => {
     if (text.includes("FROM sys.iam_pg_role_mappings")) {
       return { rows: [{ exists: state.iamMappingExists }], rowCount: 1 };
     }
+    if (normalized.startsWith("SELECT 1 FROM pg_namespace")) {
+      return { rows: [{}], rowCount: 1 };
+    }
     if (/^select/i.test(normalized)) {
       const answer = state.answers.find((a) => normalized.includes(a.match));
       if (answer) return { rows: answer.rows, rowCount: answer.rows.length };
@@ -215,7 +218,8 @@ describe("install DDL for the photos manifest", () => {
     const createIdx = s.findIndex((t) => t === 'CREATE ROLE "starkeep_app_photos" LOGIN');
     expect(probeIdx).toBeGreaterThanOrEqual(0);
     expect(createIdx).toBeGreaterThan(probeIdx);
-    expect(s).toContain('GRANT "starkeep_app_photos" TO admin');
+    // The admin connection owns the tables, so it needs no membership in the role.
+    expect(s.some((t) => t.startsWith('GRANT "starkeep_app_photos" TO'))).toBe(false);
     expect(s).toContain(
       `AWS IAM GRANT "starkeep_app_photos" TO 'arn:aws:iam::111122223333:role/starkeep-app-photos-role'`,
     );
@@ -232,7 +236,7 @@ describe("install DDL for the photos manifest", () => {
 
   // A mapping row proves only that some principal once held this ARN. Deleting
   // and recreating the app's IAM role keeps the ARN and changes the principal
-  // id, so a skipped grant leaves the app unable to reach its own schema.
+  // id, so a skipped grant leaves the app unable to reach its own tables.
   it("rebinds the IAM mapping when the probe reports a row already present", async () => {
     state.pgRoleExists = true;
     state.iamMappingExists = true;
@@ -247,18 +251,17 @@ describe("install DDL for the photos manifest", () => {
     expect(s.some((t) => t.includes("DROP SCHEMA"))).toBe(false);
   });
 
-  it("creates the private schema with ownership and default privileges", async () => {
+  // A default privilege or a right on every table would reach other apps'
+  // tables, which share the schema.
+  it("grants the names of app_data, and no right beyond the app's own tables", async () => {
     await installPhotos();
     const s = stmts();
-    expect(
-      s.some(
-        (t) =>
-          t.includes("CREATE SCHEMA IF NOT EXISTS app_photos") &&
-          t.includes("AUTHORIZATION starkeep_app_photos"),
-      ),
-    ).toBe(true);
-    expect(s.some((t) => t.includes("GRANT ALL PRIVILEGES ON SCHEMA app_photos"))).toBe(true);
-    expect(s.some((t) => t.includes("ALTER DEFAULT PRIVILEGES IN SCHEMA app_photos"))).toBe(true);
+    expect(s).toContain("GRANT USAGE ON SCHEMA app_data TO starkeep_app_photos");
+    expect(s.some((t) => /CREATE SCHEMA|DEFAULT PRIVILEGES|ALL TABLES/.test(t))).toBe(false);
+    const onAppData = s.filter((t) => /^GRANT .* ON app_data\./.test(t));
+    expect(onAppData.length).toBeGreaterThan(0);
+    for (const grant of onAppData)
+      expect(grant).toMatch(/ ON app_data\."photos__[a-z_]+" TO starkeep_app_photos$/);
   });
 
   it("grants common_data.records read + write (photos is readwrite)", async () => {
@@ -326,7 +329,7 @@ describe("install DDL for the photos manifest", () => {
     await installPhotos();
     const s = stmts();
     const createTable = s.find((t) =>
-      t.includes('create table if not exists "app_photos"."image_enriched"'),
+      t.includes('create table if not exists "app_data"."photos__image_enriched"'),
     );
     expect(createTable).toBeDefined();
     expect(createTable).toContain('"updated_at" text not null');
@@ -336,12 +339,12 @@ describe("install DDL for the photos manifest", () => {
     expect(createTable).toContain('primary key ("user_id", "record_id")');
     expect(
       s.some((t) =>
-        t.includes('CREATE INDEX ASYNC IF NOT EXISTS "idx_app_photos_image_enriched_updated_at"'),
+        t.includes('CREATE INDEX ASYNC IF NOT EXISTS "photos__image_enriched$user_id$updated_at"'),
       ),
     ).toBe(true);
     expect(
       s.some((t) =>
-        t.includes('GRANT SELECT, INSERT, UPDATE, DELETE ON app_photos."image_enriched"'),
+        t.includes('GRANT SELECT, INSERT, UPDATE, DELETE ON app_data."photos__image_enriched"'),
       ),
     ).toBe(true);
   });
@@ -369,10 +372,10 @@ describe("install DDL for the photos manifest", () => {
     // ASYNC because DSQL builds the index in the background; IF NOT EXISTS
     // because install is re-runnable. No USING — DSQL refuses the access
     // method outright.
-    const created = s.find((t) => t.includes('"idx_app_memo_card_state_deck_id_due"'));
+    const created = s.find((t) => t.includes('"memo__card_state$user_id$deck_id$due"'));
     expect(created).toBeDefined();
     expect(created).toContain("CREATE INDEX ASYNC IF NOT EXISTS");
-    expect(created).toContain('ON app_memo."card_state"("user_id", "deck_id", "due")');
+    expect(created).toContain('ON app_data."memo__card_state"("user_id", "deck_id", "due")');
     expect(created).not.toContain("USING");
     expect(created).not.toContain("UNIQUE");
   });
@@ -403,7 +406,8 @@ describe("install DDL for the photos manifest", () => {
     const s = stmts();
     expect(
       s.some(
-        (t) => t.includes('"app_photos"."_starkeep_sync_records"') && t.startsWith("create table"),
+        (t) =>
+          t.includes('"app_data"."photos___starkeep_sync_records"') && t.startsWith("create table"),
       ),
     ).toBe(true);
     const ns = s.find((t) => t.includes('insert into "platform"."app_syncable_namespaces"'));
@@ -414,7 +418,8 @@ describe("install DDL for the photos manifest", () => {
   it("types the reserved table from the one mapping, not from a ternary of its own", async () => {
     await installPhotos();
     const create = stmts().find(
-      (t) => t.startsWith("create table") && t.includes('"app_photos"."_starkeep_sync_records"'),
+      (t) =>
+        t.startsWith("create table") && t.includes('"app_data"."photos___starkeep_sync_records"'),
     )!;
     // Every column's physical type is whatever `pgColumnType` says for its
     // declared type — the assertion the hand-written ternary this replaced
@@ -431,20 +436,20 @@ describe("install DDL for the photos manifest", () => {
 
 describe("the cloud's bytes-watermark table", () => {
   // The sync responder stores, per author, how far every file it wants is in
-  // S3. Each channel keeps its own, in its own schema under its own role, so
+  // S3. Each channel keeps its own, which only its app's role may write, so
   // no app's role can move another channel's value.
-  it("is created in the app's own schema and granted to the app's role only", async () => {
+  it("is the app's own and granted to the app's role only", async () => {
     await installPhotos();
     const s = stmts();
     expect(
       s.some(
         (t) =>
           t.startsWith("create table if not exists") &&
-          t.includes('"app_photos"."_starkeep_byte_coverage"'),
+          t.includes('"app_data"."photos___starkeep_byte_coverage"'),
       ),
     ).toBe(true);
     expect(s).toContain(
-      'GRANT SELECT, INSERT, UPDATE ON app_photos."_starkeep_byte_coverage" TO starkeep_app_photos',
+      'GRANT SELECT, INSERT, UPDATE, DELETE ON app_data."photos___starkeep_byte_coverage" TO starkeep_app_photos',
     );
     // Never to PUBLIC, and never in `common_data`.
     expect(s.some((t) => t.includes("_starkeep_byte_coverage") && t.includes("PUBLIC"))).toBe(
@@ -463,9 +468,11 @@ describe("the cloud's bytes-watermark table", () => {
   it("is created for Drive, whose channel carries the common-data files", async () => {
     await runAppInstallDdl(opts, "starkeep-drive", [], true, [], false);
     const s = stmts();
-    expect(s.some((t) => t.includes('"app_starkeep_drive"."_starkeep_byte_coverage"'))).toBe(true);
+    expect(s.some((t) => t.includes('"app_data"."starkeep_drive___starkeep_byte_coverage"'))).toBe(
+      true,
+    );
     expect(s).toContain(
-      'GRANT SELECT, INSERT, UPDATE ON app_starkeep_drive."_starkeep_byte_coverage" TO starkeep_app_starkeep_drive',
+      'GRANT SELECT, INSERT, UPDATE, DELETE ON app_data."starkeep_drive___starkeep_byte_coverage" TO starkeep_app_starkeep_drive',
     );
   });
 
@@ -475,8 +482,9 @@ describe("the cloud's bytes-watermark table", () => {
   it("lets every app's role read Drive's, and write none of it", async () => {
     await runAppInstallDdl(opts, "starkeep-drive", [], true, [], false);
     const s = stmts();
-    expect(s).toContain("GRANT USAGE ON SCHEMA app_starkeep_drive TO PUBLIC");
-    expect(s).toContain('GRANT SELECT ON app_starkeep_drive."_starkeep_byte_coverage" TO PUBLIC');
+    expect(s).toContain(
+      'GRANT SELECT ON app_data."starkeep_drive___starkeep_byte_coverage" TO PUBLIC',
+    );
     expect(
       s.some(
         (t) =>
@@ -487,28 +495,26 @@ describe("the cloud's bytes-watermark table", () => {
     ).toBe(false);
   });
 
-  it("opens no other app's schema to PUBLIC", async () => {
+  it("opens no other app's table to PUBLIC", async () => {
     await installPhotos();
-    expect(stmts().some((t) => t.includes("GRANT USAGE ON SCHEMA") && t.includes("PUBLIC"))).toBe(
-      false,
-    );
+    expect(stmts().some((t) => t.includes("app_data") && t.includes("PUBLIC"))).toBe(false);
   });
 });
 
 describe("the cloud's node-watermark table", () => {
-  it("is created in the app's own schema, keyed by owner, table and author, for the app's role only", async () => {
+  it("is the app's own, keyed by owner, table and author, for the app's role only", async () => {
     await installPhotos();
     const s = stmts();
     const create = s.find(
       (t) =>
         t.startsWith("create table if not exists") &&
-        t.includes('"app_photos"."_starkeep_node_watermarks"'),
+        t.includes('"app_data"."photos___starkeep_node_watermarks"'),
     );
     expect(create).toMatch(
-      /constraint "pk_app_photos__starkeep_node_watermarks" primary key \("user_id", "table_name", "node_id"\)/,
+      /constraint "photos___starkeep_node_watermarks\$pk" primary key \("user_id", "table_name", "node_id"\)/,
     );
     expect(s).toContain(
-      'GRANT SELECT, INSERT, UPDATE, DELETE ON app_photos."_starkeep_node_watermarks" TO starkeep_app_photos',
+      'GRANT SELECT, INSERT, UPDATE, DELETE ON app_data."photos___starkeep_node_watermarks" TO starkeep_app_photos',
     );
     expect(s.some((t) => t.includes("_starkeep_node_watermarks") && t.includes("PUBLIC"))).toBe(
       false,
@@ -519,21 +525,25 @@ describe("the cloud's node-watermark table", () => {
     await installPhotos();
     const s = stmts();
     const created = s.findIndex((t) =>
-      t.includes('create table if not exists "app_photos"."_starkeep_node_watermarks"'),
+      t.includes('create table if not exists "app_data"."photos___starkeep_node_watermarks"'),
     );
     const backfills = s
       .map((t, i) => ({ t, i }))
-      .filter(({ t }) => t.startsWith('insert into "app_photos"."_starkeep_node_watermarks"'));
+      .filter(({ t }) =>
+        t.startsWith('insert into "app_data"."photos___starkeep_node_watermarks"'),
+      );
     const tables = [
       ...photosManifest.infraRequirements.appSpecificSyncable.tables.map((t) => t.name),
       "_starkeep_sync_records",
     ];
-    expect(backfills.map(({ t }) => /from "app_photos"\."([^"]+)"/.exec(t)?.[1])).toEqual(tables);
+    expect(backfills.map(({ t }) => /from "app_data"\."photos__([^"]+)"/.exec(t)?.[1])).toEqual(
+      tables,
+    );
     for (const { t, i } of backfills) {
       expect(i).toBeGreaterThan(created);
       expect(t).toContain('group by "user_id", "node_id"');
       expect(t).toContain(
-        'do update set "updated_at" = "excluded"."updated_at" where "excluded"."updated_at" > "app_photos"."_starkeep_node_watermarks"."updated_at"',
+        'do update set "updated_at" = "excluded"."updated_at" where "excluded"."updated_at" > "app_data"."photos___starkeep_node_watermarks"."updated_at"',
       );
     }
   });
@@ -760,7 +770,7 @@ describe("uninstall DDL", () => {
     }
   });
 
-  it("revokes the app's grants and login, and keeps its schema and PG role", async () => {
+  it("revokes the app's grants and login, and keeps its tables and PG role", async () => {
     state.pgRoleExists = true;
     state.iamMappingExists = true;
     await uninstallPhotos();
@@ -866,12 +876,31 @@ describe("install over kept data", () => {
 });
 
 describe("delete-data DDL", () => {
-  it("drops the schema, the mapping and the role, and deletes the record last", async () => {
+  it("drops the app's tables, the mapping and the role, and deletes the record last", async () => {
+    state.answers = [
+      {
+        match: "c.relacl",
+        rows: [
+          // A table that a later manifest no longer declared is the app's too.
+          { name: "photos__dropped", acl: "{admin=arwdDxt/admin,starkeep_app_photos=arwd/admin}" },
+          { name: "photos__image_enriched", acl: "{starkeep_app_photos=arwd/admin}" },
+          { name: "photos__b__notes", acl: "{starkeep_app_photos__b=arwd/admin}" },
+          {
+            name: "starkeep_drive___starkeep_byte_coverage",
+            acl: "{starkeep_app_starkeep_drive=arwd/admin,=r/admin}",
+          },
+        ],
+      },
+    ];
     state.pgRoleExists = true;
     state.iamMappingExists = true;
     await runAppDataDeleteDdl(opts, "photos");
     const s = stmts();
-    const drop = s.indexOf("DROP SCHEMA IF EXISTS app_photos CASCADE");
+    expect(s.filter((t) => t.startsWith("DROP TABLE"))).toEqual([
+      'DROP TABLE IF EXISTS app_data."photos__dropped"',
+      'DROP TABLE IF EXISTS app_data."photos__image_enriched"',
+    ]);
+    const drop = s.indexOf('DROP TABLE IF EXISTS app_data."photos__image_enriched"');
     const revoke = s.indexOf(
       `AWS IAM REVOKE "starkeep_app_photos" FROM 'arn:aws:iam::111122223333:role/starkeep-app-photos-role'`,
     );
@@ -881,7 +910,11 @@ describe("delete-data DDL", () => {
     expect(revoke).toBeGreaterThan(drop);
     expect(dropRole).toBeGreaterThan(revoke);
     expect(record).toBeGreaterThan(dropRole);
-    expect(s.some((t) => t.includes("DROP SCHEMA common_data"))).toBe(false);
+    expect(s.some((t) => t.includes("DROP SCHEMA"))).toBe(false);
+    // The role's last grant, without which DROP ROLE fails.
+    const usage = s.indexOf('REVOKE ALL ON SCHEMA app_data FROM "starkeep_app_photos"');
+    expect(usage).toBeGreaterThan(drop);
+    expect(dropRole).toBeGreaterThan(usage);
   });
 
   it("is a no-op replay when the role and mapping are already gone", async () => {
@@ -914,11 +947,14 @@ describe("counting kept cloud data", () => {
         ],
       },
       {
-        match: 'from "information_schema"."tables"',
-        rows: [{ table_name: "captions" }, { table_name: "_starkeep_sync_records" }],
+        match: "c.relacl",
+        rows: [{ name: "photos__captions" }, { name: "photos___starkeep_sync_records" }],
       },
-      { match: 'from "app_photos"."_starkeep_sync_records"', rows: [{ n: "3", bytes: "4096" }] },
-      { match: 'from "app_photos"."captions"', rows: [{ n: "12" }] },
+      {
+        match: 'from "app_data"."photos___starkeep_sync_records"',
+        rows: [{ n: "3", bytes: "4096" }],
+      },
+      { match: 'from "app_data"."photos__captions"', rows: [{ n: "12" }] },
     ];
     const counts = await countRetainedAppDataDsql(opts, "photos");
     expect(counts).toMatchObject({
@@ -929,7 +965,7 @@ describe("counting kept cloud data", () => {
       totalRows: 12,
       files: { count: 3, totalBytes: 4096 },
     });
-    expect(stmts().filter((t) => t.includes('from "app_photos"."captions"'))[0]).toContain(
+    expect(stmts().filter((t) => t.includes('from "app_data"."photos__captions"'))[0]).toContain(
       '"deleted_at" is null',
     );
   });

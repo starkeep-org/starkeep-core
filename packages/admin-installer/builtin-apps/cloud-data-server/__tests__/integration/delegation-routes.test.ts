@@ -123,8 +123,8 @@ beforeEach(async () => {
     },
   ];
   await pg.exec(`
-    CREATE SCHEMA app_probe;
-    CREATE TABLE app_probe.probe_notes (
+    CREATE SCHEMA IF NOT EXISTS app_data;
+    CREATE TABLE app_data.probe__probe_notes (
       user_id text NOT NULL,
       record_id text NOT NULL,
       note text,
@@ -133,7 +133,7 @@ beforeEach(async () => {
       deleted_at text,
       PRIMARY KEY (user_id, record_id)
     );
-    CREATE TABLE app_probe._starkeep_byte_coverage (
+    CREATE TABLE app_data.probe___starkeep_byte_coverage (
       user_id text NOT NULL,
       node_id text NOT NULL,
       hlc text NOT NULL,
@@ -141,10 +141,10 @@ beforeEach(async () => {
     );
     INSERT INTO platform.app_syncable_namespaces (app_id, tables_json, files_enabled)
       VALUES ('${APP}', '${JSON.stringify(tables)}', false);
-    INSERT INTO app_probe.probe_notes VALUES
+    INSERT INTO app_data.probe__probe_notes VALUES
       ('${B}', 'b-1', 'B''s note', '0000000000000-0000-n', 'n', null);
   `);
-  await createAppNodeWatermarks(pg, "app_probe");
+  await createAppNodeWatermarks(pg, "app_data.probe__");
   setDbFactory({ createClient: async () => client });
   setKey(key);
   resetUserCheckCache();
@@ -228,7 +228,7 @@ describe("the delegated branch, on real SQL", () => {
   it("reads the delegation's user's rows and no one else's", async () => {
     const { token } = await delegate(A, "read");
     await pg.exec(
-      `INSERT INTO app_probe.probe_notes VALUES ('${A}', 'a-1', 'A''s note', '0000000000000-0000-n', 'n', null)`,
+      `INSERT INTO app_data.probe__probe_notes VALUES ('${A}', 'a-1', 'A''s note', '0000000000000-0000-n', 'n', null)`,
     );
     const res = await call(token, "GET", "/app-data/db/probe_notes");
     expect(res.status, JSON.stringify(res.body)).toBe(200);
@@ -244,7 +244,7 @@ describe("the delegated branch, on real SQL", () => {
     });
     expect(write.status, JSON.stringify(write.body)).toBe(200);
     const stored = await pg.query<{ user_id: string; deleted_at: string | null }>(
-      `SELECT user_id, deleted_at FROM app_probe.probe_notes WHERE record_id = 'a-2'`,
+      `SELECT user_id, deleted_at FROM app_data.probe__probe_notes WHERE record_id = 'a-2'`,
     );
     expect(stored.rows).toEqual([{ user_id: A, deleted_at: null }]);
 
@@ -253,7 +253,7 @@ describe("the delegated branch, on real SQL", () => {
     });
     expect(del.status, JSON.stringify(del.body)).toBe(200);
     const after = await pg.query<{ deleted_at: string | null }>(
-      `SELECT deleted_at FROM app_probe.probe_notes WHERE record_id = 'a-2'`,
+      `SELECT deleted_at FROM app_data.probe__probe_notes WHERE record_id = 'a-2'`,
     );
     // Still there: a delegation never removes data, it only tombstones.
     expect(after.rows).toHaveLength(1);
@@ -266,7 +266,9 @@ describe("the delegated branch, on real SQL", () => {
       row: { record_id: "a-3", note: "no" },
     });
     expect(res.status).toBe(403);
-    const rows = await pg.query(`SELECT 1 FROM app_probe.probe_notes WHERE record_id = 'a-3'`);
+    const rows = await pg.query(
+      `SELECT 1 FROM app_data.probe__probe_notes WHERE record_id = 'a-3'`,
+    );
     expect(rows.rows).toEqual([]);
   });
 

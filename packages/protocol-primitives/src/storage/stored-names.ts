@@ -24,6 +24,30 @@ export const CLOUD_TABLES = {
   retainedAppData: "platform.retained_app_data",
 } as const;
 
+/** The cloud schema that holds every app's own tables. */
+export const APP_DATA_SCHEMA = "app_data";
+
+/**
+ * The name of an app's own table in {@link APP_DATA_SCHEMA}:
+ * `photos` and `image_enriched` give `photos__image_enriched`. A name that
+ * starts with a digit needs its quotes, so raw SQL always quotes it.
+ *
+ * Two pairs of an app and a table can give one name, such as `a--b` with `c`
+ * and `a` with `b__c`. The cloud install refuses the second.
+ */
+export function cloudAppTableName(appId: string, table: string): string {
+  if (!/^[a-z0-9][a-z0-9_-]*$/.test(appId))
+    throw new Error(
+      `The cloud cannot hold tables for the app ID "${appId}": use lower-case letters, digits, "-" and "_".`,
+    );
+  return `${appId.replace(/-/g, "_")}__${table}`;
+}
+
+/** {@link cloudAppTableName} with its schema, as {@link CLOUD_TABLES} spells a table. */
+export function cloudAppTable(appId: string, table: string): string {
+  return `${APP_DATA_SCHEMA}.${cloudAppTableName(appId, table)}`;
+}
+
 /** What a SQLite table of common data starts with; SQLite has no schemas. */
 export const LOCAL_COMMON_DATA_PREFIX = "common_data_";
 

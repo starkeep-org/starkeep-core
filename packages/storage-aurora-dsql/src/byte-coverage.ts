@@ -1,6 +1,6 @@
 /**
- * The cloud's own bytes watermark for one sync channel, stored in that
- * channel's app schema.
+ * The cloud's own bytes watermark for one sync channel, in a table
+ * of that channel's app.
  *
  * A bytes watermark says, per author, "every file this node wants, from rows
  * by that author up to here, is in its storage". The cloud reports its own on
@@ -9,16 +9,20 @@
  * value and walks forward from it. See `@starkeep/sync-engine`,
  * `SyncExchangeResponse.responderByteWatermarks`.
  *
- * One table per channel, in the channel's own schema (`app_<appId>`), so the
- * per-app database roles that already confine each channel confine this too:
- * no app can move another channel's value. The installer creates it beside the
+ * One table per channel, `app_data.<app>___starkeep_byte_coverage`, which only
+ * that app's database role may write: no app can move another channel's value. The installer creates it beside the
  * app's other reserved tables (`dsql-ddl.ts`). The Drive channel is installed
  * as an app and gets one the same way. Drive's alone is readable by every
  * app's role, so the cloud data server can tell on an app's request whether a
  * common-data file has reached S3 (`cloud-data-server/src/byte-presence.ts`).
  */
 
-import { deserializeHLC, serializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
+import {
+  cloudAppTable,
+  deserializeHLC,
+  serializeHLC,
+  type HLCTimestamp,
+} from "@starkeep/protocol-primitives";
 import type { DatabaseClient } from "./types.js";
 import { ownerScopedCompiler } from "./query-builder.js";
 import { withOccRetry } from "./occ-retry.js";
@@ -26,18 +30,13 @@ import { BYTE_COVERAGE_TABLE } from "@starkeep/common-data-api";
 
 export { BYTE_COVERAGE_TABLE };
 
-/** The schema a channel's tables live in. */
-export function appSchemaName(appId: string): string {
-  return `app_${appId.replace(/-/g, "_")}`;
-}
-
 export interface DsqlByteCoverageStore {
   load(): Promise<Record<string, HLCTimestamp>>;
   save(watermarks: Record<string, HLCTimestamp>): Promise<void>;
 }
 
 /**
- * A store over `app_<appId>._starkeep_byte_coverage`.
+ * A store over the channel's `_starkeep_byte_coverage` table.
  *
  * `load` lets a missing table throw. A channel installed before the table
  * existed then reports no bytes watermark, and requesters stop pushing until
@@ -59,7 +58,7 @@ export function createDsqlByteCoverageStore(
   /** The user whose watermark this is: each user's library is covered apart. */
   ownerId: string,
 ): DsqlByteCoverageStore {
-  const table = `${appSchemaName(appId)}.${BYTE_COVERAGE_TABLE}`;
+  const table = cloudAppTable(appId, BYTE_COVERAGE_TABLE);
   const qb = ownerScopedCompiler(ownerId);
   return {
     async load() {

@@ -125,7 +125,7 @@ export interface LocalMigrateResult {
   backups: string[];
 }
 
-const CLOUD_ONLY: ReadonlySet<MigrationStepKind> = new Set(["renameSchema"]);
+const CLOUD_ONLY: ReadonlySet<MigrationStepKind> = new Set(["renameSchema", "gatherAppTables"]);
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -240,6 +240,7 @@ function applyStep(db: RawDatabase, step: MigrationStep, adopt: boolean): void {
       // `runMigration` moved the files before the first step.
       return;
     case "renameSchema":
+    case "gatherAppTables":
       throw new Error("SQLite has no schemas.");
     case "renameIndex": {
       const sql = indexSql(db, step.from);

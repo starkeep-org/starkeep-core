@@ -31,6 +31,7 @@ import {
   MigrationError,
   NEEDS_UPDATE_COMMAND_MESSAGE,
   aheadMessage,
+  cannotRunMessage,
   compareLedger,
   createdLine,
   currentLine,
@@ -49,6 +50,7 @@ import {
   type MigrationStepKind,
 } from "@starkeep/storage-adapter";
 import { CLOUD_LEDGER_TABLE, CLOUD_MAINTENANCE_TABLE, cleanupId } from "./catalog";
+import { gatherAppTables, whyTablesCannotGather } from "./gather-app-tables";
 import { readCloudLedger, type SqlRunner } from "./state";
 import { CLOUD_MIGRATIONS } from "./migrations";
 
@@ -184,8 +186,10 @@ export async function recordNothingToCleanUp(
 }
 
 async function ensurePlatformTables(run: SqlRunner, installer: string): Promise<void> {
+  // The probe, because a database that holds all 10 schemas may refuse the
+  // statement even for one that it has.
+  if (!(await schemaExists(run, "platform"))) await run(`CREATE SCHEMA IF NOT EXISTS platform`);
   for (const statement of [
-    `CREATE SCHEMA IF NOT EXISTS platform`,
     `CREATE TABLE IF NOT EXISTS ${CLOUD_LEDGER_TABLE} (
        id text PRIMARY KEY,
        kind text NOT NULL CHECK (kind IN ('additive', 'breaking')),
@@ -236,6 +240,9 @@ async function applyStep(
       await run(`ALTER SCHEMA ${quoted(step.from)} RENAME TO ${quoted(step.to)}`);
       return;
     }
+    case "gatherAppTables":
+      await gatherAppTables(run, step, input.installer);
+      return;
     case "createIndex":
       if ((await columnsOf(run, step.table)).length === 0) return;
       await run(
@@ -349,10 +356,31 @@ async function runMigration(
 }
 
 /**
+ * What in the database stops one of `migrations`, found before any change, so
+ * that the operator's update can say so before it asks, backs up or takes the
+ * cloud down. Reads the catalog only, which every role may.
+ */
+export async function whyMigrationsCannotRun(
+  run: SqlRunner,
+  migrations: readonly Migration[],
+  installer: string,
+): Promise<{ migrationId: string; message: string } | null> {
+  for (const { id, steps } of migrations) {
+    for (const step of steps) {
+      if (step.kind !== "gatherAppTables") continue;
+      const reason = await whyTablesCannotGather(run, step, installer);
+      if (reason) return { migrationId: id, message: cannotRunMessage(id, reason) };
+    }
+  }
+  return null;
+}
+
+/**
  * Bring the cloud database to the newest migration this build knows. Throws
  * a {@link MigrationError}: `UNKNOWN_LAYOUT`, `AHEAD_BREAKING`,
- * `NEEDS_CONFIRMATION` and `OBJECTS_NOT_MOVED` before any change, `FAILED` once a migration failed,
- * with its ledger row left unfinished for the next run.
+ * `NEEDS_CONFIRMATION`, `OBJECTS_NOT_MOVED` and `CANNOT_RUN` before any change,
+ * and `FAILED` once a migration failed, with its ledger row left unfinished
+ * for the next run.
  */
 export async function migrateCloudDatabase(
   db: Kysely<never>,
@@ -399,6 +427,8 @@ export async function migrateCloudDatabase(
   if (unmoved) {
     throw new MigrationError("OBJECTS_NOT_MOVED", objectsNotMovedMessage(unmoved.id), unmoved.id);
   }
+  const reason = await whyMigrationsCannotRun(run, pending, input.installer);
+  if (reason) throw new MigrationError("CANNOT_RUN", reason.message, reason.migrationId);
   for (const migration of pending) {
     for (const step of migration.steps) {
       if (step.kind === "backfill" && !step.key) {
