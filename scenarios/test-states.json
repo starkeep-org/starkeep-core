@@ -2175,12 +2175,6 @@
     "commit": "0e63bd4a",
     "date": "2026-12-11"
   },
-  "apps/local-data-server/__tests__/integration/sync-version.test.ts › a cloud from before sync versions > syncs as before, with no update required (SYNC-084)": {
-    "status": "passing",
-    "tier": "integration",
-    "commit": "a95ee2dd",
-    "date": "2026-12-10"
-  },
   "apps/local-data-server/__tests__/integration/sync-version.test.ts › a cloud on a newer sync version > holds the computer's changes, names this computer, and resumes once the versions match (SYNC-077, SYNC-076)": {
     "status": "passing",
     "tier": "integration",
@@ -5003,12 +4997,6 @@
     "date": "2026-12-10"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › the sync version gate > answers a device on sync version 3 against a cloud at 2 with 426 and the side to update (SYNC-082)": {
-    "status": "passing",
-    "tier": "unit",
-    "commit": "88f30e0b",
-    "date": "2026-12-10"
-  },
-  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › the sync version gate > lets a sync request without the header through, as version 1 (SYNC-083)": {
     "status": "passing",
     "tier": "unit",
     "commit": "88f30e0b",

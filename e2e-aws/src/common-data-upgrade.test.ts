@@ -128,7 +128,6 @@ interface MadeFile {
     /** Every file the suite wrote through release 1, with what must open after the upgrade. */
     const made = new Map<string, MadeFile>();
     let archived: MadeFile;
-    let standIn: MadeFile;
     let deletedId: string;
     let shared: MadeFile;
     let linkToken: string;
@@ -505,7 +504,7 @@ interface MadeFile {
       const add = async (app: LdsApp, bytes: Buffer, type: string, fileName: string) => {
         const { record } = await createRecordWithBytes(app, {
           type,
-          contentType: type,
+          contentType: type === "text/txt" ? "text/plain" : type,
           bytes,
           fileName,
         });
@@ -513,7 +512,7 @@ interface MadeFile {
       };
       const local = [
         await add(probe, photo.bytes, "image/png", "upgrade-photo.png"),
-        await add(drive, document.bytes, "text/plain", "upgrade-notes.txt"),
+        await add(drive, document.bytes, "text/txt", "upgrade-notes.txt"),
       ];
       const toDelete = await add(probe, removed.bytes, "image/png", "upgrade-deleted.png");
       deletedId = toDelete.id;
@@ -541,6 +540,11 @@ interface MadeFile {
           for (const { id } of [...local, toDelete]) {
             expect(stored.has(keys.get(id) ?? "no record"), `${id} has not reached S3`).toBe(true);
           }
+          expect((await probe.fetch("/sync/now", { method: "POST" })).status).toBe(200);
+          const rows = await cloudJson<unknown>(probeId, `/app-data/db/${probeApp.appTable.name}`);
+          expect(JSON.stringify(rows)).toContain(noteId);
+          const labels = await sql("SELECT 1 FROM shared.record_labels WHERE value = $1", [noteId]);
+          expect(labels, "the label has not reached the cloud").toHaveLength(1);
         },
         { timeoutMs: 3 * MINUTE, intervalMs: 3_000 },
       );
@@ -554,14 +558,15 @@ interface MadeFile {
         { timeoutMs: 2 * MINUTE, intervalMs: 3_000 },
       );
 
-      // From the cloud: an original past the archive's size floor with its
-      // stand-in, whose tags name the storage tier they may move to.
+      // An original past the archive's size floor with its stand-in. Their
+      // arrival tags the original for the colder storage tier.
       const register = async (
+        send: LdsApp["fetch"],
         bytes: Buffer,
         type: string,
-        fields: Record<string, unknown>,
+        fields: Record<string, unknown> = {},
       ): Promise<MadeFile> => {
-        const upload = await cloud(probeId, `/data/files?type=${encodeURIComponent(type)}`, {
+        const upload = await send(`/data/files?type=${encodeURIComponent(type)}`, {
           method: "POST",
           headers: { "Content-Type": type },
           body: bytes,
@@ -571,23 +576,48 @@ interface MadeFile {
           contentHash: string;
           sizeBytes: number;
         };
-        const { record } = await cloudJson<{ record: { id: string } }>(probeId, "/data/records", {
-          type,
-          contentType: type,
-          contentHash,
-          sizeBytes,
-          fileName: `upgrade-${contentHash.slice(0, 8)}`,
-          ...fields,
+        const created = await send("/data/records", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type,
+            contentType: type,
+            contentHash,
+            sizeBytes,
+            fileName: `upgrade-${contentHash.slice(0, 8)}`,
+            ...fields,
+          }),
         });
-        return { id: record.id, bytes };
+        expect(created.status, await created.clone().text()).toBeLessThan(300);
+        const { record } = (await created.json()) as { record: { id: string } };
+        const file = { id: record.id, bytes };
+        made.set(file.id, file);
+        return file;
       };
-      archived = await register(randomBytes(1_200_000), "image/jpeg", { fidelity: 6000 });
-      standIn = await register(randomBytes(40_000), "image/avif", {
+      archived = await register(drive.fetch, randomBytes(1_200_000), "image/jpeg", {
+        fidelity: 6000,
+      });
+      const synced = async (id: string) => {
+        expect((await drive.fetch("/sync/now", { method: "POST" })).status).toBe(200);
+        const key = (await liveRecordKeys("shared.records")).get(id);
+        expect(key, `${id} has not reached the cloud`).toBeDefined();
+        expect((await objectsUnder(key!)).size, `${key} has not reached S3`).toBe(1);
+        return key!;
+      };
+      const patience = { timeoutMs: 2 * MINUTE, intervalMs: 3_000 };
+      await eventually(() => synced(archived.id), patience);
+      const standIn = await register(drive.fetch, randomBytes(40_000), "image/avif", {
         parentId: archived.id,
         standIn: { role: "canonical", fidelity: 4272 },
       });
-      made.set(archived.id, archived);
-      made.set(standIn.id, standIn);
+      await eventually(async () => {
+        await synced(standIn.id);
+        expect(Object.keys(await tagsOf(await synced(archived.id)))).not.toEqual([]);
+      }, patience);
+
+      // A photo that the app's server in the cloud saves.
+      await register((path, init) => cloud(probeId, path, init), freshPng(45), "image/png");
+
       shared = local[1]!;
       const { publicShare } = await cloudJson<{ publicShare: { linkToken: string } }>(
         DRIVE,
