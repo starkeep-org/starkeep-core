@@ -445,7 +445,7 @@ Scenario: [MIGRATE-026] A cloud operator whose deployment reached the old app li
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › "the move of every app's tables into app_data > moves a cloud that holds all 10 schemas of the database (MIGRATE-026)"
   # Test: e2e-aws/src/full-database.test.ts › "the move of the apps' tables on a database with no schema left, on a real AWS account > holds every app's rows in app_data, with nothing left behind but the suite's schemas (MIGRATE-026)"
-  # Result: not run yet
+  # Result: passing since 2026-12-12 (aws, 3f231189)
   # Coverage: partial. The cloud suite calls the update's code through the harness and answers no question, and empty schemas fill its database.
   # Note: The upgrade creates no schema before it frees one, so it runs on a database that holds ten schemas.
   Given the cloud's database holds ten schemas, the most it may hold
