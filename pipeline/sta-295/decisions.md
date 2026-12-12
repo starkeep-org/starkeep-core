@@ -1237,3 +1237,11 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.
 - A continued run is evidence for its own steps alone. The run that the PR cites as green starts on release 1.
 - Cost to reverse: low.
 - Tags: e2e, aws
+
+### STA-295 · step 4 · 2026-12-11 20:36 — how the upgrade journey opens a public link
+
+- Question: Every public link of an app approved for images alone answers 500. The page sorts by capture time, the sort joins the images' and the videos' metadata tables, and the app's role may read only the first. Release 1 has the same query. Probe, the only app that may publish on a test stack, is such an app. How does the journey cover SHARED-217?
+- Alternatives: fix the query in this PR; leave SHARED-217 without a test; install an app with both types; grant the missing read to Probe's role for the length of the check.
+- Choice: The grant. Release 1's seed gives Probe's role the read that a photo app's role has, the visitor opens the link before and after the move, and the step revokes the grant. The grant also proves that a grant follows its table. The defect itself is older than this feature and goes to the coordinator as a ticket of its own.
+- Cost to reverse: low.
+- Tags: e2e, aws, public-sharing
