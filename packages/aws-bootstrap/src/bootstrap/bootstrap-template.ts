@@ -328,7 +328,9 @@ ${foundationalBoundaryPolicyYaml}
   # minted at Drive install. It adds read/write across common-data/*, the layer-2
   # hard floor for common-record custody, and nothing else: no Lambda, API
   # Gateway, per-app schema, DSQL cluster admin or IAM mutation. The installer
-  # routes only the \`starkeep-drive\` app id here.
+  # routes only the \`starkeep-drive\` app id here. The description keeps the old
+  # prefix, because a new description replaces the policy, and
+  # \`starkeep update --bootstrap\` refuses a replacement.
   UserDataOwnerPermissionsBoundary:
     Type: AWS::IAM::ManagedPolicy
     Properties:

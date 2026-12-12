@@ -106,7 +106,7 @@ export function contentHashFromDataRecordObjectKey(key: string): string | null {
  * no lookup and adds nothing the signed path does not already name.
  *
  * The function's pattern must accept every path this returns. Both sides keep
- * that promise through `SHARED_FILE_PATH_FUNCTION_CODE` in admin-installer and
+ * that promise through `commonDataFilePathFunctionCode` in admin-installer and
  * its tests.
  */
 export function shardlessUrlPathFromDataRecordObjectKey(key: string): string | null {
