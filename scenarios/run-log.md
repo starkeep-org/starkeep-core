@@ -202,3 +202,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-12 | 58f733bb | integration | `pnpm turbo run test:integration --continue --concurrency=2 -- --maxWorkers=2` | yes | 1169/0/0 |
 | 2026-12-12 | 50cba65b | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=all pnpm turbo run test:aws --continue` | yes | 182/0/30 |
 | 2026-12-12 | 2f202d21 | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=none pnpm turbo run test:aws --continue -- src/common-data-upgrade.test.ts` | yes | 23/0/0 |
+| 2026-12-12 | 11f02027 | aws-custom-domain | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=apps pnpm turbo run test:aws:custom-domain --continue` | yes | 40/0/0 |
