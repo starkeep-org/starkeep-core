@@ -6,9 +6,9 @@
 
 ### F80. Does a reinstalled app keep its local address? — STA-359 B4 (APP-LIFE-063), Merge-safe
 
-Repository question: Q65 in `scenarios/questions.md`.
-
 Problem: On a computer, reinstalling an app gives it a new port. An app's first port is a hash of its app id, and later starts reuse the recorded port. An uninstall retires the recorded port for good, so the reinstall cannot take its hash port back and moves to the next free one (`packages/operator/src/app-ports.ts`, header comment). The app's browser storage stays behind at the old address, so the reinstalled app starts with an empty browser cache, and its old offline copy is orphaned. Scenario APP-LIFE-063 says the app keeps its port; today's code gives a new one (STA-161, confirmed by a test).
+
+Repository question: Q65 in `scenarios/questions.md`.
 
 The code's recorded reason for a new port is "the reinstalled app's local data is gone". Since kept-data uninstalls (APP-LIFE-138, APP-LIFE-142), that holds only after "Delete data".
 
@@ -22,9 +22,9 @@ Answer:
 
 ### F81. Does an original stay on the computer after an app read it only to make a smaller copy? — STA-359 B20 (PHOTOS-IMPORT-045, RESIDENCY-145), Merge-safe
 
-Repository question: Q66 in `scenarios/questions.md`. The answer also settles starkeep-apps Q13.
-
 Problem: A phone's video uploads to the cloud, and Photos on the computer fetches the original to make the playable copy. The original then stays on the computer, although the computer's settings keep no video originals, and the disk fills with files that the member never opened there. Only "Free up space" removes them (STA-206, confirmed by a core test).
+
+Repository question: Q66 in `scenarios/questions.md`. The answer also settles starkeep-apps Q13.
 
 Two statements of the intended behaviour conflict. Apps question Q13 recommends that the original leaves once the playable copy is made (PHOTOS-IMPORT-045). Core says that an original a member opens once opens offline from then on (RESIDENCY-014) and counts among the originals here (RESIDENCY-144). The core test "brings an original here when something reads it, and keeps it" applies the core rule to every read, whoever asks. An answer to F81 also answers Q13.
 

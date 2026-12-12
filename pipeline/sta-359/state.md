@@ -12,7 +12,7 @@
 - PR: core #287, apps #92 (both drafts)
 - Branch base: `main` in core, `origin/chore/sta-356-scenario-standard-v3` in apps
 - IDs: F80…89 (F80 and F81 became core questions Q65 and Q66); repository questions core Q67…69, apps Q101…105 still free; one new scenario, RESIDENCY-145 (D18)
-- Updated: 2026-12-11 19:48
+- Updated: 2026-12-11 19:56
 
 ## Request
 
