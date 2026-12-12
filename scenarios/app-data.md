@@ -102,7 +102,7 @@ Scenario: [APP-DATA-162] Another app, even Drive, cannot read an app's own rows 
   Given an app developer's app keeps notes in its own table in the cloud
   When the app developer signs a request for the app's notes table with Drive's credentials
   Then the request fails
-  And Drive receives none of the app's notes, although Drive reads every shared type
+  And Drive receives none of the app's notes, although Drive reads every type of common record
 ```
 
 ```gherkin
