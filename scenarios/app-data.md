@@ -138,6 +138,20 @@ Scenario Outline: [APP-DATA-164] A cloud operator whose app has a table that the
     | daily__notes                       | the cloud holds an app "planner--daily" with the table "notes"   | planner's table daily__notes has the same name as another app's in the cloud.  |
 ```
 
+```gherkin
+@cloud
+Scenario: [APP-DATA-165] A cloud operator whose app has an ID that is too long for the cloud is refused before any change
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/cloud-app-tables.test.ts › "an install that the cloud database cannot hold (R54) > names the app's ID when no table of the app can fit (APP-DATA-165)"
+  # Result: not run yet
+  # Note: The platform keeps tables of its own for every app, under the app's ID. The longest of their names leaves 36 characters for the ID.
+  Given an app developer's app has an ID of 37 characters
+  When the cloud operator runs "starkeep install <app> --cloud"
+  Then the output says "The app ID <app> is too long for the cloud, which allows 36 characters."
+  And the cloud operator finds the cloud's database and the cloud's apps as they were
+  And the command exits with status 1
+```
+
 ### Writing rows
 
 Three routes write to `/app-data/db/<table>`. `POST` upserts a row, `PATCH` changes named columns of one row, and `DELETE` records a deletion. Each answer says what the write did.
