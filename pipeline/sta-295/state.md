@@ -14,6 +14,13 @@
 - IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239 and CLOUD-SETUP-270…279, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59. Release 2 uses MIGRATE-030 to MIGRATE-034, SYNC-089, CLOUD-SETUP-231 to CLOUD-SETUP-239 (the first range is full), CLOUD-SETUP-270, CLI-041, SHARED-218 and SHARED-219 so far.
 - Updated: 2026-12-12 04:46
 
+## PR D
+
+- Branch `feat/sta-295-release-2-app-data`, worktree `starkeep-core-sta-295-d`, stacked on PR C's 427912e8. Plan: `plan-release-2.md`, section "PR D: one schema for app tables (R51 to R57)", steps D-0 to D-5.
+- Step: 4 (`impl-295d`). Updated: 2026-12-12 01:20.
+- IDs used: APP-DATA-161 to APP-DATA-164, MIGRATE-025, MIGRATE-026, MIGRATE-035, F56. The next free owner question is F57.
+- 2026-12-12 D-0: the scenarios sit in `scenarios/app-data.md` and `scenarios/data-upgrades.md`.
+
 ## Release 2 notes
 
 - 2026-12-12 step 7 (`ship-295c`): the upgrade journey from a fresh release 1 on sktest95 passed on 427912e8, 17/0/0 in 17 minutes. Release 1's own journey before it ended 126/1/1 on the known STA-337, and the stack was a whole release 1. Setting and clearing the maintenance flag ran on Aurora DSQL; taking it over did not, because the suite offers no way to stop an upgrade. `pipeline/sta-295/handoff/7.md` holds the runs and what such a test needs. sktest95 stays up on release 2, and sktest is torn down.

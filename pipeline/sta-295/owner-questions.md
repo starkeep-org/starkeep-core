@@ -4,7 +4,30 @@
 
 ## Proceeding on a recommendation
 
-## Answered
+### F56. What should the cloud's upgrade do when two apps' tables would get one name? — STA-295, PR D step 4, Merge-safe
+
+Problem: An operator whose cloud holds an app with a double hyphen in its ID, such as "planner--daily", and a second app whose table holds a double underscore cannot give both tables their new names. The same happens to a table whose new name passes the database's 63 characters. No app of the Starkeep repositories has such a name.
+
+Release 2 moves every app's tables into one place and names each `<app>__<table>`. An install refuses such names before any change (R54), but an app installed before release 2 can already hold them.
+
+- Option 1: The update says which name two tables would share, changes nothing, and the cloud keeps running release 1. The operator deletes one app's data with release 1's checkout, or the app's developer renames the table.
+- Option 2: The upgrade gives such a table a shortened name with a suffix, and the platform keeps a list of these names. Every read and write of an app's table then looks its name up, and the list becomes one more thing that can be wrong.
+- Recommendation: Option 1, because no known app meets the case, and option 2 adds a lookup to every app's data path for it.
+- Scope: Merge-safe. Option 2 is a later addition that changes no stored name that option 1 wrote.
+
+```gherkin
+Scenario: [MIGRATE-035] A cloud operator whose cloud apps hold tables that would meet in one place is told so before any change
+  # Intent: unclear F56
+  # Result: no test yet
+  # Note: Two app IDs meet only when one holds a double hyphen, such as "planner--daily", and the other app's table holds a double underscore.
+  Given the cloud holds an app "planner" with the table "daily__notes" and an app "planner--daily" with the table "notes"
+  When the cloud operator runs "starkeep update --platform"
+  Then the output says "Upgrade 0003_app_data cannot run: it would give two tables the name planner__daily__notes. Nothing was changed."
+  And every cloud app keeps working
+  And the command exits with status 1
+```
+
+Answer:
 
 ### F55. Must an update stop at once when a second computer takes the same cloud upgrade over? — STA-295, step 6, Provisional
 
@@ -17,7 +40,7 @@ The guide says "Run the update on one computer at a time." On one computer, a lo
 - Recommendation: Option 1, because the case needs two computers and a mistaken restart, loses no data, and ends with one more run of the update. Each change of this code so far brought new findings.
 - Scope: Provisional. Option 2 adds one read of the hold to the steps of `applyPlatform` (`packages/cli/src/commands/platform.ts`) and one input to the install.
 
-Answer: Option 1 (owner, 2026-12-12).
+Answer:
 
 ### F54. May an upgrade go on without a backup when AWS refuses the backup of a cloud that is already down? — STA-295, step 5, Provisional
 
@@ -30,7 +53,7 @@ The cloud cannot simply return to service, because its apps may already point at
 - Recommendation: Option 1, because a person decides each time, and option 2 can leave members without a cloud for good.
 - Scope: Provisional. The code holds option 1. Option 2 removes one question from `backUpHeldCloud` (`packages/cli/src/commands/cloud-upgrade.ts`) and the scenarios CLOUD-SETUP-235 to CLOUD-SETUP-237 in `scenarios/cloud-setup.md`.
 
-Answer: Option 1 (owner, 2026-12-12).
+Answer:
 
 ### F53. Should the cleanup keep an old file whose record sits in the Trash and whose copy is gone? — STA-295, step 5, Provisional
 
@@ -43,7 +66,9 @@ A deletion in the cloud only marks the record, and no part of Starkeep deletes t
 - Recommendation: Option 1, because a spare copy costs some storage, and a wrong deletion costs a member's photo.
 - Scope: Provisional. The code holds option 1. Option 2 adds one condition to `commonDataKeysInUse` (`packages/admin-installer/src/old-layout-records.ts`) and changes one scenario, SHARED-219 in `scenarios/common-data.md`. A cleanup that already ran cannot be undone after 30 days.
 
-Answer: Option 1 (owner, 2026-12-12).
+Answer:
+
+## Answered
 
 ### F52. Should the cleanup free the cloud storage that the old files take? — STA-295, Provisional
 
