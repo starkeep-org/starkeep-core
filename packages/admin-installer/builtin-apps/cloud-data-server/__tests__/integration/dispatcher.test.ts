@@ -22,6 +22,7 @@ import {
   type JobRow,
 } from "../../src/job-store.js";
 import { makeDelegationKeyPem } from "../delegation-key.js";
+import { currentPlatformState } from "../platform-state-fixtures.js";
 import { createCloudSchema } from "../../../../../storage-aurora-dsql/__tests__/pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 
@@ -40,6 +41,7 @@ let leaseSeq: number;
 function deps(over: Partial<DispatcherDeps> = {}): DispatcherDeps {
   return {
     db: async () => client,
+    platformState: async () => currentPlatformState(),
     signingKey: async () => key,
     checkUser: async () => userCheck,
     invoke: async (functionName, event, timeoutMs) => {
@@ -318,6 +320,49 @@ describe("a tick", () => {
     await dispatch({}, deps());
     const auth = (invokes[0]!.event.headers as Record<string, string>).authorization!;
     expect(verifyDelegationToken(auth.slice(7), publicKey, NOW)?.sk_mode).toBe("read");
+  });
+});
+
+describe("while the cloud upgrades", () => {
+  const held = {
+    ...currentPlatformState(),
+    maintenance: {
+      upgradingSince: "2026-12-11T00:00:00Z",
+      migrationId: "0009_next",
+      build: "abc",
+    },
+  };
+
+  it("starts no due job and writes nothing, and the first tick afterwards runs it (MIGRATE-032)", async () => {
+    const id = await enroll();
+    const before = await findEnrollment(client, id);
+    expect(await dispatch({}, deps({ platformState: async () => held }))).toEqual([]);
+    expect(invokes).toEqual([]);
+    expect(await findEnrollment(client, id)).toEqual(before);
+
+    const reports = await dispatch({}, deps());
+    expect(reports.map((r) => r.outcome)).toEqual(["ok"]);
+  });
+
+  it("starts no manual run either", async () => {
+    const id = await enroll({ time_of_day: null, next_due_at_ms: null });
+    await claimLease(client, id, { leaseId: "manual-1", untilMs: NOW + 100_000 }, NOW);
+    const event = { kind: "run", enrollmentId: id, leaseId: "manual-1" };
+    expect(await dispatch(event, deps({ platformState: async () => held }))).toEqual([]);
+    expect(invokes).toEqual([]);
+  });
+
+  it("starts no job on a database that this build does not match", async () => {
+    await enroll();
+    const behind = { maintenance: null, ledger: currentPlatformState().ledger!.slice(0, 1) };
+    expect(await dispatch({}, deps({ platformState: async () => behind }))).toEqual([]);
+    expect(invokes).toEqual([]);
+  });
+
+  it("runs jobs when the platform's state cannot be read, as the routes serve then", async () => {
+    await enroll();
+    const reports = await dispatch({}, deps({ platformState: async () => null }));
+    expect(reports.map((r) => r.outcome)).toEqual(["ok"]);
   });
 });
 

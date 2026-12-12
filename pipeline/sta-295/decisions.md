@@ -1122,3 +1122,12 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.
 - Entries and notes above name commits by their hashes before the rebase.
 - Cost to reverse: low.
 - Tags: process
+
+### STA-295 · step 4 · 2026-12-11 19:18 — no job starts while the cloud refuses its routes
+
+- Question: The plan has the dispatcher skip its tick while the maintenance flag is set (C8). What about a manual run, and a database that the build does not match?
+- Alternatives: skip ticks under the flag only; apply the routes' own rule to every dispatcher event.
+- Choice: The routes' rule, `platformRefusal`. A manual run that was handed over just before the flag starts nothing, and its lease runs out, so the member can press Run now again. The dispatcher writes no outcome for it, because the upgrade may be rewriting that table. A state that cannot be read starts jobs, as the routes serve then.
+- MIGRATE-032 states what the member gets. Its intent follows the plan's C8.
+- Cost to reverse: low.
+- Tags: jobs, upgrade

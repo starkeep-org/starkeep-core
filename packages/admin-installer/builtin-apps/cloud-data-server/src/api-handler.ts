@@ -1932,6 +1932,7 @@ export function dispatcherDeps(
 ): DispatcherDeps {
   const accountId = getAccountId(context.invokedFunctionArn);
   return {
+    platformState: () => platformStateFor(accountId),
     db: () => platformClient(accountId, toClose),
     signingKey: loadDelegationSigningKey,
     async checkUser(enrollmentId, userId, refreshToken) {
