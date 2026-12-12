@@ -27,7 +27,9 @@ When scheduled backups are off, the update asks "Backups are off. Back up first?
 
 If your cloud is older than the previous release, update it to that release first, before any computer takes this one. A direct upgrade also works, but it redeploys the cloud twice, and members wait for about an hour.
 
-Once the update has said "The cloud is upgrading.", an update that stops says one of two things. After "The cloud is back in service.", members work as before, and you can run the update again at any time. After "The cloud stays upgrading.", members' cloud apps wait, so run the update again soon.
+Once the update has said "The cloud is upgrading.", an update that stops says one of two things. After "The cloud is back in service.", members work as before, and you can run the update again at any time. After "The cloud stays upgrading.", members' cloud apps wait, so run the update again soon. An update that stops earlier, in the first of two redeploys, also says "The cloud stays upgrading." when the members' cloud apps already wait.
+
+Run the update on one computer at a time. A second update takes the upgrade over from the first one. The first one then says "Another update holds the cloud, so the cloud stays upgrading until that update ends." If the second one has stopped, run the update again.
 
 When AWS refuses the backup of a cloud that stays upgrading, the update asks "Continue without a backup?" at a terminal. Answer no if you can fix the cause, such as an account policy, and run the update again. After a yes, a failed upgrade has no copy of the old database. With `--yes`, the update never continues without a backup.
 

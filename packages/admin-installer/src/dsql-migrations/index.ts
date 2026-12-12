@@ -11,6 +11,7 @@ export {
   readCloudLedger,
   readMaintenance,
   setMaintenance,
+  takeOverMaintenance,
   clearMaintenance,
   ledgerExists,
   type SqlRunner,

@@ -21,6 +21,7 @@ import {
   readCloudLedger,
   readMaintenance,
   setMaintenance,
+  takeOverMaintenance,
   type CloudMigrateOptions,
 } from "../../src/dsql-migrations";
 
@@ -473,10 +474,33 @@ describe("the maintenance flag", () => {
     expect(await readMaintenance(exec)).toEqual(
       expect.objectContaining({ migrationId: "0002_keys", build: "abc" }),
     );
-    await setMaintenance(exec, { migrationId: "0003_note", build: "abd" });
-    expect((await readMaintenance(exec))?.migrationId).toBe("0003_note");
-    await clearMaintenance(exec);
+    const since = (await readMaintenance(exec))!.upgradingSince;
+    expect(await clearMaintenance(exec, since)).toBe(true);
     expect(await readMaintenance(exec)).toBeNull();
+  });
+
+  it("belongs to one update at a time, whichever set it or took it over last (CLOUD-SETUP-239)", async () => {
+    await run();
+    const exec = (text: string, values?: unknown[]) => pg.query(text, values) as never;
+    const first = await setMaintenance(exec, { migrationId: "0002_keys", build: "abc" });
+    expect(await setMaintenance(exec, { migrationId: "0003_note", build: "abd" })).toBeNull();
+    expect(await readMaintenance(exec)).toEqual({
+      upgradingSince: first,
+      migrationId: "0002_keys",
+      build: "abc",
+    });
+
+    const second = await takeOverMaintenance(exec, first!);
+    // The new time still says when the cloud stopped serving.
+    expect(Date.parse(second!) - Date.parse(first!)).toBe(1);
+    expect(await takeOverMaintenance(exec, first!)).toBeNull();
+
+    expect(await clearMaintenance(exec, first!)).toBe(false);
+    expect((await readMaintenance(exec))?.upgradingSince).toBe(second);
+    expect(await clearMaintenance(exec, second!)).toBe(true);
+    expect(await readMaintenance(exec)).toBeNull();
+    // Another update returned the cloud to service already.
+    expect(await clearMaintenance(exec, first!)).toBe(true);
   });
 
   it("reads as unset after a first run that stopped between the ledger's table and the flag's, and the next run creates it", async () => {

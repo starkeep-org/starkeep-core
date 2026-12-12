@@ -1781,6 +1781,27 @@ Scenario: [CLOUD-SETUP-238] A cloud operator whose upgrade stops on an error rea
 
 ```gherkin
 @cloud
+Scenario: [CLOUD-SETUP-239] A cloud operator's update never returns the cloud to service while an update on another computer upgrades it
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > updates from two computers at once > leaves the cloud held when its backup fails after the other update went on (CLOUD-SETUP-239)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > updates from two computers at once > leaves the cloud held at its end while the other update goes on (CLOUD-SETUP-239)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > updates from two computers at once > ends as usual when the other update finished the upgrade first (CLOUD-SETUP-239)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > updates from two computers at once > stops before any change when the other update took the cloud out of service first (CLOUD-SETUP-239)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > a first install that left the cloud on code which needs the upgrade > says one sentence when an update elsewhere took the cloud first (CLOUD-SETUP-239)"
+  # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "the maintenance flag > belongs to one update at a time, whichever set it or took it over last (CLOUD-SETUP-239)"
+  # Result: not run yet
+  # Coverage: partial. The tests run both updates against one stand-in cloud, and the hold's statements on PGlite; no test runs two updates against a real cloud.
+  # Note: An update cannot tell a stopped update from one that still runs on another computer, so it takes the hold over ([CLOUD-SETUP-216]). The first update then leaves the hold alone.
+  Given a cloud operator's update took the cloud out of service and waits for its backup
+  And a second update on another computer takes the upgrade over
+  When the first update's backup fails
+  Then the first update's output says "Another update holds the cloud, so the cloud stays upgrading until that update ends."
+  And the first update exits with status 1
+  And members' cloud apps answer no requests until the second update ends
+```
+
+```gherkin
+@cloud
 Scenario: [CLOUD-SETUP-217] A cloud operator whose bootstrap stack is older than the checkout needs is stopped before the cloud's database and the cloud data server
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > stops before the cloud when the bootstrap stack is older than the checkout needs (CLOUD-SETUP-217)"
@@ -2019,7 +2040,8 @@ Scenario: [CLOUD-SETUP-235] A cloud operator whose held cloud cannot be backed u
   Then the output says "Backup failed: <reason>."
   And the update asks "Continue without a backup? [y/N]"
   When the cloud operator answers "y"
-  Then the upgrade runs without a backup
+  Then the output names the failed backup's log
+  And the upgrade runs without a backup
   And the output says "The cloud is back in service."
 ```
 

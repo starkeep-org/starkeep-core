@@ -71,10 +71,13 @@ import {
 } from "./cloud";
 import {
   clearCloudUpgrading,
+  cloudAwaitsUpgrade,
   cloudCodeReadsFlag,
   cloudServes,
   readCloudDatabase,
+  HELD_ELSEWHERE,
   setCloudUpgrading,
+  takeOverCloudUpgrading,
 } from "./cloud-database";
 import {
   announceMove,
@@ -296,29 +299,41 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
   const moves = breaking.includes(COMMON_DATA_MIGRATION_ID);
   const catchesUp = moves || database.maintenance?.migrationId === COMMON_DATA_MIGRATION_ID;
   let ensured: Partial<EnsureBackupsOpResult> | null = null;
+  // Whether members meet a cloud that refuses them, with the flag or without.
   let holding = false;
+  // The flag's time, which lets this update alone clear it (CLOUD-SETUP-239).
+  let hold = "";
+  const setFlag = () =>
+    setCloudUpgrading(io, breaking[0]!, sourceCommitOf(repoRoot()).commit ?? "unknown");
   const step = <T>(run: () => Promise<T>) => upgradeStep(holding, run);
   // The two-install path announces its redeploy once, at the first install.
   let announced = false;
-  if (database.maintenance) {
+  // An earlier update may have stopped behind the first of two installs, before
+  // the flag: the cloud then refuses its members without one (MIGRATE-033).
+  const down =
+    database.maintenance !== null || (breaking.length > 0 && (await cloudAwaitsUpgrade(io)));
+  if (down) {
     // An earlier update stopped during an upgrade that changes stored data;
     // its question was answered then (CLOUD-SETUP-216).
-    const id = database.maintenance.migrationId ?? migrations.pending[0]?.id ?? "unknown";
+    const id =
+      database.maintenance?.migrationId ?? breaking[0] ?? migrations.pending[0]?.id ?? "unknown";
     io.event({
       type: "progress",
       message: `The cloud is still upgrading from an earlier update. Finishing upgrade ${id}.`,
     });
     holding = true;
+    const left = database.maintenance?.upgradingSince;
+    hold = await step(() => (left ? takeOverCloudUpgrading(io, left) : setFlag()));
     // That update may have stopped before its backup. A backup from before the
     // cloud was held lacks what members wrote in between, and one of a
     // migration that already started would not hold the data from before it.
     const next = breaking[0];
     const started = database.ledger?.some((row) => row.id === next);
-    const since = database.maintenance.upgradingSince;
+    const since = left ?? hold;
     if (next && !started && !(await step(() => backupBeforeUpgradeExists(io, next, since)))) {
       ensured = await step(() => setUpHeldBackups(io));
       // That update may have gone further than its backup.
-      await backUpHeldCloud(io, next, { mayRelease: false, yes: options.yes });
+      await backUpHeldCloud(io, next, { release: null, yes: options.yes });
     }
   } else if (breaking.length > 0) {
     if (moves) await announceMove(io);
@@ -356,16 +371,21 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
         owner: PLATFORM_RUN_OWNERS.installCloudDataServer,
         lock: "platform",
         command: "starkeep update --platform",
+      }).catch(async (err: unknown) => {
+        // The new code may run already, and then refuses members (MIGRATE-034).
+        const refusing = await cloudAwaitsUpgrade(io);
+        return upgradeStep(refusing, () => Promise.reject(err));
       });
       announced = true;
+      holding = true;
     }
-    await setCloudUpgrading(io, breaking[0]!, sourceCommitOf(repoRoot()).commit ?? "unknown");
+    hold = await step(setFlag);
     io.event({ type: "progress", message: "The cloud is upgrading." });
     await new Promise((resolve) =>
       setTimeout(resolve, options.upgradeWaitMs ?? PLATFORM_STATE_CACHE_MS),
     );
     holding = true;
-    if (backUp) await backUpHeldCloud(io, breaking[0]!, { mayRelease: true, yes: options.yes });
+    if (backUp) await backUpHeldCloud(io, breaking[0]!, { release: hold, yes: options.yes });
   }
   if (moves) {
     await step(() => moveObjects(io, {}));
@@ -408,7 +428,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
         "The cloud did not answer after the upgrade, so it stays upgrading. Run `starkeep update --platform` again.",
       );
     }
-    await step(() => clearCloudUpgrading(io));
+    if (!(await step(() => clearCloudUpgrading(io, hold)))) throw new CliError(HELD_ELSEWHERE);
     io.event({ type: "progress", message: "The cloud is back in service." });
     if (catchesUp) io.event({ type: "progress", message: ORIGINALS_KEPT });
   }

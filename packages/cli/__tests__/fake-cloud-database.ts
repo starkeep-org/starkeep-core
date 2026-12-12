@@ -25,6 +25,8 @@ export const fakeCloudDatabase = {
   codeCatalog: [...CLOUD_MIGRATION_CATALOG] as readonly { id: string; kind: string }[],
   /** The flag's writes, in order: the migration set, or "cleared". */
   flagWrites: [] as string[],
+  /** Whether the connection drops before the flag is set. */
+  setFails: false,
   /** Whether the flag's clearing reaches the database and its answer gets lost. */
   clearAnswerLost: false,
 };
@@ -60,6 +62,7 @@ export function resetFakeCloudDatabase(): void {
   fakeCloudDatabase.codeReadsFlag = true;
   fakeCloudDatabase.codeCatalog = [...CLOUD_MIGRATION_CATALOG];
   fakeCloudDatabase.flagWrites = [];
+  fakeCloudDatabase.setFails = false;
   fakeCloudDatabase.clearAnswerLost = false;
 }
 
@@ -75,17 +78,27 @@ export const fakeCloudDatabaseAccess: CloudDatabaseAccess = {
     if (fakeCloudDatabase.ledger === null) {
       throw new Error('relation "platform.maintenance" does not exist');
     }
+    if (fakeCloudDatabase.setFails) throw new Error("Connection terminated");
+    if (fakeCloudDatabase.maintenance) return null;
     fakeCloudDatabase.flagWrites.push(migrationId);
-    fakeCloudDatabase.maintenance = {
-      upgradingSince: new Date().toISOString(),
-      migrationId,
-      build,
-    } as MaintenanceRow;
+    const upgradingSince = new Date().toISOString();
+    fakeCloudDatabase.maintenance = { upgradingSince, migrationId, build };
+    return upgradingSince;
   },
-  async clearUpgrading() {
+  async takeOver(_io, since) {
+    const { maintenance } = fakeCloudDatabase;
+    if (maintenance?.upgradingSince !== since) return null;
+    const upgradingSince = new Date(Date.parse(since) + 1).toISOString();
+    fakeCloudDatabase.maintenance = { ...maintenance, upgradingSince };
+    return upgradingSince;
+  },
+  async clearUpgrading(_io, since) {
+    const { maintenance } = fakeCloudDatabase;
+    if (maintenance?.upgradingSince !== since) return maintenance === null;
     fakeCloudDatabase.flagWrites.push("cleared");
     fakeCloudDatabase.maintenance = null;
     if (fakeCloudDatabase.clearAnswerLost) throw new Error("Connection terminated");
+    return true;
   },
   async serves() {
     return fakeCloudDatabase.serves;
