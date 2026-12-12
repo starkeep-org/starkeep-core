@@ -13,8 +13,8 @@
  *   `state`, keeps both in a short-lived cookie at `/auth`, and redirects to
  *   the managed login page.
  * - `GET /auth/callback` checks `state`, exchanges the code with the verifier,
- *   sets the app's `sk_session` and `sk_token` at `/apps/<appId>`, and returns
- *   the browser to the app.
+ *   checks that the account may use the app, sets the app's `sk_session` and
+ *   `sk_token` at `/apps/<appId>`, and returns the browser to the app.
  * - `GET /auth/sign-out?app=<appId>` clears the app's cookies and ends the
  *   managed login session, without which the next "Sign in" would skip the
  *   password.
@@ -73,6 +73,8 @@ import {
   escapeMarkup,
 } from "@starkeep/protocol-primitives";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
+import type { AccountAppRefusal } from "./account-apps.js";
+import { revokeAtCognito } from "./connect-pages.js";
 import { secretsEqual, type DelegationSigningKey } from "./delegation-tokens.js";
 import {
   HANDOFF_TTL_MS,
@@ -139,6 +141,8 @@ export interface SignInRouteDeps {
   ownAddress(): Promise<OwnAddress | null | "unknown">;
   /** Whether `appId` names an installed app. */
   isInstalled(appId: string): Promise<boolean>;
+  /** Why the account may not use the app, or null. See account-apps.ts. */
+  refuseApp(userId: string, appId: string): Promise<AccountAppRefusal | null>;
   /** The key the sealed values derive from. Null turns own-address sign-in off. */
   signingKey(): Promise<DelegationSigningKey | null>;
   /** The platform database, which holds the handoffs. */
@@ -204,14 +208,15 @@ function redirect(location: string, cookies: string[] = []): SignInResponse {
   };
 }
 
-/** A plain page saying what went wrong, with a way back when there is one. */
+/** A plain page saying what went wrong, with a way on when there is one. */
 function page(
   status: number,
   message: string,
   backTo?: string,
   cookies: string[] = [],
+  label = "Back",
 ): SignInResponse {
-  const back = backTo ? `<p><a href="${escapeMarkup(backTo)}">Back</a></p>` : "";
+  const back = backTo ? `<p><a href="${escapeMarkup(backTo)}">${label}</a></p>` : "";
   return {
     statusCode: status,
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
@@ -421,6 +426,7 @@ interface TokenAnswer {
 }
 
 interface Exchanged {
+  userId: string;
   idToken: string;
   refreshToken: string;
   expiresIn: number;
@@ -469,10 +475,45 @@ async function exchangeCode(
   const expiresIn = typeof answer.expires_in === "number" ? answer.expires_in : 3600;
   // Checked as every data-plane call checks it: the cloud-apps client, this
   // pool, an ID token, not expired.
-  if (!idToken || !refreshToken || !(await verifyUserToken(idToken, pool))) {
+  const claims = idToken && refreshToken ? await verifyUserToken(idToken, pool) : null;
+  if (!idToken || !refreshToken || !claims) {
     return page(400, "Sign-in returned an unusable session. Start it again.", backTo, failCookies);
   }
-  return { idToken, refreshToken, expiresIn };
+  return { userId: claims.sub, idToken, refreshToken, expiresIn };
+}
+
+/**
+ * The page for an account that may not use the app, or null. It ends the
+ * sign-in at Cognito, so no refresh token outlives a session that never began.
+ *
+ * `appBase` is the origin of the app's own address, or empty on the shared
+ * address. A refused account's way on is the sign-out, which ends the managed
+ * login session: the app's own page would sign the same account in again
+ * without a question, and bring it back here.
+ */
+async function refuseAccount(
+  tokens: Exchanged,
+  appId: string,
+  appBase: string,
+  cfg: Pick<SignInSettings, "domain">,
+  deps: SignInRouteDeps,
+  cookies: string[],
+): Promise<SignInResponse | null> {
+  const refusal = await deps.refuseApp(tokens.userId, appId);
+  if (!refusal) return null;
+  await revokeAtCognito(
+    { cognitoDomain: cfg.domain, pool: userPoolConfig(), ...(deps.fetch && { fetch: deps.fetch }) },
+    tokens.refreshToken,
+  );
+  return refusal.status === 403
+    ? page(
+        403,
+        refusal.message,
+        `${appBase}${AUTH_SIGN_OUT_ROUTE}?${new URLSearchParams({ app: appId })}`,
+        cookies,
+        "Sign out",
+      )
+    : page(refusal.status, refusal.message, `${appBase}${appMountPath(appId)}/`, cookies);
 }
 
 async function callback(req: SignInRequest, deps: SignInRouteDeps): Promise<SignInResponse> {
@@ -505,6 +546,8 @@ async function callback(req: SignInRequest, deps: SignInRouteDeps): Promise<Sign
   if (!cfg) return page(503, NOT_SET_UP);
   const tokens = await exchangeCode(cfg, code, pending.verifier, deps, backTo, [clearPending()]);
   if ("statusCode" in tokens) return tokens;
+  const refused = await refuseAccount(tokens, pending.app, "", cfg, deps, [clearPending()]);
+  if (refused) return refused;
   return redirect(pending.return, [
     clearPending(),
     sessionCookie(pending.app, tokens.refreshToken, SESSION_MAX_AGE_S),
@@ -552,6 +595,16 @@ async function callbackForOwnAddress(
     [],
   );
   if ("statusCode" in tokens) return tokens;
+  // Before the handoff row exists, so `/auth/complete` needs no check.
+  const refused = await refuseAccount(
+    tokens,
+    pending.app,
+    `https://${pending.host}`,
+    { domain },
+    deps,
+    [],
+  );
+  if (refused) return refused;
 
   const db = await deps.db();
   const now = nowMs(deps);

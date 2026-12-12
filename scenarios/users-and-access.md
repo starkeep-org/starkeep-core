@@ -842,7 +842,10 @@ Scenario: [ACCESS-041] A member sees that sign-in is not set up on a deployment 
 @cloud
 Scenario: [ACCESS-264] A member who signs in to an app the account may not use sees a refusal and stays signed out
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "an account that may not use the app > gets the refusal and no session, and may sign in with another account (ACCESS-264)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > refuses an account that may not use the app, and hands off nothing (ACCESS-264)"
+  # Result: not run yet
+  # Coverage: partial. No test signs in to a deployed cloud.
   # Note: The refusal is the same on the deployment's address and on an app's own address.
   Given a member's account may use Photos only
   When the member opens Planner and signs in on the managed login page

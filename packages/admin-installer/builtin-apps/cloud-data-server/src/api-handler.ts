@@ -3777,6 +3777,8 @@ async function handleEvent(
           ownAddress: async () =>
             ownAddressOfRequest(event.headers ?? {}, await loadCloudFrontSigningConfig()),
           isInstalled: async (appId) => (await loadAppHmacSecret(appId)) !== null,
+          refuseApp: (userId, appId) =>
+            refuseAppFor(userId, appId, getAccountId(context.invokedFunctionArn), toClose),
           signingKey: loadDelegationSigningKey,
           db: () => platformClient(getAccountId(context.invokedFunctionArn), toClose),
         },

@@ -258,3 +258,13 @@
 - What returns when the operator gives the app back (F91, built as recommended): a pasted token works again on its own; a stopped job waits for "Turn it on again".
 - Cost to reverse: low.
 - Tags: behaviour, robustness
+
+### STA-351 · step 4 · 2026-12-12 08:20 — the way on from a refused sign-in
+
+- Question: Where does the platform's refusal page at sign-in send the member?
+- Alternatives: "Back" to the app, as the other sign-in pages have; "Sign out"; no link.
+- Choice: "Sign out". The managed login session is still open after the refusal, so the app's own page would sign the same account in again without a question and end on the refusal again. The sign-out ends the managed login session and returns to the app, where another account can sign in.
+  - A failed check is no refusal. Its page answers 503 and links "Back" to the app, where the next sign-in asks again.
+  - Both pages end the sign-in's refresh token at Cognito, because no browser holds the token.
+- Cost to reverse: low.
+- Tags: auth, ui
