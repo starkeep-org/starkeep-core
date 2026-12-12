@@ -2,6 +2,28 @@
 
 Published as `@starkeep/shared-space-api` up to 0.11.0.
 
+## 0.12.0
+
+### Minor Changes
+
+- ebd4dd9: `@starkeep/shared-space-api` is renamed to `@starkeep/common-data-api`, and continues its version line. Its exports are renamed without aliases: `createSharedSpaceApi` is now `createCommonDataApi`, `SharedSpaceApi` is `CommonDataApi`, `SharedSpaceApiOptions` is `CommonDataApiOptions`, `SharedQueryPlan` is `CommonDataQueryPlan`, `answerSharedRecordRoute` is `answerCommonRecordRoute`, and `SharedRecordRouteContext`, `SharedRecordAnswer`, `SharedRecordFiles`, `SharedRecordRequest` and `SharedRecordStore` are `CommonRecordRouteContext`, `CommonRecordAnswer`, `CommonRecordFiles`, `CommonRecordRequest` and `CommonRecordStore`. Its re-exports from `@starkeep/storage-adapter` take that package's new names: `commonDataQuerySchema`, `commonDataQueryTableName`, `commonDataQueryDiscriminant`, `commonDataQueryExcludesSoftDeleted` and `CommonDataQueryTarget`. The other packages depend on, or mention, the new package name.
+
+### Patch Changes
+
+- Updated dependencies [ebd4dd9]
+- Updated dependencies [d584494]
+- Updated dependencies [d8d06fe]
+- Updated dependencies [1df3c60]
+- Updated dependencies [11aa210]
+- Updated dependencies [613acfe]
+- Updated dependencies [84204f1]
+- Updated dependencies [803d9f1]
+- Updated dependencies [b144161]
+- Updated dependencies [98e777e]
+  - @starkeep/sync-engine@0.16.0
+  - @starkeep/protocol-primitives@0.16.0
+  - @starkeep/storage-adapter@0.13.0
+
 ## 0.11.0
 
 ### Minor Changes

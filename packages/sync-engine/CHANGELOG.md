@@ -1,5 +1,39 @@
 # @starkeep/sync-engine
 
+## 0.16.0
+
+### Minor Changes
+
+- d584494: Names for the records every granted app reads say "common data" instead of "shared", without aliases. The stored names change with them: the object prefix, the database schema and tables, and the digest scope's wire value.
+  - `@starkeep/protocol-primitives`: `sharedObjectPrefix` is now `commonDataObjectPrefix`, which returns `common-data/<userId>/`, and `categoryFromSharedObjectKey` is `categoryFromCommonDataObjectKey`.
+  - `@starkeep/storage-adapter`: `DatabaseAdapter.queryShared` is now `queryCommonData`, `SharedQueryTarget` is `CommonDataQueryTarget`, `SharedQueryDialect` is `CommonDataQueryDialect`, `sharedQuerySchema`, `sharedQueryTableName`, `sharedQueryExcludesSoftDeleted` and `sharedQueryDiscriminant` are `commonDataQuerySchema`, `commonDataQueryTableName`, `commonDataQueryExcludesSoftDeleted` and `commonDataQueryDiscriminant`.
+  - `@starkeep/sync-engine`: the `syncSharedRecords` option is now `syncCommonRecords`, and `SHARED_DIGEST_SCOPE` is `COMMON_DATA_DIGEST_SCOPE`, whose value is `"common-data"`.
+  - `@starkeep/storage-aurora-dsql` and `@starkeep/storage-sqlite`: the adapters implement `queryCommonData`.
+
+- b144161: `SYNC_PROTOCOL_VERSION` is 2: the keys of common data start with `common-data/`, and the digest scope `COMMON_DATA_DIGEST_SCOPE` is `"common-data"`. A device and a cloud on different versions exchange nothing until both run the same version.
+
+  `isSyncClientRequest(method, subPath, versionHeader)` says which requests the cloud's version check covers. An app's own `POST /files/presign` needs no `Starkeep-Sync-Version` header.
+
+- 98e777e: `createSyncVersionGate` runs one check of the cloud's `/health` at a time, and every caller during a check waits for its answer. While the cloud has never answered, `allows()` and `refresh()` reject with a `SyncError` that names the failed check, so a node runs no round and shows the error. The gate asks again at each such call. One check waits at most `timeoutMs`, 10 seconds by default.
+
+  `createHttpSyncTransport` refuses an exchange answer with a record whose file key lies outside `common-data/`.
+
+### Patch Changes
+
+- ebd4dd9: `@starkeep/shared-space-api` is renamed to `@starkeep/common-data-api`, and continues its version line. Its exports are renamed without aliases: `createSharedSpaceApi` is now `createCommonDataApi`, `SharedSpaceApi` is `CommonDataApi`, `SharedSpaceApiOptions` is `CommonDataApiOptions`, `SharedQueryPlan` is `CommonDataQueryPlan`, `answerSharedRecordRoute` is `answerCommonRecordRoute`, and `SharedRecordRouteContext`, `SharedRecordAnswer`, `SharedRecordFiles`, `SharedRecordRequest` and `SharedRecordStore` are `CommonRecordRouteContext`, `CommonRecordAnswer`, `CommonRecordFiles`, `CommonRecordRequest` and `CommonRecordStore`. Its re-exports from `@starkeep/storage-adapter` take that package's new names: `commonDataQuerySchema`, `commonDataQueryTableName`, `commonDataQueryDiscriminant`, `commonDataQueryExcludesSoftDeleted` and `CommonDataQueryTarget`. The other packages depend on, or mention, the new package name.
+- d8d06fe: Every app's own cloud tables live in the schema `app_data`, and a table `notes` of the app `planner` is `planner__notes`. `@starkeep/protocol-primitives` exports `APP_DATA_SCHEMA`, `cloudAppTableName` and `cloudAppTable`, and `@starkeep/storage-aurora-dsql` no longer exports `appSchemaName`. Cloud migration `0003_app_data` moves the tables of an existing cloud. `@starkeep/storage-adapter` gains the migration step `gatherAppTables` and the error code `CANNOT_RUN`, for a migration that refuses before any change. SQLite stores refuse the step.
+- Updated dependencies [ebd4dd9]
+- Updated dependencies [d584494]
+- Updated dependencies [d8d06fe]
+- Updated dependencies [1df3c60]
+- Updated dependencies [11aa210]
+- Updated dependencies [613acfe]
+- Updated dependencies [84204f1]
+- Updated dependencies [803d9f1]
+- Updated dependencies [b144161]
+  - @starkeep/protocol-primitives@0.16.0
+  - @starkeep/storage-adapter@0.13.0
+
 ## 0.15.0
 
 ### Minor Changes
