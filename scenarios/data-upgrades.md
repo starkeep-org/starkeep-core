@@ -489,7 +489,7 @@ Scenario: [MIGRATE-037] A cloud operator whose upgrade stops at a second, empty 
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › "a table that an older install makes again during the move > is the one that the update says to drop, wherever the two tables are (MIGRATE-037)"
   # Test: packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › "a table that an older install makes again during the move > is never named for a drop once it holds rows too (MIGRATE-037)"
-  # Result: not run yet
+  # Result: passing since 2026-12-12 (integration, 58f733bb)
   # Coverage: partial. The tests read the message from the database's upgrade. No test makes the second table with an older release's install, or reads the output of the command.
   # Note: An install from an older checkout makes such a table when it runs during the upgrade. When both tables hold rows, the message names both and says to drop neither.
   Given an upgrade stopped after it moved the table "albums" of the app "photos" with the member's rows
