@@ -40,7 +40,7 @@ import {
 import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import pg from "pg";
 import { APP_DATA_SCHEMA, COMMON_DATA_SCHEMA, DATA_GROUP } from "@starkeep/protocol-primitives";
-import { CloudDatabaseBehindError } from "../src/dsql-migrations/state.js";
+import { requireAppDataMoved } from "../src/dsql-migrations/state.js";
 
 const args = process.argv.slice(2);
 const APPLY = args.includes("--yes");
@@ -147,13 +147,9 @@ async function main(): Promise<void> {
     });
     await client.connect();
     try {
-      // Before an upgrade the rows have other names, so the count below would
+      // Until the last upgrade ends, rows have other names, so the count below would
       // miss them and the files alone would go.
-      const { rows: upgraded } = await client.query(
-        `SELECT 1 FROM pg_namespace WHERE nspname IN ($1, $2)`,
-        [COMMON_DATA_SCHEMA, APP_DATA_SCHEMA],
-      );
-      if (upgraded.length < 2) throw new CloudDatabaseBehindError();
+      await requireAppDataMoved((text, values) => client.query(text, values));
       // An app's table can start with a digit.
       const quoted = (table: string) => table.replace(/^(.*?)\.(.*)$/, '"$1"."$2"');
       const owned = (
