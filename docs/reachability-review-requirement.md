@@ -19,6 +19,7 @@ looks fine" is not the same artifact and does not compose.
 | Signs data-plane requests with the app's HMAC secret | `photos/app/api/local-data/[...path]/route.ts`                         | anonymous internet                                       |
 | Mints CloudFront signed URLs for `common-data/*`     | `cloud-data-server/src/api-handler.ts` (`signCommonDataCloudFrontUrl`) | any app with a valid HMAC signature and a matching grant |
 | Assumes a per-app role                               | `cloud-data-server` broker path                                        | any app with a valid HMAC signature                      |
+| Copies and deletes every user's files during a move  | `admin-installer/src/temp-policies.ts` (`buildTempMoveObjectsPolicy`)  | the cloud operator's admin sign-in, through Manager      |
 
 ## Rules
 

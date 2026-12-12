@@ -217,6 +217,7 @@ Every store keeps a ledger of the schema migrations it holds: `platform_schema_m
 
 - The local data server runs pending migrations before it listens, after a copy of the database file. admin-web shows "Upgrading" while it runs, and the reason when it fails.
 - The cloud database's migrations run inside the cloud data server's install, before `pulumi up`. Only `starkeep update --platform` runs a breaking one: it asks, sets `platform.maintenance`, and clears the flag once the cloud answers. While the flag is set, every route but health answers 503 `upgrading`.
+- A breaking migration can also move stored files. A computer or a phone moves its own files before the migration's transaction. In the cloud, `starkeep update --platform` copies the files while the flag is set, and the originals stay until `starkeep update --cleanup` deletes them. A file that a device uploads to its old place after the copy is copied before the flag clears, or by the cleanup.
 - The sync protocol carries its own version, `SYNC_PROTOCOL_VERSION`, in the `Starkeep-Sync-Version` header above version 1. Version 2 is the first whose file keys start with `common-data/`. The cloud answers a sync client on another version with 426, and counts one without the header as version 1. An app never sends the header: the cloud builds the key of an app's upload, so the check leaves the app's `POST /files/presign` alone. A node holds its rounds, keeps its changes, and resumes without a restart once the versions match. The cloud's health reports its version.
 
 ## Why this layout, in one paragraph
