@@ -7,11 +7,11 @@
 - Order: 2 (after STA-295 PR C and PR D; its code stacks on PR D)
 - Operator: amkoller
 - Step: 4, steps S1 to S6 of S20 done
-- Next: step S7 (plan.md, section "Steps"). Agent impl-351a does S1 to S6, and another agent goes on with S7
+- Next: step S7 (plan.md, section "Steps"). Read handoff/4.md first
 - Blocked by: nothing for the code, which stacks on STA-295 PR D (#288); the merge waits for #286 and #288
-- PR: none yet
+- PR: #289, draft, based on #288
 - IDs: ACCESS-260…279, APP-DATA-180…189, SHARED-240…249, APP-LIFE-320…339, CLOUD-SETUP-260…269, CLI-070…079, F90…99, A90…99, core Q72…74, apps Q106…110
-- Updated: 2026-12-12 07:54
+- Updated: 2026-12-12 08:07
 
 ## Request
 

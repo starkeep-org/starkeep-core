@@ -205,3 +205,5 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-12 | 11f02027 | aws-custom-domain | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=apps pnpm turbo run test:aws:custom-domain --continue` | yes | 40/0/0 |
 | 2026-12-12 | f7180d82 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/builtin-cloud-data-server -- --maxWorkers=2` | yes | 872/0/0 |
 | 2026-12-12 | f7180d82 | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/admin-installer -- --maxWorkers=2` | yes | 117/0/0 |
+| 2026-12-12 | a6c8baf4 | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | yes | 6738/0/0 |
+| 2026-12-12 | a6c8baf4 | integration | `pnpm turbo run test:integration --continue --concurrency=2 -- --maxWorkers=2` | yes | 1183/0/0 |
