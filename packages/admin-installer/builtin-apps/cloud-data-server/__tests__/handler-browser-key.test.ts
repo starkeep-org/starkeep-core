@@ -18,6 +18,8 @@ import { BROWSER_KEY_IDLE_LIFETIME_MS, mobileSignedMessage } from "@starkeep/pro
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
+import { __resetAccountAppsForTests } from "../src/account-apps.js";
+import { ACCOUNT_APPS, onlyApps } from "./fake-dsql.js";
 
 const ssmMock = mockClient(SSMClient);
 const stsMock = mockClient(STSClient);
@@ -37,6 +39,8 @@ let keys: Map<string, Record<string, unknown>>;
 let pastGate: string[];
 /** Each installed app's manifest in `platform.app_registry`, as the installer stores it. */
 let registry: Map<string, string>;
+/** What the read of the member's apps answers: no stored choice unless a test sets one. */
+let accountApps: () => Record<string, unknown>[];
 const OFFLINE_MANIFEST = JSON.stringify({ infraRequirements: { offline: { replica: true } } });
 
 beforeAll(async () => {
@@ -59,6 +63,10 @@ function browserKeysQuery(
   text: string,
   values: unknown[] = [],
 ): { rows: Record<string, unknown>[] } {
+  if (ACCOUNT_APPS.test(text)) return { rows: accountApps() };
+  if (text.startsWith('select "name" from "platform"."app_registry"')) {
+    return { rows: [{ name: "Photos" }] };
+  }
   if (text.startsWith("select") && text.includes('"platform"."app_registry"')) {
     const manifest = registry.get(String(values[0]));
     return { rows: manifest === undefined ? [] : [{ manifest }] };
@@ -107,6 +115,7 @@ function browserKeysQuery(
 beforeEach(() => {
   keys = new Map();
   pastGate = [];
+  accountApps = () => [];
   registry = new Map(["photos", "notes", "dice"].map((app) => [app, OFFLINE_MANIFEST]));
   setDbFactory({
     createClient: async () => ({
@@ -495,5 +504,54 @@ describe("a browser's signed exchange", () => {
     keys.get(key.keyId)!.last_used_at_ms = recent;
     await exchange(key, token);
     expect(keys.get(key.keyId)!.last_used_at_ms).toBe(recent);
+  });
+});
+
+describe("a browser whose member may not use the app", () => {
+  const REFUSED = {
+    error: "This account cannot use Photos on this cloud.",
+    code: "APP_NOT_ALLOWED",
+  };
+  const CHANNELS = [{}, { channel: "starkeep-drive" }];
+
+  it("registers no key", async () => {
+    accountApps = () => onlyApps("notes");
+    const res = await register("photos", await memberToken(), newKey().spki);
+    expect(res.statusCode).toBe(403);
+    expect(JSON.parse(res.body)).toEqual(REFUSED);
+    expect(keys.size).toBe(0);
+  });
+
+  // The browser's key stays, so its waiting changes go out once the app is back (ACCESS-269).
+  it("is refused on both channels before any read, and syncs with the same key once the app is back", async () => {
+    const { token, key } = await registered();
+    const stored = { ...keys.get(key.keyId) };
+    accountApps = () => onlyApps("notes");
+    __resetAccountAppsForTests();
+    for (const channel of CHANNELS) {
+      const res = await exchange(key, token, channel);
+      expect(res.statusCode).toBe(403);
+      expect(JSON.parse(res.body)).toEqual(REFUSED);
+    }
+    expect(pastGate).toEqual([]);
+    expect(keys.get(key.keyId)).toEqual(stored);
+    accountApps = () => onlyApps("notes", "photos");
+    __resetAccountAppsForTests();
+    for (const channel of CHANNELS)
+      expect((await exchange(key, token, channel)).statusCode).toBe(500);
+    expect(pastGate).not.toEqual([]);
+  });
+
+  it("is asked to try again while the cloud cannot check", async () => {
+    const { token, key } = await registered();
+    accountApps = () => {
+      throw new Error("Connection terminated unexpectedly");
+    };
+    __resetAccountAppsForTests();
+    for (const channel of CHANNELS) {
+      const res = await exchange(key, token, channel);
+      expect(res.statusCode).toBe(503);
+      expect(JSON.parse(res.body).code).toBe("ACCOUNT_APPS_UNAVAILABLE");
+    }
   });
 });

@@ -1934,7 +1934,10 @@ Scenario: [CLOUD-SETUP-230] A cloud operator whose first update stopped before t
 @cloud
 Scenario: [CLOUD-SETUP-260] A member keeps every cloud app after the cloud operator's update adds app choices
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/integration/cloud-account-apps.test.ts › "the tables of each account's apps > come to a cloud of release 2 with no question, and limit no account"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-auth.test.ts › "an app that the member's account may not use > serves the apps on the member's list, and members whom nobody limited"
+  # Result: passing since 2026-12-12 (integration, f7180d82)
+  # Coverage: partial. No test opens an app in a browser before and after the update.
   Given a member used Photos and Probe in the cloud before the update that adds app choices
   When the cloud operator runs "starkeep update --platform" and the member opens Photos and Probe again
   Then each app shows the member's own data, with no new sign-in

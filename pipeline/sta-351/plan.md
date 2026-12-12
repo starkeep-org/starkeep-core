@@ -145,7 +145,7 @@ The refusal everywhere is a 403 with `{ "error": "This account cannot use <app n
 
 ### D6. The data branches (P3 to P13)
 
-Each branch in `handleEvent` (`api-handler.ts`) calls `mayUseApp` right after its data group check, with the app its credential names:
+Each branch in `handleEvent` (`api-handler.ts`) calls `refuseAppFor` right after its data group check, with the app its credential names:
 
 | Path     | Branch                                            | App checked                                                                                                                                            |
 | -------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -153,7 +153,7 @@ Each branch in `handleEvent` (`api-handler.ts`) calls `mayUseApp` right after it
 | P7       | Delegated (`admitDelegation`)                     | The delegation row's app. `checkDelegationUser` already mints a fresh ID token per delegation; the account check follows it. The row stays (R13, F91). |
 | P8       | Job (`admitDelegation` with a `job` token)        | The enrollment's app.                                                                                                                                  |
 | P10      | Mobile (`mobileKeyId`)                            | The key's attested app, on Drive's channel and on the app's own channel (R15).                                                                         |
-| P11      | Mobile key registration (`MOBILE_KEYS_ROUTE`)     | The attested app, before `registerMobileKey`.                                                                                                          |
+| P11      | Mobile key registration (`MOBILE_KEYS_ROUTE`)     | The attested app, inside `registerMobileKey` before the key is stored.                                                                                 |
 | P12      | Browser key (`admitBrowserKey`)                   | The key's app, on both channels.                                                                                                                       |
 | P13      | Device (`signedInDevice`)                         | The channel's app; Drive's channel is never checked (F90, R17).                                                                                        |
 
@@ -305,7 +305,7 @@ Each step is one commit that passes the unit tier alone. The branch stacks on ST
 - S3. Done on 2026-12-12: the runner's placeholders, with tests on both runners.
 - S4. Done on 2026-12-12: `0004_account_apps`, the catalog, the stored names, Drive's grant in `dsql-ddl.ts`; PGlite tests.
 - S5. Done on 2026-12-12: `account-apps.ts`, the cache, `fake-dsql.ts`'s tables; unit tests.
-- S6. The HMAC, mobile, browser-key and device branches and mobile key registration (P3 to P6, P10 to P13); tests.
+- S6. Done on 2026-12-12: The HMAC, mobile, browser-key and device branches and mobile key registration (P3 to P6, P10 to P13); tests.
 - S7. The delegated and job branches and the dispatcher's stop (P7 to P9), with the attention value `no-app-access` in the broker's and app-client's `JobAttention`; tests.
 - S8. Sign-in callbacks (P1); tests.
 - S9. The session authorizer, the program's identity source, environment and memory, and app-client's refusal page (P2); tests; app-client changeset.

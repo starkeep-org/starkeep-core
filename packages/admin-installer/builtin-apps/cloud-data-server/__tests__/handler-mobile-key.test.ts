@@ -3,7 +3,8 @@
  * signs every request with it, and acts with its own app's grants alone.
  *
  * Same harness convention as `handler-device-token.test.ts`: the database is
- * a fake client that answers the mobile-identity reads and throws on anything
+ * a fake client that answers the mobile-identity reads and the read of the
+ * account's apps, and throws on anything
  * else, so "gate passed" is observable as a 500 and "gate refused" as a 401
  * or 403. `integration/two-users-routes.test.ts` drives the scoped exchange
  * against real SQL.
@@ -25,6 +26,8 @@ import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import { resetMobileKeyCaches } from "../src/mobile-keys.js";
 import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
+import { __resetAccountAppsForTests } from "../src/account-apps.js";
+import { ACCOUNT_APPS, onlyApps } from "./fake-dsql.js";
 import {
   TEST_CERT_DIGEST,
   TEST_PACKAGE,
@@ -76,7 +79,11 @@ beforeAll(async () => {
   takeOverlapRefusals = mod.__takeOverlapRefusalsForTests;
 });
 
+/** What the read of the member's apps answers: no stored choice unless a test sets one. */
+let accountApps: () => Record<string, unknown>[];
+
 beforeEach(() => {
+  accountApps = () => [];
   resetMobileKeyCaches();
   setAttestation([authority.rootPem], new Set());
   parameters = new Map();
@@ -95,6 +102,10 @@ beforeEach(() => {
             ? identities.filter((i) => i.app_id === values[0])
             : identities;
           return { rows };
+        }
+        if (ACCOUNT_APPS.test(text)) return { rows: accountApps() };
+        if (text.startsWith('select "name" from "platform"."app_registry"')) {
+          return { rows: [{ name: "Photos" }] };
         }
         throw new Error("past the gate: the database was reached");
       },
@@ -473,6 +484,82 @@ describe("a signed request", () => {
     );
     expect(res.statusCode).toBe(403);
     expect(errorOf(res)).toMatch(/no longer registered/);
+  });
+});
+
+describe("a phone whose member may not use its app", () => {
+  const REFUSED = {
+    error: "This account cannot use Photos on this cloud.",
+    code: "APP_NOT_ALLOWED",
+  };
+  const BODY = JSON.stringify({ records: [{ id: "img-1", type: "image/jpeg" }] });
+  const exchange = (token: string, keyId: string, key: KeyPair, appId: string, body = "{}") =>
+    handler(
+      event({
+        method: "POST",
+        path: `/apps/${appId}/sync/exchange`,
+        headers: signed(token, keyId, key, {
+          method: "POST",
+          subPath: "/sync/exchange",
+          body,
+          appId,
+        }),
+        body,
+      }),
+      context,
+    );
+
+  it("registers no key, and the same phone registers once the app is back", async () => {
+    accountApps = () => onlyApps("planner");
+    const token = await mobileToken();
+    const refused = await register(token);
+    expect(refused.status).toBe(403);
+    expect(refused.body).toEqual(REFUSED);
+    expect(parameters.size).toBe(0);
+    accountApps = () => onlyApps("planner", "photos");
+    __resetAccountAppsForTests();
+    expect((await register(token, { key: refused.key })).status).toBe(200);
+  });
+
+  // The phone syncs the member's files on Drive's channel as the app that
+  // attested its key, so the app decides there too. Its key and its token
+  // stay, so it syncs again with no new sign-in (ACCESS-268).
+  it("is refused on both channels, and syncs again with the same key once the app is back", async () => {
+    const token = await mobileToken();
+    const { body, key } = await register(token);
+    const keyId = body.keyId as string;
+    accountApps = () => onlyApps();
+    __resetAccountAppsForTests();
+    stsMock.resetHistory();
+    for (const [appId, sent] of [
+      ["starkeep-drive", BODY],
+      ["photos", "{}"],
+    ] as const) {
+      const res = await exchange(token, keyId, key, appId, sent);
+      expect(res.statusCode, appId).toBe(403);
+      expect(JSON.parse(res.body), appId).toEqual(REFUSED);
+    }
+    accountApps = () => onlyApps("photos");
+    __resetAccountAppsForTests();
+    for (const appId of ["starkeep-drive", "photos"])
+      expect((await exchange(token, keyId, key, appId)).statusCode, appId).toBe(500);
+  });
+
+  it("is asked to try again while the cloud cannot check", async () => {
+    const token = await mobileToken();
+    const { body, key } = await register(token);
+    accountApps = () => {
+      throw new Error("Connection terminated unexpectedly");
+    };
+    __resetAccountAppsForTests();
+    for (const appId of ["starkeep-drive", "photos"]) {
+      const res = await exchange(token, body.keyId as string, key, appId);
+      expect(res.statusCode, appId).toBe(503);
+      expect(JSON.parse(res.body).code, appId).toBe("ACCOUNT_APPS_UNAVAILABLE");
+    }
+    const again = await register(token, { key });
+    expect(again.status).toBe(503);
+    expect(again.body.code).toBe("ACCOUNT_APPS_UNAVAILABLE");
   });
 });
 

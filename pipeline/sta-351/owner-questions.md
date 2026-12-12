@@ -257,4 +257,17 @@ The owner's answer of 2026-12-10 placed entitlements in "a platform table", and 
 
 Answer:
 
+### F97. May links to files that an app fetched before the cloud operator removed the app keep working until the links expire, up to six hours? — STA-351 step 4, Merge-safe
+
+Problem: A cloud operator who removes an app expects the app to lose the member's files within fifteen minutes, while the app may hold links to single files that open for longer.
+
+An app shows a member's photos through signed links. Each link opens one file, without another check, until the link expires. A link to a photo's display size lasts six hours, and a link to an original lasts one hour by default. After the removal the app gets no new link, no list of files and no records. The same links already outlive a sign-out and the removal of a member's data library. Requirement R25 says that a removal stops every path within fifteen minutes, and the requirement does not mention these links.
+
+- Option 1: Keep the links as they are. An app that kept a link can open that one file for up to six hours after the removal.
+- Option 2: Shorten every link to fifteen minutes. Each app then asks for new links four times an hour, a page left open shows broken photos after fifteen minutes, and the browser keeps fewer photos in its cache.
+- Recommendation: Option 1, because the app had already shown the member those files, and the member was allowed to see them. Option 2 makes every member's photos load more often for the sake of a rare change.
+- Scope: Merge-safe. Option 2 changes one time limit and the apps' link renewal.
+
+Answer:
+
 ## Answered

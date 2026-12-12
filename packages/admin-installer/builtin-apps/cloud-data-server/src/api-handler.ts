@@ -304,6 +304,7 @@ import {
   canWriteCategory,
   type AccessGrants,
 } from "./access-enforcer.js";
+import { refuseAccountApp, type AccountAppRefusal } from "./account-apps.js";
 
 // `pg` keeps its type parsers in module state, so this runs once, at import,
 // before any client on this module issues a query. Without it the driver turns
@@ -1857,6 +1858,20 @@ async function platformClient(
   return client;
 }
 
+/**
+ * Why the account may not use the app, or null. Every branch that admits an
+ * app's request for a user asks, after its data group check. See account-apps.ts.
+ */
+function refuseAppFor(
+  userId: string,
+  appId: string,
+  accountId: string,
+  toClose: Array<() => Promise<void>>,
+): Promise<AccountAppRefusal | null> {
+  let client: Promise<DatabaseClient> | null = null;
+  return refuseAccountApp(userId, appId, () => (client ??= platformClient(accountId, toClose)));
+}
+
 // ---------------------------------------------------------------------------
 // Scheduled jobs: what the dispatcher needs from the data server
 // ---------------------------------------------------------------------------
@@ -3279,7 +3294,8 @@ async function admitBrowserKey(req: {
   accountId: string;
   toClose: Array<() => Promise<void>>;
 }): Promise<
-  { userId: string; key: BrowserKeyRecord; channel: string } | { status: number; message: string }
+  | { userId: string; key: BrowserKeyRecord; channel: string }
+  | { status: number; message: string; code?: string }
 > {
   if (req.method !== "POST" || req.subPath !== "/sync/exchange") {
     return { status: 403, message: "A browser key signs sync exchanges only" };
@@ -3353,6 +3369,9 @@ async function admitBrowserKey(req: {
     const appChannelRefusal = appChannelPushRefusal(req.method, req.subPath, req.body);
     if (appChannelRefusal) return { status: 403, message: appChannelRefusal };
   }
+  // The key's app on either channel, as the grants below are.
+  const appRefusal = await refuseAccountApp(claims.sub, key.appId, async () => client);
+  if (appRefusal) return appRefusal;
   try {
     await touchBrowserKey(client, key, nowMs);
   } catch (err) {
@@ -3859,10 +3878,11 @@ async function handleEvent(
         loadIdentities: () => loadMobileIdentities(accountId, claims.sub),
         ...(attestationRootsOverride ? { roots: attestationRootsOverride } : {}),
         revoked: async () => revokedSerialsOverride ?? (await revokedSerials()),
+        refuseApp: (attestedAppId) => refuseAppFor(claims.sub, attestedAppId, accountId, toClose),
       });
       return result.ok
         ? ok({ keyId: result.keyId, appId: result.appId })
-        : clientErr(result.message, result.status);
+        : clientErr(result.message, result.status, result.code);
     }
 
     // Three callers. A *mobile app* presents a mobile-apps token and a
@@ -3977,6 +3997,15 @@ async function handleEvent(
       if (!groupsMayUseData(claims.groups)) {
         return clientErr("This account has no data library on this cloud", 403);
       }
+      // The attested app on either channel: on Drive's channel too, the phone
+      // reads and writes common data as that app.
+      const refusal = await refuseAppFor(
+        claims.sub,
+        record.appId,
+        getAccountId(context.invokedFunctionArn),
+        toClose,
+      );
+      if (refusal) return clientErr(refusal.message, refusal.status, refusal.code);
       subjectUserId = claims.sub;
       mobileKey = record;
     } else if (browserKeyId !== undefined) {
@@ -4001,7 +4030,7 @@ async function handleEvent(
         accountId: getAccountId(context.invokedFunctionArn),
         toClose,
       });
-      if ("status" in refusal) return clientErr(refusal.message, refusal.status);
+      if ("status" in refusal) return clientErr(refusal.message, refusal.status, refusal.code);
       subjectUserId = refusal.userId;
       browserKey = refusal.key;
       appId = refusal.channel;
@@ -4041,6 +4070,13 @@ async function handleEvent(
       if (!groupsMayUseData(claims.groups)) {
         return clientErr("This account has no data library on this cloud", 403);
       }
+      const refusal = await refuseAppFor(
+        claims.sub,
+        appId,
+        getAccountId(context.invokedFunctionArn),
+        toClose,
+      );
+      if (refusal) return clientErr(refusal.message, refusal.status, refusal.code);
       subjectUserId = claims.sub;
     } else {
       const hmacSecret = await loadAppHmacSecret(appId);
@@ -4109,6 +4145,13 @@ async function handleEvent(
         if (!groupsMayUseData(claims.groups)) {
           return clientErr("This account has no data library on this cloud", 403);
         }
+        const refusal = await refuseAppFor(
+          claims.sub,
+          appId,
+          getAccountId(context.invokedFunctionArn),
+          toClose,
+        );
+        if (refusal) return clientErr(refusal.message, refusal.status, refusal.code);
         subjectUserId = claims.sub;
         serverForUser = true;
       }

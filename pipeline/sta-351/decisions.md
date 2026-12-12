@@ -230,3 +230,19 @@
   - The cloud data server's own ID gets no exemption, which section D3 named. No request signs with that ID, because the server has no app credentials.
 - Cost to reverse: low, one module.
 - Tags: data, behaviour
+
+### STA-351 · step 4 · 2026-12-12 07:54 — which check covers each path of S6
+
+- Question: Where does each path to an app's data meet the account's apps, and which app does the path name?
+- Alternatives: one check after all branches; one check in each branch, right after the branch's data group check.
+- Choice: One check in each branch, as section D6 of the plan says, because each branch names its app from a different credential.
+  - P3 to P6, an app's server: the app whose signature the request carries. The vault, the job routes, the registration of a browser key and the public links follow in the same branch, so the one check covers them.
+  - P10, a phone: the app that attested the key, on Drive's channel and on the app's own.
+  - P11, a phone's key registration: the attested app. Only `registerMobileKey` learns that app, so the registration asks through a new dependency before it stores the key. A check before the attestation could name no app.
+  - P12, a browser's offline copy: the key's app, on both channels. The check runs after the signature, so a caller without the key learns nothing, and before the key's idle clock moves.
+  - P13, a signed-in computer: the channel's app. Drive's channel is never checked (F90).
+  - The app's health check names no member and reads no member's data, so no check applies.
+- The steps S7 to S11 cover P1, P2, P7 to P9 and P14 to P18. Until S7 lands, a delegation or a job of a refused app still runs.
+- A signed file link that an app fetched before the removal opens until the link expires, up to six hours for a display size. R25 does not mention such links, and owner question F97 asks about them. The code keeps them as they are.
+- Cost to reverse: low, one call per branch.
+- Tags: security, behaviour

@@ -3929,6 +3929,12 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
+  "packages/admin-installer/__tests__/integration/cloud-account-apps.test.ts › the tables of each account's apps > come to a cloud of release 2 with no question, and limit no account": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "f7180d82",
+    "date": "2026-12-12"
+  },
   "packages/admin-installer/__tests__/integration/cloud-app-data-migration.test.ts › a cloud of release 1 > takes both moves in one run, the second over what the first left (MIGRATE-025)": {
     "status": "passing",
     "tier": "integration",
@@ -5151,6 +5157,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/account-apps.test.ts › how long an answer lives > serves one account's requests from one read for two minutes, and no longer": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "f7180d82",
+    "date": "2026-12-12"
+  },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › a cached app session that the database refuses (STA-305) > assumes the app's role again when the database refuses the cached session's token (CLOUD-RUN-100)": {
     "status": "passing",
     "tier": "unit",
@@ -5193,6 +5205,24 @@
     "tier": "unit",
     "commit": "0e63bd4a",
     "date": "2026-12-11"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-auth.test.ts › an app that the member's account may not use > gets the same forbidden answer on every route, and nothing is read as the app (ACCESS-266)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "f7180d82",
+    "date": "2026-12-12"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-auth.test.ts › an app that the member's account may not use > serves the apps on the member's list, and members whom nobody limited": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "f7180d82",
+    "date": "2026-12-12"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser whose member may not use the app > is refused on both channels before any read, and syncs with the same key once the app is back": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "f7180d82",
+    "date": "2026-12-12"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser's signed exchange > forbids a channel header that names any app but Drive (ACCESS-242)": {
     "status": "passing",
@@ -5289,6 +5319,24 @@
     "tier": "unit",
     "commit": "c8e5303e",
     "date": "2026-12-04"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › a device whose member may not use every app > syncs the member's files and each allowed app, and no other app": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "f7180d82",
+    "date": "2026-12-12"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › a device whose member may not use every app > syncs the member's files with no apps at all, and with no check": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "f7180d82",
+    "date": "2026-12-12"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a phone whose member may not use its app > is refused on both channels, and syncs again with the same key once the app is back": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "f7180d82",
+    "date": "2026-12-12"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a signed request > passes the gate for its attested app's public links": {
     "status": "passing",

@@ -1012,7 +1012,10 @@ Scenario: [ACCESS-265] A member using an app that a cloud operator removed from 
 @cloud
 Scenario: [ACCESS-266] An app developer gets a forbidden answer that names the missing app access for a member who may not use the app
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-auth.test.ts › "an app that the member's account may not use > gets the same forbidden answer on every route, and nothing is read as the app (ACCESS-266)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/account-apps.test.ts › "how long an answer lives > serves one account's requests from one read for two minutes, and no longer"
+  # Result: passing since 2026-12-12 (unit, f7180d82)
+  # Coverage: partial. No test asks a deployed cloud.
   # Note: ACCESS-179 states the different answer for an account with no data library.
   Given a member signed in to an app developer's cloud app
   And a cloud operator then removed the app from the member's apps
@@ -1891,7 +1894,9 @@ Scenario: [ACCESS-083] A member cannot change the platform's own files with a co
 @local @cloud
 Scenario: [ACCESS-267] A member's computer keeps an app's changes while the member may not use the app, and syncs them once the app is back
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › "a device whose member may not use every app > syncs the member's files and each allowed app, and no other app"
+  # Result: passing since 2026-12-12 (unit, f7180d82)
+  # Coverage: partial. The test covers the cloud's answers. No test drives a computer.
   Given a member's computer is signed in and syncs Planner's tasks and the member's photos
   And a cloud operator removed Planner from the member's apps
   When the member adds a task in Planner on the computer fifteen minutes later
@@ -1906,7 +1911,9 @@ Scenario: [ACCESS-267] A member's computer keeps an app's changes while the memb
 @local @cloud
 Scenario: [ACCESS-279] A member who may use only Photos keeps syncing every file of the library on a computer
   # Intent: unclear F90
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › "a device whose member may not use every app > syncs the member's files with no apps at all, and with no check"
+  # Result: passing since 2026-12-12 (unit, f7180d82)
+  # Coverage: partial. The test covers the cloud's answer. No test carries a document between two computers.
   Given a member's account may use Photos only
   And the member's computer is signed in and syncs the member's library
   When the member adds a document to the library on the computer
@@ -2137,7 +2144,9 @@ Scenario: [ACCESS-101] An app developer finds a phone app stopped at once when a
 @cloud @mobile
 Scenario: [ACCESS-268] A member's phone keeps photos taken while the member may not use Photos, and syncs them once Photos is back
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone whose member may not use its app > is refused on both channels, and syncs again with the same key once the app is back"
+  # Result: passing since 2026-12-12 (unit, f7180d82)
+  # Coverage: partial. The test covers the cloud's answers. No test drives Photos on a phone.
   # Note: What Photos shows while the cloud refuses its sync is Photos' own message.
   Given a member uses Photos on a phone
   And a cloud operator removed Photos from the member's apps
@@ -2356,7 +2365,9 @@ Scenario: [ACCESS-253] A member's offline-ready app refuses further changes that
 @cloud
 Scenario: [ACCESS-269] A member's browser keeps changes an offline-ready app made while the member may not use the app, and syncs them once the app is back
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser whose member may not use the app > is refused on both channels before any read, and syncs with the same key once the app is back"
+  # Result: passing since 2026-12-12 (unit, f7180d82)
+  # Coverage: partial. The test covers the cloud's answers. No test drives a browser.
   Given a member uses an offline-ready Planner in a browser
   And the browser went offline, and the member added a task there
   And a cloud operator removed Planner from the member's apps before the browser came back online

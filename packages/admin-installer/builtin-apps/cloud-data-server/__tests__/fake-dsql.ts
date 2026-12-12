@@ -201,6 +201,10 @@ export function fakeDsqlWithGrants(
 /** The read of which apps an account may use. */
 export const ACCOUNT_APPS = /from "platform"\."accounts"/;
 
+/** An account that may use these apps alone, as {@link ACCOUNT_APPS} reads it. */
+export const onlyApps = (...appIds: string[]): Rows =>
+  (appIds.length > 0 ? appIds : [null]).map((app_id) => ({ all_apps: false, app_id }));
+
 /** A node watermark raise, on the common-data tables or an app's. */
 export const NODE_WATERMARK_RAISE =
   /^insert into "(?:common_data"\."node_watermarks_(?:records|labels)|app_data"\."\w+__starkeep_node_watermarks)" /;
