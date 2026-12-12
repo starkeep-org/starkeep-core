@@ -5,6 +5,7 @@
  * server's proxy.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { SYNC_PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
 import { openOfflineData, type OfflineData } from "../../src/browser/client.js";
 import { rememberedMember, withStore } from "../../src/browser/store.js";
 import { DICE_INSTALLED_ACCESS, DICE_MANIFEST } from "./fixture.js";
@@ -108,7 +109,7 @@ async function offline(value: boolean): Promise<void> {
   });
 }
 
-/** Set the cloud's sync version; the copy's is 1. */
+/** Set the cloud's sync version; the copy's is `SYNC_PROTOCOL_VERSION`. */
 async function cloudSyncVersion(version: number): Promise<void> {
   await fetch("/__stand-in-cloud/sync-version", {
     method: "POST",
@@ -557,7 +558,7 @@ describe("the offline copy", () => {
     const c = await client();
     await until(() => c.status === "offline-ready");
     await c.sync();
-    await cloudSyncVersion(2);
+    await cloudSyncVersion(SYNC_PROTOCOL_VERSION + 1);
     try {
       await insert(c, "held", 1);
       expect(await c.sync()).toBe("update-required");
@@ -565,7 +566,7 @@ describe("the offline copy", () => {
       expect(c.pendingChanges()).toBe(1);
       // The reload loads the app's version that matches the cloud; the
       // stand-in returns the cloud to the copy's version instead.
-      await cloudSyncVersion(1);
+      await cloudSyncVersion(SYNC_PROTOCOL_VERSION);
       c.close();
       open.splice(open.indexOf(c), 1);
       const reloaded = await client();
@@ -573,7 +574,7 @@ describe("the offline copy", () => {
       await until(() => reloaded.pendingChanges() === 0);
       expect(await ids(reloaded)).toContain("held");
     } finally {
-      await cloudSyncVersion(1);
+      await cloudSyncVersion(SYNC_PROTOCOL_VERSION);
     }
   });
 

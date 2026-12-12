@@ -47,8 +47,11 @@ export function protocolSatisfies(required: string, platform: string): boolean {
  * the wire, such as stored object keys, raises it. The cloud refuses a
  * request whose version differs with HTTP 426, and a device stops syncing
  * when the cloud's `/health` reports another version.
+ *
+ * - 1: the first release with sync versions, and every build before it.
+ * - 2: the keys of common data start with `common-data/`.
  */
-export const SYNC_PROTOCOL_VERSION = 1;
+export const SYNC_PROTOCOL_VERSION = 2;
 
 /** The request header that carries a device's sync version. */
 export const SYNC_VERSION_HEADER = "Starkeep-Sync-Version";
@@ -62,6 +65,26 @@ export const SYNC_VERSION_HEADER = "Starkeep-Sync-Version";
 export function readSyncVersion(value: string | number | null | undefined): number {
   const n = typeof value === "number" ? value : value ? Number(value) : NaN;
   return Number.isInteger(n) && n >= 1 ? n : 1;
+}
+
+/**
+ * Whether a request under `/apps/<app>` comes from a sync client, so that the
+ * cloud compares its version. A sync client sends no plain `GET /files/<key>`
+ * and no `GET /sync/exchange`; those go on to the signature check, which
+ * refuses a stranger. An app uploads through `POST /files/presign` too and
+ * names no version, because the cloud builds the key for it, so that route
+ * counts only with the version header. A device from before the header that
+ * calls it names an old key, which the route refuses.
+ */
+export function isSyncClientRequest(
+  method: string,
+  subPath: string,
+  versionHeader: string | undefined,
+): boolean {
+  if (subPath === "/sync/exchange") return method === "POST";
+  if (!subPath.startsWith("/files/")) return false;
+  if (method === "GET") return /\/(presign|stat)$/.test(subPath);
+  return subPath !== "/files/presign" || versionHeader !== undefined;
 }
 
 /**

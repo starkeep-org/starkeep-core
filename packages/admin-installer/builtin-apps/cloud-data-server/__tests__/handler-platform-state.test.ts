@@ -11,7 +11,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
 import { GetParameterCommand, ParameterNotFound, SSMClient } from "@aws-sdk/client-ssm";
-import { PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
+import { PROTOCOL_VERSION, SYNC_PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import {
   __resetPlatformLogForTests,
@@ -80,7 +80,7 @@ describe("health", () => {
     expect(body(res)).toEqual({
       status: "ok",
       protocolVersion: PROTOCOL_VERSION,
-      syncProtocolVersion: 1,
+      syncProtocolVersion: 2,
     });
   });
 
@@ -108,19 +108,50 @@ describe("the sync version gate", () => {
 
   it("refuses an exchange on another version before the signature check or any read", async () => {
     const res = await handler(
-      event("POST", "/apps/photos/sync/exchange", { "Starkeep-Sync-Version": "2" }),
+      event("POST", "/apps/photos/sync/exchange", { "Starkeep-Sync-Version": "3" }),
       context,
     );
     expect(res.statusCode).toBe(426);
     expect(body(res).message).toBe(
-      "This device uses sync version 2, and the cloud uses 1. Update the cloud.",
+      "This device uses sync version 3, and the cloud uses 2. Update the cloud.",
     );
   });
 
-  it("lets a sync request without the header through, as version 1 (SYNC-083)", async () => {
-    const res = await handler(event("POST", "/apps/photos/sync/exchange"), context);
-    expect(res.statusCode).not.toBe(426);
+  it("counts a sync request without the header as version 1 (SYNC-083)", async () => {
     expect(syncVersionRefusalFor({}, 1)).toBeNull();
+    for (const [method, path] of [
+      ["POST", "/apps/photos/sync/exchange"],
+      ["POST", "/apps/photos/files/presign-batch"],
+      ["GET", "/apps/photos/files/common-data%2Fu1%2Fimage%2Fh/presign"],
+    ] as const) {
+      const res = await handler(event(method, path), context);
+      expect(res.statusCode, path).toBe(426);
+      expect(body(res).message).toBe(
+        "This device uses sync version 1, and the cloud uses 2. Update this device.",
+      );
+    }
+  });
+
+  it("lets a sync request on the cloud's own version through", async () => {
+    const headers = { "Starkeep-Sync-Version": String(SYNC_PROTOCOL_VERSION) };
+    const res = await handler(event("POST", "/apps/photos/sync/exchange", headers), context);
+    expect(res.statusCode).not.toBe(426);
+  });
+
+  it("lets an app's own upload through, which names no sync version (SHARED-007)", async () => {
+    const res = await handler(event("POST", "/apps/photos/files/presign"), context);
+    expect(res.statusCode).not.toBe(426);
+    // A sync client uses the same route, and names its version there.
+    const device = { "Starkeep-Sync-Version": "3" };
+    const refused = await handler(event("POST", "/apps/photos/files/presign", device), context);
+    expect(refused.statusCode).toBe(426);
+  });
+
+  it("leaves requests that no sync client sends to the signature check", async () => {
+    // The installer's probe sends these with no credentials and expects a refusal.
+    for (const path of ["/apps/photos/files/probe", "/apps/photos/sync/exchange"]) {
+      expect((await handler(event("GET", path), context)).statusCode, path).toBe(401);
+    }
   });
 });
 

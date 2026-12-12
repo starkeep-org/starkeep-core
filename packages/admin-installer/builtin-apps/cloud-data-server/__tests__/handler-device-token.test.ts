@@ -24,6 +24,7 @@ import {
   TEST_POOL_ID,
   TEST_REGION,
 } from "./user-token.js";
+import { SYNC_HEADERS } from "./sync-headers.js";
 
 const ssmMock = mockClient(SSMClient);
 const stsMock = mockClient(STSClient);
@@ -92,6 +93,7 @@ function event(args: {
     rawPath: args.path,
     requestContext: { http: { method: args.method } },
     headers: {
+      ...SYNC_HEADERS,
       ...(args.token !== undefined ? { "X-Starkeep-User-Token": args.token } : {}),
       ...(args.headers ?? {}),
     },

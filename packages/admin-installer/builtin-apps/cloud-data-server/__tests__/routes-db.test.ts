@@ -22,6 +22,7 @@ import {
 import { signRequest } from "@starkeep/app-client";
 import { appSyncableTableInfo, FILE_RECORDS_TABLE_INFO } from "@starkeep/common-data-api";
 import { installUserTokenFixture, TEST_USER_ID } from "./user-token.js";
+import { SYNC_HEADERS } from "./sync-headers.js";
 import { dataRecordObjectKey, serializeHLC } from "@starkeep/protocol-primitives";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import {
@@ -141,7 +142,7 @@ function signedEvent(args: {
   return {
     rawPath: `/apps/${args.appId}${args.subPath}`,
     requestContext: { http: { method: args.method } },
-    headers: { ...headers, "X-Starkeep-User-Token": userToken },
+    headers: { ...SYNC_HEADERS, ...headers, "X-Starkeep-User-Token": userToken },
     ...(bodyStr !== undefined ? { body: bodyStr } : {}),
     ...(args.query ? { queryStringParameters: args.query } : {}),
   };
@@ -1823,7 +1824,7 @@ describe("sync exchange request validation", () => {
     expect(bodyOf(res)).toMatchObject({
       digest: [],
       digestPrefixLength: 5,
-      digestScopes: ["shared"],
+      digestScopes: ["common-data"],
     });
   });
 

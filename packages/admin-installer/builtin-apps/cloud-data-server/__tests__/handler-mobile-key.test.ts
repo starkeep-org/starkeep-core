@@ -24,6 +24,7 @@ import { mobileSignedMessage } from "@starkeep/protocol-primitives";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import { resetMobileKeyCaches } from "../src/mobile-keys.js";
 import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
+import { SYNC_HEADERS } from "./sync-headers.js";
 import {
   TEST_CERT_DIGEST,
   TEST_PACKAGE,
@@ -143,7 +144,7 @@ function event(args: {
   return {
     rawPath: args.path,
     requestContext: { http: { method: args.method } },
-    headers: args.headers ?? {},
+    headers: { ...SYNC_HEADERS, ...args.headers },
     ...(args.body !== undefined ? { body: args.body } : {}),
   };
 }

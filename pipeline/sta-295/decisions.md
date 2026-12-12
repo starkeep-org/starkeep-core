@@ -1055,6 +1055,24 @@ Author: coordinator, 2026-12-11. The review is `pipeline/sta-295/early-review-c.
 - Cost to reverse: low.
 - Tags: copy, upgrade
 
+### STA-295 · step 4 · 2026-12-11 18:54 — the version check leaves an app's own upload alone
+
+- Question: Plan D13 says that only sync clients call `/files/*`. Photos, the example app and Probe also call `POST /files/presign`, and they send no version header. At version 2 the cloud would answer every app's upload with 426. Which requests does the check cover?
+- Alternatives: every app sends the header; the check covers only requests with the header; the check covers what a sync client sends, and the single upload route only with the header.
+- Choice: The third. Apps stay free of the platform's sync version (SYNC-081 says so), and no app needs a release for the upgrade. A device from before the header that calls the single upload route names a `shared/` key, which the route refuses, because the key lies outside the member's `common-data/` prefix. The exchange, the batch and multipart uploads and the download routes still count a missing header as version 1.
+- The check also leaves `GET /sync/exchange` and a plain `GET /files/<key>` to the signature check. No sync client sends them, and the installer's probe expects 401 or 403 there.
+- `isSyncClientRequest` in `@starkeep/protocol-primitives` holds the rule for the cloud data server and the testkit's fake cloud.
+- Cost to reverse: low.
+- Tags: sync, protocol
+
+### STA-295 · step 4 · 2026-12-11 18:54 — C-11 runs before C-10, and the version 1 scenarios keep unit tests
+
+- Question: The coordinator moved C-11 forward. SYNC-083 and SYNC-084 describe devices and clouds on version 1. Which tests guard them once this build runs version 2?
+- Alternatives: retire the scenarios; keep them on unit tests that set the version.
+- Choice: Keep them on unit tests. The gate takes the version as a parameter, so a test can ask it as version 1. The integration test of SYNC-084 becomes the opposite case: a computer on version 2 sends nothing to a cloud from before sync versions, from its first start on (SYNC-075).
+- Cost to reverse: low.
+- Tags: sync, tests
+
 ### STA-295 · step 4 · 2026-12-11 18:58 — each copy first deletes the unfinished copies of stopped processes
 
 - Question: The unfinished copy's name must be unique per run, use no Node global in shared code, and leave no file that nobody removes (ruling 5, and the coordinator's message about the lint failure). Who names it, and who removes a stopped run's file?

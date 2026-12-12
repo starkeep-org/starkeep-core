@@ -4,6 +4,7 @@
  * plan D13). The fake cloud plays each; the computer's data server is real.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { SYNC_PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
 import {
   startFakeCloud,
   startLocalDataServer,
@@ -66,7 +67,7 @@ async function syncUntilInCloud(id: string): Promise<void> {
 
 describe("a cloud on a newer sync version", () => {
   it("holds the computer's changes, names this computer, and resumes once the versions match (SYNC-077, SYNC-076)", async () => {
-    cloud.platform.syncProtocolVersion = 2;
+    cloud.platform.syncProtocolVersion = SYNC_PROTOCOL_VERSION + 1;
     try {
       const id = await documentOnComputer("held.pdf");
       expect((await syncNow()).complete).toBe(false);
@@ -78,26 +79,54 @@ describe("a cloud on a newer sync version", () => {
       expect(health.updateRequired).toBe("device");
       expect(await inCloud(id)).toBe(false);
 
-      cloud.platform.syncProtocolVersion = 1;
+      cloud.platform.syncProtocolVersion = SYNC_PROTOCOL_VERSION;
       await syncUntilInCloud(id);
       expect(await updateRequired()).toBeNull();
     } finally {
-      cloud.platform.syncProtocolVersion = 1;
+      cloud.platform.syncProtocolVersion = SYNC_PROTOCOL_VERSION;
     }
   });
 });
 
 describe("a cloud from before sync versions", () => {
-  it("syncs as before, with no update required (SYNC-084)", async () => {
-    cloud.platform.syncProtocolVersion = null;
+  it("gets nothing from a newer computer, not even at its start, until the cloud updates (SYNC-075, SYNC-076)", async () => {
+    // Such a cloud refuses no request, so only the computer holds its changes back.
+    const oldCloud = await startFakeCloud();
+    oldCloud.platform.syncProtocolVersion = null;
+    const computer = await startLocalDataServer({
+      config: { apiGatewayUrl: oldCloud.url, pullIntervalMs: 100, pushDebounceMs: 20 },
+    });
     try {
-      const id = await documentOnComputer("old-cloud.pdf");
-      await syncUntilInCloud(id);
-      expect(await updateRequired()).toBeNull();
+      const app = await builtinAppCreds(computer, "starkeep-drive");
+      const { record } = await createRecordWithBytes(app, {
+        type: "document/pdf",
+        contentType: "application/pdf",
+        bytes: "bytes of old-cloud.pdf",
+        fileName: "old-cloud.pdf",
+      });
+      const status = async () =>
+        (await (await app.fetch("/sync/status")).json()) as { updateRequired: string | null };
+      await expect.poll(async () => (await status()).updateRequired).toBe("cloud");
+      // Long enough for several rounds and uploads, if any ran.
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      const syncRequests = () =>
+        oldCloud.appRequestLog.filter((r) => !r.endsWith("/deployment/settings"));
+      expect(syncRequests()).toEqual([]);
+
+      oldCloud.platform.syncProtocolVersion = SYNC_PROTOCOL_VERSION;
+      await app.fetch("/sync/now", { method: "POST" });
+      // The uploader starts with the first round, so the bytes arrive too.
+      await expect
+        .poll(async () => (await oldCloud.commonRecords()).map((r) => r.id), { timeout: 20_000 })
+        .toContain(record.id);
+      await expect
+        .poll(() => syncRequests().some((r) => r.includes("/files/")), { timeout: 20_000 })
+        .toBe(true);
     } finally {
-      cloud.platform.syncProtocolVersion = 1;
+      await computer.stop();
+      await oldCloud.close();
     }
-  });
+  }, 60_000);
 });
 
 describe("a cloud that is upgrading", () => {

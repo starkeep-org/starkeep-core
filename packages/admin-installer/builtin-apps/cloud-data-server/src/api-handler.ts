@@ -42,7 +42,6 @@ import {
 import {
   cachedPlatformState,
   isHealthRoute,
-  isSyncRoute,
   platformRefusal,
   readPlatformState,
   syncHealthFields,
@@ -97,6 +96,8 @@ import {
   PROTOCOL_VERSION,
   CLOUD_TABLES,
   COMMON_DATA_KEY_PREFIX,
+  SYNC_VERSION_HEADER,
+  isSyncClientRequest,
 } from "@starkeep/protocol-primitives";
 import type {
   Category,
@@ -3780,12 +3781,13 @@ async function handleEvent(
     const { subPath } = parsed;
     // A sync client on another sync version is refused before any read or
     // write (SYNC-082). App routes carry no version and pass.
-    if (isSyncRoute(subPath)) {
-      const headers: Record<string, string | undefined> = {};
-      for (const [key, value] of Object.entries(event.headers ?? {})) {
-        if (typeof value === "string") headers[key.toLowerCase()] = value;
-      }
-      const refusal = syncVersionRefusalFor(headers);
+    const syncHeaders: Record<string, string | undefined> = {};
+    for (const [key, value] of Object.entries(event.headers ?? {})) {
+      if (typeof value === "string") syncHeaders[key.toLowerCase()] = value;
+    }
+    const syncVersion = syncHeaders[SYNC_VERSION_HEADER.toLowerCase()];
+    if (isSyncClientRequest(event.requestContext.http.method, subPath, syncVersion)) {
+      const refusal = syncVersionRefusalFor(syncHeaders);
       if (refusal) return refusal;
     }
     // The channel the request acts on. Only the browser branch below changes
