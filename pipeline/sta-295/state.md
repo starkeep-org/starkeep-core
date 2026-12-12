@@ -6,16 +6,17 @@
 - Size: large, in four slices: PR A versioning foundation (release 1), PR B code/docs/package rename with stored names unchanged, PR C breaking migration and prefix move (release 2), PR D one schema for every app's own tables (release 2, STA-296 folded in on 2026-12-07)
 - Order: 3
 - Operator: amkoller
-- Step: 6 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`); Reviewer B is done (`pipeline/sta-295/review-c-2.md`)
-- Next: the coordinator rules on findings 7 to 10 of `review-c-2.md`, then tier 3 standard and extended. F53 and F54 wait for the owner, both Provisional.
+- Step: 6 for release 2, PR C (plan `pipeline/sta-295/plan-release-2.md`); Reviewer B is done (`pipeline/sta-295/review-c-2.md`), and the implementer resolved findings 7 to 10
+- Next: the coordinator decides whether 0ae6562c needs a read by somebody else, then tier 3 standard and extended. F53 and F54 wait for the owner, both Provisional.
 - Blocked by: nothing. Core #285 merged on 2026-12-11, and the branch sits on main 05cefbdd (#287) since the rebase of 2026-12-11.
 - PR: PR C is draft #286, https://github.com/starkeep-org/starkeep-core/pull/286; PR A was #282 (merged 2026-12-10)
 - PR B branch: `feat/sta-295-common-data-rename`, from main b0194a72; plan `pipeline/sta-295/plan-pr-b.md`; draft PR #283, https://github.com/starkeep-org/starkeep-core/pull/283
-- IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59. Release 2 uses MIGRATE-030, MIGRATE-031, MIGRATE-032, SYNC-089, CLOUD-SETUP-231 to CLOUD-SETUP-238, CLI-041, SHARED-218 and SHARED-219 so far.
-- Updated: 2026-12-12 00:29
+- IDs: SYNC-075…099, LDS-142…169, CLOUD-SETUP-211…239, CLI-041…059, SHARED-215…239, APP-DATA-161…179, MIGRATE-001…099 (new prefix, if a new scenario file is needed), F44…59. Release 2 uses MIGRATE-030 to MIGRATE-034, SYNC-089, CLOUD-SETUP-231 to CLOUD-SETUP-239 (the range is full), CLI-041, SHARED-218 and SHARED-219 so far.
+- Updated: 2026-12-12 00:45
 
 ## Release 2 notes
 
+- 2026-12-12 step 6 (`impl-295c4`): findings 7 to 10 of `review-c-2.md`, in 0ae6562c. An update ends only its own hold (CLOUD-SETUP-239), resumes a cloud that is down without a flag (MIGRATE-033), says when a failed first install leaves the cloud upgrading (MIGRATE-034), and names the log after a yes (CLOUD-SETUP-235). Unit 6673/0/0 on 68d1539f, integration 1125/0/0 on 81d12eb8, the same code. The flag's new statements ran on PGlite, not yet on Aurora DSQL. No browser, tier 2 or AWS run followed this change locally.
 - 2026-12-12 step 6 (`revB-295c`): review of cdae970f, ten findings, six fixed and four design findings. Changes of logic: 95feae6f, 9e53e574, a2ebe02b and 9d056f8b. New: CLOUD-SETUP-238 and CLI-041. Unit 6663/0/0 on 9d056f8b, and on the same code integration 1124/0/0, browser 386/0/1 and tier 2 45/0/0. Owner questions: none, so the next free number stays F55.
 - 2026-12-11 step 5 (`impl-295c4`): findings 6 to 8 of `review-c-1.md`. The cleanup copies every old file that a record names, the Trash included (daa45b32, F53). A held cloud can upgrade without a backup after a person's yes (c5f3a7dc, F54). The guide advises release 1 first (f36d4442). New: SHARED-219 and CLOUD-SETUP-235 to CLOUD-SETUP-237. Unit 6654/0/0 on f36d4442, integration 1123/0/0 on bb47c0cd, the same code. No browser, tier 2 or AWS run followed these changes locally. The next free question number is F55.
 - 2026-12-11 step 5 (`revA-295c`): review of 28d11f31, eight findings, five fixed. One change of logic: a held cloud always gets the install (14854e93). F53 is open, and the next free number is F54. Unit 6643/0/0 on f9ffef9f, integration 1123/0/0 on the same code.
