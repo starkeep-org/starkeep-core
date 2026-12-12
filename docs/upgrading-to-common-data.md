@@ -39,7 +39,7 @@ Update Starkeep on each computer, and Photos on each phone. Each device moves it
 
 ### 4. Delete the originals
 
-Once members' devices work, run:
+Until the cleanup, the cloud stores every file twice, and the cleanup frees that storage after 30 days. Once members' devices work, run:
 
 ```sh
 starkeep update --cleanup

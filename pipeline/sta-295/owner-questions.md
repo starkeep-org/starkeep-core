@@ -4,6 +4,8 @@
 
 ## Proceeding on a recommendation
 
+## Answered
+
 ### F52. Should the cleanup free the cloud storage that the old files take? — STA-295, Provisional
 
 Problem: After `starkeep update --cleanup`, the cloud operator would still pay for a second copy of every file, and the question "Delete them? This cannot be undone." would not be true.
@@ -16,9 +18,7 @@ The files bucket of a real deployment keeps every earlier version of a file, so 
 - Recommendation: Option 3, because it frees the storage, as option 2 does, without a right to delete versions.
 - Scope: Provisional. A different answer changes one lifecycle rule and one line of the cleanup's output. C-10 builds the recommendation.
 
-Answer:
-
-## Answered
+Answer: Option 3 (owner, 2026-12-11).
 
 ### F51. Should the cloud's maintenance flag live in a table of the cloud database? — STA-295, Provisional
 
