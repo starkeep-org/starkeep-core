@@ -535,7 +535,7 @@ export interface SyncExchangeResponse {
   readonly digestPrefixLength?: number;
   /**
    * What the responder actually counted: one sorted scope name per data plane
-   * folded into {@link digest} — `"shared"` for the Drive channel's records and
+   * folded into {@link digest} — `"common-data"` for the Drive channel's records and
    * labels, `"<appId>.<table>"` for each app-syncable table.
    *
    * On the wire for the same reason the prefix length is. Both sides build the
@@ -553,10 +553,9 @@ export interface SyncExchangeResponse {
 /**
  * The scope name for the Drive channel's common records and labels in
  * {@link SyncExchangeResponse.digestScopes}. App-syncable tables name
- * themselves `"<appId>.<table>"`, which cannot collide with this. The wire
- * value is still `"shared"`.
+ * themselves `"<appId>.<table>"`, which cannot collide with this.
  */
-export const COMMON_DATA_DIGEST_SCOPE = "shared";
+export const COMMON_DATA_DIGEST_SCOPE = "common-data";
 
 export interface SyncTransport {
   exchange(request: SyncExchangeRequest): Promise<SyncExchangeResponse>;

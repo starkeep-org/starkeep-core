@@ -42,7 +42,7 @@ function health(answer: () => Promise<Response>) {
 
 describe("whether the cloud's code reads the maintenance flag", () => {
   it("says yes when the cloud's health reports its sync version", async () => {
-    const seen = health(async () => Response.json({ status: "ok", syncProtocolVersion: 1 }));
+    const seen = health(async () => Response.json({ status: "ok", syncProtocolVersion: 2 }));
     expect(await cloudCodeReadsFlag(io)).toBe(true);
     expect(seen).toEqual(["https://cloud.example/health"]);
   });

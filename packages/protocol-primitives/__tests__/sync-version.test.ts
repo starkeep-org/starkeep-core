@@ -12,8 +12,8 @@ import {
 } from "../src/protocol-version/index.js";
 
 describe("SYNC_PROTOCOL_VERSION", () => {
-  it("is 1 in the first release with sync versions", () => {
-    expect(SYNC_PROTOCOL_VERSION).toBe(1);
+  it("is 2, the version whose file keys start with common-data/", () => {
+    expect(SYNC_PROTOCOL_VERSION).toBe(2);
   });
 
   it("travels in the Starkeep-Sync-Version header", () => {

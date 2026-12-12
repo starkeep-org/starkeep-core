@@ -1,7 +1,17 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createHash } from "node:crypto";
-import { serializeHLC } from "@starkeep/protocol-primitives";
+import {
+  SYNC_PROTOCOL_VERSION,
+  SYNC_VERSION_HEADER,
+  serializeHLC,
+} from "@starkeep/protocol-primitives";
 import { startFakeCloud, type FakeCloud } from "../../src/index.js";
+
+/** What a sync client of this build sends. */
+const SYNC_HEADERS = {
+  "Content-Type": "application/json",
+  [SYNC_VERSION_HEADER]: String(SYNC_PROTOCOL_VERSION),
+};
 
 describe("fake cloud responder", () => {
   let cloud: FakeCloud;
@@ -22,7 +32,7 @@ describe("fake cloud responder", () => {
   it("serves an empty exchange on the Drive channel and logs it", async () => {
     const res = await fetch(`${cloud.url}/apps/starkeep-drive/sync/exchange`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: SYNC_HEADERS,
       body: JSON.stringify({ watermarks: {} }),
     });
     expect(res.status).toBe(200);
@@ -40,7 +50,7 @@ describe("fake cloud responder", () => {
     const key = "common-data/jpg/test-blob";
     const presignPut = await fetch(`${cloud.url}/apps/starkeep-drive/files/presign`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: SYNC_HEADERS,
       body: JSON.stringify({ key }),
     });
     expect(presignPut.status).toBe(200);
@@ -55,11 +65,13 @@ describe("fake cloud responder", () => {
 
     const head = await fetch(`${cloud.url}/apps/starkeep-drive/files/${encodeURIComponent(key)}`, {
       method: "HEAD",
+      headers: SYNC_HEADERS,
     });
     expect(head.status).toBe(200);
 
     const presignGet = await fetch(
       `${cloud.url}/apps/starkeep-drive/files/${encodeURIComponent(key)}/presign`,
+      { headers: SYNC_HEADERS },
     );
     expect(presignGet.status).toBe(200);
     const { url: getUrl } = (await presignGet.json()) as { url: string };
@@ -71,13 +83,13 @@ describe("fake cloud responder", () => {
     cloud.failures.exchanges = 1;
     const failing = await fetch(`${cloud.url}/apps/starkeep-drive/sync/exchange`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: SYNC_HEADERS,
       body: JSON.stringify({ watermarks: {} }),
     });
     expect(failing.status).toBe(500);
     const recovered = await fetch(`${cloud.url}/apps/starkeep-drive/sync/exchange`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: SYNC_HEADERS,
       body: JSON.stringify({ watermarks: {} }),
     });
     expect(recovered.status).toBe(200);
@@ -109,7 +121,7 @@ describe("fake cloud responder", () => {
     const timestamp = { wallTime: Date.now(), counter: 0, nodeId: "test-node" };
     const res = await fetch(`${cloud.url}/apps/rowsapp/sync/exchange`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: SYNC_HEADERS,
       body: JSON.stringify({
         watermarks: {},
         appSyncableRows: [
@@ -145,7 +157,7 @@ describe("fake cloud responder", () => {
     async function presign(): Promise<{ url: string; checksumSha256?: string }> {
       const res = await fetch(`${cloud.url}/apps/starkeep-drive/files/presign`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: SYNC_HEADERS,
         body: JSON.stringify({ key }),
       });
       expect(res.status).toBe(200);

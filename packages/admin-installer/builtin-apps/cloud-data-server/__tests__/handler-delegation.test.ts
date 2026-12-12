@@ -28,6 +28,7 @@ import type { JobRow } from "../src/job-store.js";
 import { FakeDsql } from "./fake-dsql.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
 import { installUserTokenFixture, mintTestUserToken, TEST_USER_ID } from "./user-token.js";
+import { SYNC_HEADERS } from "./sync-headers.js";
 
 type HandlerModule = typeof import("../src/api-handler.js");
 
@@ -97,6 +98,7 @@ function call(args: {
 }): Promise<{ statusCode: number; body: string }> {
   const appId = args.appId ?? APP;
   const headers: Record<string, string> = {
+    ...SYNC_HEADERS,
     ...(args.sign === false
       ? {}
       : signRequest({

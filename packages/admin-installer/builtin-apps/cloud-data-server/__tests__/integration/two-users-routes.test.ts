@@ -27,6 +27,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { signRequest } from "@starkeep/app-client";
 import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
 import { installUserTokenFixture, mintTestUserToken } from "../user-token.js";
+import { SYNC_HEADERS } from "../sync-headers.js";
 import {
   createAppNodeWatermarks,
   createCloudSchema,
@@ -211,7 +212,7 @@ function as(
   return {
     rawPath: `/apps/${appId}${subPath}`,
     requestContext: { http: { method } },
-    headers: { ...headers, "X-Starkeep-User-Token": tokens[userId]! },
+    headers: { ...SYNC_HEADERS, ...headers, "X-Starkeep-User-Token": tokens[userId]! },
     ...(bodyStr !== undefined ? { body: bodyStr } : {}),
   };
 }
@@ -223,7 +224,7 @@ async function callAsDevice(userId: string, method: string, subPath: string, bod
     {
       rawPath: `/apps/${DRIVE}${subPath}`,
       requestContext: { http: { method } },
-      headers: { "X-Starkeep-User-Token": deviceTokens[userId]! },
+      headers: { ...SYNC_HEADERS, "X-Starkeep-User-Token": deviceTokens[userId]! },
       ...(bodyStr !== undefined ? { body: bodyStr } : {}),
     },
     context,
@@ -416,6 +417,7 @@ describe("a mobile app through the broker", () => {
             rawPath: `/apps/${appId}${subPath}`,
             requestContext: { http: { method } },
             headers: {
+              ...SYNC_HEADERS,
               "X-Starkeep-User-Token": token,
               "X-Starkeep-Key-Id": keyId,
               "X-Starkeep-Key-Sig": sign("sha256", message, (key as KeyPair).privateKey).toString(

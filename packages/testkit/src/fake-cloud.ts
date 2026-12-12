@@ -39,6 +39,7 @@ import {
   AUTH_CONFIG_ROUTE,
   DEPLOYMENT_SETTINGS_ROUTE,
   SYNC_PROTOCOL_VERSION,
+  isSyncClientRequest,
   SYNC_VERSION_HEADER,
   UPGRADING_BODY,
   UPGRADING_RETRY_AFTER_SECONDS,
@@ -166,6 +167,8 @@ export interface FakeCloud {
   exchangeLog: FakeCloudExchangeLogEntry[];
   /** The key of every blob PUT the stand-in S3 stored, in order. */
   blobPutLog: string[];
+  /** Every request on an app's routes except health, as `<method> <path>`, refused ones included. */
+  appRequestLog: string[];
   clearExchangeLog(): void;
   /** Mutate to inject failures; counters self-decrement as they fire. */
   failures: FakeCloudFailures;
@@ -279,6 +282,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
 
   const exchangeLog: FakeCloudExchangeLogEntry[] = [];
   const blobPutLog: string[] = [];
+  const appRequestLog: string[] = [];
   const latency: FakeCloudLatency = { exchangeDelayMs: 0 };
   const inFlightExchanges = new Map<string, number>();
   const peakExchanges = new Map<string, number>();
@@ -554,6 +558,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
       sendJson(res, 200, health());
       return;
     }
+    appRequestLog.push(`${req.method} ${pathname}`);
 
     // The real cloud's order: the maintenance flag first, then the sync
     // version gate on the platform's sync routes, before any read or write.
@@ -565,12 +570,13 @@ export async function startFakeCloud(): Promise<FakeCloud> {
       res.end(JSON.stringify(UPGRADING_BODY));
       return;
     }
+    const header = req.headers[SYNC_VERSION_HEADER.toLowerCase()];
+    const sent = typeof header === "string" ? header : undefined;
     if (
       platform.syncProtocolVersion !== null &&
-      (rest === "/sync/exchange" || rest.startsWith("/files/"))
+      isSyncClientRequest(req.method ?? "GET", rest, sent)
     ) {
-      const sent = req.headers[SYNC_VERSION_HEADER.toLowerCase()];
-      const device = readSyncVersion(typeof sent === "string" ? sent : undefined);
+      const device = readSyncVersion(sent);
       if (device !== platform.syncProtocolVersion) {
         res.writeHead(426, {
           "Content-Type": "application/json",
@@ -892,6 +898,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     uninstallApp: (appId) => uninstallLocal(db, appId),
     exchangeLog,
     blobPutLog,
+    appRequestLog,
     clearExchangeLog: () => {
       exchangeLog.length = 0;
       peakExchanges.clear();

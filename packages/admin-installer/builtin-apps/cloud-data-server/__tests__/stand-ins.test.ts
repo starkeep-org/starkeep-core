@@ -30,6 +30,7 @@ import {
   type LoggedQuery,
 } from "./fake-dsql.js";
 import { installUserTokenFixture } from "./user-token.js";
+import { SYNC_HEADERS } from "./sync-headers.js";
 
 const ssmMock = mockClient(SSMClient);
 const stsMock = mockClient(STSClient);
@@ -151,7 +152,7 @@ function post(appId: string, body: unknown, path = "/data/records"): APIGatewayE
   return {
     rawPath: `/apps/${appId}${path}`,
     requestContext: { http: { method: "POST" } },
-    headers: { ...headers, "X-Starkeep-User-Token": userToken },
+    headers: { ...SYNC_HEADERS, ...headers, "X-Starkeep-User-Token": userToken },
     body: bodyStr,
   };
 }
@@ -628,7 +629,7 @@ describe("the platform's archiving decision", () => {
       {
         rawPath: `/apps/${appId}/sync/exchange`,
         requestContext: { http: { method: "POST" } },
-        headers: { ...headers, "X-Starkeep-User-Token": userToken },
+        headers: { ...SYNC_HEADERS, ...headers, "X-Starkeep-User-Token": userToken },
         body: bodyStr,
       },
       context,
@@ -696,7 +697,7 @@ describe("the platform's archiving decision", () => {
       {
         rawPath: `/apps/${appId}/sync/exchange`,
         requestContext: { http: { method: "POST" } },
-        headers: { ...headers, "X-Starkeep-User-Token": userToken },
+        headers: { ...SYNC_HEADERS, ...headers, "X-Starkeep-User-Token": userToken },
         body: bodyStr,
       },
       context,
@@ -857,6 +858,7 @@ describe("POST /data/records/:id/fidelity", () => {
       rawPath: `/apps/${appId}${path}`,
       requestContext: { http: { method: "POST" } },
       headers: {
+        ...SYNC_HEADERS,
         ...signRequest({
           appId,
           hmacSecret: `secret-${appId}`,
@@ -928,6 +930,7 @@ describe("reading the deployment's settings", () => {
       rawPath: `/apps/${appId}${path}`,
       requestContext: { http: { method: "POST" } },
       headers: {
+        ...SYNC_HEADERS,
         ...signRequest({
           appId,
           hmacSecret: `secret-${appId}`,
@@ -1064,6 +1067,7 @@ describe("POST /data/reap — the window it applies", () => {
       rawPath: `/apps/${appId}${path}`,
       requestContext: { http: { method: "POST" } },
       headers: {
+        ...SYNC_HEADERS,
         ...signRequest({ appId, hmacSecret: `secret-${appId}`, method: "POST", path, body }),
         "X-Starkeep-User-Token": userToken,
       },
@@ -1156,6 +1160,7 @@ describe("GET /deployment/settings", () => {
       rawPath: `/apps/${appId}${path}`,
       requestContext: { http: { method: "GET" } },
       headers: {
+        ...SYNC_HEADERS,
         ...signRequest({ appId, hmacSecret: `secret-${appId}`, method: "GET", path, body: "" }),
         "X-Starkeep-User-Token": userToken,
       },

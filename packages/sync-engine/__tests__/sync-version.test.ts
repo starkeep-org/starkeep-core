@@ -59,15 +59,21 @@ describe("the sync version header (F8)", () => {
 
     // Version 1 says what a missing header says (F44), so it sends none.
     const one = recordingFetch(() => json(EXCHANGE_ANSWER));
-    await createHttpSyncTransport({ baseUrl: "https://c/apps/a", fetch: one.impl }).exchange({
-      requesterWatermarks: {},
-    } as never);
+    await createHttpSyncTransport({
+      baseUrl: "https://c/apps/a",
+      fetch: one.impl,
+      syncVersion: 1,
+    }).exchange({ requesterWatermarks: {} } as never);
     expect(one.seen[0]?.headers).not.toHaveProperty("Starkeep-Sync-Version");
   });
 
   it("turns the cloud's 426 into a typed error naming the side to update", async () => {
     const older = recordingFetch(() => REFUSAL(2, 1));
-    const exchange = createHttpSyncTransport({ baseUrl: "https://c/apps/a", fetch: older.impl });
+    const exchange = createHttpSyncTransport({
+      baseUrl: "https://c/apps/a",
+      fetch: older.impl,
+      syncVersion: 1,
+    });
     const refusal = await exchange.exchange({ requesterWatermarks: {} } as never).catch((e) => e);
     expect(refusal).toBeInstanceOf(SyncVersionMismatchError);
     expect(refusal).toMatchObject({ deviceVersion: 1, cloudVersion: 2, update: "device" });

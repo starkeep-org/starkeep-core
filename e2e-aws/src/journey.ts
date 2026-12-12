@@ -57,6 +57,8 @@ import {
   deserializeHLC,
   typeCategory,
   type HLCTimestamp,
+  SYNC_PROTOCOL_VERSION,
+  SYNC_VERSION_HEADER,
 } from "@starkeep/protocol-primitives";
 import { appSyncableTableName, sqliteCompiler } from "@starkeep/storage-sqlite";
 import { AWS_TESTS_ENABLED, STACK_PREFIX, REGION, TEARDOWN } from "./env.js";
@@ -99,6 +101,11 @@ import { defineBackupSteps } from "./backup-steps.js";
 import { defineJobSteps, expectNoEnrollment, expectNoVault } from "./job-steps.js";
 import { appClientServes } from "./app-client-adoption.js";
 import { costReportSteps } from "./cost-report-steps.js";
+
+/** The version header a sync client of this build sends. */
+const SYNC_HEADERS: Record<string, string> = {
+  [SYNC_VERSION_HEADER]: String(SYNC_PROTOCOL_VERSION),
+};
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -485,7 +492,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
   ): Promise<{ rows: Record<string, HLCTimestamp>; bytes?: Record<string, HLCTimestamp> }> {
     const res = await cloudApp(channel).fetch("/sync/exchange", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...SYNC_HEADERS },
       body: JSON.stringify({ watermarks: {}, limit: 1 }),
     });
     const text = await res.text();
@@ -615,7 +622,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         cloudCoverage: async () => {
           const res = await cloudApp(drive).fetch("/sync/exchange", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...SYNC_HEADERS },
             body: JSON.stringify({ watermarks: {}, limit: 1 }),
           });
           const body = (await res.json()) as {
@@ -2106,67 +2113,71 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
               signedInControl: app.browser!.signedInControl,
               problemReport,
             });
-            const result = await page.evaluate(async (appId) => {
-              const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
-              const pair = await crypto.subtle.generateKey(
-                { name: "ECDSA", namedCurve: "P-256" },
-                false,
-                ["sign", "verify"],
-              );
-              const spki = new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey));
-              const reg = await fetch(`/apps/${appId}/api/session/browser-key`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ publicKey: b64(spki) }),
-              });
-              const regText = await reg.text();
-              const keyId = reg.ok ? (JSON.parse(regText) as { keyId: string }).keyId : "";
-              async function exchange(channel: string) {
-                const body = JSON.stringify({ watermarks: {}, limit: 1 });
-                const ts = Date.now();
-                const message = new TextEncoder().encode(
-                  `${channel}:POST:/sync/exchange:${ts}:${body}`,
+            const result = await page.evaluate(
+              async ({ appId, syncHeaders }) => {
+                const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+                const pair = await crypto.subtle.generateKey(
+                  { name: "ECDSA", namedCurve: "P-256" },
+                  false,
+                  ["sign", "verify"],
                 );
-                const sig = new Uint8Array(
-                  await crypto.subtle.sign(
-                    { name: "ECDSA", hash: "SHA-256" },
-                    pair.privateKey,
-                    message,
-                  ),
-                );
-                const headers: Record<string, string> = {
-                  "Content-Type": "application/json",
-                  "X-Starkeep-Browser-Key-Id": keyId,
-                  "X-Starkeep-Key-Sig": b64(sig),
-                  "X-Starkeep-App-Ts": String(ts),
-                };
-                if (channel === "starkeep-drive") headers["X-Starkeep-Sync-Channel"] = channel;
-                const res = await fetch(`/apps/${appId}/sync/exchange`, {
+                const spki = new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey));
+                const reg = await fetch(`/apps/${appId}/api/session/browser-key`, {
                   method: "POST",
-                  headers,
-                  body,
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ publicKey: b64(spki) }),
                 });
-                const text = await res.text();
-                let watermarks = false;
-                try {
-                  watermarks = "responderWatermarks" in (JSON.parse(text) as object);
-                } catch {
-                  // Not JSON: the report shows the start of the text.
+                const regText = await reg.text();
+                const keyId = reg.ok ? (JSON.parse(regText) as { keyId: string }).keyId : "";
+                async function exchange(channel: string) {
+                  const body = JSON.stringify({ watermarks: {}, limit: 1 });
+                  const ts = Date.now();
+                  const message = new TextEncoder().encode(
+                    `${channel}:POST:/sync/exchange:${ts}:${body}`,
+                  );
+                  const sig = new Uint8Array(
+                    await crypto.subtle.sign(
+                      { name: "ECDSA", hash: "SHA-256" },
+                      pair.privateKey,
+                      message,
+                    ),
+                  );
+                  const headers: Record<string, string> = {
+                    "Content-Type": "application/json",
+                    ...syncHeaders,
+                    "X-Starkeep-Browser-Key-Id": keyId,
+                    "X-Starkeep-Key-Sig": b64(sig),
+                    "X-Starkeep-App-Ts": String(ts),
+                  };
+                  if (channel === "starkeep-drive") headers["X-Starkeep-Sync-Channel"] = channel;
+                  const res = await fetch(`/apps/${appId}/sync/exchange`, {
+                    method: "POST",
+                    headers,
+                    body,
+                  });
+                  const text = await res.text();
+                  let watermarks = false;
+                  try {
+                    watermarks = "responderWatermarks" in (JSON.parse(text) as object);
+                  } catch {
+                    // Not JSON: the report shows the start of the text.
+                  }
+                  return { status: res.status, text: text.slice(0, 300), watermarks };
                 }
-                return { status: res.status, text: text.slice(0, 300), watermarks };
-              }
-              const own = await exchange(appId);
-              const drive = await exchange("starkeep-drive");
-              const out = await fetch(`/apps/${appId}/api/session/sign-out`, { method: "POST" });
-              const afterSignOut = await exchange(appId);
-              return {
-                reg: { status: reg.status, text: regText.slice(0, 300) },
-                own,
-                drive,
-                signOut: out.status,
-                afterSignOut,
-              };
-            }, app.appId);
+                const own = await exchange(appId);
+                const drive = await exchange("starkeep-drive");
+                const out = await fetch(`/apps/${appId}/api/session/sign-out`, { method: "POST" });
+                const afterSignOut = await exchange(appId);
+                return {
+                  reg: { status: reg.status, text: regText.slice(0, 300) },
+                  own,
+                  drive,
+                  signOut: out.status,
+                  afterSignOut,
+                };
+              },
+              { appId: app.appId, syncHeaders: SYNC_HEADERS },
+            );
             const report = `${JSON.stringify(result)}${problemReport()}`;
             expect(result.reg.status, report).toBe(200);
             expect(result.own.status, report).toBe(200);

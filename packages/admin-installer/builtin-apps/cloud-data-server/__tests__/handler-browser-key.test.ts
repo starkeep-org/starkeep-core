@@ -17,6 +17,7 @@ import { signRequest } from "@starkeep/app-client";
 import { BROWSER_KEY_IDLE_LIFETIME_MS, mobileSignedMessage } from "@starkeep/protocol-primitives";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
+import { SYNC_HEADERS } from "./sync-headers.js";
 
 const ssmMock = mockClient(SSMClient);
 const stsMock = mockClient(STSClient);
@@ -200,6 +201,7 @@ function exchange(key: ReturnType<typeof newKey>, token: string, opts: ExchangeO
     }).toString("base64"),
     "x-starkeep-app-ts": String(ts),
     "x-starkeep-host-mode": mode,
+    ...SYNC_HEADERS,
     "sec-fetch-site": opts.site ?? "same-origin",
     "sec-fetch-mode": "cors",
   };
@@ -426,6 +428,7 @@ describe("a browser's signed exchange", () => {
         rawPath: "/apps/photos/sync/exchange",
         requestContext: { http: { method: "POST" } },
         headers: {
+          ...SYNC_HEADERS,
           "x-starkeep-browser-key-id": key.keyId,
           "x-starkeep-key-sig": sign(
             "sha256",
@@ -453,6 +456,7 @@ describe("a browser's signed exchange", () => {
         rawPath: "/apps/photos/sync/exchange",
         requestContext: { http: { method: "POST" } },
         headers: {
+          ...SYNC_HEADERS,
           "x-starkeep-browser-key-id": key.keyId,
           "x-starkeep-key-sig": sign("sha256", message, key.privateKey).toString("base64"),
           "x-starkeep-app-ts": String(ts),

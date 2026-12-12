@@ -175,14 +175,10 @@ export function platformRefusal(
   };
 }
 
-/** Whether a route belongs to the platform's sync clients, which the version gate covers. */
-export function isSyncRoute(subPath: string): boolean {
-  return subPath === "/sync/exchange" || subPath.startsWith("/files/");
-}
-
 /**
  * The 426 for a sync request on another sync version, or null when the
  * versions match. A request without the header counts as version 1 (F44).
+ * `isSyncClientRequest` says which requests the gate covers.
  */
 export function syncVersionRefusalFor(
   headers: Record<string, string | undefined>,
