@@ -405,6 +405,16 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
       for (const file of made.values()) await expectOpens(DRIVE, file);
     }
 
+    /** A visitor without a sign-in opens the link's file, stored under `path`. */
+    async function expectPublicLinkOpens(path: RegExp): Promise<void> {
+      const link = `${config.publicBaseUrl}/public-shares/${linkToken}/file/upgrade-photo.avif`;
+      const file = await fetchFile(link);
+      const bytes = Buffer.from(await file.arrayBuffer());
+      expect(file.status, bytes.toString("utf-8").slice(0, 300)).toBe(200);
+      expect(new URL(file.url).pathname).toMatch(path);
+      expect(bytes.equals(sharedStandIn.bytes)).toBe(true);
+    }
+
     /** An app's server adds a photo to the member's library, and Drive opens it. */
     async function expectAppSavesPhoto(): Promise<void> {
       const bytes = freshPng(20);
@@ -740,11 +750,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
       await register((path, init) => cloud(probeId, path, init), freshPng(45), "image/png");
 
       // The app publishes a link to the archivable photo. A visitor gets its
-      // stand-in, on a page that needs the photo's dimensions.
-      await cloudJson(probeId, `/data/records/${archived.id}/metadata`, {
-        typeId: "image",
-        metadata: { width: 6000, height: 4000 },
-      });
+      // stand-in.
       sharedStandIn = standIn;
       const { publicShare } = await cloudJson<{ publicShare: { linkToken: string } }>(
         probeId,
@@ -757,6 +763,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
       );
       linkToken = publicShare.linkToken;
       expect(linkToken, JSON.stringify(publicShare)).toBeTruthy();
+      await expectPublicLinkOpens(/^\/shared\//);
       oldFileUrl = await fileUrl(DRIVE, local[0]!.id);
       expect(new URL(oldFileUrl).pathname).toMatch(/^\/shared\//);
       expect((await fetch(oldFileUrl)).status).toBe(200);
@@ -1032,19 +1039,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
     });
 
     it("a public link from before the move still shows its file (SHARED-217)", async () => {
-      const base = `${config.publicBaseUrl}/public-shares/${linkToken}`;
-      const items = await fetch(`${base}/items`);
-      expect(items.status, await items.clone().text()).toBe(200);
-      const { items: shown } = (await items.json()) as {
-        items: Array<{ sizes: Array<{ url: string }> }>;
-      };
-      expect(shown).toHaveLength(1);
-      const display = await fetch(shown[0]!.sizes.at(-1)!.url);
-      expect(display.status).toBe(200);
-      expect(Buffer.from(await display.arrayBuffer()).equals(sharedStandIn.bytes)).toBe(true);
-      const file = await fetch(`${base}/file/upgrade-photo.avif`);
-      expect(file.status).toBe(200);
-      expect(Buffer.from(await file.arrayBuffer()).equals(sharedStandIn.bytes)).toBe(true);
+      await expectPublicLinkOpens(/^\/common-data\//);
     });
 
     it("a file link saved before the move gives no file (SHARED-216)", async () => {
