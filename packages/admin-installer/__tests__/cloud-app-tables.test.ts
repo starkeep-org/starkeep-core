@@ -48,6 +48,15 @@ describe("an install that the cloud database cannot hold (R54)", () => {
     ).toBe("planner's table daily__notes has the same name as another app's in the cloud.");
   });
 
+  // Every app gets the platform's own tables, whose names its developer never sees.
+  it("names the app's ID when no table of the app can fit (APP-DATA-165)", () => {
+    const tables = tablesOfApp({ tables: [{ name: "n" }], files: false });
+    expect(refusal(tables, {}, "a".repeat(36))).toBeNull();
+    expect(refusal(tables, {}, "a".repeat(37))).toBe(
+      `The app ID ${"a".repeat(37)} is too long for the cloud, which allows 36 characters.`,
+    );
+  });
+
   it("refuses an app whose ID gives another app's table names, and lets the same app update", () => {
     expect(refusal(["notes"], { appIds: ["day-planner"] }, "day_planner")).toBe(
       "The cloud cannot hold day_planner beside day-planner, because it gives both the same table names.",

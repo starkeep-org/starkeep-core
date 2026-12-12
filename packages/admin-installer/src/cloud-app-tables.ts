@@ -153,8 +153,8 @@ export function tablesOfApp(syncable: {
 
 /**
  * Why the cloud cannot hold the app's tables, or null when it can (R54):
- * another app has a table's name or the whole app's, a name is too long, or
- * the database has too little room.
+ * another app has a table's name or the whole app's, a name or the ID is too
+ * long, or the database has too little room.
  */
 export function appTablesRefusal(
   app: { appId: string; stackPrefix: string; tables: readonly string[] },
@@ -167,6 +167,10 @@ export function appTablesRefusal(
     : state.appIds.find((id) => sameName(id, appId));
   if (other)
     return `The cloud cannot hold ${appId} beside ${other}, because it gives both the same table names.`;
+  // Every app gets the platform's own tables, and this is the longest of their names.
+  const longestId = MAX_NAME_LENGTH - "__".length - NODE_WATERMARKS_TABLE.length;
+  if (appId.length > longestId)
+    return `The app ID ${appId} is too long for the cloud, which allows ${longestId} characters.`;
   const role = appPgRole(app.stackPrefix, appId);
   const existing = new Map(state.appTables.map((t) => [t.name, t.writers]));
   let needed = 0;
