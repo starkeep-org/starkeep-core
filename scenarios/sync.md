@@ -898,6 +898,33 @@ Scenario: [SYNC-089] A member's photo whose upload finished while the cloud move
   Then Photos on the member's computer shows the photo with its original after the next sync
 ```
 
+```gherkin
+@local @cloud
+Scenario Outline: [SYNC-100] A local operator whose computer's sync waits for an update sees the side to update in the doctor
+  # Intent: confirmed
+  # Result: no test yet
+  Given this computer runs a build with sync version <computer>, and the cloud runs sync version <cloud>
+  When the computer next syncs, and the local operator runs "starkeep doctor"
+  Then the sync line says "warn" and "<detail>", with the fix "<fix>"
+  And the output does not say "Everything checks out."
+
+  Examples:
+    | computer | cloud | detail                        | fix                                |
+    | 1        | 2     | this computer needs an update | starkeep update --platform --local |
+    | 2        | 1     | the cloud needs an update     | starkeep update --platform --cloud |
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-101] A local operator whose computer's sync waits for an update sees it in "starkeep status"
+  # Intent: confirmed
+  # Result: no test yet
+  Given the local operator signed this computer in to the cloud
+  And this computer runs a build with sync version 1, and the cloud runs sync version 2
+  When the computer next syncs, and the local operator runs "starkeep status"
+  Then the SYNC line says "waiting for an update of this computer"
+```
+
 ## Check sync integrity
 
 The local operator opens the Storage page from the Data Server card's menu in admin-web. The "Check sync integrity" section says "Compares what this machine holds against what the cloud holds, per app, and arms a repair the next sync carries out. Run it when something looks missing." and offers a "Check now" button. The check lists one line per sync channel this computer runs: `starkeep-drive` for Drive's channel, which carries every common record and label, and one line per app installed on this computer.

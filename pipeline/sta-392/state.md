@@ -6,13 +6,13 @@
 - Size: tiny, fast track (three small fixes batched in one PR, one combined document for steps 1 to 3)
 - Order: 1 (the owner asked for it now, 2026-12-13)
 - Operator: amkoller
-- Status: Intake done
-- Step: 1-3 fast-track document
-- Next: a spec agent writes `pipeline/sta-392/fast-track.md` (requirements, scenarios, plan)
+- Status: Steps 1-3 done
+- Step: 4 implementation
+- Next: an implementer builds `pipeline/sta-392/fast-track.md`, section "Steps"; F100 and F101 proceed on their recommendations (Provisional)
 - Blocked by: nothing
 - PR: none yet
 - IDs: CLI-080…089, LDS-170…179, APP-LIFE-340…349, SYNC-100…109, F100…109, A100…109, core Q111…115
-- Updated: 2026-12-13 13:25
+- Updated: 2026-12-13 13:37
 
 ## Request
 

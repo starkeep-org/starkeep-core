@@ -623,3 +623,32 @@ Scenario: [CLI-060] A cloud operator sees the state of the cloud's backups among
   When the last backup succeeded within the interval
   Then the backups line says "ok" with the last backup's time
 ```
+
+```gherkin
+@local
+Scenario Outline: [CLI-080] A local operator whose service runs older code than the checkout gets a warning and the fix from the doctor
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The 2026-12-13 report: the doctor said "Everything checks out." while the data server ran code from three days before.
+  Given the <service> started before the local operator pulled new commits into the platform checkout
+  When the local operator runs "starkeep doctor"
+  Then the <service> line says "warn" and "runs older code than the checkout", with the fix "<fix>"
+  And the output does not say "Everything checks out."
+
+  Examples:
+    | service     | fix                                       |
+    | data-server | starkeep restart data-server              |
+    | drive       | starkeep restart drive                    |
+    | admin-web   | stop admin-web, then run `starkeep admin` |
+```
+
+```gherkin
+@local
+Scenario: [CLI-081] A local operator sees which services need a restart in "starkeep status"
+  # Intent: confirmed
+  # Result: no test yet
+  Given the data server started before the local operator pulled new commits into the platform checkout, and Drive started after
+  When the local operator runs "starkeep status"
+  Then the data-server line ends with "restart needed"
+  And the drive line does not
+```
