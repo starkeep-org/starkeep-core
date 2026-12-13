@@ -206,3 +206,5 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-13 | b4db6dc7 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/cli -- --maxWorkers=2 __tests__/update-platform.test.ts` | yes | 100/0/0 |
 | 2026-12-13 | 59916c23 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/cli -- --maxWorkers=2 __tests__/update-platform.test.ts __tests__/cost-and-doctor.test.ts __tests__/status-stale.test.ts` | yes | 126/0/0 |
 | 2026-12-13 | 160983d8 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=admin-web -- --maxWorkers=2 __tests__/data-server-card.test.ts __tests__/local-drive-section.test.tsx` | yes | 11/0/0 |
+| 2026-12-13 | 063b120a | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/operator --filter=@starkeep/cli --filter=@starkeep/admin-installer --filter=admin-web -- --maxWorkers=2` | yes | 2714/0/0 |
+| 2026-12-13 | 063b120a | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/cli --filter=admin-web --filter=@starkeep/admin-installer --filter=@starkeep/operator -- --maxWorkers=2` | yes | 351/0/0 |
