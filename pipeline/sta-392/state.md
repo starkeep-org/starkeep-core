@@ -6,13 +6,13 @@
 - Size: tiny, fast track (three small fixes batched in one PR, one combined document for steps 1 to 3)
 - Order: 1 (the owner asked for it now, 2026-12-13)
 - Operator: amkoller
-- Status: Step 6 third review done (review-3.md, 1ac175e5)
-- Step: 6 third review
-- Next: the coordinator checks review 3 (no open findings; the fix 1ac175e5 changes two test comments) and files the follow-up ticket for the address check without a deploy; F102 stays open, Merge-safe
+- Status: Step 7 done: every tier passed on 42a6a171, tier 3 extended on `sktest` green and torn down; F102 copied to `scenarios/questions.md` as Q111
+- Step: 7 test tiers and PR
+- Next: the coordinator runs the merge gate (step 8) and starts the hosted CI run; Q111 (F102) stays open, Merge-safe, and goes into `local-questions.md`
 - Blocked by: nothing
 - PR: #291 (draft)
 - IDs: CLI-080…089, LDS-170…179, APP-LIFE-340…349, SYNC-100…109, F100…109, A100…109, core Q111…115
-- Updated: 2026-12-13 14:45
+- Updated: 2026-12-13 16:10
 
 ## Request
 

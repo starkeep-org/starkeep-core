@@ -340,6 +340,12 @@ Scenarios: [APP-LIFE-063] in [app-lifecycle.md](app-lifecycle.md)
 
 Recommendation: The app keeps its old port when the reinstall brings back its kept data, and gets a fresh port after "Delete data".
 
+### Q111. Does `--yes` approve the move of an app off an own address it cannot use?
+
+Scenarios: [APP-LIFE-344] in [app-lifecycle.md](app-lifecycle.md)
+
+Recommendation: `--yes` leaves the app where it is, because the move changes the address for every member and needs an answer at the terminal or the named command.
+
 ### Q66. Does an original stay on the computer after an app read it only to make a smaller copy?
 
 Scenarios: [RESIDENCY-145] in [residency-and-stand-ins.md](residency-and-stand-ins.md)

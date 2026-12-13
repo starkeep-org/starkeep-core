@@ -4,7 +4,7 @@
 
 ## Proceeding on a recommendation
 
-### F102. Does `--yes` approve the move of an app off an own address it cannot use? — STA-392, Merge-safe
+### F102. Does `--yes` approve the move of an app off an own address it cannot use? — STA-392, Merge-safe (copied to `scenarios/questions.md` as Q111)
 
 Problem: A cloud operator who runs `starkeep update --platform --yes` or `starkeep update photos --cloud --yes` from a script keeps Photos on an own address where members cannot sign in, although `--yes` approves every other question of the update.
 
@@ -18,7 +18,7 @@ The update asks "Move photos to the shared address?" with No as the default (F10
 ```gherkin
 @cloud
 Scenario: [APP-LIFE-344] A cloud operator who does not answer yes keeps an app on its own address, though its app client cannot sign members in there
-  # Intent: unclear F102
+  # Intent: unclear Q111
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: an app on an own address its code cannot serve (STA-392) > leaves the app where it is when the operator presses Enter, or no terminal can answer (APP-LIFE-344)"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "an app on an own address its app client cannot serve (STA-392) > leaves the app where it is on Enter, and without a terminal (APP-LIFE-344)"
   # Result: passing since 2026-12-13 (integration, 063b120a)

@@ -3325,7 +3325,7 @@ Scenario: [APP-LIFE-342] A cloud operator whose app cannot sign members in on it
 ```gherkin
 @cloud
 Scenario: [APP-LIFE-344] A cloud operator who does not answer yes keeps an app on its own address, though its app client cannot sign members in there
-  # Intent: unclear F102
+  # Intent: unclear Q111
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: an app on an own address its code cannot serve (STA-392) > leaves the app where it is when the operator presses Enter, or no terminal can answer (APP-LIFE-344)"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "an app on an own address its app client cannot serve (STA-392) > leaves the app where it is on Enter, and without a terminal (APP-LIFE-344)"
   # Result: passing since 2026-12-13 (integration, 063b120a)
