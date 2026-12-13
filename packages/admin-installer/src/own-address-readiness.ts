@@ -111,13 +111,13 @@ export async function deployedReadiness(opts: {
 export const readinessMessages = {
   /** An app that follows the default or a stored own choice stays on the shared address. */
   staysShared: (appId: string, version: string) =>
-    `${appId} stays on the shared address: its ${PACKAGE} ${version} cannot sign members in on an own address. Rebuild it on ${FIRST_OWN_ADDRESS_APP_CLIENT} or later.`,
+    `${appId} stays on the shared address: its ${PACKAGE} ${version} predates ${FIRST_OWN_ADDRESS_APP_CLIENT}.`,
   /** An explicit request for an own address. */
   refused: (appId: string, version: string) =>
-    `${appId} cannot answer on its own address: its ${PACKAGE} ${version} cannot sign members in there. Rebuild it on ${FIRST_OWN_ADDRESS_APP_CLIENT} or later.`,
+    `${appId} cannot answer on its own address: its ${PACKAGE} ${version} predates ${FIRST_OWN_ADDRESS_APP_CLIENT}.`,
   /** An app that already answers on an own address it cannot use (F101). */
   stuck: (appId: string, version: string) =>
-    `${appId} answers on its own address, but its ${PACKAGE} ${version} cannot sign members in there. To move it to the shared address, run \`starkeep update ${appId} --cloud --shared-address\`.`,
+    `${appId}'s ${PACKAGE} ${version} cannot sign members in on its own address: \`starkeep update ${appId} --cloud --shared-address\` moves it.`,
   /** An explicit move onto an own address of an app whose code this computer cannot check. */
   uncheckedMove: (appId: string) =>
     `${appId} keeps its address until \`starkeep update ${appId} --cloud --own-address\` checks its code.`,

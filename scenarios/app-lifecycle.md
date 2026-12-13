@@ -3280,7 +3280,7 @@ Scenario: [APP-LIFE-340] A cloud operator who installs an app built on an app cl
   Given the cloud answers on the custom domain "cloud.example.com"
   And "photos" is built on @starkeep/app-client 0.12.0, and the cloud operator never chose its address
   When the cloud operator installs or updates "photos" in the cloud from its folder
-  Then the output says "photos stays on the shared address: its @starkeep/app-client 0.12.0 cannot sign members in on an own address. Rebuild it on 0.16.0 or later."
+  Then the output says "photos stays on the shared address: its @starkeep/app-client 0.12.0 predates 0.16.0."
   And the web tile's Open action opens "https://cloud.example.com/apps/photos/"
   And a member who signs in to "photos" there sees the app
 ```
@@ -3296,7 +3296,7 @@ Scenario: [APP-LIFE-341] A cloud operator cannot give an own address to an app b
   Given the cloud answers on the custom domain "cloud.example.com"
   And "photos" is built on @starkeep/app-client 0.12.0, and this computer holds its folder at the commit the cloud runs
   When the cloud operator runs "starkeep update photos --cloud --own-address", or turns on "Own address" for "photos" in admin-web
-  Then the cloud operator sees "photos cannot answer on its own address: its @starkeep/app-client 0.12.0 cannot sign members in there. Rebuild it on 0.16.0 or later."
+  Then the cloud operator sees "photos cannot answer on its own address: its @starkeep/app-client 0.12.0 predates 0.16.0."
   And "photos" keeps answering at "https://cloud.example.com/apps/photos/"
 ```
 
@@ -3315,7 +3315,7 @@ Scenario: [APP-LIFE-342] A cloud operator whose app cannot sign members in on it
   Given "photos" answers on "photos.cloud.example.com", and the cloud operator never chose its address
   And "photos" is built on @starkeep/app-client 0.12.0, and this computer holds its folder at the commit the cloud runs
   When the cloud operator updates the platform, or updates "photos" in the cloud, at a terminal
-  Then the output says "Warning: photos answers on its own address, but its @starkeep/app-client 0.12.0 cannot sign members in there. To move it to the shared address, run `starkeep update photos --cloud --shared-address`."
+  Then the output says "Warning: photos's @starkeep/app-client 0.12.0 cannot sign members in on its own address: `starkeep update photos --cloud --shared-address` moves it."
   And the command asks "Move photos to the shared address? [y/N]"
   When the cloud operator answers "y"
   Then a member who opens "https://photos.cloud.example.com/apps/photos/" lands on "https://cloud.example.com/apps/photos/" and can sign in there

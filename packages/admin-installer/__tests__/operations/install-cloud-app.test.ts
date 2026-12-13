@@ -534,7 +534,7 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
       expect(installs[0]!.address).toEqual({ choice: null, ownAddress: null });
       expect(result.ownAddress).toBeUndefined();
       expect(t.progress()).toContain(
-        "example-app stays on the shared address: its @starkeep/app-client 0.12.0 cannot sign members in on an own address. Rebuild it on 0.16.0 or later.",
+        "example-app stays on the shared address: its @starkeep/app-client 0.12.0 predates 0.16.0.",
       );
 
       // A stored own choice stays stored.
@@ -550,7 +550,7 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
       const err = await install(t, onAppClient(appDir, "0.12.0"), "own").catch((e: unknown) => e);
       expect(err).toEqual(withCode("REFUSED"));
       expect((err as Error).message).toBe(
-        "example-app cannot answer on its own address: its @starkeep/app-client 0.12.0 cannot sign members in there. Rebuild it on 0.16.0 or later.",
+        "example-app cannot answer on its own address: its @starkeep/app-client 0.12.0 predates 0.16.0.",
       );
       expect(installs).toEqual([]);
       expect(commands.some((c) => c.includes("bundle"))).toBe(false);
@@ -587,7 +587,7 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
       expect(installs[0]!.address).toEqual({ choice: null, ownAddress: host });
       expect(result.ownAddressUnusable).toEqual({ version: "0.12.0", offline: false });
       expect(t.progress()).toContain(
-        "Warning: example-app answers on its own address, but its @starkeep/app-client 0.12.0 cannot sign members in there. To move it to the shared address, run `starkeep update example-app --cloud --shared-address`.",
+        "Warning: example-app's @starkeep/app-client 0.12.0 cannot sign members in on its own address: `starkeep update example-app --cloud --shared-address` moves it.",
       );
     });
 

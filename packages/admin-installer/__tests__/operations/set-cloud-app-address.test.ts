@@ -166,7 +166,7 @@ describe("setCloudAppAddressOp", () => {
     });
     const move = setCloudAppAddressOp(t.ctx, { appId: "dice", address: "own" }, t.emit);
     await expect(move).rejects.toThrow(
-      "dice cannot answer on its own address: its @starkeep/app-client 0.12.0 cannot sign members in there. Rebuild it on 0.16.0 or later.",
+      "dice cannot answer on its own address: its @starkeep/app-client 0.12.0 predates 0.16.0.",
     );
     await expect(move).rejects.toEqual(withCode("REFUSED"));
     expect(entries.size).toBe(0);
@@ -193,7 +193,7 @@ describe("setCloudAppAddressOp", () => {
     expect(entries.get("app:dice")).toBe("shared");
     expect(recorded).toEqual({ choice: null, ownAddress: null });
     expect(t.progress()).toContain(
-      "dice stays on the shared address: its @starkeep/app-client 0.12.0 cannot sign members in on an own address. Rebuild it on 0.16.0 or later.",
+      "dice stays on the shared address: its @starkeep/app-client 0.12.0 predates 0.16.0.",
     );
   });
 
