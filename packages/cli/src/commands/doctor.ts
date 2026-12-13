@@ -29,6 +29,12 @@ import { configFile, readConfig, regionFromUserPoolId } from "@starkeep/operator
 import { platformLine } from "@starkeep/operator/deployment-state";
 import { repoRoot } from "@starkeep/operator/repo-root";
 import { serviceStatus } from "@starkeep/operator/service-control";
+import {
+  serviceFreshness,
+  type Freshness,
+  type FreshnessServiceId,
+} from "@starkeep/operator/service-freshness";
+import { localDataServerUrlFromEnv } from "@starkeep/operator/urls";
 import { cloudInstalled } from "../cloud";
 import type { Command } from "../command";
 import { CliError } from "../errors";
@@ -166,6 +172,65 @@ export async function checkPorts(
     }
   }
   return results;
+}
+
+/** The services whose code the doctor judges, with the command that restarts each. */
+const JUDGED_SERVICES: { id: FreshnessServiceId; name: string; fix: string }[] = [
+  { id: "local-data-server", name: "data-server", fix: "starkeep restart data-server" },
+  { id: "drive", name: "drive", fix: "starkeep restart drive" },
+  { id: "admin-web", name: "admin-web", fix: "stop admin-web, then run `starkeep admin`" },
+];
+
+/**
+ * One line for each running service of this checkout: whether it runs the
+ * checkout's code (STA-392, CLI-080). A service the platform cannot judge,
+ * or one from another checkout, gets no line.
+ */
+export function checkServiceCode(
+  judge: (id: FreshnessServiceId) => Freshness = serviceFreshness,
+  root = repoRoot(),
+): CheckResult[] {
+  const results: CheckResult[] = [];
+  for (const service of JUDGED_SERVICES) {
+    const freshness = judge(service.id);
+    if (freshness.state === "unknown" || freshness.checkout !== root) continue;
+    results.push(
+      freshness.state === "stale"
+        ? warn(service.name, "runs older code than the checkout", service.fix)
+        : ok(service.name, "runs the checkout's code"),
+    );
+  }
+  return results;
+}
+
+/** The side that must update before this computer's sync resumes, from the data server's health. */
+export async function readUpdateRequired(
+  url = localDataServerUrlFromEnv(),
+): Promise<"cloud" | "device" | null> {
+  try {
+    const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2_000) });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { updateRequired?: unknown };
+    return body.updateRequired === "cloud" || body.updateRequired === "device"
+      ? body.updateRequired
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A line when sync waits for an update (STA-392, SYNC-100); none otherwise. */
+export async function checkSync(
+  read: () => Promise<"cloud" | "device" | null> = readUpdateRequired,
+): Promise<CheckResult[]> {
+  const side = await read();
+  if (side === "device") {
+    return [warn("Sync", "this computer needs an update", "starkeep update --platform --local")];
+  }
+  if (side === "cloud") {
+    return [warn("Sync", "the cloud needs an update", "starkeep update --platform --cloud")];
+  }
+  return [];
 }
 
 /** `config.json` parses, and a cloud's fields agree with each other. */
@@ -344,7 +409,8 @@ export const doctorCommand: Command = {
   lane: "check",
   flags: {},
   details:
-    "Checks Node, pnpm and git, the checkout's install, the services' ports and config.json.\n" +
+    "Checks Node, pnpm and git, the checkout's install, the services' ports, whether the services\n" +
+    "run the checkout's code, whether sync waits for an update, and config.json.\n" +
     "On a computer with a cloud, also checks the admin session, this terminal's AWS\n" +
     "credentials, the bootstrap stack's drift and the cloud data server's skew. A failed\n" +
     "check makes the command exit 1; a warning does not. The cloud checks never open a browser,\n" +
@@ -356,6 +422,8 @@ export const doctorCommand: Command = {
       checkTool("git", "git", "install git from https://git-scm.com"),
       checkInstall(),
       ...(await checkPorts()),
+      ...checkServiceCode(),
+      ...(await checkSync()),
       checkConfig(),
       ...(typeof readConfig()?.userPoolId === "string" ? await cloudChecks(io) : []),
     ];

@@ -628,7 +628,9 @@ Scenario: [CLI-060] A cloud operator sees the state of the cloud's backups among
 @local
 Scenario Outline: [CLI-080] A local operator whose service runs older code than the checkout gets a warning and the fix from the doctor
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "doctor > warns about each service that runs older code than the checkout, and names the restart (CLI-080)"
+  # Result: not run yet
+  # Coverage: partial. The judge of the services' code is a stand-in, and the test reads the service lines, not the doctor's closing line.
   # Note: The 2026-12-13 report: the doctor said "Everything checks out." while the data server ran code from three days before.
   Given the <service> started before the local operator pulled new commits into the platform checkout
   When the local operator runs "starkeep doctor"
@@ -646,7 +648,9 @@ Scenario Outline: [CLI-080] A local operator whose service runs older code than 
 @local
 Scenario: [CLI-081] A local operator sees which services need a restart in "starkeep status"
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/status-stale.test.ts › "starkeep status on a computer whose services run older code > ends a stale service's line with restart needed (CLI-081)"
+  # Result: not run yet
+  # Coverage: partial. The services and the judge of their code are stand-ins.
   Given the data server started before the local operator pulled new commits into the platform checkout, and Drive started after
   When the local operator runs "starkeep status"
   Then the data-server line ends with "restart needed"

@@ -10,6 +10,13 @@ import { describe, expect, it, vi } from "vitest";
 
 const dir = mkdtempSync(join(tmpdir(), "cli-cost-doctor-"));
 process.env.STARKEEP_DIR = dir;
+// The doctor's run reads the services' ports and the data server's health;
+// keep them off the operator's own services.
+const freePort = () => String(40_000 + Math.floor(Math.random() * 20_000));
+process.env.STARKEEP_PORT = freePort();
+process.env.STARKEEP_DRIVE_PORT = freePort();
+process.env.STARKEEP_ADMIN_PORT = freePort();
+process.env.STARKEEP_LOCAL_DATA_SERVER_URL = `http://127.0.0.1:${process.env.STARKEEP_PORT}`;
 
 type Answer = import("@starkeep/operator/costs").CostsAnswer;
 const costs = vi.hoisted(() => ({
@@ -36,8 +43,16 @@ vi.mock("@starkeep/operator/admin-session", async (original) => ({
 
 const { main } = await import("../src/main");
 const { asOfLabel, costLines, monthOf } = await import("../src/commands/costs");
-const { checkConfig, checkNode, checkPorts, checkTool, portInUse } =
-  await import("../src/commands/doctor");
+const {
+  checkConfig,
+  checkNode,
+  checkPorts,
+  checkServiceCode,
+  checkSync,
+  checkTool,
+  portInUse,
+  readUpdateRequired,
+} = await import("../src/commands/doctor");
 
 async function run(...argv: string[]) {
   let out = "";
@@ -252,6 +267,80 @@ describe("doctor", () => {
         identityPoolId: "i",
       })),
     ).toMatchObject({ level: "ok", detail: "names the cloud sk in us-east-2" });
+  });
+
+  it("warns about each service that runs older code than the checkout, and names the restart (CLI-080)", () => {
+    const root = "/work/starkeep-core";
+    expect(checkServiceCode(() => ({ state: "stale", checkout: root }), root)).toEqual([
+      {
+        name: "data-server",
+        level: "warn",
+        detail: "runs older code than the checkout",
+        fix: "starkeep restart data-server",
+      },
+      {
+        name: "drive",
+        level: "warn",
+        detail: "runs older code than the checkout",
+        fix: "starkeep restart drive",
+      },
+      {
+        name: "admin-web",
+        level: "warn",
+        detail: "runs older code than the checkout",
+        fix: "stop admin-web, then run `starkeep admin`",
+      },
+    ]);
+  });
+
+  it("passes a service on the checkout's code, and adds no line for one it cannot judge", () => {
+    const root = "/work/starkeep-core";
+    const results = checkServiceCode(
+      (id) => (id === "drive" ? { state: "current", checkout: root } : { state: "unknown" }),
+      root,
+    );
+    expect(results).toEqual([{ name: "drive", level: "ok", detail: "runs the checkout's code" }]);
+  });
+
+  it("adds no line for a service from another checkout", () => {
+    const results = checkServiceCode(
+      () => ({ state: "stale", checkout: "/elsewhere/starkeep-core" }),
+      "/work/starkeep-core",
+    );
+    expect(results).toEqual([]);
+  });
+
+  it("warns that sync waits for an update, and names the side and the fix (SYNC-100)", async () => {
+    expect(await checkSync(async () => "device")).toEqual([
+      {
+        name: "Sync",
+        level: "warn",
+        detail: "this computer needs an update",
+        fix: "starkeep update --platform --local",
+      },
+    ]);
+    expect(await checkSync(async () => "cloud")).toEqual([
+      {
+        name: "Sync",
+        level: "warn",
+        detail: "the cloud needs an update",
+        fix: "starkeep update --platform --cloud",
+      },
+    ]);
+    expect(await checkSync(async () => null)).toEqual([]);
+  });
+
+  it("reads the side sync waits on from the data server's health", async () => {
+    const { createServer: createHttpServer } = await import("node:http");
+    const server = createHttpServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ status: "ok", updateRequired: "device" }));
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    const { port } = server.address() as { port: number };
+    expect(await readUpdateRequired(`http://127.0.0.1:${port}`)).toBe("device");
+    await new Promise<void>((r) => server.close(() => r()));
+    expect(await readUpdateRequired(`http://127.0.0.1:${port}`)).toBeNull();
   });
 
   it("exits 1 when a check fails, with every check in the --json result", async () => {
