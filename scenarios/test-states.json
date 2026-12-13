@@ -947,6 +947,12 @@
     "commit": "88f30e0b",
     "date": "2026-12-10"
   },
+  "apps/admin-web/__tests__/exec-daemon-status-route.test.ts › GET /api/exec/daemon/status (STA-392) > carries stale for a data server and a Drive on older code (LDS-172)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "16bf15cc",
+    "date": "2026-12-13"
+  },
   "apps/admin-web/__tests__/install-stream-client.test.ts › runInstallStream > reconnects with reattach after the stream drops, and finishes on the reconnected stream": {
     "status": "passing",
     "tier": "unit",
