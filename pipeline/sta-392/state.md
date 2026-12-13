@@ -8,11 +8,11 @@
 - Operator: amkoller
 - Status: Step 5 done
 - Step: 6 second review
-- Next: a reviewer runs step 6 on PR #291; review-1.md lists 7 fixes and F102 (Merge-safe); unit (2717 passed) is green on cee2a818; tier 2 and tier 3 wait for step 7
+- Next: a reviewer runs step 6 on PR #291; review-1.md (10685ab6) lists 7 fixes and F102 (Merge-safe); unit (2717 passed) is green on cee2a818; tier 2 and tier 3 wait for step 7
 - Blocked by: nothing
 - PR: #291 (draft)
 - IDs: CLI-080…089, LDS-170…179, APP-LIFE-340…349, SYNC-100…109, F100…109, A100…109, core Q111…115
-- Updated: 2026-12-13 14:30
+- Updated: 2026-12-13 14:23
 
 ## Request
 
