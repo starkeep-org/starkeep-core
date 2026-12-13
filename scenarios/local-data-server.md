@@ -445,7 +445,7 @@ Scenario: [LDS-122] A local operator whose platform update pulled new code finds
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > restarts the data server and Drive that were running, once the checkout moved"
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > leaves the cloud alone under --local"
-  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Result: passing since 2026-12-13 (unit, cee2a818)
   # Coverage: partial. The services are stand-ins, so no test checks the output or the code the services run.
   # Note: Admin-web may run under the local operator's own watcher, so the update leaves it running and says "admin-web keeps the old code until it restarts." "starkeep update --platform" does the same and also updates the cloud data server and Drive (CLOUD-SETUP-159).
   Given the data server and Drive run, and the platform checkout's upstream holds new commits
