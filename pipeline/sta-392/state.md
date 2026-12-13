@@ -6,13 +6,13 @@
 - Size: tiny, fast track (three small fixes batched in one PR, one combined document for steps 1 to 3)
 - Order: 1 (the owner asked for it now, 2026-12-13)
 - Operator: amkoller
-- Status: Step 4 in progress
-- Step: 4 implementation
-- Next: the implementer finishes steps 3 to 7 of `pipeline/sta-392/fast-track.md`; the owner answered F100 and F101 on 2026-12-13
+- Status: Step 4 done
+- Step: 5 first review
+- Next: a reviewer runs step 5 on PR #291; unit (2714 passed) and integration (351 passed) are green on 063b120a; tier 2 and tier 3 wait for step 7
 - Blocked by: nothing
 - PR: #291 (draft)
 - IDs: CLI-080…089, LDS-170…179, APP-LIFE-340…349, SYNC-100…109, F100…109, A100…109, core Q111…115
-- Updated: 2026-12-13 13:57
+- Updated: 2026-12-13 14:06
 
 ## Request
 

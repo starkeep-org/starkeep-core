@@ -4223,6 +4223,24 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > an app built on an app client from before own addresses (STA-392) > installs it on the shared address, keeps the choice, and says why (APP-LIFE-340)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "063b120a",
+    "date": "2026-12-13"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > an app built on an app client from before own addresses (STA-392) > leaves it on the own address it answers on, warns, and reports it (APP-LIFE-342)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "063b120a",
+    "date": "2026-12-13"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > an app built on an app client from before own addresses (STA-392) > refuses an own address before anything deploys, and exits with the reason (APP-LIFE-341)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "063b120a",
+    "date": "2026-12-13"
+  },
   "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > gives the app a cloudfront.net name of its own when the operator asks, without a custom domain (APP-LIFE-290, APP-LIFE-291)": {
     "status": "failing",
     "expected": true,
@@ -4284,6 +4302,18 @@
     "tier": "unit",
     "commit": "c8e5303e",
     "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > keeps an app whose code this computer cannot check on the shared address, and says how to move it (APP-LIFE-343)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "063b120a",
+    "date": "2026-12-13"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > leaves an app on an own address its app client cannot use where it is, warns, and reports it (APP-LIFE-342)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "063b120a",
+    "date": "2026-12-13"
   },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > leaves the addresses to the install after the upgrade, which finds the registry under its new name (CLOUD-SETUP-228)": {
     "status": "passing",
@@ -4471,6 +4501,12 @@
     "tier": "unit",
     "commit": "c8e5303e",
     "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › setCloudAppAddressOp > refuses an own address for an app on an app client from before own addresses, and changes nothing (APP-LIFE-341)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "063b120a",
+    "date": "2026-12-13"
   },
   "packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › setCloudAppAddressOp > returns an app to the default, which is its own address on a custom domain": {
     "status": "passing",
@@ -4687,6 +4723,24 @@
     "tier": "unit",
     "commit": "c8e5303e",
     "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/own-address-sync.test.ts › the platform's sync (APP-LIFE-294, APP-LIFE-295) > apps whose code cannot sign members in on an own address (STA-392) > keeps an app it cannot check on the shared address, and names the command that checks it (APP-LIFE-343)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "063b120a",
+    "date": "2026-12-13"
+  },
+  "packages/admin-installer/__tests__/own-address-sync.test.ts › the platform's sync (APP-LIFE-294, APP-LIFE-295) > apps whose code cannot sign members in on an own address (STA-392) > keeps an app on an old app client on the shared address, whether it follows the default or chose its own (APP-LIFE-340)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "063b120a",
+    "date": "2026-12-13"
+  },
+  "packages/admin-installer/__tests__/own-address-sync.test.ts › the platform's sync (APP-LIFE-294, APP-LIFE-295) > apps whose code cannot sign members in on an own address (STA-392) > leaves an app on an own address its app client cannot use where it is, and names it (APP-LIFE-342)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "063b120a",
+    "date": "2026-12-13"
   },
   "packages/admin-installer/__tests__/own-address-sync.test.ts › the platform's sync (APP-LIFE-294, APP-LIFE-295) > decides on the choice recorded when it writes, not when it started": {
     "status": "passing",
@@ -7729,6 +7783,18 @@
     "commit": "a141aa05",
     "date": "2026-12-10"
   },
+  "packages/cli/__tests__/integration/cloud-commands.test.ts › an app on an own address its app client cannot serve (STA-392) > asks after the app's update whether to move it, and moves it on a yes (APP-LIFE-342)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "063b120a",
+    "date": "2026-12-13"
+  },
+  "packages/cli/__tests__/integration/cloud-commands.test.ts › an app on an own address its app client cannot serve (STA-392) > leaves the app where it is on Enter, and without a terminal (APP-LIFE-344)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "063b120a",
+    "date": "2026-12-13"
+  },
   "packages/cli/__tests__/integration/cloud-commands.test.ts › install with a cloud target > asks once and installs the surfaces --cloud names (APP-LIFE-112)": {
     "status": "passing",
     "tier": "integration",
@@ -8988,6 +9054,18 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › applyPlatform: an app on an own address its code cannot serve (STA-392) > asks whether to move the app to the shared address, and moves it on yes (APP-LIFE-342)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "063b120a",
+    "date": "2026-12-13"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › applyPlatform: an app on an own address its code cannot serve (STA-392) > leaves the app where it is when the operator presses Enter, or no terminal can answer (APP-LIFE-344)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "063b120a",
+    "date": "2026-12-13"
   },
   "packages/cli/__tests__/update-platform.test.ts › applyPlatform: services on older code (STA-392) > restarts nothing when the services run the checkout's code and nothing was pulled (LDS-171)": {
     "status": "passing",
