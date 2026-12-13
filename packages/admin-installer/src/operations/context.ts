@@ -10,6 +10,7 @@
  * among them, read the process environment, so the swap has to happen there.
  * The operation itself never touches `process.env`.
  */
+import type { OwnAddressReadiness } from "../own-address-readiness";
 import type { STSClient } from "@aws-sdk/client-sts";
 import type { InstallerAwsCredentials } from "../aws-env";
 import type { installApp, uninstallApp } from "../orchestrator";
@@ -84,6 +85,11 @@ export interface OperationOverrides {
   recordedAddress?: (appId: string) => Promise<RecordedAddress | null>;
   /** The edge's own-address store. Tests pass an in-memory one. */
   ownAddressStore?: OwnAddressStore;
+  /**
+   * Whether an installed app's deployed code can sign members in on an own
+   * address (`own-address-readiness.ts`). Tests stand in for the app folders.
+   */
+  appReadiness?: (appId: string) => Promise<OwnAddressReadiness>;
   /** The checkout the platform deploys from. Tests pass a fixture repository. */
   platformCheckout?: string;
   /**

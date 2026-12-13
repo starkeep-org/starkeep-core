@@ -917,6 +917,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/admin-web/__tests__/data-server-card.test.ts › a service on older code than the checkout (STA-392) > shows Restart needed on the Data Server card and the Drive section, with the fix (LDS-172)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "160983d8",
+    "date": "2026-12-13"
+  },
   "apps/admin-web/__tests__/data-server-card.test.ts › the Data Server card > names the cloud when the computer runs the newer sync version (SYNC-075)": {
     "status": "passing",
     "tier": "unit",
@@ -1057,6 +1063,18 @@
     "tier": "unit",
     "commit": "aa081ddf",
     "date": "2026-12-10"
+  },
+  "apps/admin-web/__tests__/local-drive-section.test.tsx › the Drive section > shows Restart needed and the fix while Drive runs older code than the checkout (LDS-172)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "160983d8",
+    "date": "2026-12-13"
+  },
+  "apps/admin-web/__tests__/local-drive-section.test.tsx › the Drive section > shows Running while Drive runs the checkout's code (LDS-172)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "160983d8",
+    "date": "2026-12-13"
   },
   "apps/admin-web/__tests__/pages.test.tsx › Drive's sharing switch on a joined computer > greys out Enable sharing and says only the computer that deployed the cloud can change it (DRIVE-011)": {
     "status": "failing",

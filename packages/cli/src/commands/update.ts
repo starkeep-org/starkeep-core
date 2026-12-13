@@ -75,6 +75,7 @@ import {
   type RepoUpdate,
 } from "../git";
 import { startOne } from "./services";
+import { offerSharedAddress } from "../own-address-offer";
 import { repoRoot } from "@starkeep/operator/repo-root";
 import {
   applyPlatform,
@@ -533,7 +534,7 @@ async function applyToCloud(
     type: "progress",
     message: `Updating ${appId} in the cloud (${surfaces.length > 0 ? surfaces.join(", ") : "data side"})…`,
   });
-  await runCloud(io, {
+  const installed = (await runCloud(io, {
     name: "install-cloud-app",
     input: {
       appId,
@@ -546,7 +547,10 @@ async function applyToCloud(
     owner: `${appId} (${surfaces.length > 0 ? surfaces.join(", ") : "data side only"})`,
     lock: `app-${appId}`,
     command: `starkeep update ${appId}`,
-  });
+  })) as { ownAddressUnusable?: { version: string; offline: boolean } } | null;
+  // An app left on an own address its code cannot serve (APP-LIFE-342).
+  const unusable = installed?.ownAddressUnusable;
+  if (unusable) await offerSharedAddress(io, [{ appId, ...unusable }], yes);
   return "updated";
 }
 

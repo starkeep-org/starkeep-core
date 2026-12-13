@@ -463,8 +463,13 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
         },
         recordOwnAddress: async (appId: string, host: string | null) =>
           void (recorded[appId] = host),
+        storedManifest: async (appId: string) =>
+          appId === "photos" ? { infraRequirements: { offline: { replica: true } } } : null,
         close: async () => {},
       }),
+      // This computer holds each app's folder at the commit the cloud runs,
+      // on an app client that reads own-address cookies.
+      appReadiness: async () => ({ state: "ready", version: "0.17.0" }),
       ...overrides,
     } as never);
     return { t, entries, recorded, done: installCloudDataServerOp(t.ctx, input, t.emit) };
@@ -546,6 +551,34 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     });
     expect(recorded).toEqual({ notes: "notes.cloud.example.com" });
     expect(t.progress()).toContain("notes -> https://notes.cloud.example.com/apps/notes");
+  });
+
+  it("keeps an app whose code this computer cannot check on the shared address, and says how to move it (APP-LIFE-343)", async () => {
+    const { t, entries, recorded, done } = run([app("dice")], DOMAIN, undefined, undefined, {
+      appReadiness: async () => ({ state: "unknown" }),
+    });
+    await done;
+    expect(Object.fromEntries(entries)).toEqual({ "app:dice": "shared" });
+    expect(recorded).toEqual({});
+    expect(t.progress()).toContain(
+      "dice stays on the shared address until `starkeep update dice --cloud` checks its code.",
+    );
+  });
+
+  it("leaves an app on an own address its app client cannot use where it is, warns, and reports it (APP-LIFE-342)", async () => {
+    const onOwn = [app("photos", { ownAddress: "photos.cloud.example.com" })];
+    const { t, entries, done } = run(onOwn, DOMAIN, undefined, undefined, {
+      appReadiness: async () => ({ state: "not-ready", version: "0.12.0" }),
+    });
+    entries.set("app:photos", "photos.cloud.example.com");
+    const result = await done;
+    expect(entries.get("app:photos")).toBe("photos.cloud.example.com");
+    expect(t.progress()).toContain(
+      "Warning: photos answers on its own address, but its @starkeep/app-client 0.12.0 cannot sign members in there. To move it to the shared address, run `starkeep update photos --cloud --shared-address`.",
+    );
+    expect(result.ownAddressUnusable).toEqual([
+      { appId: "photos", version: "0.12.0", offline: true },
+    ]);
   });
 
   it("moves apps without the lookup when the admin's role cannot read the zone's records", async () => {

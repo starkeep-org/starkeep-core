@@ -92,6 +92,7 @@ import {
   wantsBackup,
 } from "./cloud-upgrade";
 import { startOne } from "./services";
+import { offerSharedAddress, type UnusableOwnAddress } from "../own-address-offer";
 
 /**
  * The environment variable that carries the checkout's commit before a
@@ -247,6 +248,12 @@ function staleServices(io: Io): string[] {
     });
   }
   return stale;
+}
+
+/** What the platform install reports back to the update. */
+interface InstalledPlatform {
+  backups?: EnsureBackupsOpResult;
+  ownAddressUnusable?: UnusableOwnAddress[];
 }
 
 /** Steps 3 to 5, on the code this process runs. */
@@ -423,7 +430,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     await step(() => refreshAppRoles(io));
   }
 
-  let installed: { backups?: EnsureBackupsOpResult } | null = null;
+  let installed: InstalledPlatform | null = null;
   if (needsDeploy) {
     installed = (await step(() =>
       runCloud(io, {
@@ -440,7 +447,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
         lock: "platform",
         command: "starkeep update --platform",
       }),
-    )) as { backups?: EnsureBackupsOpResult } | null;
+    )) as InstalledPlatform | null;
     outcome.cloudDataServer = "redeployed";
   } else {
     // Nothing to run: say so, as the install's migrations would (CLOUD-SETUP-212).
@@ -482,6 +489,8 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
       ? "set up"
       : "unchanged"
     : await ensureBackupsStep(io, installed?.backups);
+  // Apps left on an own address their code cannot serve (APP-LIFE-342).
+  await offerSharedAddress(io, installed?.ownAddressUnusable ?? [], options.yes);
   return outcome;
 }
 

@@ -403,6 +403,107 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
     expect(moves.map((m) => m.appId)).toEqual(["notes"]);
   });
 
+  describe("apps whose code cannot sign members in on an own address (STA-392)", () => {
+    const on = (rows: AddressedApp[]) => rows.map((a) => ({ ...a }));
+
+    it("keeps an app it cannot check on the shared address, and names the command that checks it (APP-LIFE-343)", async () => {
+      const { store, map } = memoryStore();
+      const recorded: Record<string, string | null> = {};
+      const { moves, keptShared } = await syncAllAddresses({
+        ...fromRows(on(apps)),
+        store,
+        deployment: onDomain,
+        record: async (appId, ownAddress) => void (recorded[appId] = ownAddress),
+        readiness: async (appId) =>
+          appId === "dice" ? { state: "unknown" } : { state: "ready", version: "0.17.0" },
+      });
+      expect(map.get("app:dice")).toBe("shared");
+      expect(map.get("app:notes")).toBe("notes.cloud.example.com");
+      expect(moves.map((m) => m.appId)).toEqual(["notes"]);
+      expect(recorded).toEqual({ notes: "notes.cloud.example.com" });
+      expect(keptShared).toEqual([
+        {
+          appId: "dice",
+          reason:
+            "dice stays on the shared address until `starkeep update dice --cloud` checks its code.",
+        },
+      ]);
+    });
+
+    it("keeps an app on an old app client on the shared address, whether it follows the default or chose its own (APP-LIFE-340)", async () => {
+      const { store, map } = memoryStore();
+      const { moves, keptShared } = await syncAllAddresses({
+        ...fromRows(on(apps)),
+        store,
+        deployment: onDomain,
+        record: async () => {},
+        readiness: async () => ({ state: "not-ready", version: "0.12.0" }),
+      });
+      expect(map.get("app:dice")).toBe("shared");
+      expect(map.get("app:notes")).toBe("shared");
+      expect(moves).toEqual([]);
+      expect(keptShared.map((k) => k.reason)).toEqual([
+        "dice stays on the shared address: its @starkeep/app-client 0.12.0 cannot sign members in on an own address. Rebuild it on 0.16.0 or later.",
+        "notes stays on the shared address: its @starkeep/app-client 0.12.0 cannot sign members in on an own address. Rebuild it on 0.16.0 or later.",
+      ]);
+    });
+
+    it("leaves an app on an own address its app client cannot use where it is, and names it (APP-LIFE-342)", async () => {
+      const rows = on([
+        {
+          appId: "photos",
+          webApp: true,
+          addressChoice: null,
+          ownAddress: "photos.cloud.example.com",
+        },
+        { appId: "dice", webApp: true, addressChoice: null, ownAddress: "dice.cloud.example.com" },
+      ]);
+      const { store, map } = memoryStore();
+      map.set("app:photos", "photos.cloud.example.com");
+      map.set("app:dice", "dice.cloud.example.com");
+      const { moves, unusable } = await syncAllAddresses({
+        ...fromRows(rows),
+        store,
+        deployment: onDomain,
+        record: async () => {},
+        readiness: async (appId) =>
+          appId === "photos" ? { state: "not-ready", version: "0.12.0" } : { state: "unknown" },
+      });
+      expect(map.get("app:photos")).toBe("photos.cloud.example.com");
+      expect(map.get("app:dice")).toBe("dice.cloud.example.com");
+      expect(moves).toEqual([]);
+      expect(unusable).toEqual([{ appId: "photos", version: "0.12.0" }]);
+    });
+
+    it("checks each app's code once, though another write makes the sync decide again", async () => {
+      const rows = on(apps);
+      const { store } = memoryStore();
+      const checks: string[] = [];
+      let raced = false;
+      await syncAllAddresses({
+        ...fromRows(rows),
+        store: {
+          ...store,
+          // Another write lands once, so the sync decides "dice" twice.
+          update: async (key, decide) => {
+            if (key === "app:dice" && !raced) {
+              raced = true;
+              await decide(undefined);
+            }
+            await store.update(key, decide);
+          },
+        },
+        deployment: onDomain,
+        record: async () => {},
+        readiness: async (appId) => {
+          checks.push(appId);
+          return { state: "ready", version: "0.17.0" };
+        },
+      });
+      expect(checks).toEqual(["dice", "notes"]);
+    });
+  });
+
   it("keeps an app off an own address that a record hides, and names it, while the others move (APP-LIFE-301)", async () => {
     const { store, map } = memoryStore({ "app:notes": "notes.old.example.com" });
     const recorded: Record<string, string | null> = {};
