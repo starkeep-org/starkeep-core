@@ -8911,12 +8911,6 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "packages/cli/__tests__/update-platform.test.ts › applyPlatform > restarts nothing when the checkout did not move": {
-    "status": "passing",
-    "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
-  },
   "packages/cli/__tests__/update-platform.test.ts › applyPlatform > restarts the data server and Drive that were running, once the checkout moved": {
     "status": "passing",
     "tier": "unit",
@@ -8946,6 +8940,18 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › applyPlatform: services on older code (STA-392) > restarts nothing when the services run the checkout's code and nothing was pulled (LDS-171)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "b4db6dc7",
+    "date": "2026-12-13"
+  },
+  "packages/cli/__tests__/update-platform.test.ts › applyPlatform: services on older code (STA-392) > restarts the data server and Drive when one runs older code than the checkout, though nothing was pulled (LDS-170)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "b4db6dc7",
+    "date": "2026-12-13"
   },
   "packages/cli/__tests__/update-platform.test.ts › applyPlatform: the database's backups (STA-309) > sets backups up after the cloud data server and Drive, and says so once (CLOUD-SETUP-241)": {
     "status": "passing",

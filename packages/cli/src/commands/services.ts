@@ -14,9 +14,11 @@ import { repoRoot } from "@starkeep/operator/repo-root";
 import { serviceStatus, startService } from "@starkeep/operator/service-control";
 import { recordWanted, wantedServices } from "@starkeep/operator/services";
 import { localDataServerUrlFromEnv } from "@starkeep/operator/urls";
+import { staleInCheckout, type FreshnessServiceId } from "@starkeep/operator/service-freshness";
 import { adminSessionStatus } from "@starkeep/operator/admin-session";
 import { flag, type Command } from "../command";
 import { adminStatusLine } from "./account";
+import { readUpdateRequired } from "./doctor";
 import { CliError, usageError } from "../errors";
 import type { Io } from "../io";
 import { PLATFORM_SERVICES, displayName, serviceId, startOrder } from "../names";
@@ -183,6 +185,18 @@ async function syncStatus(): Promise<SyncStatus | null> {
   }
 }
 
+/** Whether a platform service runs older code than this checkout (STA-392); false for apps. */
+function staleService(id: string, running: boolean): boolean {
+  const judged: readonly string[] = ["local-data-server", "drive", "admin-web"];
+  return running && judged.includes(id) && staleInCheckout(id as FreshnessServiceId, repoRoot());
+}
+
+/** The SYNC line's words while sync waits for an update (SYNC-101). */
+const WAITING: Record<"cloud" | "device", string> = {
+  device: "waiting for an update of this computer",
+  cloud: "waiting for an update of the cloud",
+};
+
 export const statusCommand: Command = {
   name: "status",
   summary: "Show what runs on this computer and its sync sign-in",
@@ -199,17 +213,31 @@ export const statusCommand: Command = {
     const services = [];
     for (const id of ids) {
       const status = await serviceStatus(id);
-      services.push({ name: displayName(id), wanted: wanted.has(id), ...status });
+      services.push({
+        name: displayName(id),
+        wanted: wanted.has(id),
+        ...status,
+        stale: staleService(id, status.running),
+      });
     }
-    const admin = await serviceStatus("admin-web");
+    const adminStatus = await serviceStatus("admin-web");
+    const admin = { ...adminStatus, stale: staleService("admin-web", adminStatus.running) };
     const sync = await syncStatus();
+    const updateRequired = sync ? await readUpdateRequired() : null;
     const cloudUrl = cloudAddress(readConfig());
 
     if (io.json) {
       io.event({
         type: "result",
         ok: true,
-        data: { services, adminWeb: admin, sync, cloudUrl, adminSession: adminSessionStatus() },
+        data: {
+          services,
+          adminWeb: admin,
+          sync,
+          updateRequired,
+          cloudUrl,
+          adminSession: adminSessionStatus(),
+        },
       });
       return;
     }
@@ -219,15 +247,16 @@ export const statusCommand: Command = {
       const state = s.running
         ? `running${s.port ? `  http://localhost:${s.port}` : ""}`
         : "stopped";
-      const mark = !s.running && s.wanted ? "  (marked to run)" : "";
+      const mark = !s.running && s.wanted ? "  (marked to run)" : s.stale ? "  restart needed" : "";
       io.print(`  ${s.name.padEnd(width)}${state}${mark}`);
     }
     io.print(
-      `  ${"admin-web".padEnd(width)}${admin.running ? `running  http://localhost:${admin.port ?? adminPort()}` : "stopped"}`,
+      `  ${"admin-web".padEnd(width)}${admin.running ? `running  http://localhost:${admin.port ?? adminPort()}` : "stopped"}${admin.stale ? "  restart needed" : ""}`,
     );
     io.print();
     io.print(`CLOUD     ${cloudUrl ?? "not joined"}`);
     if (!sync) io.print("SYNC      unknown (the data server is not answering)");
+    else if (updateRequired) io.print(`SYNC      ${WAITING[updateRequired]}`);
     else if (sync.state === "signed-in") io.print(`SYNC      signed in as ${sync.email}`);
     else if (sync.state === "connecting") io.print(`SYNC      connecting as ${sync.email}`);
     else if (sync.state === "bound-elsewhere")

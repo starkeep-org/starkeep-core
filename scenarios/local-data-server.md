@@ -501,34 +501,6 @@ Scenario: [LDS-129] A local operator whose platform update stopped before the re
 
 ```gherkin
 @local
-Scenario: [LDS-170] A local operator whose data server runs older code than the checkout finds it restarted by the next platform update, though the update pulls nothing
-  # Intent: confirmed
-  # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: services on older code (STA-392) > restarts the data server and Drive when one runs older code than the checkout, though nothing was pulled (LDS-170)"
-  # Result: not run yet
-  # Coverage: partial. The services and the judge of their code are stand-ins, so no test checks the code the restarted services run.
-  # Note: The update judges only services that run from this checkout. "starkeep update --all" restarts them the same way.
-  Given the local operator pulled the platform checkout by hand while the data server and Drive ran
-  When the local operator runs "starkeep update --platform --local"
-  Then the output says "data-server runs older code than the checkout."
-  And the output says "Stopping drive…" and "Stopping data-server…", then that each started again
-  And the data server and Drive run the checkout's code
-```
-
-```gherkin
-@local
-Scenario: [LDS-171] A local operator whose services run the checkout's code finds them untouched by a platform update that pulls nothing
-  # Intent: confirmed
-  # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: services on older code (STA-392) > restarts nothing when the services run the checkout's code and nothing was pulled (LDS-171)"
-  # Result: not run yet
-  # Coverage: partial. The judge of the services' code is a stand-in.
-  Given the data server and Drive started after the platform checkout last changed
-  And the platform checkout's upstream holds no new commits
-  When the local operator runs "starkeep update --platform --local"
-  Then the data server and Drive keep running, with no restart
-```
-
-```gherkin
-@local
 Scenario Outline: [LDS-132] A local operator who pulled the platform checkout by hand gets the install and the restart from the next platform update
   # Intent: confirmed
   # Test: packages/cli/__tests__/wrapper-install-record.test.ts › "the wrapper on a checkout that changed since its last install > installs before update --platform and update --all start, with the restart pending (LDS-132)"
@@ -579,7 +551,9 @@ A service runs older code than the platform checkout when it started before the 
 @local
 Scenario: [LDS-170] A local operator who pulled and installed the platform checkout by hand gets the restart from the next platform update
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: services on older code (STA-392) > restarts the data server and Drive when one runs older code than the checkout, though nothing was pulled (LDS-170)"
+  # Result: not run yet
+  # Coverage: partial. The services, the pull and the judge of the services' code are stand-ins, so no test checks the pull's output or the code the restarted services run.
   # Note: The 2026-12-13 report: the data server kept code from three days before, and every cloud sync failed with 426.
   Given the data server and Drive run
   And the local operator then pulled new commits into the platform checkout with git and ran "pnpm install"
@@ -593,7 +567,9 @@ Scenario: [LDS-170] A local operator who pulled and installed the platform check
 @local
 Scenario: [LDS-171] A local operator whose data server and Drive already run the checkout's code keeps them running through a platform update
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: services on older code (STA-392) > restarts nothing when the services run the checkout's code and nothing was pulled (LDS-171)"
+  # Result: not run yet
+  # Coverage: partial. The judge of the services' code is a stand-in.
   Given the data server and Drive started after the platform checkout last moved
   And the platform checkout has nothing to pull
   When the local operator runs "starkeep update --platform --local"
