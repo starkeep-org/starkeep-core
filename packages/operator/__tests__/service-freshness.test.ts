@@ -61,6 +61,13 @@ describe("serviceFreshness on a real process and checkout", () => {
     child.kill();
   });
 
+  it("keeps a service current when git rewrites the HEAD log without moving HEAD", async () => {
+    await sleep(1_100);
+    // `git gc`, which a fetch may start on its own, rewrites every reflog.
+    git(root, "reflog", "expire", "--all");
+    expect(serviceFreshness("local-data-server")).toEqual({ state: "current", checkout: root });
+  });
+
   it("counts a service started after the last HEAD move as current, then stale after a commit", async () => {
     expect(serviceFreshness("local-data-server")).toEqual({ state: "current", checkout: root });
     expect(staleInCheckout("local-data-server", root)).toBe(false);
