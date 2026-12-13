@@ -410,10 +410,13 @@ export async function syncAllAddresses(opts: {
       const host: string | null = to;
       // An app moves onto an own address only with code that signs members
       // in there (APP-LIFE-343); one already there stays, and the update
-      // names it (APP-LIFE-342, F101).
+      // names it (APP-LIFE-342, F101). An app on an own address that this
+      // computer cannot check follows the domain to its next own address.
       if (host && opts.readiness) {
         const answer = await (ready ??= opts.readiness(appId));
-        if (host !== now.ownAddress && answer.state !== "ready") {
+        const blocked =
+          answer.state === "not-ready" || (answer.state === "unknown" && !now.ownAddress);
+        if (host !== now.ownAddress && blocked) {
           keptReason =
             answer.state === "not-ready"
               ? readinessMessages.staysShared(appId, answer.version)
