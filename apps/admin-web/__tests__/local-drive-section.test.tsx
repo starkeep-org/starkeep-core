@@ -5,7 +5,7 @@
  * Drive runs older code than the checkout (STA-392, LDS-172).
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { LocalDriveSection } from "../src/components/LocalDriveSection";
 
 vi.mock("@/lib/runtime-config", async (original) => ({
@@ -42,6 +42,12 @@ describe("the Drive section", () => {
     stubFetch(false);
     render(<LocalDriveSection cloudDeployed={false} signedIn={false} />);
     expect(await screen.findByText("Running")).toBeTruthy();
+    // "Running" shows before the status answer; judge only after it lands.
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith("/api/exec/daemon/status?id=drive", expect.anything()),
+    );
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(screen.getByText("Running")).toBeTruthy();
     expect(screen.queryByText("Restart needed")).toBeNull();
   });
 });
