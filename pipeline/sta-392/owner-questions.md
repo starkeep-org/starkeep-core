@@ -6,9 +6,9 @@
 
 ### F102. Does `--yes` approve the move of an app off an own address it cannot use? — STA-392, Merge-safe
 
-Copied to `scenarios/questions.md` as Q111.
-
 Problem: A cloud operator who runs `starkeep update --platform --yes` or `starkeep update photos --cloud --yes` from a script keeps Photos on an own address where members cannot sign in, although `--yes` approves every other question of the update.
+
+Copied to `scenarios/questions.md` as Q111.
 
 The update asks "Move photos to the shared address?" with No as the default (F101). The branch treats `--yes` like a missing terminal: the app stays, and the warning names the move command. Elsewhere in the CLI, `--yes` answers yes, as for the move of an app that keeps offline copies.
 
@@ -40,9 +40,9 @@ Answer:
 
 ### F100. How should a platform update or an address move treat an app whose code this computer cannot check? — STA-392, Provisional
 
-Answered 2026-12-13.
-
 Problem: A cloud operator who updates the platform or sets up a custom domain may see an app move onto its own address, and members then cannot sign in to that app, as happened to cloud Photos on 2026-12-13.
+
+Answer: (owner, 2026-12-13) "Agreed" — the recommendation stands.
 
 An app signs members in on its own address only when its `@starkeep/app-client` is 0.16.0 or later. An install reads that version from the app's folder. A platform update, a domain setup and Admin's address menu move apps without the folder in hand, and today they move every app that follows the default (APP-LIFE-294, APP-LIFE-295).
 
@@ -96,9 +96,9 @@ Answer (owner, 2026-12-13): "Agreed." Option 1 stands.
 
 ### F101. Should the platform move an app that cannot sign members in on its own address back to the shared address? — STA-392, Provisional
 
-Answered 2026-12-13.
-
 Problem: Members cannot sign in to cloud Photos, because the 2026-12-13 update moved Photos onto its own address with an app client that predates own addresses.
+
+Answer: (owner, 2026-12-13) "Moving might be undesirable for the user. It should warn in this case and ask the user whether moving back to the shared address is desired (default: no)"
 
 The request forbids moving such an app onto its own address. Photos already answers there, and other deployments may hold apps in the same state. A move back costs members nothing they have today, since sign-in fails on the own address, and the cloud forwards bookmarks of the own address to the shared address (APP-LIFE-310).
 
