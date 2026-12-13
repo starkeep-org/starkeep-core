@@ -574,7 +574,7 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     const result = await done;
     expect(entries.get("app:photos")).toBe("photos.cloud.example.com");
     expect(t.progress()).toContain(
-      "Warning: photos answers on its own address, but its @starkeep/app-client 0.12.0 cannot sign members in there. To move it to the shared address, run `starkeep update photos --cloud --shared-address`.",
+      "Warning: photos's @starkeep/app-client 0.12.0 cannot sign members in on its own address: `starkeep update photos --cloud --shared-address` moves it.",
     );
     expect(result.ownAddressUnusable).toEqual([
       { appId: "photos", version: "0.12.0", offline: true },

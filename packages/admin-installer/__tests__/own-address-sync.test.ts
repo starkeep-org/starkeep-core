@@ -443,8 +443,8 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
       expect(map.get("app:notes")).toBe("shared");
       expect(moves).toEqual([]);
       expect(keptShared.map((k) => k.reason)).toEqual([
-        "dice stays on the shared address: its @starkeep/app-client 0.12.0 cannot sign members in on an own address. Rebuild it on 0.16.0 or later.",
-        "notes stays on the shared address: its @starkeep/app-client 0.12.0 cannot sign members in on an own address. Rebuild it on 0.16.0 or later.",
+        "dice stays on the shared address: its @starkeep/app-client 0.12.0 predates 0.16.0.",
+        "notes stays on the shared address: its @starkeep/app-client 0.12.0 predates 0.16.0.",
       ]);
     });
 
