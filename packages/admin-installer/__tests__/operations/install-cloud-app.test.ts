@@ -541,6 +541,8 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
       const chosen = setup({ config: ready, recorded: { choice: "own", ownAddress: null } });
       await install(chosen.t, onAppClient(chosen.appDir, "0.12.0"));
       expect(chosen.installs[0]!.address).toEqual({ choice: "own", ownAddress: null });
+      // The reason is the app client, not the cloud.
+      expect(chosen.t.progress()).not.toContain("this cloud cannot serve an own address");
     });
 
     it("refuses an own address before anything deploys, and exits with the reason (APP-LIFE-341)", async () => {
@@ -551,7 +553,27 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
         "example-app cannot answer on its own address: its @starkeep/app-client 0.12.0 cannot sign members in there. Rebuild it on 0.16.0 or later.",
       );
       expect(installs).toEqual([]);
-      expect(commands).toEqual([]);
+      expect(commands.some((c) => c.includes("bundle"))).toBe(false);
+    });
+
+    it("judges the app client that the dependency install brings, not the one installed before", async () => {
+      const host = "example-app.cloud.example.com";
+      const { appDir, installs, t } = setup({
+        config: ready,
+        recorded: { choice: null, ownAddress: host },
+        manifest: {},
+      });
+      onAppClient(appDir, "0.12.0");
+      // The lockfile names 0.17.0, so the install replaces the older copy.
+      const run = t.ctx.overrides!.runCommand!;
+      t.ctx.overrides!.runCommand = async (spec, emit) => {
+        if (!spec.env?.STARKEEP_BUNDLE_OUT) onAppClient(appDir, "0.17.0");
+        return run(spec, emit);
+      };
+      const result = await install(t, appDir);
+      expect(installs[0]!.address).toEqual({ choice: null, ownAddress: host });
+      expect(result.ownAddressUnusable).toBeUndefined();
+      expect(t.progress()).not.toContain("cannot sign members in");
     });
 
     it("leaves it on the own address it answers on, warns, and reports it (APP-LIFE-342)", async () => {

@@ -508,15 +508,6 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
     throw new OperationError("INVALID_INPUT", `An address needs ${appId}'s web app.`);
   }
   if (input.address === "own" && installsWeb && !installsPages) refuseSiteOnlyOwnAddress(appId);
-  // The code this install deploys decides whether members can sign in on an
-  // own address (STA-392, APP-LIFE-341).
-  const readiness = installsPages ? ownAddressReadiness(appDir) : null;
-  if (readiness?.state === "ready" && readiness.warning) {
-    emit({ type: "progress", message: `Warning: ${readiness.warning}` });
-  }
-  if (input.address === "own" && readiness?.state === "not-ready") {
-    throw new OperationError("REFUSED", readinessMessages.refused(appId, readiness.version));
-  }
   const askedOwnAddress =
     input.address === "own" ? await requireOwnAddress(ctx, config, appId, installsWeb) : null;
   if (surfaces.includes("mobile") && !config.mobileAppsUserPoolClientId) {
@@ -558,34 +549,6 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
     (installsPages && config.ownAddressStoreArn
       ? await effectiveOwnAddress(appId, choice, addressDeployment(ctx, config))
       : null);
-  // An app client from before own addresses keeps the app off a new own
-  // address, and keeps the choice (APP-LIFE-340). An app that already answers
-  // there stays, and the CLI asks whether to move it (APP-LIFE-342, F101).
-  let ownAddressUnusable: InstallCloudAppResult["ownAddressUnusable"];
-  if (ownAddress && readiness?.state === "not-ready") {
-    if (state.address?.ownAddress === ownAddress) {
-      ownAddressUnusable = {
-        version: readiness.version,
-        offline: manifest.infraRequirements.offline?.replica === true,
-      };
-      emit({
-        type: "progress",
-        message: `Warning: ${readinessMessages.stuck(appId, readiness.version)}`,
-      });
-    } else {
-      emit({ type: "progress", message: readinessMessages.staysShared(appId, readiness.version) });
-      ownAddress = null;
-    }
-  }
-  if (ownAddress) await refuseHiddenOwnAddress(ctx, config, ownAddress, credentials);
-  if (installsPages && choice === "own" && !ownAddress) {
-    emit({
-      type: "progress",
-      message:
-        `Warning: ${appId} keeps its own-address setting, but this cloud cannot serve an own ` +
-        "address now, so it answers on the shared address.",
-    });
-  }
   const comparison = compareWithDeployed(appDir, deployed, { held: input.heldCommits });
   const note = comparisonNote(comparison, `${appId} in the cloud`);
   if (note) emit({ type: "progress", message: note });
@@ -611,6 +574,48 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
     if (anonymousReport) emit({ type: "progress", message: anonymousReport });
     fillPlatformEnv(manifest, config, config.cloudAppsUserPoolClientId!);
     await installDependencies(ctx, build.install, emit);
+  }
+
+  // The app client that the dependency install left is the code this install
+  // deploys, and it decides whether members can sign in on an own address
+  // (STA-392, APP-LIFE-341). Checked before the bundle builds.
+  const readiness = installsPages ? ownAddressReadiness(appDir) : null;
+  if (readiness?.state === "ready" && readiness.warning) {
+    emit({ type: "progress", message: `Warning: ${readiness.warning}` });
+  }
+  if (input.address === "own" && readiness?.state === "not-ready") {
+    throw new OperationError("REFUSED", readinessMessages.refused(appId, readiness.version));
+  }
+  // An app client from before own addresses keeps the app off a new own
+  // address, and keeps the choice (APP-LIFE-340). An app that already answers
+  // there stays, and the CLI asks whether to move it (APP-LIFE-342, F101).
+  let ownAddressUnusable: InstallCloudAppResult["ownAddressUnusable"];
+  if (ownAddress && readiness?.state === "not-ready") {
+    if (state.address?.ownAddress === ownAddress) {
+      ownAddressUnusable = {
+        version: readiness.version,
+        offline: manifest.infraRequirements.offline?.replica === true,
+      };
+      emit({
+        type: "progress",
+        message: `Warning: ${readinessMessages.stuck(appId, readiness.version)}`,
+      });
+    } else {
+      emit({ type: "progress", message: readinessMessages.staysShared(appId, readiness.version) });
+      ownAddress = null;
+    }
+  }
+  if (ownAddress) await refuseHiddenOwnAddress(ctx, config, ownAddress, credentials);
+  if (installsPages && choice === "own" && !ownAddress && readiness?.state !== "not-ready") {
+    emit({
+      type: "progress",
+      message:
+        `Warning: ${appId} keeps its own-address setting, but this cloud cannot serve an own ` +
+        "address now, so it answers on the shared address.",
+    });
+  }
+
+  if (build?.ok) {
     zipBuffer = await buildBundle(ctx, build.bundle, `/apps/${appId}`, config.publicBaseUrl, emit);
     emit({
       type: "progress",
