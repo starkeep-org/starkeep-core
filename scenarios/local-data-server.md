@@ -545,6 +545,53 @@ Scenario: [LDS-133] A local operator whose platform checkout predates the instal
   And the data server and Drive run the new code
 ```
 
+### Services on older code than the checkout
+
+A service runs older code than the platform checkout when it started before the checkout last moved, such as after a pull by hand.
+
+```gherkin
+@local
+Scenario: [LDS-170] A local operator who pulled and installed the platform checkout by hand gets the restart from the next platform update
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The 2026-12-13 report: the data server kept code from three days before, and every cloud sync failed with 426.
+  Given the data server and Drive run
+  And the local operator then pulled new commits into the platform checkout with git and ran "pnpm install"
+  When the local operator runs "starkeep update --platform --local"
+  Then the output says that the checkout is up to date with origin/main
+  And the output says "Stopping drive…" and "Stopping data-server…", then that each started again
+  And the data server and Drive run the checkout's code
+```
+
+```gherkin
+@local
+Scenario: [LDS-171] A local operator whose data server and Drive already run the checkout's code keeps them running through a platform update
+  # Intent: confirmed
+  # Result: no test yet
+  Given the data server and Drive started after the platform checkout last moved
+  And the platform checkout has nothing to pull
+  When the local operator runs "starkeep update --platform --local"
+  Then the output shows neither "Stopping drive…" nor "Stopping data-server…"
+```
+
+```gherkin
+@local
+Scenario Outline: [LDS-172] A local operator sees "Restart needed" in admin-web for a service that runs older code than the checkout
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: An admin-web that started before the pull shows the badge only after its own restart. `starkeep doctor` names such an admin-web (CLI-080).
+  Given the <service> started before the local operator pulled new commits into the platform checkout
+  When the local operator opens admin-web's Dashboard
+  Then the <place> shows "Restart needed" and says "Run `starkeep restart`."
+  When the local operator runs "starkeep restart" and opens the Dashboard again
+  Then the <place> shows "Running"
+
+  Examples:
+    | service     | place            |
+    | data server | Data Server card |
+    | Drive       | Drive section    |
+```
+
 ### This machine's settings
 
 ```gherkin
