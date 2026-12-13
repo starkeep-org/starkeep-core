@@ -27,6 +27,7 @@
     "./repo-root": "./src/repo-root.ts",
     "./runs": "./src/runs.ts",
     "./service-control": "./src/service-control.ts",
+    "./service-freshness": "./src/service-freshness.ts",
     "./services": "./src/services.ts",
     "./urls": "./src/urls.ts",
     "./users": "./src/users.ts"
