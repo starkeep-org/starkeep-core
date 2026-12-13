@@ -4,7 +4,9 @@
 
 ## Proceeding on a recommendation
 
-### F102. Does `--yes` approve the move of an app off an own address it cannot use? — STA-392, Merge-safe (copied to `scenarios/questions.md` as Q111)
+### F102. Does `--yes` approve the move of an app off an own address it cannot use? — STA-392, Merge-safe
+
+Copied to `scenarios/questions.md` as Q111.
 
 Problem: A cloud operator who runs `starkeep update --platform --yes` or `starkeep update photos --cloud --yes` from a script keeps Photos on an own address where members cannot sign in, although `--yes` approves every other question of the update.
 
@@ -36,7 +38,9 @@ Answer:
 
 ## Answered
 
-### F100. How should a platform update or an address move treat an app whose code this computer cannot check? — STA-392, Provisional, answered 2026-12-13
+### F100. How should a platform update or an address move treat an app whose code this computer cannot check? — STA-392, Provisional
+
+Answered 2026-12-13.
 
 Problem: A cloud operator who updates the platform or sets up a custom domain may see an app move onto its own address, and members then cannot sign in to that app, as happened to cloud Photos on 2026-12-13.
 
@@ -90,7 +94,9 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
 
 Answer (owner, 2026-12-13): "Agreed." Option 1 stands.
 
-### F101. Should the platform move an app that cannot sign members in on its own address back to the shared address? — STA-392, Provisional, answered 2026-12-13
+### F101. Should the platform move an app that cannot sign members in on its own address back to the shared address? — STA-392, Provisional
+
+Answered 2026-12-13.
 
 Problem: Members cannot sign in to cloud Photos, because the 2026-12-13 update moved Photos onto its own address with an app client that predates own addresses.
 

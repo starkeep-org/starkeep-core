@@ -79,3 +79,13 @@
 - Choice: per run, keyed by the terminal object, because each command run has its own, tests call the command several times in one process, and the two update steps need no new parameter.
 - Cost to reverse: low, one map in `own-address-offer.ts`.
 - Tags: cli, own-address
+
+## 2026-12-13 15:20 — coordinator, step 8
+
+Review exemption: 1adc12523ed69e63cb06d9fb32547e193e9bb2f6 — the shipper's commit holds only the run log, scenario marks, the copy of F102 to `scenarios/questions.md` as Q111, the APP-LIFE-344 intent citation and state; it changes no code or test.
+
+- Question: Does the shipper's step-7 commit need a fourth review?
+- Alternatives: run a fresh reviewer on the commit; exempt it.
+- Choice: exempt it, because it changes no code, test or behaviour, and the scenario checker passed on it.
+- Cost to reverse: low, one review of five files.
+- Tags: pipeline
