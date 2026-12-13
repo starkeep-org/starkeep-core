@@ -114,14 +114,14 @@ A new function `ownAddressReadiness(appDir)` in `packages/admin-installer/src/ow
 
 Scenario tests, each at the unit tier:
 
-| Scenario | Test file |
-| --- | --- |
-| LDS-170, LDS-171 | `packages/cli/__tests__/update-platform.test.ts`, with a stubbed freshness probe |
-| LDS-172 | `apps/admin-web/__tests__/data-server-card.test.ts`, and a Drive section test |
-| CLI-080, SYNC-100 | `packages/cli/__tests__/doctor.test.ts` |
-| CLI-081, SYNC-101 | the `starkeep status` tests in `packages/cli/__tests__/` |
-| APP-LIFE-340, 341, 342 | `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts`, with a fixture folder on app client 0.12.0 |
-| APP-LIFE-341 (Admin), 343, 294, 295 | `own-address-sync.test.ts`, `install-cloud-data-server.test.ts`, the set-address operation's test |
+| Scenario                            | Test file                                                                                                             |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| LDS-170, LDS-171                    | `packages/cli/__tests__/update-platform.test.ts`, with a stubbed freshness probe                                      |
+| LDS-172                             | `apps/admin-web/__tests__/data-server-card.test.ts`, and a Drive section test                                         |
+| CLI-080, SYNC-100                   | `packages/cli/__tests__/doctor.test.ts`                                                                               |
+| CLI-081, SYNC-101                   | the `starkeep status` tests in `packages/cli/__tests__/`                                                              |
+| APP-LIFE-340, 341, 342              | `packages/admin-installer/__tests__/operations/install-cloud-app.test.ts`, with a fixture folder on app client 0.12.0 |
+| APP-LIFE-341 (Admin), 343, 294, 295 | `own-address-sync.test.ts`, `install-cloud-data-server.test.ts`, the set-address operation's test                     |
 
 Further tests:
 
