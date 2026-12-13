@@ -5,7 +5,7 @@
  * A service runs older code when its process started before the checkout's
  * HEAD last moved. Git appends to the HEAD log at every pull, checkout,
  * reset, commit and rebase, and a pull that brings nothing writes nothing, so
- * the log's modification time is the moment of the last move. The judge reads
+ * the log's newest entry carries the moment of the last move. The judge reads
  * the process that holds the service's port, else its recorded pid, because a
  * data server that replaced itself after a settings change, or an orphan that
  * was adopted by its port, serves from a process the pid file may not name.
@@ -15,7 +15,7 @@
  * keep their earlier behaviour.
  */
 import { spawnSync } from "node:child_process";
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { DAEMON_COMMANDS, daemonPort } from "./commands";
 import { isAlive, pidFile } from "./daemons";
 import { findRepoRoot } from "./repo-root";
@@ -88,17 +88,16 @@ function cwd(pid: number): string | null {
 }
 
 function headMovedAt(checkout: string): number | null {
+  // The newest entry's own time, not the log file's: `git gc` and
+  // `git reflog expire` rewrite the file without moving HEAD.
   const result = spawnSync(
     "git",
-    ["-C", checkout, "rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"],
+    ["-C", checkout, "log", "-g", "-1", "--date=unix", "--format=%gd", "HEAD"],
     { encoding: "utf8" },
   );
   if (result.status !== 0) return null;
-  try {
-    return statSync(result.stdout.trim()).mtimeMs;
-  } catch {
-    return null;
-  }
+  const match = /@\{(\d+)\}/.exec(result.stdout);
+  return match ? Number(match[1]) * 1000 : null;
 }
 
 export const systemProbe: FreshnessProbe = {
