@@ -904,7 +904,7 @@ Scenario Outline: [SYNC-100] A local operator whose computer's sync waits for an
   # Intent: confirmed
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "doctor > warns that sync waits for an update, and names the side and the fix (SYNC-100)"
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "doctor > reads the side sync waits on from the data server's health"
-  # Result: not run yet
+  # Result: passing since 2026-12-13 (unit, 59916c23)
   # Coverage: partial. A stand-in data server answers the health, so no test syncs, and the test reads the sync line, not the doctor's closing line.
   Given this computer runs a build with sync version <computer>, and the cloud runs sync version <cloud>
   When the computer next syncs, and the local operator runs "starkeep doctor"
@@ -922,7 +922,7 @@ Scenario Outline: [SYNC-100] A local operator whose computer's sync waits for an
 Scenario: [SYNC-101] A local operator whose computer's sync waits for an update sees it in "starkeep status"
   # Intent: confirmed
   # Test: packages/cli/__tests__/status-stale.test.ts › "starkeep status on a computer whose services run older code > says the sync waits for an update of this computer, or of the cloud (SYNC-101)"
-  # Result: not run yet
+  # Result: passing since 2026-12-13 (unit, 59916c23)
   # Coverage: partial. A stand-in data server answers the health and the sign-in, so no test syncs.
   Given the local operator signed this computer in to the cloud
   And this computer runs a build with sync version 1, and the cloud runs sync version 2

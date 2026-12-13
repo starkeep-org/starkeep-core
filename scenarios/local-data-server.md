@@ -552,7 +552,7 @@ A service runs older code than the platform checkout when it started before the 
 Scenario: [LDS-170] A local operator who pulled and installed the platform checkout by hand gets the restart from the next platform update
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: services on older code (STA-392) > restarts the data server and Drive when one runs older code than the checkout, though nothing was pulled (LDS-170)"
-  # Result: not run yet
+  # Result: passing since 2026-12-13 (unit, 59916c23)
   # Coverage: partial. The services, the pull and the judge of the services' code are stand-ins, so no test checks the pull's output or the code the restarted services run.
   # Note: The 2026-12-13 report: the data server kept code from three days before, and every cloud sync failed with 426.
   Given the data server and Drive run
@@ -568,7 +568,7 @@ Scenario: [LDS-170] A local operator who pulled and installed the platform check
 Scenario: [LDS-171] A local operator whose data server and Drive already run the checkout's code keeps them running through a platform update
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: services on older code (STA-392) > restarts nothing when the services run the checkout's code and nothing was pulled (LDS-171)"
-  # Result: not run yet
+  # Result: passing since 2026-12-13 (unit, 59916c23)
   # Coverage: partial. The judge of the services' code is a stand-in.
   Given the data server and Drive started after the platform checkout last moved
   And the platform checkout has nothing to pull
@@ -580,7 +580,11 @@ Scenario: [LDS-171] A local operator whose data server and Drive already run the
 @local
 Scenario Outline: [LDS-172] A local operator sees "Restart needed" in admin-web for a service that runs older code than the checkout
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/admin-web/__tests__/data-server-card.test.ts › "a service on older code than the checkout (STA-392) > shows Restart needed on the Data Server card and the Drive section, with the fix (LDS-172)"
+  # Test: apps/admin-web/__tests__/local-drive-section.test.tsx › "the Drive section > shows Restart needed and the fix while Drive runs older code than the checkout (LDS-172)"
+  # Test: apps/admin-web/__tests__/local-drive-section.test.tsx › "the Drive section > shows Running while Drive runs the checkout's code (LDS-172)"
+  # Result: not run yet
+  # Coverage: partial. The judge of the services' code is a stand-in, no test restarts a service, and the Data Server card's rendering waits for the owner's visual review.
   # Note: An admin-web that started before the pull shows the badge only after its own restart. `starkeep doctor` names such an admin-web (CLI-080).
   Given the <service> started before the local operator pulled new commits into the platform checkout
   When the local operator opens admin-web's Dashboard

@@ -218,7 +218,10 @@ export function DashboardPage() {
         const health = (await healthResp.json().catch(() => ({}))) as {
           updateRequired?: SyncUpdateRequired;
         };
-        setLocalDetail({ updateRequired: health.updateRequired ?? null });
+        setLocalDetail({
+          updateRequired: health.updateRequired ?? null,
+          stale: await readStale(),
+        });
         setLocalOnline(true);
       } catch {
         if (controller.signal.aborted) return;
@@ -234,6 +237,18 @@ export function DashboardPage() {
         if (watchesResp.ok) setWatches((await watchesResp.json()).watches);
       } catch {
         /* leave per-section state null */
+      }
+    }
+
+    // Whether the answering server runs older code than the checkout (LDS-172).
+    async function readStale(): Promise<boolean> {
+      try {
+        const res = await fetch("/api/exec/daemon/status?id=local-data-server", {
+          signal: controller.signal,
+        });
+        return res.ok && ((await res.json()) as { stale?: boolean }).stale === true;
+      } catch {
+        return false;
       }
     }
 
@@ -421,7 +436,9 @@ export function DashboardPage() {
                       <StatusBadge
                         online={localOnline}
                         label={
-                          localCard.badge === "Upgrading" || localCard.badge === "Update required"
+                          localCard.badge === "Upgrading" ||
+                          localCard.badge === "Update required" ||
+                          localCard.badge === "Restart needed"
                             ? { text: localCard.badge, tone: "waiting" }
                             : null
                         }

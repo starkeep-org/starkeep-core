@@ -5,6 +5,7 @@ import { AppCard, type AppCardAction } from "@/components/AppCard";
 import { postAsOperator } from "@/components/PublicSharesSection";
 import { getRuntimeConfig, RUNTIME_CONFIG_DEFAULTS } from "@/lib/runtime-config";
 import { ACTION_OPEN, ACTION_START } from "@/lib/action-colors";
+import { driveCard } from "@/lib/data-server-card";
 
 // ---------------------------------------------------------------------------
 // Starkeep Drive — built-in app installed with the core. Not manifest-discovered;
@@ -106,6 +107,23 @@ export function LocalDriveSection({
     checkUrl(driveUrl).then(setOnline);
   }, [driveUrl]);
 
+  // Whether a running Drive runs older code than the checkout (LDS-172).
+  const [stale, setStale] = useState(false);
+  useEffect(() => {
+    if (online !== true) {
+      setStale(false);
+      return;
+    }
+    const controller = new AbortController();
+    fetch("/api/exec/daemon/status?id=drive", { signal: controller.signal })
+      .then(async (res) =>
+        setStale(res.ok && ((await res.json()) as { stale?: boolean }).stale === true),
+      )
+      .catch(() => {});
+    return () => controller.abort();
+  }, [online]);
+  const card = driveCard(online, stale);
+
   // Poll the URL until it matches the requested transition, with a hard cap.
   const waitForTransition = useCallback(
     async (want: "start" | "stop") => {
@@ -152,19 +170,27 @@ export function LocalDriveSection({
   return (
     <AppCard
       name="Starkeep Drive"
-      description="File browser, installed with the core."
+      description={card.message ?? "File browser, installed with the core."}
       actions={actions}
       badges={
         <>
           <Badge variant="secondary" className="text-xs">
             Built-in
           </Badge>
-          {running && (
+          {card.badge === "Running" && (
             <Badge
               variant="secondary"
               className="text-xs bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200"
             >
               Running
+            </Badge>
+          )}
+          {card.badge === "Restart needed" && (
+            <Badge
+              variant="secondary"
+              className="text-xs bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200"
+            >
+              Restart needed
             </Badge>
           )}
           {online === false && (
