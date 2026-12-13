@@ -3302,7 +3302,7 @@ Scenario: [APP-LIFE-341] A cloud operator cannot give an own address to an app b
 
 ```gherkin
 @cloud
-Scenario: [APP-LIFE-342] A cloud operator whose app cannot sign members in on its own address is warned at the next update, and moves it to the shared address on a yes
+Scenario: [APP-LIFE-342] A cloud operator whose app cannot sign members in on its own address is warned at the next update that deploys, and moves it to the shared address on a yes
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > an app built on an app client from before own addresses (STA-392) > leaves it on the own address it answers on, warns, and reports it (APP-LIFE-342)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > leaves an app on an own address its app client cannot use where it is, warns, and reports it (APP-LIFE-342)"
@@ -3311,10 +3311,10 @@ Scenario: [APP-LIFE-342] A cloud operator whose app cannot sign members in on it
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "an app on an own address its app client cannot serve (STA-392) > asks after the app's update whether to move it, and moves it on a yes (APP-LIFE-342)"
   # Result: passing since 2026-12-13 (integration, 063b120a)
   # Coverage: partial. The cloud runs are stand-ins, so no test opens the old address or signs a member in.
-  # Note: The owner's answer to F101 on 2026-12-13: a move changes the address for every member, so the update asks first, and No is the default (APP-LIFE-344). The question follows "starkeep update --platform" and "starkeep update photos --cloud".
+  # Note: The owner's answer to F101 on 2026-12-13: a move changes the address for every member, so the update asks first, and No is the default (APP-LIFE-344). An update that deploys nothing asks nothing; "starkeep update photos --cloud --redeploy-apps" deploys the folder again and asks. A run asks at most once about an app.
   Given "photos" answers on "photos.cloud.example.com", and the cloud operator never chose its address
-  And "photos" is built on @starkeep/app-client 0.12.0, and this computer holds its folder at the commit the cloud runs
-  When the cloud operator updates the platform, or updates "photos" in the cloud, at a terminal
+  And "photos" is built on @starkeep/app-client 0.12.0
+  When the cloud operator, at a terminal, runs an update that deploys: "starkeep update --platform" onto new platform code while this computer holds the folder of "photos" at the commit the cloud runs, or "starkeep update photos --cloud" with new commits in that folder
   Then the output says "Warning: photos's @starkeep/app-client 0.12.0 cannot sign members in on its own address: `starkeep update photos --cloud --shared-address` moves it."
   And the command asks "Move photos to the shared address? [y/N]"
   When the cloud operator answers "y"
@@ -3331,8 +3331,7 @@ Scenario: [APP-LIFE-344] A cloud operator who does not answer yes keeps an app o
   # Coverage: partial. The cloud runs are stand-ins, so no test opens the app's address.
   # Note: "--yes" and "--json" leave the app where it is too, since nobody answered the question.
   Given "photos" answers on "photos.cloud.example.com" and is built on @starkeep/app-client 0.12.0
-  And this computer holds its folder at the commit the cloud runs
-  When the cloud operator updates the platform, or updates "photos" in the cloud, and presses Enter at the question or runs the update without a terminal
+  When the cloud operator runs an update that deploys, as in APP-LIFE-342, and presses Enter at the question or runs the update without a terminal
   Then the output says "Not moved: photos." when the operator pressed Enter
   And "photos" keeps answering at "https://photos.cloud.example.com/apps/photos/"
   And the warning names "starkeep update photos --cloud --shared-address"

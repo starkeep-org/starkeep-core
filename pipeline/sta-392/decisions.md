@@ -63,3 +63,11 @@
 - Choice: the declared range's lowest version, because a cloud install checks the address before it installs the folder's dependencies. A link specifier (`workspace:` and the like) names no version and counts as ready.
 - Cost to reverse: low.
 - Tags: cloud, own-address
+
+### STA-392 · step 5 · 2026-12-13 14:33
+
+- Question: When does `starkeep update` warn and ask about an app on an own address its app client cannot use (review 2, section "2. Functional solution")?
+- Alternatives: only after an update that deploys, with `--redeploy-apps` to force one; also check an up-to-date app's address from its folder, and run the platform's sync without a deploy.
+- Choice: only after an update that deploys, because the first platform update after this change redeploys and asks, and the check without a deploy adds a second path to the sync. APP-LIFE-342 and APP-LIFE-344 now say so. The coordinator files the check without a deploy as a follow-up ticket.
+- Cost to reverse: medium, a sync and an address check outside the install.
+- Tags: cloud, own-address, cli
