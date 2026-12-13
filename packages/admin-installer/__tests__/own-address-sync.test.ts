@@ -475,6 +475,23 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
       expect(unusable).toEqual([{ appId: "photos", version: "0.12.0" }]);
     });
 
+    it("moves an app it cannot check from one own address to the next, as the domain changes", async () => {
+      const rows = on([
+        { appId: "dice", webApp: true, addressChoice: null, ownAddress: "dice.old.example.com" },
+      ]);
+      const { store, map } = memoryStore();
+      map.set("app:dice", "dice.old.example.com");
+      const { keptShared } = await syncAllAddresses({
+        ...fromRows(rows),
+        store,
+        deployment: onDomain,
+        record: async () => {},
+        readiness: async () => ({ state: "unknown" }),
+      });
+      expect(map.get("app:dice")).toBe("dice.cloud.example.com");
+      expect(keptShared).toEqual([]);
+    });
+
     it("checks each app's code once, though another write makes the sync decide again", async () => {
       const rows = on(apps);
       const { store } = memoryStore();
