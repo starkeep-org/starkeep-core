@@ -18,14 +18,13 @@ export interface UnusableOwnAddress {
   offline: boolean;
 }
 
-/** Ask, for each app, whether to move it to the shared address. Returns the apps it moved. */
+/** Ask, for each app, whether to move it to the shared address. */
 export async function offerSharedAddress(
   io: Io,
   apps: readonly UnusableOwnAddress[],
   yes: boolean,
-): Promise<string[]> {
-  if (apps.length === 0 || yes || io.json || !io.interactive()) return [];
-  const moved: string[] = [];
+): Promise<void> {
+  if (apps.length === 0 || yes || io.json || !io.interactive()) return;
   for (const app of apps) {
     if (app.offline) {
       io.print();
@@ -42,7 +41,5 @@ export async function offerSharedAddress(
       lock: `app-${app.appId}`,
       command: `starkeep update ${app.appId} --cloud --shared-address`,
     });
-    moved.push(app.appId);
   }
-  return moved;
 }
