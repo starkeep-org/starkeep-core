@@ -8731,6 +8731,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/cli/__tests__/own-address-offer.test.ts › offerSharedAddress > asks once per app in one run, though the platform's sync and the app's install both report it": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2d71d0f2",
+    "date": "2026-12-13"
+  },
   "packages/cli/__tests__/setup-cloud.test.ts › setup --cloud > asks for the region, the name and the admin's email before touching AWS": {
     "status": "passing",
     "tier": "unit",

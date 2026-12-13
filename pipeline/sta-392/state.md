@@ -8,11 +8,11 @@
 - Operator: amkoller
 - Status: Step 6 second review done
 - Step: 6 third review
-- Next: Reviewer C reviews b275d0ac and 16bf15cc (tests only); review-2.md (1972460a) lists 2 test fixes and one item for the user (the address question follows only an update that deploys); unit (6759 passed) is green on 16bf15cc; tier 2 and tier 3 wait for step 7
+- Next: the coordinator checks the fixes for review 2's findings 1 and 2 (section "2. Functional solution"); CLI unit (524 passed) and integration (153 passed) are green on 2d71d0f2; the follow-up ticket for the address check without a deploy is the coordinator's
 - Blocked by: nothing
 - PR: #291 (draft)
 - IDs: CLI-080…089, LDS-170…179, APP-LIFE-340…349, SYNC-100…109, F100…109, A100…109, core Q111…115
-- Updated: 2026-12-13 14:45
+- Updated: 2026-12-13 14:38
 
 ## Request
 
