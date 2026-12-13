@@ -6,6 +6,10 @@
  * and Enter alone answers no. Without a terminal, under `--yes` and under
  * `--json`, the default applies: the app stays, and the update's warning
  * names the command that moves it.
+ *
+ * One run asks at most once about an app: `starkeep update --all` reports
+ * an app after the platform's address sync and again after the app's own
+ * install.
  */
 import { SHARED_ADDRESS_MOVE_CONSENT } from "@starkeep/admin-installer/consent-text";
 import { runCloud } from "./cloud";
@@ -18,6 +22,9 @@ export interface UnusableOwnAddress {
   offline: boolean;
 }
 
+/** The apps each run already asked about, by the run's terminal. */
+const askedBy = new WeakMap<Io, Set<string>>();
+
 /** Ask, for each app, whether to move it to the shared address. */
 export async function offerSharedAddress(
   io: Io,
@@ -25,7 +32,11 @@ export async function offerSharedAddress(
   yes: boolean,
 ): Promise<void> {
   if (apps.length === 0 || yes || io.json || !io.interactive()) return;
+  const asked = askedBy.get(io) ?? new Set<string>();
+  askedBy.set(io, asked);
   for (const app of apps) {
+    if (asked.has(app.appId)) continue;
+    asked.add(app.appId);
     if (app.offline) {
       io.print();
       io.print(SHARED_ADDRESS_MOVE_CONSENT);

@@ -71,3 +71,11 @@
 - Choice: only after an update that deploys, because the first platform update after this change redeploys and asks, and the check without a deploy adds a second path to the sync. APP-LIFE-342 and APP-LIFE-344 now say so. The coordinator files the check without a deploy as a follow-up ticket.
 - Cost to reverse: medium, a sync and an address check outside the install.
 - Tags: cloud, own-address, cli
+
+### STA-392 · step 5 · 2026-12-13 14:34
+
+- Question: How does `starkeep update --all` avoid asking twice about one app, after the platform's address sync and after the app's install?
+- Alternatives: remember the apps asked per run, keyed by the run's terminal object; remember them per process; let the platform step pass its list to the app step.
+- Choice: per run, keyed by the terminal object, because each command run has its own, tests call the command several times in one process, and the two update steps need no new parameter.
+- Cost to reverse: low, one map in `own-address-offer.ts`.
+- Tags: cli, own-address
