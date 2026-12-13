@@ -415,6 +415,7 @@ describe("an app on an own address its app client cannot serve (STA-392)", () =>
   const moves = () => cloud.runs.filter((r) => r.name === "set-cloud-app-address");
 
   it("asks after the app's update whether to move it, and moves it on a yes (APP-LIFE-342)", async () => {
+    // The folder holds new commits, so the update deploys (APP-LIFE-342's Given).
     cloud.apps = [cloudRow("dice", { codeBehind: true, ownAddress: "dice.example.com" })];
     cloud.results["install-cloud-app"] = {
       ownAddressUnusable: { version: "0.12.0", offline: false },
@@ -431,6 +432,7 @@ describe("an app on an own address its app client cannot serve (STA-392)", () =>
   });
 
   it("leaves the app where it is on Enter, and without a terminal (APP-LIFE-344)", async () => {
+    // The folder holds new commits, so the update deploys (APP-LIFE-342's Given).
     cloud.apps = [cloudRow("dice", { codeBehind: true, ownAddress: "dice.example.com" })];
     cloud.results["install-cloud-app"] = {
       ownAddressUnusable: { version: "0.12.0", offline: false },
