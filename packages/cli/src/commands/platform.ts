@@ -56,6 +56,7 @@ import {
 } from "@starkeep/operator/deployment-state";
 import { repoRoot } from "@starkeep/operator/repo-root";
 import { serviceStatus } from "@starkeep/operator/service-control";
+import { staleInCheckout } from "@starkeep/operator/service-freshness";
 import { stopById } from "@starkeep/operator/daemons";
 import { adminCredentialsOrSignIn, BUSY, cloudInstalled, runCloud } from "../cloud";
 import { CliError } from "../errors";
@@ -230,6 +231,24 @@ export async function restartPlatformServices(io: Io): Promise<string[]> {
   return running;
 }
 
+/**
+ * The platform services that run older code than this checkout, each named
+ * in the output (STA-392, LDS-170). A service from another checkout, or one
+ * the platform cannot judge, is left out: the pull and the restart marker
+ * decide for those.
+ */
+function staleServices(io: Io): string[] {
+  const root = repoRoot();
+  const stale = PLATFORM_SERVICES.filter((id) => staleInCheckout(id, root));
+  for (const id of stale) {
+    io.event({
+      type: "progress",
+      message: `${displayName(id)} runs older code than the checkout.`,
+    });
+  }
+  return stale;
+}
+
 /** Steps 3 to 5, on the code this process runs. */
 export async function applyPlatform(io: Io, options: PlatformOptions): Promise<PlatformOutcome> {
   const outcome: PlatformOutcome = {
@@ -240,7 +259,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     backups: "skipped",
   };
 
-  if (options.scope.local && (options.pulled || restartPending())) {
+  if (options.scope.local && (options.pulled || restartPending() || staleServices(io).length > 0)) {
     outcome.restarted = await restartPlatformServices(io);
   }
 

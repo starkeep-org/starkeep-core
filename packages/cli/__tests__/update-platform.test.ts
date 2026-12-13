@@ -45,6 +45,8 @@ const state = vi.hoisted(() => ({
   heldAtRun: [] as boolean[],
   /** A repository that stands in for the platform checkout, or null for the real one. */
   repoRoot: null as string | null,
+  /** The checkout each service runs older code than, by the service's id. */
+  staleIn: {} as Record<string, string>,
 }));
 
 /** The checkout's cloud migrations, whatever this checkout holds; a test adds a breaking one. */
@@ -142,6 +144,10 @@ vi.mock("../src/commands/backup", async (original) => ({
 vi.mock("@starkeep/operator/service-control", async (original) => ({
   ...(await original<typeof import("@starkeep/operator/service-control")>()),
   serviceStatus: async (id: string) => ({ running: state.running.has(id) }),
+}));
+vi.mock("@starkeep/operator/service-freshness", async (original) => ({
+  ...(await original<typeof import("@starkeep/operator/service-freshness")>()),
+  staleInCheckout: (id: string, checkout: string) => state.staleIn[id] === checkout,
 }));
 vi.mock("@starkeep/operator/daemons", async (original) => ({
   ...(await original<typeof import("@starkeep/operator/daemons")>()),
@@ -242,6 +248,7 @@ beforeEach(() => {
   state.bootstrapRerunHint = undefined;
   state.bootstrapRecordOutputs = undefined;
   state.repoRoot = null;
+  state.staleIn = {};
   state.cloud = {
     platform: { kind: "behind", record: RECORD, cloudLacks: [{ commit: "def", subject: "s" }] },
     drive: true,
@@ -671,6 +678,54 @@ describe("applyPlatform", () => {
       held: null,
     });
     expect(state.started).toEqual([]);
+  });
+});
+
+describe("applyPlatform: services on older code (STA-392)", () => {
+  const local = { local: true, cloud: false };
+  const options = {
+    scope: local,
+    yes: true,
+    force: false,
+    pulled: false,
+    bootstrap: true,
+    held: null,
+  };
+
+  it("restarts the data server and Drive when one runs older code than the checkout, though nothing was pulled (LDS-170)", async () => {
+    const { repoRoot } = await import("@starkeep/operator/repo-root");
+    state.running = new Set(["local-data-server", "drive"]);
+    state.staleIn = { "local-data-server": repoRoot() };
+    const out = io();
+    const outcome = await applyPlatform(out.handle, options);
+    expect(out.out()).toContain("data-server runs older code than the checkout.");
+    expect(state.stopped).toEqual(["drive", "local-data-server"]);
+    expect(state.started).toEqual(["local-data-server", "drive"]);
+    expect(outcome.restarted).toEqual(["local-data-server", "drive"]);
+  });
+
+  it("restarts nothing when the services run the checkout's code and nothing was pulled (LDS-171)", async () => {
+    state.running = new Set(["local-data-server", "drive"]);
+    const out = io();
+    const outcome = await applyPlatform(out.handle, options);
+    expect(out.out()).not.toContain("older code");
+    expect(state.stopped).toEqual([]);
+    expect(outcome.restarted).toEqual([]);
+  });
+
+  it("leaves a service that runs another checkout's older code to the pull and the marker", async () => {
+    state.running = new Set(["local-data-server"]);
+    state.staleIn = { "local-data-server": "/elsewhere/starkeep-core" };
+    await applyPlatform(io().handle, options);
+    expect(state.stopped).toEqual([]);
+  });
+
+  it("leaves the services alone under --cloud, though one runs older code", async () => {
+    const { repoRoot } = await import("@starkeep/operator/repo-root");
+    state.running = new Set(["local-data-server"]);
+    state.staleIn = { "local-data-server": repoRoot() };
+    await applyPlatform(io().handle, { ...options, scope: { local: false, cloud: true } });
+    expect(state.stopped).toEqual([]);
   });
 });
 
