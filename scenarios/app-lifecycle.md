@@ -3309,6 +3309,7 @@ Scenario: [APP-LIFE-342] A cloud operator whose app cannot sign members in on it
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > apps whose code cannot sign members in on an own address (STA-392) > leaves an app on an own address its app client cannot use where it is, and names it (APP-LIFE-342)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: an app on an own address its code cannot serve (STA-392) > asks whether to move the app to the shared address, and moves it on yes (APP-LIFE-342)"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "an app on an own address its app client cannot serve (STA-392) > asks after the app's update whether to move it, and moves it on a yes (APP-LIFE-342)"
+  # Test: packages/cli/__tests__/own-address-offer.test.ts › "offerSharedAddress > asks once per app in one run, though the platform's sync and the app's install both report it"
   # Result: passing since 2026-12-13 (integration, 063b120a)
   # Coverage: partial. The cloud runs are stand-ins, so no test opens the old address or signs a member in.
   # Note: The owner's answer to F101 on 2026-12-13: a move changes the address for every member, so the update asks first, and No is the default (APP-LIFE-344). An update that deploys nothing asks nothing; "starkeep update photos --cloud --redeploy-apps" deploys the folder again and asks. A run asks at most once about an app.
