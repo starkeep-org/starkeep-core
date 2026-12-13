@@ -4,7 +4,9 @@
 
 ## Proceeding on a recommendation
 
-### F100. How should a platform update or an address move treat an app whose code this computer cannot check? — STA-392, Provisional
+## Answered
+
+### F100. How should a platform update or an address move treat an app whose code this computer cannot check? — STA-392, Provisional, answered 2026-12-13
 
 Problem: A cloud operator who updates the platform or sets up a custom domain may see an app move onto its own address, and members then cannot sign in to that app, as happened to cloud Photos on 2026-12-13.
 
@@ -56,9 +58,9 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
   And "notes" keeps an own address, and "chess" keeps the shared address
 ```
 
-Answer:
+Answer (owner, 2026-12-13): "Agreed." Option 1 stands.
 
-### F101. Should the platform move an app that cannot sign members in on its own address back to the shared address? — STA-392, Provisional
+### F101. Should the platform move an app that cannot sign members in on its own address back to the shared address? — STA-392, Provisional, answered 2026-12-13
 
 Problem: Members cannot sign in to cloud Photos, because the 2026-12-13 update moved Photos onto its own address with an app client that predates own addresses.
 
@@ -83,6 +85,4 @@ Scenario: [APP-LIFE-342] A cloud operator whose app cannot sign members in on it
   And a member who opens "https://photos.cloud.example.com/apps/photos/" lands on "https://cloud.example.com/apps/photos/" and can sign in there
 ```
 
-Answer:
-
-## Answered
+Answer (owner, 2026-12-13): "Moving might be undesirable for the user. It should warn in this case and ask the user whether moving back to the shared address is desired (default: no)." The command warns and asks, with No as the default. Without a terminal to ask, the app stays on its own address, and the warning names the command that moves it back. APP-LIFE-342 changes to this behaviour.

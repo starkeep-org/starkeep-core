@@ -444,7 +444,6 @@ Scenario: [LDS-115] A local operator opens admin-web from the terminal
 Scenario: [LDS-122] A local operator whose platform update pulled new code finds the data server and Drive running again on it
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > restarts the data server and Drive that were running, once the checkout moved"
-  # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > restarts nothing when the checkout did not move"
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > leaves the cloud alone under --local"
   # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. The services are stand-ins, so no test checks the output or the code the services run.
@@ -454,7 +453,6 @@ Scenario: [LDS-122] A local operator whose platform update pulled new code finds
   Then the output says "Stopping drive…" and "Stopping data-server…", then that each started again
   And the local operator finds the data server and Drive running the new code
   And the cloud's data server and Drive stay as they were, and no sign-in page opens
-  And a platform update that pulled nothing restarts neither
 ```
 
 ```gherkin
@@ -499,6 +497,34 @@ Scenario: [LDS-129] A local operator whose platform update stopped before the re
   When the local operator runs "starkeep update --platform" again
   Then the output says "Stopping drive…" and "Stopping data-server…", then that each started again
   And the data server and Drive run the new code
+```
+
+```gherkin
+@local
+Scenario: [LDS-170] A local operator whose data server runs older code than the checkout finds it restarted by the next platform update, though the update pulls nothing
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: services on older code (STA-392) > restarts the data server and Drive when one runs older code than the checkout, though nothing was pulled (LDS-170)"
+  # Result: not run yet
+  # Coverage: partial. The services and the judge of their code are stand-ins, so no test checks the code the restarted services run.
+  # Note: The update judges only services that run from this checkout. "starkeep update --all" restarts them the same way.
+  Given the local operator pulled the platform checkout by hand while the data server and Drive ran
+  When the local operator runs "starkeep update --platform --local"
+  Then the output says "data-server runs older code than the checkout."
+  And the output says "Stopping drive…" and "Stopping data-server…", then that each started again
+  And the data server and Drive run the checkout's code
+```
+
+```gherkin
+@local
+Scenario: [LDS-171] A local operator whose services run the checkout's code finds them untouched by a platform update that pulls nothing
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: services on older code (STA-392) > restarts nothing when the services run the checkout's code and nothing was pulled (LDS-171)"
+  # Result: not run yet
+  # Coverage: partial. The judge of the services' code is a stand-in.
+  Given the data server and Drive started after the platform checkout last changed
+  And the platform checkout's upstream holds no new commits
+  When the local operator runs "starkeep update --platform --local"
+  Then the data server and Drive keep running, with no restart
 ```
 
 ```gherkin
