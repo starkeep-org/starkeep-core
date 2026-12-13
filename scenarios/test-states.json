@@ -7506,11 +7506,29 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/cli/__tests__/cost-and-doctor.test.ts › doctor > reads the side sync waits on from the data server's health": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "59916c23",
+    "date": "2026-12-13"
+  },
   "packages/cli/__tests__/cost-and-doctor.test.ts › doctor > sees a port held by another program": {
     "status": "passing",
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/cli/__tests__/cost-and-doctor.test.ts › doctor > warns about each service that runs older code than the checkout, and names the restart (CLI-080)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "59916c23",
+    "date": "2026-12-13"
+  },
+  "packages/cli/__tests__/cost-and-doctor.test.ts › doctor > warns that sync waits for an update, and names the side and the fix (SYNC-100)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "59916c23",
+    "date": "2026-12-13"
   },
   "packages/cli/__tests__/cost-report.test.ts › starkeep cloud cost report > ends with the refusal when the update's report creation fails, and exits 1 (CLOUD-SETUP-205)": {
     "status": "passing",
@@ -8724,6 +8742,18 @@
     "tier": "unit",
     "commit": "aa081ddf",
     "date": "2026-12-10"
+  },
+  "packages/cli/__tests__/status-stale.test.ts › starkeep status on a computer whose services run older code > ends a stale service's line with restart needed (CLI-081)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "59916c23",
+    "date": "2026-12-13"
+  },
+  "packages/cli/__tests__/status-stale.test.ts › starkeep status on a computer whose services run older code > says the sync waits for an update of this computer, or of the cloud (SYNC-101)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "59916c23",
+    "date": "2026-12-13"
   },
   "packages/cli/__tests__/status.test.ts › the CLOUD line of starkeep status > shows a joined computer the address it joined by, and its sync sign-in (LDS-111)": {
     "status": "passing",

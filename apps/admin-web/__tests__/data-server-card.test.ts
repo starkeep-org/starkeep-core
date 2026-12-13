@@ -11,12 +11,17 @@ const dir = makeDataDir("adminweb-data-server-card-");
 process.env.STARKEEP_DIR = dir;
 
 const service = vi.hoisted(() => ({ running: true }));
+const freshness = vi.hoisted(() => ({ stale: new Set<string>() }));
+vi.mock("@starkeep/operator/service-freshness", async (original) => ({
+  ...(await original<typeof import("@starkeep/operator/service-freshness")>()),
+  staleInCheckout: (id: string) => freshness.stale.has(id),
+}));
 vi.mock("@starkeep/operator/service-control", async (original) => ({
   ...(await original<typeof import("@starkeep/operator/service-control")>()),
   serviceStatus: async () => ({ running: service.running }),
 }));
 
-const { dataServerCard } = await import("../src/lib/data-server-card");
+const { dataServerCard, driveCard } = await import("../src/lib/data-server-card");
 const { GET } = await import("../src/routes/exec-daemon-status");
 
 async function statusOf(id = "local-data-server") {
@@ -76,5 +81,53 @@ describe("the Data Server card", () => {
 
   it("leaves other services' status as it was", async () => {
     expect(await statusOf("drive")).not.toHaveProperty("dataServer");
+  });
+});
+
+describe("a service on older code than the checkout (STA-392)", () => {
+  it("shows Restart needed on the Data Server card and the Drive section, with the fix (LDS-172)", async () => {
+    service.running = true;
+    freshness.stale = new Set(["local-data-server", "drive"]);
+    const dataServer = await statusOf();
+    const drive = await statusOf("drive");
+    expect(dataServer.stale).toBe(true);
+    expect(drive.stale).toBe(true);
+    expect(dataServerCard({ online: true, updateRequired: null, stale: true })).toEqual({
+      badge: "Restart needed",
+      message: "Run `starkeep restart`.",
+    });
+    expect(driveCard(true, drive.stale as boolean)).toEqual({
+      badge: "Restart needed",
+      message: "Run `starkeep restart`.",
+    });
+    // After the restart, the services run the checkout's code.
+    freshness.stale = new Set();
+    expect((await statusOf()).stale).toBe(false);
+    expect(dataServerCard({ online: true, updateRequired: null, stale: false }).badge).toBe(
+      "Running",
+    );
+    expect(driveCard(true, false).badge).toBe("Running");
+  });
+
+  it("outranks Update required, and yields to Offline and Upgrading", () => {
+    expect(dataServerCard({ online: true, updateRequired: "device", stale: true }).badge).toBe(
+      "Restart needed",
+    );
+    expect(
+      dataServerCard({
+        online: false,
+        running: true,
+        state: { state: "upgrading", migration: "0002" },
+        stale: true,
+      }).badge,
+    ).toBe("Upgrading");
+    expect(dataServerCard({ online: false, stale: true }).badge).toBe("Offline");
+    expect(driveCard(false, true).badge).toBe("Stopped");
+  });
+
+  it("says nothing of a stopped service's code", async () => {
+    service.running = false;
+    freshness.stale = new Set(["local-data-server"]);
+    expect((await statusOf()).stale).toBe(false);
   });
 });

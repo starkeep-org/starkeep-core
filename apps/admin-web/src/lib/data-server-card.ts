@@ -25,9 +25,16 @@ export interface DataServerReading {
   state?: DataServerState | null;
   /** From the health answer: the side that must update before sync resumes. */
   updateRequired?: SyncUpdateRequired;
+  /** From the status route: the server runs older code than the checkout (STA-392). */
+  stale?: boolean;
 }
 
-export type DataServerBadge = "Running" | "Offline" | "Upgrading" | "Update required";
+export type DataServerBadge =
+  | "Running"
+  | "Offline"
+  | "Upgrading"
+  | "Update required"
+  | "Restart needed";
 
 export interface DataServerCard {
   /** Null while the first probe runs. */
@@ -40,9 +47,15 @@ export const CLOUD_NEEDS_UPDATE = "The cloud needs an update.";
 export const DEVICE_NEEDS_UPDATE =
   "This computer needs an update. Run `starkeep update --platform`.";
 
+/** The badge and message of a service on older code than the checkout (LDS-172). */
+export const RESTART_NEEDED = "Restart needed";
+export const RUN_RESTART = "Run `starkeep restart`.";
+
 export function dataServerCard(reading: DataServerReading): DataServerCard {
   if (reading.online === null) return { badge: null, message: null };
   if (reading.online) {
+    // A restart may clear the sync's wait, so it comes first.
+    if (reading.stale) return { badge: RESTART_NEEDED, message: RUN_RESTART };
     if (reading.updateRequired === "cloud") {
       return { badge: "Update required", message: CLOUD_NEEDS_UPDATE };
     }
@@ -61,4 +74,16 @@ export function dataServerCard(reading: DataServerReading): DataServerCard {
     return { badge: "Offline", message: reading.state.message };
   }
   return { badge: "Offline", message: null };
+}
+
+/** Drive's badge and message: Running, Stopped, or Restart needed on older code (LDS-172). */
+export function driveCard(
+  online: boolean | null,
+  stale: boolean,
+): { badge: "Running" | "Stopped" | "Restart needed" | null; message: string | null } {
+  if (online === null) return { badge: null, message: null };
+  if (!online) return { badge: "Stopped", message: null };
+  return stale
+    ? { badge: RESTART_NEEDED, message: RUN_RESTART }
+    : { badge: "Running", message: null };
 }
