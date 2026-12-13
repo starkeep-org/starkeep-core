@@ -4229,6 +4229,12 @@
     "commit": "063b120a",
     "date": "2026-12-13"
   },
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > an app built on an app client from before own addresses (STA-392) > judges the app client that the dependency install brings, not the one installed before": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "cee2a818",
+    "date": "2026-12-13"
+  },
   "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > an app built on an app client from before own addresses (STA-392) > leaves it on the own address it answers on, warns, and reports it (APP-LIFE-342)": {
     "status": "passing",
     "tier": "unit",

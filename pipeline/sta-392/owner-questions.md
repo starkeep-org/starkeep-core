@@ -4,6 +4,36 @@
 
 ## Proceeding on a recommendation
 
+### F102. Does `--yes` approve the move of an app off an own address it cannot use? — STA-392, Merge-safe
+
+Problem: A cloud operator who runs `starkeep update --platform --yes` or `starkeep update photos --cloud --yes` from a script keeps Photos on an own address where members cannot sign in, although `--yes` approves every other question of the update.
+
+The update asks "Move photos to the shared address?" with No as the default (F101). The branch treats `--yes` like a missing terminal: the app stays, and the warning names the move command. Elsewhere in the CLI, `--yes` answers yes, as for the move of an app that keeps offline copies.
+
+- Option 1: `--yes` leaves the app where it is, as the branch does. The move changes the address for every member, so it needs an answer at the terminal or the named command.
+- Option 2: `--yes` moves the app, like every other question of the update. A script that passes `--yes` for the update's other questions also moves every such app.
+- Recommendation: Option 1, because the owner's answer to F101 says that a move may be undesirable, and a `--yes` given for other questions should not decide it. The help text then says so.
+- Scope: Merge-safe. Option 2 changes one condition in `packages/cli/src/own-address-offer.ts` and the note of APP-LIFE-344.
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-344] A cloud operator who does not answer yes keeps an app on its own address, though its app client cannot sign members in there
+  # Intent: unclear F102
+  # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: an app on an own address its code cannot serve (STA-392) > leaves the app where it is when the operator presses Enter, or no terminal can answer (APP-LIFE-344)"
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "an app on an own address its app client cannot serve (STA-392) > leaves the app where it is on Enter, and without a terminal (APP-LIFE-344)"
+  # Result: passing since 2026-12-13 (integration, 063b120a)
+  # Coverage: partial. The cloud runs are stand-ins, so no test opens the app's address.
+  # Note: "--yes" and "--json" leave the app where it is too, since nobody answered the question.
+  Given "photos" answers on "photos.cloud.example.com" and is built on @starkeep/app-client 0.12.0
+  And this computer holds its folder at the commit the cloud runs
+  When the cloud operator updates the platform, or updates "photos" in the cloud, and presses Enter at the question or runs the update without a terminal
+  Then the output says "Not moved: photos." when the operator pressed Enter
+  And "photos" keeps answering at "https://photos.cloud.example.com/apps/photos/"
+  And the warning names "starkeep update photos --cloud --shared-address"
+```
+
+Answer:
+
 ## Answered
 
 ### F100. How should a platform update or an address move treat an app whose code this computer cannot check? — STA-392, Provisional, answered 2026-12-13

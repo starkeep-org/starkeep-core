@@ -3324,7 +3324,7 @@ Scenario: [APP-LIFE-342] A cloud operator whose app cannot sign members in on it
 ```gherkin
 @cloud
 Scenario: [APP-LIFE-344] A cloud operator who does not answer yes keeps an app on its own address, though its app client cannot sign members in there
-  # Intent: confirmed
+  # Intent: unclear F102
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: an app on an own address its code cannot serve (STA-392) > leaves the app where it is when the operator presses Enter, or no terminal can answer (APP-LIFE-344)"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "an app on an own address its app client cannot serve (STA-392) > leaves the app where it is on Enter, and without a terminal (APP-LIFE-344)"
   # Result: passing since 2026-12-13 (integration, 063b120a)
@@ -3343,7 +3343,7 @@ Scenario: [APP-LIFE-344] A cloud operator who does not answer yes keeps an app o
 Scenario: [APP-LIFE-345] A cloud operator who updates an app onto a current app client keeps it on its own address, with no warning
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > an app built on an app client from before own addresses (STA-392) > judges the app client that the dependency install brings, not the one installed before"
-  # Result: not run yet
+  # Result: passing since 2026-12-13 (unit, cee2a818)
   # Coverage: partial. The dependency install and the deploy are stand-ins, and the test reads the operation's report, not the command's question.
   # Note: The update installs the folder's dependencies before it builds, so the app client that the install brings is the one the cloud runs.
   Given "photos" answers on "photos.cloud.example.com" on @starkeep/app-client 0.12.0
