@@ -583,7 +583,7 @@ Scenario Outline: [LDS-172] A local operator sees "Restart needed" in admin-web 
   # Test: apps/admin-web/__tests__/data-server-card.test.ts › "a service on older code than the checkout (STA-392) > shows Restart needed on the Data Server card and the Drive section, with the fix (LDS-172)"
   # Test: apps/admin-web/__tests__/local-drive-section.test.tsx › "the Drive section > shows Restart needed and the fix while Drive runs older code than the checkout (LDS-172)"
   # Test: apps/admin-web/__tests__/local-drive-section.test.tsx › "the Drive section > shows Running while Drive runs the checkout's code (LDS-172)"
-  # Result: not run yet
+  # Result: passing since 2026-12-13 (unit, 160983d8)
   # Coverage: partial. The judge of the services' code is a stand-in, no test restarts a service, and the Data Server card's rendering waits for the owner's visual review.
   # Note: An admin-web that started before the pull shows the badge only after its own restart. `starkeep doctor` names such an admin-web (CLI-080).
   Given the <service> started before the local operator pulled new commits into the platform checkout

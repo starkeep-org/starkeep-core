@@ -2,7 +2,7 @@
  * `installCloudAppOp`: every refusal it makes before it deploys, then the
  * deploy, the bundle it builds and the probe it runs afterwards.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
 import { validateManifest } from "@starkeep/admin-manifest";
@@ -514,6 +514,68 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
     const { appDir, installs, t } = setup({ config: { customDomainStatus: status() } });
     await install(t, appDir);
     expect(installs[0]!.address).toEqual({ choice: null, ownAddress: null });
+  });
+
+  describe("an app built on an app client from before own addresses (STA-392)", () => {
+    /** Gives the app's folder an installed @starkeep/app-client at `version`. */
+    function onAppClient(appDir: string, version: string): string {
+      const pkg = join(appDir, "node_modules", "@starkeep", "app-client");
+      mkdirSync(pkg, { recursive: true });
+      writeFileSync(
+        join(pkg, "package.json"),
+        JSON.stringify({ name: "@starkeep/app-client", version }),
+      );
+      return appDir;
+    }
+
+    it("installs it on the shared address, keeps the choice, and says why (APP-LIFE-340)", async () => {
+      const { appDir, installs, t } = setup({ config: ready });
+      const result = await install(t, onAppClient(appDir, "0.12.0"));
+      expect(installs[0]!.address).toEqual({ choice: null, ownAddress: null });
+      expect(result.ownAddress).toBeUndefined();
+      expect(t.progress()).toContain(
+        "example-app stays on the shared address: its @starkeep/app-client 0.12.0 cannot sign members in on an own address. Rebuild it on 0.16.0 or later.",
+      );
+
+      // A stored own choice stays stored.
+      const chosen = setup({ config: ready, recorded: { choice: "own", ownAddress: null } });
+      await install(chosen.t, onAppClient(chosen.appDir, "0.12.0"));
+      expect(chosen.installs[0]!.address).toEqual({ choice: "own", ownAddress: null });
+    });
+
+    it("refuses an own address before anything deploys, and exits with the reason (APP-LIFE-341)", async () => {
+      const { appDir, installs, commands, t } = setup({ config: ready });
+      const err = await install(t, onAppClient(appDir, "0.12.0"), "own").catch((e: unknown) => e);
+      expect(err).toEqual(withCode("REFUSED"));
+      expect((err as Error).message).toBe(
+        "example-app cannot answer on its own address: its @starkeep/app-client 0.12.0 cannot sign members in there. Rebuild it on 0.16.0 or later.",
+      );
+      expect(installs).toEqual([]);
+      expect(commands).toEqual([]);
+    });
+
+    it("leaves it on the own address it answers on, warns, and reports it (APP-LIFE-342)", async () => {
+      const host = "example-app.cloud.example.com";
+      const { appDir, installs, t } = setup({
+        config: ready,
+        recorded: { choice: null, ownAddress: host },
+        manifest: {},
+      });
+      const result = await install(t, onAppClient(appDir, "0.12.0"));
+      expect(installs[0]!.address).toEqual({ choice: null, ownAddress: host });
+      expect(result.ownAddressUnusable).toEqual({ version: "0.12.0", offline: false });
+      expect(t.progress()).toContain(
+        "Warning: example-app answers on its own address, but its @starkeep/app-client 0.12.0 cannot sign members in there. To move it to the shared address, run `starkeep update example-app --cloud --shared-address`.",
+      );
+    });
+
+    it("gives an own address to an app on 0.16.0 or later, and to a prerelease of 0.16.0", async () => {
+      for (const version of ["0.16.0", "0.17.0", "0.16.0-next.1"]) {
+        const { appDir, installs, t } = setup({ config: ready });
+        await install(t, onAppClient(appDir, version));
+        expect(installs[0]!.address?.ownAddress).toBe("example-app.cloud.example.com");
+      }
+    });
   });
 
   describe("a site-only app (SITES-039)", () => {

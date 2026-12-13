@@ -171,7 +171,7 @@ const { CliError } = await import("../src/errors");
 
 const RECORD = { commit: "abc", dirty: false, branch: "main", fingerprint: "f", deployedAt: "" };
 
-function io() {
+function io(answers?: string[]) {
   let out = "";
   let err = "";
   const heard = (text: string) => {
@@ -182,7 +182,8 @@ function io() {
     handle: createIo({
       json: false,
       cwd: dir,
-      interactive: false,
+      interactive: answers !== undefined,
+      ...(answers ? { answers } : {}),
       stdout: (t) => void (out += heard(t)),
       stderr: (t) => void (err += heard(t)),
     }),
@@ -726,6 +727,39 @@ describe("applyPlatform: services on older code (STA-392)", () => {
     state.staleIn = { "local-data-server": repoRoot() };
     await applyPlatform(io().handle, { ...options, scope: { local: false, cloud: true } });
     expect(state.stopped).toEqual([]);
+  });
+});
+
+describe("applyPlatform: an app on an own address its code cannot serve (STA-392)", () => {
+  const options = {
+    scope: both,
+    yes: false,
+    force: false,
+    pulled: false,
+    bootstrap: true,
+    held: null,
+  };
+  const unusable = [{ appId: "photos", version: "0.12.0", offline: false }];
+
+  it("asks whether to move the app to the shared address, and moves it on yes (APP-LIFE-342)", async () => {
+    state.results["install-cloud-data-server"] = { ownAddressUnusable: unusable };
+    const out = io(["y"]);
+    await applyPlatform(out.handle, options);
+    expect(out.out() + out.err()).toContain("Move photos to the shared address? [y/N]");
+    expect(state.runs.at(-1)).toEqual({
+      name: "set-cloud-app-address",
+      input: { appId: "photos", address: "shared" },
+    });
+  });
+
+  it("leaves the app where it is when the operator presses Enter, or no terminal can answer (APP-LIFE-344)", async () => {
+    state.results["install-cloud-data-server"] = { ownAddressUnusable: unusable };
+    const enter = io([""]);
+    await applyPlatform(enter.handle, options);
+    expect(enter.out()).toContain("Not moved: photos.");
+    await applyPlatform(io().handle, options);
+    await applyPlatform(io(["y"]).handle, { ...options, yes: true });
+    expect(state.runs.map((r) => r.name)).not.toContain("set-cloud-app-address");
   });
 });
 

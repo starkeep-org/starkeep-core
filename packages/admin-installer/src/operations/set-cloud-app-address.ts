@@ -30,8 +30,10 @@ import {
   resolveAccountId,
 } from "./config";
 import { OperationError } from "./errors";
+import { readinessMessages } from "../own-address-readiness";
 import {
   addressDeployment,
+  appReadiness,
   refuseHiddenOwnAddress,
   refuseSiteOnlyOwnAddress,
   requireOwnAddress,
@@ -101,9 +103,29 @@ export const setCloudAppAddressOp: Operation<
       );
     }
     if (app.siteOnly && choice === "own") refuseSiteOnlyOwnAddress(appId);
-    const ownAddress = app.siteOnly
+    let ownAddress = app.siteOnly
       ? null
       : (asked ?? (await effectiveOwnAddress(appId, choice, addressDeployment(ctx, config))));
+    // A move onto an own address needs code that signs members in there,
+    // checked before the choice or the store changes (STA-392, APP-LIFE-341).
+    if (ownAddress && ownAddress !== app.ownAddress) {
+      const readiness = await appReadiness(ctx, config, appId, () =>
+        registry.deployedSource(appId),
+      );
+      if (readiness.state !== "ready") {
+        const reason =
+          readiness.state === "not-ready"
+            ? choice === "own"
+              ? readinessMessages.refused(appId, readiness.version)
+              : readinessMessages.staysShared(appId, readiness.version)
+            : choice === "own"
+              ? readinessMessages.uncheckedMove(appId)
+              : readinessMessages.unchecked(appId);
+        if (choice === "own") throw new OperationError("REFUSED", reason);
+        emit({ type: "progress", message: reason });
+        ownAddress = null;
+      }
+    }
     if (ownAddress) await refuseHiddenOwnAddress(ctx, config, ownAddress, credentials);
     // The choice goes first: a platform update applies it even when the
     // store write below fails, and a store ahead of the choice would revert.

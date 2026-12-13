@@ -70,3 +70,11 @@ starkeep update <app> --cloud --shared-address
 ```
 
 `--own-address` gives the app its own address again, and `--default-address` returns it to the default. Admin's cloud app menu offers "Turn on own address" and "Turn off own address". A move redeploys nothing.
+
+## Apps on an older app client
+
+An app signs members in on its own address only when it is built on `@starkeep/app-client` 0.16.0 or later. The platform reads the version from the app's folder on the computer that runs the update.
+
+- An install or update keeps an app on an older app client on the shared address, and says why. A request for its own address fails.
+- A platform update or an address move checks only apps whose folder on this computer holds the commit the cloud runs, without uncommitted changes. Any other app stays on the shared address until `starkeep update <app> --cloud` checks its code.
+- An app that already answers on its own address with an older app client stays there. The update warns, and at a terminal asks whether to move the app to the shared address. The answer defaults to no.

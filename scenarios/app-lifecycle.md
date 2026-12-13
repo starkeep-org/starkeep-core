@@ -3232,7 +3232,7 @@ Scenario: [APP-LIFE-317] A member who opens a moved app's old address more than 
 ```gherkin
 @cloud
 Scenario: [APP-LIFE-294] A cloud operator on a deployment with a custom domain finds apps installed earlier on their own addresses after the next platform update
-  # Intent: unclear F100
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default onto own addresses once the domain is active, and names them"
   # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts` › "moves apps that follow the default onto own addresses once the domain is active, and names them" (unit, cloud).
@@ -3248,7 +3248,7 @@ Scenario: [APP-LIFE-294] A cloud operator on a deployment with a custom domain f
 ```gherkin
 @cloud
 Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain finds that apps follow the new default unless the operator chose their address
-  # Intent: unclear F100
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default onto own addresses after a domain setup, and keeps chosen ones"
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps a site-only app on the shared address, and moves one that dropped its compute there (SITES-039)"
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps every app's entry when DNS cannot answer, and names the apps"
@@ -3272,7 +3272,10 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
 @cloud
 Scenario: [APP-LIFE-340] A cloud operator who installs an app built on an app client from before own addresses finds it on the shared address, with the reason
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > an app built on an app client from before own addresses (STA-392) > installs it on the shared address, keeps the choice, and says why (APP-LIFE-340)"
+  # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > apps whose code cannot sign members in on an own address (STA-392) > keeps an app on an old app client on the shared address, whether it follows the default or chose its own (APP-LIFE-340)"
+  # Result: not run yet
+  # Coverage: partial. The deploy is a stand-in, so no test opens the web tile or signs a member in.
   # Note: The app client reads an own address's sign-in cookies from version 0.16.0. On an own address, an older app client sends members back to its Sign In page after every sign-in (the 2026-12-13 report).
   Given the cloud answers on the custom domain "cloud.example.com"
   And "photos" is built on @starkeep/app-client 0.12.0, and the cloud operator never chose its address
@@ -3286,7 +3289,10 @@ Scenario: [APP-LIFE-340] A cloud operator who installs an app built on an app cl
 @cloud
 Scenario: [APP-LIFE-341] A cloud operator cannot give an own address to an app built on an app client from before own addresses
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > an app built on an app client from before own addresses (STA-392) > refuses an own address before anything deploys, and exits with the reason (APP-LIFE-341)"
+  # Test: packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › "setCloudAppAddressOp > refuses an own address for an app on an app client from before own addresses, and changes nothing (APP-LIFE-341)"
+  # Result: not run yet
+  # Coverage: partial. The tests call the operations, not the command or admin-web's setting.
   Given the cloud answers on the custom domain "cloud.example.com"
   And "photos" is built on @starkeep/app-client 0.12.0, and this computer holds its folder at the commit the cloud runs
   When the cloud operator runs "starkeep update photos --cloud --own-address", or turns on "Own address" for "photos" in admin-web
@@ -3296,21 +3302,50 @@ Scenario: [APP-LIFE-341] A cloud operator cannot give an own address to an app b
 
 ```gherkin
 @cloud
-Scenario: [APP-LIFE-342] A cloud operator whose app cannot sign members in on its own address finds it back on the shared address after the next update
-  # Intent: unclear F101
-  # Result: no test yet
+Scenario: [APP-LIFE-342] A cloud operator whose app cannot sign members in on its own address is warned at the next update, and moves it to the shared address on a yes
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > an app built on an app client from before own addresses (STA-392) > leaves it on the own address it answers on, warns, and reports it (APP-LIFE-342)"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > leaves an app on an own address its app client cannot use where it is, warns, and reports it (APP-LIFE-342)"
+  # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > apps whose code cannot sign members in on an own address (STA-392) > leaves an app on an own address its app client cannot use where it is, and names it (APP-LIFE-342)"
+  # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: an app on an own address its code cannot serve (STA-392) > asks whether to move the app to the shared address, and moves it on yes (APP-LIFE-342)"
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "an app on an own address its app client cannot serve (STA-392) > asks after the app's update whether to move it, and moves it on a yes (APP-LIFE-342)"
+  # Result: not run yet
+  # Coverage: partial. The cloud runs are stand-ins, so no test opens the old address or signs a member in.
+  # Note: The owner's answer to F101 on 2026-12-13: a move changes the address for every member, so the update asks first, and No is the default (APP-LIFE-344). The question follows "starkeep update --platform" and "starkeep update photos --cloud".
   Given "photos" answers on "photos.cloud.example.com", and the cloud operator never chose its address
   And "photos" is built on @starkeep/app-client 0.12.0, and this computer holds its folder at the commit the cloud runs
-  When the cloud operator updates the platform, or updates "photos" in the cloud
-  Then the output says "photos moved to the shared address: its @starkeep/app-client 0.12.0 cannot sign members in on an own address. Rebuild it on 0.16.0 or later."
-  And a member who opens "https://photos.cloud.example.com/apps/photos/" lands on "https://cloud.example.com/apps/photos/" and can sign in there
+  When the cloud operator updates the platform, or updates "photos" in the cloud, at a terminal
+  Then the output says "Warning: photos answers on its own address, but its @starkeep/app-client 0.12.0 cannot sign members in there. To move it to the shared address, run `starkeep update photos --cloud --shared-address`."
+  And the command asks "Move photos to the shared address? [y/N]"
+  When the cloud operator answers "y"
+  Then a member who opens "https://photos.cloud.example.com/apps/photos/" lands on "https://cloud.example.com/apps/photos/" and can sign in there
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-344] A cloud operator who does not answer yes keeps an app on its own address, though its app client cannot sign members in there
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: an app on an own address its code cannot serve (STA-392) > leaves the app where it is when the operator presses Enter, or no terminal can answer (APP-LIFE-344)"
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "an app on an own address its app client cannot serve (STA-392) > leaves the app where it is on Enter, and without a terminal (APP-LIFE-344)"
+  # Result: not run yet
+  # Coverage: partial. The cloud runs are stand-ins, so no test opens the app's address.
+  # Note: "--yes" and "--json" leave the app where it is too, since nobody answered the question.
+  Given "photos" answers on "photos.cloud.example.com" and is built on @starkeep/app-client 0.12.0
+  And this computer holds its folder at the commit the cloud runs
+  When the cloud operator updates the platform, or updates "photos" in the cloud, and presses Enter at the question or runs the update without a terminal
+  Then the output says "Not moved: photos." when the operator pressed Enter
+  And "photos" keeps answering at "https://photos.cloud.example.com/apps/photos/"
+  And the warning names "starkeep update photos --cloud --shared-address"
 ```
 
 ```gherkin
 @cloud
 Scenario: [APP-LIFE-343] A cloud operator whose platform update cannot check an app's code finds the app on the shared address, with the command that moves it
-  # Intent: unclear F100
-  # Result: no test yet
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > keeps an app whose code this computer cannot check on the shared address, and says how to move it (APP-LIFE-343)"
+  # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > apps whose code cannot sign members in on an own address (STA-392) > keeps an app it cannot check on the shared address, and names the command that checks it (APP-LIFE-343)"
+  # Result: not run yet
+  # Coverage: partial. The folder lookup is a stand-in in these tests; `packages/admin-installer/__tests__/own-address-readiness.test.ts` covers it.
   Given the cloud answers on the custom domain "cloud.example.com"
   And "dice" answers on the shared address, and the cloud operator never chose its address
   And this computer holds no folder of "dice" at the commit the cloud runs

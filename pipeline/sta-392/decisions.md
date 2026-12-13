@@ -39,3 +39,27 @@
 - Choice: keep the consent as it is, because the install's output names the address the app lands on, and the dialog change needs a second check path in admin-web.
 - Cost to reverse: low.
 - Tags: ui, cloud
+
+### STA-392 · step 4 · 2026-12-13 13:57
+
+- Question: How does `starkeep update` ask whether to move an app off an own address its app client cannot use (F101's answer)?
+- Alternatives: ask after the update's cloud run, from the run's report, and move the app with the address operation on a yes; ask before the run, which needs the app's address and its folder check in the CLI; move the app without storing a shared choice.
+- Choice: ask after the run, because one path serves the platform update and the app update, the operations need no terminal, and a yes does exactly what the warning's command does (`--shared-address`, which stores the choice). The question shows the offline copies' consent line for an app that keeps them (APP-LIFE-312). `starkeep install --cloud` and admin-web print the warning without the question.
+- Cost to reverse: low, one CLI module and two call sites.
+- Tags: cloud, own-address, cli
+
+### STA-392 · step 4 · 2026-12-13 13:57
+
+- Question: What does an explicit move onto an own address do for an app whose code this computer cannot check?
+- Alternatives: refuse and name `starkeep update <app> --cloud --own-address`, which deploys from the folder and then checks it; move the app unchecked.
+- Choice: refuse, because an unchecked move can lock members out, as on 2026-12-13, and the named command checks the code in the same step.
+- Cost to reverse: low, one branch in `set-cloud-app-address.ts`.
+- Tags: cloud, own-address
+
+### STA-392 · step 4 · 2026-12-13 13:57
+
+- Question: Which version does the check read for an app folder whose dependencies are not installed yet?
+- Alternatives: the lowest version of the declared range in `package.json`; treat the app as ready.
+- Choice: the declared range's lowest version, because a cloud install checks the address before it installs the folder's dependencies. A link specifier (`workspace:` and the like) names no version and counts as ready.
+- Cost to reverse: low.
+- Tags: cloud, own-address

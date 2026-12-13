@@ -40,6 +40,8 @@ const cloud = vi.hoisted(() => ({
   signedIn: true,
   /** A stand-in for the platform checkout, so `--platform` pulls a throwaway repository. */
   platformRoot: null as string | null,
+  /** Each cloud run's result, by the run's name. */
+  results: {} as Record<string, unknown>,
 }));
 
 vi.mock("@starkeep/operator/repo-root", async (original) => {
@@ -77,7 +79,7 @@ vi.mock("../../src/cloud", async (original) => {
       cloud.timeline.push(`cloud:${run.name}`);
       io.event({ type: "progress", message: `[cloud run] ${run.name}` });
       if (cloud.fail === run.name) throw new CliError("The cloud refused the deploy.");
-      return {};
+      return cloud.results[run.name] ?? {};
     },
   };
 });
@@ -164,6 +166,7 @@ beforeEach(() => {
   cloud.timeline = [];
   cloud.signedIn = true;
   cloud.platformRoot = null;
+  cloud.results = {};
 });
 
 describe("install with a cloud target", () => {
@@ -405,6 +408,39 @@ describe("a move to the shared address of an app that keeps offline copies (APP-
     const run = await quietly(["update", "dice", "--cloud", "--shared-address"]);
     expect(run.code, run.err).toBe(0);
     expect(moves()).toHaveLength(1);
+  });
+});
+
+describe("an app on an own address its app client cannot serve (STA-392)", () => {
+  const moves = () => cloud.runs.filter((r) => r.name === "set-cloud-app-address");
+
+  it("asks after the app's update whether to move it, and moves it on a yes (APP-LIFE-342)", async () => {
+    cloud.apps = [cloudRow("dice", { codeBehind: true, ownAddress: "dice.example.com" })];
+    cloud.results["install-cloud-app"] = {
+      ownAddressUnusable: { version: "0.12.0", offline: false },
+    };
+    const run = await answering(["update", "dice", "--cloud"], ["y"]);
+    expect(run.code, run.err).toBe(0);
+    expect(run.err).toContain("Move dice to the shared address? [y/N]");
+    expect(moves()).toEqual([
+      expect.objectContaining({
+        input: { appId: "dice", address: "shared" },
+        command: "starkeep update dice --cloud --shared-address",
+      }),
+    ]);
+  });
+
+  it("leaves the app where it is on Enter, and without a terminal (APP-LIFE-344)", async () => {
+    cloud.apps = [cloudRow("dice", { codeBehind: true, ownAddress: "dice.example.com" })];
+    cloud.results["install-cloud-app"] = {
+      ownAddressUnusable: { version: "0.12.0", offline: false },
+    };
+    const enter = await answering(["update", "dice", "--cloud"], [""]);
+    expect(enter.code, enter.err).toBe(0);
+    expect(enter.out).toContain("Not moved: dice.");
+    const quiet = await quietly(["update", "dice", "--cloud"]);
+    expect(quiet.code, quiet.err).toBe(0);
+    expect(moves()).toEqual([]);
   });
 });
 

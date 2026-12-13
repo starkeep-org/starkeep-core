@@ -49,6 +49,7 @@ import {
 import { movedKey } from "./builtin-programs/edge-retired-address";
 import { checkDomainPointsAt, ownAddressDomain, type CustomDomainStatus } from "./custom-domain";
 import type { AwsCredentials } from "./session";
+import { readinessMessages, type OwnAddressReadiness } from "./own-address-readiness";
 
 /** The cloud operator's choice; null leaves the app on the deployment's default. */
 export type AddressChoice = "own" | "shared";
@@ -309,11 +310,32 @@ export interface UncheckedApp {
   reason: string;
 }
 
+/** One app the sync kept on the shared address because of its code (STA-392), and why. */
+export interface KeptSharedApp {
+  appId: string;
+  reason: string;
+}
+
+/** One app that answers on an own address its app client cannot sign members in on (F101). */
+export interface UnusableOwnAddress {
+  appId: string;
+  version: string;
+}
+
 /** One app the platform's sync kept off its own address, and the records that hide it. */
 export interface HiddenOwnAddress {
   appId: string;
   host: string;
   records: string[];
+}
+
+/** What the platform's sync did to the apps' addresses. */
+export interface SyncedAddresses {
+  moves: AddressMove[];
+  unchecked: UncheckedApp[];
+  hidden: HiddenOwnAddress[];
+  keptShared: KeptSharedApp[];
+  unusable: UnusableOwnAddress[];
 }
 
 /**
@@ -342,14 +364,25 @@ export async function syncAllAddresses(opts: {
   recorded: (appId: string) => Promise<RecordedAppAddress | null>;
   record: (appId: string, ownAddress: string | null) => Promise<void>;
   hiddenBy?: (host: string) => Promise<string[]>;
+  /**
+   * Whether the app's deployed code can sign members in on an own address
+   * (STA-392). Without it, every app counts as ready.
+   */
+  readiness?: (appId: string) => Promise<OwnAddressReadiness>;
   clock?: Clock;
-}): Promise<{ moves: AddressMove[]; unchecked: UncheckedApp[]; hidden: HiddenOwnAddress[] }> {
+}): Promise<SyncedAddresses> {
   const moves: AddressMove[] = [];
   const unchecked: UncheckedApp[] = [];
   const hidden: HiddenOwnAddress[] = [];
+  const keptShared: KeptSharedApp[] = [];
+  const unusable: UnusableOwnAddress[] = [];
   for (const appId of opts.appIds) {
-    // DNS and Route53 answer the same for every attempt, so each runs at most once.
+    // DNS, Route53 and the app's folder answer the same for every attempt,
+    // so each runs at most once.
     let servable: Promise<ServableOwnAddress> | undefined;
+    let ready: Promise<OwnAddressReadiness> | undefined;
+    let keptReason: string | undefined;
+    let unusableVersion: string | undefined;
     const lookups = new Map<string, Promise<string[]>>();
     let now: RecordedAppAddress | null = null;
     let to: string | null = null;
@@ -363,6 +396,8 @@ export async function syncAllAddresses(opts: {
       to = null;
       reason = undefined;
       hiddenAt = undefined;
+      keptReason = undefined;
+      unusableVersion = undefined;
       if (!now) return undefined;
       if (now.choice !== "shared" && !now.siteOnly) {
         const answer = await (servable ??= servableOwnAddress(appId, opts.deployment));
@@ -373,7 +408,22 @@ export async function syncAllAddresses(opts: {
         }
       }
       const host: string | null = to;
-      if (host && host !== now.ownAddress && opts.hiddenBy) {
+      // An app moves onto an own address only with code that signs members
+      // in there (APP-LIFE-343); one already there stays, and the update
+      // names it (APP-LIFE-342, F101).
+      if (host && opts.readiness) {
+        const answer = await (ready ??= opts.readiness(appId));
+        if (host !== now.ownAddress && answer.state !== "ready") {
+          keptReason =
+            answer.state === "not-ready"
+              ? readinessMessages.staysShared(appId, answer.version)
+              : readinessMessages.unchecked(appId);
+          to = null;
+        } else if (host === now.ownAddress && answer.state === "not-ready") {
+          unusableVersion = answer.version;
+        }
+      }
+      if (host && to === host && host !== now.ownAddress && opts.hiddenBy) {
         let lookup = lookups.get(host);
         if (!lookup) {
           lookup = opts.hiddenBy(host);
@@ -395,6 +445,10 @@ export async function syncAllAddresses(opts: {
     }
     const kept = hiddenAt as Omit<HiddenOwnAddress, "appId"> | undefined;
     if (kept) hidden.push({ appId, ...kept });
+    const keptFor = keptReason as string | undefined;
+    if (keptFor !== undefined) keptShared.push({ appId, reason: keptFor });
+    const version = unusableVersion as string | undefined;
+    if (version !== undefined) unusable.push({ appId, version });
     await recordMove(
       opts.store,
       appId,
@@ -407,5 +461,5 @@ export async function syncAllAddresses(opts: {
       moves.push({ appId, from: settled.ownAddress, to });
     }
   }
-  return { moves, unchecked, hidden };
+  return { moves, unchecked, hidden, keptShared, unusable };
 }

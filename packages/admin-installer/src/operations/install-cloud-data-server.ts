@@ -36,15 +36,18 @@ import type { InstallerAwsCredentials } from "../aws-env";
 import { assertNotBackward, comparisonNote, compareWithDeployed } from "./deploy-guard";
 import type { OperationContext } from "./context";
 import { withOwnAddressStore } from "../own-address-access";
+import { readinessMessages } from "../own-address-readiness";
 import {
   syncAllAddresses,
   type AddressMove,
   type HiddenOwnAddress,
+  type KeptSharedApp,
   type OwnAddressStore,
+  type SyncedAddresses,
   type UncheckedApp,
 } from "../own-address-sync";
 import { createDsqlRegistry } from "../registry";
-import { addressDeployment, hiddenOwnAddressRecords } from "./install-cloud-app";
+import { addressDeployment, appReadiness, hiddenOwnAddressRecords } from "./install-cloud-app";
 import { ensureBackups } from "../backups";
 import { backupAwsFor, ensureResult, type EnsureBackupsOpResult } from "./ensure-backups";
 
@@ -126,6 +129,19 @@ export interface InstallCloudDataServerResult {
   customDomain?: CloudDataServerInstallOutputs["customDomain"];
   /** The database's backups after the install (STA-309); absent when setting them up failed. */
   backups?: EnsureBackupsOpResult;
+  /**
+   * Apps that answer on an own address their app client cannot sign members
+   * in on (STA-392, F101), with whether each keeps offline copies in members'
+   * browsers. The CLI offers to move them to the shared address.
+   */
+  ownAddressUnusable?: UnusableApp[];
+}
+
+/** An app on an own address it cannot use, as the install reports it. */
+export interface UnusableApp {
+  appId: string;
+  version: string;
+  offline: boolean;
 }
 
 /** The record's store: SSM through Manager, unless a test passes its own. */
@@ -166,8 +182,8 @@ async function syncAppAddresses(
     managerRoleArn: string;
     installInfraRoleArn: string;
   },
-): Promise<{ moves: AddressMove[]; unchecked: UncheckedApp[]; hidden: HiddenOwnAddress[] }> {
-  const none = { moves: [], unchecked: [], hidden: [] };
+): Promise<Omit<SyncedAddresses, "unusable"> & { unusable: UnusableApp[] }> {
+  const none = { moves: [], unchecked: [], hidden: [], keptShared: [], unusable: [] };
   const storeArn = config.ownAddressStoreArn;
   if (!storeArn || !config.auroraEndpoint) return none;
   const registry = (ctx.overrides?.createDsqlRegistry ?? createDsqlRegistry)({
@@ -187,18 +203,27 @@ async function syncAppAddresses(
         recorded: (appId) => registry.recordedAddress(appId),
         record: (appId, ownAddress) => registry.recordOwnAddress(appId, ownAddress),
         hiddenBy: (host) => hiddenOwnAddressRecords(ctx, config, host, opts.credentials),
+        readiness: (appId) =>
+          appReadiness(ctx, config, appId, () => registry.deployedSource(appId)),
       });
-    if (ctx.overrides?.ownAddressStore) return await sync(ctx.overrides.ownAddressStore);
-    return await withOwnAddressStore(
-      {
-        stackPrefix: config.stackPrefix,
-        managerRoleArn: opts.managerRoleArn,
-        installInfraRoleArn: opts.installInfraRoleArn,
-        storeArn,
-        holder: "platform",
-      },
-      sync,
-    );
+    const synced = ctx.overrides?.ownAddressStore
+      ? await sync(ctx.overrides.ownAddressStore)
+      : await withOwnAddressStore(
+          {
+            stackPrefix: config.stackPrefix,
+            managerRoleArn: opts.managerRoleArn,
+            installInfraRoleArn: opts.installInfraRoleArn,
+            storeArn,
+            holder: "platform",
+          },
+          sync,
+        );
+    const unusable: UnusableApp[] = [];
+    for (const u of synced.unusable) {
+      const manifest = await registry.storedManifest(u.appId);
+      unusable.push({ ...u, offline: manifest?.infraRequirements.offline?.replica === true });
+    }
+    return { ...synced, unusable };
   } finally {
     await registry.close();
   }
@@ -433,9 +458,11 @@ export const installCloudDataServerOp: Operation<
   let moves: AddressMove[] = [];
   let unchecked: UncheckedApp[] = [];
   let hidden: HiddenOwnAddress[] = [];
+  let keptShared: KeptSharedApp[] = [];
+  let unusable: UnusableApp[] = [];
   try {
     if (!input.stopBeforeBreaking) {
-      ({ moves, unchecked, hidden } = await syncAppAddresses(ctx, updated, {
+      ({ moves, unchecked, hidden, keptShared, unusable } = await syncAppAddresses(ctx, updated, {
         credentials,
         region,
         managerRoleArn: arns.managerRoleArn,
@@ -509,6 +536,12 @@ export const installCloudDataServerOp: Operation<
   }
   if (backups) lines.push(backups.line);
   emit({ type: "progress", message: lines.join("\n") });
+  // Apps the sync kept off an own address because of their code
+  // (APP-LIFE-340, APP-LIFE-343), and apps on one they cannot use (APP-LIFE-342).
+  for (const kept of keptShared) emit({ type: "progress", message: kept.reason });
+  for (const u of unusable) {
+    emit({ type: "progress", message: `Warning: ${readinessMessages.stuck(u.appId, u.version)}` });
+  }
 
   // Work the update left undone fails it. A DNS lookup that did not answer
   // moves no app, so a rerun checks those apps again. An app kept off a hidden
@@ -546,5 +579,6 @@ export const installCloudDataServerOp: Operation<
     auroraEndpoint: outputs.auroraHostname,
     ...(outputs.customDomain ? { customDomain: outputs.customDomain } : {}),
     ...(backups ? { backups } : {}),
+    ...(unusable.length > 0 ? { ownAddressUnusable: unusable } : {}),
   };
 };

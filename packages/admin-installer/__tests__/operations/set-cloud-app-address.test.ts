@@ -1,6 +1,7 @@
 /** `setCloudAppAddressOp`: moving an installed web app between addresses (APP-LIFE-292). */
 import { describe, expect, it } from "vitest";
 import { setCloudAppAddressOp } from "../../src/operations/set-cloud-app-address.js";
+import type { OwnAddressReadiness } from "../../src/own-address-readiness.js";
 import type { OwnAddressStore } from "../../src/own-address-sync.js";
 import type { InstalledApp } from "../../src/registry.js";
 import { INSTALLED_CONFIG, starkeepDirWith, testContext, withCode } from "./helpers.js";
@@ -26,6 +27,7 @@ function setup(
     config?: Record<string, unknown>;
     app?: Partial<InstalledApp> | null;
     foreignRecords?: (opts: { name: string }) => Promise<string[]>;
+    readiness?: OwnAddressReadiness;
   } = {},
 ) {
   const entries = new Map<string, string>();
@@ -58,6 +60,8 @@ function setup(
   let closed = 0;
   const t = testContext(starkeepDirWith(options.config ?? ON_DOMAIN), {
     ownAddressStore: store,
+    // This computer holds the app's folder at the commit the cloud runs.
+    appReadiness: async () => options.readiness ?? { state: "ready", version: "0.17.0" },
     ...(options.foreignRecords ? { findForeignRecords: options.foreignRecords } : {}),
     createDsqlRegistry: (() => ({
       listInstalledApps: async () => (app ? [app] : []),
@@ -154,6 +158,43 @@ describe("setCloudAppAddressOp", () => {
     ).rejects.toThrow(`Route53 already has ${shadow}`);
     expect(entries.size).toBe(0);
     expect(recorded).toEqual({});
+  });
+
+  it("refuses an own address for an app on an app client from before own addresses, and changes nothing (APP-LIFE-341)", async () => {
+    const { t, entries, recorded } = setup({
+      readiness: { state: "not-ready", version: "0.12.0" },
+    });
+    const move = setCloudAppAddressOp(t.ctx, { appId: "dice", address: "own" }, t.emit);
+    await expect(move).rejects.toThrow(
+      "dice cannot answer on its own address: its @starkeep/app-client 0.12.0 cannot sign members in there. Rebuild it on 0.16.0 or later.",
+    );
+    await expect(move).rejects.toEqual(withCode("REFUSED"));
+    expect(entries.size).toBe(0);
+    expect(recorded).toEqual({});
+  });
+
+  it("refuses an own address for an app whose code this computer cannot check, and names the command that checks it", async () => {
+    const { t, entries } = setup({ readiness: { state: "unknown" } });
+    await expect(
+      setCloudAppAddressOp(t.ctx, { appId: "dice", address: "own" }, t.emit),
+    ).rejects.toThrow(
+      "dice keeps its address until `starkeep update dice --cloud --own-address` checks its code.",
+    );
+    expect(entries.size).toBe(0);
+  });
+
+  it("keeps an app on an old app client on the shared address when it returns to the default, and says why", async () => {
+    const { t, entries, recorded } = setup({
+      app: { addressChoice: "shared" },
+      readiness: { state: "not-ready", version: "0.12.0" },
+    });
+    const result = await setCloudAppAddressOp(t.ctx, { appId: "dice", address: "default" }, t.emit);
+    expect(result.ownAddress).toBeNull();
+    expect(entries.get("app:dice")).toBe("shared");
+    expect(recorded).toEqual({ choice: null, ownAddress: null });
+    expect(t.progress()).toContain(
+      "dice stays on the shared address: its @starkeep/app-client 0.12.0 cannot sign members in on an own address. Rebuild it on 0.16.0 or later.",
+    );
   });
 
   it("refuses an own address the cloud cannot serve, before signing in", async () => {

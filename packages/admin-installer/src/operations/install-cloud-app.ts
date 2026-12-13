@@ -21,7 +21,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { validateManifest, type AppManifest } from "@starkeep/admin-manifest";
 import { formatAnonymousRouteReport } from "../anonymous-route-report";
-import { appDirFor, cloudBuildCommands, cloudInstallInput } from "../app-cli-config";
+import { appDirFor, cloudBuildCommands, cloudInstallInput, resolveAppDir } from "../app-cli-config";
+import {
+  deployedReadiness,
+  ownAddressReadiness,
+  readinessMessages,
+  type OwnAddressReadiness,
+} from "../own-address-readiness";
 import { unattendedArgs, type CommandResolution } from "../approved-commands";
 import { withoutAwsVariables, type InstallerAwsCredentials } from "../aws-env";
 import { findForeignRecords, isAccessDenied } from "../custom-domain";
@@ -96,6 +102,13 @@ export interface InstallCloudAppResult {
   siteUrl?: string;
   /** The own address the web app answers on, when it has one. */
   ownAddress?: string;
+  /**
+   * Set when the web app keeps an own address that its app client cannot
+   * sign members in on (STA-392, F101): the version, and whether the app
+   * keeps offline copies in members' browsers. The CLI offers the move to
+   * the shared address.
+   */
+  ownAddressUnusable?: { version: string; offline: boolean };
 }
 
 /** What the deployment can serve, as `own-address-sync.ts` needs it. */
@@ -107,6 +120,31 @@ export function addressDeployment(
     ...(config.customDomainStatus ? { customDomainStatus: config.customDomainStatus } : {}),
     ...(ctx.overrides?.domainPointsAt ? { pointsAt: ctx.overrides.domainPointsAt } : {}),
   };
+}
+
+/**
+ * Whether the code the cloud runs for `appId` can sign members in on an own
+ * address, judged by its folder on this computer (STA-392, F100). Paths that
+ * move an app without deploying it use this; an install reads the folder it
+ * deploys instead.
+ */
+export function appReadiness(
+  ctx: OperationContext,
+  config: InstallerFileConfig,
+  appId: string,
+  deployed: () => Promise<SourceCommit | null>,
+): Promise<OwnAddressReadiness> {
+  if (ctx.overrides?.appReadiness) return ctx.overrides.appReadiness(appId);
+  return deployedReadiness({
+    appDir: () => {
+      try {
+        return resolveAppDir(config, appId);
+      } catch {
+        return null;
+      }
+    },
+    deployed,
+  });
 }
 
 /**
@@ -470,6 +508,15 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
     throw new OperationError("INVALID_INPUT", `An address needs ${appId}'s web app.`);
   }
   if (input.address === "own" && installsWeb && !installsPages) refuseSiteOnlyOwnAddress(appId);
+  // The code this install deploys decides whether members can sign in on an
+  // own address (STA-392, APP-LIFE-341).
+  const readiness = installsPages ? ownAddressReadiness(appDir) : null;
+  if (readiness?.state === "ready" && readiness.warning) {
+    emit({ type: "progress", message: `Warning: ${readiness.warning}` });
+  }
+  if (input.address === "own" && readiness?.state === "not-ready") {
+    throw new OperationError("REFUSED", readinessMessages.refused(appId, readiness.version));
+  }
   const askedOwnAddress =
     input.address === "own" ? await requireOwnAddress(ctx, config, appId, installsWeb) : null;
   if (surfaces.includes("mobile") && !config.mobileAppsUserPoolClientId) {
@@ -506,11 +553,30 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
   // Omitted, the recorded choice holds, and a first install follows the
   // default. A deployment from before the store serves no own address.
   const choice = input.address ?? state.address?.choice ?? null;
-  const ownAddress =
+  let ownAddress =
     askedOwnAddress ??
     (installsPages && config.ownAddressStoreArn
       ? await effectiveOwnAddress(appId, choice, addressDeployment(ctx, config))
       : null);
+  // An app client from before own addresses keeps the app off a new own
+  // address, and keeps the choice (APP-LIFE-340). An app that already answers
+  // there stays, and the CLI asks whether to move it (APP-LIFE-342, F101).
+  let ownAddressUnusable: InstallCloudAppResult["ownAddressUnusable"];
+  if (ownAddress && readiness?.state === "not-ready") {
+    if (state.address?.ownAddress === ownAddress) {
+      ownAddressUnusable = {
+        version: readiness.version,
+        offline: manifest.infraRequirements.offline?.replica === true,
+      };
+      emit({
+        type: "progress",
+        message: `Warning: ${readinessMessages.stuck(appId, readiness.version)}`,
+      });
+    } else {
+      emit({ type: "progress", message: readinessMessages.staysShared(appId, readiness.version) });
+      ownAddress = null;
+    }
+  }
   if (ownAddress) await refuseHiddenOwnAddress(ctx, config, ownAddress, credentials);
   if (installsPages && choice === "own" && !ownAddress) {
     emit({
@@ -667,5 +733,6 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
     url,
     ...(siteUrl ? { siteUrl } : {}),
     ...(ownAddress ? { ownAddress } : {}),
+    ...(ownAddressUnusable ? { ownAddressUnusable } : {}),
   };
 };
