@@ -17,7 +17,7 @@
  * still faked is the cloud, which is a {@link ReplicaProbe} over a second object
  * store, because that is all the cloud is to this code.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import { mkdtemp, writeFile, utimes, rm, unlink, lstat, readlink } from "node:fs/promises";
@@ -253,6 +253,35 @@ describe("watch_files tracking table", () => {
     }
 
     await n.cleanup();
+  });
+
+  it("picks up a copy that finishes during the startup scan", async () => {
+    const n = await node();
+    try {
+      const path = join(n.dir, "copy.apk");
+      await writeFile(path, "old");
+      const first = await n.restart();
+      await first.shutdown();
+      await writeFile(path, "partial");
+      const future = new Date(Date.now() + 30_000);
+      await utimes(path, future, future);
+
+      // The deletion check runs after the initial stat and before hashing.
+      // Finish the copy there, without relying on fs.watch delivery or timing.
+      const get = n.db.get.bind(n.db);
+      vi.spyOn(n.db, "get").mockImplementationOnce(async (id) => {
+        await writeFile(path, "complete copy");
+        return get(id);
+      });
+
+      const second = await n.restart();
+      expect(counts(second)).toEqual({ synced: 1, total: 1 });
+      const record = await n.db.get(recordIdFor(second, path) as StarkeepId);
+      expect(record?.contentHash).toBe(createHash("sha256").update("complete copy").digest("hex"));
+      expect(record?.sizeBytes).toBe(13);
+    } finally {
+      await n.cleanup();
+    }
   });
 
   it("does not strand a file as pending when its mtime moved but bytes did not", async () => {
