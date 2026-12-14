@@ -205,13 +205,35 @@ Scenario: [BYTES-016] A member's large video still uploads after the cloud disca
 
 ```gherkin
 @local
+Scenario: [BYTES-350] A member finds watched files as large as 3 GiB in Drive on the computer
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member's computer is signed in and online
+  And a watched folder contains a 3 GiB video when the computer starts
+  When the member adds a 160 MiB APK to the folder
+  Then the member finds both files in Drive on the computer with their original sizes
+```
+
+```gherkin
+@local
+Scenario: [BYTES-351] A member's watched file above 3 GiB stays outside the library
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member has a file one byte larger than 3 GiB in a watched folder
+  When the computer finishes scanning the folder
+  Then the member sees no entry for the file in Drive on the computer
+  And the original file remains in the folder
+```
+
+```gherkin
+@local
 Scenario: [BYTES-017] A member's video larger than 5 GB uploads from the computer
   # Intent: unclear Q45
-  # Review: The computer sends every file as one PUT, so a file over 5 GB that got past the watcher would still meet S3's single-PUT limit, and an interrupted upload over 64 MiB would start over (STA-192). No test reaches that path yet, because the watcher's 100 MB limit stops the file first.
+  # Review: The computer sends every file as one PUT, so a file over 5 GB that got past the watcher would still meet S3's single-PUT limit, and an interrupted upload over 64 MiB would start over (STA-192). The watcher stops this 6 GB file before upload.
   # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "common records across the wire > a 6 GB video added to a watched folder reaches the cloud (BYTES-017)"
   # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-192
   # Fails with: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "common records across the wire > a 6 GB video added to a watched folder reaches the cloud (BYTES-017)": the video's record on the other computer, through the cloud: expected [ 'notes.xyz' ] to include 'holiday.mp4'; the first computer's log reads "Skipping large file (6144MB): …/holiday.mp4"
-  # Defect: STA-192. The computer's watcher skips the video as it skips every file over 100 MB, logging "Skipping large file (6144MB)", so the video never joins the library or reaches the cloud.
+  # Defect: STA-192. The computer's watcher skips the 6 GB video, logging "Skipping large file (6144MB)", so the video never joins the library or reaches the cloud.
   # Coverage: partial. The test checks that the video's record reaches the other computer through the cloud, not the video's bytes in the cloud, because the fake cloud holds each upload in memory.
   Given a member's computer is signed in and online
   When the member adds a 6 GB video to a watched folder on the computer
