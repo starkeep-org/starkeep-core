@@ -67,9 +67,11 @@ beforeAll(async () => {
   // Default-excluded name and a caller-excluded pattern.
   await writeFile(join(watchDir, ".DS_Store"), "junk");
   await writeFile(join(watchDir, "skip.tmp"), "tmp-bytes");
-  // Over the 100 MB ingest ceiling — sparse, so it costs nothing on disk.
+  // Sparse files exercise the exact boundary without allocating gigabytes of disk.
+  await writeFile(join(watchDir, "video.mp4"), "");
+  await truncate(join(watchDir, "video.mp4"), 3 * 1024 ** 3);
   await writeFile(join(watchDir, "big.bin"), "");
-  await truncate(join(watchDir, "big.bin"), 100 * 1024 * 1024 + 1);
+  await truncate(join(watchDir, "big.bin"), 3 * 1024 ** 3 + 1);
 }, 60_000);
 
 afterAll(async () => {
@@ -78,7 +80,7 @@ afterAll(async () => {
 });
 
 describe("initial scan", () => {
-  it("registers a watch and ingests the eligible files only", async () => {
+  it("registers a watch and ingests the eligible files only", { timeout: 90_000 }, async () => {
     const res = await fetch(`${server.url}/watches`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -92,9 +94,9 @@ describe("initial scan", () => {
     const { watch } = (await res.json()) as { watch: WatchStatus };
     watchId = watch.id;
     expect(watch.state).toBe("watching");
-    // a.jpg and sub/b.txt; .DS_Store and *.tmp excluded, big.bin skipped.
-    expect(watch.totalFiles).toBe(2);
-    expect(watch.syncedFiles).toBe(2);
+    // a.jpg, video.mp4 and sub/b.txt; .DS_Store and *.tmp excluded, big.bin skipped.
+    expect(watch.totalFiles).toBe(3);
+    expect(watch.syncedFiles).toBe(3);
 
     const records = await listRecords(drive);
     const names = records.map((r) => r.original_filename);
@@ -103,6 +105,12 @@ describe("initial scan", () => {
     expect(names).not.toContain("skip.tmp");
     expect(names).not.toContain(".DS_Store");
     expect(names).not.toContain("big.bin");
+    expect((await stat(join(watchDir, "big.bin"))).size).toBe(3 * 1024 ** 3 + 1);
+    expect(records.find((r) => r.original_filename === "video.mp4")).toMatchObject({
+      size_bytes: 3 * 1024 ** 3,
+      // SHA-256 of 3 GiB of zeros.
+      content_hash: "305b66a59d15b252092fbda9d09711230c429f351897cbd430e7b55a35fd3b97",
+    });
   });
 
   it("ingests a photo with no metadata row at all", async () => {
@@ -171,6 +179,16 @@ describe("initial scan", () => {
 });
 
 describe("live filesystem events", () => {
+  it("ingests a 160 MiB APK added after the scan", async () => {
+    const apk = join(watchDir, "release.apk");
+    await writeFile(apk, "");
+    await truncate(apk, 160 * 1024 ** 2);
+    await eventually(async () => {
+      const record = (await listRecords(drive)).find((r) => r.original_filename === "release.apk");
+      expect(record?.size_bytes).toBe(160 * 1024 ** 2);
+    });
+  });
+
   it("a file added on disk becomes a record", async () => {
     await writeFile(join(watchDir, "c.png"), "png-bytes-c");
     await eventually(async () => {
