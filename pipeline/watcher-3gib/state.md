@@ -3,11 +3,11 @@
 - ID: watcher-3gib
 - Short name: Watched files up to 3 GiB
 - Operator: amkoller
-- Ticket: Linear tools are unavailable.
+- Ticket: #292
 - Size: tiny
 - Order: 1
-- Step: 6 second review done
-- Next: Complete the test tiers and merge gate.
+- Step: 6 third review done
+- Next: Verify the test tiers, open the PR and check the merge gate.
 - Blocked by: —
 - PR: —
 - IDs: BYTES-350…354, F110…119, A110…119, Q116…120
