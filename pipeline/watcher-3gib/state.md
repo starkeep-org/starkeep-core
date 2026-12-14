@@ -6,8 +6,8 @@
 - Ticket: Linear tools are unavailable.
 - Size: tiny
 - Order: 1
-- Step: 3 done
-- Next: Implement the watched file limit and integration tests.
+- Step: 4 done
+- Next: Review the implementation and boundary tests.
 - Blocked by: —
 - PR: —
 - IDs: BYTES-350…354, F110…119, A110…119, Q116…120
