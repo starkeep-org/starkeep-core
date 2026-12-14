@@ -209,7 +209,7 @@ Scenario: [BYTES-350] A member finds watched files as large as 3 GiB in Drive on
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/watcher.test.ts › "initial scan > registers a watch and ingests the eligible files only"
   # Test: apps/local-data-server/__tests__/integration/watcher.test.ts › "live filesystem events > ingests a 160 MiB APK added after the scan"
-  # Result: passing since 2026-12-14 (integration, 12a4adfe)
+  # Result: passing since 2026-12-14 (integration, 5039480a)
   Given a member's computer is signed in and online
   And a watched folder contains a 3 GiB video when the computer starts
   When the member adds a 160 MiB APK to the folder
@@ -221,7 +221,7 @@ Scenario: [BYTES-350] A member finds watched files as large as 3 GiB in Drive on
 Scenario: [BYTES-351] A member's watched file above 3 GiB stays outside the library
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/watcher.test.ts › "initial scan > registers a watch and ingests the eligible files only"
-  # Result: passing since 2026-12-14 (integration, 12a4adfe)
+  # Result: passing since 2026-12-14 (integration, 5039480a)
   Given a member has a file one byte larger than 3 GiB in a watched folder
   When the computer finishes scanning the folder
   Then the member sees no entry for the file in Drive on the computer
