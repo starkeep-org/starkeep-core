@@ -15,3 +15,11 @@
 - Choice: Keep the verified desktop stream. The watcher rejected the file before upload, and the desktop uploader already schedules a large stream alone.
 - Cost to reverse: Medium. Resumable uploads need desktop range handling and retry tests.
 - Tags: data, sync
+
+### watcher-3gib · step 4 · 2026-12-14 11:15
+
+- Question: Where should the watcher reuse the digest?
+- Alternatives: Extend the SDK's local file method or register the existing object through the SDK.
+- Choice: Register the object through `putWithExistingBlob`. The watcher already computes the digest for deduplication. Both registration and repair now link the file or stream a verified copy. The watcher checks the size, modification time and inode after hashing to detect concurrent writes.
+- Cost to reverse: Low. The change affects only the local server.
+- Tags: data
