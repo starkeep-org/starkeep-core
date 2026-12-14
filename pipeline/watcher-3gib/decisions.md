@@ -23,3 +23,11 @@
 - Choice: Register the object through `putWithExistingBlob`. The watcher already computes the digest for deduplication. Both registration and repair now link the file or stream a verified copy. The watcher checks the size, modification time and inode after hashing to detect concurrent writes.
 - Cost to reverse: Low. The change affects only the local server.
 - Tags: data
+
+### watcher-3gib · step 4 · 2026-12-14 11:19
+
+- Question: How should desktop uploads avoid retaining a second copy of the file?
+- Alternatives: Replace fetch with a Node HTTP writer or disable redirects for streamed desktop PUTs.
+- Choice: Set `redirect: "error"` on streamed desktop PUTs. Node 24 otherwise clones the request for redirects. A 3 GiB local transfer with this option and a 64 KiB read queue peaked at 192,080 KiB RSS. The filesystem adapter already uses byte-based backpressure on Node 24.14.0.
+- Cost to reverse: Low. A redirect will fail the upload, and the uploader can retry with a fresh signed URL.
+- Tags: sync

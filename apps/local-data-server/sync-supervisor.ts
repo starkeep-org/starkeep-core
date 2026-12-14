@@ -34,6 +34,17 @@ import { createPerAppSyncStateStore } from "./per-app-sync-state-store.js";
 import { createEngineRunner, type EngineRunner } from "./engine-runner.js";
 import { LOCAL_WATCHER_APP_ID } from "../../packages/admin-installer/src/iam.js";
 
+// In Node 24, allowing redirects clones the request and tees a streamed
+// body. The unused branch retains every uploaded chunk. A presigned PUT
+// targets one exact URL, so fail on a redirect and keep backpressure.
+export const desktopSyncFetch: typeof globalThis.fetch = (input, init) =>
+  globalThis.fetch(
+    input,
+    init?.method === "PUT" && init.body instanceof ReadableStream
+      ? { ...init, redirect: "error" }
+      : init,
+  );
+
 /**
  * The reserved app id of the always-on Starkeep Drive channel — the single
  * channel that carries all common records. Mirrors
@@ -415,8 +426,8 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     return (input, init) => {
       const tokens = getTokenSource();
       return tokens
-        ? withUserToken(globalThis.fetch, channelUrl, tokens)(input, init)
-        : globalThis.fetch(input, init);
+        ? withUserToken(desktopSyncFetch, channelUrl, tokens)(input, init)
+        : desktopSyncFetch(input, init);
     };
   }
 
