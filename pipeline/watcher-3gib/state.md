@@ -6,8 +6,8 @@
 - Ticket: Linear tools are unavailable.
 - Size: tiny
 - Order: 1
-- Step: 4 done
-- Next: Review the implementation and boundary tests.
+- Step: 5 done
+- Next: Review the complete branch and the startup retry.
 - Blocked by: —
 - PR: —
 - IDs: BYTES-350…354, F110…119, A110…119, Q116…120
