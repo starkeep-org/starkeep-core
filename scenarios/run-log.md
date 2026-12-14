@@ -221,3 +221,5 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-14 | 710737f7 | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/local-data-server -- watcher.test.ts` | yes | 15/2/0 |
 | 2026-12-14 | 12a4adfe | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/local-data-server -- watcher.test.ts watcher-tracking.test.ts sync-over-wire.test.ts` | yes | 65/0/0 |
 | 2026-12-14 | 12a4adfe | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/local-data-server` | yes | 69/0/0 |
+| 2026-12-14 | b0f10123 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/storage-fs -- adapter.test.ts` | yes | 32/0/0 |
+| 2026-12-14 | b0f10123 | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/local-data-server -- supervisor-lifecycle.test.ts -t 'disables redirect'` | yes | 0/1/7 |

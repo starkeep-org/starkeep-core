@@ -31,6 +31,7 @@ import {
 } from "@starkeep/storage-adapter";
 import { createChangeNotifier } from "../../../../packages/sync-engine/src/change-notifier.js";
 import {
+  desktopSyncFetch,
   createSyncSupervisor,
   DRIVE_APP_ID,
   type AppRegistryEntry,
@@ -518,4 +519,28 @@ describe("the credential on outbound sync", () => {
       await cap.close();
     }
   }, 20_000);
+});
+
+it("disables redirect copies only for streamed desktop PUTs", async () => {
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
+  try {
+    const body = new ReadableStream();
+    const headers = { "Content-Length": "3221225472", "x-amz-checksum-sha256": "signed" };
+    const init = {
+      method: "PUT",
+      body,
+      headers,
+      duplex: "half",
+      signal: new AbortController().signal,
+    };
+    await desktopSyncFetch("https://bucket.test/object", init);
+    expect(fetchSpy).toHaveBeenCalledWith("https://bucket.test/object", {
+      ...init,
+      redirect: "error",
+    });
+    await desktopSyncFetch("https://channel.test/health");
+    expect(fetchSpy).toHaveBeenLastCalledWith("https://channel.test/health", undefined);
+  } finally {
+    fetchSpy.mockRestore();
+  }
 });
