@@ -1309,6 +1309,7 @@ async function main() {
   // File watch manager — monitors local directories and syncs to Starkeep
   const watchManager = createFileWatchManager({
     sdk,
+    userId: () => libraryUser,
     db: databaseAdapter.getRawDatabase(),
     databaseAdapter,
     objectStorageAdapter: localAdapter,

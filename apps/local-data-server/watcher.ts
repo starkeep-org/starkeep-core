@@ -33,9 +33,10 @@
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { readFile, readdir, stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { watch, type FSWatcher } from "node:fs";
 import { join, relative, extname, basename } from "node:path";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { StarkeepSdk } from "../../packages/sdk/src/types.js";
 import type { DatabaseAdapter } from "../../packages/storage-adapter/src/database/adapter.js";
@@ -44,6 +45,7 @@ import {
   contentAddressedId,
   createStarkeepId,
   defaultTypeForExtension,
+  dataRecordObjectKey,
   type DataRecord,
   type StandInStandards,
 } from "@starkeep/protocol-primitives";
@@ -229,12 +231,13 @@ interface ActiveWatch {
 // ---------------------------------------------------------------------------
 
 const MAX_CONCURRENCY = 4;
-const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100MB
+const MAX_FILE_SIZE = 3 * 1024 ** 3; // 3 GiB
 /** Record ids per reverse-lookup query, so one sync round cannot build an unbounded statement. */
 const RECHECK_CHUNK = 200;
 
 export interface FileWatchManagerOptions {
   sdk: StarkeepSdk;
+  userId: () => string;
   db: RawDatabase;
   databaseAdapter: DatabaseAdapter;
   objectStorageAdapter: ObjectStorageAdapter;
@@ -311,6 +314,31 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
     return databaseAdapter.get(contentAddressedId(null, filename, contentHash));
   }
 
+  /** Link the original or stream it to a store without filesystem links. */
+  async function storeWatchedFile(
+    filePath: string,
+    blob: Pick<DataRecord, "objectStorageKey" | "mimeType" | "contentHash" | "sizeBytes">,
+  ): Promise<void> {
+    const options = { contentType: blob.mimeType ?? undefined };
+    if (objectStorageAdapter.putSymlink) {
+      await objectStorageAdapter.putSymlink(blob.objectStorageKey, filePath, options);
+      return;
+    }
+    const stream = createReadStream(filePath);
+    try {
+      const body = Readable.toWeb(stream, {
+        strategy: { highWaterMark: 1 },
+      }) as ReadableStream<Uint8Array>;
+      await objectStorageAdapter.putStream(blob.objectStorageKey, body, {
+        ...options,
+        sizeBytes: blob.sizeBytes,
+        expectedSha256Hex: blob.contentHash,
+      });
+    } finally {
+      stream.destroy();
+    }
+  }
+
   /**
    * Restore the watched file as this record's local object when its database
    * row survived but the local object store did not.
@@ -325,12 +353,7 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
     if (!record?.objectStorageKey) return false;
     if (await objectStorageAdapter.has(record.objectStorageKey)) return true;
 
-    const options = { contentType: record.mimeType ?? undefined };
-    if (objectStorageAdapter.putSymlink) {
-      await objectStorageAdapter.putSymlink(record.objectStorageKey, filePath, options);
-    } else {
-      await objectStorageAdapter.put(record.objectStorageKey, await readFile(filePath), options);
-    }
+    await storeWatchedFile(filePath, record);
     const candidate = blobCandidateForRecord(record);
     if (candidate) await residency.noteArrival(candidate);
     console.log(`Restored watched object: ${filePath}`);
@@ -666,6 +689,16 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
 
       // Hash the file (streaming, no full buffer)
       const contentHash = await hashFile(filePath);
+      // A copy can still be in progress. Never register its intermediate
+      // digest against a different version of the file.
+      const after = await stat(filePath);
+      if (
+        after.size !== fileStat.size ||
+        after.mtimeMs !== fileStat.mtimeMs ||
+        after.ino !== fileStat.ino
+      ) {
+        throw new Error("The file changed while the watcher was hashing it.");
+      }
 
       // Check if we already have a tracking record with this hash. The content
       // is unchanged (only the mtime moved — e.g. a re-save or a coalesced FS
@@ -738,15 +771,23 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
         // no over-the-network Content-Type on a local-disk ingest.
         const type = defaultTypeForExtension(extensionOf(filePath));
 
-        const record = await sdk.data.putWithLocalFile(
+        // Reuse the streaming hash. putWithLocalFile reads the entire file
+        // into a buffer, even when the store only needs a symlink.
+        const blob = {
+          objectStorageKey: dataRecordObjectKey(opts.userId(), type, contentHash),
+          contentHash,
+          sizeBytes: fileStat.size,
+          mimeType: null,
+        };
+        await storeWatchedFile(filePath, blob);
+        const record = await sdk.data.putWithExistingBlob(
           {
             type,
             originAppId: appId,
             originalFilename: filename,
             ...originalDatesOf(fileStat),
           },
-          filePath,
-          null,
+          blob,
         );
         dataRecordId = record.id;
       }
@@ -1048,7 +1089,7 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
       }
       try {
         // Restore rather than re-ingest. The id is content-addressed, so a fresh
-        // `putWithLocalFile` would land on the tombstoned row's own id through
+        // `putWithExistingBlob` would land on the tombstoned row's own id through
         // `put` — reviving the row with `version` reset to 1 and its labels and
         // metadata still retracted. The restore planner lifts all three, so the
         // item comes back as itself.

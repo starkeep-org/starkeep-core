@@ -127,6 +127,7 @@ async function node(options: { keepOriginals?: boolean } = {}): Promise<Node> {
       await current?.shutdown();
       current = createFileWatchManager({
         sdk,
+        userId: () => LOCAL_USER_SEGMENT,
         db: db.getRawDatabase(),
         databaseAdapter: db,
         objectStorageAdapter: objects,

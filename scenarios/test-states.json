@@ -2320,6 +2320,20 @@
     "commit": "0e63bd4a",
     "date": "2026-12-11"
   },
+  "apps/local-data-server/__tests__/integration/watcher.test.ts › initial scan > registers a watch and ingests the eligible files only": {
+    "status": "failing",
+    "tier": "integration",
+    "commit": "710737f7",
+    "date": "2026-12-14",
+    "message": "AssertionError: expected 2 to be 3 // Object.is equality"
+  },
+  "apps/local-data-server/__tests__/integration/watcher.test.ts › live filesystem events > ingests a 160 MiB APK added after the scan": {
+    "status": "failing",
+    "tier": "integration",
+    "commit": "710737f7",
+    "date": "2026-12-14",
+    "message": "AssertionError: expected undefined to be 167772160 // Object.is equality"
+  },
   "apps/local-data-server/__tests__/integration/watcher.test.ts › live filesystem events > records the file's own dates, on the list and on the single record": {
     "status": "passing",
     "tier": "integration",

@@ -389,8 +389,7 @@ describe("common records across the wire", () => {
     },
   );
 
-  // STA-192: the watcher skips any file over 100 MB, so the video never joins the
-  // library; the single-PUT upload the ticket suspects sits behind that.
+  // The 6 GB video exceeds the 3 GiB watch limit, so this test never reaches upload.
   it.fails(
     "a 6 GB video added to a watched folder reaches the cloud (BYTES-017)",
     { timeout: 60_000 },
