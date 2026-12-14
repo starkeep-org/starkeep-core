@@ -31,3 +31,11 @@
 - Choice: Set `redirect: "error"` on streamed desktop PUTs. Node 24 otherwise clones the request for redirects. A 3 GiB local transfer with this option and a 64 KiB read queue peaked at 192,080 KiB RSS. The filesystem adapter already uses byte-based backpressure on Node 24.14.0.
 - Cost to reverse: Low. A redirect will fail the upload, and the uploader can retry with a fresh signed URL.
 - Tags: sync
+
+### watcher-3gib · step 5 · 2026-12-14 11:22
+
+- Question: How should a watch recover a file that changes during the startup hash?
+- Alternatives: Retry immediately or wait until filesystem monitoring starts.
+- Choice: Retry once on the watch queue after monitoring starts. An immediate retry leaves the final write unobserved if the copy continues.
+- Cost to reverse: Low. The queue and tracking table keep their existing contracts.
+- Tags: data
