@@ -224,6 +224,7 @@ interface ActiveWatch {
   fsWatcher: FSWatcher | null;
   files: Map<string, WatchFileInfo>; // filePath → info
   queue: Promise<void>; // serialization chain
+  changedDuringScan: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -697,6 +698,14 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
         after.mtimeMs !== fileStat.mtimeMs ||
         after.ino !== fileStat.ino
       ) {
+        if (active.state === "scanning") {
+          // Restore the tracking state before retrying all guards, including
+          // the size limit, against the finished copy.
+          if (existing) active.files.set(filePath, existing);
+          else active.files.delete(filePath);
+          active.changedDuringScan.push(filePath);
+          return;
+        }
         throw new Error("The file changed while the watcher was hashing it.");
       }
 
@@ -993,6 +1002,7 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
         fsWatcher: null,
         files: new Map(),
         queue: Promise.resolve(),
+        changedDuringScan: [],
       };
       watches.set(config.id, active);
 
@@ -1027,8 +1037,14 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
         active.state = "watching";
       }
 
-      // Start FS event monitoring
+      // A copy can finish before the listener starts. Retry those paths once
+      // with the listener active, ahead of any further filesystem events.
       startFsWatcher(active);
+      if (active.changedDuringScan.length) {
+        const changed = active.changedDuringScan.splice(0);
+        active.queue = active.queue.then(() => processInBatches(active, changed));
+        await active.queue;
+      }
       const synced = Array.from(active.files.values()).filter((f) => f.status === "synced").length;
       console.log(`Watch ready: ${config.directoryPath} (${synced}/${active.files.size} files)`);
     },
