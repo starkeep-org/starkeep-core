@@ -219,3 +219,5 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-13 | 42a6a171 | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=all pnpm turbo run test:aws --continue` | yes | 182/0/30 |
 | 2026-12-14 | 710737f7 | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/local-data-server -- watcher.test.ts` | yes | 0/0/17 |
 | 2026-12-14 | 710737f7 | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/local-data-server -- watcher.test.ts` | yes | 15/2/0 |
+| 2026-12-14 | 12a4adfe | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/local-data-server -- watcher.test.ts watcher-tracking.test.ts sync-over-wire.test.ts` | yes | 65/0/0 |
+| 2026-12-14 | 12a4adfe | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/local-data-server` | yes | 69/0/0 |
