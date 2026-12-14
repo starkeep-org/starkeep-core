@@ -39,3 +39,12 @@
 - Choice: Retry once on the watch queue after monitoring starts. An immediate retry leaves the final write unobserved if the copy continues.
 - Cost to reverse: Low. The queue and tracking table keep their existing contracts.
 - Tags: data
+
+### watcher-3gib · step 7 · 2026-12-14 13:26
+
+- Question: Does the ticketed branch need another review?
+- Alternatives: Repeat the review or verify every tree against the original branch.
+- Choice: Keep all three reviews. The coordinator compared `694a7db96b65ce80cb2ce62997aafa2250afda78` with `5039480a225a8d12cda954a49b73b7a881738d67` using `git range-diff origin/main 694a7db9 5039480a`. The first nine subjects gained the ticket prefix. No patch changed. The third review covers the tree at `863921c1`, now `7a62d1f8`.
+- Cost to reverse: Low. Another review can use the preserved original branch.
+- Tags: process
+- Review exemption: 5039480a225a — Reviews: judgment over ritual, first bullet. Ticket prefixes changed commit messages alone. All ten trees match in order, including reviewed head 863921c1 at 7a62d1f8.

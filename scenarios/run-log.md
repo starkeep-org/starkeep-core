@@ -228,3 +228,6 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-14 | 3e96713c | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/local-data-server -- watcher-tracking.test.ts` | yes | 24/1/0 |
 | 2026-12-14 | 3e96713c | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/local-data-server -- watcher-tracking.test.ts -t 'picks up a copy'` | yes | 0/1/24 |
 | 2026-12-14 | 3e96713c | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/local-data-server -- watcher-tracking.test.ts watcher.test.ts` | yes | 42/0/0 |
+| 2026-12-14 | 5039480a | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | yes | 6760/0/0 |
+| 2026-12-14 | 5039480a | integration | `pnpm turbo run test:integration --continue --concurrency=2 -- --maxWorkers=2` | yes | 1174/0/0 |
+| 2026-12-14 | 5039480a | e2e | `pnpm turbo run test:e2e --continue --env-mode=loose -- --workers=2` | yes | 45/0/0 |
