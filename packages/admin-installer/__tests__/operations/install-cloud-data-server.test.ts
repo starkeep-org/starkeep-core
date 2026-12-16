@@ -885,7 +885,9 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
       });
       const err = await installCloudDataServerOp(t.ctx, {}, t.emit).catch((e: unknown) => e);
       expect(err).toEqual(withCode("INSTALL_FAILED"));
-      expect((err as Error).message).toContain("Run the update again.");
+      expect((err as Error).message).toContain(
+        `(${DICE} answered 503). Nothing was deployed, and the edge keeps them. Run the update again.`,
+      );
       expect(deployed.count).toBe(0);
       expect(readConfigIn(t.ctx.starkeepDir).ownAddressStoreArn).toBe(STORE);
     });

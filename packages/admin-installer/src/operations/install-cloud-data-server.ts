@@ -331,7 +331,7 @@ async function edgeMoves(
     // server error, a throttle or a lost connection may hide a window, so
     // the update stops and tries again later (review 2, finding 1).
     if (res.status >= 500 || res.status === 429) {
-      throw new Error(`${url} answered ${res.status}.`);
+      throw new Error(`${url} answered ${res.status}`);
     }
     if (!res.ok) continue;
     const drainUntil = routeDrainUntil(await res.text());
