@@ -3235,7 +3235,7 @@ Scenario: [APP-LIFE-383] A member whose app moved shortly before the platform up
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > carries each open drain window from the old edge into the map, drops the store, and leaves every app's address (APP-LIFE-383)"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > passes the drain on an old own address inside the window, with the own address's cookies"
-  # Result: no test yet
+  # Result: passing since 2026-12-16 (unit, 07f49fa5)
   # Coverage: partial. The browser's move of the waiting changes across the update waits for the F142 rehearsal.
   # Note: The 30 days count from the move, not from the update (APP-LIFE-317). CLOUD-SETUP-380 covers the update itself.
   Given a member made changes in an offline-ready app's copy that had not reached the cloud
@@ -3252,7 +3252,7 @@ Scenario: [APP-LIFE-384] A cloud operator whose cloud still holds the old own-ad
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > refuses a web app on a cloud that still holds the old own-address store, before anything deploys"
   # Test: packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › "setCloudAppAddressOp > refuses on a cloud that still holds the old own-address store, before any change"
-  # Result: no test yet
+  # Result: passing since 2026-12-16 (unit, 07f49fa5)
   # Note: The old store is the CloudFront key value store of CLOUD-SETUP-380. A newer starkeep keeps the address map in the edge's code, which the platform update brings, so an install before the update would record an address that the edge never learns.
   Given the cloud's AWS account holds the key value store "sk1-own-addresses", because the cloud's last platform update predates the change of own addresses
   And the cloud operator's starkeep includes the change
@@ -3268,7 +3268,7 @@ Scenario: [APP-LIFE-385] A cloud operator whose cloud's edge holds no room for a
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > an edge whose address map has no room (F141, APP-LIFE-385) > installs an app that follows the default on the shared address, and says why"
   # Test: packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › "setCloudAppAddressOp > refuses a move to an own address when the edge's map has no room, and changes nothing"
   # Test: packages/admin-installer/__tests__/edge-address-map.test.ts › "the room for own addresses (F141, APP-LIFE-385) > fits 23 apps with 63-character ids that all moved this month"
-  # Result: no test yet
+  # Result: passing since 2026-12-16 (unit, 07f49fa5)
   # Note: The edge keeps the address map inside its functions, which CloudFront caps at 10 KB (STA-409). The room depends on the apps' id lengths: at least 23 apps when every id has 63 characters, about 360 with 8-character ids.
   Given the cloud answers on "cloud.example.com", and its edge holds no room for another own address
   When the cloud operator installs "dice" without choosing an address
@@ -3306,8 +3306,7 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > moves the probe app, which follows the default, to its own address under the second name (APP-LIFE-295)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > removes the domain and returns to the cloudfront.net name"
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default to the shared address after a domain removal, and keeps chosen ones (APP-LIFE-295)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-95
-  # Fails with: own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default to the shared address after a domain removal, and keeps chosen ones (APP-LIFE-295)": expected 'shared' not to be 'shared' // Object.is equality
+  # Result: not run yet
   # Defect: STA-95. After a removal, "notes" moves to the shared address with "dice".
   Given "dice" uses the deployment's default address, and the cloud operator chose an own address for "notes" and the shared address for "chess"
   And this computer holds the folders of "dice" and "notes" at the commits the cloud runs, built on @starkeep/app-client 0.16.0 or later

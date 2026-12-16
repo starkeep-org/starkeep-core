@@ -1199,7 +1199,7 @@ Scenario: [CLOUD-SETUP-382] A cloud operator who installs a new cloud with apps 
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/no-key-value-store.test.ts › "no KeyValueStore (STA-409) > no source file uses the store's client, reads a store at the edge, or declares one"
   # Test: packages/admin-installer/__tests__/no-key-value-store.test.ts › "no KeyValueStore (STA-409) > no boundary or temp policy grants a store action, except the cloud data server's describe and delete"
-  # Result: no test yet
+  # Result: passing since 2026-12-16 (unit, 07f49fa5)
   # Coverage: partial. The static checks show that no code path creates or calls a store. The AWS account's list of stores waits for the tier-3 custom-domain run.
   # Note: A CloudFront key value store bills every API call and has no free tier (STA-409). Own addresses work without one.
   Given the AWS account holds no deployment with the prefix "sk1"
@@ -1691,7 +1691,7 @@ Scenario: [CLOUD-SETUP-380] A cloud operator whose cloud predates the change of 
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > carries each open drain window from the old edge into the map, drops the store, and leaves every app's address (APP-LIFE-383)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > stops before the deploy when the edge does not answer, and keeps the store in the config"
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "the address map and the host rules (STA-95, STA-409) > declares no KeyValueStore, and names the distribution whose functions carry the map"
-  # Result: no test yet
+  # Result: passing since 2026-12-16 (unit, 07f49fa5)
   # Coverage: partial. The tests cover the carry, the config and a program without the store, with stand-ins for Pulumi and the edge. Pulumi's deletion of the store and members reaching the apps during the update wait for the F142 rehearsal and tier 3.
   # Note: The old store is the CloudFront key value store that own addresses used before STA-409, named after the deployment's prefix. The cloud operator sees it in the AWS console's list of CloudFront key value stores.
   Given the cloud answers on "cloud.example.com", and its AWS account holds the key value store "sk1-own-addresses"
@@ -3689,7 +3689,7 @@ Scenario Outline: [CLOUD-SETUP-381] A cloud operator who removes a cloud data se
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the old own-address store (STA-409, CLOUD-SETUP-381) > deletes the store that the functions still read, after the functions"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the old own-address store (STA-409, CLOUD-SETUP-381) > finds the store through the Pulumi state on a rerun after the functions went"
   # Test: packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › "uninstallCloudDataServerOp > uninstalls Drive, then the cloud data server, and clears the domain and edge fields"
-  # Result: no test yet
+  # Result: passing since 2026-12-16 (unit, 07f49fa5)
   # Coverage: partial. The teardown script runs against a stubbed AWS CLI. The uninstall's `pulumi destroy` deletes the store from the stack's state, which only a live run shows.
   # Note: A cloud data server holds the store when its last update predates STA-409 (CLOUD-SETUP-380).
   Given the AWS account holds the key value store "sk1-own-addresses" of the cloud data server with the prefix "sk1"
