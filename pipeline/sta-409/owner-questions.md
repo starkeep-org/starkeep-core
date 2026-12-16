@@ -4,6 +4,19 @@
 
 ## Proceeding on a recommendation
 
+### F144. May the one-minute promise of requirement 5 rest on the edge location nearest the cloud operator? — STA-409, Provisional
+
+Problem: A member far from the cloud operator may reach an edge location that still serves the old address map after the operator's install, move or update reports success, and no run has measured how long other locations take. Review 4 found the gap (`review-4.md`, section "For the user", finding 8).
+
+Requirement 5 promises members the change within one minute of the command's success. The installer now waits until the edge location nearest the operator serves the new map's version, which tier 3 measured at 2 to 46 seconds from one location (`plan.md`, section "Assumptions", item 9). CloudFront offers no free way to ask every location what it serves.
+
+- Option 1: Restate requirement 5: the command reports success once the edge the operator reaches serves the change, and other locations follow on CloudFront's own schedule, stated as a hypothesis with the measured delay. No code changes.
+- Option 2: Add a fixed extra delay after the nearest edge serves the change, such as 60 seconds, before the command reports success. Every install, move and update takes that much longer, and the length stays a guess.
+- Recommendation: Option 1, because the nearest-edge check already proves the publish took effect, a fixed delay adds a minute to every write without proving anything about other locations, and the old store gave no stronger promise.
+- Scope: Provisional. Option 2 adds one constant and one wait to the writer before merge.
+
+Answer:
+
 ## Answered
 
 ### A140. May the registry gain a nullable column for each app's last move, filled once from the edge's answers during the upgrade? — STA-409, Provisional

@@ -231,3 +231,11 @@
 - Choice: the version, because it covers every write on every deployment, names no app, and costs about 300 bytes of the 10 KB, with the room for 23 apps of 63 characters intact. The wait polls every 2 s with no fixed delay first, since the edge served most maps 2 to 6 s after the command's success. It gives up after 2 minutes, more than twice the slowest observed 46 s, and then fails with a message that the change is recorded and reaches members once the edge serves it. It compares against the live code, which it rereads each round, so a newer map from a concurrent writer counts. A failed request counts as not served yet. The `GetDistribution` call goes, and with it install-infra's grant to read the distribution's configuration and the origin's secret header in it.
 - Cost to reverse: low, the wait function, two edge lines and two policy statements.
 - Tags: edge, cost, iam
+
+### STA-409 · step 6 · 2026-12-16 — review 4's open finding becomes F144
+
+- Question: Should review 4's design finding 8 (requirement 5's one-minute promise is proven only at the nearest edge location) go back for code, or to the owner?
+- Alternatives: Restate requirement 5 now as a coordinator decision; add a fixed delay in code and order a fifth review; or file a Provisional owner question and proceed to step 7.
+- Choice: F144, Provisional, recommending the restatement. The finding narrows a promise to members, so the owner sees it, and section "Step 6: Second and third reviews" of the coordinator skill ends the review loop with an owner question. The shipper applies the recommended restatement to requirement 5 and the docs.
+- Cost to reverse: Low. Option 2 adds one constant and one wait to the writer.
+- Tags: process, owner-question
