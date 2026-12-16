@@ -287,3 +287,17 @@
 - Choice: count tests in both lines, and add "with M outcomes for the scenarios that cite them" only when M differs, so the common case keeps its short line. A test counts as not confirmed when any citing scenario reads other than "same". The unit test "counts each known failure once in its summary, however many scenarios cite it" failed before the fix in both repositories and passes after it.
 - Cost to reverse: low, one function.
 - Tags: test-tools
+
+### STA-397 · step 8 · 2026-12-16 — review exemptions after the third review
+
+- Question: Do the step-7 records commits and the markers-off count fix need a review before the merge gate?
+- Alternatives: order a fourth review of the count fix and the records; exempt the records as records only, and the count fix by the small-fix bullet.
+- Choice: exempt all six commits by section "Reviews: judgment over ritual". The records commits change only run-log rows, feature documents and, in apps, one header comment that names core PR #295. The count fix is a small fix outside the review chain: the new unit test "counts each known failure once in its summary, however many scenarios cite it" failed before the fix in both repositories, and the full unit tiers pass after it (core 577/0/0, apps 1377/0/5), with hosted CI still to pass before the ready mark.
+- Cost to reverse: one short review of two small commits.
+- Tags: review, merge-gate
+- Review exemption: ceb3e9b44693 — records only: run-log rows, tiers.md, a decision entry and state lines.
+- Review exemption: 7f4ea007408c — small fix outside the review chain; its test failed first and the full unit tier passes.
+- Review exemption: 0e7a8e1ed0f3 — records only: a decision entry, state lines, tiers.md and a run-log row.
+- Review exemption: 17e0688d5612 — starkeep-apps records only: run-log rows and the tool header comment that names core PR #295.
+- Review exemption: cc92ee4e117f — starkeep-apps small fix outside the review chain; its test failed first and the full unit tier passes.
+- Review exemption: 1797d2f83b89 — starkeep-apps records only: a run-log row.
