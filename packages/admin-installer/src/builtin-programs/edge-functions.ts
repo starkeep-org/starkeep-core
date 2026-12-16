@@ -22,17 +22,16 @@
 // `ownAddressDomain` is `<domain>` once the certificate covers the wildcard,
 // and the empty string before, in which case no host is an own address.
 //
-// - An own address is `<appId>.<domain>` for an app whose KeyValueStore entry
-//   `app:<appId>` holds exactly that host. Any other one-label subdomain, and
-//   every deeper one, answers 404 (CLOUD-RUN-078's "chess" row). An entry that
-//   names another host, as after a domain change, counts as no entry.
-// - The installer writes `app:<appId>` for every installed web app
-//   (`own-address-sync.ts`): the host for an app on its own address, and
-//   `shared` for one on the shared address. On `<appId>.<domain>`, an entry
-//   `shared` forwards a navigation to the app's pages to the same path and
-//   query on the main domain, so a bookmark from before a move back to the
-//   shared address still opens (APP-LIFE-292). Every other request there
-//   answers 404.
+// - An own address is `<appId>.<domain>` for an app that the address map's
+//   `OWN` lists. Any other one-label subdomain, and every deeper one, answers
+//   404 (CLOUD-RUN-078's "chess" row).
+// - The map's first line lists every installed web app (`edge-address-map.ts`):
+//   `OWN` the apps on their own address, built only from a recorded address
+//   under this domain, and `SHARED` the apps on the shared address. On
+//   `<appId>.<domain>`, an app in `SHARED` forwards a navigation to the app's
+//   pages to the same path and query on the main domain, so a bookmark from
+//   before a move back to the shared address still opens (APP-LIFE-292).
+//   Every other request there answers 404.
 // - Every other host is a main address: the custom domain and the
 //   cloudfront.net name.
 //
@@ -63,7 +62,7 @@
 // reaches an own-address app through a main address. For the same reason,
 // `/auth/start?app=<appId>` for such an app gets a 301 to the own address,
 // where the sign-in sets `__Host-` cookies (#251), so the main host never
-// gains new cookies for the app. The edge decodes the app id before the store
+// gains new cookies for the app. The edge decodes the app id before the map
 // lookup, so `/apps/d%69ce/` cannot slip past it to the origin's decoded route.
 //
 // The cloudfront.net name forwards the same way (ACCESS-246), so an own-address
@@ -73,8 +72,9 @@
 //
 // A browser keeps an offline-ready app's copy on the address the member used,
 // so a move between addresses leaves waiting changes on the old origin (F4).
-// The installer records each move's time as `moved:<appId>` beside
-// `app:<appId>` (`own-address-sync.ts`); a first install records none.
+// The registry records each move's time beside the app's address, and the
+// map's `MOVED` carries the moves of the last 30 days (`edge-address-map.ts`);
+// a first install records none.
 // `edge-retired-address.ts` holds the source of two rules:
 //
 // - `GET /apps/<appId>/_starkeep/address` answers on every host, before any
@@ -91,7 +91,7 @@
 //   two requests skip ACCESS-248's cookie removal; navigations still get the
 //   301. On an old own address whose entry is `shared`, `back()` passes the
 //   two requests with host mode `own`, so the authorizer and the app read the
-//   `__Host-` cookies. A store read that throws grants nothing.
+//   `__Host-` cookies.
 //
 // - The same window passes a sign-in on the old address (F12), so a member
 //   whose session there ended can still move the changes: on a main address,
@@ -149,10 +149,20 @@
 //   a browser into the authorizer's bare 403 an hour after its last load. The
 //   sign-in page reaches the refresh route instead.
 //
+// ## The address map
+//
+// The map is the code's first line, so the installer replaces it in the live
+// functions without touching the rules, and the rules stay at the platform's
+// release. The functions read no CloudFront KeyValueStore: every call to a
+// store's API bills, and the edge's own reads would be free, but the
+// installer's writes would not (STA-409). An app id holds no comma
+// (`CLOUD_APP_ID_RE` in iam.ts), and `listed` refuses one from a request, so a
+// lookup never matches part of an id.
+//
 // ## Names
 //
-// Teardown deletes the functions and the KeyValueStore by name. The names
-// MUST stay in step with scripts/teardown-cloud-data-server.sh.
+// Teardown deletes the functions by name. The names MUST stay in step with
+// scripts/teardown-cloud-data-server.sh.
 
 import { COMMON_DATA_URL_PREFIX } from "@starkeep/protocol-primitives";
 import { ADDRESS_ROUTE, retiredAddressSource } from "./edge-retired-address";
@@ -166,15 +176,34 @@ export const VIEWER_HOST_HEADER = "x-starkeep-viewer-host";
 export const FETCH_CONTEXT_HEADER = "x-starkeep-fetch-context";
 
 /**
- * The store value for an installed web app on the shared address. Its name
- * under the domain then forwards a navigation to the app's pages on the main
- * address, so a bookmark from before a move back still opens (APP-LIFE-292).
+ * The edge's address map (`edge-address-map.ts`): the apps on their own
+ * address under the function's domain, the installed web apps on the shared
+ * address, and the time of each move in the last 30 days.
  */
-export const SHARED_ADDRESS_VALUE = "shared";
+export interface AddressMap {
+  own: readonly string[];
+  shared: readonly string[];
+  moved: Readonly<Record<string, number>>;
+}
 
-/** The KeyValueStore key that names `appId`'s own address. */
-export function ownAddressKey(appId: string): string {
-  return `app:${appId}`;
+/** How the first line of a function that carries the map starts. */
+export const ADDRESS_MAP_MARKER = "var OWN=";
+
+const APP_ID = /^[a-z0-9][a-z0-9._-]*$/;
+
+function idList(ids: readonly string[]): string {
+  for (const id of ids) if (!APP_ID.test(id)) throw new Error(`Not an app id: ${id}`);
+  return JSON.stringify(`,${ids.map((id) => `${id},`).join("")}`);
+}
+
+/** The map as the first line of a function's code. */
+export function addressMapLine(map: AddressMap): string {
+  const moved: Record<string, number> = {};
+  for (const [id, at] of Object.entries(map.moved)) {
+    if (!APP_ID.test(id) || !Number.isInteger(at)) throw new Error(`Not a move: ${id}`);
+    moved[id] = at;
+  }
+  return `${ADDRESS_MAP_MARKER}${idList(map.own)},SHARED=${idList(map.shared)},MOVED=${JSON.stringify(moved)};`;
 }
 
 /** The own address of `appId` on a deployment whose domain is `domain`. */
@@ -182,12 +211,7 @@ export function ownAddressOf(appId: string, domain: string): string {
   return `${appId}.${domain}`;
 }
 
-/** The KeyValueStore's id, the last segment of its ARN, which `cf.kvs()` takes. */
-export function keyValueStoreIdOf(arn: string): string {
-  return arn.split(/[/:]/).pop() ?? "";
-}
-
-/** Where a function's host checks need the domain and, if it reads one, the store. */
+/** Where a function's host checks need the domain. */
 export interface EdgeFunctionOptions {
   /** `<domain>` once the certificate covers `*.<domain>`, else "". */
   ownAddressDomain: string;
@@ -201,24 +225,19 @@ function domainLiteral(domain: string): string {
 }
 
 /**
- * Shared helpers for the two functions that read the store. `ownApp(host)`
- * resolves a host to the app whose own address it is, `undefined` for a main
- * address, and `null` for a name under the domain that no app owns.
+ * Shared helpers for the two functions that read the address map, which is
+ * their first line. `ownApp(host)` resolves a host to the app whose own
+ * address it is, `undefined` for a main address, and `null` for a name under
+ * the domain that no app owns.
  */
-function storePrelude(kvsId: string, opts: EdgeFunctionOptions): string {
-  if (!/^[A-Za-z0-9-]+$/.test(kvsId)) throw new Error(`Not a KeyValueStore id: ${kvsId}`);
-  return `import cf from 'cloudfront';
-var kvs = cf.kvs(${JSON.stringify(kvsId)});
+function mapPrelude(map: AddressMap, opts: EdgeFunctionOptions): string {
+  return `${addressMapLine(map)}
 var DOMAIN = ${domainLiteral(opts.ownAddressDomain)};
-var SHARED = ${JSON.stringify(SHARED_ADDRESS_VALUE)};
+function listed(list, id) {
+  return id.indexOf(",") < 0 && list.indexOf("," + id + ",") >= 0;
+}
 async function ownAddress(appId) {
-  if (!DOMAIN) return null;
-  var want = appId + "." + DOMAIN;
-  try {
-    return (await kvs.get("app:" + appId)) === want ? want : null;
-  } catch (e) {
-    return null;
-  }
+  return DOMAIN && listed(OWN, appId) ? appId + "." + DOMAIN : null;
 }
 async function ownApp(host) {
   if (!DOMAIN || host === DOMAIN || host.slice(-DOMAIN.length - 1) !== "." + DOMAIN) return undefined;
@@ -229,12 +248,7 @@ async function ownApp(host) {
 async function sharedApp(host) {
   if (!DOMAIN || host.slice(-DOMAIN.length - 1) !== "." + DOMAIN) return null;
   var label = host.slice(0, host.length - DOMAIN.length - 1);
-  if (label.indexOf(".") >= 0) return null;
-  try {
-    return (await kvs.get("app:" + label)) === SHARED ? label : null;
-  } catch (e) {
-    return null;
-  }
+  return label.indexOf(".") < 0 && listed(SHARED, label) ? label : null;
 }
 async function back(request, host) {
   var appId = await sharedApp(host);
@@ -308,8 +322,8 @@ ${retiredAddressSource()}`;
  * The default behavior's function: the headers the origin trusts, the host
  * rules, and the signed-out redirect. See the module comment.
  */
-export function edgeRouterFunctionCode(kvsId: string, opts: EdgeFunctionOptions): string {
-  return `${storePrelude(kvsId, opts)}
+export function edgeRouterFunctionCode(map: AddressMap, opts: EdgeFunctionOptions): string {
+  return `${mapPrelude(map, opts)}
 async function handler(event) {
   var request = event.request;
   var headers = request.headers;
@@ -368,8 +382,8 @@ async function handler(event) {
  * app, since `_static` may hold HTML. It reads no cookie, so the behaviors keep
  * their cache: CloudFront runs a viewer-request function before the cache.
  */
-export function appAssetHostFunctionCode(kvsId: string, opts: EdgeFunctionOptions): string {
-  return `${storePrelude(kvsId, opts)}
+export function appAssetHostFunctionCode(map: AddressMap, opts: EdgeFunctionOptions): string {
+  return `${mapPrelude(map, opts)}
 async function handler(event) {
   var request = event.request;
   var host = hostOf(request);

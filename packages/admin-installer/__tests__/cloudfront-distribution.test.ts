@@ -344,8 +344,9 @@ describe("the own-address store and the host rules (STA-95)", () => {
     const assets = created.find((r) => r.name === "app-asset-host")!;
     expect(router.inputs.keyValueStoreAssociations).toEqual(["arn:fake:own-addresses"]);
     expect(assets.inputs.keyValueStoreAssociations).toEqual(["arn:fake:own-addresses"]);
-    expect(router.inputs.code).toBe(edgeRouterFunctionCode("own-addresses", opts));
-    expect(assets.inputs.code).toBe(appAssetHostFunctionCode("own-addresses", opts));
+    const empty = { own: [], shared: [], moved: {} };
+    expect(router.inputs.code).toBe(edgeRouterFunctionCode(empty, opts));
+    expect(assets.inputs.code).toBe(appAssetHostFunctionCode(empty, opts));
     expect(router.inputs.name).toBe("starkeep-signed-out-redirect");
     expect(assets.inputs.name).toBe("starkeep-app-asset-host");
   });

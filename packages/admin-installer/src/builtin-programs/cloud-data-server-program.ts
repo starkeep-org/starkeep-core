@@ -31,7 +31,7 @@ import {
   HOST_MODE_HEADER,
   appAssetHostFunctionCode,
   edgeRouterFunctionCode,
-  keyValueStoreIdOf,
+  type AddressMap,
   mainAddressOnlyFunctionCode,
   commonDataFilePathFunctionCode,
   sitePathsFunctionCode,
@@ -191,6 +191,12 @@ export interface CloudDataServerProgramContext {
    * the stack and the operator keeps the DNS records. See custom-domain.ts.
    */
   customDomain?: CloudDataServerCustomDomain;
+  /**
+   * The edge's address map, which the installer builds from the registry
+   * before Pulumi runs (`edge-address-map.ts`). Absent, as on a first
+   * install, no app has an entry.
+   */
+  ownAddressMap?: AddressMap;
   /**
    * Whether the deployment keeps the legacy cost and usage report (STA-148).
    * On, the program declares the report definition, the billing bucket and
@@ -1405,6 +1411,8 @@ export function buildCloudDataServerProgram(
         ? attached.name
         : "";
     const edgeOpts = { ownAddressDomain };
+    // The address map, from the registry (edge-address-map.ts).
+    const ownAddressMap: AddressMap = ctx.ownAddressMap ?? { own: [], shared: [], moved: {} };
 
     // The own-address map: `app:<appId>` → the app's own host. Each app's
     // compute stack writes its own entry (pulumi-program.ts), so an install
@@ -1415,7 +1423,6 @@ export function buildCloudDataServerProgram(
       name: `${ctx.stackPrefix}-own-addresses`,
       comment: "Maps each app with an own address to its host. Written by app installs.",
     });
-    const storeId = ownAddressStore.arn.apply(keyValueStoreIdOf);
 
     // The default behavior's function. Its name predates the host rules and
     // stays, so an update changes the function in place.
@@ -1425,7 +1432,7 @@ export function buildCloudDataServerProgram(
       comment: "Host rules, the origin's trusted headers, and the signed-out redirect.",
       publish: true,
       keyValueStoreAssociations: [ownAddressStore.arn],
-      code: storeId.apply((id) => edgeRouterFunctionCode(id, edgeOpts)),
+      code: edgeRouterFunctionCode(ownAddressMap, edgeOpts),
     });
 
     // The build-file behaviors' function: an own address serves only its own
@@ -1437,7 +1444,7 @@ export function buildCloudDataServerProgram(
       comment: "Serves an own address only its own app's build files.",
       publish: true,
       keyValueStoreAssociations: [ownAddressStore.arn],
-      code: storeId.apply((id) => appAssetHostFunctionCode(id, edgeOpts)),
+      code: appAssetHostFunctionCode(ownAddressMap, edgeOpts),
     });
 
     // The public-share pages' function: they are HTML, so no own address

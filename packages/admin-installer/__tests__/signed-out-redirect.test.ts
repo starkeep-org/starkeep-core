@@ -36,7 +36,9 @@ const PKG_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 type CfHeader = CfValue;
 
-const handler = loadFunction(edgeRouterFunctionCode("kvs-id", { ownAddressDomain: "" }));
+const handler = loadFunction(
+  edgeRouterFunctionCode({ own: [], shared: [], moved: {} }, { ownAddressDomain: "" }),
+);
 
 function req(
   uri: string,
