@@ -15,3 +15,67 @@
 - Choice: the kept-up `sktest` stack, because a previous-release run creates a new store and bills about 60 calls each time, which breaks the goal the fix serves. The kept-up stack takes the real upgrade only once.
 - Cost to reverse: low, a test plan choice.
 - Tags: test, cloud, cost
+
+### STA-409 · step 3 · 2026-12-16
+
+- Question: What replaces the KeyValueStore as the edge's address map?
+- Alternatives: the map in the code of the two functions that read it, built from the registry; the same map built from SSM standard parameters; the same map with move times kept only in the live code; host rules at the origin; Lambda@Edge; CloudFront Functions network calls; a store filled once from S3.
+- Choice: the map in the functions' code, built from the registry, because it costs $0 after the upgrade, keeps every request at the edge, adds no service or resource, and keeps one record per address. The SSM variant splits one fact over two stores and adds teardown deletions; the origin variant puts a Lambda invocation on every build file; the other three bill (`plan.md`, section "The replacement, compared").
+- Cost to reverse: medium, the edge builders, the writer and the upgrade change together.
+- Tags: cloud, cost, edge
+
+### STA-409 · step 3 · 2026-12-16
+
+- Question: Does an address write rebuild the whole function code with the installer's builders, or replace only the map's data line in the live code?
+- Alternatives: replace the data line; rebuild the whole code.
+- Choice: replace the data line, because a rebuild would let a newer installer deploy newer edge rules through an app install, ahead of the platform update, while the data line changes only data.
+- Cost to reverse: low, one function in the writer.
+- Tags: cloud, edge
+
+### STA-409 · step 3 · 2026-12-16
+
+- Question: Which role writes the functions on an app install, an address change and an uninstall?
+- Alternatives: install-infra under its temp policy, with a bootstrap update for its boundary; the cloud data server role, whose boundary already allows CloudFront, with no bootstrap update.
+- Choice: install-infra, because it already makes these writes for the store, `docs/data-roles-and-permissions.md` describes it that way, and the cloud data server role would start serving every app install. The release needs `starkeep update --all --bootstrap`, which `update --all` already detects and names, as STA-95's release did.
+- Cost to reverse: low, the temp policy's target role and one boundary statement.
+- Tags: cloud, iam
+
+### STA-409 · step 3 · 2026-12-16
+
+- Question: Who deletes the old store during the upgrade?
+- Alternatives: Pulumi, by dropping the resource from the program; Pulumi with `retainOnDelete`, and the installer deletes the store after the distribution reports `Deployed`.
+- Choice: Pulumi, because it costs 2 billed calls instead of 3 and deletes in one step; contingency 2 of `plan.md` switches to the installer's delete when CloudFront refuses the delete while the store still looks in use.
+- Cost to reverse: low, one resource option and one installer step.
+- Tags: cloud, cost
+
+### STA-409 · step 3 · 2026-12-16
+
+- Question: How does the teardown script learn, without a billed call, that a deployment still holds the store?
+- Alternatives: the functions' `KeyValueStoreAssociations` from the `describe-function` calls it already makes, with the Pulumi state file as the fallback when the functions are gone; the state file alone; a `describe-key-value-store` on every run.
+- Choice: the associations first and the state file second, because a rerun after a partial teardown still finds a left store, and a deployment updated after STA-409 never reaches a store call. The state file alone would bill a failed describe on every rerun of a fully removed old deployment, and the describe on every run breaks requirement 8.
+- Cost to reverse: low, one block of the script.
+- Tags: cloud, teardown, cost
+
+### STA-409 · step 3 · 2026-12-16
+
+- Question: How do the commands meet the one-minute bound of requirement 5, when a published function reaches the edge only after the distribution finishes deploying?
+- Alternatives: wait after each publish until `GetDistribution` reports `Deployed`, polling every 10 s for at most 20 minutes; report success at once and accept the propagation delay.
+- Choice: wait, for the install, the address change, the domain step and the platform update, because requirement 5 asks the command to wait when the replacement cannot meet the bound. The uninstall does not wait, because the app is gone either way. The poll interval and the 20-minute ceiling decide no stored record.
+- Cost to reverse: low, one call site per command.
+- Tags: cloud, timing
+
+### STA-409 · step 3 · 2026-12-16
+
+- Question: How does the registry keep the store's guarantee that a concurrent address move wins over the platform's sync?
+- Alternatives: a conditional update that names the choice and the address the sync read, and decides again when no row matches; a lock row in the registry.
+- Choice: the conditional update, because it mirrors the store's ETag loop, needs no new table, and leaves no lock behind after a crash.
+- Cost to reverse: low, one registry method.
+- Tags: cloud, data
+
+### STA-409 · step 3 · 2026-12-16
+
+- Question: What does a newer CLI do on a deployment that still holds the old store, before its platform update?
+- Alternatives: refuse web-app installs and address changes with a message to update the platform, and skip the store on an uninstall; keep writing the old store from the newer CLI; write nothing and let the update repair the addresses.
+- Choice: refuse and skip (APP-LIFE-384), because writing the store bills calls, and writing nothing records addresses the old edge never learns, which the next update would then apply as moves. STA-95 already refuses the same way on a deployment that predates own addresses.
+- Cost to reverse: low, one guard in two operations.
+- Tags: cloud, upgrade
