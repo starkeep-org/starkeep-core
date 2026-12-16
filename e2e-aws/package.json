@@ -10,6 +10,7 @@
   "scripts": {
     "test": "vitest run --config vitest.unit.config.ts --project unit",
     "test:aws": "vitest run",
+    "release-1-stack": "tsx src/release-1-stack.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/"
   },

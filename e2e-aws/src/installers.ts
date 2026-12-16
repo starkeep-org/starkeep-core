@@ -177,13 +177,19 @@ export async function runInstallCli(
     readonly timeoutMs?: number;
     /** The checkout whose installer runs. Defaults to this one. */
     readonly checkout?: string;
+    /**
+     * Pass `--allow-backward` to a guarded installer (`guardArgs`). Defaults to
+     * true. The release 1 preparation passes false, so release 1's own guard
+     * refuses to deploy over a cloud that runs later commits.
+     */
+    readonly allowBackward?: boolean;
   } = {},
 ): Promise<string> {
   const pnpmArgs = [
     "tsx",
     `scripts/${script}.ts`,
     ...args,
-    ...guardArgs(script),
+    ...(options.allowBackward === false ? [] : guardArgs(script)),
     "--non-interactive",
   ];
   const label = `${script} ${args.join(" ")}`.trim();
