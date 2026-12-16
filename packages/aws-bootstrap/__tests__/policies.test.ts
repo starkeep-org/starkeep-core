@@ -288,7 +288,7 @@ describe("install-infra boundary", () => {
   it("denies mutating IAM", () => expectDeniesMutatingIam(statements));
 
   // STA-409: the address map lives in the two functions' code.
-  it("may rewrite and publish only the two functions that carry the address map, and read distributions", () => {
+  it("may rewrite and publish only the two functions that carry the address map, and read no distribution", () => {
     expect(byId(statements, "InstallInfraOwnAddressFunctions")).toMatchObject({
       Action: [
         "cloudfront:GetFunction",
@@ -301,10 +301,9 @@ describe("install-infra boundary", () => {
         `arn:aws:cloudfront::*:function/${PREFIX}-app-asset-host`,
       ],
     });
-    expect(byId(statements, "InstallInfraOwnAddressDistribution")).toMatchObject({
-      Action: "cloudfront:GetDistribution",
-      Resource: "arn:aws:cloudfront::*:distribution/*",
-    });
+    // The wait asks the edge itself, so install-infra never reads the
+    // distribution's configuration and the origin's secret header in it.
+    expect(actionsOf(statements)).not.toContain("cloudfront:GetDistribution");
   });
 
   it("grants nothing on a KeyValueStore, whose every API call bills", () => {

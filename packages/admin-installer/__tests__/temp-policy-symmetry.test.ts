@@ -69,13 +69,13 @@ describe("temp/runtime policies are subsumed by their boundaries", () => {
     for (const policy of [
       buildTempInstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION, "E1DIST"),
       buildTempUninstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION, "E1DIST"),
-      buildTempEdgeAddressPolicy(STACK_PREFIX, ACCOUNT_ID, "E1DIST"),
+      buildTempEdgeAddressPolicy(STACK_PREFIX, ACCOUNT_ID),
     ]) {
       expect(uncovered(policy, installInfraBoundaryStatements(STACK_PREFIX))).toEqual([]);
     }
   });
 
-  it("temp-install-infra and temp-uninstall-infra with the address map name the deployment's two functions and its distribution", () => {
+  it("temp-install-infra and temp-uninstall-infra with the address map name the deployment's two functions and no distribution", () => {
     for (const policy of [
       buildTempInstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION, "E1DIST"),
       buildTempUninstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION, "E1DIST"),
@@ -86,7 +86,6 @@ describe("temp/runtime policies are subsumed by their boundaries", () => {
         ([] as unknown[]).concat(st.Resource),
       );
       expect(resources.sort()).toEqual([
-        `arn:aws:cloudfront::${ACCOUNT_ID}:distribution/E1DIST`,
         `arn:aws:cloudfront::${ACCOUNT_ID}:function/${STACK_PREFIX}-app-asset-host`,
         `arn:aws:cloudfront::${ACCOUNT_ID}:function/${STACK_PREFIX}-signed-out-redirect`,
       ]);

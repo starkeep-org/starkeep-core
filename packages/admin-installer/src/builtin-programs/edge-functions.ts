@@ -206,6 +206,35 @@ export function addressMapLine(map: AddressMap): string {
   return `${ADDRESS_MAP_MARKER}${idList(map.own)},SHARED=${idList(map.shared)},MOVED=${JSON.stringify(moved)};`;
 }
 
+/**
+ * Where the installer reads the map's version from the nearest edge, on the
+ * cloudfront.net name: the router's address route for an id no app can
+ * have, and a path of the build-file behaviors (STA-409, assumption 9).
+ */
+export const MAP_VERSION_PATHS = {
+  router: `/apps/_starkeep${ADDRESS_ROUTE}`,
+  assets: "/apps/_starkeep/_immutable/address-map",
+} as const;
+
+/**
+ * The map's version, as the edge's `mapV()` computes it from `OWN`, `SHARED`
+ * and `MOVED`: a 32-bit djb2 hash in hex. It tells one map from the next and
+ * names no app.
+ */
+export function addressMapVersion(map: AddressMap): string {
+  return addressMapVersionOfLine("the map", addressMapLine(map));
+}
+
+/** The version of the map that a function's first line `line` carries. */
+export function addressMapVersionOfLine(functionName: string, line: string): string {
+  const m = /^var OWN=("[^"]*"),SHARED=("[^"]*"),MOVED=(\{[^}]*\});$/.exec(line);
+  if (!m) throw new Error(`${functionName} holds no address map in its first line.`);
+  const values = `${JSON.parse(m[1]!) as string}|${JSON.parse(m[2]!) as string}|${m[3]!}`;
+  let h = 5381;
+  for (let i = 0; i < values.length; i++) h = (h * 33 + values.charCodeAt(i)) % 4294967296;
+  return h.toString(16);
+}
+
 /** The own address of `appId` on a deployment whose domain is `domain`. */
 export function ownAddressOf(appId: string, domain: string): string {
   return `${appId}.${domain}`;
@@ -233,6 +262,10 @@ function domainLiteral(domain: string): string {
 function mapPrelude(map: AddressMap, opts: EdgeFunctionOptions): string {
   return `${addressMapLine(map)}
 var DOMAIN = ${domainLiteral(opts.ownAddressDomain)};
+function mapV() {
+  for (var s = OWN + "|" + SHARED + "|" + JSON.stringify(MOVED), h = 5381, i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) % 4294967296;
+  return h.toString(16);
+}
 function listed(list, id) {
   return id.indexOf(",") < 0 && list.indexOf("," + id + ",") >= 0;
 }
@@ -386,6 +419,7 @@ export function appAssetHostFunctionCode(map: AddressMap, opts: EdgeFunctionOpti
   return `${mapPrelude(map, opts)}
 async function handler(event) {
   var request = event.request;
+  if (request.uri === "${MAP_VERSION_PATHS.assets}") return { statusCode: 200, headers: { "cache-control": { value: "no-store" } }, body: { encoding: "text", data: JSON.stringify({ map: mapV() }) } };
   var host = hostOf(request);
   var m = request.uri.match(/^\\/apps\\/([^/]+)\\//);
   var own = await ownApp(host);

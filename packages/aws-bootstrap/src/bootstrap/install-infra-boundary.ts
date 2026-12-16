@@ -197,10 +197,8 @@ export function installInfraBoundaryStatements(stackPrefix: string): IamStatemen
     {
       // The edge's address map (STA-409): installs, address changes and the
       // platform's sync rewrite the map line of the deployment's two
-      // viewer-request functions, then wait until the distribution serves
-      // them. The distribution's id is unknown at bootstrap, so the ceiling
-      // names every distribution for the read; the temp policy names the
-      // deployment's one distribution.
+      // viewer-request functions and publish them. The wait that follows
+      // asks the edge itself, so no distribution read is granted.
       Sid: "InstallInfraOwnAddressFunctions",
       Effect: "Allow",
       Action: [
@@ -213,12 +211,6 @@ export function installInfraBoundaryStatements(stackPrefix: string): IamStatemen
         `arn:aws:cloudfront::*:function/${stackPrefix}-signed-out-redirect`,
         `arn:aws:cloudfront::*:function/${stackPrefix}-app-asset-host`,
       ],
-    },
-    {
-      Sid: "InstallInfraOwnAddressDistribution",
-      Effect: "Allow",
-      Action: "cloudfront:GetDistribution",
-      Resource: "arn:aws:cloudfront::*:distribution/*",
     },
     {
       // Pulumi's lambda.Function CreateFunction passes the app's per-app role

@@ -430,8 +430,11 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
   });
 
   const ROUTER = "sktest-signed-out-redirect";
-  /** A publish that finds both functions serving the map already, then the wait. */
-  const UNCHANGED = ["GetFunction", "GetFunction", "GetFunction", "GetFunction", "GetDistribution"];
+  /**
+   * A publish that finds both functions serving the map already, then the
+   * wait's two reads of the live maps, which the edge already serves.
+   */
+  const UNCHANGED = Array.from({ length: 6 }, () => "GetFunction");
 
   function run(
     apps: ReturnType<typeof app>[],
@@ -467,7 +470,7 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
       installCloudDataServer: async () => outputs,
       ...(domainPointsAt ? { domainPointsAt } : {}),
       edgeCloudFront: cf,
-      deployWait: { sleep: async () => {} },
+      edgeWait: { sleep: async () => {}, fetch: cf.edgeFetch },
       createDsqlRegistry: () => ({
         listInstalledApps: async () => apps,
         recordedAddress: async (appId: string) => {
@@ -531,7 +534,8 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     // One publish of the map, then the wait for the edge.
     expect(line()).toBe('var OWN=",dice,",SHARED=",chess,",MOVED={};');
     expect(cf.calls.filter((c) => c === "PublishFunction")).toHaveLength(2);
-    expect(cf.calls.at(-1)).toBe("GetDistribution");
+    expect(cf.calls.slice(-2)).toEqual(["GetFunction", "GetFunction"]);
+    expect(cf.edgeRequests.length).toBeGreaterThanOrEqual(2);
     expect(recorded).toEqual({ dice: "dice.cloud.example.com" });
     expect(moved).toEqual(["dice"]);
     expect(t.progress()).toContain("dice -> https://dice.cloud.example.com/apps/dice");
@@ -676,7 +680,8 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     await done;
     expect(recorded).toEqual({});
     expect(line()).toBe('var OWN=",dice,",SHARED=",",MOVED={};');
-    expect(cf.calls.at(-1)).toBe("GetDistribution");
+    expect(cf.calls.slice(-2)).toEqual(["GetFunction", "GetFunction"]);
+    expect(cf.edgeRequests.length).toBeGreaterThanOrEqual(2);
   });
 
   // F141, APP-LIFE-385: the edge's functions hold at most 10 KB, and every
@@ -809,7 +814,7 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
             return { ...OUTPUTS, distributionId: "E1DIST", customDomain: DOMAIN };
           },
           edgeCloudFront: cf,
-          deployWait: { sleep: async () => {} },
+          edgeWait: { sleep: async () => {}, fetch: cf.edgeFetch },
           createDsqlRegistry: () => ({
             listInstalledApps: async () => rows,
             recordedAddress: async (appId: string) => {

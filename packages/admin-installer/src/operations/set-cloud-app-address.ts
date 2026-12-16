@@ -3,7 +3,7 @@
  * or back to the deployment's default (STA-95, APP-LIFE-292).
  *
  * The move records the choice and the address in the registry, publishes the
- * edge's address map, and waits until the distribution serves it
+ * edge's address map, and waits until the nearest edge serves it
  * (`own-address-sync.ts`, STA-409). Nothing deploys: the app's compute stack serves
  * every address, and the edge decides which host answers. A bookmark of the
  * old address follows the app, because the main address forwards a navigation

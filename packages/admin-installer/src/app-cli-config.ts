@@ -77,6 +77,8 @@ export interface StarkeepCliConfig {
    * map (STA-409). Its presence says the edge reads the map.
    */
   distributionId?: string;
+  /** The distribution's own cloudfront.net name. */
+  cloudfrontDomain?: string;
   appParentDirs?: string[];
   /**
    * How many Lambda invocations this account can have in flight at once.
@@ -341,6 +343,7 @@ export function cloudInstallInput(opts: {
       ...(config.distributionId && !config.ownAddressStoreArn
         ? { distributionId: config.distributionId }
         : {}),
+      ...(config.cloudfrontDomain ? { cloudfrontDomain: config.cloudfrontDomain } : {}),
       ...deriveInstallerArns(config, accountId, region),
       ...(config.mobileAppsUserPoolClientId
         ? {

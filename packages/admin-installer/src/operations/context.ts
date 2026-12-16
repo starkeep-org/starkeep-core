@@ -22,7 +22,7 @@ import type {
 } from "../builtin-installs";
 import type { deleteAppDataCloud } from "../cloud-app-data";
 import type { createDsqlRegistry, OwnAddressRow, RecordedAddress } from "../registry";
-import type { CloudFrontSender, DeployWait } from "../edge-address-publish";
+import type { CloudFrontSender, EdgeWait } from "../edge-address-publish";
 import type { ensurePulumiPassphrase } from "../pulumi-passphrase";
 import type { probeAnonymousSurface } from "../post-install-probe";
 import type { probePublicSite } from "../public-site-probe";
@@ -90,8 +90,8 @@ export interface OperationOverrides {
    * temp policy around it (`edge-address-publish.ts`). Tests pass a fake.
    */
   edgeCloudFront?: CloudFrontSender;
-  /** How the wait for the distribution polls. Tests pass a sleep that returns at once. */
-  deployWait?: DeployWait;
+  /** How the wait for the edge polls. Tests pass a fake edge and a sleep that returns at once. */
+  edgeWait?: EdgeWait;
   /**
    * Whether an installed app's deployed code can sign members in on an own
    * address (`own-address-readiness.ts`). Tests stand in for the app folders.

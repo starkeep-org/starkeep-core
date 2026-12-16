@@ -68,9 +68,9 @@ import type { AddressChoice } from "./own-address-sync";
 import {
   installInfraCloudFront,
   publishAddressMap,
-  waitUntilDeployed,
+  waitUntilEdgeServes,
   type CloudFrontSender,
-  type DeployWait,
+  type EdgeWait,
 } from "./edge-address-publish";
 import { setMobileAppCallback } from "./app-sign-in-clients";
 
@@ -146,6 +146,18 @@ export interface InstallerConfig {
    * map, which then writes no app's address to the edge.
    */
   distributionId?: string;
+  /** The distribution's cloudfront.net name, where the installer asks the nearest edge. */
+  cloudfrontDomain?: string;
+}
+
+/** The edge's name for the wait after an address write, or an error naming the remedy. */
+function edgeNameOf(config: InstallerConfig): string {
+  if (!config.cloudfrontDomain) {
+    throw new Error(
+      "The installer config names no cloudfrontDomain. Update the platform first: starkeep update --all.",
+    );
+  }
+  return config.cloudfrontDomain;
 }
 
 export interface InstallInput {
@@ -205,8 +217,8 @@ export interface InstallInput {
     ownAddress: string | null;
     answeredBefore?: boolean;
   };
-  /** How the wait for the distribution polls. Tests pass a sleep that returns at once. */
-  deployWait?: DeployWait;
+  /** How the wait for the edge polls. Tests pass a fake edge and a sleep that returns at once. */
+  edgeWait?: EdgeWait;
 }
 
 export interface RegistryCredentials {
@@ -816,7 +828,7 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   // After the record, as `set-cloud-app-address` does: the map comes from
   // the registry, so a failure in between leaves the registry ahead of the
   // edge, and the next write or platform update publishes it. Waits until
-  // the distribution serves the map (requirement 5 of STA-409). alwaysRun:
+  // the nearest edge serves the map (requirement 5 of STA-409). alwaysRun:
   // an address change rewrites it.
   const cloudFront = edge;
   const distributionId = config.distributionId;
@@ -833,7 +845,14 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
           stackPrefix: config.stackPrefix,
           rows: () => registry.ownAddressRows(),
         });
-        await waitUntilDeployed(cloudFront, distributionId, input.deployWait);
+        await waitUntilEdgeServes(
+          {
+            client: cloudFront,
+            stackPrefix: config.stackPrefix,
+            cloudfrontDomain: edgeNameOf(config),
+          },
+          input.edgeWait,
+        );
       },
       { alwaysRun: true },
     );

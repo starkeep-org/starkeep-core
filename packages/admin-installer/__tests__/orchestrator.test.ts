@@ -1854,7 +1854,7 @@ describe("an app that ships a mobile build", () => {
 });
 
 describe("the web app's address (STA-95, STA-409)", () => {
-  const withMap = { ...config, distributionId: "E1DIST" };
+  const withMap = { ...config, distributionId: "E1DIST", cloudfrontDomain: "d123.cloudfront.net" };
   const ROUTER = "starkeep-signed-out-redirect";
   const ASSETS = "starkeep-app-asset-host";
   const install = (address?: {
@@ -1870,6 +1870,7 @@ describe("the web app's address (STA-95, STA-409)", () => {
       config: withMap,
       registryCredentials,
       ...(address ? { address } : {}),
+      edgeWait: { sleep: async () => {}, fetch: edge.cf.edgeFetch },
     });
   /** The registry's rows once the install recorded `photos` at `ownAddress`. */
   const rowsWith = (ownAddress: string | null): OwnAddressRow[] => [
@@ -1883,7 +1884,9 @@ describe("the web app's address (STA-95, STA-409)", () => {
     for (const name of [ROUTER, ASSETS]) {
       expect(edge.cf.liveLine(name)).toBe('var OWN=",notes,photos,",SHARED=",",MOVED={};');
     }
-    expect(edge.cf.calls.at(-1)).toBe("GetDistribution");
+    // The wait reads the two live maps and asks the edge, which serves them.
+    expect(edge.cf.calls.slice(-2)).toEqual(["GetFunction", "GetFunction"]);
+    expect(edge.cf.edgeRequests).toHaveLength(2);
     expect(edge.sessions).toBe(1);
     const steps = doneSteps("install");
     expect(steps.indexOf("write_own_address")).toBeGreaterThan(
@@ -1987,7 +1990,7 @@ describe("the web app's address (STA-95, STA-409)", () => {
       registryCredentials,
     });
     expect(edge.cf.liveLine(ASSETS)).toBe('var OWN=",notes,",SHARED=",",MOVED={};');
-    expect(edge.cf.calls).not.toContain("GetDistribution");
+    expect(edge.cf.edgeRequests).toEqual([]);
     expect(doneSteps("uninstall")).toContain("forget_own_address");
   });
 

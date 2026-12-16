@@ -61,18 +61,18 @@ export function buildTempInstallDdlPolicy(stackPrefix: string): string {
 /**
  * The edge's address map (STA-409, `edge-address-publish.ts`): an app's
  * install, an address change, an uninstall of a web app and the platform's
- * sync rewrite the map line of the deployment's two functions, publish them,
- * and wait for the distribution. The grant names the two functions and the
- * one distribution. Absent, as for a cloud data server install that predates
- * the map, the policy grants nothing on them.
+ * sync rewrite the map line of the deployment's two functions and publish
+ * them. The grant names the two functions. The wait asks the edge itself,
+ * so it needs no grant. Without the map (`mapEdge` false), as for a cloud
+ * data server install that predates it, the policy grants nothing on them.
  */
 export function edgeAddressStatements(
   sid: string,
   stackPrefix: string,
   accountId: string,
-  distributionId: string | undefined,
+  mapEdge: boolean,
 ): object[] {
-  if (!distributionId) return [];
+  if (!mapEdge) return [];
   return [
     {
       Sid: `${sid}Functions`,
@@ -88,12 +88,6 @@ export function edgeAddressStatements(
         `arn:aws:cloudfront::${accountId}:function/${stackPrefix}-app-asset-host`,
       ],
     },
-    {
-      Sid: `${sid}Distribution`,
-      Effect: "Allow",
-      Action: "cloudfront:GetDistribution",
-      Resource: `arn:aws:cloudfront::${accountId}:distribution/${distributionId}`,
-    },
   ];
 }
 
@@ -102,14 +96,10 @@ export function edgeAddressStatements(
  * grant, for an address change or the platform's sync, which rewrite the map
  * without deploying anything (`withEdgeAddressWriter`).
  */
-export function buildTempEdgeAddressPolicy(
-  stackPrefix: string,
-  accountId: string,
-  distributionId: string,
-): string {
+export function buildTempEdgeAddressPolicy(stackPrefix: string, accountId: string): string {
   return JSON.stringify({
     Version: "2012-10-17",
-    Statement: edgeAddressStatements("TempOwnAddress", stackPrefix, accountId, distributionId),
+    Statement: edgeAddressStatements("TempOwnAddress", stackPrefix, accountId, true),
   });
 }
 
@@ -322,7 +312,7 @@ export function buildTempInstallInfraPolicy(
         "TempInstallInfraOwnAddress",
         stackPrefix,
         accountId,
-        distributionId,
+        distributionId !== undefined,
       ),
     ],
   });
@@ -472,7 +462,7 @@ export function buildTempUninstallInfraPolicy(
         "TempUninstallInfraOwnAddress",
         stackPrefix,
         accountId,
-        distributionId,
+        distributionId !== undefined,
       ),
     ],
   });
