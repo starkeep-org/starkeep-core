@@ -6,12 +6,12 @@
 - Ticket: STA-404, STA-405
 - Size: tiny (fast track, two defects batched)
 - Order: 2
-- Step: 0 intake
-- Next: 1–3 combined document
+- Step: 3 done (fast track, `fast-track.md`)
+- Next: 4 Implementation after #294 and #295 merge
 - Blocked by: code waits for core #294 and #295 (both touch `e2e-aws/src/failure-record.unit.test.ts`; #295 touches `packages/cli/__tests__/integration/local-scenarios.test.ts`)
 - PR: —
 - IDs: 390…399, F150…159, A150…159, Q136…140
-- Updated: 2026-12-16 12:51
+- Updated: 2026-12-16 13:05
 
 ## Request
 
