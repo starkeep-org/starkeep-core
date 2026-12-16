@@ -209,8 +209,8 @@ export async function waitUntilEdgeServes(
     if (served.every((v, i) => v === live[i])) return;
     if (waited >= timeoutMs) {
       throw new Error(
-        `The cloud's edge did not serve the new addresses within ${Math.round(timeoutMs / 60_000)} minutes. ` +
-          "They are recorded and reach members once it does. Run the command again to check.",
+        `The cloud's edge did not serve the new addresses within ${Math.round(timeoutMs / 60_000)} minutes; ` +
+          "they are recorded and reach members once it does.",
       );
     }
     await sleep(intervalMs);

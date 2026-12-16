@@ -208,8 +208,8 @@ describe("waiting for the edge", () => {
     cf.edgeLag = Infinity;
     await publish(cf);
     await expect(wait(cf)).rejects.toThrow(
-      "The cloud's edge did not serve the new addresses within 2 minutes. " +
-        "They are recorded and reach members once it does. Run the command again to check.",
+      "The cloud's edge did not serve the new addresses within 2 minutes; " +
+        "they are recorded and reach members once it does.",
     );
     expect(sleeps).toHaveLength(60);
   });
