@@ -82,6 +82,7 @@ No concerns beyond R1 and R2 under question 3. The refusal, the install-only com
 - Every site acts only on a disposable stack, so no live deployment is at risk. The defect is the inconsistency: one typo keeps one suite's stack and deletes another's.
 - Options: (a) parse the variable once in `env.ts`, answer `none` with a printed warning for a value that names no setting, and let every site use the parsed value; (b) give `finishAppCloudRun` and the custom-domain step explicit maps; (c) keep the sites as they are and narrow the decision's wording to the two suites. Recommendation: (a), because one parse makes the type honest and keeps one rule for every site. The fix crosses into the custom-domain package and changes `finish` beyond the plan, so the review hands it over.
 - A test that would show the gap: a unit case of `finishAppCloudRun` with `STARKEEP_AWS_TEARDOWN=al` that expects no teardown script.
+- Resolution (implementer, commit 5c4b1216): option (a). `parseTeardownSetting` in `e2e-aws/src/teardown-setting.ts` reads the variable once for `env.ts`, answers `none` with a printed warning for a value that names no setting, and every site reads the parsed `TEARDOWN`. Tests: `e2e-aws/src/teardown-setting.unit.test.ts`, and the case "finish after a pass with a teardown value that names no setting deletes the user and tears nothing down" in `e2e-aws/src/app-cloud-run.unit.test.ts`, which failed with the raw setting. The README's variable table names the rule.
 
 ### R2. The preparation rewrites a later bootstrap stack when the saved configuration is lost (question)
 
@@ -90,6 +91,7 @@ No concerns beyond R1 and R2 under question 3. The refusal, the install-only com
 - The harm stays on a disposable stack: the next standard journey updates the bootstrap stack again. A lost saved configuration needs a deleted run-state folder or a different `STARKEEP_E2E_STATE_DIR`.
 - Options: (a) refuse when a bootstrap stack exists and the saved configuration names no gateway, with the teardown preview, because the command cannot judge such a stack; (b) probe for a later cloud data server before the bootstrap, such as its function or its Pulumi state; (c) state the case in the module header and the README, and keep the code. Recommendation: (a), because the bootstrap read already exists (`hasBootstrapStack`), and a teardown of a disposable stack costs less than a stack in a mixed state. Option (a) also refuses a stack whose cloud data server an `apps` teardown removed, and the implementer should confirm that the saved configuration survives such a teardown before choosing it.
 - A test that would show the gap: a case in `e2e-aws/src/release-1-stack.unit.test.ts` with no saved configuration, a bootstrap stack present, and a cloud data server install that throws the guard's refusal, which expects no call of release 1's `ensureBootstrapStack`.
+- Resolution (implementer, commit 67c122e0): a variant of option (a). The preparation reads the bootstrap stack first and installs nothing when the stack reports a `BootstrapVersion` output, which release 1's template never writes, and prints the condition with the teardown preview. The review's rule would also refuse release 1's own bootstrap stack after a stopped preparation or an `apps` teardown, which strips `apiGatewayUrl` from the saved configuration; `decisions.md` logs the choice. Tests: "installs nothing over a later bootstrap stack whose saved configuration was lost (CLOUD-SETUP-374)", which CLOUD-SETUP-374 now cites, and "goes on over release 1's own bootstrap stack when the saved configuration names no cloud", in `e2e-aws/src/release-1-stack.unit.test.ts`.
 
 ### R3. The teardown line misnames a value that names no setting (defect)
 
@@ -126,7 +128,7 @@ No concerns. The injected reads of `release-1-layout.ts`, `release-1-stack.ts` a
 
 ## Fixed
 
-The fixes still need their test runs. No run of either fix took place, because the reviewer holds no test slot. The commands to run on 2250aeec are `pnpm turbo run lint typecheck --filter=@starkeep/e2e-aws`, `pnpm format:check` and `pnpm scenario-marks unit --filter @starkeep/e2e-aws`.
+The fixes still need their test runs. No run of either fix took place, because the reviewer holds no test slot. The commands to run on 2250aeec are `pnpm turbo run lint typecheck --filter=@starkeep/e2e-aws`, `pnpm format:check` and `pnpm scenario-marks unit --filter @starkeep/e2e-aws`. The implementer ran these commands on 67c122e0, which holds both fixes, and all passed: the marks run reported 136 tests, 0 failed.
 
 - R3, commit 5ee96616. The journey's `endJourney` and the upgrade suite's `afterAll` now print `STARKEEP_AWS_TEARDOWN=<value>` whenever a passing run keeps the stack. The journey's separate `none` branch goes, because `teardownScript` already answers no script for `none`. The alternatives were a warning at parse time in `env.ts`, which belongs to R1, and a text that lists the known settings, which says less about what the operator typed. No unit test can reach the two hooks without AWS, so the change has no failing test first. The change touches log text alone, and a search found no reader of the old lines.
 - R4, commit 2250aeec. The test drops `other-run.json` and its assertion. The other choice, an assertion on a run file at a path that `install` could reach, has no subject, because `install` takes no run-file path.
@@ -139,7 +141,7 @@ The fixes still need their test runs. No run of either fix took place, because t
 
 ## For the user
 
-These items go to the implementer as design findings:
+These items went to the implementer as design findings, and commits 5c4b1216 (R1) and 67c122e0 (R2) resolve them; see each finding's "Resolution" line:
 
 - R1. Parse `STARKEEP_AWS_TEARDOWN` once in `e2e-aws/src/env.ts`, answer `none` with a warning for a value that names no setting, and use the parsed value in `finishAppCloudRun` and the custom-domain suite's teardown step. The recommendation and its alternatives are in section "R1. Three rules pick a teardown for a value that names no setting (question)".
 - R2. Refuse the release 1 preparation when a bootstrap stack exists and the saved configuration names no gateway, with the teardown preview, after confirming that an `apps` teardown keeps the saved configuration. The recommendation and its alternatives are in section "R2. The preparation rewrites a later bootstrap stack when the saved configuration is lost (question)".

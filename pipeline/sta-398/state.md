@@ -6,12 +6,12 @@
 - Ticket: STA-398
 - Size: normal
 - Order: 2
-- Step: 5 in progress
-- Next: 5 First review: run the tests of fixes 5ee96616 and 2250aeec once a test slot is free, then 6 Second review, or the R1 and R2 design-finding fixes by the implementer
+- Step: 5 done
+- Next: 6 Second review
 - Blocked by: —
 - PR: #294 (draft)
 - IDs: 370…379, F130…139, A130…139, Q126…130
-- Updated: 2026-12-15 22:26
+- Updated: 2026-12-15 22:33
 
 ## Request
 
