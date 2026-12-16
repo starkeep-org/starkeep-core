@@ -6,12 +6,12 @@
 - Ticket: STA-398
 - Size: normal
 - Order: 2
-- Step: 6 second review done
-- Next: 6 Third review
+- Step: 6 done
+- Next: 7 Test tiers and PR
 - Blocked by: —
 - PR: #294 (draft)
 - IDs: 370…379, F130…139, A130…139, Q126…130
-- Updated: 2026-12-15 22:45
+- Updated: 2026-12-15 22:53
 
 ## Request
 
