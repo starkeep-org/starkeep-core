@@ -6,12 +6,12 @@
 - Ticket: STA-397
 - Size: normal
 - Order: 1
-- Step: intake done
-- Next: 1 Requirements
+- Step: 2 done
+- Next: 3 Implementation plan
 - Blocked by: —
 - PR: —
-- IDs: 360…369, F120…129, A120…129, Q121…125, apps Q111…115
-- Updated: 2026-12-15 21:24
+- IDs: 360…369, F120…129, A120…129, Q121…125, apps Q122…126
+- Updated: 2026-12-15 21:35
 
 ## Request
 

@@ -1,0 +1,155 @@
+# Test tools
+
+The repository's own test tools, as a contributor uses them: the marks tool's exit status, its check of the test lines a change adds, and the run of known failures without their markers. The rules of the marks tool stand in [README.md](README.md), section "Tooling".
+
+## Exit status of a marks run
+
+```gherkin
+Scenario Outline: [TOOLS-360] A contributor whose run has an unexpected test result sees the marks written and the tool exit with status 1
+  # Intent: confirmed
+  # Result: no test yet
+  Given a contributor runs a tier with `pnpm scenario-marks`
+  And in that run <result>
+  When the run ends
+  Then the scenarios' result lines show the run
+  And the run log holds a conclusive row for the run
+  And the tool exits with status 1
+  And the tool's last line says that the run failed
+
+  Examples:
+    | result                                                         |
+    | a test without an expected-failure marker fails                |
+    | a test marked as an expected failure passes                    |
+    | the test runner exits 1 although no test in its reports failed |
+```
+
+```gherkin
+Scenario: [TOOLS-361] A contributor whose run holds only passing tests and expected failures sees the tool exit with status 0
+  # Intent: confirmed
+  # Result: no test yet
+  Given a contributor runs a tier with `pnpm scenario-marks`
+  And in that run every test passes, except tests marked as expected failures, which fail
+  And every test line the contributor's branch added or changed has a result
+  When the run ends
+  Then the scenarios' result lines show the run
+  And the tool exits with status 0
+```
+
+```gherkin
+Scenario Outline: [TOOLS-362] A contributor whose run ends without a full result sees no mark change and an exit status above 1
+  # Intent: confirmed
+  # Result: no test yet
+  Given a contributor runs a tier with `pnpm scenario-marks`
+  When <cause>
+  Then no result line and no stored test state changes
+  And the run log holds a row that names the run inconclusive and gives the cause
+  And the tool exits with a status above 1
+  And the tool's last line names the cause
+
+  Examples:
+    | cause                                                              |
+    | a part of the tier writes no report                                |
+    | the test runner exits with a status above 1                        |
+    | a signal stops the test runner, and the runner exits with status 1 |
+    | the contributor stops the tool with Ctrl-C                         |
+```
+
+## Test lines that no result matches
+
+```gherkin
+Scenario: [TOOLS-363] A contributor whose new test line joins the test's groups with the wrong separator sees the runner's name for the test
+  # Intent: confirmed
+  # Result: no test yet
+  Given a contributor's branch adds a test line that joins a Vitest test's group names with "›" instead of ">"
+  When the contributor runs only that test's file through `pnpm scenario-marks`
+  And the test passes
+  Then the tool lists the test line as a line of this branch that no result matches
+  And the tool names the test as the runner reported it, with ">"
+  And the tool exits with status 1
+```
+
+```gherkin
+Scenario: [TOOLS-364] A contributor whose test line was wrong before the branch sees the line listed and keeps the run's status
+  # Intent: confirmed
+  # Result: no test yet
+  Given the main branch holds a test line whose name no test in its file reports
+  And the contributor's branch leaves that line unchanged
+  When the contributor runs the line's file through `pnpm scenario-marks`
+  And every test in the file passes
+  Then the tool lists the line apart from the lines of this branch
+  And the tool exits with status 0
+```
+
+```gherkin
+Scenario: [TOOLS-365] A contributor whose cited test file fails to load sees the file's error instead of a list of unmatched test names
+  # Intent: confirmed
+  # Result: no test yet
+  Given a scenario cites a test in a file that imports a module that does not exist
+  When the contributor runs the file's tier through `pnpm scenario-marks`
+  Then the tool names the file once, with the error that stopped it from loading
+  And the tool lists none of the file's test lines as names that no result matches
+  And the scenario's result line stays as it was
+  And the tool exits with status 1
+```
+
+## Known failures without their markers
+
+```gherkin
+Scenario: [TOOLS-366] A contributor sees that each known failure still fails for its recorded reason
+  # Intent: confirmed
+  # Result: no test yet
+  Given every test marked as an expected failure in a file belongs to a scenario with a "# Fails with:" line for the test
+  When the contributor runs the file's tier through `pnpm scenario-marks` with the expected-failure markers turned off
+  And each marked test fails with the failure its "# Fails with:" line records
+  Then the tool reports each marked test as failing for its recorded reason
+  And the tool exits with status 0
+```
+
+```gherkin
+Scenario Outline: [TOOLS-367] A contributor whose known failure fails for another reason, or does not fail, never sees it confirmed
+  # Intent: confirmed
+  # Result: no test yet
+  Given a test marked as an expected failure belongs to a scenario with a "# Fails with:" line for the test
+  When the contributor runs the test's tier through `pnpm scenario-marks` with the expected-failure markers turned off
+  And <outcome>
+  Then the tool reports the test as <report>
+  And the tool never reports the test as failing for its recorded reason
+  And the tool exits with status 1
+
+  Examples:
+    | outcome                                                                    | report                                          |
+    | the test fails with a different failure                                    | failing differently, with both failures         |
+    | the test runs past its time limit                                          | timed out                                       |
+    | a setup step before the test fails, only when the whole file runs          | failing in setup, with the setup step's failure |
+    | the test passes                                                            | passing, so the known defect may be fixed       |
+    | the scenario's "# Fails with:" line names a timeout and the test times out | timed out                                       |
+```
+
+```gherkin
+Scenario: [TOOLS-368] A contributor's run of known failures without their markers leaves the test files and the marks as they were
+  # Intent: confirmed
+  # Result: no test yet
+  Given a contributor's working tree has no changes
+  When the contributor runs a tier through `pnpm scenario-marks` with the expected-failure markers turned off
+  And the contributor stops the run with Ctrl-C before it ends
+  Then the working tree still has no changes outside the run log
+  And the run log holds a row that names the run as one without markers, which changes no mark
+```
+
+```gherkin
+Scenario Outline: [TOOLS-369] A contributor who asks for a run without markers that cannot run every marked test plainly is refused before any test runs
+  # Intent: confirmed
+  # Result: no test yet
+  Given a contributor asks `pnpm scenario-marks` for a run with the expected-failure markers turned off
+  And the request names <request>
+  When the tool starts
+  Then the tool runs no test
+  And the tool says why it refuses the run
+  And the tool exits with a status above 1
+
+  Examples:
+    | request                                 |
+    | the `aws` tier                          |
+    | the `example-app-e2e-cloud` tier        |
+    | a test-name pattern after `--`, as `-t` |
+```
