@@ -20,6 +20,7 @@ export {
   type JourneyCommonDataFile,
 } from "./journey-app.js";
 export { AWS_TESTS_ENABLED, STACK_PREFIX, REGION, TEARDOWN, APP_DIR } from "./env.js";
+export { refuseUnlessDisposable } from "./disposable-stack.js";
 export {
   runPaths,
   runStateRoot,
