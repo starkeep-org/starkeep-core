@@ -167,3 +167,11 @@
 - Choice: the review's recommendation, through `parseTeardownSetting` in `e2e-aws/src/teardown-setting.ts`, which `env.ts` calls, so `TEARDOWN` holds a checked value for every suite and command. An empty value counts as unset (`all`).
 - Cost to reverse: low, one function.
 - Tags: cloud, test-harness
+
+### STA-398 · step 6 · 2026-12-15
+
+- Question: What does the release 1 preparation do with a bootstrap stack whose create failed half way, now that it reads the stack's version before release 1's bootstrap (review 2, R8)?
+- Alternatives: read the version alone, so such a stack, which has no outputs, goes on to release 1's `ensureBootstrapStack`, which names the state and the teardown preview; read the stack's state as well, and refuse with the preparation's own teardown preview; keep `readBootstrapStack`, which throws "is missing output UserPoolId" without advice.
+- Choice: the version alone (`readBootstrapVersion` in `e2e-aws/src/bootstrap-stack.ts`), because release 1's own refusal of a failed stack already gives the advice, as the plan's corner condition 16 states, and the preparation keeps one extra read.
+- Cost to reverse: low, one read.
+- Tags: cloud, test-harness
