@@ -14,15 +14,21 @@
  * is ready. It refuses a stack that is not disposable, holds the prefix's run
  * lock while it works, and never tears down, so it reruns safely.
  *
- * On a stack whose saved configuration names a cloud, the checks run first,
- * and a cloud on a later layout ends the command before any install. The
- * installs run without `--allow-backward`, so release 1's own backward-deploy
- * guard refuses a later cloud whose saved configuration was lost.
+ * A bootstrap stack that reports a version ends the command before any
+ * install, because only a release after release 1 writes one. On a stack whose
+ * saved configuration names a cloud, the checks run first, and a cloud on a
+ * later layout ends the command before any install too. The installs run
+ * without `--allow-backward`, so release 1's own backward-deploy guard also
+ * refuses a later cloud data server under release 1's bootstrap stack.
  */
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { signInTestAdmin } from "./admin-user.js";
-import { stackConfigFrom, type EnsureBootstrapStackResult } from "./bootstrap-stack.js";
+import {
+  readBootstrapStack,
+  stackConfigFrom,
+  type EnsureBootstrapStackResult,
+} from "./bootstrap-stack.js";
 import { refuseUnlessDisposable } from "./disposable-stack.js";
 import { AWS_TESTS_ENABLED, REGION, RELEASE_1_DIR, STACK_PREFIX } from "./env.js";
 import { runInstallCli } from "./installers.js";
@@ -52,6 +58,7 @@ type EnsureBootstrapStack = (options: {
 
 /** The calls that reach AWS or another checkout, so a unit test passes fakes. */
 export interface Release1StackDeps {
+  readonly readBootstrapStack: typeof readBootstrapStack;
   readonly loadRelease1Bootstrap: (release1: string) => Promise<EnsureBootstrapStack>;
   readonly signInTestAdmin: typeof signInTestAdmin;
   readonly runInstallCli: typeof runInstallCli;
@@ -59,6 +66,7 @@ export interface Release1StackDeps {
 }
 
 const AWS_DEPS: Release1StackDeps = {
+  readBootstrapStack,
   loadRelease1Bootstrap: async (release1) => {
     const url = pathToFileURL(join(release1, "e2e-aws", "src", "bootstrap-stack.ts")).href;
     const module = (await import(url)) as { ensureBootstrapStack: EnsureBootstrapStack };
@@ -97,19 +105,30 @@ export async function prepareRelease1Stack(options: Release1StackOptions): Promi
   if (takeover) console.log(takeover);
   try {
     const checks = () => release1LayoutProblems(deps.layoutReads(paths, region, prefix));
+    const refuse = (problems: readonly string[]) => {
+      console.log(
+        [
+          `[release-1-stack] ${prefix} holds a cloud that is not on release 1's layout, so the preparation installs nothing:`,
+          ...problems.map((p) => `  ${p}`),
+          "Tear the stack down first. Preview the teardown, then run it without --dry-run:",
+          `  STARKEEP_DIR=${paths.dataDir} scripts/teardown-bootstrap.sh --dry-run --prefix ${prefix} --region ${region}`,
+        ].join("\n"),
+      );
+      return 1;
+    };
+    // Release 1's template reports no version, so a version shows a later
+    // release's bootstrap stack. Release 1's ensureBootstrapStack would rewrite
+    // it before release 1's backward-deploy guard could refuse anything, which
+    // matters when the saved configuration that names the cloud was lost.
+    const version = (await deps.readBootstrapStack({ stackPrefix: prefix, region }))?.version;
+    if (version !== undefined) {
+      return refuse([
+        `${prefix}'s bootstrap stack reports version ${version}, and release 1's template reports none.`,
+      ]);
+    }
     if (readConfig(paths)?.apiGatewayUrl) {
       const problems = await checks();
-      if (problems.length) {
-        console.log(
-          [
-            `[release-1-stack] ${prefix} holds a cloud that is not on release 1's layout, so the preparation installs nothing:`,
-            ...problems.map((p) => `  ${p}`),
-            "Tear the stack down first. Preview the teardown, then run it without --dry-run:",
-            `  STARKEEP_DIR=${paths.dataDir} scripts/teardown-bootstrap.sh --dry-run --prefix ${prefix} --region ${region}`,
-          ].join("\n"),
-        );
-        return 1;
-      }
+      if (problems.length) return refuse(problems);
     }
 
     const ensureBootstrapStack = await deps.loadRelease1Bootstrap(release1);
