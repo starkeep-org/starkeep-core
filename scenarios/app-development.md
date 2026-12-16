@@ -396,6 +396,64 @@ Scenario: [APP-DEV-029] An app developer whose cloud run fails finds the user an
   And the app developer can sign in to the app as the run's user with the password in the run file
 ```
 
+```gherkin
+@cloud
+Scenario Outline: [APP-DEV-371] An app developer whose cloud run names a stack that is not a disposable test stack sees the run stop before it changes anything
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A disposable test stack has a prefix that starts with `sktest`, and no Starkeep configuration on the computer names the prefix (CLOUD-SETUP-370). The rule protects a live deployment from the run's installs and from its teardown.
+  Given STARKEEP_AWS_TESTS=1 and STARKEEP_AWS_STACK_PREFIX names <target>
+  When the app developer runs `app-cloud-run.ts <command>`
+  Then the command stops with "This suite changes a disposable test stack alone. <reason>"
+  And the app developer finds no change in the AWS account, no new user, and no change to the prefix's run state
+  And the command exits with a failure status
+
+  Examples:
+    | target                                                         | command   | reason                                                                |
+    | `starkeep`, a prefix that does not start with `sktest`         | `prepare` | starkeep is no test stack: its prefix does not start with "sktest".   |
+    | `sktestlive`, the prefix that `~/.starkeep/config.json` names  | `prepare` | sktestlive is the deployment that ~/.starkeep/config.json names.      |
+    | `starkeep`, a prefix that does not start with `sktest`         | `install` | starkeep is no test stack: its prefix does not start with "sktest".   |
+    | `starkeep`, a prefix that does not start with `sktest`         | `finish --passed` | starkeep is no test stack: its prefix does not start with "sktest". |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DEV-375] An app developer installs an app on a test stack for checks by hand, without a test run, and finds it still there afterwards
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The journey uninstalls the app near its end, so a check by hand after a journey once needed two more installs and a self-written install script. `prepare` also creates a run user, signs that user in through a browser and creates delegation tokens, and any of those steps can fail for reasons that a check by hand does not care about.
+  Given STARKEEP_AWS_TESTS=1 and STARKEEP_AWS_STACK_PREFIX names a disposable test stack, kept up or not yet created
+  When the app developer runs `app-cloud-run.ts install --app-dir <app>`
+  Then the command brings the test stack up to date and installs the cloud data server, Drive and the app
+  And the output names the app's address and the file that holds the test admin's sign-in, which can use apps
+  And the command creates no user and opens no browser
+  And the app and the stack stay up, whatever STARKEEP_AWS_TEARDOWN says
+  And a journey or another cloud run can take the prefix as soon as the command ends
+  When the app developer runs the same command while another run holds the prefix
+  Then the command stops with the run lock's message, which names the run that holds the prefix, and changes nothing
+  When the app developer runs the same command without STARKEEP_AWS_TESTS=1
+  Then the output says that the cloud run is skipped, and the command makes no AWS call
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DEV-376] An app developer whose cloud journey uninstalls the app finds the app's error lines from the run kept before the uninstall
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: An uninstall removes the app's cloud functions together with their logs. A journey once removed the log of the app under test before anyone could read it, so no check could say whether the app had logged errors during the run.
+  Given an app developer runs the tier-3 journey against their app
+  And <what the app's cloud functions logged>
+  When the journey reaches its step that uninstalls the app
+  Then <what the app developer finds> before the uninstall starts
+  And the step goes on to uninstall the app, and passes or fails on its own checks alone
+
+  Examples:
+    | what the app's cloud functions logged                                  | what the app developer finds                                                                                                          |
+    | the functions logged error lines since the run began                   | the output lists each error line with its function's name, and a file in the prefix's run-state folder keeps the same lines              |
+    | the functions logged no error line since the run began                 | the output says that the app's functions logged no error during the run                                                                |
+    | the logs could not be read                                             | the output says that the app's logs could not be read, and why                                                                        |
+```
+
 ## Offline storage in the browser
 
 An app developer makes a cloud app work offline in three steps. The manifest asks for an offline copy, the app's pages open the offline data client from `@starkeep/app-client/browser`, and the app adds the platform's shell service worker: the bundle script writes it with `writeShellWorker` from `@starkeep/app-client/web`, and the pages register it with `registerShellWorker` from `@starkeep/app-client/browser`. [sync.md](sync.md) owns what a member sees when the copy syncs (SYNC-064 to SYNC-072).

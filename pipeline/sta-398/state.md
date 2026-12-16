@@ -6,12 +6,12 @@
 - Ticket: STA-398
 - Size: normal
 - Order: 2
-- Step: intake done
-- Next: 1 Requirements
+- Step: 2 done
+- Next: 3 Implementation plan
 - Blocked by: —
 - PR: —
 - IDs: 370…379, F130…139, A130…139, Q126…130
-- Updated: 2026-12-15 21:24
+- Updated: 2026-12-15 21:45
 
 ## Request
 

@@ -3972,3 +3972,80 @@ Scenario: [CLOUD-SETUP-248] A cloud operator whose cloud test suite tears down i
   Then the cloud operator finds no backup and no backup vault of the test deployment in the account
   And every backup of another deployment in the account is still there
 ```
+
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-370] A cloud operator who points a cloud test suite at a stack that is not a disposable test stack sees the suite stop before it changes anything
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A disposable test stack has a prefix that starts with `sktest`, and no Starkeep configuration on the computer names the prefix: the default `~/.starkeep/config.json`, and the configuration in the folder that `STARKEEP_DIR` names. The rule comes from the project's test profile (`skill-profiles/test-changes.md`), which counts every other stack as live. CLOUD-SETUP-138 keeps the custom-domain suite's own checks of the test zone. APP-DEV-371 states the same rule for an app's cloud run.
+  Given STARKEEP_AWS_STACK_PREFIX names <target>
+  When the cloud operator starts <suite> with STARKEEP_AWS_TESTS=1
+  Then the suite stops with "This suite changes a disposable test stack alone. <reason>", with the configuration's full path in place of `~`
+  And the cloud operator finds no change in the AWS account and no change to the prefix's run state
+  And the suite tears nothing down, whatever STARKEEP_AWS_TEARDOWN says
+  When the cloud operator starts the same suite with a prefix that starts with `sktest` and that no configuration on the computer names
+  Then the suite goes on to its first step
+
+  Examples:
+    | target                                                         | suite                                                      | reason                                                                  |
+    | `starkeep`, a prefix that does not start with `sktest`         | the tier-3 journey, `pnpm test:aws`                        | starkeep is no test stack: its prefix does not start with "sktest".     |
+    | `sktestlive`, the prefix that `~/.starkeep/config.json` names  | the tier-3 journey, `pnpm test:aws`                        | sktestlive is the deployment that ~/.starkeep/config.json names.       |
+    | `starkeep`, a prefix that does not start with `sktest`         | the vault rotation suite, `src/vault-rotation.test.ts`     | starkeep is no test stack: its prefix does not start with "sktest".     |
+    | `starkeep`, a prefix that does not start with `sktest`         | the upgrade from release 1, `src/common-data-upgrade.test.ts` | starkeep is no test stack: its prefix does not start with "sktest".  |
+    | `starkeep`, a prefix that does not start with `sktest`         | the upgrade of a full database, `src/full-database.test.ts` | starkeep is no test stack: its prefix does not start with "sktest".    |
+    | `starkeep`, a prefix that does not start with `sktest`         | the custom-domain suite, `pnpm test:aws:custom-domain`     | starkeep is no test stack: its prefix does not start with "sktest".     |
+```
+
+## Preparing and ending a test deployment
+
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-372] A cloud operator whose cloud test run fails only where a step is marked as a known failure finds the stack torn down as the teardown setting says
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A step marked as a known failure is an `it.fails` step in Vitest. A green run of 48 minutes once kept its stack up because the suite counted two such steps as failures, and the cleanup took ten minutes by hand. This scenario keeps that case as a regression check of the suites' own teardown decision.
+  Given STARKEEP_AWS_TEARDOWN is <setting>
+  And a cloud test suite holds a step that is marked as a known failure
+  When <what the run shows>
+  Then the cloud operator finds <outcome>
+
+  Examples:
+    | setting       | what the run shows                                                          | outcome                                                                                       |
+    | unset         | every other step passes, and the marked step fails as its marker expects    | the whole test stack torn down, as `scripts/teardown-bootstrap.sh` does                         |
+    | `apps`        | every other step passes, and the marked step fails as its marker expects    | the cloud data server and the apps torn down, and the bootstrap stack still up                  |
+    | `none`        | every other step passes, and the marked step fails as its marker expects    | the stack and its apps still up                                                                |
+    | unset         | every other step passes, and the marked step passes                         | the stack left up, and the output says that the run failed and how to tear the stack down by hand |
+    | unset         | a step that carries no marker fails                                         | the stack left up, and the output says that the run failed and how to tear the stack down by hand |
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-373] A cloud operator puts a test stack on release 1 for the upgrade suite without running release 1's whole journey
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The upgrade suite (`e2e-aws/src/common-data-upgrade.test.ts`) needs a stack that release 1's own code set up. Release 1's whole journey takes about half an hour, and a late failure in it leaves unclear whether the stack can still serve the upgrade. The upgrade suite already continues a stopped run on the same stack, so the preparation adds no second way to continue.
+  Given STARKEEP_AWS_RELEASE_1_DIR names an installed and built checkout of release 1
+  And STARKEEP_AWS_STACK_PREFIX names a disposable test stack that holds no cloud yet, or one on release 1's layout
+  When the cloud operator runs the preparation for the upgrade from release 1, as `e2e-aws/README.md` names it
+  Then release 1's own code brings up the bootstrap stack, the test admin, the cloud data server and Drive, and runs no other step of release 1's journey
+  And the preparation checks the conditions that the upgrade suite's first step checks, and says that the stack is ready for the upgrade suite
+  And the stack stays up, whatever STARKEEP_AWS_TEARDOWN says
+  When the cloud operator then runs the upgrade suite on the same prefix
+  Then the suite's first step, "finds the stack on release 1's layout", passes
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-374] A cloud operator whose stack cannot serve the upgrade from release 1 learns which condition fails, and the preparation installs nothing over a newer cloud
+  # Intent: confirmed
+  # Result: no test yet
+  Given STARKEEP_AWS_RELEASE_1_DIR names an installed and built checkout of release 1
+  And the disposable test stack holds a cloud that a later release has already upgraded
+  When the cloud operator runs the preparation for the upgrade from release 1
+  Then the preparation stops before it installs anything, and names the condition of release 1's layout that the stack fails
+  And the output gives the command that previews the stack's teardown
+  And the command exits with a failure status
+  When the preparation's installs end, but the stack still fails a condition of release 1's layout
+  Then the preparation names the failed condition and exits with a failure status, and leaves the stack up
+```
