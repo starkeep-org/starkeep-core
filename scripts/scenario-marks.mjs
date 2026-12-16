@@ -360,14 +360,79 @@ function runStep(step) {
   });
 }
 
+// ---------- stopping a run ----------
+
+// The signal that stopped the tool during the run phase, and the promise of the stop.
+const stop = { signal: null, done: null, active: false };
+
+// Every descendant of the process `pid`, children first.
+function descendants(pid) {
+  const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" });
+  const children = new Map();
+  for (const line of (ps.stdout ?? "").split("\n")) {
+    const [child, parent] = line.trim().split(/\s+/).map(Number);
+    if (!child || child === ps.pid) continue;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(child);
+  }
+  const found = [];
+  for (const queue = [pid]; queue.length; ) {
+    const next = children.get(queue.shift()) ?? [];
+    found.push(...next);
+    queue.push(...next);
+  }
+  return found;
+}
+
+// Sends `signal` to `pid`, and says whether the process was there to get it.
+const signalPid = (pid, signal) => {
+  try {
+    process.kill(pid, signal);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const alive = (pid) => signalPid(pid, 0);
+
+// Stops the runner: sends the tool's signal to every descendant, waits for them up to the
+// grace period, then kills the ones that remain. A runner in the terminal's foreground group
+// gets a Ctrl-C from the terminal too; the tool's own signal reaches a runner that the
+// terminal did not signal, such as one under `kill`.
+async function stopRunner(signal) {
+  const grace = Number(process.env.SCENARIO_MARKS_STOP_GRACE_MS ?? 10_000);
+  const first = descendants(process.pid);
+  for (const pid of first) signalPid(pid, signal);
+  const until = Date.now() + grace;
+  while (Date.now() < until && first.some(alive)) await new Promise((r) => setTimeout(r, 50));
+  for (const pid of new Set([...first, ...descendants(process.pid)])) signalPid(pid, "SIGKILL");
+}
+
+function onSignal(signal) {
+  // A signal after the run phase changes nothing: the writes that follow take milliseconds.
+  if (!stop.active || stop.signal) return;
+  stop.signal = signal;
+  console.log(`Stopping the runner (${signal}).`);
+  stop.done = stopRunner(signal);
+}
+
+function installSignalHandlers() {
+  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, onSignal);
+}
+
+const SIGNAL_EXIT = { SIGINT: 130, SIGTERM: 143 };
+
 async function runPlan(p) {
   p.clear();
   let status = 0;
   const silent = [];
   const signals = [];
+  stop.active = true;
   for (const step of p.steps) {
+    if (stop.signal) break;
     console.log(`$ ${shellJoin(step.argv)}`);
     const { code: exit, signal } = await runStep(step);
+    if (stop.signal) break;
     // A child that a signal stopped, such as a Gradle part, shows the signal here. pnpm turns
     // its own child's death by a signal into exit 1, so the reports' status files show those.
     if (signal) signals.push(`${step.logged ?? p.command} was stopped by ${signal}`);
@@ -377,6 +442,11 @@ async function runPlan(p) {
     if (!signal) status = Math.max(status, exit);
     // A part that wrote no report ran no test the tool can count.
     if (step.report && !existsSync(step.report)) silent.push(step.logged);
+  }
+  stop.active = false;
+  if (stop.signal) {
+    await stop.done;
+    return { stopped: stop.signal };
   }
   return { reports: p.findReports(), statusFiles: p.statusFiles(), status, silent, signals };
 }
@@ -471,7 +541,8 @@ function vitestExpectsFailure(file, result, sources) {
 export function readReports(paths) {
   const results = new Map();
   const files = new Set();
-  // Tests that Playwright interrupted, which make the run inconclusive.
+  // Why Playwright's tests make the run inconclusive: an interrupted test, or a worker that
+  // a signal stopped.
   const interrupted = [];
   const sources = new Map();
   const set = (path, name, status, message = "", expected = false) => {
@@ -518,8 +589,16 @@ export function readReports(paths) {
                 ? "pass"
                 : "skip";
           const attempts = runs.flatMap((t) => t.results ?? []);
+          const key = `${path} › ${[...next, spec.title].join(" › ")}`;
           if (attempts.some((r) => r.status === "interrupted"))
-            interrupted.push(`${path} › ${[...next, spec.title].join(" › ")}`);
+            interrupted.push(`Playwright interrupted ${key}`);
+          // A worker that a signal stopped fails its test with this error, not `interrupted`.
+          for (const e of attempts.flatMap((r) => r.errors ?? [])) {
+            const m = e.message?.match(
+              /worker process exited unexpectedly \(code=\S+, signal=(SIG[A-Z]+)\)/,
+            );
+            if (m) interrupted.push(`a signal (${m[1]}) stopped the Playwright worker of ${key}`);
+          }
           const error = attempts.flatMap((r) => r.errors ?? [])[0];
           // A `test.fail()` test that fails reports `expected`; one that passes reports
           // `unexpected` with no error, so the tool gives Playwright's own words.
@@ -972,7 +1051,19 @@ async function main() {
     command = p.command;
     const record = { commit, command, startedAt: new Date().toISOString(), reports: [] };
     if (!args.dryRun) writeRecord(args.tier, record);
+    installSignalHandlers();
     const run = await runPlan(p);
+    if (run.stopped) {
+      appendRunLogRow({
+        tier: args.tier,
+        commit,
+        command,
+        conclusive: `no: stopped by ${run.stopped}`,
+        summary: "0/0/0",
+      });
+      console.log(`Stopped by ${run.stopped}: the run was inconclusive, and no mark changed.`);
+      return SIGNAL_EXIT[run.stopped];
+    }
     reports = run.reports;
     runStatus = run.status;
     silent = run.silent;
@@ -1054,7 +1145,7 @@ async function main() {
   if (runStatus > 1) causes.push(`the command exited ${runStatus}`);
   causes.push(...signals);
   causes.push(...statusFiles.map(statusCause).filter(Boolean));
-  if (interrupted.length) causes.push(`Playwright interrupted ${interrupted.join(", ")}`);
+  causes.push(...new Set(interrupted));
   if (causes.length) {
     const cause = causes.join("; ");
     log(`no: ${cause}`);
