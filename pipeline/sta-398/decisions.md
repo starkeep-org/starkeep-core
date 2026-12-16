@@ -143,3 +143,11 @@
 - Choice: the default reporter's output, because the scenario's outcome is the message that the cloud operator reads, and the JSON reporter keeps the suite's own console lines out of the report, which the teardown check needs.
 - Cost to reverse: low, one reporter flag.
 - Tags: test-harness
+
+### STA-398 · step 4 · 2026-12-15
+
+- Question: Which teardown does `teardownScript` pick for a `STARKEEP_AWS_TEARDOWN` value that names no mode, such as a typo?
+- Alternatives: the whole stack, as the upgrade suite did; nothing, as the journey did.
+- Choice: nothing, because a typo in a setting must never delete more than the operator asked for, and a kept stack costs only a teardown by hand.
+- Cost to reverse: low, one condition.
+- Tags: test-harness
