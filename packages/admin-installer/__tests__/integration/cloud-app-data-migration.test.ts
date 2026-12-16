@@ -40,6 +40,10 @@ beforeEach(async () => {
   await dropAllUserSchemas(pg);
 });
 
+/** The ids of every migration from `id` on; later additive ones run after it. */
+const idsFrom = (id: string) =>
+  CLOUD_MIGRATIONS.slice(CLOUD_MIGRATIONS.findIndex((m) => m.id === id)).map((m) => m.id);
+
 const run = (options: CloudMigrateOptions = {}, { db } = cluster) =>
   migrateCloudDatabase(db, {
     installer: INSTALLER,
@@ -135,7 +139,7 @@ describe("the move of every app's tables into app_data", () => {
     const expected = await expectedTables(APPS);
     expect(Object.keys(expected)).toHaveLength(4 + 5 + 4 + 4 + 4);
 
-    expect((await run()).ran).toEqual(["0003_app_data"]);
+    expect((await run()).ran).toEqual(idsFrom("0003_app_data"));
     expect(sorted(await appTables())).toEqual(expected);
     expect(await appSchemas()).toEqual(["app_data"]);
     // Postgres names an index once per schema, and the check above reads columns only.
@@ -501,7 +505,7 @@ describe("a cloud of release 1", () => {
     await createOldAppSchema(pg, photos);
     const expected = await expectedTables([photos]);
     const { ran } = await run();
-    expect(ran).toEqual(["0002_common_data", "0003_app_data"]);
+    expect(ran).toEqual(idsFrom("0002_common_data"));
     expect(sorted(await appTables())).toEqual(expected);
     expect(
       await texts(`SELECT id AS v FROM platform.schema_migrations WHERE finished_at IS NULL`),
@@ -512,7 +516,7 @@ describe("a cloud of release 1", () => {
     await run({ migrations: CLOUD_MIGRATIONS.slice(0, 2) });
     await createOldAppSchema(pg, photos);
     const expected = await expectedTables([photos]);
-    expect((await run()).ran).toEqual(["0003_app_data"]);
+    expect((await run()).ran).toEqual(idsFrom("0003_app_data"));
     expect(sorted(await appTables())).toEqual(expected);
   });
 
