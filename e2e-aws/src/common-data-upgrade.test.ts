@@ -607,7 +607,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
         const script = outcome.teardownScript(TEARDOWN);
         if (!script) {
           console.log(
-            `[e2e-aws] leaving ${STACK_PREFIX} up (${outcome.failed ? "a step failed" : "teardown none"})`,
+            `[e2e-aws] leaving ${STACK_PREFIX} up (${outcome.failed ? "a step failed" : `STARKEEP_AWS_TEARDOWN=${TEARDOWN}`})`,
           );
           return;
         }

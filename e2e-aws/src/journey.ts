@@ -1064,12 +1064,13 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           );
           return;
         }
-        if (TEARDOWN === "none") {
-          console.log("[e2e-aws] STARKEEP_AWS_TEARDOWN=none — leaving cloud resources up");
+        // `none`, or a value that names no setting, keeps the stack.
+        const script = outcome.teardownScript(TEARDOWN);
+        if (!script) {
+          console.log(`[e2e-aws] STARKEEP_AWS_TEARDOWN=${TEARDOWN} — leaving cloud resources up`);
           return;
         }
-        const script = outcome.teardownScript(TEARDOWN);
-        if (script) await runTeardownScript(script, paths);
+        await runTeardownScript(script, paths);
       }
 
       it("bootstrap stack: create if missing, verify outputs", async () => {
