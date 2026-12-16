@@ -6,12 +6,12 @@
 - Ticket: STA-409
 - Size: normal
 - Order: 1
-- Step: 4 Implementation (in progress: plan steps 1 to 9 committed)
-- Next: 4 Implementation by `plan.md`, steps 1 to 10. F140, F141, F142 and A140 are Provisional and A141 is Merge-safe; work proceeds on each recommendation. The F142 rehearsal runs only after the owner approves it. The release needs `starkeep update --all --bootstrap` (operator channel). Assumption 9 of `plan.md` (publish-to-`Deployed` delay) is open: the step 3 probe was refused by Claude Code's auto mode, so the tier-3 run measures it.
+- Step: 4 Implementation, done 2026-12-16 (plan steps 1 to 9; unit tier of admin-installer and aws-bootstrap 1454 passed on 07f49fa5)
+- Next: 5 Reviews of PR #296, then the test tiers by plan step 10: tier 3 standard, custom domain and extended on `sktest`, the CloudTrail check for KeyValueStore events, and the publish-to-`Deployed` delay for assumption 9. The F142 rehearsal runs only after the owner approves it. F140 and F141 stay Provisional. The release needs `starkeep update --all --bootstrap` (operator channel).
 - Blocked by: —
-- PR: —
+- PR: #296 (draft)
 - IDs: 380…389, F140…149, A140…149, Q131…135
-- Updated: 2026-12-16 16:40
+- Updated: 2026-12-16 13:36
 
 ## Request
 
