@@ -279,3 +279,11 @@
 - Choice: the jobs the change reaches, because the change touches only `scripts/`, `packages/cli` tests, `photos` tests and documents, no other job reads those files, and the hosted run at the merge gate runs every job on the final head. Section "Tiers that did not run" of `tiers.md` names each skipped job's trigger.
 - Cost to reverse: low, one local run of the skipped jobs.
 - Tags: test-tools, ci
+
+### STA-397 · step 7 · 2026-12-16
+
+- Question: The shipper found that the summary of a run without markers counted outcome rows, one per known failure and citing scenario, as known failures: core's unit run printed "40 known failures" for 39 tests. The verdict line "N known failures were not confirmed" counted rows too. What do the two lines count?
+- Alternatives: count tests in both lines and name the rows apart when their number differs; count rows and call them outcomes; print both counts always.
+- Choice: count tests in both lines, and add "with M outcomes for the scenarios that cite them" only when M differs, so the common case keeps its short line. A test counts as not confirmed when any citing scenario reads other than "same". The unit test "counts each known failure once in its summary, however many scenarios cite it" failed before the fix in both repositories and passes after it.
+- Cost to reverse: low, one function.
+- Tags: test-tools
