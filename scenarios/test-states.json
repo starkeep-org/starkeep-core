@@ -2643,6 +2643,24 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "e2e-aws/src/app-cloud-run.unit.test.ts › the app cloud run's install for checks by hand > install brings the stack up to date and installs the app, without a user, a browser or a teardown (APP-DEV-375)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "d53f2e9d",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/app-cloud-run.unit.test.ts › the app cloud run's install for checks by hand > install refuses while another run holds the prefix (APP-DEV-375)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "d53f2e9d",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/app-cloud-run.unit.test.ts › the app cloud run's install for checks by hand > install without STARKEEP_AWS_TESTS=1 makes no AWS call and says the cloud run is skipped (APP-DEV-375)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "d53f2e9d",
+    "date": "2026-12-15"
+  },
   "e2e-aws/src/app-cloud-run.unit.test.ts › the app cloud run's refusal of a stack that is not disposable > app-cloud-run.ts exits with a failure status when it refuses a stack (APP-DEV-371)": {
     "status": "passing",
     "tier": "unit",
