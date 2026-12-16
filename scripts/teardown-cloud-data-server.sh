@@ -1144,9 +1144,11 @@ STALE = [
     "customDomainAttempted",
     "customDomainKept",
     # The old own-address store and the distribution that carries the
-    # address map die with the distribution's stack.
+    # address map die with the distribution's stack, and so do the drain
+    # windows an update carried from the old store's edge.
     "ownAddressStoreArn",
     "distributionId",
+    "carriedMoves",
     "apiGatewayId",
     "apiGatewayExecutionArn",
     "authorizerId",
