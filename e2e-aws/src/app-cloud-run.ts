@@ -33,6 +33,10 @@
  * Like the journey, the run is inert unless `STARKEEP_AWS_TESTS=1`: `prepare`
  * then writes `{ "enabled": false }` and makes no AWS call.
  *
+ * Each command refuses a stack that is not a disposable test stack
+ * (`disposable-stack.ts`) before its first AWS call and before it touches the
+ * prefix's run state, and exits with status 1.
+ *
  * The run holds the prefix's run lock from `prepare` to `finish`, as the
  * journey holds it for its whole run, so no journey or other app cloud run
  * redeploys or tears down the stack under the browser suite. The lock names
@@ -66,6 +70,7 @@ import { signInTestAdmin } from "./admin-user.js";
 import { ensureBootstrapStack, stackConfigFrom } from "./bootstrap-stack.js";
 import { chromium, signInWithBrowser, watchPageProblems } from "./browser.js";
 import { createDelegationToken } from "./delegation-steps.js";
+import { refuseUnlessDisposable } from "./disposable-stack.js";
 import { AWS_TESTS_ENABLED, REGION, STACK_PREFIX, TEARDOWN } from "./env.js";
 import { runInstallCli, runTeardownScript } from "./installers.js";
 import {
@@ -166,6 +171,7 @@ export async function prepareAppCloudRun(options: PrepareAppCloudRunOptions): Pr
     console.log("[app-cloud-run] STARKEEP_AWS_TESTS is not 1; the cloud run is skipped.");
     return off;
   }
+  refuseUnlessDisposable(STACK_PREFIX);
 
   const appDir = resolve(options.appDir);
   const appId = manifestId(appDir);
@@ -293,6 +299,8 @@ export async function finishAppCloudRun(options: {
   }
   const run = JSON.parse(readFileSync(out, "utf-8")) as AppCloudRun;
   if (!run.enabled) return;
+  // A failed finish gives a lock back, so it refuses as a passed one does.
+  refuseUnlessDisposable(STACK_PREFIX);
   const paths: RunPaths = runPaths(STACK_PREFIX, run.runStateDir);
   // The run file sits at a fixed path, so it may record another suite's
   // holder, or one that has ended. A finish holds under its own process then.
