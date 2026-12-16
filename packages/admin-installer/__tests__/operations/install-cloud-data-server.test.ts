@@ -888,6 +888,39 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
       expect(readConfigIn(t.ctx.starkeepDir).ownAddressStoreArn).toBe(STORE);
     });
 
+    it("carries nothing and deploys when the edge predates the address route (review 2, finding 1)", async () => {
+      // An edge from before the route answers 404, or forwards the path to an
+      // app that answers its own page; such an edge never held a move time.
+      const { t, carried, deployed } = upgrade({
+        [DICE]: () => new Response("Not Found", { status: 404 }),
+        [CHESS]: () =>
+          new Response("<!doctype html><title>Chess</title>", {
+            status: 200,
+            headers: { "content-type": "text/html" },
+          }),
+      });
+      await installCloudDataServerOp(t.ctx, { stopBeforeBreaking: true }, t.emit);
+      expect(carried).toEqual({});
+      expect(deployed.count).toBe(1);
+      const config = readConfigIn(t.ctx.starkeepDir);
+      expect(config).not.toHaveProperty("ownAddressStoreArn");
+      expect(config).not.toHaveProperty("carriedMoves");
+    });
+
+    it.each([500, 503, 429])(
+      "stops before the deploy when the edge answers %i, and keeps the store",
+      async (status) => {
+        const { t, deployed } = upgrade({
+          [DICE]: () => new Response("busy", { status }),
+          [CHESS]: () => answer(null),
+        });
+        const err = await installCloudDataServerOp(t.ctx, {}, t.emit).catch((e: unknown) => e);
+        expect(err).toEqual(withCode("INSTALL_FAILED"));
+        expect(deployed.count).toBe(0);
+        expect(readConfigIn(t.ctx.starkeepDir).ownAddressStoreArn).toBe(STORE);
+      },
+    );
+
     it("keeps the open drain windows through a first install that stops before the registry's upgrade, and records them at the second (APP-LIFE-383)", async () => {
       const until = NOW + 20 * DAY;
       const { t, fetched, carried, deployed, registry } = upgrade(

@@ -191,3 +191,11 @@
 - Choice: the first, because a shared entry costs the same bytes as an own one, so the old fallback to the shared address saved no room, and the reserve turns every later step into one that always fits. The cost is the room: about 110 apps with 8-character ids in place of about 360, and still at least 23 with 63-character ids. An install beyond the room stops before it changes anything, whatever address it asks for, and F141's text now says so. The address change keeps the same check as a guard for a registry from before the reserve. The sync's own room check goes, since the deploy's check covers it.
 - Cost to reverse: low, one function in `edge-address-map.ts` and its three callers.
 - Tags: edge, cost, ux
+
+### STA-409 · step 4 · 2026-12-16
+
+- Question: How does the carry tell an edge without the address route from a failure that may hide a drain window (finding 1 of review 2)?
+- Alternatives: treat a 4xx answer other than 429, or a 200 whose body is not the route's JSON (an object with a string `address`), as no window for that app, and stop on a 5xx, a 429 or a network error; stop on every non-ok answer, which leaves a cloud from before the route on the billed store with no way forward; check the deployed commit, which the installer cannot do from the config alone.
+- Choice: the first, the coordinator's recommendation with 429 added to the stopping answers, because CloudFront answers 429 when it throttles, which says nothing about the route. An edge from before the route never held a move time, since move times arrived with it, so carrying nothing loses nothing.
+- Cost to reverse: low, one condition in `edgeMoves`.
+- Tags: cloud, upgrade
