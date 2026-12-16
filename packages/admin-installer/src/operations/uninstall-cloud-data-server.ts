@@ -153,13 +153,17 @@ export const uninstallCloudDataServerOp: Operation<
 
   // The uninstall deleted the distribution, the domain's records and every
   // certificate, and the old distribution's name would mislead a reinstall's
-  // DNS check.
+  // DNS check. `pulumi destroy` also deleted an old own-address store that
+  // the stack's state still listed (CLOUD-SETUP-381), and the distribution
+  // that carried the address map.
   const cleared = { ...loadInstallerConfig(ctx.starkeepDir) };
   delete cleared.customDomain;
   delete cleared.customDomainStatus;
   delete cleared.customDomainAttempted;
   delete cleared.customDomainKept;
   delete cleared.cloudfrontDomain;
+  delete cleared.ownAddressStoreArn;
+  delete cleared.distributionId;
   writeInstallerConfig(ctx.starkeepDir, cleared);
 
   // The backups outlive the database until each one expires (STA-309,

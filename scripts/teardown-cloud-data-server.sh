@@ -452,7 +452,7 @@ else
     echo "  DSQL cluster : $(describe_cluster "$STATE" "$CID" "$OWNER" "$PROTECTED")"
   done <<< "$CLUSTERS"
 fi
-echo "  CloudFront   : distribution $(list_or_none "$DIST_IDS"), with its OAC, cache policies, public key, key group, viewer-request functions and own-address store"
+echo "  CloudFront   : distribution $(list_or_none "$DIST_IDS"), with its OAC, cache policies, public key, key group, viewer-request functions, and the old own-address store of a stack whose last update predates STA-409"
 echo "  Certificates : $(list_or_none "$CERT_ARNS") (us-east-1), and a Route53-zone domain's records, its wildcard record included"
 echo "  Signing key  : SSM /${STACK_PREFIX}/app-creds/_cloudfront-signing"
 echo "  Delegation   : SSM /${STACK_PREFIX}/app-creds/_delegation-signing"
@@ -659,12 +659,13 @@ fi
 step "Deleting CloudFront distribution + signing key material"
 # The distribution and certificates were selected before the confirmation. Each
 # failure below is recorded, and the script fails at the end.
-python3 - "$STACK_PREFIX" "$DIST_IDS" "$CERT_ARNS" << 'PYEOF'
-import json, os, subprocess, sys, time
+python3 - "$STACK_PREFIX" "$DIST_IDS" "$CERT_ARNS" "$PULUMI_STATE_BUCKET" << 'PYEOF'
+import json, os, subprocess, sys, tempfile, time
 
 prefix = sys.argv[1]
 dist_ids = sys.argv[2].split()
 cert_arns = sys.argv[3].split()
+state_bucket = sys.argv[4]
 
 # The throttling retry of aws_probe in teardown-common.sh, for calls made here.
 # The wait runs the external sleep, as aws_probe does, so tests can skip it.
@@ -704,11 +705,19 @@ OLD_FILE_PATH_FN_NAME = f"{prefix}-shared-file-path"
 # The functions on the /sites/* behavior.
 SITE_PATHS_FN_NAME = f"{prefix}-site-paths"
 SITE_HEADERS_FN_NAME = f"{prefix}-site-headers"
-# The own-address functions and the store they read (STA-95). MUST match the
-# names in cloud-data-server-program.ts.
+# The own-address functions (STA-95). MUST match the names in
+# cloud-data-server-program.ts. Before STA-409 the router and the asset
+# function read a KeyValueStore by this name, which a stack keeps until its
+# first platform update after STA-409.
 ASSET_HOST_FN_NAME = f"{prefix}-app-asset-host"
 MAIN_ONLY_FN_NAME = f"{prefix}-main-address-only"
 OWN_ADDRESS_STORE_NAME = f"{prefix}-own-addresses"
+OWN_ADDRESS_STORE_TYPE = "aws:cloudfront/keyValueStore:KeyValueStore"
+# The cloud data server's Pulumi state, in the legacy and the project layout.
+STATE_KEYS = (
+    f".pulumi/stacks/{prefix}-cloud-data-server.json",
+    f".pulumi/stacks/{prefix}-builtins/{prefix}-cloud-data-server.json",
+)
 FRAME_POLICY_NAME = f"{prefix}-frame-options"
 
 
@@ -874,6 +883,8 @@ delete_with_etag(
 # function names are account-global and CreateFunction refuses a duplicate, so
 # an orphan here breaks the NEXT install of this same prefix. Deletable only
 # once the distribution above no longer references them.
+# The stores the functions still read, from their descriptions (free calls).
+store_arns = set()
 for fn_name in (
     REDIRECT_FN_NAME,
     FILE_PATH_FN_NAME,
@@ -892,6 +903,10 @@ for fn_name in (
             else:
                 record_failure(f"function lookup ({fn_name}): {e}")
             break
+        config = (got.get("FunctionSummary") or {}).get("FunctionConfig") or {}
+        for item in (config.get("KeyValueStoreAssociations") or {}).get("Items") or []:
+            if item.get("KeyValueStoreARN"):
+                store_arns.add(item["KeyValueStoreARN"])
         try:
             cf("delete-function", "--name", fn_name, "--if-match", got["ETag"])
             print(f"  Function: deleted {fn_name}.")
@@ -905,11 +920,39 @@ for fn_name in (
                 break
             time.sleep(20)
 
-# ---- The own-address store ------------------------------------------------------
-# Deletable only once no function is associated with it, so after the functions
-# above. Its name is account-global like theirs, so an orphan breaks the next
-# install of this prefix. The apps' entries go with it.
-for attempt in range(6):
+# ---- The old own-address store ----------------------------------------------------
+# Only a stack whose last update predates STA-409 holds it. Every call to the
+# store's API bills, a failed lookup included, so the script calls it only when
+# a function above still named the store, or, on a rerun after the functions
+# went, when the cloud data server's Pulumi state still lists it (free S3
+# reads). Deletable only once no function is associated with it, so after the
+# functions above.
+
+
+def state_lists_store():
+    """Whether the cloud data server's Pulumi state still lists the store."""
+    for key in STATE_KEYS:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "state.json")
+            r = run_aws(["s3api", "get-object", "--bucket", state_bucket, "--key", key, path])
+            if r.returncode != 0:
+                if any(m in r.stderr for m in ("NoSuchKey", "NoSuchBucket", "Not Found", "(404)")):
+                    continue
+                raise RuntimeError(r.stderr.strip())
+            with open(path) as f:
+                if OWN_ADDRESS_STORE_TYPE in f.read():
+                    return True
+    return False
+
+
+try:
+    holds_store = bool(store_arns) or state_lists_store()
+except Exception as e:  # noqa: BLE001 — best-effort teardown
+    record_failure(f"key value store lookup in the Pulumi state ({state_bucket}): {e}")
+    holds_store = False
+if not holds_store:
+    print(f"  Key value store: {OWN_ADDRESS_STORE_NAME} not held, skipping.")
+for attempt in range(6 if holds_store else 0):
     try:
         got = cf("describe-key-value-store", "--name", OWN_ADDRESS_STORE_NAME)
     except Exception as e:  # noqa: BLE001 — absent is success; anything else fails
@@ -1100,8 +1143,10 @@ STALE = [
     "customDomainStatus",
     "customDomainAttempted",
     "customDomainKept",
-    # The own-address store dies with the distribution's stack.
+    # The old own-address store and the distribution that carries the
+    # address map die with the distribution's stack.
     "ownAddressStoreArn",
+    "distributionId",
     "apiGatewayId",
     "apiGatewayExecutionArn",
     "authorizerId",
