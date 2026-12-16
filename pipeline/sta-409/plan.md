@@ -28,6 +28,7 @@ Every AWS call and resource the replacement makes or holds. "Free" means the pri
 | Call or resource | Who makes it, when | Unit price | Free tier relied on | Volume per live operation | Volume per tier-3 run | Source |
 | --- | --- | --- | --- | --- | --- | --- |
 | `cloudfront:GetFunction` (DEVELOPMENT stage: code and ETag) | Installer, per address write | Free | None needed | 2 (one per function), plus 2 per retry after a conflicting write | about 30 | [CloudFront pay-as-you-go pricing](https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/): its only API charge is the KeyValueStore line "For any API actions not involving reads within CloudFront Functions, the cost is $1 per 1,000 API requests" |
+| `cloudfront:DescribeFunction` (DEVELOPMENT stage: the configuration `UpdateFunction` requires) | Installer, per address write | Free | None needed | 2 (one per function), plus 2 per retry after a conflicting write | about 30 | Same page |
 | `cloudfront:UpdateFunction` | Installer, per address write; Pulumi, when the program's code differs | Free | None needed | 2 | about 30, plus 2 per cloud data server install | Same page |
 | `cloudfront:PublishFunction` | Installer and Pulumi, after each update | Free | None needed | 2 | about 30, plus 2 per install | Same page |
 | `cloudfront:GetDistribution` | Installer, polls every 10 s until the distribution reports `Deployed` | Free | None needed | 1 per 10 s of waiting; unmeasured, about 6 to 30 (assumption 9) | about 450 | Same page |
