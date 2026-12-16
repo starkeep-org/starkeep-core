@@ -1199,8 +1199,9 @@ Scenario: [CLOUD-SETUP-382] A cloud operator who installs a new cloud with apps 
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/no-key-value-store.test.ts › "no KeyValueStore (STA-409) > no source file uses the store's client, reads a store at the edge, or declares one"
   # Test: packages/admin-installer/__tests__/no-key-value-store.test.ts › "no KeyValueStore (STA-409) > no boundary or temp policy grants a store action, except the cloud data server's describe and delete"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > keeps the address map in the edge functions, which read no key value store (CLOUD-SETUP-382)"
   # Result: passing since 2026-12-16 (unit, 07f49fa5)
-  # Coverage: partial. The static checks show that no code path creates or calls a store. The AWS account's list of stores waits for the tier-3 custom-domain run.
+  # Coverage: partial. The static checks show that no code path creates or calls a store, and the tier-3 custom-domain run checks that the deployed functions read none, both without a billed call. No test reads the account's list of stores, because that list call bills.
   # Note: A CloudFront key value store bills every API call and has no free tier (STA-409). Own addresses work without one.
   Given the AWS account holds no deployment with the prefix "sk1"
   When the cloud operator installs the cloud data server with the prefix "sk1" on the custom domain "cloud.example.com"

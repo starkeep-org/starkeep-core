@@ -22,6 +22,7 @@ import { get as httpsGet } from "node:https";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CloudFrontClient, DescribeFunctionCommand } from "@aws-sdk/client-cloudfront";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import {
   CliFailure,
@@ -797,6 +798,22 @@ const EDGE_STEADY = 10;
           60,
           EDGE_STEADY,
         );
+      });
+
+      it("keeps the address map in the edge functions, which read no key value store (CLOUD-SETUP-382)", async () => {
+        // The functions' own descriptions, which cost nothing: every call to a
+        // key value store's API bills, a list of the stores included (STA-409).
+        const cloudfront = new CloudFrontClient({ region: "us-east-1" });
+        for (const name of [
+          `${STACK_PREFIX}-signed-out-redirect`,
+          `${STACK_PREFIX}-app-asset-host`,
+        ]) {
+          const got = await cloudfront.send(
+            new DescribeFunctionCommand({ Name: name, Stage: "LIVE" }),
+          );
+          const stores = got.FunctionSummary?.FunctionConfig?.KeyValueStoreAssociations;
+          expect(stores?.Quantity ?? 0, name).toBe(0);
+        }
       });
 
       it("forwards a navigation on the main address to the app's own address (ACCESS-235)", async () => {
