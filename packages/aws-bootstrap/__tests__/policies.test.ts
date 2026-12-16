@@ -286,6 +286,30 @@ describe("install-infra boundary", () => {
   });
 
   it("denies mutating IAM", () => expectDeniesMutatingIam(statements));
+
+  // STA-409: the address map lives in the two functions' code.
+  it("may rewrite and publish only the two functions that carry the address map, and read distributions", () => {
+    expect(byId(statements, "InstallInfraOwnAddressFunctions")).toMatchObject({
+      Action: [
+        "cloudfront:GetFunction",
+        "cloudfront:DescribeFunction",
+        "cloudfront:UpdateFunction",
+        "cloudfront:PublishFunction",
+      ],
+      Resource: [
+        `arn:aws:cloudfront::*:function/${PREFIX}-signed-out-redirect`,
+        `arn:aws:cloudfront::*:function/${PREFIX}-app-asset-host`,
+      ],
+    });
+    expect(byId(statements, "InstallInfraOwnAddressDistribution")).toMatchObject({
+      Action: "cloudfront:GetDistribution",
+      Resource: "arn:aws:cloudfront::*:distribution/*",
+    });
+  });
+
+  it("grants nothing on a KeyValueStore, whose every API call bills", () => {
+    expect(actionsOf(statements).filter((a) => /keyvaluestore/i.test(a))).toEqual([]);
+  });
 });
 
 describe("foundational boundary (cloud-data-server only)", () => {

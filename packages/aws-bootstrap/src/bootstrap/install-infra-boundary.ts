@@ -195,19 +195,30 @@ export function installInfraBoundaryStatements(stackPrefix: string): IamStatemen
       ],
     },
     {
-      // The edge's own-address store (STA-95): each app's compute stack owns
-      // its entry `app:<appId>`. The store's ARN ends in an id CloudFront
-      // generates, so the ceiling names every store in the account; the temp
-      // policy names the deployment's one store.
-      Sid: "InstallInfraOwnAddressStore",
+      // The edge's address map (STA-409): installs, address changes and the
+      // platform's sync rewrite the map line of the deployment's two
+      // viewer-request functions, then wait until the distribution serves
+      // them. The distribution's id is unknown at bootstrap, so the ceiling
+      // names every distribution for the read; the temp policy names the
+      // deployment's one distribution.
+      Sid: "InstallInfraOwnAddressFunctions",
       Effect: "Allow",
       Action: [
-        "cloudfront-keyvaluestore:DescribeKeyValueStore",
-        "cloudfront-keyvaluestore:GetKey",
-        "cloudfront-keyvaluestore:PutKey",
-        "cloudfront-keyvaluestore:DeleteKey",
+        "cloudfront:GetFunction",
+        "cloudfront:DescribeFunction",
+        "cloudfront:UpdateFunction",
+        "cloudfront:PublishFunction",
       ],
-      Resource: "arn:aws:cloudfront::*:key-value-store/*",
+      Resource: [
+        `arn:aws:cloudfront::*:function/${stackPrefix}-signed-out-redirect`,
+        `arn:aws:cloudfront::*:function/${stackPrefix}-app-asset-host`,
+      ],
+    },
+    {
+      Sid: "InstallInfraOwnAddressDistribution",
+      Effect: "Allow",
+      Action: "cloudfront:GetDistribution",
+      Resource: "arn:aws:cloudfront::*:distribution/*",
     },
     {
       // Pulumi's lambda.Function CreateFunction passes the app's per-app role
