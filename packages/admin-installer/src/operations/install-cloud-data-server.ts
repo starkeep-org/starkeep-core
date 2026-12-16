@@ -326,12 +326,30 @@ async function edgeMoves(
   for (const { appId } of apps) {
     const url = `https://${domain}/apps/${encodeURIComponent(appId)}${ADDRESS_ROUTE}`;
     const res = await fetchFn(url, { cache: "no-store" });
-    if (!res.ok) throw new Error(`${url} answered ${res.status}.`);
-    const { drainUntil } = (await res.json()) as { drainUntil?: unknown };
-    if (typeof drainUntil !== "number" || drainUntil <= now) continue;
+    // An edge from before the address route answers 404, or forwards the
+    // path to the app, and never held a move time: it carries nothing. A
+    // server error, a throttle or a lost connection may hide a window, so
+    // the update stops and tries again later (review 2, finding 1).
+    if (res.status >= 500 || res.status === 429) {
+      throw new Error(`${url} answered ${res.status}.`);
+    }
+    if (!res.ok) continue;
+    const drainUntil = routeDrainUntil(await res.text());
+    if (drainUntil === null || drainUntil <= now) continue;
     moves[appId] = new Date((drainUntil - DRAIN_WINDOW_SECONDS) * 1000).toISOString();
   }
   return moves;
+}
+
+/** The drain end in the address route's JSON answer, or null for any other body. */
+function routeDrainUntil(body: string): number | null {
+  try {
+    const parsed = JSON.parse(body) as { address?: unknown; drainUntil?: unknown } | null;
+    if (typeof parsed?.address !== "string") return null;
+    return typeof parsed.drainUntil === "number" ? parsed.drainUntil : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Run `body` as the installer on the cloud database at `opts.hostname`. */
