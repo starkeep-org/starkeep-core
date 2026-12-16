@@ -199,3 +199,59 @@
 - Choice: one commit for steps 8 to 11 and one for the documents, because a commit with half a mode would land a flag that reports nothing.
 - Cost to reverse: none.
 - Tags: process
+
+### STA-397 · step 4 · 2026-12-15
+
+- Question: Decision 18 has the apps tool's second line name the core pull request that the copy comes from. Step 4 opens no pull request. What does the line name until one exists?
+- Alternatives: the core branch `chore/sta-397-test-outcomes`; the core head commit, which a later core commit makes stale; leave the old commit 81e84aa6, which no longer matches the copy.
+- Choice: the core branch. The shipper replaces it with the pull request, and with the landed commit after core merges.
+- Cost to reverse: none, one line.
+- Tags: test-tools, process
+
+### STA-397 · step 4 · 2026-12-15
+
+- Question: The brief expected the `--known-reds` check of the `write-scenarios` checker to flag the new `scripts/vitest-markers-off-setup.mjs`, which clears `fails`. The checker flagged it in neither repository. It flags `scripts/vitest-marker-reporter.mjs` at line 42 instead of line 7, because the rewrite moved the `fails` read. Core also shows `e2e-aws/src/failure-record.unit.test.ts:102`, which main holds since STA-359. Does the setup file need a defect comment?
+- Alternatives: add a comment that names STA-400 to the setup file; leave the setup file as it is.
+- Choice: leave it, because the checker raises nothing there, and STA-400 already tracks the checker's reading of the reporter. The flag on the reporter is the one that main holds, at a new line.
+- Cost to reverse: none.
+- Tags: test-tools
+
+### STA-397 · step 4 · 2026-12-15
+
+- Question: A Vitest status file names its run by the package folder, two levels above the report. The apps tool and core's `browser` tier write every report in the root's `.scenario-reports/`, so that folder names no package. How does an inconclusive cause name the run?
+- Alternatives: the package folder for core's per-package turbo reports and the part's logged command for a part's report; the report's file name everywhere.
+- Choice: the folder or the part's command, because each names what a person reruns. Core commit 890783d2 holds the change, and the apps tool copies it.
+- Cost to reverse: low.
+- Tags: test-tools
+
+### STA-397 · step 4 · 2026-12-15
+
+- Question: Jest writes no expected-failure flag into its report, so the tool reads `it.failing` from the test file's source. Under markers off, a marked test that fails does so as a plain test. How does the run tell a known Jest failure, and does it check that the marker stayed off, as it does for Vitest?
+- Alternatives: read the marker from the source at the reported location for every Jest result under markers off, and add no stayed-on check; add a meta flag through a Jest reporter.
+- Choice: read the source, and add no stayed-on check. A marker that stayed on turns a failing test into a pass, which reads as "passing" and fails the run with status 1, so the run never confirms a known failure by mistake.
+- Cost to reverse: low.
+- Tags: test-tools
+
+### STA-397 · step 4 · 2026-12-15
+
+- Question: The plan gives the apps port seven steps with one commit each. Like the core mode, the steps share one tool file and one test file. Does each step get its own commit?
+- Alternatives: seven commits; one commit for the tool and its tests, one for the documents and the scenarios' test lines, and one for the marks.
+- Choice: three commits, for the same reason as the core mode: the shared code arrives as one copy of core's tool, so a commit with part of it holds a tool that differs from core.
+- Cost to reverse: none.
+- Tags: process
+
+### STA-397 · step 4 · 2026-12-15
+
+- Question: The apps `integration` tier needs `pnpm build` and `pnpm derive:build-worker` before it runs. The change touches neither the Photos build nor its integration tests. Which part of the tier runs for the marks?
+- Alternatives: build Photos and run the whole tier; run the tier through the tool on the new real-runner file alone.
+- Choice: the new file alone, with `-- __tests__/integration/scenario-marks-runners.test.ts`, because no other integration test reaches the changed files. The run log names the filtered command.
+- Cost to reverse: low, one tier run after a build.
+- Tags: test-tools
+
+### STA-397 · step 4 · 2026-12-15
+
+- Question: Probe P4 ran photos-mobile without markers. The Jest wrapper worked under `jest-expo/android`, and every known failure failed, with no unexpected failure and no setup failure. But 26 of 29 known failures read "different", because the recorded lines quote whole objects where Vitest's message elides them as `…(1)`, and join Jest's message lines with ", ". Does the matcher accept those forms?
+- Alternatives: treat an elision in the actual failure, and ", " in the recorded one, as matching anything; keep the matcher as R11 and the plan define it, and re-record the lines from the tool's ready lines.
+- Choice: keep the matcher, because an elided actual failure cannot confirm the recorded detail, and a loose join would confirm unrelated text. Re-recording the 26 lines is data work outside this feature's slices, so the report asks for a ticket. Core's `APP-DEV-034` reads "different" for a like reason.
+- Cost to reverse: low, one function.
+- Tags: test-tools, scenarios
