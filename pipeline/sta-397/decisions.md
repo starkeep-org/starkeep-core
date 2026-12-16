@@ -263,3 +263,11 @@
 - Choice: record the bail limit, because a bail run's tests that ran have real results and the rest are skipped, so the run is conclusive, while every other cancel still makes the run inconclusive.
 - Cost to reverse: low, one field and one condition.
 - Tags: test-tools
+
+### STA-397 · step 6 · 2026-12-16 — no fourth review after Reviewer C's Jest fix
+
+- Question: Does Reviewer C's apps commit 8d27df6, which changes the Jest rule for a file that fails after its tests ran, need a further review?
+- Alternatives: order a fourth review of 8d27df6; skip it, because the fix restores the behaviour that Reviewer B's 669c02e removed by mistake, a unit test and a real-Jest test failed before it and pass after it, and the step-7 tiers exercise it again.
+- Choice: skip the further review. Section "Step 6: Second and third reviews" lets the coordinator order one when Reviewer C's fixes change logic; this change is narrow, restores reviewed behaviour, and carries failing-first tests against the real runner.
+- Cost to reverse: one short review of one apps commit.
+- Tags: review, test-tools
