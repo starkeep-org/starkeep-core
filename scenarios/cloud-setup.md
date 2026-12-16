@@ -4109,6 +4109,7 @@ Scenario: [CLOUD-SETUP-374] A cloud operator whose stack cannot serve the upgrad
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > installs nothing over a later cloud and names the failed condition (CLOUD-SETUP-374)"
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > names the condition that still fails after the installs, and leaves the stack up (CLOUD-SETUP-374)"
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > installs nothing over a later bootstrap stack whose saved configuration was lost (CLOUD-SETUP-374)"
+  # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > hands a bootstrap stack whose create failed half way to release 1's bootstrap, which names its state and the teardown (CLOUD-SETUP-374)"
   # Result: passing since 2026-12-15 (unit, 67c122e0)
   # Coverage: partial. The unit tests drive the preparation with fakes for the cloud's answers. Only a cloud run on a stack that a later release upgraded shows the real reads.
   Given STARKEEP_AWS_RELEASE_1_DIR names an installed and built checkout of release 1
@@ -4119,4 +4120,7 @@ Scenario: [CLOUD-SETUP-374] A cloud operator whose stack cannot serve the upgrad
   And the command exits with a failure status
   When the preparation's installs end, but the stack still fails a condition of release 1's layout
   Then the preparation names the failed condition and exits with a failure status, and leaves the stack up
+  When the cloud operator runs the preparation on a disposable test stack whose bootstrap stack failed to create
+  Then the preparation stops before it installs anything, names the bootstrap stack's failed state and gives the command that previews the stack's teardown
+  And the command exits with a failure status
 ```

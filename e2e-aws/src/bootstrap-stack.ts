@@ -193,6 +193,23 @@ export async function readBootstrapStack(options: {
   };
 }
 
+/**
+ * The version the bootstrap stack reports in its `BootstrapVersion` output, or
+ * undefined when the stack reports none or does not exist. It reads no other
+ * output, so a stack whose create failed half way, which has no outputs,
+ * answers undefined instead of throwing.
+ */
+export async function readBootstrapVersion(options: {
+  stackPrefix: string;
+  region: string;
+}): Promise<string | undefined> {
+  const stack = await describeStack(
+    new CloudFormationClient({ region: options.region }),
+    `${options.stackPrefix}-bootstrap`,
+  );
+  return stack?.Outputs?.find((o) => o.OutputKey === "BootstrapVersion")?.OutputValue;
+}
+
 async function describeStack(
   client: CloudFormationClient,
   stackName: string,
