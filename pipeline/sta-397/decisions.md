@@ -167,3 +167,35 @@
 - Choice: C2, with the unit test "reads a Playwright spec that failed to load from the report's errors".
 - Cost to reverse: low, one loop in the reader.
 - Tags: test-tools
+
+### STA-397 · step 4 · 2026-12-15
+
+- Question: Probe P1 ran the `browser` tier without markers on a probe file with one `it.fails` test, and the browser tier passed the file to the Playwright part too, which answered `Error: No tests found.` in the report's top-level errors. Does that error count as a spec that failed to load?
+- Alternatives: count it, which fails every browser run narrowed to Vitest files with status 1; skip Playwright's "No tests found" error, which names no file and stops no test.
+- Choice: skip it, because a part that the test files leave without a spec ran nothing that could fail. The unit test "reads a Playwright spec that failed to load from the report's errors" covers both cases.
+- Cost to reverse: low, one pattern.
+- Tags: test-tools
+
+### STA-397 · step 4 · 2026-12-15
+
+- Question: Probe P3 showed that a jsdom test of the example app cannot load the added setup file, because Vite serves a browser-like environment only the files under the workspace root, and the example app is a workspace of its own. How does the run without markers reach such a test?
+- Alternatives: add the setup file's folder to each project's `server.fs.allow` in the reporter's `onInit`; copy the setup file into each package's ignored `.scenario-reports/` folder; refuse the example app's tiers.
+- Choice: the `server.fs.allow` entry, because it writes no file and keeps every tier. The integration test "turns it.fails off in a jsdom test, whose setup file Vite serves only when its folder is allowed" failed before the change and passes after it.
+- Cost to reverse: low, one line in the reporter.
+- Tags: test-tools
+
+### STA-397 · step 4 · 2026-12-15
+
+- Question: What does the run without markers report for a known failure that the runner skipped with no setup error, such as a test under `it.skipIf`, and for a file that failed to load while it holds no known failure?
+- Alternatives: report the skipped test as "skipped" and the file as a failure, both of which keep the run from passing; leave both out of the verdict.
+- Choice: report both and exit 1, because R11 lets the run pass only when every known failure reads "same" and no other test fails, and neither case confirms anything.
+- Cost to reverse: low.
+- Tags: test-tools
+
+### STA-397 · step 4 · 2026-12-15
+
+- Question: The plan gives the run without markers one commit per step, from step 8 to step 11. The flag, the Vitest switch, the comparison and the stopped run share one function and one set of tests. Does each step get its own commit?
+- Alternatives: four commits, of which the first three hold a mode that compares nothing; one commit for the mode and its tests, and one for its documents.
+- Choice: one commit for steps 8 to 11 and one for the documents, because a commit with half a mode would land a flag that reports nothing.
+- Cost to reverse: none.
+- Tags: process

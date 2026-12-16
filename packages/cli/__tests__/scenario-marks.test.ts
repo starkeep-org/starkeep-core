@@ -2586,6 +2586,37 @@ describe("scenario-marks exit status", () => {
   });
 });
 
+// Runs the tool until its runner started, sends the tool `signal`, and waits for its exit.
+async function stopTool(signal: NodeJS.Signals, env: NodeJS.ProcessEnv, args = ["unit"]) {
+  // In bin/, which the test repository's .gitignore leaves out.
+  const pidFile = join(root, "bin", "runner.pid");
+  const child = spawn(process.execPath, [SCRIPT, "--root", root, ...args], {
+    cwd: root,
+    env: { ...env, FAKE_PNPM_SLEEP: pidFile },
+  });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.on("data", (d) => (stdout += d));
+  child.stderr.on("data", (d) => (stderr += d));
+  const exited = new Promise<number | null>((done) => child.on("exit", (code) => done(code)));
+  while (!existsSync(pidFile) || !readFileSync(pidFile, "utf8"))
+    await new Promise((r) => setTimeout(r, 20));
+  const runner = Number(readFileSync(pidFile, "utf8"));
+  const started = Date.now();
+  child.kill(signal);
+  const status = await exited;
+  return { status, stdout, stderr, runner, took: Date.now() - started };
+}
+
+const gone = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch {
+    return true;
+  }
+};
+
 // A status file as the tool's Vitest reporter writes it.
 function runStatusFile(status: object): string {
   const path = join(root, "run-status.json.canned");
@@ -2775,36 +2806,6 @@ describe("scenario-marks exit status", () => {
       "pnpm turbo run test --continue --concurrency=2 was stopped by SIGTERM",
     );
   });
-
-  // Runs the tool until its runner started, sends the tool `signal`, and waits for its exit.
-  async function stopTool(signal: NodeJS.Signals, env: NodeJS.ProcessEnv, args = ["unit"]) {
-    const pidFile = join(root, "runner.pid");
-    const child = spawn(process.execPath, [SCRIPT, "--root", root, ...args], {
-      cwd: root,
-      env: { ...env, FAKE_PNPM_SLEEP: pidFile },
-    });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.on("data", (d) => (stdout += d));
-    child.stderr.on("data", (d) => (stderr += d));
-    const exited = new Promise<number | null>((done) => child.on("exit", (code) => done(code)));
-    while (!existsSync(pidFile) || !readFileSync(pidFile, "utf8"))
-      await new Promise((r) => setTimeout(r, 20));
-    const runner = Number(readFileSync(pidFile, "utf8"));
-    const started = Date.now();
-    child.kill(signal);
-    const status = await exited;
-    return { status, stdout, stderr, runner, took: Date.now() - started };
-  }
-
-  const gone = (pid: number) => {
-    try {
-      process.kill(pid, 0);
-      return false;
-    } catch {
-      return true;
-    }
-  };
 
   it("stops the runner, logs the run as inconclusive and exits 130 on Ctrl-C (TOOLS-362)", async () => {
     const result = await stopTool("SIGINT", fakeEnv({ FAKE_VITEST_REPORT: passing() }));
@@ -3094,10 +3095,492 @@ describe("scenario-marks test lines", () => {
         ],
       }),
     );
+    const none = join(root, "none.json");
+    writeFileSync(
+      none,
+      JSON.stringify({
+        config: { rootDir: join(root, "e2e") },
+        suites: [],
+        errors: [{ message: "Error: No tests found." }],
+      }),
+    );
+    // A part whose test files match no spec loads nothing and fails nothing.
+    expect(marksExit(0, "e2e", [none], "abc1234")).not.toContain("failed to load");
     const out = marksExit(1, "e2e", [report], "abc1234");
     expect(out).toContain(
       `e2e/a.spec.mjs failed to load: Error: Cannot find module '${root}/e2e/missing.mjs' imported from ${root}/e2e/a.spec.mjs`,
     );
     expect(area()).toContain("# Result: not run yet");
+  });
+});
+
+// ---------- the run without markers (STA-397) ----------
+
+// The tool's exports, which the tests of the matcher, the line reader and the classifier use.
+const tool397 = (await import(pathToFileURL(SCRIPT).href)) as {
+  matchesRecorded: (recorded: string, actual: string) => boolean;
+  failsWithLines: (s: { tests: { ref: string }[]; failsWith: string[] }) => Map<string, string[]>;
+  classify: (r: Record<string, unknown>) => { outcome: string; failure: string };
+};
+
+// A scenario about known failures: a defect and one "# Fails with:" line per entry.
+function knownScenario(id: string, tests: string[], failsWith: string[] = []): string {
+  return scenario(id, tests).replace(
+    "  # Intent: confirmed\n",
+    `  # Intent: confirmed\n  # Defect: D${id}. It breaks.\n${failsWith.map((f) => `  # Fails with: ${f}\n`).join("")}`,
+  );
+}
+
+const off = { expectedFailure: true, markersOff: true };
+
+describe("scenario-marks markers off", () => {
+  function run(results: Result[], scenarios: string, args: string[] = []) {
+    writeScenarios(scenarios);
+    initRepo();
+    return tool(
+      ["unit", "--markers-off", ...args],
+      fakeEnv({ FAKE_VITEST_REPORT: canned("unit-markers-off", results), FAKE_VITEST_STATUS: "1" }),
+    );
+  }
+
+  it("reports each known failure as failing for its recorded reason and exits 0 (TOOLS-366)", () => {
+    const result = run(
+      [
+        {
+          file: "pkg/a.test.ts",
+          titles: ["group", "known"],
+          status: "failed",
+          message:
+            "AssertionError: expected 1 to be 2 // Object.is equality\n    at pkg/a.test.ts:4:15",
+          meta: off,
+        },
+        {
+          file: "pkg/a.test.ts",
+          titles: ["other"],
+          status: "failed",
+          message:
+            "\u001b[31mAssertionError: expected 'Read 1 file; 1 could not be read; none…' to contain '1 has no bytes'\u001b[39m",
+          meta: off,
+        },
+        { file: "pkg/a.test.ts", titles: ["plain"], status: "passed" },
+      ],
+      knownScenario(
+        "001",
+        ['pkg/a.test.ts › "group > known"', 'pkg/a.test.ts › "other"'],
+        [
+          'a.test.ts › "group > known": expected 1 to be 2 // Object.is equality',
+          "pkg/a.test.ts › \"other\": expected 'Read 1 file; 1 could not be read; none…' to contain '1 has no bytes'",
+        ],
+      ),
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(
+      "Known failures without their markers:\n[AREA-001] pkg/a.test.ts › group > known: same\n[AREA-001] pkg/a.test.ts › other: same\n",
+    );
+    expect(lastLine(result.stdout)).toBe(
+      "The run passed: every known failure fails for its recorded reason.",
+    );
+    const [call] = calls();
+    expect(call.args).toContain(
+      `--reporter=${join(CHECKOUT, "scripts", "vitest-markers-off-reporter.mjs")}`,
+    );
+    expect(call.args).toContain("--outputFile.json=.scenario-reports/unit-markers-off.json");
+  });
+
+  const known = (message: string, extra: Partial<Result> = {}): Result => ({
+    file: "pkg/a.test.ts",
+    titles: ["known"],
+    status: "failed",
+    message,
+    meta: off,
+    ...extra,
+  });
+  const recorded = (failure: string) =>
+    knownScenario("001", ['pkg/a.test.ts › "known"'], [`a.test.ts › "known": ${failure}`]);
+
+  it("reports a different failure with both failures (TOOLS-367)", () => {
+    const result = run(
+      [known("AssertionError: expected 1 to be 3 // Object.is equality")],
+      recorded("expected 1 to be 2 // Object.is equality"),
+    );
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toContain(
+      "[AREA-001] pkg/a.test.ts › known: different\n  recorded: expected 1 to be 2 // Object.is equality\n  actual:   AssertionError: expected 1 to be 3 // Object.is equality",
+    );
+    expect(lastLine(result.stdout)).toBe("The run failed: 1 known failure was not confirmed.");
+  });
+
+  it("reports a timeout as timed out (TOOLS-367)", () => {
+    const result = run(
+      [
+        known(
+          "Error: Test timed out in 5000ms.\nIf this is a long-running test, pass a timeout value.",
+        ),
+      ],
+      recorded("expected 1 to be 2"),
+    );
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toContain(
+      "[AREA-001] pkg/a.test.ts › known: timed out\n  Error: Test timed out in 5000ms.",
+    );
+  });
+
+  it("reports a setup failure as failing in setup (TOOLS-367)", () => {
+    const result = run(
+      [
+        known("", {
+          status: "skipped",
+          meta: { expectedFailure: true, setupError: "left dirty by an earlier test" },
+        }),
+      ],
+      recorded("expected 1 to be 2"),
+    );
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toContain(
+      "[AREA-001] pkg/a.test.ts › known: failing in setup\n  left dirty by an earlier test",
+    );
+  });
+
+  it("reports a passing known failure as passing (TOOLS-367)", () => {
+    const result = run([known("", { status: "passed" })], recorded("expected 1 to be 2"));
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toContain(
+      "[AREA-001] pkg/a.test.ts › known: passing, so the known defect may be fixed",
+    );
+  });
+
+  it("reports a timeout as timed out though the recorded line names a timeout (TOOLS-367)", () => {
+    const result = run(
+      [known("Error: Test timed out in 5000ms.")],
+      recorded("Error: Test timed out in 5000ms."),
+    );
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toContain("[AREA-001] pkg/a.test.ts › known: timed out");
+    expect(result.stdout).not.toContain(": same");
+  });
+
+  it("reports a known failure once per scenario that cites it, each against its own line", () => {
+    const result = run(
+      [known("AssertionError: expected 1 to be 2")],
+      recorded("expected 1 to be 2") +
+        "\n" +
+        knownScenario("002", ['pkg/a.test.ts › "known"'], ['"known": expected 1 to be 3']),
+    );
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toContain("[AREA-001] pkg/a.test.ts › known: same");
+    expect(result.stdout).toContain(
+      "[AREA-002] pkg/a.test.ts › known: different\n  recorded: expected 1 to be 3",
+    );
+  });
+
+  it("reports a known failure that no scenario cites as not recorded", () => {
+    const result = run(
+      [
+        known("AssertionError: expected 1 to be 2\n    at stack"),
+        {
+          file: "pkg/a.test.ts",
+          titles: ["uncited"],
+          status: "failed",
+          message: "boom",
+          meta: off,
+        },
+      ],
+      recorded("expected 1 to be 2"),
+    );
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toContain(
+      'pkg/a.test.ts › uncited (no scenario cites it): not recorded\n  # Fails with: pkg/a.test.ts › "uncited": boom',
+    );
+  });
+
+  it("prints a ready line for a known failure whose scenario records none", () => {
+    const result = run(
+      [known(`AssertionError: ${"x".repeat(300)}`)],
+      knownScenario("001", ['pkg/a.test.ts › "known"']),
+    );
+    expect(result.status, result.stderr).toBe(1);
+    const ready = result.stdout.split("\n").find((l) => l.startsWith("  # Fails with:")) ?? "";
+    expect(ready).toMatch(/^ {2}# Fails with: pkg\/a\.test\.ts › "known": AssertionError: x+…$/);
+    expect(ready.trim()).toHaveLength(200);
+  });
+
+  it("reports an unmarked failing test as an unexpected failure and exits 1", () => {
+    const result = run(
+      [
+        known("AssertionError: expected 1 to be 2"),
+        { file: "pkg/a.test.ts", titles: ["plain"], status: "failed", message: "Error: broke" },
+      ],
+      recorded("expected 1 to be 2"),
+    );
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toContain("Unexpected failure: pkg/a.test.ts › plain: Error: broke");
+    expect(lastLine(result.stdout)).toBe("The run failed: 1 test without a marker failed.");
+  });
+
+  it("reads a stored expected failure as known when the test runs without a marker", () => {
+    writeFileSync(
+      join(root, "scenarios", "test-states.json"),
+      JSON.stringify({
+        "pkg/a.test.ts › known": {
+          status: "failing",
+          expected: true,
+          tier: "unit",
+          commit: "1111111",
+          date: "2026-01-02",
+        },
+      }),
+    );
+    const result = run(
+      [{ file: "pkg/a.test.ts", titles: ["known"], status: "passed" }],
+      recorded("expected 1 to be 2"),
+    );
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toContain("[AREA-001] pkg/a.test.ts › known: passing");
+  });
+
+  it("logs an inconclusive run when a known Vitest failure kept its marker", () => {
+    const result = run(
+      [known("", { status: "passed", meta: { expectedFailure: true } })],
+      recorded("expected 1 to be 2"),
+    );
+    expect(result.status, result.stderr).toBe(3);
+    expect(lastRow()).toContain("| no: markers off, the markers stayed on in pkg/a.test.ts |");
+  });
+
+  it("writes no mark, no test state, no run record and no scenario file, and logs one markers-off row", () => {
+    const result = run(
+      [known("AssertionError: expected 1 to be 2")],
+      recorded("expected 1 to be 2"),
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(git("status", "--porcelain")).toBe("M scenarios/run-log.md");
+    expect(existsSync(join(root, ".scenario-reports", "unit.run.json"))).toBe(false);
+    expect(existsSync(join(root, "pkg", ".scenario-reports", "unit-markers-off.json"))).toBe(true);
+    const rows = runLog().trim().split("\n").slice(4);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain(
+      "| unit | `pnpm turbo run test --continue --concurrency=2` | no: markers off, no mark changed | 0/1/0 |",
+    );
+  });
+
+  it("leaves the working tree unchanged outside the run log when Ctrl-C stops the run (TOOLS-368)", async () => {
+    writeScenarios(recorded("expected 1 to be 2"));
+    initRepo();
+    const result = await stopTool("SIGINT", fakeEnv(), ["unit", "--markers-off"]);
+    expect(result.status, result.stderr).toBe(130);
+    expect(gone(result.runner)).toBe(true);
+    expect(git("status", "--porcelain")).toBe("M scenarios/run-log.md");
+    expect(lastRow()).toContain("| no: markers off, stopped by SIGINT |");
+  });
+
+  it("refuses the aws tier, the example-app-e2e-cloud tier and a -t pattern before any test runs (TOOLS-369)", () => {
+    writeScenarios(recorded("expected 1 to be 2"));
+    initRepo();
+    const before = runLog();
+    for (const [args, reason] of [
+      [
+        ["aws", "--markers-off"],
+        "A run without markers refuses the aws tier, because it runs against a cloud.",
+      ],
+      [
+        ["example-app-e2e-cloud", "--markers-off"],
+        "A run without markers refuses the example-app-e2e-cloud tier, because it runs against a cloud.",
+      ],
+      [
+        ["unit", "--markers-off", "--", "-t", "known"],
+        "A run without markers runs every test of each file it runs, so it takes no -t. Name test files after -- instead.",
+      ],
+    ] as const) {
+      const result = tool([...args]);
+      expect(result.status).toBe(2);
+      expect(result.stderr.trim()).toBe(reason);
+    }
+    expect(calls()).toEqual([]);
+    expect(runLog()).toBe(before);
+  });
+
+  it("refuses --markers-off with --reports or --inconclusive", () => {
+    writeScenarios(recorded("expected 1 to be 2"));
+    initRepo();
+    const report = vitestReport("unit", [known("x")]);
+    for (const extra of [
+      ["--reports", report],
+      ["--inconclusive", "slept"],
+    ]) {
+      const result = tool(["unit", "--markers-off", ...extra, "--command", "vitest run"]);
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain(
+        "A run without markers runs its tier, so it takes no --reports or --inconclusive.",
+      );
+    }
+  });
+
+  it("prints the help with --markers-off and the exit statuses", () => {
+    const result = tool(["--help"]);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("scenario-marks <tier> --markers-off");
+    expect(result.stdout).toContain("Exit status, with the verdict on the last line:");
+    expect(result.stdout).toMatch(/^ {2}3 {5}an inconclusive run/m);
+  });
+});
+
+describe("scenario-marks markers off, the browser tier", () => {
+  beforeEach(() => {
+    mkdirSync(join(root, "packages", "client"), { recursive: true });
+    writeFileSync(join(root, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
+    writeFileSync(
+      join(root, "packages", "client", "package.json"),
+      JSON.stringify({
+        name: "@starkeep/client",
+        scripts: {
+          "test:browser":
+            "vitest run --config vitest.browser.config.ts && playwright test --config playwright.shell.config.ts",
+        },
+      }),
+    );
+    writeScenarios(scenario("001", ['packages/client/a.test.ts › "works"']));
+    initRepo();
+  });
+
+  it("passes the markers-off reporter to every Vitest part, the browser tier's included", () => {
+    tool(["browser", "--markers-off"], fakeEnv());
+    const vitestCall = calls().find((c) => c.args.includes("vitest"));
+    expect(vitestCall?.args).toContain(
+      `--reporter=${join(CHECKOUT, "scripts", "vitest-markers-off-reporter.mjs")}`,
+    );
+    expect(vitestCall?.args).toContain(
+      `--outputFile.json=${join(root, ".scenario-reports", "browser-markers-off-1.json")}`,
+    );
+    const playwrightCall = calls().find((c) => c.args.includes("playwright"));
+    expect(playwrightCall?.playwrightOutput).toBe(
+      join(root, ".scenario-reports", "browser-markers-off-2.json"),
+    );
+  });
+});
+
+describe("scenario-marks markers off, its parts", () => {
+  it("matches a recorded failure across white space, ANSI codes, stack frames and elisions", () => {
+    const { matchesRecorded } = tool397;
+    const actual =
+      "\u001b[31mAssertionError: broken: expected 'Read 1 file; 1 could not be read; non…' to contain '1 has no bytes'\u001b[39m\n    at Object.<anonymous> (a.test.ts:3:4)\n ❯ a.test.ts:3:4";
+    expect(
+      matchesRecorded(
+        "expected 'Read 1 file; 1 could not   be read; non…' to contain '1 has no bytes'",
+        actual,
+      ),
+    ).toBe(true);
+    expect(
+      matchesRecorded("broken: expected 'Read 1 file…' to contain '1 has no bytes'", actual),
+    ).toBe(true);
+    expect(matchesRecorded("expected 'Read 1 file; 1 could not…", actual)).toBe(true);
+    expect(matchesRecorded("expected 'Read 1 file; 1 could not...", actual)).toBe(true);
+    expect(matchesRecorded("expected 'Read 2 files", actual)).toBe(false);
+    expect(
+      matchesRecorded("expected 200 to be 403", "AssertionError: expected 200 to be 404"),
+    ).toBe(false);
+    expect(matchesRecorded("", "anything")).toBe(false);
+  });
+
+  it("assigns each recorded line to its test by path, base name or bare name", () => {
+    const { failsWithLines } = tool397;
+    const lines = failsWithLines({
+      tests: [
+        { ref: "pkg/__tests__/a.test.ts › group > one" },
+        { ref: "pkg/__tests__/a.test.ts › group > two" },
+        { ref: "mobile/b.test.tsx › screen › shows it" },
+      ],
+      failsWith: [
+        'pkg/__tests__/a.test.ts › "group > one": expected 1 to be 2',
+        'a.test.ts › "group > two": expected 3 to be 4',
+        '"group > one": expected 5 to be 6',
+        'mobile/b.test.tsx › "screen › shows it": Expected: "a"',
+        'other.test.ts › "nothing": ignored',
+      ],
+    });
+    expect(Object.fromEntries(lines)).toEqual({
+      "pkg/__tests__/a.test.ts › group > one": ["expected 1 to be 2", "expected 5 to be 6"],
+      "pkg/__tests__/a.test.ts › group > two": ["expected 3 to be 4"],
+      "mobile/b.test.tsx › screen › shows it": ['Expected: "a"'],
+    });
+  });
+
+  it("classifies timeouts, setup failures and passes of each runner", () => {
+    const { classify } = tool397;
+    const outcome = (r: Record<string, unknown>) => classify(r).outcome;
+    expect(
+      outcome({ runner: "vitest", status: "fail", message: "Error: Test timed out in 100ms." }),
+    ).toBe("timed out");
+    expect(
+      outcome({ runner: "vitest", status: "fail", message: "Error: Hook timed out in 100ms." }),
+    ).toBe("failing in setup");
+    expect(outcome({ runner: "vitest", status: "skip", meta: { setupError: "broke" } })).toBe(
+      "failing in setup",
+    );
+    expect(outcome({ runner: "vitest", status: "skip", meta: {} })).toBe("skipped");
+    expect(outcome({ runner: "vitest", status: "pass" })).toBe("passing");
+    expect(outcome({ runner: "vitest", status: "fail", message: "expected 1 to be 2" })).toBe(
+      "failing",
+    );
+    expect(
+      outcome({
+        runner: "jest",
+        status: "fail",
+        message: 'thrown: "Exceeded timeout of 5000 ms for a test.',
+      }),
+    ).toBe("timed out");
+    expect(
+      outcome({
+        runner: "jest",
+        status: "fail",
+        message: 'thrown: "Exceeded timeout of 5000 ms for a hook.',
+      }),
+    ).toBe("failing in setup");
+    expect(
+      outcome({
+        runner: "jest",
+        status: "fail",
+        message:
+          "Error: broke\n    at _callCircusHook (node_modules/jest-circus/build/run.js:281:40)",
+      }),
+    ).toBe("failing in setup");
+    expect(
+      outcome({
+        runner: "jest",
+        status: "fail",
+        message:
+          "Error: broke\n    at _callCircusTest (node_modules/jest-circus/build/run.js:316:40)",
+      }),
+    ).toBe("failing");
+    expect(
+      outcome({
+        runner: "playwright",
+        marked: true,
+        status: "fail",
+        attempt: "timedOut",
+        message: "Test timeout of 100ms exceeded.",
+      }),
+    ).toBe("timed out");
+    expect(
+      outcome({
+        runner: "playwright",
+        marked: false,
+        status: "fail",
+        attempt: "failed",
+        message: "Error: in beforeEach",
+      }),
+    ).toBe("failing in setup");
+    expect(
+      outcome({
+        runner: "playwright",
+        marked: true,
+        status: "pass",
+        attempt: "failed",
+        message: "expected 1 to be 2",
+      }),
+    ).toBe("failing");
+    expect(outcome({ runner: "playwright", marked: true, status: "fail", attempt: "passed" })).toBe(
+      "passing",
+    );
+    expect(outcome({ loadFailure: "Cannot find module" })).toBe("failing in setup");
   });
 });

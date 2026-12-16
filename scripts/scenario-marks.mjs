@@ -8,6 +8,9 @@
 //       write marks from saved reports
 //   scenario-marks <tier> --inconclusive "<reason>" [--reports <path>...] [--command "<command>"] [--commit <sha>]
 //       log a run and change no mark
+//   scenario-marks <tier> --markers-off [--filter <package>]... [-- <test files>]
+//       run the tier with the expected-failure markers turned off, compare each known
+//       failure with its scenario's "# Fails with:" lines, and change no mark
 //   scenario-marks merge-driver <base> <ours> <theirs> <path> [<labels: base ours theirs>]
 //       git's merge driver for test-states.json and the scenarios' result lines
 //   scenario-marks install-merge-driver
@@ -19,6 +22,8 @@
 //   -- <runner args>     passed to the test runner, such as -t "<pattern>" or test files
 //   --command "<cmd>"    the command that wrote --reports, or that an --inconclusive row ran
 //   --commit <sha>       the commit that wrote --reports, or that an --inconclusive row ran
+//   --markers-off        run without the expected-failure markers; refuses cloud tiers,
+//                        saved reports, --inconclusive and test-name patterns
 //   --dry-run            print the changes and write nothing
 //   --root <dir>         the repository root; defaults to this checkout
 //
@@ -188,39 +193,47 @@ function workerArgs(runner, args) {
 // lock. So the tool passes none, and names the report file in PLAYWRIGHT_JSON_OUTPUT_FILE
 // instead; every Playwright config adds the JSON reporter while that variable is set.
 const PLAYWRIGHT_REPORTER = [];
-// Vitest's JSON report names no expected-failure marker, so the second reporter adds it.
-const VITEST_REPORTER = [
+const script = (name) => fileURLToPath(new URL(`./${name}`, import.meta.url));
+// Vitest's JSON report names no expected-failure marker, so the second reporter adds it. A
+// run without markers adds a third, which turns `it.fails` off through a setup file.
+const vitestReporters = (markersOff) => [
   "--reporter=default",
-  `--reporter=${fileURLToPath(new URL("./vitest-marker-reporter.mjs", import.meta.url))}`,
+  `--reporter=${script("vitest-marker-reporter.mjs")}`,
+  ...(markersOff ? [`--reporter=${script("vitest-markers-off-reporter.mjs")}`] : []),
   "--reporter=json",
 ];
+
+// A run without markers writes its reports under their own names, so that neither
+// --reports nor --inconclusive takes them for the tier's run.
+const reportName = (tier, args) => (args.markersOff ? `${tier}-markers-off` : tier);
 
 // Returns the steps to run, each { argv, env, report }, and the command to log.
 function plan(tier, args) {
   const spec = TIERS[tier];
   const reportDir = join(ROOT, REPORT_DIR);
   if (spec.runner === "parts") return browserPlan(args, reportDir);
+  const name = reportName(tier, args);
   const filters = args.filters.map((f) => `--filter=${f}`);
   const extra = [...workerArgs(spec.runner, args), ...args.passthrough];
   const sep = spec.turbo ? ["--"] : [];
   const reporter =
     spec.runner === "vitest"
-      ? [...VITEST_REPORTER, `--outputFile.json=${REPORT_DIR}/${tier}.json`]
+      ? [...vitestReporters(args.markersOff), `--outputFile.json=${REPORT_DIR}/${name}.json`]
       : PLAYWRIGHT_REPORTER;
   const env = { ...spec.env };
   if (spec.runner === "playwright")
-    env.PLAYWRIGHT_JSON_OUTPUT_FILE = join(reportDir, `${tier}.json`);
+    env.PLAYWRIGHT_JSON_OUTPUT_FILE = join(reportDir, `${name}.json`);
   const logged = [...spec.command, ...filters, ...(extra.length ? [...sep, ...extra] : [])];
   return {
     steps: [{ argv: [...spec.command, ...filters, ...sep, ...reporter, ...extra], env }],
     command: `${spec.cloud ? `${cloudPrefix(spec)} ` : ""}${shellJoin(logged)}`,
     // Vitest writes one report per package, each in the package's own folder.
-    findReports: () => findReports(ROOT, `${tier}.json`),
+    findReports: () => findReports(ROOT, `${name}.json`),
     // The marker reporter writes a status file beside each Vitest report.
-    statusFiles: () => findReports(ROOT, `${tier}.json${STATUS_SUFFIX}`),
+    statusFiles: () => findReports(ROOT, `${name}.json${STATUS_SUFFIX}`),
     clear: () => {
-      for (const old of findReports(ROOT, `${tier}.json`)) rmSync(old);
-      for (const old of findReports(ROOT, `${tier}.json${STATUS_SUFFIX}`)) rmSync(old);
+      for (const old of findReports(ROOT, `${name}.json`)) rmSync(old);
+      for (const old of findReports(ROOT, `${name}.json${STATUS_SUFFIX}`)) rmSync(old);
     },
   };
 }
@@ -323,12 +336,12 @@ function browserPlan(args, reportDir) {
         throw new Error(
           `The test:browser script of ${p.name} runs "${part}", which is neither vitest nor playwright test.`,
         );
-      const report = join(reportDir, `browser-${steps.length}.json`);
+      const report = join(reportDir, `${reportName("browser", args)}-${steps.length}.json`);
       const base = ["pnpm", "--filter", p.name, "exec", ...words];
       const extra = [...workerArgs(runner, args), ...partArgs(runner, tokens, part, p.name)];
       const reporter =
         runner === "vitest"
-          ? [...VITEST_REPORTER, `--outputFile.json=${report}`]
+          ? [...vitestReporters(args.markersOff), `--outputFile.json=${report}`]
           : PLAYWRIGHT_REPORTER;
       steps.push({
         argv: [...base, ...reporter, ...extra],
@@ -352,7 +365,8 @@ function browserPlan(args, reportDir) {
     clear: () => {
       if (!existsSync(reportDir)) return;
       for (const f of readdirSync(reportDir))
-        if (/^browser-\d+\.json(\.status\.json)?$/.test(f)) rmSync(join(reportDir, f));
+        if (new RegExp(`^${reportName("browser", args)}-\\d+\\.json(\\.status\\.json)?$`).test(f))
+          rmSync(join(reportDir, f));
     },
   };
 }
@@ -563,14 +577,16 @@ export function readReports(paths) {
   const loadFailures = [];
   const fileErrors = [];
   const sources = new Map();
-  const set = (path, name, status, message = "", expected = false) => {
+  // `detail` holds what a run without markers reads: the runner, whether the test carries
+  // a marker, Vitest's `meta`, and Playwright's last attempt and expected status.
+  const set = (path, name, status, message = "", expected = false, detail = {}) => {
     const key = `${path} › ${name}`;
     const before = results.get(key);
     // A test reported twice (two projects, a retry) fails if any report fails it.
     if (before && (before.status === "fail" || status === "skip")) return;
     // An expected failure in one report outranks a pass in another.
     const failsAsMarked = status === "pass" && (expected || before?.expected === true);
-    results.set(key, { status, expected: failsAsMarked, message });
+    results.set(key, { status, expected: failsAsMarked, message, ...detail });
   };
   for (const p of paths) {
     const data = JSON.parse(readFileSync(p, "utf8"));
@@ -592,6 +608,7 @@ export function readReports(paths) {
             status,
             (a.failureMessages ?? [])[0],
             status === "pass" && vitestExpectsFailure(file.name, a, sources),
+            { runner: "vitest", marked: a.meta?.expectedFailure === true, meta: a.meta ?? {} },
           );
         }
       }
@@ -634,7 +651,11 @@ export function readReports(paths) {
           );
           const message =
             error?.message ?? (passedUnmarked ? "Expected to fail, but passed." : undefined);
-          set(path, [...next, spec.title].join(" › "), status, message, failsAsMarked);
+          set(path, [...next, spec.title].join(" › "), status, message, failsAsMarked, {
+            runner: "playwright",
+            marked: runs.some((t) => t.expectedStatus === "failed"),
+            attempt: attempts[attempts.length - 1]?.status,
+          });
         }
         for (const child of suite.suites ?? []) walk(child, next);
       };
@@ -642,6 +663,9 @@ export function readReports(paths) {
       // A spec that cannot load stops the whole run before any test, and lands in the
       // report's top-level errors, which name the file in the location or the message.
       for (const e of data.errors ?? []) {
+        // A part whose test files match no spec, as when the browser tier passes a Vitest
+        // file to both parts, loads nothing and fails nothing.
+        if (/^Error: No tests found/.test(e.message ?? "")) continue;
         const named =
           e.location?.file && isAbsolute(e.location.file)
             ? e.location.file
@@ -674,6 +698,7 @@ function firstLine(message) {
 const SCENARIO = /^\s*Scenario( Outline| Template)?:\s*\[([A-Z0-9-]+)\]/;
 const META = /^(\s*)#\s*(Test|Result):\s*(.*)$/;
 const DEFECT = /^\s*#\s*Defect:\s*([A-Z][A-Z0-9]*-?\d+)/;
+const FAILS_WITH = /^\s*#\s*Fails with:\s*(.*)$/;
 
 function scenarioFiles() {
   return readdirSync(SCENARIOS)
@@ -684,8 +709,8 @@ function scenarioFiles() {
     .map((f) => join(SCENARIOS, f));
 }
 
-// Yields { file, lines, id, tests: [{ ref, line }], result: { value, line } | null, defects }
-// per scenario.
+// Yields { file, lines, id, tests: [{ ref, line }], result: { value, line } | null, defects,
+// failsWith: [text] } per scenario.
 function* scenarios() {
   for (const file of scenarioFiles())
     yield* scenariosIn(file, readFileSync(file, "utf8").split("\n"));
@@ -697,7 +722,7 @@ function* scenariosIn(file, lines) {
     const s = lines[i].match(SCENARIO);
     if (s) {
       if (current) yield current;
-      current = { file, lines, id: s[2], tests: [], result: null, defects: [] };
+      current = { file, lines, id: s[2], tests: [], result: null, defects: [], failsWith: [] };
       continue;
     }
     if (!current) continue;
@@ -706,6 +731,7 @@ function* scenariosIn(file, lines) {
       current.tests.push({ ref: m[3].replace(/^(\S+) › "(.*)"$/, "$1 › $2"), line: i });
     else if (m && m[2] === "Result") current.result = { value: m[3], line: i, indent: m[1] };
     else if (DEFECT.test(lines[i])) current.defects.push(lines[i].match(DEFECT)[1]);
+    else if (FAILS_WITH.test(lines[i])) current.failsWith.push(lines[i].match(FAILS_WITH)[1]);
     else if (/^\s*```/.test(lines[i]) || (lines[i].trim() && !/^\s*#/.test(lines[i]))) {
       yield current;
       current = null;
@@ -982,6 +1008,198 @@ function rebaseCheck(head, base = mergeBase(head)) {
   };
 }
 
+// ---------- the run without markers ----------
+
+// The runner arguments that select tests by name, which a run without markers refuses,
+// because it runs every test of each file it runs.
+const SELECTORS = ["-t", "--testNamePattern", "--grep", "-g", "--grep-invert", "--tests"];
+
+// Refuses a run without markers that cannot run every marked test plainly.
+function refuseMarkersOff(args, spec) {
+  if (spec.cloud)
+    throw new Error(
+      `A run without markers refuses the ${args.tier} tier, because it runs against a cloud.`,
+    );
+  if (args.reports.length || args.inconclusive)
+    throw new Error(
+      "A run without markers runs its tier, so it takes no --reports or --inconclusive.",
+    );
+  const selector = args.passthrough.find((a) => SELECTORS.includes(a.split("=")[0]));
+  if (selector)
+    throw new Error(
+      `A run without markers runs every test of each file it runs, so it takes no ${selector.split("=")[0]}. Name test files after -- instead.`,
+    );
+}
+
+// What happened to a test in a run without markers: "timed out", "failing in setup",
+// "passing", "failing" or "skipped", with the failure that shows it.
+export function classify(result) {
+  const text = result.loadFailure ?? result.message ?? "";
+  if (
+    result.attempt === "timedOut" ||
+    /Test timed out in \d+ ?ms|Exceeded timeout of \d+ ?ms for a test/.test(text)
+  )
+    return { outcome: "timed out", failure: text };
+  if (result.loadFailure) return { outcome: "failing in setup", failure: text };
+  if (result.meta?.setupError)
+    return { outcome: "failing in setup", failure: result.meta.setupError };
+  if (/Hook timed out in \d+ ?ms|Exceeded timeout of \d+ ?ms for a hook|_callCircusHook/.test(text))
+    return { outcome: "failing in setup", failure: text };
+  if (result.runner === "playwright") {
+    // A known failure whose body never reached `test.fail()`, such as one under a failing
+    // hook, fails with the expected status "passed".
+    if (!result.marked && result.status === "fail")
+      return { outcome: "failing in setup", failure: text };
+    if (result.marked)
+      return result.attempt === "passed"
+        ? { outcome: "passing", failure: "" }
+        : result.attempt === "failed"
+          ? { outcome: "failing", failure: text }
+          : { outcome: "skipped", failure: "" };
+  }
+  if (result.status === "pass") return { outcome: "passing", failure: "" };
+  if (result.status === "fail") return { outcome: "failing", failure: text };
+  return { outcome: "skipped", failure: "" };
+}
+
+// A failure as one line: no ANSI codes, no stack frames, single spaces.
+function normalizeFailure(text) {
+  return (text ?? "")
+    .replace(/\u001b\[[0-9;]*m/g, "")
+    .split("\n")
+    .filter((l) => !/^\s*(at |❯)/.test(l))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Whether an actual failure matches a recorded `# Fails with:` failure. Each "…" in the
+// recorded text, and a trailing "...", stands for any text, and the recorded parts must
+// occur in order anywhere in the actual failure, because recorded lines keep hand-written
+// prefixes, such as an assertion's own message, and elide a temporary path in the middle.
+export function matchesRecorded(recorded, actual) {
+  const parts = normalizeFailure(recorded)
+    .replace(/\.\.\.$/, "…")
+    .split("…")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const text = normalizeFailure(actual);
+  let at = 0;
+  for (const part of parts) {
+    const found = text.indexOf(part, at);
+    if (found < 0) return false;
+    at = found + part.length;
+  }
+  return parts.length > 0;
+}
+
+// The recorded failures of a scenario's `# Fails with:` lines, by the cited test they name:
+// Map<ref, [failure]>. A line names its test by the repository path, the file's base name or
+// no file, each followed by the quoted test name.
+export function failsWithLines(scenario) {
+  const byTest = new Map();
+  for (const text of scenario.failsWith) {
+    let best = null;
+    for (const t of scenario.tests) {
+      const [path, ...rest] = t.ref.split(" › ");
+      const quoted = `"${rest.join(" › ")}":`;
+      for (const prefix of [`${path} › ${quoted}`, `${basename(path)} › ${quoted}`, quoted])
+        if (text.startsWith(prefix) && (!best || prefix.length > best.prefix.length))
+          best = { ref: t.ref, prefix };
+    }
+    if (!best) continue;
+    if (!byTest.has(best.ref)) byTest.set(best.ref, []);
+    byTest.get(best.ref).push(text.slice(best.prefix.length).trim());
+  }
+  return byTest;
+}
+
+// A `# Fails with:` line for an observed failure, cut at 200 characters.
+function failsWithLine(key, failure) {
+  const [path, ...rest] = key.split(" › ");
+  const line = `# Fails with: ${path} › "${rest.join(" › ")}": ${normalizeFailure(failure)}`;
+  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
+}
+
+// Compares each known failure of a run without markers with its scenarios' recorded
+// failures, prints one outcome per known failure and scenario, and returns the failures of
+// the run. A known failure is a test the run reports as marked, or a cited test whose stored
+// state is an expected failure, among the files that ran or failed to load.
+function compareKnownFailures({ results, files, loadFailures, all }) {
+  const states = existsSync(STATES) ? JSON.parse(readFileSync(STATES, "utf8")) : {};
+  const known = new Map();
+  for (const [key, r] of results) if (r.marked) known.set(key, r);
+  for (const s of all)
+    for (const t of s.tests) {
+      if (known.has(t.ref) || !states[t.ref]?.expected) continue;
+      const path = t.ref.split(" › ")[0];
+      const load = loadFailures.find((f) => f.path === path);
+      if (load) known.set(t.ref, { status: "skip", loadFailure: load.message });
+      else if (files.has(path) && results.has(t.ref)) known.set(t.ref, results.get(t.ref));
+    }
+  const counts = new Map();
+  const out = [];
+  let confirmed = 0;
+  let unconfirmed = 0;
+  for (const [key, r] of [...known].sort(([a], [b]) => a.localeCompare(b))) {
+    const { outcome, failure } = classify(r);
+    const citing = all.filter((s) => s.tests.some((t) => t.ref === key));
+    for (const s of citing.length ? citing : [null]) {
+      const label = s ? `[${s.id}] ${key}` : `${key} (no scenario cites it)`;
+      const recorded = s ? (failsWithLines(s).get(key) ?? []) : [];
+      let shown = outcome;
+      const lines = [];
+      if (outcome === "timed out" || outcome === "failing in setup")
+        lines.push(`  ${firstLine(failure)}`);
+      else if (outcome === "passing") shown = "passing, so the known defect may be fixed";
+      else if (outcome === "failing" && recorded.length === 0) {
+        shown = "not recorded";
+        lines.push(`  ${failsWithLine(key, failure)}`);
+      } else if (outcome === "failing") {
+        shown = recorded.some((f) => matchesRecorded(f, failure)) ? "same" : "different";
+        if (shown === "different") {
+          for (const f of recorded) lines.push(`  recorded: ${f}`);
+          lines.push(`  actual:   ${normalizeFailure(failure)}`);
+        }
+      }
+      const kind = shown.split(",")[0];
+      counts.set(kind, (counts.get(kind) ?? 0) + 1);
+      if (kind === "same") confirmed++;
+      else unconfirmed++;
+      out.push(`${label}: ${shown}`, ...lines);
+    }
+  }
+  const unexpected = [...results].filter(([key, r]) => r.status === "fail" && !known.has(key));
+  if (out.length) console.log(["Known failures without their markers:", ...out].join("\n"));
+  for (const [key, r] of unexpected)
+    console.log(`Unexpected failure: ${key}: ${firstLine(r.message)}`);
+  const tally = [...counts].map(([k, n]) => `${n} ${k}`).join(", ");
+  const total = confirmed + unconfirmed;
+  console.log(
+    `${total} known failure${total === 1 ? "" : "s"}${tally ? `: ${tally}` : ""}; ${unexpected.length} unexpected failure${unexpected.length === 1 ? "" : "s"}.`,
+  );
+  const failures = [];
+  if (unconfirmed)
+    failures.push(
+      `${unconfirmed} known failure${unconfirmed === 1 ? " was" : "s were"} not confirmed`,
+    );
+  if (unexpected.length)
+    failures.push(
+      `${unexpected.length} test${unexpected.length === 1 ? "" : "s"} without a marker failed`,
+    );
+  return failures;
+}
+
+// The Vitest tests whose marker stayed on in a run without markers: a marked test whose
+// body ran without the setup file's record, which would show a failure as a pass.
+function markersStayedOn(results) {
+  const files = new Set();
+  for (const [key, r] of results)
+    if (r.runner === "vitest" && r.marked && !r.meta?.markersOff && r.status !== "skip")
+      files.add(key.split(" › ")[0]);
+  return [...files].map((f) => `the markers stayed on in ${f}`);
+}
+
 // ---------- test lines of this branch ----------
 
 // The test-name patterns among runner arguments: Vitest's and Jest's -t, Playwright's --grep.
@@ -1068,6 +1286,7 @@ function parseArgs(argv) {
     commit: null,
     inconclusive: null,
     dryRun: false,
+    markersOff: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -1082,6 +1301,7 @@ function parseArgs(argv) {
     else if (a === "--commit") args.commit = argv[++i];
     else if (a === "--inconclusive") args.inconclusive = argv[++i];
     else if (a === "--dry-run") args.dryRun = true;
+    else if (a === "--markers-off") args.markersOff = true;
     else if (a === "--root") i++;
     else if (a === "--help" || a === "-h") args.help = true;
     else if (!args.tier) args.tier = a;
@@ -1141,7 +1361,10 @@ async function main() {
     throw new Error("--commit and --command apply only to saved reports and inconclusive runs.");
   if (args.filters.length && !spec.turbo)
     throw new Error(`The ${args.tier} tier takes no --filter.`);
+  if (args.markersOff) refuseMarkersOff(args, spec);
   warnIfDriverMissing();
+  // A run without markers names itself in every row, and changes no mark.
+  const rowCause = (cause) => `no: ${args.markersOff ? "markers off, " : ""}${cause}`;
 
   let commit = args.commit;
   let command = args.command;
@@ -1164,7 +1387,10 @@ async function main() {
     const p = plan(args.tier, args);
     command = p.command;
     const record = { commit, command, startedAt: new Date().toISOString(), reports: [] };
-    if (!args.dryRun) writeRecord(args.tier, record);
+    // A run without markers writes no record, so --reports and --inconclusive never take
+    // it for the tier's run.
+    const keepRecord = !args.dryRun && !args.markersOff;
+    if (keepRecord) writeRecord(args.tier, record);
     installSignalHandlers();
     const run = await runPlan(p);
     if (run.stopped) {
@@ -1172,10 +1398,12 @@ async function main() {
         tier: args.tier,
         commit,
         command,
-        conclusive: `no: stopped by ${run.stopped}`,
+        conclusive: rowCause(`stopped by ${run.stopped}`),
         summary: "0/0/0",
       });
-      console.log(`Stopped by ${run.stopped}: the run was inconclusive, and no mark changed.`);
+      console.log(
+        `Stopped by ${run.stopped}: the run was inconclusive, and no mark${args.markersOff ? ", no test state and no scenario file" : ""} changed.`,
+      );
       return SIGNAL_EXIT[run.stopped];
     }
     reports = run.reports;
@@ -1183,7 +1411,7 @@ async function main() {
     silent = run.silent;
     signals = run.signals;
     statusFiles = run.statusFiles;
-    if (!args.dryRun)
+    if (keepRecord)
       writeRecord(args.tier, { ...record, finishedAt: new Date().toISOString(), reports });
     if (reports.length === 0 && TIERS[args.tier].runner === "playwright")
       console.log(
@@ -1260,12 +1488,29 @@ async function main() {
   causes.push(...signals);
   causes.push(...statusFiles.map(statusCause).filter(Boolean));
   causes.push(...new Set(interrupted));
+  if (args.markersOff) causes.push(...markersStayedOn(results));
   if (causes.length) {
     const cause = causes.join("; ");
-    log(`no: ${cause}`);
+    log(rowCause(cause));
     console.log("No mark changed.");
     console.log(`The run was inconclusive: ${cause}.`);
     return 3;
+  }
+
+  if (args.markersOff) {
+    const failures = compareKnownFailures({ results, files, loadFailures, all: [...scenarios()] });
+    for (const f of loadFailures) console.log(`${f.path} failed to load: ${firstLine(f.message)}`);
+    if (loadFailures.length)
+      failures.push(
+        `${loadFailures.length} file${loadFailures.length === 1 ? "" : "s"} failed to load`,
+      );
+    log(rowCause("no mark changed"));
+    console.log(
+      failures.length
+        ? `The run failed: ${failures.join("; ")}.`
+        : "The run passed: every known failure fails for its recorded reason.",
+    );
+    return failures.length ? 1 : 0;
   }
 
   // Keep a state for each cited test, and change it only when the test's state changes, so
