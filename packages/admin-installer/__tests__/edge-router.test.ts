@@ -3,60 +3,81 @@
  *
  * A browser isolates storage and scopes cookies by host, so the host an app's
  * script runs on decides what that script reaches. These tests run the
- * deployed function sources (edge-functions.ts) against a fake KeyValueStore.
+ * deployed function sources (edge-functions.ts) with the address map they carry.
  * The deployment's domain is `cloud.example.com`; "dice" has its own address
  * and "photos" is installed on the shared one.
  */
 import { describe, expect, it } from "vitest";
 import {
+  ADDRESS_MAP_MARKER,
   FETCH_CONTEXT_HEADER,
   HOST_MODE_HEADER,
   VIEWER_HOST_HEADER,
+  addressMapLine,
   appAssetHostFunctionCode,
   edgeRouterFunctionCode,
-  keyValueStoreIdOf,
   mainAddressOnlyFunctionCode,
-  ownAddressKey,
   ownAddressOf,
-  SHARED_ADDRESS_VALUE,
   sitePathsFunctionCode,
+  type AddressMap,
 } from "../src/builtin-programs/edge-functions";
-import { movedKey } from "../src/builtin-programs/edge-retired-address";
+import { buildAddressMap } from "../src/edge-address-map";
 import { cfRequest, loadFunction, outcome, type CfResponse } from "./helpers/cf-function";
 
 const DOMAIN = "cloud.example.com";
 const DICE = "dice.cloud.example.com";
 const CF_NAME = "d111.cloudfront.net";
-const STORE = {
-  [ownAddressKey("dice")]: ownAddressOf("dice", DOMAIN),
-  [ownAddressKey("photos")]: SHARED_ADDRESS_VALUE,
-};
+const MAP: AddressMap = { own: ["dice"], shared: ["photos"], moved: {} };
 const opts = { ownAddressDomain: DOMAIN };
 
 const kvsIds: string[] = [];
-const router = loadFunction(edgeRouterFunctionCode("store-1", opts), STORE, kvsIds);
-const assets = loadFunction(appAssetHostFunctionCode("store-1", opts), STORE);
+const router = loadFunction(edgeRouterFunctionCode(MAP, opts), {}, kvsIds);
+const assets = loadFunction(appAssetHostFunctionCode(MAP, opts));
 const mainOnly = loadFunction(mainAddressOnlyFunctionCode(opts));
 const sites = loadFunction(sitePathsFunctionCode(opts));
 
 const navigate = { dest: "document", mode: "navigate", site: "none" };
 
-describe("store entries", () => {
-  it("name an app's own address under the deployment's domain", () => {
-    expect(ownAddressKey("dice")).toBe("app:dice");
+describe("the address map (STA-409)", () => {
+  it("names an app's own address under the deployment's domain", () => {
     expect(ownAddressOf("dice", DOMAIN)).toBe(DICE);
   });
 
-  it("read the store the program associates, by the id in its ARN", () => {
-    expect(keyValueStoreIdOf("arn:aws:cloudfront::111122223333:key-value-store/abc-123")).toBe(
-      "abc-123",
-    );
-    expect(kvsIds).toEqual(["store-1"]);
+  it("is the first line of both functions, and neither reads a key value store", () => {
+    const line = 'var OWN=",dice,",SHARED=",photos,",MOVED={};';
+    expect(addressMapLine(MAP)).toBe(line);
+    for (const code of [edgeRouterFunctionCode(MAP, opts), appAssetHostFunctionCode(MAP, opts)]) {
+      expect(code.split("\n")[0]).toBe(line);
+      expect(code.startsWith(ADDRESS_MAP_MARKER)).toBe(true);
+      expect(code).not.toMatch(/cloudfront'|kvs/);
+    }
+    expect(kvsIds).toEqual([]);
   });
 
-  it("refuse an id or a domain that could break out of the source", () => {
-    expect(() => edgeRouterFunctionCode('x"; evil', opts)).toThrow();
-    expect(() => edgeRouterFunctionCode("x", { ownAddressDomain: 'a"b' })).toThrow();
+  it("refuses an id, a move or a domain that could break out of the source", () => {
+    expect(() => edgeRouterFunctionCode({ ...MAP, own: ['x"; evil'] }, opts)).toThrow();
+    expect(() => edgeRouterFunctionCode({ ...MAP, shared: ["a,b"] }, opts)).toThrow();
+    expect(() => edgeRouterFunctionCode({ ...MAP, moved: { dice: 1.5 } }, opts)).toThrow();
+    expect(() => edgeRouterFunctionCode(MAP, { ownAddressDomain: 'a"b' })).toThrow();
+  });
+
+  it("matches no part of a listed id, and no id from a request with a comma", async () => {
+    const map: AddressMap = { own: ["dice-pro"], shared: [], moved: {} };
+    const fn = loadFunction(edgeRouterFunctionCode(map, opts));
+    for (const [host, path] of [
+      [DICE, "/apps/dice/"],
+      ["pro.cloud.example.com", "/apps/pro/"],
+      ["dice-pro,x.cloud.example.com", "/apps/dice-pro,x/"],
+    ]) {
+      const r = cfRequest(path!, { host, ...navigate, cookies: { __Host_sk_token: "t" } });
+      expect(outcome(await fn({ request: r })), host).toBe(404);
+    }
+    const main = cfRequest("/apps/dice/", {
+      host: DOMAIN,
+      ...navigate,
+      cookies: { sk_token: "t" },
+    });
+    expect(outcome(await fn({ request: main }))).toBe("origin");
   });
 });
 
@@ -170,10 +191,16 @@ describe("on the cloud's main address", () => {
     expect(outcome(await router({ request: r }))).toBe("origin");
   });
 
-  it("ignores an entry that names another host, as after a domain change", async () => {
-    const stale = loadFunction(edgeRouterFunctionCode("s", opts), {
-      [ownAddressKey("dice")]: "dice.old.example.com",
-    });
+  it("ignores a recorded address under another domain, as after a domain change", async () => {
+    const stale = loadFunction(
+      edgeRouterFunctionCode(
+        buildAddressMap(
+          [{ appId: "dice", ownAddress: "dice.old.example.com", movedAt: null }],
+          DOMAIN,
+        ),
+        opts,
+      ),
+    );
     const r = cfRequest("/apps/dice/", { host: DOMAIN, ...navigate, cookies: { sk_token: "t" } });
     expect(outcome(await stale({ request: r }))).toBe("origin");
   });
@@ -297,7 +324,7 @@ describe("on an app's own address (CLOUD-RUN-078)", () => {
   });
 
   it("treats every host as shared when the deployment has no own addresses", async () => {
-    const none = loadFunction(edgeRouterFunctionCode("s", { ownAddressDomain: "" }), STORE);
+    const none = loadFunction(edgeRouterFunctionCode(MAP, { ownAddressDomain: "" }));
     const r = cfRequest("/apps/dice/", { host: DICE, cookies: { sk_token: "t" } });
     expect(outcome(await none({ request: r }))).toBe("origin");
     expect(r.headers[HOST_MODE_HEADER]!.value).toBe("shared");
@@ -406,20 +433,17 @@ describe("a moved app", () => {
   const day = 24 * 60 * 60;
   // dice moved onto its own address and photos back to the shared one a day
   // ago; chess moved back to the shared one 31 days ago.
-  const MOVED = {
-    ...STORE,
-    [ownAddressKey("chess")]: SHARED_ADDRESS_VALUE,
-    [movedKey("dice")]: String(now - day),
-    [movedKey("photos")]: String(now - day),
-    [movedKey("chess")]: String(now - 31 * day),
+  const MOVED: AddressMap = {
+    own: ["dice"],
+    shared: ["chess", "photos"],
+    moved: { dice: now - day, photos: now - day, chess: now - 31 * day },
   };
-  const moved = loadFunction(edgeRouterFunctionCode("store-1", opts), MOVED);
+  const moved = loadFunction(edgeRouterFunctionCode(MOVED, opts));
   const PHOTOS_OLD = "photos.cloud.example.com";
   const CHESS_OLD = "chess.cloud.example.com";
 
   async function address(host: string, appId: string, entries = MOVED) {
-    const fn =
-      entries === MOVED ? moved : loadFunction(edgeRouterFunctionCode("store-1", opts), entries);
+    const fn = entries === MOVED ? moved : loadFunction(edgeRouterFunctionCode(entries, opts));
     const res = (await fn({
       request: cfRequest(`/apps/${appId}/_starkeep/address`, { host, dest: "empty", mode: "cors" }),
     })) as CfResponse & { body?: { data: string } };
@@ -464,10 +488,9 @@ describe("a moved app", () => {
       expect((await address("ghost.cloud.example.com", "ghost")).status).toBe(404);
     });
 
-    it("answers a null drain when the store holds no move or a bad one", async () => {
-      expect((await address(DOMAIN, "dice", STORE)).body).toMatchObject({ drainUntil: null });
-      const bad = { ...STORE, [movedKey("dice")]: "soon" };
-      expect((await address(DOMAIN, "dice", bad)).body).toMatchObject({ drainUntil: null });
+    it("answers a null drain when the map holds no move, and for a name the map does not hold", async () => {
+      expect((await address(DOMAIN, "dice", MAP)).body).toMatchObject({ drainUntil: null });
+      expect((await address(DOMAIN, "constructor")).body).toMatchObject({ drainUntil: null });
     });
   });
 
@@ -505,11 +528,10 @@ describe("a moved app", () => {
     }
   });
 
-  it("removes them after the window, and when the store holds no move", async () => {
-    const after = loadFunction(edgeRouterFunctionCode("store-1", opts), {
-      ...STORE,
-      [movedKey("dice")]: String(now - 31 * day),
-    });
+  it("removes them after the window, and when the map holds no move", async () => {
+    const after = loadFunction(
+      edgeRouterFunctionCode({ ...MAP, moved: { dice: now - 31 * day } }, opts),
+    );
     for (const fn of [after, router]) {
       const r = drain(DOMAIN, "/apps/dice/sync/exchange");
       await fn({ request: r });
@@ -550,10 +572,9 @@ describe("a moved app", () => {
       uri: "/auth/start",
     });
     expect(outcome(await start({ app: "dice", return: "/apps/dice/" }))).toBe(301);
-    const after = loadFunction(edgeRouterFunctionCode("store-1", opts), {
-      ...STORE,
-      [movedKey("dice")]: String(now - 31 * day),
-    });
+    const after = loadFunction(
+      edgeRouterFunctionCode({ ...MAP, moved: { dice: now - 31 * day } }, opts),
+    );
     expect(outcome(await start({ app: "dice", drain: "1" }, after))).toBe(301);
   });
 
@@ -568,20 +589,26 @@ describe("a moved app", () => {
     const other = cfRequest("/auth/sign-out", { host: PHOTOS_OLD, ...navigate });
     expect(outcome(await moved({ request: other }))).toBe(404);
   });
-
-  it("grants nothing when the store read throws", async () => {
-    const failing = loadFunction(edgeRouterFunctionCode("store-1", opts), STORE);
-    const r = drain(DOMAIN, "/apps/dice/sync/exchange");
-    await failing({ request: r });
-    expect(r.cookies).toEqual({});
-  });
 });
 
 describe("size", () => {
-  it("keeps every function under CloudFront's 10 KB limit", () => {
+  const EMPTY: AddressMap = { own: [], shared: [], moved: {} };
+  // 23 apps with 63-character ids, every one on its own address and moved
+  // this month: the fewest apps the map holds (F141).
+  const ids = Array.from(
+    { length: 23 },
+    (_, i) => `${String(i).padStart(2, "0")}${"a".repeat(61)}`,
+  );
+  const FULL: AddressMap = {
+    own: ids,
+    shared: [],
+    moved: Object.fromEntries(ids.map((id) => [id, 1765900000])),
+  };
+
+  it("keeps every function under CloudFront's 10 KB limit with a full map", () => {
     for (const code of [
-      edgeRouterFunctionCode("0123456789abcdef0123456789abcdef", opts),
-      appAssetHostFunctionCode("0123456789abcdef0123456789abcdef", opts),
+      edgeRouterFunctionCode(FULL, opts),
+      appAssetHostFunctionCode(FULL, opts),
       mainAddressOnlyFunctionCode(opts),
       sitePathsFunctionCode(opts),
     ]) {
@@ -589,8 +616,8 @@ describe("size", () => {
     }
   });
 
-  it("keeps the router under 9 KB, so the next rule has room", () => {
-    const code = edgeRouterFunctionCode("0123456789abcdef0123456789abcdef", opts);
+  it("keeps the router's rules under 9 KB, so the map keeps at least 1 KB", () => {
+    const code = edgeRouterFunctionCode(EMPTY, opts);
     expect(Buffer.byteLength(code)).toBeLessThan(9 * 1024);
   });
 });

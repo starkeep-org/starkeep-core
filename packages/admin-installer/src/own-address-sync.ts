@@ -41,15 +41,23 @@ import {
   GetKeyCommand,
   PutKeyCommand,
 } from "@aws-sdk/client-cloudfront-keyvaluestore";
-import {
-  ownAddressKey,
-  ownAddressOf,
-  SHARED_ADDRESS_VALUE,
-} from "./builtin-programs/edge-functions";
-import { movedKey } from "./builtin-programs/edge-retired-address";
+import { ownAddressOf } from "./builtin-programs/edge-functions";
 import { checkDomainPointsAt, ownAddressDomain, type CustomDomainStatus } from "./custom-domain";
 import type { AwsCredentials } from "./session";
 import { readinessMessages, type OwnAddressReadiness } from "./own-address-readiness";
+
+/** The store value for an installed web app on the shared address. */
+export const SHARED_ADDRESS_VALUE = "shared";
+
+/** The KeyValueStore key that names `appId`'s own address. */
+export function ownAddressKey(appId: string): string {
+  return `app:${appId}`;
+}
+
+/** The KeyValueStore key that holds the time `appId` last moved. */
+export function movedKey(appId: string): string {
+  return `moved:${appId}`;
+}
 
 /** The cloud operator's choice; null leaves the app on the deployment's default. */
 export type AddressChoice = "own" | "shared";
