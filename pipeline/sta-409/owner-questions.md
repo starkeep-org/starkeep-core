@@ -73,6 +73,20 @@ Problem: The installer must rewrite the edge functions' address map through the 
 
 Answer:
 
+### F143. Should the update read the edge's deployed code to skip the carry on an edge without the address route? — STA-409, Provisional
+
+Problem: The cloud operator of a deployment last updated from main between 3cb7de42 and 93b6e354 cannot finish the platform update while one web app's origin fails on every request, and a member of an app whose old edge failed one store read loses that app's drain window. Review 3 found both paths by code reading (`review-3.md`, section "For the user", finding 1).
+
+The carry reads each app's drain window from the old edge before the deploy. An edge from before the address route passes the request to the app's origin. A 4xx or a 200 without the route's JSON carries no window, but a 5xx stops the update, so an app whose origin always fails stops every rerun. The old route also answers a failed store read with "no window".
+
+- Option 1: Accept both paths. The stuck operator uninstalls the failing web app, or fixes its origin, and runs the update again; the refusal names the app. A failed store read at the edge is rare and loses one app's window of at most 30 days.
+- Option 2: Read the deployed router's code with the free CloudFront `GetFunction` call before the carry, and skip the carry when the code has no address route. This closes the first path at no cost, adds one more change to the carry logic, and needs one more review round before step 7.
+- Option 3: Read the store's entries with one billed `ListKeys` call per deployment instead of the edge. This closes both paths, but bills one more call per deployment, like F140.
+- Recommendation: Option 1, because both paths need a rare cloud state, the first has a workaround the operator can apply, and the review loop ends here. Option 2 is the fallback if the owner wants no stuck path.
+- Scope: Provisional. Option 2 changes one function of the carry and its tests before merge; nothing that option 1 ships stores data that option 2 would have to undo.
+
+Answer:
+
 ## Answered
 
 ### F141. May the web apps stop at the room the edge's 10 KB functions leave, with an install beyond that room refused? — STA-409, Provisional
