@@ -233,3 +233,5 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-14 | 5039480a | e2e | `pnpm turbo run test:e2e --continue --env-mode=loose -- --workers=2` | yes | 45/0/0 |
 | 2026-12-15 | 2ecd55a0 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/cli -- --maxWorkers=2` | yes | 572/0/0 |
 | 2026-12-15 | 2ecd55a0 | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/cli -- --maxWorkers=2` | yes | 160/0/0 |
+| 2026-12-15 | b000195d | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/cli -- --maxWorkers=2` | yes | 572/0/0 |
+| 2026-12-15 | b000195d | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/cli -- --maxWorkers=2` | yes | 160/0/0 |
