@@ -130,7 +130,7 @@ Scenario Outline: [TOOLS-367] A contributor whose known failure fails for anothe
   # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > reports a timeout as timed out though the recorded line names a timeout (TOOLS-367)"
   # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > prints a ready line for a known failure whose scenario records none (TOOLS-367)"
   # Test: packages/cli/__tests__/integration/scenario-marks-runners.test.ts › "real runners > never confirms a real Vitest timeout or a beforeAll that fails only when the whole file runs (TOOLS-367)"
-  # Result: not run yet
+  # Result: passing since 2026-12-15 (unit, b59e2568)
   Given a test marked as an expected failure belongs to a scenario
   When the contributor runs the test's tier through `pnpm scenario-marks` with the expected-failure markers turned off
   And <outcome>
@@ -153,7 +153,7 @@ Scenario Outline: [TOOLS-368] A contributor's run of known failures without thei
   # Intent: confirmed
   # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > writes no mark, no test state, no run record and no scenario file, and logs one markers-off row (TOOLS-368)"
   # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > leaves the working tree unchanged outside the run log when Ctrl-C stops the run (TOOLS-368)"
-  # Result: not run yet
+  # Result: passing since 2026-12-15 (unit, b59e2568)
   Given a contributor's working tree has no changes
   When the contributor runs a tier through `pnpm scenario-marks` with the expected-failure markers turned off
   And <end>
