@@ -3231,6 +3231,20 @@ Scenario: [APP-LIFE-317] A member who opens a moved app's old address more than 
 
 ```gherkin
 @cloud
+Scenario: [APP-LIFE-383] A member whose app moved shortly before the platform update that removes the old own-address store still moves the waiting changes
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The 30 days count from the move, not from the update (APP-LIFE-317). CLOUD-SETUP-380 covers the update itself.
+  Given a member made changes in an offline-ready app's copy that had not reached the cloud
+  And the cloud operator moved the app to another address 10 days ago
+  And the cloud operator then updated the platform, which removed the old own-address store
+  When the member opens the app's old address with the network up
+  Then the browser shows "Moving <app name> to its new address" while the changes reach the cloud
+  And the browser then lands on the same page at the new address, where the app shows the changes
+```
+
+```gherkin
+@cloud
 Scenario: [APP-LIFE-294] A cloud operator on a deployment with a custom domain finds apps installed earlier on their own addresses after the next platform update
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default onto own addresses once the domain is active, and names them"

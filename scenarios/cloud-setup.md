@@ -1193,6 +1193,19 @@ Scenario: [CLOUD-SETUP-064] A cloud operator whose bootstrap stack is out of dat
   And the message names "starkeep update --platform --bootstrap" and keeps AWS's own refusal text
 ```
 
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-382] A cloud operator who installs a new cloud with apps on their own addresses finds no CloudFront key value store in the AWS account
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A CloudFront key value store bills every API call and has no free tier (STA-409). Own addresses work without one.
+  Given the AWS account holds no deployment with the prefix "sk1"
+  When the cloud operator installs the cloud data server with the prefix "sk1" on the custom domain "cloud.example.com"
+  And the cloud operator installs "dice" on its own address, moves it to the shared address and back, and uninstalls it
+  Then "dice" answered on "dice.cloud.example.com" while it held its own address
+  And the AWS console's list of CloudFront key value stores shows no store for "sk1" at any point
+```
+
 ## Uninstalling the cloud data server
 
 ```gherkin
@@ -1666,6 +1679,20 @@ Scenario: [CLOUD-SETUP-231] A cloud operator whose cloud never set up backups ge
   When the cloud operator runs "starkeep update --platform --bootstrap" and answers yes
   Then "starkeep cloud backup list" shows the backup with the kind "before upgrade <upgrade>"
   And the output says "The cloud is back in service."
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-380] A cloud operator whose cloud predates the change of own addresses finds the old own-address store gone after the next platform update, and every app on its address
+  # Intent: unclear F140
+  # Result: no test yet
+  # Note: The old store is the CloudFront key value store that own addresses used before STA-409, named after the deployment's prefix. The cloud operator sees it in the AWS console's list of CloudFront key value stores.
+  Given the cloud answers on "cloud.example.com", and its AWS account holds the key value store "sk1-own-addresses"
+  And "dice" answers on "dice.cloud.example.com", and "chess" answers on the shared address
+  When the cloud operator updates the platform
+  Then the AWS account no longer holds "sk1-own-addresses"
+  And "dice" still answers on "dice.cloud.example.com", and "chess" on the shared address
+  And a member who opens either app during or after the update reaches it on that address
 ```
 
 ### Upgrades of the cloud's database
@@ -3646,6 +3673,23 @@ Scenario: [CLOUD-SETUP-244] A cloud operator who tears down the cloud data serve
   Then the output says "Kept 30 backups of the database. The last expires on 2027-01-07."
   And the cloud operator finds the 30 backups still in the account
   And no backup failure is reported for the removed database
+```
+
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-381] A cloud operator who removes a cloud data server that still holds the old own-address store finds the store gone
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A cloud data server holds the store when its last update predates STA-409 (CLOUD-SETUP-380).
+  Given the AWS account holds the key value store "sk1-own-addresses" of the cloud data server with the prefix "sk1"
+  When the cloud operator <removes the cloud data server>
+  Then the AWS account no longer holds "sk1-own-addresses"
+  And the output lists no failure for the store
+
+  Examples:
+    | removes the cloud data server                                                      |
+    | runs "scripts/teardown-cloud-data-server.sh --prefix sk1 --region us-east-2 --yes" |
+    | confirms the cloud data server's uninstall                                         |
 ```
 
 ### Removing everything
