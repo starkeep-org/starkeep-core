@@ -164,6 +164,7 @@ export const uninstallCloudDataServerOp: Operation<
   delete cleared.cloudfrontDomain;
   delete cleared.ownAddressStoreArn;
   delete cleared.distributionId;
+  delete cleared.carriedMoves;
   writeInstallerConfig(ctx.starkeepDir, cleared);
 
   // The backups outlive the database until each one expires (STA-309,
