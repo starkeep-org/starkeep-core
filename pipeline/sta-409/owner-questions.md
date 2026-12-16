@@ -12,6 +12,8 @@ Each deployment that ran STA-95's own addresses holds one store: the live deploy
 
 - Option 1: The update deletes the old store and bills its few calls once. The account then holds no store, and teardown has nothing left to delete.
 - Option 2: The update drops the store from the deployment's Pulumi state without deleting it, and bills nothing. The store stays in the account with its entries and costs nothing while unused (assumption 5 of `requirements.md`). Teardown or a later cleanup still has to delete it, which bills the same calls then, and a deployment nobody tears down keeps an orphan store for good, against the project's rule that teardown leaves nothing behind.
+The planner's count (step 3, `plan.md`, section "Upgrade of a deployment that holds the store"): 2 billed calls per deployment, $0.002. Pulumi's refresh describes the store once, and Pulumi's delete makes one call with the ETag from state and polls nothing afterwards. Each failed rerun between the refresh and the delete adds 1 call.
+
 - Recommendation: Option 1, because option 2 only defers the same calls to teardown and leaves orphan stores in accounts that are never torn down, while option 1 ends every store's calls at a known moment.
 - Scope: Provisional. Option 2 would replace the deletion step with a removal from state, one small step in the update, and drop the store from CLOUD-SETUP-380's outcome. The change waits for the answer before it merges, because the first live update spends the calls.
 
@@ -28,6 +30,73 @@ Scenario: [CLOUD-SETUP-380] A cloud operator whose cloud predates the change of 
   And "dice" still answers on "dice.cloud.example.com", and "chess" on the shared address
   And a member who opens either app during or after the update reaches it on that address
 ```
+
+Answer:
+
+### F141. May own addresses stop at the room the edge's 10 KB functions leave, with each app beyond that room on the shared address? — STA-409, Provisional
+
+Problem: A cloud operator with many web apps finds that a new app cannot take its own address once the edge's address map is full, although requirement 11 says every web app can take one.
+
+The replacement keeps the address map inside the edge's two functions, and CloudFront caps a function at 10 KB with no increase. The router function's rules take about 6,880 bytes, which leaves about 3,300 bytes for the map. An app on its own address takes its id's length plus 1 byte, and a move in the last 30 days adds its id's length plus 14 bytes. The room therefore holds at least 23 apps when every id has 63 characters and every app moved recently, 51 such apps without recent moves, and about 360 apps with 8-character ids. The room shrinks as the edge gains rules, and a test keeps at least 1 KB for the map. The live deployment runs a handful of apps today.
+
+- Option 1: The cap stands. An install that would overflow the map leaves the app on the shared address and says why, as for an app whose code cannot sign members in on its own address (APP-LIFE-343). A move to an own address that would overflow stops with the same reason. Nothing else changes.
+- Option 2: The cap stands, and an install that would overflow stops before it changes anything. The operator must make room first.
+- Option 3: No cap, through Lambda@Edge or a function network call that reads the map. Both bill every request with no free tier, against the owner's cost rule.
+- Recommendation: Option 1, because the app stays usable and the operator learns the reason, while option 2 blocks an install over an address the operator may not need, and option 3 adds a paid service.
+- Scope: Provisional. Option 2 would turn one fallback into a refusal in the address decision, a small change. The change waits for the answer before it merges, because the cap is visible behaviour.
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-385] A cloud operator whose cloud's edge holds no room for another own address finds a newly installed app on the shared address
+  # Intent: unclear F141
+  # Result: no test yet
+  # Note: The edge keeps the address map inside its functions, which CloudFront caps at 10 KB (STA-409). The room depends on the apps' id lengths: at least 23 apps when every id has 63 characters, about 360 with 8-character ids.
+  Given the cloud answers on "cloud.example.com", and its edge holds no room for another own address
+  When the cloud operator installs "dice" without choosing an address
+  Then the install finishes, and "dice" answers on the shared address
+  And the install says "dice stays on the shared address: the cloud's edge has no room for another own address. Move an app to the shared address or uninstall one to make room."
+  And a move of "dice" to its own address stops with the same reason
+```
+
+Answer:
+
+### F142. May the tester run one upgrade rehearsal that bills at most 20 KeyValueStore calls ($0.02), once? — STA-409, Provisional
+
+Problem: The cloud operator's live deployment would be the first real run of the upgrade that removes the old store and carries each recent move's drain window, unless a test stack holds a store first, and creating one bills store calls.
+
+No test stack holds a store today: the `sktest` stack was torn down on 2026-12-16, and only the live deployment keeps its store. Requirement 10 assumed a kept-up `sktest` stack with a store. The rehearsal installs the current main branch's cloud data server on `sktest95` with a custom domain, installs one app, moves it once, then updates the stack with the branch and tears it down. Its store calls: the store's creation and the creation waiter's describes (about 3), the app's address write (3: a key read, a describe and a put), the move (5), the update's describe and delete (2), and the retries the installer makes while IAM propagates a grant (up to about 7 more). That totals 13 to 20 calls, $0.013 to $0.02, once.
+
+- Option 1: Run the rehearsal once, after the unit tests pass, and check CLOUD-SETUP-380 and APP-LIFE-383 on it.
+- Option 2: Run no rehearsal. Unit tests with fakes cover the upgrade, and the live update is its first real run, with a 2-call removal and the drain-window carry untested against AWS.
+- Recommendation: Option 1, because $0.02 once buys a real run of the only path that touches the live deployment's store and the members' waiting changes, while option 2 makes the live deployment the test.
+- Scope: Provisional. The rest of the work proceeds. The rehearsal itself is an action the operator approves before the agent acts (section "Permission levels" of the `development-process` skill), so the tester runs it only after the answer, and the change does not merge before the answer. Option 2 drops one test run and nothing else.
+
+Answer:
+
+### A140. May the registry gain a nullable column for each app's last move, filled once from the edge's answers during the upgrade? — STA-409, Provisional
+
+Problem: A member whose app moved in the 30 days before the upgrade loses the drain window for the changes waiting on the old address (APP-LIFE-383), unless the move's time survives the old store's removal.
+
+The old store holds each move's time, and the edge reads it there. The replacement needs a durable home for the time that the edge's code can be built from. The upgrade fills the column from the edge's own answer to `GET /apps/<appId>/_starkeep/address`, which costs no billed call. An additive ledger migration (`0004_own_address_moved_at`) adds the column.
+
+- Option 1: A nullable `timestamptz` column on `platform.app_registry`, beside `own_address`, filled once from the edge.
+- Option 2: One SSM standard parameter per moved app. No migration, but a second record beside the registry's address, which can disagree with it, and new deletions on every teardown path.
+- Option 3: The move times live only in the published function code, and every writer reads them back from it. No migration, but a recreated function or a failed read loses every drain window without a trace.
+- Recommendation: Option 1, because the registry already holds the address that the move belongs to, the migration is additive, and teardown already removes the database.
+- Scope: Provisional. Option 2 or 3 would replace the column and the registry write in two modules, and drop the migration. The change waits for the answer, because the migration lands in every deployment's database.
+
+Answer:
+
+### A141. May admin-installer swap the KeyValueStore SDK client and the SigV4A signer for the CloudFront SDK client? — STA-409, Merge-safe
+
+Problem: The installer must rewrite the edge functions' address map through the CloudFront API, and admin-installer has no CloudFront client today.
+
+`@aws-sdk/client-cloudfront` belongs to the same AWS SDK v3 family as the installer's other clients, and the lockfile already holds it for the custom-domain test suite. The change removes `@aws-sdk/client-cloudfront-keyvaluestore` and `@aws-sdk/signature-v4a`.
+
+- Option 1: Add `@aws-sdk/client-cloudfront`, and remove the two store packages.
+- Option 2: Call the AWS CLI from the installer, which the installer does nowhere else and which needs the CLI on every operator's machine.
+- Recommendation: Option 1, because the SDK client matches every other AWS call the installer makes, and the package count drops by one.
+- Scope: Merge-safe. A different answer swaps one client inside one module.
 
 Answer:
 

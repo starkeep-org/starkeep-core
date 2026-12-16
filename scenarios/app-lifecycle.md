@@ -3245,6 +3245,32 @@ Scenario: [APP-LIFE-383] A member whose app moved shortly before the platform up
 
 ```gherkin
 @cloud
+Scenario: [APP-LIFE-384] A cloud operator whose cloud still holds the old own-address store is told to update the platform before installing a web app or moving one
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The old store is the CloudFront key value store of CLOUD-SETUP-380. A newer starkeep keeps the address map in the edge's code, which the platform update brings, so an install before the update would record an address that the edge never learns.
+  Given the cloud's AWS account holds the key value store "sk1-own-addresses", because the cloud's last platform update predates the change of own addresses
+  And the cloud operator's starkeep includes the change
+  When the cloud operator installs "dice", or moves "dice" to another address
+  Then the command stops before it changes anything, and says "This cloud predates the current own addresses. Update the platform first: starkeep update --all."
+  And every app answers on the address it had before
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-385] A cloud operator whose cloud's edge holds no room for another own address finds a newly installed app on the shared address
+  # Intent: unclear F141
+  # Result: no test yet
+  # Note: The edge keeps the address map inside its functions, which CloudFront caps at 10 KB (STA-409). The room depends on the apps' id lengths: at least 23 apps when every id has 63 characters, about 360 with 8-character ids.
+  Given the cloud answers on "cloud.example.com", and its edge holds no room for another own address
+  When the cloud operator installs "dice" without choosing an address
+  Then the install finishes, and "dice" answers on the shared address
+  And the install says "dice stays on the shared address: the cloud's edge has no room for another own address. Move an app to the shared address or uninstall one to make room."
+  And a move of "dice" to its own address stops with the same reason
+```
+
+```gherkin
+@cloud
 Scenario: [APP-LIFE-294] A cloud operator on a deployment with a custom domain finds apps installed earlier on their own addresses after the next platform update
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default onto own addresses once the domain is active, and names them"
