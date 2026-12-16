@@ -448,7 +448,7 @@ Scenario Outline: [APP-DEV-376] An app developer whose cloud journey uninstalls 
   # Test: e2e-aws/src/app-logs.unit.test.ts › "the app's error lines before the uninstall > lists each error line since the run began with its function's name, and keeps them in the run state (APP-DEV-376)"
   # Test: e2e-aws/src/app-logs.unit.test.ts › "the app's error lines before the uninstall > says that the app's functions logged no error (APP-DEV-376)"
   # Test: e2e-aws/src/app-logs.unit.test.ts › "the app's error lines before the uninstall > says why the logs could not be read, and never throws (APP-DEV-376)"
-  # Result: not run yet
+  # Result: passing since 2026-12-15 (unit, 75419302)
   # Coverage: partial. The unit tests drive the log read and its report with a fake CloudWatch Logs. Only the tier-3 journey shows the report before a real uninstall, and Probe may log no error, so a live run covers the second row alone.
   # Note: An uninstall removes the app's cloud functions together with their logs. A journey once removed the log of the app under test before anyone could read it, so no check could say whether the app had logged errors during the run.
   Given an app developer runs the tier-3 journey against their app
