@@ -59,32 +59,6 @@ export function buildTempInstallDdlPolicy(stackPrefix: string): string {
 }
 
 /**
- * The own-address store's entries (STA-95, `own-address-sync.ts`): an app's
- * install writes the app's entry, an uninstall of its web app deletes it, and
- * a platform update rewrites every app's entry.
- * The store's data plane is `cloudfront-keyvaluestore`, a service of its own,
- * and it offers no condition that holds a write to one key, so the grant names
- * the deployment's one store. Absent, as for a cloud data server install that
- * predates the store, the policy grants nothing on it.
- */
-function ownAddressStoreStatements(sid: string, storeArn: string | undefined): object[] {
-  if (!storeArn) return [];
-  return [
-    {
-      Sid: sid,
-      Effect: "Allow",
-      Action: [
-        "cloudfront-keyvaluestore:DescribeKeyValueStore",
-        "cloudfront-keyvaluestore:GetKey",
-        "cloudfront-keyvaluestore:PutKey",
-        "cloudfront-keyvaluestore:DeleteKey",
-      ],
-      Resource: storeArn,
-    },
-  ];
-}
-
-/**
  * The edge's address map (STA-409, `edge-address-publish.ts`): an app's
  * install, an address change, an uninstall of a web app and the platform's
  * sync rewrite the map line of the deployment's two functions, publish them,
@@ -140,22 +114,10 @@ export function buildTempEdgeAddressPolicy(
 }
 
 /**
- * Temp policy for the install-infra-role that holds only the own-address
- * store grant, for an address change or a platform update, which write the
- * store without deploying anything (`own-address-access.ts`).
- */
-export function buildTempOwnAddressPolicy(storeArn: string): string {
-  return JSON.stringify({
-    Version: "2012-10-17",
-    Statement: ownAddressStoreStatements("TempOwnAddressStore", storeArn),
-  });
-}
-
-/**
  * Temp policy for the install-infra-role, scoped to a single app being
  * installed. Attached to ${stackPrefix}-install-infra-role under policy name
  * temp-install-infra-${appId} and detached as the install's last step, after
- * the compute stack and the own-address store write. The install-infra-role itself has zero standing power at steady
+ * the compute stack and the address map's write. The install-infra-role itself has zero standing power at steady
  * state; this is the ephemeral grant that lets it provision the app's
  * Lambda(s), log group(s), and API Gateway routes.
  *
@@ -168,7 +130,7 @@ export function buildTempInstallInfraPolicy(
   appId: string,
   accountId: string,
   region: string,
-  ownAddressStoreArn?: string,
+  distributionId?: string,
 ): string {
   const pulumiStateBucket = `${stackPrefix}-pulumi-state-${accountId}-${region}`;
   return JSON.stringify({
@@ -356,7 +318,12 @@ export function buildTempInstallInfraPolicy(
           StringEquals: { "iam:PassedToService": "lambda.amazonaws.com" },
         },
       },
-      ...ownAddressStoreStatements("TempInstallInfraOwnAddress", ownAddressStoreArn),
+      ...edgeAddressStatements(
+        "TempInstallInfraOwnAddress",
+        stackPrefix,
+        accountId,
+        distributionId,
+      ),
     ],
   });
 }
@@ -367,7 +334,7 @@ export function buildTempUninstallInfraPolicy(
   appId: string,
   accountId: string,
   region: string,
-  ownAddressStoreArn?: string,
+  distributionId?: string,
 ): string {
   const pulumiStateBucket = `${stackPrefix}-pulumi-state-${accountId}-${region}`;
   return JSON.stringify({
@@ -501,7 +468,12 @@ export function buildTempUninstallInfraPolicy(
           "arn:aws:apigateway:*::/tags/*",
         ],
       },
-      ...ownAddressStoreStatements("TempUninstallInfraOwnAddress", ownAddressStoreArn),
+      ...edgeAddressStatements(
+        "TempUninstallInfraOwnAddress",
+        stackPrefix,
+        accountId,
+        distributionId,
+      ),
     ],
   });
 }

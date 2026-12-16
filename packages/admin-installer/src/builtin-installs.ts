@@ -251,6 +251,11 @@ export interface CloudDataServerInstallOutputs {
   keptCertificate?: KeptCertificate;
   /** The CloudFront KeyValueStore that maps each app to its own address (STA-95). */
   ownAddressStoreArn: string;
+  /**
+   * The platform distribution, whose two functions carry the edge's address
+   * map (STA-409). Absent until the program carries the map.
+   */
+  distributionId?: string;
   apiGatewayId: string;
   apiGatewayExecutionArn: string;
   authorizerId: string;

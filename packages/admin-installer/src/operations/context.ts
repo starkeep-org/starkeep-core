@@ -21,8 +21,8 @@ import type {
   uninstallDrive,
 } from "../builtin-installs";
 import type { deleteAppDataCloud } from "../cloud-app-data";
-import type { createDsqlRegistry, RecordedAddress } from "../registry";
-import type { OwnAddressStore } from "../own-address-sync";
+import type { createDsqlRegistry, OwnAddressRow, RecordedAddress } from "../registry";
+import type { CloudFrontSender, DeployWait } from "../edge-address-publish";
 import type { ensurePulumiPassphrase } from "../pulumi-passphrase";
 import type { probeAnonymousSurface } from "../post-install-probe";
 import type { probePublicSite } from "../public-site-probe";
@@ -83,8 +83,15 @@ export interface OperationOverrides {
   deployedAppSource?: (appId: string) => Promise<SourceCommit | null>;
   /** An app's recorded address, from the registry. */
   recordedAddress?: (appId: string) => Promise<RecordedAddress | null>;
-  /** The edge's own-address store. Tests pass an in-memory one. */
-  ownAddressStore?: OwnAddressStore;
+  /** The installed web apps' addresses and moves, from the registry. */
+  ownAddressRows?: () => Promise<OwnAddressRow[]>;
+  /**
+   * CloudFront's function API, for the address map's writes, without the
+   * temp policy around it (`edge-address-publish.ts`). Tests pass a fake.
+   */
+  edgeCloudFront?: CloudFrontSender;
+  /** How the wait for the distribution polls. Tests pass a sleep that returns at once. */
+  deployWait?: DeployWait;
   /**
    * Whether an installed app's deployed code can sign members in on an own
    * address (`own-address-readiness.ts`). Tests stand in for the app folders.

@@ -422,7 +422,7 @@ export async function attachTempInstallInfraPolicy(
   accountId: string,
   region: string,
   managerCreds: AwsCredentials,
-  ownAddressStoreArn?: string,
+  distributionId?: string,
 ): Promise<void> {
   const iam = makeIamClient(managerCreds);
   await iam.send(
@@ -434,7 +434,7 @@ export async function attachTempInstallInfraPolicy(
         appId,
         accountId,
         region,
-        ownAddressStoreArn,
+        distributionId,
       ),
     }),
   );
@@ -465,7 +465,7 @@ export async function attachTempUninstallInfraPolicy(
   accountId: string,
   region: string,
   managerCreds: AwsCredentials,
-  ownAddressStoreArn?: string,
+  distributionId?: string,
 ): Promise<void> {
   const iam = makeIamClient(managerCreds);
   await iam.send(
@@ -477,7 +477,7 @@ export async function attachTempUninstallInfraPolicy(
         appId,
         accountId,
         region,
-        ownAddressStoreArn,
+        distributionId,
       ),
     }),
   );

@@ -1,12 +1,26 @@
-/** `setCloudAppAddressOp`: moving an installed web app between addresses (APP-LIFE-292). */
+/**
+ * `setCloudAppAddressOp`: moving an installed web app between addresses
+ * (APP-LIFE-292). The move records the address, then publishes the edge's
+ * address map through a fake CloudFront and waits for the distribution
+ * (STA-409).
+ */
 import { describe, expect, it } from "vitest";
 import { setCloudAppAddressOp } from "../../src/operations/set-cloud-app-address.js";
 import type { OwnAddressReadiness } from "../../src/own-address-readiness.js";
-import type { OwnAddressStore } from "../../src/own-address-sync.js";
-import type { InstalledApp } from "../../src/registry.js";
-import { INSTALLED_CONFIG, starkeepDirWith, testContext, withCode } from "./helpers.js";
+import type { InstalledApp, OwnAddressRow } from "../../src/registry.js";
+import { FakeCloudFront } from "../helpers/fake-cloudfront.js";
+import {
+  fullAddressRows,
+  INSTALLED_CONFIG,
+  starkeepDirWith,
+  testContext,
+  withCode,
+} from "./helpers.js";
 
 const STORE = "arn:aws:cloudfront::123456789012:key-value-store/abc";
+const ROUTER = "sktest-signed-out-redirect";
+/** Apps on their own addresses that leave no room for "dice" on its own. */
+const FULL = fullAddressRows("dice", "cloud.example.com");
 const DOMAIN_STATUS = {
   name: "cloud.example.com",
   mode: "route53",
@@ -18,7 +32,7 @@ const DOMAIN_STATUS = {
 const ON_DOMAIN = {
   ...INSTALLED_CONFIG,
   publicBaseUrl: "https://cloud.example.com",
-  ownAddressStoreArn: STORE,
+  distributionId: "E1DIST",
   customDomainStatus: DOMAIN_STATUS,
 };
 
@@ -28,20 +42,12 @@ function setup(
     app?: Partial<InstalledApp> | null;
     foreignRecords?: (opts: { name: string }) => Promise<string[]>;
     readiness?: OwnAddressReadiness;
+    others?: OwnAddressRow[];
   } = {},
 ) {
-  const entries = new Map<string, string>();
-  const store: OwnAddressStore = {
-    get: async (k) => entries.get(k),
-    put: async (k, v) => void entries.set(k, v),
-    delete: async (k) => void entries.delete(k),
-    update: async (k, decide) => {
-      const current = entries.get(k);
-      const next = await decide(current);
-      if (next !== undefined && next !== current) entries.set(k, next);
-    },
-  };
+  const cf = new FakeCloudFront("sktest");
   const recorded: { choice?: unknown; ownAddress?: unknown } = {};
+  const moves: unknown[] = [];
   const app: InstalledApp | null =
     options.app === null
       ? null
@@ -59,23 +65,44 @@ function setup(
         };
   let closed = 0;
   const t = testContext(starkeepDirWith(options.config ?? ON_DOMAIN), {
-    ownAddressStore: store,
+    edgeCloudFront: cf,
+    deployWait: { sleep: async () => {} },
     // This computer holds the app's folder at the commit the cloud runs.
     appReadiness: async () => options.readiness ?? { state: "ready", version: "0.17.0" },
     ...(options.foreignRecords ? { findForeignRecords: options.foreignRecords } : {}),
     createDsqlRegistry: (() => ({
       listInstalledApps: async () => (app ? [app] : []),
       recordAddressChoice: async (_id: string, choice: unknown) => void (recorded.choice = choice),
-      recordOwnAddress: async (_id: string, host: unknown) => void (recorded.ownAddress = host),
+      recordOwnAddress: async (_id: string, host: string | null, movedAt?: Date) => {
+        recorded.ownAddress = host;
+        moves.push(movedAt);
+      },
+      ownAddressRows: async () => [
+        ...(options.others ?? []),
+        ...(app
+          ? [
+              {
+                appId: app.appId,
+                ownAddress:
+                  "ownAddress" in recorded
+                    ? (recorded.ownAddress as string | null)
+                    : app.ownAddress,
+                movedAt: null,
+              },
+            ]
+          : []),
+      ],
       close: async () => void closed++,
     })) as never,
   });
-  return { t, entries, recorded, closed: () => closed };
+  /** The map line the live router carries. */
+  const line = () => cf.liveLine(ROUTER);
+  return { t, cf, line, recorded, moves, closed: () => closed };
 }
 
 describe("setCloudAppAddressOp", () => {
   it("moves a shared-address app to its own address, and says members sign in again", async () => {
-    const { t, entries, recorded } = setup();
+    const { t, cf, line, recorded, moves } = setup();
     const result = await setCloudAppAddressOp(t.ctx, { appId: "dice", address: "own" }, t.emit);
     expect(result).toEqual({
       appId: "dice",
@@ -83,39 +110,36 @@ describe("setCloudAppAddressOp", () => {
       ownAddress: "dice.cloud.example.com",
       url: "https://dice.cloud.example.com/apps/dice",
     });
-    expect(entries.get("app:dice")).toBe("dice.cloud.example.com");
+    expect(line()).toBe('var OWN=",dice,",SHARED=",",MOVED={};');
     expect(recorded).toEqual({ choice: "own", ownAddress: "dice.cloud.example.com" });
+    // A move records its time, and the command waits for the edge.
+    expect(moves).toEqual([expect.any(Date)]);
+    expect(cf.calls.at(-1)).toBe("GetDistribution");
+    expect(cf.calls.some((c) => /KeyValueStore|Key$/.test(c))).toBe(false);
     expect(t.progress()).toContain("sign in to dice once more");
   });
 
   it("moves an own-address app back to the shared address, whose old name then forwards", async () => {
-    const { t, entries, recorded } = setup({
+    const { t, line, recorded } = setup({
       app: { addressChoice: "own", ownAddress: "dice.cloud.example.com" },
     });
     const result = await setCloudAppAddressOp(t.ctx, { appId: "dice", address: "shared" }, t.emit);
     expect(result.url).toBe("https://cloud.example.com/apps/dice");
-    expect(entries.get("app:dice")).toBe("shared");
+    expect(line()).toBe('var OWN=",",SHARED=",dice,",MOVED={};');
     expect(recorded).toEqual({ choice: "shared", ownAddress: null });
   });
 
-  it("keeps the choice when the store write fails, so the next platform update applies it", async () => {
-    const { t, recorded } = setup({
+  it("keeps the record when the publish fails, so the next write or platform update publishes it", async () => {
+    const { t, cf, recorded } = setup({
       app: { addressChoice: "own", ownAddress: "dice.cloud.example.com" },
     });
-    t.ctx.overrides!.ownAddressStore = {
-      get: async () => "dice.cloud.example.com",
-      put: async () => {
-        throw new Error("store unavailable");
-      },
-      delete: async () => {},
-      update: async () => {
-        throw new Error("store unavailable");
-      },
+    cf.send = async () => {
+      throw new Error("CloudFront unavailable");
     };
     await expect(
       setCloudAppAddressOp(t.ctx, { appId: "dice", address: "shared" }, t.emit),
-    ).rejects.toThrow("store unavailable");
-    expect(recorded).toEqual({ choice: "shared" });
+    ).rejects.toThrow("CloudFront unavailable");
+    expect(recorded).toEqual({ choice: "shared", ownAddress: null });
   });
 
   it("returns an app to the default, which is its own address on a custom domain", async () => {
@@ -125,20 +149,20 @@ describe("setCloudAppAddressOp", () => {
   });
 
   it("refuses an own address for a site-only app, and writes nothing (SITES-039)", async () => {
-    const { t, entries, recorded } = setup({ app: { siteOnly: true } });
+    const { t, cf, line, recorded } = setup({ app: { siteOnly: true } });
     const refused = setCloudAppAddressOp(t.ctx, { appId: "dice", address: "own" }, t.emit);
     await expect(refused).rejects.toEqual(withCode("INVALID_INPUT"));
     await expect(refused).rejects.toThrow(
       "dice has only a public site, which answers on the main address.",
     );
-    expect(entries.size).toBe(0);
+    expect(cf.calls).toEqual([]);
     expect(recorded).toEqual({});
   });
 
   it("keeps a site-only app on the shared address when it returns to the default (SITES-039)", async () => {
-    const { t, entries, recorded } = setup({ app: { siteOnly: true, addressChoice: "shared" } });
+    const { t, cf, line, recorded } = setup({ app: { siteOnly: true, addressChoice: "shared" } });
     await setCloudAppAddressOp(t.ctx, { appId: "dice", address: "default" }, t.emit);
-    expect(entries.get("app:dice")).toBe("shared");
+    expect(line()).toBe('var OWN=",",SHARED=",dice,",MOVED={};');
     expect(recorded).toEqual({ choice: null, ownAddress: null });
   });
 
@@ -150,18 +174,18 @@ describe("setCloudAppAddressOp", () => {
 
   it("refuses a move to an own address that a Route53 record at <appId>.<domain> hides", async () => {
     const shadow = "CNAME dice.cloud.example.com (elsewhere.example.net)";
-    const { t, entries, recorded } = setup({
+    const { t, cf, line, recorded } = setup({
       foreignRecords: async ({ name }) => (name === "dice.cloud.example.com" ? [shadow] : []),
     });
     await expect(
       setCloudAppAddressOp(t.ctx, { appId: "dice", address: "own" }, t.emit),
     ).rejects.toThrow(`Route53 already has ${shadow}`);
-    expect(entries.size).toBe(0);
+    expect(cf.calls).toEqual([]);
     expect(recorded).toEqual({});
   });
 
   it("refuses an own address for an app on an app client from before own addresses, and changes nothing (APP-LIFE-341)", async () => {
-    const { t, entries, recorded } = setup({
+    const { t, cf, line, recorded } = setup({
       readiness: { state: "not-ready", version: "0.12.0" },
     });
     const move = setCloudAppAddressOp(t.ctx, { appId: "dice", address: "own" }, t.emit);
@@ -169,28 +193,28 @@ describe("setCloudAppAddressOp", () => {
       "dice cannot answer on its own address: its @starkeep/app-client 0.12.0 predates 0.16.0.",
     );
     await expect(move).rejects.toEqual(withCode("REFUSED"));
-    expect(entries.size).toBe(0);
+    expect(cf.calls).toEqual([]);
     expect(recorded).toEqual({});
   });
 
   it("refuses an own address for an app whose code this computer cannot check, and names the command that checks it", async () => {
-    const { t, entries } = setup({ readiness: { state: "unknown" } });
+    const { t, cf } = setup({ readiness: { state: "unknown" } });
     await expect(
       setCloudAppAddressOp(t.ctx, { appId: "dice", address: "own" }, t.emit),
     ).rejects.toThrow(
       "dice keeps its address until `starkeep update dice --cloud --own-address` checks its code.",
     );
-    expect(entries.size).toBe(0);
+    expect(cf.calls).toEqual([]);
   });
 
   it("keeps an app on an old app client on the shared address when it returns to the default, and says why", async () => {
-    const { t, entries, recorded } = setup({
+    const { t, cf, line, recorded } = setup({
       app: { addressChoice: "shared" },
       readiness: { state: "not-ready", version: "0.12.0" },
     });
     const result = await setCloudAppAddressOp(t.ctx, { appId: "dice", address: "default" }, t.emit);
     expect(result.ownAddress).toBeNull();
-    expect(entries.get("app:dice")).toBe("shared");
+    expect(line()).toBe('var OWN=",",SHARED=",dice,",MOVED={};');
     expect(recorded).toEqual({ choice: null, ownAddress: null });
     expect(t.progress()).toContain(
       "dice stays on the shared address: its @starkeep/app-client 0.12.0 predates 0.16.0.",
@@ -198,28 +222,68 @@ describe("setCloudAppAddressOp", () => {
   });
 
   it("refuses an own address the cloud cannot serve, before signing in", async () => {
-    const { t, entries } = setup({
-      config: { ...INSTALLED_CONFIG, ownAddressStoreArn: STORE },
+    const { t, cf } = setup({
+      config: { ...INSTALLED_CONFIG, distributionId: "E1DIST" },
     });
     await expect(
       setCloudAppAddressOp(t.ctx, { appId: "dice", address: "own" }, t.emit),
     ).rejects.toEqual(withCode("REFUSED"));
-    expect(entries.size).toBe(0);
+    expect(cf.calls).toEqual([]);
   });
 
-  it("refuses on a cloud data server that predates the store", async () => {
+  it("refuses on a cloud data server that predates own addresses", async () => {
     const { t } = setup({ config: INSTALLED_CONFIG });
     await expect(
       setCloudAppAddressOp(t.ctx, { appId: "dice", address: "shared" }, t.emit),
     ).rejects.toEqual(withCode("REFUSED"));
   });
 
+  // APP-LIFE-384: the edge of a cloud from before STA-409 reads the old store.
+  it("refuses on a cloud that still holds the old own-address store, before any change", async () => {
+    const { t, cf, recorded } = setup({
+      config: { ...ON_DOMAIN, distributionId: undefined, ownAddressStoreArn: STORE },
+    });
+    for (const address of ["own", "shared", "default"] as const) {
+      const move = setCloudAppAddressOp(t.ctx, { appId: "dice", address }, t.emit);
+      await expect(move).rejects.toEqual(withCode("REFUSED"));
+      await expect(move).rejects.toThrow(
+        "This cloud predates the current own addresses. Update the platform first: starkeep update --all.",
+      );
+    }
+    expect(t.lanes).toEqual([]);
+    expect(cf.calls).toEqual([]);
+    expect(recorded).toEqual({});
+  });
+
+  // F141, APP-LIFE-385: the edge's functions hold at most 10 KB.
+  it("refuses a move to an own address when the edge's map has no room, and changes nothing", async () => {
+    const { t, cf, recorded } = setup({ others: FULL });
+    const move = setCloudAppAddressOp(t.ctx, { appId: "dice", address: "own" }, t.emit);
+    await expect(move).rejects.toEqual(withCode("REFUSED"));
+    await expect(move).rejects.toThrow(
+      "dice stays on the shared address: the cloud's edge has no room for another own address. " +
+        "Move an app to the shared address or uninstall one to make room.",
+    );
+    expect(cf.calls).toEqual([]);
+    expect(recorded).toEqual({});
+  });
+
+  it("keeps an app on the shared address when it returns to the default and the map has no room, and says why", async () => {
+    const { t, recorded } = setup({ app: { addressChoice: "shared" }, others: FULL });
+    const result = await setCloudAppAddressOp(t.ctx, { appId: "dice", address: "default" }, t.emit);
+    expect(result.ownAddress).toBeNull();
+    expect(recorded).toEqual({ choice: null, ownAddress: null });
+    expect(t.progress()).toContain(
+      "dice stays on the shared address: the cloud's edge has no room for another own address.",
+    );
+  });
+
   it("refuses an app without a web app in the cloud, and closes the registry", async () => {
-    const { t, entries, closed } = setup({ app: { webApp: false } });
+    const { t, cf, closed } = setup({ app: { webApp: false } });
     await expect(
       setCloudAppAddressOp(t.ctx, { appId: "dice", address: "shared" }, t.emit),
     ).rejects.toEqual(withCode("INVALID_INPUT"));
-    expect(entries.size).toBe(0);
+    expect(cf.calls).toEqual([]);
     expect(closed()).toBe(1);
   });
 

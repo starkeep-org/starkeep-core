@@ -12,12 +12,13 @@ import { manifestDigest } from "../../src/manifest-approval.js";
 import type { InstallInput } from "../../src/orchestrator.js";
 import type { ProbeReport } from "../../src/post-install-probe.js";
 import type { SourceCommit } from "../../src/deployed-source.js";
-import type { RecordedAddress } from "../../src/registry.js";
+import type { OwnAddressRow, RecordedAddress } from "../../src/registry.js";
 import { execFileSync } from "node:child_process";
 import {
   CREDS,
   INSTALLED_CONFIG,
   exampleApp,
+  fullAddressRows,
   starkeepDirWith,
   testContext,
   withCode,
@@ -54,6 +55,7 @@ function setup(
     config?: Record<string, unknown>;
     pointsAt?: (name: string, target: string) => Promise<boolean>;
     recorded?: RecordedAddress | null;
+    rows?: OwnAddressRow[];
     foreignRecords?: (opts: { name: string; hostedZoneId: string }) => Promise<string[]>;
   } = {},
 ) {
@@ -83,6 +85,7 @@ function setup(
     },
     deployedAppSource: async () => options.deployed ?? null,
     recordedAddress: async () => options.recorded ?? null,
+    ownAddressRows: async () => options.rows ?? [],
     ...(options.pointsAt ? { domainPointsAt: options.pointsAt } : {}),
     ...(options.foreignRecords ? { findForeignRecords: options.foreignRecords } : {}),
   });
@@ -388,6 +391,7 @@ describe("installCloudAppOp", () => {
 
 describe("installCloudAppOp with an own address (STA-95)", () => {
   const STORE = "arn:aws:cloudfront::123456789012:key-value-store/abc";
+  const DIST = "E1DIST";
   const HOST = "example-app.cloud.example.com";
   const status = (over: Record<string, unknown> = {}) => ({
     name: "cloud.example.com",
@@ -398,7 +402,7 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
     wildcard: true,
     ...over,
   });
-  const ready = { ownAddressStoreArn: STORE, customDomainStatus: status() };
+  const ready = { distributionId: DIST, customDomainStatus: status() };
   const install = (
     t: ReturnType<typeof setup>["t"],
     appDir: string,
@@ -415,7 +419,7 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
     const { appDir, installs, t } = setup({ config: ready });
     const result = await install(t, appDir, "own");
     expect(installs[0]!.address).toEqual({ choice: "own", ownAddress: HOST });
-    expect(installs[0]!.config.ownAddressStoreArn).toBe(STORE);
+    expect(installs[0]!.config.distributionId).toBe(DIST);
     expect(result.url).toBe(`https://${HOST}/apps/example-app`);
     expect(result.ownAddress).toBe(HOST);
   });
@@ -465,7 +469,7 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
   });
 
   it("puts a first install on the shared address by default without a custom domain (APP-LIFE-289)", async () => {
-    const { appDir, installs, t } = setup({ config: { ownAddressStoreArn: STORE } });
+    const { appDir, installs, t } = setup({ config: { distributionId: DIST } });
     const result = await install(t, appDir);
     expect(installs[0]!.address).toEqual({ choice: null, ownAddress: null });
     expect(result.url).toBe("https://d123.cloudfront.net/apps/example-app");
@@ -482,7 +486,7 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
   it.fails(
     "gives the app a cloudfront.net name of its own when the operator asks, without a custom domain (APP-LIFE-290, APP-LIFE-291)",
     async () => {
-      const { appDir, installs, t } = setup({ config: { ownAddressStoreArn: STORE } });
+      const { appDir, installs, t } = setup({ config: { distributionId: DIST } });
       const result = await install(t, appDir, "own");
       expect(installs).toHaveLength(1);
       expect(result.ownAddress).toMatch(/\.cloudfront\.net$/);
@@ -502,7 +506,7 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
 
   it("keeps a recorded own choice that the cloud cannot serve now, on the shared address, and says so", async () => {
     const { appDir, installs, t } = setup({
-      config: { ownAddressStoreArn: STORE },
+      config: { distributionId: DIST },
       recorded: { choice: "own", ownAddress: HOST },
     });
     await install(t, appDir);
@@ -510,10 +514,96 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
     expect(t.progress()).toContain("keeps its own-address setting");
   });
 
-  it("gives no address on a cloud data server that predates the store", async () => {
+  it("gives no address on a cloud data server that predates own addresses", async () => {
     const { appDir, installs, t } = setup({ config: { customDomainStatus: status() } });
     await install(t, appDir);
     expect(installs[0]!.address).toEqual({ choice: null, ownAddress: null });
+  });
+
+  // APP-LIFE-384: the edge of a cloud from before STA-409 reads the old store.
+  it("refuses a web app on a cloud that still holds the old own-address store, before anything deploys", async () => {
+    const { appDir, installs, commands, t } = setup({
+      config: { ownAddressStoreArn: STORE, customDomainStatus: status() },
+    });
+    const err = await install(t, appDir).catch((e: unknown) => e);
+    expect(err).toEqual(withCode("REFUSED"));
+    expect((err as Error).message).toBe(
+      "This cloud predates the current own addresses. Update the platform first: starkeep update --all.",
+    );
+    expect(installs).toEqual([]);
+    expect(commands).toEqual([]);
+  });
+
+  it("installs a mobile app alone on a cloud that still holds the old store", async () => {
+    const { appDir, installs, t } = setup({
+      config: { ownAddressStoreArn: STORE, customDomainStatus: status() },
+      manifest: {
+        mobile: {
+          android: {
+            package: "com.example.app",
+            signingCertSha256: ["a".repeat(64)],
+            callbackScheme: "exampleapp",
+          },
+        },
+      },
+    });
+    await install(t, appDir, undefined, ["mobile"]);
+    expect(installs).toHaveLength(1);
+    expect(installs[0]!.address).toBeUndefined();
+  });
+
+  describe("an edge whose address map has no room (F141, APP-LIFE-385)", () => {
+    const FULL = fullAddressRows("example-app", "cloud.example.com");
+
+    it("refuses an asked-for own address before anything deploys", async () => {
+      const { appDir, installs, commands, t } = setup({ config: ready, rows: FULL });
+      // Only the dependency install runs, which the app client's check reads.
+      const err = await install(t, appDir, "own").catch((e: unknown) => e);
+      expect(err).toEqual(withCode("REFUSED"));
+      expect((err as Error).message).toBe(
+        "example-app stays on the shared address: the cloud's edge has no room for another own address. " +
+          "Move an app to the shared address or uninstall one to make room.",
+      );
+      expect(installs).toEqual([]);
+      expect(commands.some((c) => c.includes("bundle"))).toBe(false);
+    });
+
+    it("installs an app that follows the default on the shared address, and says why", async () => {
+      const { appDir, installs, t } = setup({ config: ready, rows: FULL });
+      await install(t, appDir);
+      expect(installs[0]!.address).toEqual({ choice: null, ownAddress: null });
+      expect(t.progress()).toContain(
+        "example-app stays on the shared address: the cloud's edge has no room for another own address.",
+      );
+      expect(t.progress()).not.toContain("keeps its own-address setting");
+    });
+
+    it("keeps an app on the own address it already answers on", async () => {
+      const { appDir, installs, t } = setup({
+        config: ready,
+        rows: [...FULL, { appId: "example-app", ownAddress: HOST, movedAt: null }],
+        recorded: { choice: null, ownAddress: HOST, webApp: true },
+      });
+      await install(t, appDir);
+      expect(installs[0]!.address?.ownAddress).toBe(HOST);
+    });
+  });
+
+  // A move records its time only when the web app answered somewhere before.
+  it("counts an address change as a move only for a web app that was installed", async () => {
+    const first = setup({ config: ready });
+    await install(first.t, first.appDir);
+    expect(first.installs[0]!.address).toEqual({ choice: null, ownAddress: HOST });
+    const again = setup({
+      config: ready,
+      recorded: { choice: null, ownAddress: null, webApp: true },
+    });
+    await install(again.t, again.appDir);
+    expect(again.installs[0]!.address).toEqual({
+      choice: null,
+      ownAddress: HOST,
+      answeredBefore: true,
+    });
   });
 
   describe("an app built on an app client from before own addresses (STA-392)", () => {
@@ -641,7 +731,7 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
   });
 
   it.each([
-    ["no custom domain", { ownAddressStoreArn: STORE }],
+    ["no custom domain", { distributionId: DIST }],
     [
       "a certificate without the wildcard name",
       { ...ready, customDomainStatus: status({ wildcard: false }) },
@@ -650,7 +740,11 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
       "a domain still awaiting DNS",
       { ...ready, customDomainStatus: status({ status: "awaiting-dns" }) },
     ],
-    ["a cloud data server that predates the store", { customDomainStatus: status() }],
+    ["a cloud data server that predates own addresses", { customDomainStatus: status() }],
+    [
+      "a cloud that still holds the old own-address store (APP-LIFE-384)",
+      { ownAddressStoreArn: STORE, customDomainStatus: status() },
+    ],
   ])("refuses an asked-for own address before deploying on %s", async (_label, config) => {
     const { appDir, installs, commands, t } = setup({ config });
     await expect(install(t, appDir, "own")).rejects.toEqual(withCode("REFUSED"));

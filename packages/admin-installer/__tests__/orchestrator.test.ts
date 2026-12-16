@@ -62,32 +62,17 @@ const fakeRegistry = {
   })),
   recordAddressChoice: vi.fn(async () => {}),
   recordOwnAddress: vi.fn(async () => {}),
+  ownAddressRows: vi.fn(async (): Promise<OwnAddressRow[]> => []),
   close: vi.fn(async () => {}),
 };
 
-/** The edge's own-address store, as the installer writes it. */
-const storeEntries = new Map<string, string>();
-const storeArns: string[] = [];
 /**
- * How many store calls still answer AccessDenied, as calls do while IAM
+ * CloudFront's function API, as the installer writes the edge's address map
+ * (STA-409). `sessions` counts the clients the installer opened; `denials`
+ * says how many calls still answer AccessDenied, as calls do while IAM
  * propagates a temp policy attached a moment before (STA-297).
  */
-const store = { denials: 0 };
-
-function storeCall<T>(answer: () => T): Promise<T> {
-  if (store.denials > 0) {
-    store.denials -= 1;
-    return Promise.reject(
-      Object.assign(
-        new Error(
-          "install-infra-role is not authorized to perform: cloudfront-keyvaluestore:GetKey",
-        ),
-        { name: "AccessDeniedException" },
-      ),
-    );
-  }
-  return Promise.resolve(answer());
-}
+const edge = { cf: new FakeCloudFront("starkeep"), sessions: 0, denials: 0 };
 
 vi.mock("../src/registry", () => ({
   createDsqlRegistry: () => fakeRegistry,
@@ -148,17 +133,26 @@ vi.mock("../src/app-sign-in-clients", () => ({
   setMobileAppCallback: vi.fn(async () => {}),
 }));
 
-vi.mock("../src/own-address-sync", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../src/own-address-sync")>();
+vi.mock("@aws-sdk/client-cloudfront", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@aws-sdk/client-cloudfront")>();
   return {
     ...real,
-    keyValueStore: (arn: string) => {
-      storeArns.push(arn);
-      return {
-        get: (k: string) => storeCall(() => storeEntries.get(k)),
-        put: (k: string, v: string) => storeCall(() => void storeEntries.set(k, v)),
-        delete: (k: string) => storeCall(() => void storeEntries.delete(k)),
-      };
+    CloudFrontClient: class {
+      constructor() {
+        edge.sessions++;
+      }
+      send(command: unknown) {
+        if (edge.denials > 0) {
+          edge.denials -= 1;
+          return Promise.reject(
+            Object.assign(
+              new Error("install-infra-role is not authorized to perform: cloudfront:GetFunction"),
+              { name: "AccessDenied" },
+            ),
+          );
+        }
+        return edge.cf.send(command);
+      }
     },
   };
 });
@@ -190,6 +184,8 @@ import {
   uploadAppBundle,
 } from "../src/s3";
 import { roleChain } from "../src/session";
+import { FakeCloudFront } from "./helpers/fake-cloudfront";
+import type { OwnAddressRow } from "../src/registry";
 import { installComputeStack, uninstallComputeStack } from "../src/compute-stack";
 import { setMobileAppCallback } from "../src/app-sign-in-clients";
 import { validateManifest, type AppManifest } from "@starkeep/admin-manifest";
@@ -299,9 +295,10 @@ let dataDir: string;
 beforeEach(() => {
   ledger.length = 0;
   history.length = 0;
-  storeEntries.clear();
-  storeArns.length = 0;
-  store.denials = 0;
+  edge.cf = new FakeCloudFront("starkeep");
+  edge.sessions = 0;
+  edge.denials = 0;
+  fakeRegistry.ownAddressRows.mockImplementation(async () => []);
   vi.clearAllMocks();
   // An empty Starkeep directory: no data.db, no creds files. A cloud install
   // must need nothing from a local install and write nothing beside one.
@@ -1856,24 +1853,38 @@ describe("an app that ships a mobile build", () => {
   });
 });
 
-describe("the web app's address (STA-95)", () => {
-  const STORE = "arn:aws:cloudfront::111122223333:key-value-store/abc";
-  const withStore = { ...config, ownAddressStoreArn: STORE };
-  const install = (address?: { choice: "own" | "shared" | null; ownAddress: string | null }) =>
+describe("the web app's address (STA-95, STA-409)", () => {
+  const withMap = { ...config, distributionId: "E1DIST" };
+  const ROUTER = "starkeep-signed-out-redirect";
+  const ASSETS = "starkeep-app-asset-host";
+  const install = (address?: {
+    choice: "own" | "shared" | null;
+    ownAddress: string | null;
+    answeredBefore?: boolean;
+  }) =>
     installApp({
       appId: "photos",
       manifest: photosManifest,
       zipBuffer: Buffer.from("zip"),
       version: "0.1.0",
-      config: withStore,
+      config: withMap,
       registryCredentials,
       ...(address ? { address } : {}),
     });
+  /** The registry's rows once the install recorded `photos` at `ownAddress`. */
+  const rowsWith = (ownAddress: string | null): OwnAddressRow[] => [
+    { appId: "notes", ownAddress: "notes.cloud.example.com", movedAt: null },
+    { appId: "photos", ownAddress, movedAt: null },
+  ];
 
-  it("records the address, then writes the store entry after the compute stack, under the install's grant", async () => {
+  it("records the address, then publishes the map after the compute stack and waits for the edge, under the install's grant", async () => {
+    fakeRegistry.ownAddressRows.mockResolvedValue(rowsWith("photos.cloud.example.com"));
     await install({ choice: null, ownAddress: "photos.cloud.example.com" });
-    expect(storeEntries.get("app:photos")).toBe("photos.cloud.example.com");
-    expect(storeArns).toEqual([STORE]);
+    for (const name of [ROUTER, ASSETS]) {
+      expect(edge.cf.liveLine(name)).toBe('var OWN=",notes,photos,",SHARED=",",MOVED={};');
+    }
+    expect(edge.cf.calls.at(-1)).toBe("GetDistribution");
+    expect(edge.sessions).toBe(1);
     const steps = doneSteps("install");
     expect(steps.indexOf("write_own_address")).toBeGreaterThan(
       steps.indexOf("install_compute_stack"),
@@ -1881,89 +1892,115 @@ describe("the web app's address (STA-95)", () => {
     expect(steps.indexOf("write_own_address")).toBe(steps.indexOf("record_address") + 1);
     expect(steps.at(-1)).toBe("detach_temp_install_infra_policy");
     expect(fakeRegistry.recordAddressChoice).toHaveBeenCalledWith("photos", null);
+    // A first install is no move.
     expect(fakeRegistry.recordOwnAddress).toHaveBeenCalledWith(
       "photos",
       "photos.cloud.example.com",
+      undefined,
     );
   });
 
-  it("writes no store entry when recording the address fails", async () => {
+  it("records a move time for a web app that answered before", async () => {
+    await install({ choice: "shared", ownAddress: null, answeredBefore: true });
+    expect(fakeRegistry.recordOwnAddress).toHaveBeenCalledWith("photos", null, expect.any(Date));
+  });
+
+  it("publishes nothing when recording the address fails", async () => {
     fakeRegistry.recordAddressChoice.mockRejectedValueOnce(new Error("registry down"));
     await expect(install({ choice: null, ownAddress: "photos.cloud.example.com" })).rejects.toThrow(
       /registry down/,
     );
-    expect(storeEntries.size).toBe(0);
+    expect(edge.cf.calls).toEqual([]);
   });
 
-  it("writes `shared` for an app on the shared address", async () => {
+  it("lists an app on the shared address as shared", async () => {
+    fakeRegistry.ownAddressRows.mockResolvedValue(rowsWith(null));
     await install({ choice: "shared", ownAddress: null });
-    expect(storeEntries.get("app:photos")).toBe("shared");
+    expect(edge.cf.liveLine(ROUTER)).toBe('var OWN=",notes,",SHARED=",photos,",MOVED={};');
     expect(fakeRegistry.recordAddressChoice).toHaveBeenCalledWith("photos", "shared");
   });
 
-  it("leaves the store and the recorded address alone without an address", async () => {
+  it("leaves the edge and the recorded address alone without an address", async () => {
     await install();
-    expect(storeEntries.size).toBe(0);
+    expect(edge.cf.calls).toEqual([]);
     expect(fakeRegistry.recordOwnAddress).not.toHaveBeenCalled();
   });
 
-  it("rewrites the entry on a reinstall, as an address change needs", async () => {
+  it("publishes again on a reinstall, as an address change needs", async () => {
+    fakeRegistry.ownAddressRows.mockResolvedValue(rowsWith("photos.cloud.example.com"));
     await install({ choice: null, ownAddress: "photos.cloud.example.com" });
+    fakeRegistry.ownAddressRows.mockResolvedValue(rowsWith(null));
     await install({ choice: "shared", ownAddress: null });
-    expect(storeEntries.get("app:photos")).toBe("shared");
+    expect(edge.cf.liveLine(ROUTER)).toBe('var OWN=",notes,",SHARED=",photos,",MOVED={};');
+  });
+
+  it("writes nothing to the edge on a cloud without the map", async () => {
+    await installApp({
+      appId: "photos",
+      manifest: photosManifest,
+      zipBuffer: Buffer.from("zip"),
+      version: "0.1.0",
+      config,
+      registryCredentials,
+      address: { choice: null, ownAddress: null },
+    });
+    expect(edge.cf.calls).toEqual([]);
+    expect(doneSteps("install")).not.toContain("write_own_address");
   });
 
   // STA-297: the first call lands inside IAM's propagation of the temp policy.
-  it("writes the entry when the store refuses its first call", async () => {
-    store.denials = 1;
+  it("publishes the map when CloudFront refuses its first call", async () => {
+    fakeRegistry.ownAddressRows.mockResolvedValue(rowsWith("photos.cloud.example.com"));
+    edge.denials = 1;
     await withRetryBackoff(() => install({ choice: null, ownAddress: "photos.cloud.example.com" }));
-    expect(storeEntries.get("app:photos")).toBe("photos.cloud.example.com");
-    // The retry opened the store on a new install-infra session.
-    expect(storeArns).toEqual([STORE, STORE]);
+    expect(edge.cf.liveLine(ROUTER)).toBe('var OWN=",notes,photos,",SHARED=",",MOVED={};');
+    // The retry opened a new install-infra session.
+    expect(edge.sessions).toBe(2);
   });
 
   // SITES-012, STA-297
-  it("removes the site and the entry when the web app alone goes and the store refuses its first call", async () => {
-    storeEntries.set("app:photos", "shared");
-    store.denials = 1;
+  it("removes the site and drops the app from the map when the web app alone goes and CloudFront refuses its first call", async () => {
+    fakeRegistry.ownAddressRows.mockResolvedValue(rowsWith(null));
+    edge.denials = 1;
     await withRetryBackoff(() =>
       uninstallApp({
         appId: "photos",
         manifest: siteOnlyManifest,
-        config: withStore,
+        config: withMap,
         registryCredentials,
         surfaces: ["web"],
       }),
     );
     expect(deleteStaticAssets).toHaveBeenCalledTimes(1);
-    expect(storeEntries.size).toBe(0);
-    expect(storeArns).toEqual([STORE, STORE]);
+    expect(edge.cf.liveLine(ROUTER)).toBe('var OWN=",notes,",SHARED=",",MOVED={};');
+    expect(edge.sessions).toBe(2);
     expect(doneSteps("uninstall")).toContain("forget_own_address");
     expect(fakeRegistry.removeSurfaces).toHaveBeenCalledWith("photos", ["web"]);
   });
 
-  it("deletes the entry when the app goes", async () => {
-    storeEntries.set("app:photos", "photos.cloud.example.com");
+  it("drops the app from the map when the app goes, without waiting for the edge", async () => {
+    fakeRegistry.ownAddressRows.mockResolvedValue(rowsWith("photos.cloud.example.com"));
     await uninstallApp({
       appId: "photos",
       manifest: photosManifest,
-      config: withStore,
+      config: withMap,
       registryCredentials,
     });
-    expect(storeEntries.size).toBe(0);
+    expect(edge.cf.liveLine(ASSETS)).toBe('var OWN=",notes,",SHARED=",",MOVED={};');
+    expect(edge.cf.calls).not.toContain("GetDistribution");
     expect(doneSteps("uninstall")).toContain("forget_own_address");
   });
 
-  it("deletes the entry and clears the recorded address when the web app alone goes", async () => {
-    storeEntries.set("app:photos", "shared");
+  it("drops the app from the map and clears the recorded address when the web app alone goes", async () => {
+    fakeRegistry.ownAddressRows.mockResolvedValue(rowsWith(null));
     await uninstallApp({
       appId: "photos",
       manifest: photosManifest,
-      config: withStore,
+      config: withMap,
       registryCredentials,
       surfaces: ["web"],
     });
-    expect(storeEntries.size).toBe(0);
+    expect(edge.cf.liveLine(ROUTER)).toBe('var OWN=",notes,",SHARED=",",MOVED={};');
     expect(fakeRegistry.recordOwnAddress).toHaveBeenCalledWith("photos", null);
   });
 });

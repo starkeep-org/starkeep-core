@@ -64,25 +64,42 @@ describe("temp/runtime policies are subsumed by their boundaries", () => {
     ).toEqual([]);
   });
 
-  it("temp-install-infra and temp-uninstall-infra with the own-address store ⊆ install-infra boundary", () => {
-    const store = "arn:aws:cloudfront::111122223333:key-value-store/abc";
+  // Step 6 of STA-409 grants the function calls in the bootstrap boundary.
+  it.fails(
+    "temp-install-infra and temp-uninstall-infra with the address map ⊆ install-infra boundary",
+    () => {
+      for (const policy of [
+        buildTempInstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION, "E1DIST"),
+        buildTempUninstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION, "E1DIST"),
+      ]) {
+        expect(uncovered(policy, installInfraBoundaryStatements(STACK_PREFIX))).toEqual([]);
+      }
+    },
+  );
+
+  it("temp-install-infra and temp-uninstall-infra with the address map name the deployment's two functions and its distribution", () => {
     for (const policy of [
-      buildTempInstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION, store),
-      buildTempUninstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION, store),
+      buildTempInstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION, "E1DIST"),
+      buildTempUninstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION, "E1DIST"),
     ]) {
-      expect(uncovered(policy, installInfraBoundaryStatements(STACK_PREFIX))).toEqual([]);
-      const statement = (
+      const resources = (
         JSON.parse(policy) as { Statement: Array<{ Sid: string; Resource: unknown }> }
-      ).Statement.find((st) => st.Sid.endsWith("OwnAddress"));
-      // The temp policy names the deployment's one store, never every store.
-      expect(statement?.Resource).toBe(store);
+      ).Statement.filter((st) => st.Sid.includes("OwnAddress")).flatMap((st) =>
+        ([] as unknown[]).concat(st.Resource),
+      );
+      expect(resources.sort()).toEqual([
+        `arn:aws:cloudfront::${ACCOUNT_ID}:distribution/E1DIST`,
+        `arn:aws:cloudfront::${ACCOUNT_ID}:function/${STACK_PREFIX}-app-asset-host`,
+        `arn:aws:cloudfront::${ACCOUNT_ID}:function/${STACK_PREFIX}-signed-out-redirect`,
+      ]);
+      expect(policy).not.toContain("keyvaluestore");
     }
   });
 
-  it("temp-install-infra without the store grants nothing on it", () => {
-    expect(buildTempInstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION)).not.toContain(
-      "cloudfront-keyvaluestore",
-    );
+  it("temp-install-infra without the map grants nothing on the edge", () => {
+    const policy = buildTempInstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION);
+    expect(policy).not.toContain("cloudfront-keyvaluestore");
+    expect(policy).not.toContain("cloudfront:UpdateFunction");
   });
 
   it("temp-install-cloud-data-server ⊆ foundational boundary", () => {

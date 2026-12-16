@@ -111,3 +111,19 @@
 - Choice: the operations commit, because the merge method is rebase-only and every commit must stand alone; step 3 adds the CloudFront client beside them.
 - Cost to reverse: low, the order of two commits.
 - Tags: process
+
+### STA-409 · step 4 · 2026-12-16
+
+- Question: Which installer config field says that the edge's functions carry the address map, when the plan names `distributionId` and a separate marker field?
+- Alternatives: `distributionId` alone, read as "the map" whenever the config holds no `ownAddressStoreArn`; a separate marker field beside `distributionId`.
+- Choice: `distributionId` alone, because the program writes both fields in the same release and an old config can only hold the store's ARN, so a second field would carry no extra fact. `ownAddressEdge()` in `operations/edge-addresses.ts` reads the three states: map, store and none.
+- Cost to reverse: low, one field and one function.
+- Tags: config, own-address
+
+### STA-409 · step 4 · 2026-12-16
+
+- Question: What does an address write do when the edge's map has no room for the app's own address (F141)?
+- Alternatives: refuse an explicit own choice before any change and keep an app that follows the default on the shared address with the message; refuse in both cases; keep the app shared in both cases.
+- Choice: refuse only the explicit choice, because it matches the readiness rule of APP-LIFE-340 and APP-LIFE-341: an operator who asked for an own address learns at once, and a default never blocks an install or an update. The platform update keeps such an app shared and names it with the same message.
+- Cost to reverse: low, one condition in each writer.
+- Tags: own-address, ux

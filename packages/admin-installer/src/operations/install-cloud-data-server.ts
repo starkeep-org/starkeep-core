@@ -35,17 +35,17 @@ import { roleChain } from "../session";
 import type { InstallerAwsCredentials } from "../aws-env";
 import { assertNotBackward, comparisonNote, compareWithDeployed } from "./deploy-guard";
 import type { OperationContext } from "./context";
-import { withOwnAddressStore } from "../own-address-access";
 import { readinessMessages } from "../own-address-readiness";
 import {
   syncAllAddresses,
   type AddressMove,
   type HiddenOwnAddress,
   type KeptSharedApp,
-  type OwnAddressStore,
   type SyncedAddresses,
   type UncheckedApp,
 } from "../own-address-sync";
+import { ownAddressFits } from "../edge-address-map";
+import { ownAddressRowsOf, publishOwnAddresses } from "./edge-addresses";
 import { createDsqlRegistry } from "../registry";
 import { addressDeployment, appReadiness, hiddenOwnAddressRecords } from "./install-cloud-app";
 import { ensureBackups } from "../backups";
@@ -169,9 +169,10 @@ const SIGN_IN_REMEDY =
 
 /**
  * Bring every installed web app's address in line with the deployment that
- * just installed (`own-address-sync.ts`). A first install has no apps yet.
- * An app whose own address a Route53 record hides stays on the shared
- * address, and the result names it (APP-LIFE-301).
+ * just installed (`own-address-sync.ts`), and publish the edge's map once
+ * when an app moved. A first install has no apps yet. An app whose own
+ * address a Route53 record hides stays on the shared address, and the result
+ * names it (APP-LIFE-301).
  */
 async function syncAppAddresses(
   ctx: OperationContext,
@@ -179,13 +180,12 @@ async function syncAppAddresses(
   opts: {
     credentials: InstallerAwsCredentials;
     region: string;
-    managerRoleArn: string;
-    installInfraRoleArn: string;
+    accountId: string;
   },
 ): Promise<Omit<SyncedAddresses, "unusable"> & { unusable: UnusableApp[] }> {
   const none = { moves: [], unchecked: [], hidden: [], keptShared: [], unusable: [] };
-  const storeArn = config.ownAddressStoreArn;
-  if (!storeArn || !config.auroraEndpoint) return none;
+  const distributionId = config.distributionId;
+  if (!distributionId || config.ownAddressStoreArn || !config.auroraEndpoint) return none;
   const registry = (ctx.overrides?.createDsqlRegistry ?? createDsqlRegistry)({
     hostname: config.auroraEndpoint,
     region: opts.region,
@@ -195,29 +195,26 @@ async function syncAppAddresses(
   try {
     const appIds = (await registry.listInstalledApps()).filter((a) => a.webApp).map((a) => a.appId);
     if (appIds.length === 0) return none;
-    const sync = (store: OwnAddressStore) =>
-      syncAllAddresses({
-        appIds,
-        store,
-        deployment: addressDeployment(ctx, config),
-        recorded: (appId) => registry.recordedAddress(appId),
-        record: (appId, ownAddress) => registry.recordOwnAddress(appId, ownAddress),
-        hiddenBy: (host) => hiddenOwnAddressRecords(ctx, config, host, opts.credentials),
-        readiness: (appId) =>
-          appReadiness(ctx, config, appId, () => registry.deployedSource(appId)),
-      });
-    const synced = ctx.overrides?.ownAddressStore
-      ? await sync(ctx.overrides.ownAddressStore)
-      : await withOwnAddressStore(
-          {
-            stackPrefix: config.stackPrefix,
-            managerRoleArn: opts.managerRoleArn,
-            installInfraRoleArn: opts.installInfraRoleArn,
-            storeArn,
-            holder: "platform",
-          },
-          sync,
-        );
+    const rows = ownAddressRowsOf(ctx, registry);
+    const synced = await syncAllAddresses({
+      appIds,
+      deployment: addressDeployment(ctx, config),
+      recorded: (appId) => registry.recordedAddress(appId),
+      record: (appId, read, ownAddress) =>
+        registry.recordSyncedAddress(appId, read, ownAddress, new Date()),
+      hiddenBy: (host) => hiddenOwnAddressRecords(ctx, config, host, opts.credentials),
+      readiness: (appId) => appReadiness(ctx, config, appId, () => registry.deployedSource(appId)),
+      fits: async (appId, host) => ownAddressFits(await rows(), appId, host),
+    });
+    // Pulumi already built the map from the registry before the sync; only a
+    // move changes it.
+    if (synced.moves.length > 0) {
+      await publishOwnAddresses(
+        ctx,
+        { ...config, distributionId },
+        { accountId: opts.accountId, region: opts.region, holder: "platform", rows },
+      );
+    }
     const unusable: UnusableApp[] = [];
     for (const u of synced.unusable) {
       const manifest = await registry.storedManifest(u.appId);
@@ -424,6 +421,7 @@ export const installCloudDataServerOp: Operation<
     publicBaseUrl: outputs.publicBaseUrl,
     cloudfrontDomain: outputs.cloudfrontDomain,
     ownAddressStoreArn: outputs.ownAddressStoreArn,
+    distributionId: outputs.distributionId,
     apiGatewayId: outputs.apiGatewayId,
     apiGatewayExecutionArn: outputs.apiGatewayExecutionArn,
     authorizerId: outputs.authorizerId,
@@ -465,8 +463,7 @@ export const installCloudDataServerOp: Operation<
       ({ moves, unchecked, hidden, keptShared, unusable } = await syncAppAddresses(ctx, updated, {
         credentials,
         region,
-        managerRoleArn: arns.managerRoleArn,
-        installInfraRoleArn: arns.installInfraRoleArn,
+        accountId,
       }));
     }
   } catch (err) {

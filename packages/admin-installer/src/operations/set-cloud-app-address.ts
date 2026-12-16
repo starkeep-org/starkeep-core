@@ -2,8 +2,9 @@
  * Move an installed cloud web app to its own address or to the shared address,
  * or back to the deployment's default (STA-95, APP-LIFE-292).
  *
- * The move stores the choice and rewrites the edge's store entry
- * (`own-address-sync.ts`). Nothing deploys: the app's compute stack serves
+ * The move records the choice and the address in the registry, publishes the
+ * edge's address map, and waits until the distribution serves it
+ * (`own-address-sync.ts`, STA-409). Nothing deploys: the app's compute stack serves
  * every address, and the edge decides which host answers. A bookmark of the
  * old address follows the app, because the main address forwards a navigation
  * to an own address, and an app's name under the domain forwards to the main
@@ -12,15 +13,9 @@
  * Each member signs in once more on the new address, since a browser keeps
  * cookies per host.
  */
-import { withOwnAddressStore } from "../own-address-access";
-import {
-  effectiveOwnAddress,
-  writeAppAddress,
-  type AddressChoice,
-  type OwnAddressStore,
-} from "../own-address-sync";
+import { noRoomMessage, ownAddressFits } from "../edge-address-map";
+import { effectiveOwnAddress, type AddressChoice } from "../own-address-sync";
 import { createDsqlRegistry } from "../registry";
-import { deriveInstallerArns } from "../app-cli-config";
 import type { Operation } from "./context";
 import {
   CLOUD_DATA_SERVER_FIELDS,
@@ -30,6 +25,13 @@ import {
   resolveAccountId,
 } from "./config";
 import { OperationError } from "./errors";
+import {
+  NO_OWN_ADDRESSES_REFUSAL,
+  ownAddressEdge,
+  ownAddressRowsOf,
+  publishOwnAddresses,
+  refuseStoreEdge,
+} from "./edge-addresses";
 import { readinessMessages } from "../own-address-readiness";
 import {
   addressDeployment,
@@ -74,12 +76,11 @@ export const setCloudAppAddressOp: Operation<
     CLOUD_DATA_SERVER_FIELDS,
     "Install the cloud data server first.",
   );
-  const storeArn = config.ownAddressStoreArn;
-  if (!storeArn) {
-    throw new OperationError(
-      "REFUSED",
-      "This cloud data server predates own addresses. Update the cloud first.",
-    );
+  // APP-LIFE-384: the edge of a cloud from before STA-409 reads the old store.
+  refuseStoreEdge(config);
+  const distributionId = config.distributionId;
+  if (ownAddressEdge(config) !== "map" || !distributionId) {
+    throw new OperationError("REFUSED", NO_OWN_ADDRESSES_REFUSAL);
   }
   const choice = input.address === "default" ? null : input.address;
   // Checked before any sign-in, as an install checks it.
@@ -127,26 +128,25 @@ export const setCloudAppAddressOp: Operation<
       }
     }
     if (ownAddress) await refuseHiddenOwnAddress(ctx, config, ownAddress, credentials);
-    // The choice goes first: a platform update applies it even when the
-    // store write below fails, and a store ahead of the choice would revert.
-    await registry.recordAddressChoice(appId, choice);
-    const write = (store: OwnAddressStore) => writeAppAddress(store, appId, ownAddress);
-    if (ctx.overrides?.ownAddressStore) {
-      await write(ctx.overrides.ownAddressStore);
-    } else {
-      const arns = deriveInstallerArns(config, accountId, region);
-      await withOwnAddressStore(
-        {
-          stackPrefix: config.stackPrefix,
-          managerRoleArn: arns.managerRoleArn,
-          installInfraRoleArn: arns.installInfraRoleArn,
-          storeArn,
-          holder: appId,
-        },
-        write,
-      );
+    // The edge's functions hold at most 10 KB, so the map may have no room
+    // for another own address (F141, APP-LIFE-385).
+    const rows = ownAddressRowsOf(ctx, registry);
+    if (ownAddress && ownAddress !== app.ownAddress) {
+      if (!ownAddressFits(await rows(), appId, ownAddress)) {
+        if (choice === "own") throw new OperationError("REFUSED", noRoomMessage(appId));
+        emit({ type: "progress", message: noRoomMessage(appId) });
+        ownAddress = null;
+      }
     }
-    await registry.recordOwnAddress(appId, ownAddress);
+    // The registry goes first, and the map comes from it: a platform update
+    // publishes the record even when the publish below fails.
+    await registry.recordAddressChoice(appId, choice);
+    await registry.recordOwnAddress(appId, ownAddress, new Date());
+    await publishOwnAddresses(
+      ctx,
+      { ...config, distributionId },
+      { accountId, region, holder: appId, rows },
+    );
     const base = config.publicBaseUrl ?? config.apiGatewayUrl ?? "";
     const url = `${ownAddress ? `https://${ownAddress}` : base}/apps/${appId}`;
     const moved = ownAddress !== app.ownAddress;
