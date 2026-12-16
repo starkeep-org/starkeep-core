@@ -4,6 +4,8 @@
 
 ## Proceeding on a recommendation
 
+## Answered
+
 ### A140. May the registry gain a nullable column for each app's last move, filled once from the edge's answers during the upgrade? — STA-409, Provisional
 
 Problem: A member whose app moved in the 30 days before the upgrade loses the drain window for the changes waiting on the old address (APP-LIFE-383), unless the move's time survives the old store's removal.
@@ -16,7 +18,7 @@ The old store holds each move's time, and the edge reads it there. The replaceme
 - Recommendation: Option 1, because the registry already holds the address that the move belongs to, the migration is additive, and teardown already removes the database.
 - Scope: Provisional. Option 2 or 3 would replace the column and the registry write in two modules, and drop the migration. The change waits for the answer, because the migration lands in every deployment's database.
 
-Answer:
+Answer: "A140 option 1" (owner, 2026-12-16, in chat to the coordinator)
 
 ### A141. May admin-installer swap the KeyValueStore SDK client and the SigV4A signer for the CloudFront SDK client? — STA-409, Merge-safe
 
@@ -29,9 +31,7 @@ Problem: The installer must rewrite the edge functions' address map through the 
 - Recommendation: Option 1, because the SDK client matches every other AWS call the installer makes, and the package count drops by one.
 - Scope: Merge-safe. A different answer swaps one client inside one module.
 
-Answer:
-
-## Answered
+Answer: "A141 Option 1" (owner, 2026-12-16, in chat to the coordinator)
 
 ### F140. May the platform update bill a few KeyValueStore calls, once per existing deployment, to delete the old own-address store? — STA-409, Provisional
 
