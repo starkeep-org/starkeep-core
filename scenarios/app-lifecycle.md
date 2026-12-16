@@ -1260,7 +1260,7 @@ Scenario: [APP-LIFE-227] A local operator who starts an app from the terminal ge
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > stops everything in reverse order and brings the same set back (LDS-107, LDS-105, APP-LIFE-227)"
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > clears the mark when an app stops by name (APP-LIFE-227)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   # Note: Starting several names starts the data server first, then Drive, then the apps by id.
   Given "dice" is installed on this computer
   When the local operator runs "starkeep start dice"
@@ -3475,7 +3475,7 @@ Scenario: [APP-LIFE-145] A local operator keeps a card with Delete data for kept
 Scenario: [APP-LIFE-231] A local operator who uninstalls from the terminal keeps the app's data on this computer
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "uninstall > keeps the data, shows it as kept, and drops the mark to run (APP-LIFE-231)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   # Coverage: partial. The stand-in keeps no data, so no test shows "kept data".
   # Note: A reinstall brings the kept rows back (APP-LIFE-142).
   Given "dice" is installed on this computer
@@ -3579,7 +3579,7 @@ Scenario: [APP-LIFE-152] A local operator whose deletion fails part-way keeps th
 Scenario: [APP-LIFE-233] A local operator deletes an app's data from the terminal only after typing its id
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "uninstall > asks for the id before it changes anything, then uninstalls and deletes the data (APP-LIFE-233)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   # Coverage: partial. The stand-in keeps no data, so the test sees the "kept no data" line.
   # Note: "--yes" deletes without the question. The same flag deletes the data an earlier uninstall kept. An app that kept no data gets "dice kept no data on this computer." instead of the deletion line.
   Given "dice" is installed on this computer
@@ -3595,7 +3595,7 @@ Scenario: [APP-LIFE-233] A local operator deletes an app's data from the termina
 Scenario: [APP-LIFE-234] A local operator who types a different id changes nothing
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "uninstall > changes nothing when the typed id does not match (APP-LIFE-234)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   Given "starkeep uninstall dice --local --delete-data" asks for the app id
   When the local operator types anything other than "dice"
   Then the output says "Nothing changed: the typed id did not match, so dice stays installed with its data."

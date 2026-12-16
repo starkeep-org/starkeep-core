@@ -8224,32 +8224,32 @@
   "packages/cli/__tests__/integration/local-scenarios.test.ts › setup > starts the data server and Drive and names the next steps (CLI-010)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › setup again after the install line > keeps the running services when the pull brought no commits (CLI-036)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › setup again after the install line > restarts the running services after the pull brought new code, and names admin-web (CLI-002, CLI-035, CLI-037)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › setup again after the install line > restarts the running services that a stopped install line left pending (CLI-039)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › start, stop and status > clears the mark when an app stops by name (APP-LIFE-227)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › start, stop and status > prints JSON progress lines and a result with the started names (CLI-022)": {
     "status": "passing",
@@ -8278,8 +8278,8 @@
   "packages/cli/__tests__/integration/local-scenarios.test.ts › start, stop and status > restarts the platform and the marked apps with no names, and leaves admin-web alone": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › start, stop and status > says a stopped service was not running, and succeeds (LDS-108)": {
     "status": "passing",
@@ -8302,14 +8302,14 @@
   "packages/cli/__tests__/integration/local-scenarios.test.ts › start, stop and status > shows the services, a marked app that is stopped, the cloud and sync (LDS-111)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › start, stop and status > stops everything in reverse order and brings the same set back (LDS-107, LDS-105, APP-LIFE-227)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › the app lock > refuses a second operation while a live process holds the app (APP-LIFE-223)": {
     "status": "passing",
@@ -8332,14 +8332,14 @@
   "packages/cli/__tests__/integration/local-scenarios.test.ts › the ~/.local/bin link > asks before it links, and names the PATH line when ~/.local/bin is missing from PATH (CLI-011, CLI-012)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › the ~/.local/bin link > asks before moving a link that points at another checkout, and a no keeps it (CLI-014)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › the ~/.local/bin link > ends with the PATH lines when setup fails after it linked (CLI-012)": {
     "status": "passing",
@@ -8350,8 +8350,8 @@
   "packages/cli/__tests__/integration/local-scenarios.test.ts › the ~/.local/bin link > leaves a file of the person's own alone (CLI-013)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › the ~/.local/bin link > links the command without the rest of setup (CLI-033)": {
     "status": "passing",
@@ -8380,20 +8380,20 @@
   "packages/cli/__tests__/integration/local-scenarios.test.ts › uninstall > asks for the id before it changes anything, then uninstalls and deletes the data (APP-LIFE-233)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › uninstall > changes nothing when the typed id does not match (APP-LIFE-234)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › uninstall > keeps the data, shows it as kept, and drops the mark to run (APP-LIFE-231)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › uninstall > says an app is not installed here (APP-LIFE-232)": {
     "status": "passing",
@@ -8404,8 +8404,8 @@
   "packages/cli/__tests__/integration/local-scenarios.test.ts › uninstall > stops with status 3 before the uninstall when no terminal can type the id (CLI-024)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › update > applies a repository with no upstream from the folder as it is (APP-LIFE-269)": {
     "status": "passing",
@@ -8520,6 +8520,42 @@
     "tier": "integration",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/cli/__tests__/integration/scenario-marks-runners.test.ts › real runners > a real Vitest run that --bail stops after a failing test is red, not inconclusive (TOOLS-360)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "3dd2e22a",
+    "date": "2026-12-16"
+  },
+  "packages/cli/__tests__/integration/scenario-marks-runners.test.ts › real runners > a real Vitest run whose worker a signal stopped reads as inconclusive (TOOLS-362)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/integration/scenario-marks-runners.test.ts › real runners > a real Vitest run with a failing test writes its marks, logs a conclusive row and exits 1 (TOOLS-360)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "3dd2e22a",
+    "date": "2026-12-16"
+  },
+  "packages/cli/__tests__/integration/scenario-marks-runners.test.ts › real runners > names a real Vitest file that imports a missing module (TOOLS-365)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/integration/scenario-marks-runners.test.ts › real runners > never confirms a real Vitest timeout or a beforeAll that fails only when the whole file runs (TOOLS-367)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/integration/scenario-marks-runners.test.ts › real runners > turns it.fails off in a real Vitest run and confirms each recorded failure (TOOLS-366)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
   },
   "packages/cli/__tests__/integration/typed-ahead.test.ts › counts no answer that a person typed before the question (CLI-041)": {
     "status": "passing",
@@ -8748,6 +8784,132 @@
     "tier": "unit",
     "commit": "2d71d0f2",
     "date": "2026-12-13"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks exit status > exits 0 when every test passes or fails under its marker and every line of the branch has a result (TOOLS-361)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks exit status > exits 1 after writing the marks when a test without a marker fails (TOOLS-360)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks exit status > exits 1 after writing the marks when an expected failure passes (TOOLS-360)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks exit status > exits 1 after writing the marks when the runner exits 1 and no test failed (TOOLS-360)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks exit status > logs a part that wrote no report as inconclusive and exits 3 (TOOLS-362)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks exit status > logs a run whose test worker a signal stopped as inconclusive though the runner exited 1 (TOOLS-362)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks exit status > logs a runner exit above 1 as inconclusive and exits 3 (TOOLS-362)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks exit status > stops the runner, logs the run as inconclusive and exits 130 on Ctrl-C (TOOLS-362)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > leaves the working tree unchanged outside the run log when Ctrl-C stops the run (TOOLS-368)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > prints a ready line for a known failure whose scenario records none (TOOLS-367)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "b59e2568",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > refuses the aws tier, the example-app-e2e-cloud tier and a -t pattern before any test runs (TOOLS-369)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > reports a different failure with both failures (TOOLS-367)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > reports a passing known failure as passing (TOOLS-367)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > reports a setup failure as failing in setup (TOOLS-367)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > reports a timeout as timed out (TOOLS-367)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > reports a timeout as timed out though the recorded line names a timeout (TOOLS-367)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > reports each known failure as failing for its recorded reason and exits 0 (TOOLS-366)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > writes no mark, no test state, no run record and no scenario file, and logs one markers-off row (TOOLS-368)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "b59e2568",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks test lines > lists an inherited unmatched line apart and keeps exit 0 (TOOLS-364)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks test lines > lists the branch's own line with the wrong separator, names the runner's name and exits 1 (TOOLS-363)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks test lines > names a file that failed to load once, keeps its scenarios' marks and exits 1 (TOOLS-365)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
   },
   "packages/cli/__tests__/setup-cloud.test.ts › setup --cloud > asks for the region, the name and the admin's email before touching AWS": {
     "status": "passing",
