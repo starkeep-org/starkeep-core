@@ -54,6 +54,7 @@ export function ownAddressRowsOf(
 /**
  * Publish the map built from `rows` as install-infra, under the temp policy
  * `temp-own-address-<holder>`, and wait until the distribution serves it.
+ * Without `rows`, only wait, as after a deploy that built the map itself.
  */
 export async function publishOwnAddresses(
   ctx: OperationContext,
@@ -62,11 +63,13 @@ export async function publishOwnAddresses(
     accountId: string;
     region: string;
     holder: string;
-    rows: () => Promise<readonly OwnAddressRow[]>;
+    rows?: () => Promise<readonly OwnAddressRow[]>;
   },
 ): Promise<void> {
   const run = async (client: CloudFrontSender) => {
-    await publishAddressMap({ client, stackPrefix: config.stackPrefix, rows: opts.rows });
+    if (opts.rows) {
+      await publishAddressMap({ client, stackPrefix: config.stackPrefix, rows: opts.rows });
+    }
     await waitUntilDeployed(client, config.distributionId, ctx.overrides?.deployWait);
   };
   if (ctx.overrides?.edgeCloudFront) return run(ctx.overrides.edgeCloudFront);

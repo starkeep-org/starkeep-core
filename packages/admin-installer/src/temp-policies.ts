@@ -915,9 +915,14 @@ export function buildTempInstallCloudDataServerPolicy(
           // require), Update, Publish (the resource sets publish: true),
           // Delete, and Test, which runs a function and changes nothing.
           "cloudfront:*Function",
-          // The own-address store the edge functions read (STA-95): Create,
-          // Describe, Update and Delete.
-          "cloudfront:*KeyValueStore",
+          // The own-address store of a stack from before STA-409: Pulumi's
+          // refresh describes it, and the update deletes it once
+          // (CLOUD-SETUP-380). Nothing else calls the store's API, which
+          // bills every call. The pattern matches DescribeKeyValueStore and
+          // DeleteKeyValueStore and no other action, in the length of the
+          // single pattern before it, since this policy sits near IAM's size
+          // limit (cds-inline-policy-size.test.ts).
+          "cloudfront:De*KeyValueStore",
         ],
         Resource: "*",
       },

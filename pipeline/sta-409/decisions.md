@@ -127,3 +127,35 @@
 - Choice: refuse only the explicit choice, because it matches the readiness rule of APP-LIFE-340 and APP-LIFE-341: an operator who asked for an own address learns at once, and a default never blocks an install or an update. The platform update keeps such an app shared and names it with the same message.
 - Cost to reverse: low, one condition in each writer.
 - Tags: own-address, ux
+
+### STA-409 · step 4 · 2026-12-16
+
+- Question: When does the upgrade write the carried move times into the registry, when the plan's section "Upgrade of a deployment that holds the store" writes them after Pulumi?
+- Alternatives: before Pulumi, right after the early migrations add the column, through the same callback that reads the map's rows; after Pulumi, as the plan says, with the times held in memory meanwhile.
+- Choice: before Pulumi, because the cloud database's migrations of an existing cluster run before the deploy (STA-295), so the column exists already, and the program then reads one source. `recordCarriedMove` writes only a later time, so a rerun after a failed deploy repeats the carry with the same result, and the config keeps `ownAddressStoreArn` until the deploy succeeds.
+- Cost to reverse: low, the order of two calls.
+- Tags: upgrade, own-address
+
+### STA-409 · step 4 · 2026-12-16
+
+- Question: What does the map read do when `starkeep update --platform` runs its first install with `stopBeforeBreaking` on a cloud from before the ledger, whose registry may sit under an older name?
+- Alternatives: deploy an empty map for that first install, which the second install of the same command rebuilds from the registry; stop the update, as for any other failed read.
+- Choice: the empty map, because the first install holds the cloud anyway (MIGRATE-021) and the second install follows in the same command, while a refusal would block the only upgrade path of such a cloud (CLOUD-SETUP-228). Every other failed read stops the update before the deploy.
+- Cost to reverse: low, one condition.
+- Tags: upgrade, own-address
+
+### STA-409 · step 4 · 2026-12-16
+
+- Question: How do the unit tests check requirement 7's count of store calls, when the plan names a fake that counts the refresh's describe and the delete?
+- Alternatives: unit tests show that the installer makes no store call (the carry reads the edge's route, the fake CloudFront client refuses any other command) and that the program declares no store, and the tier-3 CloudTrail check of plan step 10 counts Pulumi's calls; a fake Pulumi engine that replays the provider's refresh and delete.
+- Choice: the first, because Pulumi's refresh and delete happen inside the engine and the AWS provider, which unit tests replace with mocks, so a fake engine would count only what the fake itself does. Assumption 4 of the plan holds the provider's source reading, and step 10 measures the real count.
+- Cost to reverse: low, one test.
+- Tags: test, cost
+
+### STA-409 · step 4 · 2026-12-16
+
+- Question: How does the cloud data server's temp install policy name the two store actions the upgrade needs, when it sits near IAM's inline-policy size limit?
+- Alternatives: one pattern, `cloudfront:De*KeyValueStore`, which matches `DescribeKeyValueStore` and `DeleteKeyValueStore` and no other CloudFront action; the two action names, which push the policy past the limit for the longest prefix with a 240-character domain (`cds-inline-policy-size.test.ts`).
+- Choice: the pattern, because it grants exactly the two actions in the length of the pattern it replaces. Step 8's static check pins what the pattern matches.
+- Cost to reverse: low, one line.
+- Tags: iam, cost

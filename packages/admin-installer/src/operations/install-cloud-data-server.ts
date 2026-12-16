@@ -45,8 +45,10 @@ import {
   type UncheckedApp,
 } from "../own-address-sync";
 import { ownAddressFits } from "../edge-address-map";
-import { ownAddressRowsOf, publishOwnAddresses } from "./edge-addresses";
-import { createDsqlRegistry } from "../registry";
+import { ownAddressEdge, ownAddressRowsOf, publishOwnAddresses } from "./edge-addresses";
+import { nowInSeconds } from "../edge-address-map";
+import { ADDRESS_ROUTE, DRAIN_WINDOW_SECONDS } from "../builtin-programs/edge-retired-address";
+import { createDsqlRegistry, type OwnAddressRow, type Registry } from "../registry";
 import { addressDeployment, appReadiness, hiddenOwnAddressRecords } from "./install-cloud-app";
 import { ensureBackups } from "../backups";
 import { backupAwsFor, ensureResult, type EnsureBackupsOpResult } from "./ensure-backups";
@@ -206,15 +208,19 @@ async function syncAppAddresses(
       readiness: (appId) => appReadiness(ctx, config, appId, () => registry.deployedSource(appId)),
       fits: async (appId, host) => ownAddressFits(await rows(), appId, host),
     });
-    // Pulumi already built the map from the registry before the sync; only a
-    // move changes it.
-    if (synced.moves.length > 0) {
-      await publishOwnAddresses(
-        ctx,
-        { ...config, distributionId },
-        { accountId: opts.accountId, region: opts.region, holder: "platform", rows },
-      );
-    }
+    // Pulumi built the map from the registry before the sync, so only a move
+    // publishes it again. Either way the update reports success once the
+    // distribution serves the new functions (requirement 5 of STA-409).
+    await publishOwnAddresses(
+      ctx,
+      { ...config, distributionId },
+      {
+        accountId: opts.accountId,
+        region: opts.region,
+        holder: "platform",
+        ...(synced.moves.length > 0 ? { rows } : {}),
+      },
+    );
     const unusable: UnusableApp[] = [];
     for (const u of synced.unusable) {
       const manifest = await registry.storedManifest(u.appId);
@@ -223,6 +229,70 @@ async function syncAppAddresses(
     return { ...synced, unusable };
   } finally {
     await registry.close();
+  }
+}
+
+/**
+ * The installed web apps' addresses and last moves, for the map the deploy
+ * builds (STA-409). On a cloud that still holds the old own-address store,
+ * first carry each open drain window from the edge's own answer into the
+ * registry (APP-LIFE-383): the edge reads the store itself, so the carry
+ * makes no store API call. A failure stops the update before the deploy.
+ */
+async function readOwnAddresses(
+  ctx: OperationContext,
+  config: InstallerFileConfig,
+  opts: {
+    hostname: string;
+    region: string;
+    credentials: InstallerAwsCredentials;
+    stopBeforeBreaking: boolean;
+  },
+): Promise<OwnAddressRow[] | undefined> {
+  const registry = (ctx.overrides?.createDsqlRegistry ?? createDsqlRegistry)({
+    hostname: opts.hostname,
+    region: opts.region,
+    stackPrefix: config.stackPrefix,
+    credentials: opts.credentials,
+  });
+  try {
+    if (ownAddressEdge(config) === "store") await carryMoves(ctx, config, registry);
+    return await registry.ownAddressRows();
+  } catch (err) {
+    // A cloud from before the ledger keeps the registry under its old name
+    // until the second install of `starkeep update --platform`, which holds
+    // the cloud meanwhile and then builds the map from the registry
+    // (CLOUD-SETUP-228).
+    if (opts.stopBeforeBreaking) return undefined;
+    throw new OperationError(
+      "INSTALL_FAILED",
+      "Could not read the apps' addresses before the deploy " +
+        `(${err instanceof Error ? err.message : String(err)}). ` +
+        "Nothing was deployed. Run the update again.",
+      { cause: err },
+    );
+  } finally {
+    await registry.close();
+  }
+}
+
+/** Carry each open drain window from the old edge into the registry. */
+async function carryMoves(
+  ctx: OperationContext,
+  config: InstallerFileConfig,
+  registry: Pick<Registry, "ownAddressRows" | "recordCarriedMove">,
+): Promise<void> {
+  const domain = config.cloudfrontDomain;
+  if (!domain) throw new Error("The installer config names no cloudfrontDomain.");
+  const fetchFn = ctx.overrides?.fetch ?? fetch;
+  const now = nowInSeconds();
+  for (const { appId } of await registry.ownAddressRows()) {
+    const url = `https://${domain}/apps/${encodeURIComponent(appId)}${ADDRESS_ROUTE}`;
+    const res = await fetchFn(url, { cache: "no-store" });
+    if (!res.ok) throw new Error(`${url} answered ${res.status}.`);
+    const { drainUntil } = (await res.json()) as { drainUntil?: unknown };
+    if (typeof drainUntil !== "number" || drainUntil <= now) continue;
+    await registry.recordCarriedMove(appId, new Date((drainUntil - DRAIN_WINDOW_SECONDS) * 1000));
   }
 }
 
@@ -382,6 +452,17 @@ export const installCloudDataServerOp: Operation<
       ...customDomainInstallInput(config),
       ...(input.costReport ? { costReport: input.costReport } : {}),
       ...(config.auroraEndpoint ? { existingAuroraHostname: config.auroraEndpoint } : {}),
+      ...(config.auroraEndpoint
+        ? {
+            readOwnAddresses: () =>
+              readOwnAddresses(ctx, config, {
+                hostname: config.auroraEndpoint!,
+                region,
+                credentials,
+                stopBeforeBreaking: input.stopBeforeBreaking === true,
+              }),
+          }
+        : {}),
       ...(input.redeployLine
         ? { onDatabaseChecked: () => emit({ type: "progress", message: input.redeployLine! }) }
         : {}),
@@ -420,7 +501,9 @@ export const installCloudDataServerOp: Operation<
     apiGatewayUrl: outputs.apiGatewayUrl,
     publicBaseUrl: outputs.publicBaseUrl,
     cloudfrontDomain: outputs.cloudfrontDomain,
-    ownAddressStoreArn: outputs.ownAddressStoreArn,
+    // The deploy deleted the old own-address store, if the stack held one,
+    // and the map in the functions replaced it (CLOUD-SETUP-380).
+    ownAddressStoreArn: undefined,
     distributionId: outputs.distributionId,
     apiGatewayId: outputs.apiGatewayId,
     apiGatewayExecutionArn: outputs.apiGatewayExecutionArn,

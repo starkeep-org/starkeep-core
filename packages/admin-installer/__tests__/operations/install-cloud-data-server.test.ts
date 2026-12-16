@@ -578,8 +578,8 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
       appReadiness: async () => ({ state: "unknown" }),
     });
     await done;
-    // Nothing moved, so the map Pulumi built stands.
-    expect(cf.calls).toEqual([]);
+    // Nothing moved, so the map Pulumi built stands, and the update waits for it.
+    expect(cf.calls).toEqual(["GetDistribution"]);
     expect(recorded).toEqual({});
     expect(t.progress()).toContain(
       "dice stays on the shared address until `starkeep update dice --cloud` checks its code.",
@@ -593,7 +593,7 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     });
     const result = await done;
     expect(recorded).toEqual({});
-    expect(cf.calls).toEqual([]);
+    expect(cf.calls).toEqual(["GetDistribution"]);
     expect(t.progress()).toContain(
       "Warning: photos's @starkeep/app-client 0.12.0 cannot sign members in on its own address: `starkeep update photos --cloud --shared-address` moves it.",
     );
@@ -636,7 +636,7 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
       code: "INSTALL_FAILED",
       message: expect.stringContaining("dice keeps its address"),
     });
-    expect(cf.calls).toEqual([]);
+    expect(cf.calls).toEqual(["GetDistribution"]);
     expect(recorded).toEqual({});
     expect(t.progress()).toContain("Install complete.");
   });
@@ -646,14 +646,14 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
       app("dice", { addressChoice: "shared" }),
     ]);
     await done;
-    expect(cf.calls).toEqual([]);
+    expect(cf.calls).toEqual(["GetDistribution"]);
     expect(recorded).toEqual({});
   });
 
   it("leaves an app that an uninstall removed after the sync listed it", async () => {
     const { cf, done } = run([app("dice")], DOMAIN, undefined, []);
     await done;
-    expect(cf.calls).toEqual([]);
+    expect(cf.calls).toEqual(["GetDistribution"]);
   });
 
   // F141, APP-LIFE-385: the edge's functions hold at most 10 KB.
@@ -669,17 +669,117 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     );
   });
 
-  it("moves no app on a cloud that still holds the old own-address store", async () => {
-    const { cf, recorded, done } = run([app("dice")], DOMAIN, undefined, undefined, {
-      installCloudDataServer: async () => ({
-        ...OUTPUTS,
-        ownAddressStoreArn: STORE,
-        customDomain: DOMAIN,
-      }),
+  describe("the update of a cloud that holds the old own-address store (CLOUD-SETUP-380)", () => {
+    const NOW = Math.floor(Date.now() / 1000);
+    const DAY = 24 * 60 * 60;
+
+    /**
+     * A cloud whose config names the old store, with "dice" on its own
+     * address, moved 10 days ago, and "chess" on the shared address. The old
+     * edge answers each app's address route from the store.
+     */
+    function upgrade(edge: Record<string, Response | (() => Response)>) {
+      const fetched: string[] = [];
+      const carried: Record<string, number> = {};
+      const deployed: { rows?: unknown; config?: Record<string, unknown> } = {};
+      const rows = [
+        app("dice", { ownAddress: "dice.cloud.example.com" }),
+        app("chess", { addressChoice: "shared" }),
+      ];
+      const t = testContext(
+        starkeepDirWith({
+          ...BOOTSTRAPPED,
+          accountId: "999999999999",
+          auroraEndpoint: "old.dsql.us-east-1.on.aws",
+          cloudfrontDomain: "dold.cloudfront.net",
+          ownAddressStoreArn: STORE,
+        }),
+        {
+          ...stubs([]),
+          fetch: (async (url: string) => {
+            fetched.push(url);
+            const answer = edge[url];
+            if (!answer) throw new Error(`no answer for ${url}`);
+            return typeof answer === "function" ? answer() : answer;
+          }) as typeof fetch,
+          installCloudDataServer: async (config: CloudDataServerInstallConfig) => {
+            deployed.rows = await config.readOwnAddresses?.();
+            return { ...OUTPUTS, distributionId: "E1DIST", customDomain: DOMAIN };
+          },
+          edgeCloudFront: new FakeCloudFront("sktest", undefined, "cloud.example.com"),
+          deployWait: { sleep: async () => {} },
+          createDsqlRegistry: () => ({
+            listInstalledApps: async () => rows,
+            recordedAddress: async (appId: string) => {
+              const row = rows.find((r) => r.appId === appId)!;
+              return { choice: row.addressChoice, ownAddress: row.ownAddress };
+            },
+            recordSyncedAddress: async () => {
+              throw new Error("no app moves");
+            },
+            recordCarriedMove: async (appId: string, at: Date) =>
+              void (carried[appId] = at.getTime() / 1000),
+            ownAddressRows: async () =>
+              rows.map((r) => ({
+                appId: r.appId,
+                ownAddress: r.ownAddress,
+                movedAt: carried[r.appId] ?? null,
+              })),
+            storedManifest: async () => null,
+            close: async () => {},
+          }),
+          appReadiness: async () => ({ state: "ready", version: "0.17.0" }),
+        } as never,
+      );
+      return { t, fetched, carried, deployed };
+    }
+    const answer = (drainUntil: number | null) =>
+      new Response(JSON.stringify({ address: "https://x", drainUntil }), { status: 200 });
+    const DICE = "https://dold.cloudfront.net/apps/dice/_starkeep/address";
+    const CHESS = "https://dold.cloudfront.net/apps/chess/_starkeep/address";
+
+    it("carries each open drain window from the old edge into the map, drops the store, and leaves every app's address (APP-LIFE-383)", async () => {
+      const until = NOW + 20 * DAY;
+      const { t, fetched, carried, deployed } = upgrade({
+        [DICE]: () => answer(until),
+        [CHESS]: () => answer(null),
+      });
+      await installCloudDataServerOp(t.ctx, {}, t.emit);
+      // The edge's own answer, read through the distribution: no store API call.
+      expect(fetched).toEqual([DICE, CHESS]);
+      expect(carried).toEqual({ dice: until - 30 * DAY });
+      expect(deployed.rows).toEqual([
+        { appId: "dice", ownAddress: "dice.cloud.example.com", movedAt: until - 30 * DAY },
+        { appId: "chess", ownAddress: null, movedAt: null },
+      ]);
+      const written = readConfigIn(t.ctx.starkeepDir);
+      expect(written).not.toHaveProperty("ownAddressStoreArn");
+      expect(written.distributionId).toBe("E1DIST");
+      // The update ends once the edge serves the new functions.
+      expect((t.ctx.overrides!.edgeCloudFront as FakeCloudFront).calls).toEqual([
+        "GetDistribution",
+      ]);
     });
-    await done;
-    expect(cf.calls).toEqual([]);
-    expect(recorded).toEqual({});
+
+    it("carries no window that already closed", async () => {
+      const { t, carried } = upgrade({
+        [DICE]: () => answer(NOW - DAY),
+        [CHESS]: () => answer(null),
+      });
+      await installCloudDataServerOp(t.ctx, {}, t.emit);
+      expect(carried).toEqual({});
+    });
+
+    it("stops before the deploy when the edge does not answer, and keeps the store in the config", async () => {
+      const { t, deployed } = upgrade({
+        [DICE]: () => new Response("busy", { status: 503 }),
+      });
+      const err = await installCloudDataServerOp(t.ctx, {}, t.emit).catch((e: unknown) => e);
+      expect(err).toEqual(withCode("INSTALL_FAILED"));
+      expect((err as Error).message).toContain("Run the update again.");
+      expect(deployed.rows).toBeUndefined();
+      expect(readConfigIn(t.ctx.starkeepDir).ownAddressStoreArn).toBe(STORE);
+    });
   });
 });
 

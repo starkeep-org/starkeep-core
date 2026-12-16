@@ -36,6 +36,7 @@ import {
   deleteAppRoleWithPolicies,
   detachTempInstallCloudDataServerPolicy,
 } from "./iam";
+import type { OwnAddressRow } from "./registry";
 import { pulumiUpInline, pulumiDestroyInline, type StateResource } from "./compute-stack";
 import { initializeCloudSchema } from "./dsql-schema-init";
 import { isClusterGone, migrateExistingCloudDatabase } from "./early-cloud-migration";
@@ -124,6 +125,14 @@ export interface CloudDataServerInstallConfig {
   onDatabaseChecked?: () => void;
   /** How this install runs the cloud database's migrations. */
   migrate?: CloudMigrateOptions;
+  /**
+   * Reads the installed web apps' addresses and last moves from the cloud
+   * database, once its migrations ran and before Pulumi runs, for the
+   * edge's address map (STA-409). Called only for an existing cluster; a
+   * failure stops the install before the deploy changes anything. Undefined
+   * leaves the map empty.
+   */
+  readOwnAddresses?: () => Promise<OwnAddressRow[] | undefined>;
   stackPrefix: string;
   region: string;
   accountId: string;
@@ -249,13 +258,8 @@ export interface CloudDataServerInstallOutputs {
   customDomain?: CustomDomainStatus;
   /** The certificate the distribution keeps with no alias, if any. */
   keptCertificate?: KeptCertificate;
-  /** The CloudFront KeyValueStore that maps each app to its own address (STA-95). */
-  ownAddressStoreArn: string;
-  /**
-   * The platform distribution, whose two functions carry the edge's address
-   * map (STA-409). Absent until the program carries the map.
-   */
-  distributionId?: string;
+  /** The platform distribution, whose two functions carry the edge's address map (STA-409). */
+  distributionId: string;
   apiGatewayId: string;
   apiGatewayExecutionArn: string;
   authorizerId: string;
@@ -513,6 +517,8 @@ export async function installCloudDataServer(
     }
   }
   config.onDatabaseChecked?.();
+  // The registry is the address map's only source, so the deploy waits for it.
+  const ownAddressRows = migratedEarly ? await config.readOwnAddresses?.() : undefined;
 
   // Step 0: Find or create the sign-in clients, as admin-app. The broker's
   // environment and the gateway's authorizers name them, so their ids must
@@ -696,6 +702,7 @@ export async function installCloudDataServer(
       customDomain: plan.program,
       costReport: false,
       keepBillingBucket: false,
+      ...(ownAddressRows ? { ownAddressRows } : {}),
     };
     const program = buildCloudDataServerProgram(programContext);
 
@@ -759,7 +766,7 @@ export async function installCloudDataServer(
     const originAuthorizerId = String(outputs.originAuthorizerId);
     const delegatedAuthorizerId = String(outputs.delegatedAuthorizerId);
     const functionArn = String(outputs.functionArn);
-    const ownAddressStoreArn = String(outputs.ownAddressStoreArn);
+    const distributionId = String(outputs.distributionId);
     const region = String(outputs.region);
 
     // Step 4.4: Give the sign-in clients their full settings now that the
@@ -907,7 +914,7 @@ export async function installCloudDataServer(
       cloudfrontDomain,
       customDomain: plan.status ? { ...plan.status, aliasTarget: cloudfrontDomain } : undefined,
       keptCertificate: plan.kept,
-      ownAddressStoreArn,
+      distributionId,
       apiGatewayId,
       apiGatewayExecutionArn,
       authorizerId,

@@ -19,6 +19,7 @@
  *     admits the distribution to `common-data/*` only, so apps/* private bytes are
  *     unreachable through the edge no matter what gets signed.
  */
+import { buildAddressMap } from "../src/edge-address-map";
 import { describe, it, expect, beforeAll } from "vitest";
 import { unwrapSecrets } from "./pulumi-secrets";
 import { mkdtempSync } from "node:fs";
@@ -107,6 +108,12 @@ const ctx: CloudDataServerProgramContext = {
   deviceUserPoolClientId: "deviceclient456",
   ephemeral: false,
   costReport: true,
+  // The registry's rows: a shared app that moved an hour ago, and one whose
+  // move left the drain window long ago.
+  ownAddressRows: [
+    { appId: "chess", ownAddress: null, movedAt: Math.floor(Date.now() / 1000) - 3600 },
+    { appId: "dice", ownAddress: null, movedAt: 1_000_000_000 },
+  ],
 };
 
 interface CacheBehavior {
@@ -317,13 +324,12 @@ describe("/public-shares/* — anonymous public-share items pages", () => {
   });
 });
 
-describe("the own-address store and the host rules (STA-95)", () => {
-  const store = () =>
-    created.find((r) => r.type.endsWith("cloudfront/keyValueStore:KeyValueStore"));
-
-  it("creates one store under the name teardown deletes", () => {
-    expect(store()?.inputs.name).toBe("starkeep-own-addresses");
-    expect(programOutputs.ownAddressStoreArn).toBe("arn:fake:own-addresses");
+describe("the address map and the host rules (STA-95, STA-409)", () => {
+  // CLOUD-SETUP-380: an update of a stack that held the store deletes it.
+  it("declares no KeyValueStore, and names the distribution whose functions carry the map", () => {
+    expect(created.filter((r) => /keyvaluestore/i.test(r.type))).toEqual([]);
+    expect(programOutputs).not.toHaveProperty("ownAddressStoreArn");
+    expect(programOutputs.distributionId).toBe("starkeep-cdn-id");
   });
 
   it("runs the router on the default behavior and the asset check on both build-file behaviors", () => {
@@ -338,15 +344,17 @@ describe("the own-address store and the host rules (STA-95)", () => {
     }
   });
 
-  it("associates the store with the two functions that read it, and deploys their built sources", () => {
+  it("builds the two functions from the registry's rows, with no store association", () => {
     const opts = { ownAddressDomain: "" };
     const router = created.find((r) => r.name === "signed-out-redirect")!;
     const assets = created.find((r) => r.name === "app-asset-host")!;
-    expect(router.inputs.keyValueStoreAssociations).toEqual(["arn:fake:own-addresses"]);
-    expect(assets.inputs.keyValueStoreAssociations).toEqual(["arn:fake:own-addresses"]);
-    const empty = { own: [], shared: [], moved: {} };
-    expect(router.inputs.code).toBe(edgeRouterFunctionCode(empty, opts));
-    expect(assets.inputs.code).toBe(appAssetHostFunctionCode(empty, opts));
+    expect(router.inputs.keyValueStoreAssociations).toBeUndefined();
+    expect(assets.inputs.keyValueStoreAssociations).toBeUndefined();
+    const map = buildAddressMap(ctx.ownAddressRows!, "", Math.floor(Date.now() / 1000));
+    expect(map.shared).toEqual(["chess", "dice"]);
+    expect(Object.keys(map.moved)).toEqual(["chess"]);
+    expect(router.inputs.code).toBe(edgeRouterFunctionCode(map, opts));
+    expect(assets.inputs.code).toBe(appAssetHostFunctionCode(map, opts));
     expect(router.inputs.name).toBe("starkeep-signed-out-redirect");
     expect(assets.inputs.name).toBe("starkeep-app-asset-host");
   });
