@@ -233,3 +233,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-14 | 5039480a | e2e | `pnpm turbo run test:e2e --continue --env-mode=loose -- --workers=2` | yes | 45/0/0 |
 | 2026-12-16 | 07f49fa5 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/admin-installer --filter=@starkeep/aws-bootstrap -- --maxWorkers=2` | yes | 1454/0/0 |
 | 2026-12-16 | de21dcd4 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/admin-installer -- --maxWorkers=2 __tests__/operations/install-cloud-data-server.test.ts` | yes | 49/0/0 |
+| 2026-12-16 | f1ee0bef | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/admin-installer --filter=@starkeep/aws-bootstrap -- --maxWorkers=2` | yes | 1460/0/0 |
