@@ -115,10 +115,9 @@ describe("publishing the address map", () => {
       const id = `${String(i).padStart(2, "0")}${"a".repeat(61)}`;
       return { appId: id, ownAddress: `${id}.${DOMAIN}`, movedAt: NOW };
     });
-    // A shared entry takes the same room as an own one, and a move adds
-    // room, so only an uninstall makes room.
     await expect(publish(cf, async () => many)).rejects.toThrow(
-      /10 KB limit\. Uninstall a web app to make room\.$/,
+      "The edge's address map was not updated. The cloud's edge has no room for more web apps. " +
+        "This limit was anticipated.",
     );
     expect(cf.calls).not.toContain("UpdateFunction");
   });

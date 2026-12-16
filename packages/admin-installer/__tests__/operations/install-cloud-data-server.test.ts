@@ -719,8 +719,10 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
       const err = await installCloudDataServerOp(t.ctx, {}, t.emit).catch((e: unknown) => e);
       expect(err).toEqual(withCode("REFUSED"));
       expect((err as Error).message).toBe(
-        "The cloud's edge has no room for its web apps under cloud.example.com: every web app takes room " +
-          "in the edge's 10 KB address map. Nothing was deployed. Uninstall a web app, then run the update again.",
+        "The update stopped before the deploy, and nothing was deployed. " +
+          "The cloud's edge has no room for more web apps. This limit was anticipated. " +
+          "Contact the maintainer, or file an issue at https://github.com/starkeep-org/starkeep-core/issues, " +
+          "and the maintainers will resolve it.\nAs a quick workaround, uninstall a web app.",
       );
       expect(deployed()).toBe(0);
     });

@@ -13,7 +13,6 @@ import {
   buildAddressMap,
   addressRoomFits,
   edgeFullMessage,
-  noRoomMessage,
   replaceAddressMapLine,
 } from "../src/edge-address-map";
 import type { OwnAddressRow } from "../src/registry";
@@ -131,18 +130,12 @@ describe("the room for web apps (F141, APP-LIFE-385)", () => {
     expect(addressRoomFits([...ids, ids[0]!], DOMAIN)).toBe(true);
   });
 
-  it("names the reason in words the cloud operator acts on", () => {
-    expect(noRoomMessage("dice")).toBe(
-      "The cloud's edge has no room for dice: every web app takes room in the edge's 10 KB address map. " +
-        "Uninstall a web app to make room.",
-    );
-    expect(edgeFullMessage("cloud.example.com")).toBe(
-      "The cloud's edge has no room for its web apps under cloud.example.com: every web app takes room " +
-        "in the edge's 10 KB address map. Nothing was deployed. Uninstall a web app, then run the update again.",
-    );
-    expect(edgeFullMessage("")).toBe(
-      "The cloud's edge has no room for its web apps: every web app takes room " +
-        "in the edge's 10 KB address map. Nothing was deployed. Uninstall a web app, then run the update again.",
+  it("names what was refused, the anticipated limit, the maintainers and the workaround (F141)", () => {
+    expect(edgeFullMessage("dice was not installed, and nothing changed.")).toBe(
+      "dice was not installed, and nothing changed. " +
+        "The cloud's edge has no room for more web apps. This limit was anticipated. " +
+        "Contact the maintainer, or file an issue at https://github.com/starkeep-org/starkeep-core/issues, " +
+        "and the maintainers will resolve it.\nAs a quick workaround, uninstall a web app.",
     );
   });
 });

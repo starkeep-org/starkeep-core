@@ -136,6 +136,7 @@ export const setCloudAppAddressOp: Operation<
         config,
         (await rows()).map((r) => r.appId),
         appId,
+        `${appId} did not move, and nothing changed.`,
       );
     }
     // The registry goes first, and the map comes from it: a platform update

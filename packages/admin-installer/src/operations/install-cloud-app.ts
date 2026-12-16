@@ -640,6 +640,7 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
       config,
       rows.map((r) => r.appId),
       appId,
+      `${appId} was not installed, and nothing changed.`,
     );
   }
   if (installsPages && choice === "own" && !ownAddress && readiness?.state !== "not-ready") {

@@ -33,33 +33,6 @@ Scenario: [CLOUD-SETUP-380] A cloud operator whose cloud predates the change of 
 
 Answer:
 
-### F141. May the web apps stop at the room the edge's 10 KB functions leave, with an install beyond that room refused? — STA-409, Provisional
-
-Problem: A cloud operator with many web apps finds that a new web app cannot be installed once the edge's address map is full, although requirement 11 says every web app can take an own address.
-
-The replacement keeps the address map inside the edge's two functions, and CloudFront caps a function at 10 KB with no increase. The router function's rules take about 6,880 bytes, which leaves about 3,300 bytes for the map. Every installed web app takes room, on its own address or on the shared one: its id's length plus 1 byte. A move in the last 30 days adds its id's length plus 14 bytes. The installer keeps room for a move of every web app, so a later move, a domain removal or a platform update never runs out of room. The room therefore holds at least 23 apps when every id has 63 characters, and about 110 apps with 8-character ids. A long custom domain takes room too, since the functions carry it. The room shrinks as the edge gains rules, and a test keeps at least 1 KB for the map. The live deployment runs a handful of apps today.
-
-- Option 1: The cap stands. An install that the room cannot hold stops before it changes anything and says why, whether the operator asked for an own address (`--own-address`), the shared address or neither. A platform update whose web apps do not fit under its domain stops before the deploy. Every move between addresses fits.
-- Option 2: The cap stands, and the room counts only each app's current entry. A move that does not fit stops, and a domain removal or a platform update can then fail after it deployed. Up to twice as many apps fit.
-- Option 3: No cap, through Lambda@Edge or a function network call that reads the map. Both bill every request with no free tier, against the owner's cost rule.
-- Recommendation: Option 1, because the operator learns the limit at the one step that adds an app, and no later step fails halfway, while option 2 can leave a deploy with a map it cannot publish, and option 3 adds a paid service. Leaving an app on the shared address saves no room, since a shared entry costs the same as an own one.
-- Scope: Provisional. Option 2 would drop the reserve for moves and add the move checks back, a small change. The change waits for the answer before it merges, because the cap is visible behaviour.
-
-```gherkin
-@cloud
-Scenario: [APP-LIFE-385] A cloud operator whose cloud's edge holds no room for another web app cannot install one
-  # Intent: unclear F141
-  # Result: no test yet
-  # Note: The edge keeps the address map inside its functions, which CloudFront caps at 10 KB (STA-409). Every web app takes room on either address, and keeps room for a move, so a later move or platform update never runs out. The room holds at least 23 apps when every id has 63 characters, and about 110 with 8-character ids.
-  Given the cloud answers on "cloud.example.com", and its edge holds no room for another web app
-  When the cloud operator installs "dice", with or without choosing an address
-  Then the install stops before it changes anything
-  And the install says "The cloud's edge has no room for dice: every web app takes room in the edge's 10 KB address map. Uninstall a web app to make room."
-  And every installed app keeps its address, and can still move between its own and the shared address
-```
-
-Answer:
-
 ### F142. May the tester run one upgrade rehearsal that bills at most 20 KeyValueStore calls ($0.02), once? — STA-409, Provisional
 
 Problem: The cloud operator's live deployment would be the first real run of the upgrade that removes the old store and carries each recent move's drain window, unless a test stack holds a store first, and creating one bills store calls.
@@ -101,3 +74,30 @@ Problem: The installer must rewrite the edge functions' address map through the 
 Answer:
 
 ## Answered
+
+### F141. May the web apps stop at the room the edge's 10 KB functions leave, with an install beyond that room refused? — STA-409, Provisional (answered)
+
+Problem: A cloud operator with many web apps finds that a new web app cannot be installed once the edge's address map is full, although requirement 11 says every web app can take an own address.
+
+The replacement keeps the address map inside the edge's two functions, and CloudFront caps a function at 10 KB with no increase. The router function's rules take about 6,880 bytes, which leaves about 3,300 bytes for the map. Every installed web app takes room, on its own address or on the shared one: its id's length plus 1 byte. A move in the last 30 days adds its id's length plus 14 bytes. The installer keeps room for a move of every web app, so a later move, a domain removal or a platform update never runs out of room. The room therefore holds at least 23 apps when every id has 63 characters, and about 110 apps with 8-character ids. A long custom domain takes room too, since the functions carry it. The room shrinks as the edge gains rules, and a test keeps at least 1 KB for the map. The live deployment runs a handful of apps today.
+
+- Option 1: The cap stands. An install that the room cannot hold stops before it changes anything and says why, whether the operator asked for an own address (`--own-address`), the shared address or neither. A platform update whose web apps do not fit under its domain stops before the deploy. Every move between addresses fits.
+- Option 2: The cap stands, and the room counts only each app's current entry. A move that does not fit stops, and a domain removal or a platform update can then fail after it deployed. Up to twice as many apps fit.
+- Option 3: No cap, through Lambda@Edge or a function network call that reads the map. Both bill every request with no free tier, against the owner's cost rule.
+- Recommendation: Option 1, because the operator learns the limit at the one step that adds an app, and no later step fails halfway, while option 2 can leave a deploy with a map it cannot publish, and option 3 adds a paid service. Leaving an app on the shared address saves no room, since a shared entry costs the same as an own one.
+- Scope: Provisional. Option 2 would drop the reserve for moves and add the move checks back, a small change. The change waits for the answer before it merges, because the cap is visible behaviour.
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-385] A cloud operator whose cloud's edge holds no room for another web app cannot install one
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The edge keeps the address map inside its functions, which CloudFront caps at 10 KB (STA-409). Every web app takes room on either address, and keeps room for a move, so a later move or platform update never runs out. The room holds at least 23 apps when every id has 63 characters, and about 110 with 8-character ids.
+  Given the cloud answers on "cloud.example.com", and its edge holds no room for another web app
+  When the cloud operator installs "dice", with or without choosing an address
+  Then the install stops before it changes anything
+  And the install says "dice was not installed, and nothing changed. The cloud's edge has no room for more web apps. This limit was anticipated. Contact the maintainer, or file an issue at https://github.com/starkeep-org/starkeep-core/issues, and the maintainers will resolve it. As a quick workaround, uninstall a web app."
+  And every installed app keeps its address, and can still move between its own and the shared address
+```
+
+Answer: "F141 Option 1 is fine. The error message should say that this problem was anticipated, and to contact the maintainer or file an issue on github and we'll resolve it." Added later the same day: "yes, mention uninstalling a web app as a quick workaround." (owner, 2026-12-16, in chat to the coordinator)
