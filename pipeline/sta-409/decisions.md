@@ -167,3 +167,11 @@
 - Choice: keep the wildcard, because no code calls the action, and the policy sits exactly at IAM's 10,240-character quota for the longest prefix and a 240-character domain, so either narrower grant would shorten the longest custom domain the install accepts. The later release that drops the two store actions (the ticket in this step's report) can revisit it.
 - Cost to reverse: low, one pattern, at the price of domain length.
 - Tags: iam, cost
+
+### STA-409 · step 5 · 2026-12-16
+
+- Question: How does the platform update keep an address that an install or an address change publishes while the update's Pulumi deploy runs, when Pulumi builds the map from rows it read before the deploy?
+- Alternatives: publish the map from the registry after every deploy, and let the writer skip a function whose development and live code already carry the map; publish only when the sync moved an app, and leave a concurrent change to the next write; hold a lock in the registry across the deploy.
+- Choice: publish after every deploy with the skip, because the registry holds every change, the extra calls are free CloudFront reads, and an unchanged map deploys nothing. The second option leaves an app off its recorded address until some later write, and a lock adds a table and a crash path for a case one publish settles.
+- Cost to reverse: low, one argument in the sync and one branch in the writer.
+- Tags: cloud, edge, concurrency

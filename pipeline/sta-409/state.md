@@ -6,12 +6,12 @@
 - Ticket: STA-409
 - Size: normal
 - Order: 1
-- Step: 4 Implementation, done 2026-12-16 (plan steps 1 to 9; unit tier of admin-installer and aws-bootstrap 1454 passed on 07f49fa5)
-- Next: 5 Reviews of PR #296, then the test tiers by plan step 10: tier 3 standard, custom domain and extended on `sktest`, the CloudTrail check for KeyValueStore events, and the publish-to-`Deployed` delay for assumption 9. The F142 rehearsal runs only after the owner approves it. F140 and F141 stay Provisional. The release needs `starkeep update --all --bootstrap` (operator channel).
+- Step: 5 First review, done 2026-12-16 (review-1.md: 3 fixed, 2 design findings, 1 declined)
+- Next: the implementer handles design findings 4 and 5 of review-1.md (drain windows on the `stopBeforeBreaking` path; the map's room beyond own addresses, with F141's text), then Reviewer B, then the test tiers by plan step 10: tier 3 standard, custom domain and extended on a fresh `sktest` stack, the CloudTrail check for KeyValueStore events, and the publish-to-`Deployed` delay for assumption 9. The F142 rehearsal runs only after the owner approves it. F140 and F141 stay Provisional. The release needs `starkeep update --all --bootstrap` (operator channel).
 - Blocked by: —
 - PR: #296 (draft)
 - IDs: 380…389, F140…149, A140…149, Q131…135
-- Updated: 2026-12-16 13:36
+- Updated: 2026-12-16 14:00
 
 ## Request
 
