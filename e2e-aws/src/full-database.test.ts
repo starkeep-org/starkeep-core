@@ -46,9 +46,9 @@ import {
   removeFillers,
   removeMadeUpApps,
   rowsOf,
-  whyNotDisposable,
 } from "./full-database.js";
 import { stopLiveCliProcesses, updatePlatform, type AdminSession } from "./installers.js";
+import { refusalMessage, refuseUnlessDisposable, whyNotDisposable } from "./disposable-stack.js";
 import { stepFailedRun } from "./failure-record.js";
 import { probeApp } from "./probe-app.js";
 import { liveDeployments } from "./region.js";
@@ -152,10 +152,6 @@ function describeCluster(endpoint: string) {
       }
     }
 
-    function refuse(reason: string | null): void {
-      if (reason) throw new Error(`This suite changes a disposable test stack alone. ${reason}`);
-    }
-
     /** Run the update, and end its install once the database shows tables on their way. */
     async function stopWhileTablesMove(): Promise<void> {
       // The install runs detached and outlives its command, so the suite ends the install.
@@ -193,14 +189,15 @@ function describeCluster(endpoint: string) {
 
     beforeAll(async () => {
       const live = liveDeployments();
-      refuse(whyNotDisposable(STACK_PREFIX, live));
+      refuseUnlessDisposable(STACK_PREFIX, live);
       const takeover = acquireRunLock(paths, REPO_ROOT);
       holdsPrefix = true;
       if (takeover) console.log(takeover);
       const stack = await readBootstrapStack({ stackPrefix: STACK_PREFIX, region: REGION });
       const saved = readConfig(paths);
       if (!stack || !saved?.auroraEndpoint) throw new Error(`${STACK_PREFIX} holds no cloud.`);
-      refuse(whyNotDisposable(STACK_PREFIX, live, describeCluster(saved.auroraEndpoint)));
+      const reason = whyNotDisposable(STACK_PREFIX, live, describeCluster(saved.auroraEndpoint));
+      if (reason) throw new Error(refusalMessage(reason));
       config = stackConfigFrom(saved, STACK_PREFIX, stack.outputs, probeApp.appDir);
       writeConfig(paths, config);
       sql = adminSql(config.auroraEndpoint!, REGION);

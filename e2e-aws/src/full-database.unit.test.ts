@@ -26,34 +26,7 @@ import {
   removeFillers,
   removeMadeUpApps,
   rowsOf,
-  whyNotDisposable,
 } from "./full-database.js";
-
-describe("the stacks that the full-database suite may change", () => {
-  const live = [{ configPath: "/op/config.json", stackPrefix: "sktestlive", region: "us-east-2" }];
-  const cluster = {
-    deletionProtectionEnabled: false,
-    tags: { "starkeep:stackPrefix": "sktest95" },
-  };
-
-  it("are a test prefix's alone, before any request to AWS", () => {
-    expect(whyNotDisposable("sktest95", live)).toBeNull();
-    expect(whyNotDisposable("starkeep", live)).toContain("is no test stack");
-    expect(whyNotDisposable("", live)).toContain("is no test stack");
-    expect(whyNotDisposable("sktestlive", live)).toContain("/op/config.json");
-  });
-
-  it("have a database without deletion protection, tagged with the prefix", () => {
-    expect(whyNotDisposable("sktest95", live, cluster)).toBeNull();
-    for (const other of [
-      { ...cluster, deletionProtectionEnabled: true },
-      { tags: cluster.tags },
-      { ...cluster, tags: { "starkeep:stackPrefix": "starkeep" } },
-      { deletionProtectionEnabled: false },
-    ])
-      expect(whyNotDisposable("sktest95", live, other)).not.toBeNull();
-  });
-});
 
 describe("the steps of the full-database suite, on PGlite with DSQL's limit", () => {
   const INSTALLER = "sktest_installer";
