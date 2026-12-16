@@ -4393,6 +4393,12 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > publishes the registry's map after the deploy, so an address recorded while Pulumi ran stays on the edge": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "de21dcd4",
+    "date": "2026-12-16"
+  },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > carries each open drain window from the old edge into the map, drops the store, and leaves every app's address (APP-LIFE-383)": {
     "status": "passing",
     "tier": "unit",
