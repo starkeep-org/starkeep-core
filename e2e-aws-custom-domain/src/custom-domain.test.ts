@@ -36,6 +36,7 @@ import {
   ensureBootstrapStack,
   probeApp,
   readConfig,
+  refuseUnlessDisposable,
   runInstallCli,
   runCliProcess,
   runPaths,
@@ -247,8 +248,11 @@ const EDGE_STEADY = 10;
     });
 
     beforeAll(() => {
-      // A throw here skips every step; the run still counts as failed.
       console.log(`[custom-domain] zone ${ZONE}, stack prefix ${STACK_PREFIX}, run ${RUN_ID}`);
+      // A live deployment's prefix stops the suite before any AWS call. Such a
+      // run started nothing, so the afterAll prints no advice for debugging.
+      refuseUnlessDisposable(STACK_PREFIX);
+      // A throw below skips every step; the run still counts as failed.
       anyFailed = true;
       expect(ZONE).not.toBe("");
       anyFailed = false;
