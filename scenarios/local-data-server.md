@@ -240,7 +240,7 @@ The `starkeep` command and admin-web share one record of what runs, so a service
 Scenario: [LDS-105] A local operator who runs start with no names gets the data server, Drive, and every app marked to run
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > stops everything in reverse order and brings the same set back (LDS-107, LDS-105, APP-LIFE-227)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   # Coverage: partial. No test checks admin-web's Data Server card.
   Given the local operator started "dice" earlier, which marked it to run
   And nothing runs on the computer now
@@ -267,7 +267,7 @@ Scenario: [LDS-106] A local operator who starts from the terminal a data server 
 Scenario: [LDS-107] A local operator who stops everything from the terminal gets the same set back at the next start
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > stops everything in reverse order and brings the same set back (LDS-107, LDS-105, APP-LIFE-227)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   # Coverage: partial. Admin-web does not run in the test.
   # Note: Stopping everything keeps each app's mark to run. Stopping one named app clears its mark (APP-LIFE-227).
   Given the data server, Drive, and "dice" run, and admin-web runs from "starkeep admin"
@@ -307,7 +307,7 @@ Scenario: [LDS-109] A local operator restarts the data server from the terminal
 Scenario: [LDS-124] A local operator who restarts with no names restarts the data server, Drive, and every app marked to run
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > restarts the platform and the marked apps with no names, and leaves admin-web alone"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   # Coverage: partial. Admin-web does not run in the test.
   Given the data server, Drive, and "dice" run, "dice" is marked to run, and admin-web runs
   When the local operator runs "starkeep restart"
@@ -361,7 +361,7 @@ Scenario: [LDS-111] A local operator sees what runs on the computer, at which ad
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > shows the services, a marked app that is stopped, the cloud and sync (LDS-111)"
   # Test: packages/cli/__tests__/status.test.ts › "the CLOUD line of starkeep status > shows a joined computer the address it joined by, and its sync sign-in (LDS-111)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   # Coverage: partial. `packages/cli/__tests__/integration/local-scenarios.test.ts` › "shows the services, a marked app that is stopped, the cloud and sync (LDS-111)" (integration, local), on a computer that is signed out and joined to no cloud. `packages/cli/__tests__/status.test.ts` › "shows a joined computer the address it joined by, and its sync sign-in (LDS-111)" (unit, local, with a stand-in data server).
   # Note: A computer that does not sync shows "SYNC signed out". On the computer that deployed the cloud, CLOUD-SETUP-174 in cloud-setup.md owns the address.
   Given the data server and Drive run, "dice" is marked to run but stopped, and the computer is signed in to sync
