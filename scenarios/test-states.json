@@ -8583,32 +8583,32 @@
   "packages/cli/__tests__/integration/local-scenarios.test.ts › setup > starts the data server and Drive and names the next steps (CLI-010)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › setup again after the install line > keeps the running services when the pull brought no commits (CLI-036)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › setup again after the install line > restarts the running services after the pull brought new code, and names admin-web (CLI-002, CLI-035, CLI-037)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › setup again after the install line > restarts the running services that a stopped install line left pending (CLI-039)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › start, stop and status > clears the mark when an app stops by name (APP-LIFE-227)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › start, stop and status > prints JSON progress lines and a result with the started names (CLI-022)": {
     "status": "passing",
@@ -8637,8 +8637,8 @@
   "packages/cli/__tests__/integration/local-scenarios.test.ts › start, stop and status > restarts the platform and the marked apps with no names, and leaves admin-web alone": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › start, stop and status > says a stopped service was not running, and succeeds (LDS-108)": {
     "status": "passing",
@@ -8661,14 +8661,14 @@
   "packages/cli/__tests__/integration/local-scenarios.test.ts › start, stop and status > shows the services, a marked app that is stopped, the cloud and sync (LDS-111)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › start, stop and status > stops everything in reverse order and brings the same set back (LDS-107, LDS-105, APP-LIFE-227)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › the app lock > refuses a second operation while a live process holds the app (APP-LIFE-223)": {
     "status": "passing",
@@ -8691,14 +8691,14 @@
   "packages/cli/__tests__/integration/local-scenarios.test.ts › the ~/.local/bin link > asks before it links, and names the PATH line when ~/.local/bin is missing from PATH (CLI-011, CLI-012)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › the ~/.local/bin link > asks before moving a link that points at another checkout, and a no keeps it (CLI-014)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › the ~/.local/bin link > ends with the PATH lines when setup fails after it linked (CLI-012)": {
     "status": "passing",
@@ -8709,8 +8709,8 @@
   "packages/cli/__tests__/integration/local-scenarios.test.ts › the ~/.local/bin link > leaves a file of the person's own alone (CLI-013)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › the ~/.local/bin link > links the command without the rest of setup (CLI-033)": {
     "status": "passing",
@@ -8739,20 +8739,20 @@
   "packages/cli/__tests__/integration/local-scenarios.test.ts › uninstall > asks for the id before it changes anything, then uninstalls and deletes the data (APP-LIFE-233)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › uninstall > changes nothing when the typed id does not match (APP-LIFE-234)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › uninstall > keeps the data, shows it as kept, and drops the mark to run (APP-LIFE-231)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › uninstall > says an app is not installed here (APP-LIFE-232)": {
     "status": "passing",
@@ -8763,8 +8763,8 @@
   "packages/cli/__tests__/integration/local-scenarios.test.ts › uninstall > stops with status 3 before the uninstall when no terminal can type the id (CLI-024)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "f3b1e0e9",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/local-scenarios.test.ts › update > applies a repository with no upstream from the folder as it is (APP-LIFE-269)": {
     "status": "passing",
