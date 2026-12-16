@@ -34,7 +34,7 @@ Scenario: [CLI-002] A local operator who runs the install line again updates the
   # Test: e2e/tests/install-script.spec.ts › "updates the checkout and restarts the services on the new code (CLI-002)"
   # Test: packages/cli/__tests__/integration/install-script.test.ts › "install.sh > tells setup to restart the services when the pull brings new commits (CLI-002)"
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "setup again after the install line > restarts the running services after the pull brought new code, and names admin-web (CLI-002, CLI-035, CLI-037)"
-  # Result: passing since 2026-12-03 (e2e, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   # Note: Coverage before the migration: `e2e/tests/install-script.spec.ts` › "updates the checkout and restarts the services on the new code (CLI-002)" (tier-2 end-to-end, local), which also checks that each service runs as a new process.
   # Note: The restart prints the same lines as `starkeep update --platform` (LDS-122).
   Given the computer holds the checkout that the install line cloned
@@ -114,7 +114,7 @@ Scenario: [CLI-036] A local operator who reruns the install line with no new com
   # Test: e2e/tests/install-script.spec.ts › "keeps the running services when the line runs again with no new commits (CLI-036)"
   # Test: packages/cli/__tests__/integration/install-script.test.ts › "install.sh > tells setup nothing changed when the pull brings no commits (CLI-036)"
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "setup again after the install line > keeps the running services when the pull brought no commits (CLI-036)"
-  # Result: passing since 2026-12-03 (e2e, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   Given the data server and Drive run the newest code of the checkout's branch
   When the local operator runs the install line again
   Then the output says "data-server was already running on http://localhost:<port>."
@@ -127,7 +127,7 @@ Scenario: [CLI-036] A local operator who reruns the install line with no new com
 Scenario: [CLI-037] A local operator who names admin-web's running checkout is told to restart admin-web
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "setup again after the install line > restarts the running services after the pull brought new code, and names admin-web (CLI-002, CLI-035, CLI-037)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   # Note: Coverage before the migration: A live process under admin-web's pid file stands in for admin-web.
   # Note: The message matches the one `starkeep update --platform` prints, because admin-web may run under the person's own watcher.
   Given admin-web runs from the checkout
@@ -154,7 +154,7 @@ Scenario Outline: [CLI-039] A local operator whose install line stopped after th
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/install-script.test.ts › "install.sh > leaves the restart pending when setup stops after the pull brought new commits (CLI-039)"
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "setup again after the install line > restarts the running services that a stopped install line left pending (CLI-039)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   # Note: Coverage before the migration: A stand-in node that fails stands in for both interruptions, since the script hands off to node before `pnpm install` runs. `packages/cli/__tests__/integration/local-scenarios.test.ts` › "restarts the running services that a stopped install line left pending (CLI-039)" (integration, local) checks the next setup.
   # Note: The install line marks the restart pending in `$STARKEEP_DIR` (by default `~/.starkeep`) as soon as the pull brings commits, the way `starkeep update --platform` does. A `STARKEEP_DIR` set only in the checkout's `.env` is not seen by the script.
   Given the data server and Drive run
@@ -231,7 +231,7 @@ Scenario: [CLI-009] A local operator whose checkout moved since the last install
 Scenario: [CLI-010] A local operator who runs setup gets the data server and Drive running and the next steps
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "setup > starts the data server and Drive and names the next steps (CLI-010)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   # Note: `setup` and `setup --local` do the same. Cloud setup from the terminal belongs to cloud-setup.md.
   When the local operator runs "starkeep setup"
   Then the output says "Starkeep keeps its data in <folder>."
@@ -244,7 +244,7 @@ Scenario: [CLI-010] A local operator who runs setup gets the data server and Dri
 Scenario: [CLI-011] A local operator who lets setup link the command can run starkeep from any folder
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "the ~/.local/bin link > asks before it links, and names the PATH line when ~/.local/bin is missing from PATH (CLI-011, CLI-012)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   Given "~/.local/bin" is on the local operator's PATH
   And "~/.local/bin/starkeep" does not exist
   When the local operator runs "starkeep setup" in a terminal
@@ -260,7 +260,7 @@ Scenario: [CLI-012] A local operator whose PATH lacks ~/.local/bin is told the l
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "the ~/.local/bin link > asks before it links, and names the PATH line when ~/.local/bin is missing from PATH (CLI-011, CLI-012)"
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "the ~/.local/bin link > ends with the PATH lines when setup fails after it linked (CLI-012)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   # Note: The lines follow the closing lines that CLI-001, CLI-002 and CLI-010 name. A setup that also deploys or joins a cloud prints them after the cloud's output.
   Given "~/.local/bin" is not on the local operator's PATH
   When the local operator runs "starkeep setup" and lets it link the command
@@ -275,7 +275,7 @@ Scenario: [CLI-012] A local operator whose PATH lacks ~/.local/bin is told the l
 Scenario: [CLI-013] A local operator whose ~/.local/bin/starkeep is a file of their own keeps it
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "the ~/.local/bin link > leaves a file of the person's own alone (CLI-013)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   Given "~/.local/bin/starkeep" is a regular file, not a link
   When the local operator runs "starkeep setup"
   Then the output says "~/.local/bin/starkeep exists and is not a link; leaving it alone."
@@ -287,7 +287,7 @@ Scenario: [CLI-013] A local operator whose ~/.local/bin/starkeep is a file of th
 Scenario: [CLI-014] A local operator whose link points at another checkout is asked before it moves
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "the ~/.local/bin link > asks before moving a link that points at another checkout, and a no keeps it (CLI-014)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   Given "~/.local/bin/starkeep" links to the wrapper of another Starkeep checkout
   When the local operator runs "starkeep setup" in this checkout
   Then setup asks whether to point the link at this checkout instead
@@ -488,7 +488,7 @@ Scenario: [CLI-024] A local operator's script that needs an answer gets exit sta
   # Test: packages/cli/__tests__/main.test.ts › "a run without a terminal stops before it changes anything (CLI-024) > an uninstall with --delete-data names its own flag and exits 3"
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > stops with status 3 before the pull when no terminal can answer (CLI-024)"
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "uninstall > stops with status 3 before the uninstall when no terminal can type the id (CLI-024)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
+  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   # Note: A question about typing an app id back names its own flag, such as "Pass --yes to delete without typing the app id." Every command checks before its first change, so `starkeep update` stops before it pulls and `starkeep uninstall --delete-data` stops before it uninstalls.
   Given the local operator's script runs with no terminal attached
   When the script runs a command that asks a question, such as "starkeep install dice --local" without "--yes"
