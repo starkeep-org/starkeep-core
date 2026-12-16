@@ -215,3 +215,11 @@
 - Choice: the first. A fresh install's state holds only what the program declares, and the unit test already shows the program declares no store, so a state read would repeat that test against a copy of its own input. The function check reads the deployed result, which the unit test cannot, and a function that reads a store needs an association (the program on main declared `keyValueStoreAssociations` on both functions).
 - Cost to reverse: low, one tier-3 step and a harness helper.
 - Tags: test, cost
+
+### STA-409 · step 6 · 2026-12-16 — review 3's open finding becomes F143
+
+- Question: Should review 3's design finding 1 (the carry's two weak paths on an edge without the address route) go back to the implementer for a fourth change to the carry, or to the owner?
+- Alternatives: Send it to the implementer with option 2 (read the router's code with `GetFunction`), and order a fourth review; or file it as Provisional owner question F143 and proceed to step 7.
+- Choice: F143, Provisional, recommending option 1. Section "Step 6: Second and third reviews" of the coordinator skill sends findings still open after the last review to the owner, so the loop ends. Both paths need a rare cloud state, and the first has an operator workaround.
+- Cost to reverse: Low. Option 2 changes one function of the carry and its tests before merge.
+- Tags: process, owner-question
