@@ -44,7 +44,7 @@ import {
   type SyncedAddresses,
   type UncheckedApp,
 } from "../own-address-sync";
-import { ownAddressFits } from "../edge-address-map";
+import { addressRoomFits, edgeFullMessage } from "../edge-address-map";
 import { ownAddressEdge, ownAddressRowsOf, publishOwnAddresses } from "./edge-addresses";
 import { nowInSeconds } from "../edge-address-map";
 import { ADDRESS_ROUTE, DRAIN_WINDOW_SECONDS } from "../builtin-programs/edge-retired-address";
@@ -208,7 +208,6 @@ async function syncAppAddresses(
         registry.recordSyncedAddress(appId, read, ownAddress, new Date()),
       hiddenBy: (host) => hiddenOwnAddressRecords(ctx, config, host, opts.credentials),
       readiness: (appId) => appReadiness(ctx, config, appId, () => registry.deployedSource(appId)),
-      fits: async (appId, host) => ownAddressFits(await rows(), appId, host),
     });
     // Pulumi built the map from the rows it read before the deploy, and its
     // refresh took in any map that an install or an address change published
@@ -529,6 +528,19 @@ export const installCloudDataServerOp: Operation<
                   writeInstallerConfig(dir, { ...loadInstallerConfig(dir), carriedMoves: moves });
                 },
               }).then((rows) => {
+                // The deploy builds the map, and the sync after it may move
+                // every app, so the room must hold each app with a move
+                // (F141, APP-LIFE-385).
+                const domain = config.customDomain ?? "";
+                if (
+                  rows &&
+                  !addressRoomFits(
+                    rows.map((r) => r.appId),
+                    domain,
+                  )
+                ) {
+                  throw new OperationError("REFUSED", edgeFullMessage(domain));
+                }
                 carriedRecorded = rows !== undefined;
                 return rows;
               }),

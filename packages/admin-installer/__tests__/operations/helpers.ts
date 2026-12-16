@@ -11,7 +11,7 @@ import { afterEach, expect } from "vitest";
 import { DEFAULT_APPS_DIR } from "../../src/app-discovery.js";
 import type { OperationContext, OperationOverrides } from "../../src/operations/context.js";
 import type { OperationEvent } from "../../src/operations/events.js";
-import { ownAddressFits } from "../../src/edge-address-map.js";
+import { addressRoomFits } from "../../src/edge-address-map.js";
 import type { OwnAddressRow } from "../../src/registry.js";
 import { fakeBackupClient, fakeBackupWorld } from "../../src/testing/fake-backup-client.js";
 
@@ -152,29 +152,23 @@ export function platformRepo(): {
 
 /**
  * Apps on their own addresses that fill the edge's address map (F141): the
- * map still fits them, with no room left for `appId` on its own address.
+ * room holds them, with less left than any further app takes, `appId`
+ * included.
  */
 export function fullAddressRows(appId: string, domain: string): OwnAddressRow[] {
-  const rows: OwnAddressRow[] = [];
-  const row = (id: string): OwnAddressRow => ({
-    appId: id,
-    ownAddress: `${id}.${domain}`,
-    movedAt: null,
-  });
-  const fits = (more: OwnAddressRow[]) => ownAddressFits(more, appId, `${appId}.${domain}`, 0);
-  for (let i = 0; ; i++) {
-    const id = `${String(i).padStart(3, "0")}${"a".repeat(60)}`;
-    if (fits([...rows, row(id)])) {
-      rows.push(row(id));
-      continue;
-    }
-    // Fill the last few bytes with a shorter id.
-    for (let len = 62; len > 0; len--) {
-      const short = `z${"b".repeat(len)}`;
-      if (!fits([...rows, row(short)])) continue;
-      rows.push(row(short));
-      break;
-    }
-    return rows;
+  const ids: string[] = [];
+  const fits = (id: string) => addressRoomFits([...ids, id], domain);
+  for (let i = 0; fits(`${String(i).padStart(3, "0")}${"a".repeat(60)}`); i++) {
+    ids.push(`${String(i).padStart(3, "0")}${"a".repeat(60)}`);
   }
+  // Fill the last bytes with shorter ids, down to one character.
+  for (let len = 62, k = 0; len > 0; ) {
+    const id = `z${k}`.padEnd(len, "b").slice(0, len);
+    if (!ids.includes(id) && fits(id)) {
+      ids.push(id);
+      k++;
+    } else len--;
+  }
+  if (addressRoomFits([...ids, appId], domain)) throw new Error("the rows leave room");
+  return ids.map((id) => ({ appId: id, ownAddress: `${id}.${domain}`, movedAt: null }));
 }

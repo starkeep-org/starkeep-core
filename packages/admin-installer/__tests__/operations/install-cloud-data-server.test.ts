@@ -679,17 +679,66 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     expect(cf.calls.at(-1)).toBe("GetDistribution");
   });
 
-  // F141, APP-LIFE-385: the edge's functions hold at most 10 KB.
-  it("keeps an app on the shared address when the edge's map has no room, and says why", async () => {
-    const full = fullAddressRows("dice", "cloud.example.com").map((r) =>
-      app(r.appId, { ownAddress: r.ownAddress }),
-    );
-    const { t, recorded, done } = run([...full, app("dice")], DOMAIN);
-    await done;
-    expect(recorded).toEqual({});
-    expect(t.progress()).toContain(
-      "dice stays on the shared address: the cloud's edge has no room for another own address.",
-    );
+  // F141, APP-LIFE-385: the edge's functions hold at most 10 KB, and every
+  // web app keeps room for a move, so no sync after the deploy runs out.
+  describe("the edge's room for the web apps", () => {
+    function deploy(rows: { appId: string; ownAddress: string | null }[], customDomain?: string) {
+      let deployed = 0;
+      const t = testContext(
+        starkeepDirWith({
+          ...BOOTSTRAPPED,
+          accountId: "999999999999",
+          auroraEndpoint: "old.dsql.us-east-1.on.aws",
+          distributionId: "E1DIST",
+          ...(customDomain ? { customDomain } : {}),
+        }),
+        {
+          ...stubs([]),
+          installCloudDataServer: async (config: CloudDataServerInstallConfig) => {
+            await config.readOwnAddresses?.();
+            deployed++;
+            return { ...OUTPUTS, distributionId: "E1DIST" };
+          },
+          createDsqlRegistry: () => ({
+            listInstalledApps: async () => [],
+            recordCarriedMove: async () => {},
+            ownAddressRows: async () => rows.map((r) => ({ ...r, movedAt: null })),
+            close: async () => {},
+          }),
+        } as never,
+      );
+      return { t, deployed: () => deployed };
+    }
+
+    it("refuses the deploy before it changes anything when the web apps leave no room for their moves", async () => {
+      const full = fullAddressRows("dice", "cloud.example.com");
+      const { t, deployed } = deploy(
+        [...full, { appId: "dice", ownAddress: null }],
+        "cloud.example.com",
+      );
+      const err = await installCloudDataServerOp(t.ctx, {}, t.emit).catch((e: unknown) => e);
+      expect(err).toEqual(withCode("REFUSED"));
+      expect((err as Error).message).toBe(
+        "The cloud's edge has no room for its web apps under cloud.example.com: every web app takes room " +
+          "in the edge's 10 KB address map. Nothing was deployed. Uninstall a web app, then run the update again.",
+      );
+      expect(deployed()).toBe(0);
+    });
+
+    it("refuses a custom domain whose length leaves no room for the web apps", async () => {
+      const full = fullAddressRows("dice", "");
+      expect(await deployOk(deploy(full))).toBe(1);
+      const { t, deployed } = deploy(full, `${"d".repeat(200)}.example.com`);
+      await expect(installCloudDataServerOp(t.ctx, {}, t.emit)).rejects.toEqual(
+        withCode("REFUSED"),
+      );
+      expect(deployed()).toBe(0);
+    });
+
+    async function deployOk({ t, deployed }: ReturnType<typeof deploy>) {
+      await installCloudDataServerOp(t.ctx, {}, t.emit);
+      return deployed();
+    }
   });
 
   describe("the update of a cloud that holds the old own-address store (CLOUD-SETUP-380)", () => {

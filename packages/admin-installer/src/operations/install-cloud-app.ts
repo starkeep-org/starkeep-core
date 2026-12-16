@@ -52,8 +52,12 @@ import type { Emit } from "./events";
 import { OperationError } from "./errors";
 import { runCommand } from "./steps";
 import { createDsqlRegistry, type OwnAddressRow, type RecordedAddress } from "../registry";
-import { noRoomMessage, ownAddressFits } from "../edge-address-map";
-import { NO_OWN_ADDRESSES_REFUSAL, ownAddressEdge, refuseStoreEdge } from "./edge-addresses";
+import {
+  NO_OWN_ADDRESSES_REFUSAL,
+  ownAddressEdge,
+  refuseNoRoom,
+  refuseStoreEdge,
+} from "./edge-addresses";
 import type { SourceCommit } from "../deployed-source";
 import { assertNotBackward, comparisonNote, compareWithDeployed } from "./deploy-guard";
 import {
@@ -623,30 +627,22 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
     }
   }
   if (ownAddress) await refuseHiddenOwnAddress(ctx, config, ownAddress, credentials);
-  // The edge's functions hold at most 10 KB, so the map may have no room for
-  // another own address (F141, APP-LIFE-385).
-  let noRoom = false;
-  if (ownAddress && ownAddress !== state.address?.ownAddress) {
+  // The edge's functions hold at most 10 KB, and every web app takes room
+  // there, on either address (F141, APP-LIFE-385).
+  if (installsWeb && ownAddressEdge(config) === "map") {
     const rows = await installedAddressRows(ctx, {
       hostname: config.auroraEndpoint!,
       region,
       stackPrefix: config.stackPrefix,
       credentials,
     });
-    if (!ownAddressFits(rows, appId, ownAddress)) {
-      if (input.address === "own") throw new OperationError("REFUSED", noRoomMessage(appId));
-      emit({ type: "progress", message: noRoomMessage(appId) });
-      ownAddress = null;
-      noRoom = true;
-    }
+    refuseNoRoom(
+      config,
+      rows.map((r) => r.appId),
+      appId,
+    );
   }
-  if (
-    installsPages &&
-    choice === "own" &&
-    !ownAddress &&
-    !noRoom &&
-    readiness?.state !== "not-ready"
-  ) {
+  if (installsPages && choice === "own" && !ownAddress && readiness?.state !== "not-ready") {
     emit({
       type: "progress",
       message:

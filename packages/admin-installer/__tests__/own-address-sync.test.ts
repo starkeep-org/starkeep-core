@@ -403,43 +403,6 @@ describe("the platform's sync (APP-LIFE-294, APP-LIFE-295)", () => {
     ]);
   });
 
-  // F141, APP-LIFE-385: the edge's functions hold at most 10 KB.
-  it("keeps an app on the shared address when the edge's map has no room, and says why", async () => {
-    const registry = registryOf(apps());
-    const asked: string[] = [];
-    const { moves, keptShared } = await syncAllAddresses({
-      ...registry.sync,
-      deployment: onDomain,
-      fits: async (appId, host) => {
-        asked.push(host);
-        return appId !== "notes";
-      },
-    });
-    expect(asked).toEqual(["dice.cloud.example.com", "notes.cloud.example.com"]);
-    expect(registry.recorded).toEqual({ dice: "dice.cloud.example.com" });
-    expect(moves.map((m) => m.appId)).toEqual(["dice"]);
-    expect(keptShared).toEqual([
-      {
-        appId: "notes",
-        reason:
-          "notes stays on the shared address: the cloud's edge has no room for another own address. " +
-          "Move an app to the shared address or uninstall one to make room.",
-      },
-    ]);
-  });
-
-  it("keeps an app already on its own address without asking for room", async () => {
-    const registry = registryOf(settled());
-    const { moves } = await syncAllAddresses({
-      ...registry.sync,
-      deployment: onDomain,
-      fits: async () => {
-        throw new Error("no app moves");
-      },
-    });
-    expect(moves).toEqual([]);
-  });
-
   it("records nothing and moves nothing when every app already answers where it should", async () => {
     const registry = registryOf(settled());
     const { moves } = await syncAllAddresses({

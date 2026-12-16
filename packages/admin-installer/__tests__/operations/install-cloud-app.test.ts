@@ -555,33 +555,34 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
   describe("an edge whose address map has no room (F141, APP-LIFE-385)", () => {
     const FULL = fullAddressRows("example-app", "cloud.example.com");
 
+    const NO_ROOM =
+      "The cloud's edge has no room for example-app: every web app takes room in the edge's 10 KB address map. " +
+      "Uninstall a web app to make room.";
+
     it("refuses an asked-for own address before anything deploys", async () => {
       const { appDir, installs, commands, t } = setup({ config: ready, rows: FULL });
       // Only the dependency install runs, which the app client's check reads.
       const err = await install(t, appDir, "own").catch((e: unknown) => e);
       expect(err).toEqual(withCode("REFUSED"));
-      expect((err as Error).message).toBe(
-        "example-app stays on the shared address: the cloud's edge has no room for another own address. " +
-          "Move an app to the shared address or uninstall one to make room.",
-      );
+      expect((err as Error).message).toBe(NO_ROOM);
       expect(installs).toEqual([]);
       expect(commands.some((c) => c.includes("bundle"))).toBe(false);
     });
 
-    it("installs an app that follows the default on the shared address, and says why", async () => {
-      const { appDir, installs, t } = setup({ config: ready, rows: FULL });
-      await install(t, appDir);
-      expect(installs[0]!.address).toEqual({ choice: null, ownAddress: null });
-      expect(t.progress()).toContain(
-        "example-app stays on the shared address: the cloud's edge has no room for another own address.",
-      );
-      expect(t.progress()).not.toContain("keeps its own-address setting");
+    it("refuses an app that follows the default or asks for the shared address, before anything deploys", async () => {
+      for (const address of [undefined, "shared"] as const) {
+        const { appDir, installs, t } = setup({ config: ready, rows: FULL });
+        const err = await install(t, appDir, address).catch((e: unknown) => e);
+        expect(err).toEqual(withCode("REFUSED"));
+        expect((err as Error).message).toBe(NO_ROOM);
+        expect(installs).toEqual([]);
+      }
     });
 
-    it("keeps an app on the own address it already answers on", async () => {
+    it("installs again an app the room already holds, on its own address", async () => {
       const { appDir, installs, t } = setup({
         config: ready,
-        rows: [...FULL, { appId: "example-app", ownAddress: HOST, movedAt: null }],
+        rows: [...FULL.slice(1), { appId: "example-app", ownAddress: HOST, movedAt: null }],
         recorded: { choice: null, ownAddress: HOST, webApp: true },
       });
       await install(t, appDir);
