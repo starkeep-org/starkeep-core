@@ -75,7 +75,7 @@ Answer:
 
 ## Answered
 
-### F141. May the web apps stop at the room the edge's 10 KB functions leave, with an install beyond that room refused? — STA-409, Provisional (answered)
+### F141. May the web apps stop at the room the edge's 10 KB functions leave, with an install beyond that room refused? — STA-409, Provisional
 
 Problem: A cloud operator with many web apps finds that a new web app cannot be installed once the edge's address map is full, although requirement 11 says every web app can take an own address.
 
