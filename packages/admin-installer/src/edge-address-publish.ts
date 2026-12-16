@@ -105,8 +105,8 @@ export async function publishAddressMap(opts: {
       }
       if (Buffer.byteLength(patched) > FUNCTION_SIZE_LIMIT) {
         throw new Error(
-          `The cloud's edge has no room for the apps' own addresses: ${name} would pass ` +
-            "CloudFront's 10 KB limit. Move an app to the shared address or uninstall one.",
+          `The cloud's edge has no room for its web apps: ${name} would pass ` +
+            "CloudFront's 10 KB limit. Uninstall a web app to make room.",
         );
       }
       const described = (await opts.client.send(
