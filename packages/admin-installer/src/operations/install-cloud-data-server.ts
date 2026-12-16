@@ -171,8 +171,8 @@ const SIGN_IN_REMEDY =
 
 /**
  * Bring every installed web app's address in line with the deployment that
- * just installed (`own-address-sync.ts`), and publish the edge's map once
- * when an app moved. A first install has no apps yet. An app whose own
+ * just installed (`own-address-sync.ts`), and publish the edge's map from
+ * the registry once. A first install has no apps yet. An app whose own
  * address a Route53 record hides stays on the shared address, and the result
  * names it (APP-LIFE-301).
  */
@@ -208,18 +208,16 @@ async function syncAppAddresses(
       readiness: (appId) => appReadiness(ctx, config, appId, () => registry.deployedSource(appId)),
       fits: async (appId, host) => ownAddressFits(await rows(), appId, host),
     });
-    // Pulumi built the map from the registry before the sync, so only a move
-    // publishes it again. Either way the update reports success once the
-    // distribution serves the new functions (requirement 5 of STA-409).
+    // Pulumi built the map from the rows it read before the deploy, and its
+    // refresh took in any map that an install or an address change published
+    // meanwhile, so the deploy may have put an older map back. The publish
+    // rebuilds the map from the registry, which holds every change, and
+    // writes nothing when the live map already matches. The update reports
+    // success once the distribution serves it (requirement 5 of STA-409).
     await publishOwnAddresses(
       ctx,
       { ...config, distributionId },
-      {
-        accountId: opts.accountId,
-        region: opts.region,
-        holder: "platform",
-        ...(synced.moves.length > 0 ? { rows } : {}),
-      },
+      { accountId: opts.accountId, region: opts.region, holder: "platform", rows },
     );
     const unusable: UnusableApp[] = [];
     for (const u of synced.unusable) {

@@ -13,6 +13,7 @@ import { installCloudDataServerOp } from "../../src/operations/install-cloud-dat
 import type { CloudDataServerInstallOutputs } from "../../src/builtin-installs.js";
 import { platformFingerprint, type PlatformDeployRecord } from "../../src/deployed-source.js";
 import { FakeCloudFront } from "../helpers/fake-cloudfront.js";
+import { buildAddressMap } from "../../src/edge-address-map.js";
 import {
   INSTALLED_CONFIG,
   fakeBackupClient,
@@ -429,6 +430,8 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
   });
 
   const ROUTER = "sktest-signed-out-redirect";
+  /** A publish that finds both functions serving the map already, then the wait. */
+  const UNCHANGED = ["GetFunction", "GetFunction", "GetFunction", "GetFunction", "GetDistribution"];
 
   function run(
     apps: ReturnType<typeof app>[],
@@ -439,7 +442,13 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     overrides: Record<string, unknown> = {},
     input: Parameters<typeof installCloudDataServerOp>[1] = {},
   ) {
-    const cf = new FakeCloudFront("sktest", undefined, customDomain ? customDomain.name : "");
+    // The live functions hold the map Pulumi built from the rows it read
+    // before the deploy: `apps`.
+    const domain = customDomain ? customDomain.name : "";
+    const deployedRows = apps
+      .filter((r) => r.webApp)
+      .map((r) => ({ appId: r.appId, ownAddress: r.ownAddress, movedAt: null }));
+    const cf = new FakeCloudFront("sktest", buildAddressMap(deployedRows, domain), domain);
     const recorded: Record<string, string | null> = {};
     const moved: string[] = [];
     const outputs = {
@@ -579,7 +588,7 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     });
     await done;
     // Nothing moved, so the map Pulumi built stands, and the update waits for it.
-    expect(cf.calls).toEqual(["GetDistribution"]);
+    expect(cf.calls).toEqual(UNCHANGED);
     expect(recorded).toEqual({});
     expect(t.progress()).toContain(
       "dice stays on the shared address until `starkeep update dice --cloud` checks its code.",
@@ -593,7 +602,7 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     });
     const result = await done;
     expect(recorded).toEqual({});
-    expect(cf.calls).toEqual(["GetDistribution"]);
+    expect(cf.calls).toEqual(UNCHANGED);
     expect(t.progress()).toContain(
       "Warning: photos's @starkeep/app-client 0.12.0 cannot sign members in on its own address: `starkeep update photos --cloud --shared-address` moves it.",
     );
@@ -636,7 +645,7 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
       code: "INSTALL_FAILED",
       message: expect.stringContaining("dice keeps its address"),
     });
-    expect(cf.calls).toEqual(["GetDistribution"]);
+    expect(cf.calls).toEqual(UNCHANGED);
     expect(recorded).toEqual({});
     expect(t.progress()).toContain("Install complete.");
   });
@@ -646,14 +655,28 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
       app("dice", { addressChoice: "shared" }),
     ]);
     await done;
-    expect(cf.calls).toEqual(["GetDistribution"]);
+    expect(cf.calls).toEqual(UNCHANGED);
     expect(recorded).toEqual({});
   });
 
   it("leaves an app that an uninstall removed after the sync listed it", async () => {
-    const { cf, done } = run([app("dice")], DOMAIN, undefined, []);
+    const { line, done } = run([app("dice")], DOMAIN, undefined, []);
     await done;
-    expect(cf.calls).toEqual(["GetDistribution"]);
+    // The map drops the app, as the uninstall's own write does.
+    expect(line()).toBe('var OWN=",",SHARED=",",MOVED={};');
+  });
+
+  // Pulumi builds the map from the rows it reads before the deploy, and its
+  // refresh takes in a map that an address change published meanwhile, so the
+  // deploy would put the older map back.
+  it("publishes the registry's map after the deploy, so an address recorded while Pulumi ran stays on the edge", async () => {
+    const { cf, line, recorded, done } = run([app("dice")], DOMAIN, undefined, [
+      app("dice", { addressChoice: "own", ownAddress: "dice.cloud.example.com" }),
+    ]);
+    await done;
+    expect(recorded).toEqual({});
+    expect(line()).toBe('var OWN=",dice,",SHARED=",",MOVED={};');
+    expect(cf.calls.at(-1)).toBe("GetDistribution");
   });
 
   // F141, APP-LIFE-385: the edge's functions hold at most 10 KB.
@@ -686,6 +709,7 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
         app("dice", { ownAddress: "dice.cloud.example.com" }),
         app("chess", { addressChoice: "shared" }),
       ];
+      const cf = new FakeCloudFront("sktest", undefined, "cloud.example.com");
       const t = testContext(
         starkeepDirWith({
           ...BOOTSTRAPPED,
@@ -704,9 +728,17 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
           }) as typeof fetch,
           installCloudDataServer: async (config: CloudDataServerInstallConfig) => {
             deployed.rows = await config.readOwnAddresses?.();
+            // Pulumi builds both functions from the rows it read.
+            cf.deploy(
+              buildAddressMap(
+                (deployed.rows ?? []) as Parameters<typeof buildAddressMap>[0],
+                "cloud.example.com",
+              ),
+              "cloud.example.com",
+            );
             return { ...OUTPUTS, distributionId: "E1DIST", customDomain: DOMAIN };
           },
-          edgeCloudFront: new FakeCloudFront("sktest", undefined, "cloud.example.com"),
+          edgeCloudFront: cf,
           deployWait: { sleep: async () => {} },
           createDsqlRegistry: () => ({
             listInstalledApps: async () => rows,
@@ -755,10 +787,9 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
       const written = readConfigIn(t.ctx.starkeepDir);
       expect(written).not.toHaveProperty("ownAddressStoreArn");
       expect(written.distributionId).toBe("E1DIST");
-      // The update ends once the edge serves the new functions.
-      expect((t.ctx.overrides!.edgeCloudFront as FakeCloudFront).calls).toEqual([
-        "GetDistribution",
-      ]);
+      // The map the deploy built stands, and the update ends once the edge
+      // serves the new functions.
+      expect((t.ctx.overrides!.edgeCloudFront as FakeCloudFront).calls).toEqual(UNCHANGED);
     });
 
     it("carries no window that already closed", async () => {

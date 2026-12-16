@@ -46,6 +46,24 @@ describe("publishing the address map", () => {
     expect(cf.calls.some((c) => /KeyValueStore|Key$/.test(c))).toBe(false);
   });
 
+  it("writes nothing when both functions already serve the map, so the distribution does not deploy again", async () => {
+    const cf = new FakeCloudFront("sk1", buildAddressMap(rows, DOMAIN, NOW), DOMAIN);
+    await publish(cf);
+    expect(cf.calls).toEqual(["GetFunction", "GetFunction", "GetFunction", "GetFunction"]);
+    expect(cf.liveLine(ROUTER)).toBe(wanted);
+  });
+
+  it("publishes the development code when an earlier publish failed after its update", async () => {
+    const cf = new FakeCloudFront("sk1", undefined, DOMAIN);
+    const router = cf.functions.get(ROUTER)!;
+    router.development = wanted + router.development.slice(router.development.indexOf("\n"));
+    cf.touch(ROUTER);
+    await publish(cf);
+    expect(cf.liveLine(ROUTER)).toBe(wanted);
+    expect(cf.liveLine(ASSETS)).toBe(wanted);
+    expect(cf.calls.slice(0, 3)).toEqual(["GetFunction", "GetFunction", "PublishFunction"]);
+  });
+
   it("keeps the rules and the domain the live code holds", async () => {
     const cf = new FakeCloudFront("sk1", undefined, "other.example.org");
     const before = cf.functions.get(ROUTER)!.live;

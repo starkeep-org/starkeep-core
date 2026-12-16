@@ -27,21 +27,35 @@ export class FakeCloudFront implements CloudFrontSender {
   /** Runs once before an `UpdateFunction`, to stand in for a concurrent writer. */
   beforeUpdate?: (name: string) => void;
 
-  constructor(stackPrefix = "sk1", map?: AddressMap, domain = "cloud.example.com") {
-    const empty: AddressMap = map ?? { own: [], shared: [], moved: {} };
-    const opts = { ownAddressDomain: domain };
+  constructor(
+    private readonly stackPrefix = "sk1",
+    map?: AddressMap,
+    domain = "cloud.example.com",
+  ) {
     this.functions.set(`${stackPrefix}-signed-out-redirect`, {
-      development: edgeRouterFunctionCode(empty, opts),
-      live: edgeRouterFunctionCode(empty, opts),
-      etag: 1,
+      development: "",
+      live: "",
+      etag: 0,
       comment: "Host rules, the origin's trusted headers, and the signed-out redirect.",
     });
     this.functions.set(`${stackPrefix}-app-asset-host`, {
-      development: appAssetHostFunctionCode(empty, opts),
-      live: appAssetHostFunctionCode(empty, opts),
-      etag: 1,
+      development: "",
+      live: "",
+      etag: 0,
       comment: "Serves an own address only its own app's build files.",
     });
+    this.deploy(map ?? { own: [], shared: [], moved: {} }, domain);
+  }
+
+  /** Both functions built from `map` and published, as a cloud data server deploy leaves them. */
+  deploy(map: AddressMap, domain = "cloud.example.com"): void {
+    const opts = { ownAddressDomain: domain };
+    const router = this.functions.get(`${this.stackPrefix}-signed-out-redirect`)!;
+    router.development = router.live = edgeRouterFunctionCode(map, opts);
+    router.etag++;
+    const asset = this.functions.get(`${this.stackPrefix}-app-asset-host`)!;
+    asset.development = asset.live = appAssetHostFunctionCode(map, opts);
+    asset.etag++;
   }
 
   /** The live code's first line, for `name`. */
